@@ -209,6 +209,10 @@ CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
 CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
 CORE_CODEC_LIB = $(CORE_CODEC_ARCHIVE) $(OURO_CODEC_LIB)
 
+# Non-LTO so vendored non-LTO overlays (overlay-link.mk) can always resolve
+# aimee_codec_base64_* symbols across the LTO boundary.
+$(OBJDIR)/core/codec/ouroboros_codec_compat.o: C_FLAGS += -fno-lto
+
 $(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
@@ -1383,7 +1387,7 @@ $(DELEGATE_EGRESS): $(DELEGATE_EGRESS_GO_SRCS)
 # transport), so no extra net/tls/uds objects are needed here.
 $(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_MEMORY_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/aimee_client.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(L_SERVER)
+	$(CC) -o $@ $^ $(L_SERVER) $(CORE_CODEC_LIB)
 
 # KB service (KB_STORE-facing sidecar; pgvector lives inside KB_STORE)
 #
@@ -1397,7 +1401,7 @@ $(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS)
 # util (openssl + platform_random only), so the kb sidecar links it directly.
 $(KB): $(KB_OBJS) $(KB_SYNTHESIS_OBJS) $(OBJDIR)/dashboard_kb.o $(OBJDIR)/server/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o $(KB_BEDROCK_IR_OBJS) $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) $(KB_KB_STORE_HOST_ADAPTER_OBJS) $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(KB_MCP_OBJS) $(TS_VENDOR_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(OBJDIR)/kb/kb_mcp_audit_bridge.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB) | $(KB_RESOLVER)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(L_KB) $(KB_TPM2_LDLIBS) $(KB_PKCS11_LDLIBS)
+	$(CC) -o $@ $^ $(L_KB) $(CORE_CODEC_LIB) $(KB_TPM2_LDLIBS) $(KB_PKCS11_LDLIBS)
 
 # Dedicated WORM consumer. It links the exact SQLite WORM implementation used
 # by aimee-server plus its leaf crypto/JSON helpers and private PostgreSQL
