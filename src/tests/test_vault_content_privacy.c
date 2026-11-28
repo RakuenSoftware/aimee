@@ -134,6 +134,13 @@ int main(void)
    assert(vault_content_protect_text("bad \xff email@example.invalid", &safe) == -1 && !safe);
    assert(!vault_content_protect_text("Ordinary retained control 界 🦊", &safe) && !safe);
    assert(!vault_content_protect_text("std::string and 2030-01-02", &safe) && !safe);
+   assert(!vault_content_protect_text(
+              "uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n"
+              "uses: actions/setup-go@v5.0.0\n"
+              "npm install pyright@1.1.413\n"
+              "FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6f\n",
+              &safe) &&
+          !safe);
    assert(!vault_content_protect_text("call+12025550198ext42", &safe));
    assert(safe);
    check_custody("+12025550198", safe);

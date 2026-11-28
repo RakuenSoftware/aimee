@@ -97,6 +97,52 @@ static int inside_locator(const char *text, size_t start)
          return 1;
    return 0;
 }
+/* Pattern 0 matches any token containing '@'. Require a real email shape so
+ * GitHub Actions refs (actions/checkout@<sha>, actions/setup-go@v5),
+ * versioned packages (pyright@1.1.413), and OCI digests (@sha256:...) are not
+ * rewritten as [[vault:v1:...]] placeholders. Internationalized UTF-8 local
+ * parts and domain labels (e.g. josé@例子.invalid) remain valid. */
+static int valid_email(const char *s, size_t n)
+{
+   const char *at = memchr(s, '@', n);
+   if (!at || at == s || at == s + n - 1)
+      return 0;
+   size_t local_len = (size_t)(at - s);
+   const char *dom = at + 1;
+   size_t dom_len = n - local_len - 1;
+   if (memchr(dom, '@', dom_len) || memchr(s, '/', local_len))
+      return 0;
+   const char *last_dot = NULL;
+   size_t label_len = 0;
+   for (size_t i = 0; i < dom_len; ++i)
+   {
+      unsigned char c = (unsigned char)dom[i];
+      if (c == '.')
+      {
+         if (label_len == 0 || dom[i - 1] == '-')
+            return 0;
+         last_dot = dom + i;
+         label_len = 0;
+         continue;
+      }
+      if (label_len == 0 && c == '-')
+         return 0;
+      if (!(isalnum(c) || c == '-' || c >= 0x80))
+         return 0;
+      ++label_len;
+   }
+   if (!last_dot || label_len < 2 || dom[dom_len - 1] == '-')
+      return 0;
+   const char *tld = last_dot + 1;
+   size_t tld_len = (size_t)((dom + dom_len) - tld);
+   for (size_t i = 0; i < tld_len; ++i)
+   {
+      unsigned char c = (unsigned char)tld[i];
+      if (!(isalpha(c) || c >= 0x80))
+         return 0;
+   }
+   return 1;
+}
 static int intake_principal(char out[VAULT_PRINCIPAL_MAX])
 {
    /* The KB owns verifier/scope resolution independently of the Server TLS
@@ -261,7 +307,8 @@ int vault_content_protect_text(const char *text, char **safe)
                while (b > a && strchr(".!?", text[b - 1]))
                   --b;
             int numeric = i == 4 || i == 5 || i == 6 || i == 10;
-            int valid = b > a && !inside_locator(text, a) && !(numeric && inside_uuid(text, a));
+            int valid = b > a && !inside_locator(text, a) && !(numeric && inside_uuid(text, a)) &&
+                        (i != 0 || valid_email(text + a, b - a));
             if (i == 4 || i == 5)
             {
                unsigned char address[16];
