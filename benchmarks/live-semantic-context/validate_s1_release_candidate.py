@@ -130,7 +130,8 @@ def build_files_match(candidate_commit: str) -> bool:
     codec = """OURO_AUDIT_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
 OURO_CODEC_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
 OURO_CONNECTION_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
-$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
+OURO_PLATFORM_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-platform.a
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB) $(OURO_PLATFORM_LIB): ;
 CORE_CODEC_SRCS = core/codec/ouroboros_codec_compat.c
 CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
 CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
@@ -185,7 +186,7 @@ CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
     )
     candidate[0] = re.sub(
         r"^(L_MINIMAL|L_CORE)(\s*=.*)$",
-        lambda match: match[0] + " $(CORE_CODEC_LIB)", candidate[0], flags=re.MULTILINE)
+        lambda match: match[0] + " $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)", candidate[0], flags=re.MULTILINE)
     candidate[1] = candidate[1].replace(
         "$(TEST_TARGETS): | $(CORE_CONNECTION_LIB)",
         "$(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)")

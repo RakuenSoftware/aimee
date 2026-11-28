@@ -218,8 +218,8 @@ $(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 	$(AR) rcs $@ $^
 
 # Linker flag sets (layered -- each level adds to the previous)
-L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB)
-L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
+L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
 L_FULL    = $(L_AGENT) $(PAM_LIBS) $(LIBSECRET_LIBS)
 L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
@@ -228,8 +228,8 @@ L_HTTP    = $(L_MINIMAL) $(CORE_CONNECTION_LIB) -lssl -lcrypto
 # same postgres + memory modules as aimee-kb, so it no longer routes every
 # store-bound call through the kb client socket. Keep the audit hardening flags
 # on this newer direct-store topology.
-L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
-L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
+L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 
 # --- Platform sources (posix/ and linux/) ---
 # PLATFORM_AGENT_SRCS: agent-layer platform files that depend on LIB_AGENT functions
@@ -432,7 +432,8 @@ OURO_RING_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-ring.a
 OURO_AUDIT_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
 OURO_CODEC_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
 OURO_CONNECTION_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
-$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
+OURO_PLATFORM_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-platform.a
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB) $(OURO_PLATFORM_LIB): ;
 else
 OURO_RING_PKGCONFIG := $(shell OURO_RING_CC='$(CC)' OURO_RING_CFLAGS='$(PIC_FLAGS) $(EXTRA_C_FLAGS)' \
                          python3 ../scripts/provide_ouroboros_ring.py build/deps/ouroboros-ring)
@@ -447,6 +448,7 @@ OURO_RING_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-ring)/libou
 OURO_AUDIT_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-audit)/libouroboros-audit.a
 OURO_CODEC_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-codec)/libouroboros-codec.a
 OURO_CONNECTION_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-connection)/libouroboros-connection.a
+OURO_PLATFORM_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-platform)/libouroboros-platform.a
 endif
 export AIMEE_CORE_REQUIRED_VERSION := $(strip $(shell sed -n '1p' core/VERSION))
 AIMEE_CORE_PREFIX ?=
@@ -1361,7 +1363,7 @@ $(BINARY): $(CLI_OBJS) $(CLIENT_SUPPORT_OBJS) $(CORE_CONNECTION_LIB)
 THINCLIENT_LIBRARY_INPUTS = $(filter cli_client.c cli_chat_stream.c %/session_event.c,$(CLI_SRCS)) $(IR_BASE_SRCS) aimee_home.c aimee_sha256.c vendor/cJSON.c $(CORE_CONNECTION_SRCS)
 $(THINCLIENT_LIBRARY): Makefile $(THINCLIENT_LIBRARY_INPUTS) $(wildcard headers/*.h modules/ir/include/aimee/ir/*.h core/connection/*.h core/connection/include/aimee/core/connection/*.h vendor/headers/*.h) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB))
 	@mkdir -p $(dir $@)
-	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
+	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
 $(THINCLIENT_PC): $(THINCLIENT_LIBRARY) Makefile
 	@mkdir -p $(dir $@)
 	@printf '%s\n' 'prefix=$(abspath $(dir $(THINCLIENT_LIBRARY)))' 'libdir=$${prefix}' 'includedir=$(abspath headers)' '' 'Name: aimee-client' 'Description: Shared Aimee thinclient transport' 'Version: 1.0.0' 'Libs: -L$${libdir} -laimee-client' 'Cflags: -I$${includedir}' > $@
