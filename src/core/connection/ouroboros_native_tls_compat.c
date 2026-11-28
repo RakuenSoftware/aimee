@@ -37,27 +37,23 @@ static const char *aimee_default_tls_home(void)
    return n > 0 && (size_t)n < sizeof(path) ? path : NULL;
 }
 
+static void bridge_ouro_env_default(const char *ouro_var, const char *val)
+{
+   if (!val || !val[0])
+      return;
+#ifdef _WIN32
+   if (!getenv(ouro_var))
+      _putenv_s(ouro_var, val);
+#else
+   setenv(ouro_var, val, 0);
+#endif
+}
+
 static void aimee_tls_bridge_env(void)
 {
    ouro_native_tls_set_home_resolver(aimee_default_tls_home);
-   const char *insec = getenv("AIMEE_TLS_INSECURE");
-   if (insec && insec[0] && !getenv("OURO_TLS_INSECURE"))
-   {
-#ifdef _WIN32
-      _putenv_s("OURO_TLS_INSECURE", insec);
-#else
-      setenv("OURO_TLS_INSECURE", insec, 0);
-#endif
-   }
-   const char *p12 = getenv("AIMEE_TLS_CLIENT_P12_PASS");
-   if (p12 && p12[0] && !getenv("OURO_TLS_CLIENT_P12_PASS"))
-   {
-#ifdef _WIN32
-      _putenv_s("OURO_TLS_CLIENT_P12_PASS", p12);
-#else
-      setenv("OURO_TLS_CLIENT_P12_PASS", p12, 0);
-#endif
-   }
+   bridge_ouro_env_default("OURO_TLS_INSECURE", getenv("AIMEE_TLS_INSECURE"));
+   bridge_ouro_env_default("OURO_TLS_CLIENT_P12_PASS", getenv("AIMEE_TLS_CLIENT_P12_PASS"));
 }
 
 aimee_tls_t *aimee_tls_connect(int fd, const char *host)

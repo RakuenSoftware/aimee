@@ -12,6 +12,7 @@
 #include <ouroboros/connection/http1.h>
 #include <ouroboros/connection/socket.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 int aimee_core_credential_equal(const char *left, const char *right)
@@ -214,8 +215,21 @@ void aimee_core_http1_response_free(aimee_core_http1_response_t *response)
    copy_resp_from_ouro(response, &orsp);
 }
 
+static void bridge_ouro_net_debug(const char *ouro_var, const char *val)
+{
+   if (!val || !val[0])
+      return;
+#ifdef _WIN32
+   if (!getenv(ouro_var))
+      _putenv_s(ouro_var, val);
+#else
+   setenv(ouro_var, val, 0);
+#endif
+}
+
 int aimee_core_socket_connect(const char *host, const char *port, int timeout_ms)
 {
+   bridge_ouro_net_debug("OURO_NET_DEBUG", getenv("AIMEE_NET_DEBUG"));
    return ouro_socket_connect(host, port, timeout_ms);
 }
 
@@ -249,6 +263,7 @@ aimee_core_result_t aimee_core_socket_connect_controlled(const char *host, const
                                                          const aimee_core_control_t *control,
                                                          int *out_fd)
 {
+   bridge_ouro_net_debug("OURO_NET_DEBUG", getenv("AIMEE_NET_DEBUG"));
    if (!control)
       return (aimee_core_result_t)ouro_socket_connect_controlled(host, port, flags, NULL, out_fd);
    ouro_io_control_t oc = to_ouro_control(control);
