@@ -219,7 +219,7 @@ $(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 
 # Linker flag sets (layered -- each level adds to the previous)
 L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB)
-L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
+L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
 L_FULL    = $(L_AGENT) $(PAM_LIBS) $(LIBSECRET_LIBS)
 L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
@@ -228,8 +228,8 @@ L_HTTP    = $(L_MINIMAL) $(CORE_CONNECTION_LIB) -lssl -lcrypto
 # same postgres + memory modules as aimee-kb, so it no longer routes every
 # store-bound call through the kb client socket. Keep the audit hardening flags
 # on this newer direct-store topology.
-L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
-L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
+L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
+L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
 
 # --- Platform sources (posix/ and linux/) ---
 # PLATFORM_AGENT_SRCS: agent-layer platform files that depend on LIB_AGENT functions
@@ -429,9 +429,10 @@ else ifneq ($(or $(OURO_RING_DRY_RUN),$(filter lint docs-gen-check,$(MAKECMDGOAL
 C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
 CLIENT_C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
 OURO_RING_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-ring.a
+OURO_AUDIT_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
 OURO_CODEC_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
 OURO_CONNECTION_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
-$(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
 else
 OURO_RING_PKGCONFIG := $(shell OURO_RING_CC='$(CC)' OURO_RING_CFLAGS='$(PIC_FLAGS) $(EXTRA_C_FLAGS)' \
                          python3 ../scripts/provide_ouroboros_ring.py build/deps/ouroboros-ring)
@@ -443,6 +444,7 @@ OURO_RING_CFLAGS_PC := $(shell $(OURO_RING_PC) --cflags ouroboros-ring)
 C_FLAGS += $(OURO_RING_CFLAGS_PC)
 CLIENT_C_FLAGS += $(OURO_RING_CFLAGS_PC)
 OURO_RING_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-ring)/libouroboros-ring.a
+OURO_AUDIT_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-audit)/libouroboros-audit.a
 OURO_CODEC_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-codec)/libouroboros-codec.a
 OURO_CONNECTION_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-connection)/libouroboros-connection.a
 endif
@@ -1416,7 +1418,7 @@ KB_WORM_OBJS = $(OBJDIR)/kb/kb_worm_worker_main.o $(POSTGRES_LOCAL_CLIENT_OBJS) 
                $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS))
 $(KB_WORM): $(KB_WORM_OBJS)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(HARDEN_L_FLAGS) -lsqlite3 -lcrypto -lpthread $(EXTRA_L_FLAGS)
+	$(CC) -o $@ $^ $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lcrypto -lpthread $(EXTRA_L_FLAGS)
 
 $(KB_RESOLVER): kb/http/kb_http_resolver.c kb/http/kb_http_resolver_protocol.h
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
