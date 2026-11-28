@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -65,6 +66,18 @@ func init() {
 			if ouroPrefix == "" {
 				ouroPrefix = filepath.Join(src, "build", "deps", "ouroboros-ring", "current")
 			}
+			ouroCodecLib := filepath.Join(ouroPrefix, "lib", "libouroboros-codec.a")
+			if _, err := os.Stat(ouroCodecLib); err != nil {
+				cmd := exec.Command("python3", filepath.Join(root, "scripts", "provide_ouroboros_ring.py"), filepath.Join(src, "build", "deps", "ouroboros-ring"))
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
+				if err != nil {
+					panic(stderr.String() + string(out) + err.Error())
+				}
+				ouroPrefix = filepath.Dir(filepath.Dir(strings.TrimSpace(string(out))))
+				ouroCodecLib = filepath.Join(ouroPrefix, "lib", "libouroboros-codec.a")
+			}
 			args := []string{"-std=c11", "-D_GNU_SOURCE", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-I" + src, "-I" + filepath.Join(src, "vendor/headers"), "-I" + filepath.Join(src, "headers"), "-I" + filepath.Join(src, "core/codec/include"), "-I" + filepath.Join(src, "modules/ir/include"), "-I" + filepath.Join(src, "modules/translation/include"), "-I" + filepath.Join(ouroPrefix, "include"), main}
 			includes, _ := filepath.Glob(filepath.Join(src, "modules", "*", "include"))
 			privateIncludes, _ := filepath.Glob(filepath.Join(src, "modules", "*"))
@@ -82,7 +95,7 @@ func init() {
 			if os.Getenv("AIMEE_CODEC_TEST_SAN") == "1" {
 				args = append(args, "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie")
 			}
-			args = append(args, filepath.Join(ouroPrefix, "lib", "libouroboros-codec.a"), "-lm", "-lcrypto", "-pthread", "-o", binary)
+			args = append(args, ouroCodecLib, "-lm", "-lcrypto", "-pthread", "-o", binary)
 			if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 				panic(string(output) + err.Error())
 			}
