@@ -61,7 +61,11 @@ func init() {
 				panic(err)
 			}
 
-			args := []string{"-std=c11", "-D_GNU_SOURCE", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-I" + src, "-I" + filepath.Join(src, "vendor/headers"), "-I" + filepath.Join(src, "headers"), "-I" + filepath.Join(src, "core/codec/include"), "-I" + filepath.Join(src, "modules/ir/include"), "-I" + filepath.Join(src, "modules/translation/include"), main}
+			ouroPrefix := os.Getenv("OURO_RING_PREFIX")
+			if ouroPrefix == "" {
+				ouroPrefix = filepath.Join(src, "build", "deps", "ouroboros-ring", "current")
+			}
+			args := []string{"-std=c11", "-D_GNU_SOURCE", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-I" + src, "-I" + filepath.Join(src, "vendor/headers"), "-I" + filepath.Join(src, "headers"), "-I" + filepath.Join(src, "core/codec/include"), "-I" + filepath.Join(src, "modules/ir/include"), "-I" + filepath.Join(src, "modules/translation/include"), "-I" + filepath.Join(ouroPrefix, "include"), main}
 			includes, _ := filepath.Glob(filepath.Join(src, "modules", "*", "include"))
 			privateIncludes, _ := filepath.Glob(filepath.Join(src, "modules", "*"))
 			for _, directory := range privateIncludes {
@@ -78,7 +82,7 @@ func init() {
 			if os.Getenv("AIMEE_CODEC_TEST_SAN") == "1" {
 				args = append(args, "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie")
 			}
-			args = append(args, "-lm", "-lcrypto", "-pthread", "-o", binary)
+			args = append(args, filepath.Join(ouroPrefix, "lib", "libouroboros-codec.a"), "-lm", "-lcrypto", "-pthread", "-o", binary)
 			if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 				panic(string(output) + err.Error())
 			}
