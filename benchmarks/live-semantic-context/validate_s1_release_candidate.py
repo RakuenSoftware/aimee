@@ -127,9 +127,10 @@ def build_files_match(candidate_commit: str) -> bool:
         "windows/platform_net.c", "shared/platform_net.c")
     candidate[0] = candidate[0].replace(
         " -Icore/connection/include", " -Icore/codec/include -Icore/types/include -Icore/connection/include")
-    codec = """OURO_CODEC_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
+    codec = """OURO_AUDIT_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
+OURO_CODEC_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
 OURO_CONNECTION_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
-$(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB): ;
 CORE_CODEC_SRCS = core/codec/ouroboros_codec_compat.c
 CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
 CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
@@ -177,6 +178,10 @@ CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
         "$(CORE_CONNECTION_LIB): $(CORE_CONNECTION_OBJS)",
         "$(CORE_CONNECTION_ARCHIVE): $(CORE_CONNECTION_OBJS)",
         1,
+    )
+    candidate[0] = candidate[0].replace(
+        "$(HARDEN_L_FLAGS) -lsqlite3",
+        "$(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3",
     )
     candidate[0] = re.sub(
         r"^(L_MINIMAL|L_CORE)(\s*=.*)$",

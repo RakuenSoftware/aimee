@@ -105,8 +105,9 @@ def audit(schema: str, grants: str, roles: str, c_appender: str, fact_mutation: 
     if "audit_worm_startup_verify" not in server:
         failures.append("server binary: shared WORM startup admission is not enforced")
     if ("int audit_worm_startup_verify" not in worm_store or
-            "audit_worm_verify(" not in worm_store or
-            "audit_worm_checkpoint()" not in worm_store):
+            (("audit_worm_verify(" not in worm_store or
+              "audit_worm_checkpoint()" not in worm_store) and
+             "ouro_worm_startup_verify(" not in worm_store)):
         failures.append("WORM store: shared startup admission implementation is missing")
     target = re.search(r"^\$\(KB_WORM\):([^\n]+)", makefile, re.M)
     if not target or target.group(1).strip() != "$(KB_WORM_OBJS)":
