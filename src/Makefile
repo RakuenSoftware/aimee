@@ -206,25 +206,26 @@ LEAN_OBJDIR = build/obj-lean
 
 CORE_CODEC_SRCS = core/codec/ouroboros_codec_compat.c
 CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
-CORE_CODEC_LIB = $(OBJDIR)/libaimee-core-codec.a
+CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
+CORE_CODEC_LIB = $(CORE_CODEC_ARCHIVE) $(OURO_CODEC_LIB)
 
-$(CORE_CODEC_LIB): $(CORE_CODEC_OBJS)
+$(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
 # Linker flag sets (layered -- each level adds to the previous)
-L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB) $(OURO_CODEC_LIB)
-L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_CODEC_LIB)
+L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB)
+L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
 L_FULL    = $(L_AGENT) $(PAM_LIBS) $(LIBSECRET_LIBS)
-L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(OURO_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
-L_HTTP    = $(L_MINIMAL) -lssl -lcrypto
+L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
+L_HTTP    = $(L_MINIMAL) $(CORE_CONNECTION_LIB) -lssl -lcrypto
 # Server link flags. The daemon owns the store directly: it links libpq and the
 # same postgres + memory modules as aimee-kb, so it no longer routes every
 # store-bound call through the kb client socket. Keep the audit hardening flags
 # on this newer direct-store topology.
-L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_CODEC_LIB)
-L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_CODEC_LIB)
+L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
+L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
 
 # --- Platform sources (posix/ and linux/) ---
 # PLATFORM_AGENT_SRCS: agent-layer platform files that depend on LIB_AGENT functions
@@ -420,7 +421,7 @@ DATA_OBJS = $(DATA_SRCS:%.c=$(OBJDIR)/%.o)
 OURO_RING_MAKE_LETTERS := $(filter-out -%,$(firstword $(MAKEFLAGS)))
 OURO_RING_DRY_RUN := $(findstring n,$(OURO_RING_MAKE_LETTERS))$(findstring q,$(OURO_RING_MAKE_LETTERS))
 ifneq ($(filter clean distclean,$(MAKECMDGOALS)),)
-else ifneq ($(OURO_RING_DRY_RUN),)
+else ifneq ($(or $(OURO_RING_DRY_RUN),$(filter lint,$(MAKECMDGOALS))),)
 C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
 CLIENT_C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
 OURO_RING_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-ring.a
@@ -450,7 +451,7 @@ endif
 C_FLAGS += -I$(AIMEE_CORE_PREFIX)/include
 CORE_CONNECTION_SRCS :=
 CORE_CONNECTION_OBJS :=
-CORE_CONNECTION_LIB := $(AIMEE_CORE_PREFIX)/lib/libaimee-core-connection.a
+CORE_CONNECTION_LIB := $(AIMEE_CORE_PREFIX)/lib/libaimee-core-connection.a $(OURO_CONNECTION_LIB)
 else
 CORE_CONNECTION_SRCS = core/connection/ouroboros_connection_compat.c \
                        core/connection/ouroboros_tls_openssl_compat.c
@@ -458,9 +459,10 @@ ifeq ($(WITH_TLS),1)
 CORE_CONNECTION_SRCS += core/connection/ouroboros_native_tls_compat.c
 endif
 CORE_CONNECTION_OBJS = $(CORE_CONNECTION_SRCS:%.c=$(OBJDIR)/%.o)
-CORE_CONNECTION_LIB = $(OBJDIR)/libaimee-core-connection.a
+CORE_CONNECTION_ARCHIVE = $(OBJDIR)/libaimee-core-connection.a
+CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)
 
-$(CORE_CONNECTION_LIB): $(CORE_CONNECTION_OBJS)
+$(CORE_CONNECTION_ARCHIVE): $(CORE_CONNECTION_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
@@ -1993,7 +1995,7 @@ lint:
 	@fail=""; n=0; \
 	for c in $(LINT_CHECKS); do \
 	  n=$$((n+1)); \
-	  $(MAKE) --no-print-directory BUS_BLAST_RADIUS_FLAGS='$(BUS_BLAST_RADIUS_FLAGS)' "$$c" \
+	  $(MAKE) --no-print-directory OURO_RING_DRY_RUN=1 BUS_BLAST_RADIUS_FLAGS='$(BUS_BLAST_RADIUS_FLAGS)' "$$c" \
 	    || fail="$$fail $$c"; \
 	done; \
 	if [ -n "$$fail" ]; then \
