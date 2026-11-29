@@ -1217,8 +1217,8 @@ static const char *cli_ws_err_message(cJSON *resp)
 /* POST one complete-scan phase for project `name`/`root`, polling the async
  * op-run to completion. A non-NULL batch is adopted/freed. */
 static int cli_ws_ingest_phase(const char *remote, const char *bearer, const char *name,
-                               const char *root, const char *phase, const char *scan_id,
-                               int expected_files, cJSON *batch)
+                               const char *root, const char *branch, const char *phase,
+                               const char *scan_id, int expected_files, cJSON *batch)
 {
    cJSON *body = cJSON_CreateObject();
    if (!body)
@@ -1228,6 +1228,11 @@ static int cli_ws_ingest_phase(const char *remote, const char *bearer, const cha
    }
    cJSON_AddStringToObject(body, "name", name);
    cJSON_AddStringToObject(body, "root", root);
+   if (branch && branch[0])
+   {
+      cJSON_AddStringToObject(body, "branch", branch);
+      cJSON_AddStringToObject(body, "default_branch", branch);
+   }
    cJSON_AddStringToObject(body, "phase", phase);
    cJSON_AddStringToObject(body, "scan_id", scan_id);
    if (strcmp(phase, "seal") == 0)
@@ -1268,6 +1273,7 @@ typedef struct
    const char *bearer;
    const char *base;
    const char *abs_root;
+   const char *branch;
    char scan_id[97];
    cJSON *batch; /* current open batch, or NULL */
    size_t batch_bytes;
@@ -1291,8 +1297,8 @@ static void ws_ingest_flush(ws_ingest_ctx_t *s)
    else
    {
       int batch_no = s->batches + 1;
-      int batch_ok = cli_ws_ingest_phase(s->remote, s->bearer, s->base, s->abs_root, "stage",
-                                         s->scan_id, 0, s->batch) == 0;
+      int batch_ok = cli_ws_ingest_phase(s->remote, s->bearer, s->base, s->abs_root, s->branch,
+                                         "stage", s->scan_id, 0, s->batch) == 0;
       if (batch_ok)
          s->pushed += have;
       else
@@ -1348,6 +1354,11 @@ static int ws_ingest_collect_cb(const char *rel_path, const char *content, void 
 
 static int cli_ws_ingest_root(const char *remote, const char *bearer, const char *abs_root)
 {
+   char ref[1024], branch[64];
+   if (code_collect_check_remote_default_ref(abs_root, ref, sizeof(ref), branch, sizeof(branch),
+                                             g_cli_ws_json_output) != 0)
+      return 0;
+
    char project_name[128];
    if (cli_ws_project_identity(remote, bearer, abs_root, project_name, sizeof(project_name)))
    {
@@ -1356,13 +1367,14 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
    }
 
    if (!g_cli_ws_json_output)
-      printf("indexing project: %s\n", project_name);
+      printf("indexing project: %s (remote ref: %s)\n", project_name, ref);
 
    ws_ingest_ctx_t s = {0};
    s.remote = remote;
    s.bearer = bearer;
    s.base = project_name;
    s.abs_root = abs_root;
+   s.branch = branch;
    static atomic_ullong sequence = 0;
    /* The process id makes the id unique across processes started in the same
     * second: before, each had sequence 1 and so the same id, which the store
@@ -1370,7 +1382,8 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
    snprintf(s.scan_id, sizeof(s.scan_id), "thin-%llu-%llu-%ld", (unsigned long long)time(NULL),
             (unsigned long long)atomic_fetch_add(&sequence, 1) + 1, (long)getpid());
 
-   int begin = cli_ws_ingest_phase(remote, bearer, s.base, abs_root, "begin", s.scan_id, 0, NULL);
+   int begin =
+       cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "begin", s.scan_id, 0, NULL);
    if (begin == 2)
    {
       fprintf(stderr,
@@ -1382,41 +1395,36 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
    if (begin != 0)
       return 1;
 
-   code_collect_files_cb(abs_root, ws_ingest_collect_cb, &s);
+   if (ref[0] ? code_collect_remote_default_cb(abs_root, ref, ws_ingest_collect_cb, &s) < 0
+              : code_collect_files_working_tree_cb(abs_root, ws_ingest_collect_cb, &s) < 0)
+      s.failed++;
    ws_ingest_flush(&s); /* flush the trailing partial batch */
 
    if (s.failed || s.oom)
    {
-      (void)cli_ws_ingest_phase(remote, bearer, s.base, abs_root, "abort", s.scan_id, 0, NULL);
+      (void)cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "abort", s.scan_id, 0,
+                                NULL);
       if (s.oom)
-         fprintf(stderr,
-                 "aimee: ran out of memory building an ingest batch; the scan for '%s' was "
-                 "aborted\n",
+         fprintf(stderr, "aimee: out of memory building ingest batch for '%s'; scan aborted\n",
                  abs_root);
       if (!g_cli_ws_json_output)
          printf("ingested %d file(s) from %s (%d batch%s) — scan aborted\n", s.pushed, abs_root,
                 s.batches, s.batches == 1 ? "" : "es");
       return 1;
    }
-
-   if (cli_ws_ingest_phase(remote, bearer, s.base, abs_root, "seal", s.scan_id, s.pushed, NULL) !=
-       0)
+   if (cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "seal", s.scan_id, s.pushed,
+                           NULL) != 0)
    {
-      (void)cli_ws_ingest_phase(remote, bearer, s.base, abs_root, "abort", s.scan_id, 0, NULL);
+      (void)cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "abort", s.scan_id, 0,
+                                NULL);
       return 1;
    }
-
    if (!g_cli_ws_json_output)
       printf("ingested %d file(s) from %s (%d batch%s)\n", s.pushed, abs_root, s.batches,
              s.batches == 1 ? "" : "es");
    return 0;
 }
 
-/* Ingest a workspace tree as ONE PROJECT PER GIT REPO: code_collect_discover_repos
- * finds each real checkout under abs_root (skipping linked worktrees and symlink
- * cycles) and we ingest each as its own project (cli_ws_ingest_root names a
- * project by its canonical repository identity). Falls back to ingesting abs_root itself when it
- * holds no nested git repo — e.g. adding a single repo directly, or a plain directory. */
 typedef struct
 {
    const char *remote;

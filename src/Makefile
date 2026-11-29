@@ -204,26 +204,32 @@ LEAN_SERVER = ../aimee-server-lean
 LEAN_KB = ../aimee-kb-lean
 LEAN_OBJDIR = build/obj-lean
 
-CORE_CODEC_SRCS = core/codec/base64.c
+CORE_CODEC_SRCS = core/codec/ouroboros_codec_compat.c
 CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
-CORE_CODEC_LIB = $(OBJDIR)/libaimee-core-codec.a
+CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
+CORE_CODEC_LIB = $(CORE_CODEC_ARCHIVE) $(OURO_CODEC_LIB)
 
-$(CORE_CODEC_LIB): $(CORE_CODEC_OBJS)
+# Non-LTO so vendored non-LTO overlays (overlay-link.mk) can always resolve
+# aimee_codec_base64_* symbols across the LTO boundary.
+$(OBJDIR)/core/codec/ouroboros_codec_compat.o: C_FLAGS += -fno-lto
+
+$(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
+	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
 # Linker flag sets (layered -- each level adds to the previous)
-L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB)
-L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
+L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
 L_FULL    = $(L_AGENT) $(PAM_LIBS) $(LIBSECRET_LIBS)
 L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
-L_HTTP    = $(L_MINIMAL) -lssl -lcrypto
+L_HTTP    = $(L_MINIMAL) $(CORE_CONNECTION_LIB) -lssl -lcrypto
 # Server link flags. The daemon owns the store directly: it links libpq and the
 # same postgres + memory modules as aimee-kb, so it no longer routes every
 # store-bound call through the kb client socket. Keep the audit hardening flags
 # on this newer direct-store topology.
-L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
-L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB)
+L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 
 # --- Platform sources (posix/ and linux/) ---
 # PLATFORM_AGENT_SRCS: agent-layer platform files that depend on LIB_AGENT functions
@@ -417,11 +423,17 @@ DATA_OBJS = $(DATA_SRCS:%.c=$(OBJDIR)/%.o)
 # Only the first word of MAKEFLAGS carries single-letter flags, and only when it
 # is not itself a long option such as --no-print-directory.
 OURO_RING_MAKE_LETTERS := $(filter-out -%,$(firstword $(MAKEFLAGS)))
-OURO_RING_DRY_RUN := $(findstring n,$(OURO_RING_MAKE_LETTERS))$(findstring q,$(OURO_RING_MAKE_LETTERS))
+OURO_RING_DRY_RUN ?= $(findstring n,$(OURO_RING_MAKE_LETTERS))$(findstring q,$(OURO_RING_MAKE_LETTERS))
 ifneq ($(filter clean distclean,$(MAKECMDGOALS)),)
-else ifneq ($(OURO_RING_DRY_RUN),)
+else ifneq ($(or $(OURO_RING_DRY_RUN),$(filter lint docs-gen-check,$(MAKECMDGOALS))),)
 C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
+CLIENT_C_FLAGS += -Ibuild/deps/ouroboros-ring/current/include
 OURO_RING_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-ring.a
+OURO_AUDIT_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
+OURO_CODEC_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
+OURO_CONNECTION_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
+OURO_PLATFORM_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-platform.a
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB) $(OURO_PLATFORM_LIB): ;
 else
 OURO_RING_PKGCONFIG := $(shell OURO_RING_CC='$(CC)' OURO_RING_CFLAGS='$(PIC_FLAGS) $(EXTRA_C_FLAGS)' \
                          python3 ../scripts/provide_ouroboros_ring.py build/deps/ouroboros-ring)
@@ -429,8 +441,14 @@ ifeq ($(strip $(OURO_RING_PKGCONFIG)),)
 $(error could not provide an ouroboros ring in the range dependencies/ouroboros-ring.json names; see the message above)
 endif
 OURO_RING_PC = PKG_CONFIG_PATH='$(OURO_RING_PKGCONFIG)' pkg-config
-C_FLAGS += $(shell $(OURO_RING_PC) --cflags ouroboros-ring)
+OURO_RING_CFLAGS_PC := $(shell $(OURO_RING_PC) --cflags ouroboros-ring)
+C_FLAGS += $(OURO_RING_CFLAGS_PC)
+CLIENT_C_FLAGS += $(OURO_RING_CFLAGS_PC)
 OURO_RING_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-ring)/libouroboros-ring.a
+OURO_AUDIT_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-audit)/libouroboros-audit.a
+OURO_CODEC_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-codec)/libouroboros-codec.a
+OURO_CONNECTION_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-connection)/libouroboros-connection.a
+OURO_PLATFORM_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-platform)/libouroboros-platform.a
 endif
 export AIMEE_CORE_REQUIRED_VERSION := $(strip $(shell sed -n '1p' core/VERSION))
 AIMEE_CORE_PREFIX ?=
@@ -442,20 +460,18 @@ endif
 C_FLAGS += -I$(AIMEE_CORE_PREFIX)/include
 CORE_CONNECTION_SRCS :=
 CORE_CONNECTION_OBJS :=
-CORE_CONNECTION_LIB := $(AIMEE_CORE_PREFIX)/lib/libaimee-core-connection.a
+CORE_CONNECTION_LIB := $(AIMEE_CORE_PREFIX)/lib/libaimee-core-connection.a $(OURO_CONNECTION_LIB)
 else
-CORE_CONNECTION_SRCS = core/connection/auth.c core/connection/control.c \
-                  core/connection/endpoint.c core/connection/http1.c \
-                  core/connection/socket.c
-CORE_CONNECTION_SRCS += core/connection/tls_openssl.c
+CORE_CONNECTION_SRCS = core/connection/ouroboros_connection_compat.c \
+                       core/connection/ouroboros_tls_openssl_compat.c
 ifeq ($(WITH_TLS),1)
-CORE_CONNECTION_SRCS += core/connection/native_tls_identity.c core/connection/native_tls_path.c
-CORE_CONNECTION_SRCS += core/connection/native_tls_openssl.c
+CORE_CONNECTION_SRCS += core/connection/ouroboros_native_tls_compat.c
 endif
 CORE_CONNECTION_OBJS = $(CORE_CONNECTION_SRCS:%.c=$(OBJDIR)/%.o)
-CORE_CONNECTION_LIB = $(OBJDIR)/libaimee-core-connection.a
+CORE_CONNECTION_ARCHIVE = $(OBJDIR)/libaimee-core-connection.a
+CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)
 
-$(CORE_CONNECTION_LIB): $(CORE_CONNECTION_OBJS)
+$(CORE_CONNECTION_ARCHIVE): $(CORE_CONNECTION_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
@@ -480,7 +496,7 @@ CORE_SRCS += $(IR_CONTRACT_SRCS)
 # --- Pure client (aimee) ---
 CLIENT_TRANSPORT_SRCS = cli_client.c
 CLIENT_TRANSPORT_OBJS = $(CLIENT_TRANSPORT_SRCS:%.c=$(OBJDIR)/%.o)
-CLI_SRCS = cli_kb_smoke.c cli_argspec.c cli_v1_routes.c cli_v1_routes_d.c cli_native_bridge.c cli_v1_routes_e.c cli_v1_routes_f.c cli_v1_routes_c.c cli_v1_routes_b.c cli_index_bootstrap.c cli_main.c cli_agent_setup.c cli_session_start.c hook_session_token.c session_degraded_notice.c cmd_self_update.c self_update_util.c harness_memory_common.c harness_memory_scope.c harness_memory_audit.c harness_memory_spill.c cli_attention_guard.c client_session_worktree.c session_worktree_key.c cli_code_audit.c cli_css.c cli_chat_stream.c $(CLIENT_TRANSPORT_SRCS) cli_launch.c cli_mcp_serve.c cli_profile.c client_integrations.c client_config.c modules/delegates/delegate_plan.c cmd_profile.c cmd_manuscript.c cmd_optimize.c cli_persona.c cli_roles.c manuscript.c http_uds_client.c aimee_client.c cli_remote.c modules/protocols/acp/acp_server.c modules/workspace/cli_workspace_serve.c modules/workspace/workspace_client_diff.c cli_agent_keys.c cmd_workflow.c
+CLI_SRCS = cli_kb_smoke.c cli_argspec.c cli_v1_routes.c cli_v1_routes_d.c cli_native_bridge.c cli_v1_routes_e.c cli_v1_routes_f.c cli_v1_routes_c.c cli_v1_routes_b.c cli_index_bootstrap.c cli_local_index.c cli_main.c cli_agent_setup.c cli_session_start.c hook_session_token.c session_degraded_notice.c cmd_self_update.c self_update_util.c harness_memory_common.c harness_memory_scope.c harness_memory_audit.c harness_memory_spill.c cli_attention_guard.c client_session_worktree.c session_worktree_key.c cli_code_audit.c cli_css.c cli_chat_stream.c $(CLIENT_TRANSPORT_SRCS) cli_launch.c cli_mcp_serve.c cli_profile.c client_integrations.c client_config.c modules/delegates/delegate_plan.c cmd_profile.c cmd_manuscript.c cmd_optimize.c cli_persona.c cli_roles.c manuscript.c http_uds_client.c aimee_client.c cli_remote.c modules/protocols/acp/acp_server.c modules/workspace/cli_workspace_serve.c modules/workspace/workspace_client_diff.c cli_agent_keys.c cmd_workflow.c
 CLI_SRCS += http_content_encoding.c $(HOOK_IR_SRCS) $(IR_BASE_SRCS) modules/ir/session_event.c modules/ir/request_codec.c
 CLI_SRCS += cli_proxy.c cli_proxy_cmd.c
 CLI_OBJS = $(CLI_SRCS:%.c=$(OBJDIR)/%.o)
@@ -494,7 +510,11 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/cli_code_treesitter.o $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+# Thin client uses the hand-rolled extractors without pulling the vendored
+# tree-sitter grammar archive, even when AIMEE_TREESITTER=1 is set for the KB/server.
+$(OBJDIR)/cli_code_treesitter.o: code_treesitter.c | $(OBJDIR)
+	$(CC) $(filter-out -DAIMEE_TREESITTER,$(C_FLAGS)) -UAIMEE_TREESITTER -c -o $@ $<
 # Canonical identity is filesystem/Git-only; the thin client never links the
 # workspace discovery/context or server store graph.
 WORKSPACE_IDENTITY_OBJS = $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/report_enrichment.o $(OBJDIR)/util_url.o $(OBJDIR)/yaml.o
@@ -1347,7 +1367,7 @@ $(BINARY): $(CLI_OBJS) $(CLIENT_SUPPORT_OBJS) $(CORE_CONNECTION_LIB)
 THINCLIENT_LIBRARY_INPUTS = $(filter cli_client.c cli_chat_stream.c %/session_event.c,$(CLI_SRCS)) $(IR_BASE_SRCS) aimee_home.c aimee_sha256.c vendor/cJSON.c $(CORE_CONNECTION_SRCS)
 $(THINCLIENT_LIBRARY): Makefile $(THINCLIENT_LIBRARY_INPUTS) $(wildcard headers/*.h modules/ir/include/aimee/ir/*.h core/connection/*.h core/connection/include/aimee/core/connection/*.h vendor/headers/*.h) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB))
 	@mkdir -p $(dir $@)
-	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
+	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
 $(THINCLIENT_PC): $(THINCLIENT_LIBRARY) Makefile
 	@mkdir -p $(dir $@)
 	@printf '%s\n' 'prefix=$(abspath $(dir $(THINCLIENT_LIBRARY)))' 'libdir=$${prefix}' 'includedir=$(abspath headers)' '' 'Name: aimee-client' 'Description: Shared Aimee thinclient transport' 'Version: 1.0.0' 'Libs: -L$${libdir} -laimee-client' 'Cflags: -I$${includedir}' > $@
@@ -1376,7 +1396,7 @@ $(DELEGATE_EGRESS): $(DELEGATE_EGRESS_GO_SRCS)
 # transport), so no extra net/tls/uds objects are needed here.
 $(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_MEMORY_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/aimee_client.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(L_SERVER)
+	$(CC) -o $@ $^ $(L_SERVER) $(CORE_CODEC_LIB)
 
 # KB service (KB_STORE-facing sidecar; pgvector lives inside KB_STORE)
 #
@@ -1390,7 +1410,7 @@ $(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS)
 # util (openssl + platform_random only), so the kb sidecar links it directly.
 $(KB): $(KB_OBJS) $(KB_SYNTHESIS_OBJS) $(OBJDIR)/dashboard_kb.o $(OBJDIR)/server/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o $(KB_BEDROCK_IR_OBJS) $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) $(KB_KB_STORE_HOST_ADAPTER_OBJS) $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(KB_MCP_OBJS) $(TS_VENDOR_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(OBJDIR)/kb/kb_mcp_audit_bridge.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB) | $(KB_RESOLVER)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(L_KB) $(KB_TPM2_LDLIBS) $(KB_PKCS11_LDLIBS)
+	$(CC) -o $@ $^ $(L_KB) $(CORE_CODEC_LIB) $(KB_TPM2_LDLIBS) $(KB_PKCS11_LDLIBS)
 
 # Dedicated WORM consumer. It links the exact SQLite WORM implementation used
 # by aimee-server plus its leaf crypto/JSON helpers and private PostgreSQL
@@ -1404,7 +1424,7 @@ KB_WORM_OBJS = $(OBJDIR)/kb/kb_worm_worker_main.o $(POSTGRES_LOCAL_CLIENT_OBJS) 
                $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS))
 $(KB_WORM): $(KB_WORM_OBJS)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -o $@ $^ $(HARDEN_L_FLAGS) -lsqlite3 -lcrypto -lpthread $(EXTRA_L_FLAGS)
+	$(CC) -o $@ $^ $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lcrypto -lpthread $(EXTRA_L_FLAGS)
 
 $(KB_RESOLVER): kb/http/kb_http_resolver.c kb/http/kb_http_resolver_protocol.h
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
@@ -1988,7 +2008,7 @@ lint:
 	@fail=""; n=0; \
 	for c in $(LINT_CHECKS); do \
 	  n=$$((n+1)); \
-	  $(MAKE) --no-print-directory BUS_BLAST_RADIUS_FLAGS='$(BUS_BLAST_RADIUS_FLAGS)' "$$c" \
+	  $(MAKE) --no-print-directory OURO_RING_DRY_RUN=1 BUS_BLAST_RADIUS_FLAGS='$(BUS_BLAST_RADIUS_FLAGS)' "$$c" \
 	    || fail="$$fail $$c"; \
 	done; \
 	if [ -n "$$fail" ]; then \

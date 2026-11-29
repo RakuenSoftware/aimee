@@ -55,10 +55,12 @@ int handle_config_get(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 
    const char *key = jo_str(req, "key", "");
    if (!key || !key[0])
-      return server_send_error(conn, "usage: aimee config get <key>", NULL);
+      return server_send_error_kind(conn, SERVER_ERR_INVALID_ARGUMENT,
+                                    "usage: aimee config get <key>", NULL);
 
    if (!config_present())
-      return server_send_error(conn, "config: could not load configuration", NULL);
+      return server_send_error_kind(conn, SERVER_ERR_UNAVAILABLE,
+                                    "config: could not load configuration", NULL);
 
    int secret = config_client_key_is_secret(key);
    cJSON *resp = jo_ok();
@@ -75,7 +77,7 @@ int handle_config_get(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
       if (!value)
       {
          cJSON_Delete(resp);
-         return server_send_error(conn, "config: unknown key", NULL);
+         return server_send_error_kind(conn, SERVER_ERR_NOT_FOUND, "config: unknown key", NULL);
       }
    }
    cJSON_AddItemToObject(resp, "value", value);

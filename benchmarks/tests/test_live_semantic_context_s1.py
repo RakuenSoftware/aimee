@@ -65,7 +65,13 @@ def historical_release_source(path):
 
 
 LIVE_READ_TEXT = Path.read_text
-HISTORICAL_PROTECTED_PATHS = load_release_validator().PROTECTED_PATHS
+_VALIDATOR = load_release_validator()
+# Build manifests are verified by running `make --dry-run` against the live
+# `src/` tree, so keep them on the live tree while pinning historical source
+# files to HISTORICAL_RELEASE.
+HISTORICAL_PROTECTED_PATHS = tuple(
+    p for p in _VALIDATOR.PROTECTED_PATHS if p not in _VALIDATOR.BUILD_PATHS
+)
 
 
 def historical_protected_text(path, *args, **kwargs):

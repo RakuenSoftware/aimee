@@ -311,7 +311,7 @@
         },
         {
           "path": "Dockerfile.authority-bootstrap",
-          "sha256": "a78a85645d5be52957b37b6dce9b0a8d0344ef867efc45817c4016f154eb060f"
+          "sha256": "5b195f5984a1dc4bfc65e9a7cb25dce3ce882dfdb7aa4f663455b354967ec62e"
         },
         {
           "path": "Dockerfile.control-web",
@@ -606,6 +606,10 @@
           "sha256": "25fe19be77649d667b40b5010cc8a9a9909cac3039b7daec6ff91819aca6c45a"
         },
         {
+          "path": "src/headers/cli_local_index.h",
+          "sha256": "593da88a31184873a902572944da678aa817f3517cb9c9c7d8014c8aa86d024d"
+        },
+        {
           "path": "src/headers/cli_marshal_defs.h",
           "sha256": "7d7426f6b9016a38f684e3e28679d3fbd0a14640056a83edfeb7dc820d06b824"
         },
@@ -699,7 +703,11 @@
         },
         {
           "path": "src/headers/code_collect.h",
-          "sha256": "8c3ef822b56a8806b31d84a8a70931fb091b720068cf9ec91fbd970846fa352e"
+          "sha256": "b018e9f44b621fc5d0265248aff77aaa92d0fccc0e583f2c31d889b1edf6dd45"
+        },
+        {
+          "path": "src/headers/code_extractors.h",
+          "sha256": "6e887f0e04934acf4a65482d5c4f32bc6fbd115d0c61077184fadec573d34700"
         },
         {
           "path": "src/headers/code_match.h",
@@ -2160,7 +2168,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "cf00675f9159a20d210599e1cd4e0706444d4846ace074890b033b79053288a5",
+      "sha256": "b7289448f86e089e8921696d24430707a6b50e3dc49d86b470ee118ba1c7033b",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

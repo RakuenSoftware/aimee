@@ -127,16 +127,66 @@ def build_files_match(candidate_commit: str) -> bool:
         "windows/platform_net.c", "shared/platform_net.c")
     candidate[0] = candidate[0].replace(
         " -Icore/connection/include", " -Icore/codec/include -Icore/types/include -Icore/connection/include")
-    codec = """CORE_CODEC_SRCS = core/codec/base64.c
+    codec = """OURO_AUDIT_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
+OURO_CODEC_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-codec.a
+OURO_CONNECTION_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-connection.a
+OURO_PLATFORM_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-platform.a
+$(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB) $(OURO_PLATFORM_LIB): ;
+CORE_CODEC_SRCS = core/codec/ouroboros_codec_compat.c
 CORE_CODEC_OBJS = $(CORE_CODEC_SRCS:%.c=$(OBJDIR)/%.o)
-CORE_CODEC_LIB = $(OBJDIR)/libaimee-core-codec.a
-$(CORE_CODEC_LIB): $(CORE_CODEC_OBJS)
+CORE_CODEC_ARCHIVE = $(OBJDIR)/libaimee-core-codec.a
+CORE_CODEC_LIB = $(CORE_CODEC_ARCHIVE) $(OURO_CODEC_LIB)
+$(OBJDIR)/core/codec/ouroboros_codec_compat.o: C_FLAGS += -fno-lto
+$(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
+\t@mkdir -p $(dir $@)
 \t$(AR) rcs $@ $^
 """
     candidate[0] = candidate[0].replace("include tests/Rules.mk", codec + "\ninclude tests/Rules.mk")
+    # Connection and codec implementations moved into ouroboros-ring (v0.5.1),
+    # leaving thin compatibility wrappers in core/{codec,connection}/ and linking
+    # the installed ouroboros-{codec,connection} archives. Model the exact source
+    # and archive rules in the frozen build; every other command/flag must match.
+    old_conn = """CORE_CONNECTION_SRCS = core/connection/auth.c core/connection/control.c \\
+                  core/connection/endpoint.c core/connection/http1.c \\
+                  core/connection/socket.c
+ifneq ($(OS),Windows_NT)
+CORE_CONNECTION_SRCS += core/connection/tls_openssl.c
+endif
+ifeq ($(WITH_TLS),1)
+CORE_CONNECTION_SRCS += core/connection/native_tls_identity.c core/connection/native_tls_path.c
+ifeq ($(OS),Windows_NT)
+CORE_CONNECTION_SRCS += core/connection/native_tls_schannel.c
+else ifeq ($(shell uname -s),Darwin)
+CORE_CONNECTION_SRCS += core/connection/native_tls_securetransport.c
+else
+CORE_CONNECTION_SRCS += core/connection/native_tls_openssl.c
+endif
+endif
+CORE_CONNECTION_OBJS = $(CORE_CONNECTION_SRCS:%.c=$(OBJDIR)/%.o)
+CORE_CONNECTION_LIB = $(OBJDIR)/libaimee-core-connection.a"""
+    new_conn = """CORE_CONNECTION_SRCS = core/connection/ouroboros_connection_compat.c \\
+                       core/connection/ouroboros_tls_openssl_compat.c
+ifeq ($(WITH_TLS),1)
+CORE_CONNECTION_SRCS += core/connection/ouroboros_native_tls_compat.c
+endif
+CORE_CONNECTION_OBJS = $(CORE_CONNECTION_SRCS:%.c=$(OBJDIR)/%.o)
+CORE_CONNECTION_ARCHIVE = $(OBJDIR)/libaimee-core-connection.a
+CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
+    if old_conn not in candidate[0]:
+        return False
+    candidate[0] = candidate[0].replace(old_conn, new_conn, 1)
+    candidate[0] = candidate[0].replace(
+        "$(CORE_CONNECTION_LIB): $(CORE_CONNECTION_OBJS)",
+        "$(CORE_CONNECTION_ARCHIVE): $(CORE_CONNECTION_OBJS)",
+        1,
+    )
+    candidate[0] = candidate[0].replace(
+        "$(HARDEN_L_FLAGS) -lsqlite3",
+        "$(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3",
+    )
     candidate[0] = re.sub(
         r"^(L_MINIMAL|L_CORE)(\s*=.*)$",
-        lambda match: match[0] + " $(CORE_CODEC_LIB)", candidate[0], flags=re.MULTILINE)
+        lambda match: match[0] + " $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)", candidate[0], flags=re.MULTILINE)
     candidate[1] = candidate[1].replace(
         "$(TEST_TARGETS): | $(CORE_CONNECTION_LIB)",
         "$(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)")

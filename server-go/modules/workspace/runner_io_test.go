@@ -392,3 +392,45 @@ func TestRunnerChannelIsPrivateAndCloses(t *testing.T) {
 		t.Fatal("closed channel still open")
 	}
 }
+
+// A runner that claims an op and then stalls without responding must time out
+// at ioResponseTimeout and clear pending/inflight rather than pinning the tree
+// for the 600s outer RPC deadline.
+func TestRunnerIOTimeoutClearsStalledInflightOp(t *testing.T) {
+	reset()
+	prev := ioResponseTimeout
+	ioResponseTimeout = 80 * time.Millisecond
+	defer func() { ioResponseTimeout = prev }()
+
+	call(t, RunnerOpRegister, "/srv/stalled")
+	r := runnerFor("/srv/stalled")
+	r.markServing()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var status ring.ModuleStatus
+	go func() {
+		defer wg.Done()
+		_, status = io(IOOpSubmit, "/srv/stalled", []byte("git-pr"))
+	}()
+
+	// Claim the op, then drop without calling IOOpRespond.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		next, pollStatus := io(IOOpPoll, "/srv/stalled", nil)
+		if pollStatus == ring.ModuleStatusOK && len(next) > 0 {
+			break
+		}
+	}
+
+	wg.Wait()
+	if status != ring.ModuleStatusCancelled {
+		t.Fatalf("stalled submit status = %d, want Cancelled", status)
+	}
+	r.mu.Lock()
+	leaked := r.inflight != nil || r.pending != nil
+	r.mu.Unlock()
+	if leaked {
+		t.Fatal("timed-out op left pending/inflight set on rendezvous")
+	}
+}
