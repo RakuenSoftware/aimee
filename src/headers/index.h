@@ -2,6 +2,7 @@
 #define DEC_INDEX_H 1
 
 #include "aimee.h" /* MAX_PATH_LEN, MAX_FILE_SIZE, ... */
+#include "code_extractors.h"
 
 typedef struct
 {
@@ -49,20 +50,7 @@ typedef struct
    char kind[32];
 } term_hit_t;
 
-typedef struct
-{
-   char name[128];
-   char kind[32];
-   int line;     /* 1-based definition (start) line */
-   int line_end; /* 1-based last line of the symbol body (>= line; 0 if unknown) */
-} definition_t;
-
-typedef struct
-{
-   char caller[128]; /* calling function name (empty if at file scope) */
-   char callee[128]; /* called function/method name */
-   int line;
-} call_ref_t;
+/* definition_t and call_ref_t are defined in code_extractors.h */
 
 typedef struct
 {

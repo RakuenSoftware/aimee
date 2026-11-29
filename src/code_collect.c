@@ -790,6 +790,88 @@ int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx)
    return count;
 }
 
+int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx)
+{
+   if (!root || !root[0] || !cb)
+      return 0;
+   int count = 0;
+   code_collect_walk(root, NULL, cb, ctx, &count);
+   return count;
+}
+
+static int ref_to_branch_name(const char *ref, char *branch_out, size_t branch_cap)
+{
+   if (!ref || !ref[0])
+      return -1;
+   const char *b = ref;
+   if (strncmp(b, "refs/remotes/origin/", 20) == 0)
+      b += 20;
+   else if (strncmp(b, "refs/heads/", 11) == 0)
+      b += 11;
+   else if (strncmp(b, "origin/", 7) == 0)
+      b += 7;
+   if (!b[0])
+      return -1;
+   if (branch_out && branch_cap > 0)
+      snprintf(branch_out, branch_cap, "%s", b);
+   return 0;
+}
+
+int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_cap,
+                                    char *branch_out, size_t branch_cap, char *reason_out,
+                                    size_t reason_cap)
+{
+   if (ref_out && ref_cap)
+      ref_out[0] = '\0';
+   if (branch_out && branch_cap)
+      branch_out[0] = '\0';
+   if (reason_out && reason_cap)
+      reason_out[0] = '\0';
+   if (!root || !root[0])
+   {
+      if (reason_out && reason_cap)
+         snprintf(reason_out, reason_cap, "missing repository root");
+      return -1;
+   }
+   int gk = code_git_kind(root);
+   if (gk == 2)
+   {
+      if (reason_out && reason_cap)
+         snprintf(reason_out, reason_cap,
+                  "linked git worktree; remote index only accepts default-branch repositories");
+      return -1;
+   }
+   if (gk == 0)
+   {
+      if (reason_out && reason_cap)
+         snprintf(reason_out, reason_cap,
+                  "not a git repository; remote index only accepts default-branch repositories");
+      return -1;
+   }
+   char ref[1024];
+   if (git_resolve_default_ref(root, ref, sizeof(ref)) != 0 ||
+       ref_to_branch_name(ref, branch_out, branch_cap) != 0)
+   {
+      if (reason_out && reason_cap)
+         snprintf(reason_out, reason_cap,
+                  "no resolvable default branch (origin/HEAD unset and no main/master)");
+      return -1;
+   }
+   if (ref_out && ref_cap)
+      snprintf(ref_out, ref_cap, "%s", ref);
+   return 0;
+}
+
+int code_collect_remote_default_cb(const char *root, const char *ref, code_collect_file_cb cb,
+                                   void *ctx)
+{
+   if (!root || !root[0] || !ref || !ref[0] || !cb)
+      return -1;
+   int count = 0;
+   int rc = code_collect_from_git(root, ref, cb, ctx, &count);
+   return rc >= 0 ? count : -1;
+}
+
 /* Array-append callback: collect every file into a cJSON array (no cap). Used by
  * the server-side local scan, which pushes the result in a single request. */
 static int code_collect_append_cb(const char *rel_path, const char *content, void *ctx)
@@ -876,6 +958,39 @@ int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx)
    (void)cb;
    (void)ctx;
    return 0;
+}
+
+int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx)
+{
+   (void)root;
+   (void)cb;
+   (void)ctx;
+   return 0;
+}
+
+int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_cap,
+                                    char *branch_out, size_t branch_cap, char *reason_out,
+                                    size_t reason_cap)
+{
+   (void)root;
+   if (ref_out && ref_cap)
+      ref_out[0] = '\0';
+   if (branch_out && branch_cap)
+      branch_out[0] = '\0';
+   if (reason_out && reason_cap)
+      snprintf(reason_out, reason_cap,
+               "remote default-branch collection unsupported on this platform");
+   return -1;
+}
+
+int code_collect_remote_default_cb(const char *root, const char *ref, code_collect_file_cb cb,
+                                   void *ctx)
+{
+   (void)root;
+   (void)ref;
+   (void)cb;
+   (void)ctx;
+   return -1;
 }
 
 int code_collect_files(const char *root, cJSON *files_arr)

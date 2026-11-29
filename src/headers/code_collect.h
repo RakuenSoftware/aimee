@@ -31,6 +31,25 @@
 typedef int (*code_collect_file_cb)(const char *rel_path, const char *content, void *ctx);
 int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx);
 
+/* Always walk the current working tree on disk (ignores git default-branch
+ * indirection). Used by the local per-repo CLI code index so queries reflect
+ * the exact files currently checked out / edited. */
+int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx);
+
+/* Strict remote-index eligibility gate: succeeds (0) ONLY when `root` is a
+ * real git checkout (not a linked worktree) with a resolvable default branch
+ * ref (origin/HEAD or fallback main/master). Fills `ref_out` (e.g.
+ * "origin/main") and `branch_out` (e.g. "main"). Returns -1 with an
+ * explanation in `reason_out` if not eligible for remote indexing. */
+int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_cap,
+                                    char *branch_out, size_t branch_cap, char *reason_out,
+                                    size_t reason_cap);
+
+/* Collect indexable blobs strictly from `ref` (a resolved default-branch git
+ * ref). Never falls back to the working tree. Returns file count or -1 on error. */
+int code_collect_remote_default_cb(const char *root, const char *ref, code_collect_file_cb cb,
+                                   void *ctx);
+
 /* Convenience wrapper over code_collect_files_cb that appends one
  * {"rel_path","content"} object per file to `files_arr`. Collects the whole
  * tree (no file-count cap); use when the caller pushes the result in one shot
