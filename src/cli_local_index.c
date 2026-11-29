@@ -3,7 +3,6 @@
  * (or $HOME/.cache/aimee/code-index/<hash>.json). */
 #include "platform.h"
 #include "cli_local_index.h"
-#include "aimee_sha256.h"
 #include "cJSON.h"
 #include "client_constants.h"
 #include "code_collect.h"
@@ -12,6 +11,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,11 +80,24 @@ static int find_repo_root(const char *hint, char *out, size_t cap)
    return 0;
 }
 
+static void hash_root_hex(const char *s, char out[33])
+{
+   uint64_t h1 = 14695981039346656037ULL;
+   uint64_t h2 = 0x6c62272e07bb0142ULL;
+   for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+   {
+      h1 ^= (uint64_t)*p;
+      h1 *= 1099511628211ULL;
+      h2 ^= (uint64_t)(*p ^ 0x5aU);
+      h2 *= 1099511628211ULL;
+   }
+   snprintf(out, 33, "%016llx%016llx", (unsigned long long)h1, (unsigned long long)h2);
+}
+
 static int cache_path_for_root(const char *abs_root, char *out, size_t cap)
 {
-   char hash[65];
-   if (aimee_sha256_hex(abs_root, strlen(abs_root), hash) != 0)
-      return -1;
+   char hash[33];
+   hash_root_hex(abs_root, hash);
    const char *xdg = getenv("XDG_CACHE_HOME");
    const char *home = getenv("HOME");
    char dir[PATH_MAX];
@@ -376,7 +389,8 @@ static int load_or_refresh_index(const char *abs_root, int force, cJSON **out_do
                cJSON *it = NULL;
                cJSON_ArrayForEach(it, ofiles)
                {
-                  const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "path"));
+                  const char *p =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "path"));
                   if (p)
                      path_map_put(&old_map, p, it);
                }
@@ -571,10 +585,10 @@ static int cmd_local_find(const char *abs_root, const char *ident, int max_resul
             cJSON *h = cJSON_CreateObject();
             cJSON_AddStringToObject(h, "project", project ? project : "");
             cJSON_AddStringToObject(h, "file_path", fpath ? fpath : "");
-            cJSON_AddNumberToObject(
-                h, "line", cJSON_GetObjectItemCaseSensitive(d, "line")->valuedouble);
-            cJSON_AddNumberToObject(
-                h, "line_end", cJSON_GetObjectItemCaseSensitive(d, "line_end")->valuedouble);
+            cJSON_AddNumberToObject(h, "line",
+                                    cJSON_GetObjectItemCaseSensitive(d, "line")->valuedouble);
+            cJSON_AddNumberToObject(h, "line_end",
+                                    cJSON_GetObjectItemCaseSensitive(d, "line_end")->valuedouble);
             cJSON_AddStringToObject(
                 h, "kind", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "kind")));
             cJSON_AddStringToObject(h, "name", name);
@@ -696,18 +710,18 @@ static int cmd_local_structure(const char *abs_root, const char *file_arg, int j
       cJSON *out = cJSON_CreateObject();
       cJSON_AddStringToObject(out, "mode", "local");
       cJSON_AddStringToObject(out, "file_path", rel);
-      cJSON_AddItemToObject(out, "definitions",
-                            found ? cJSON_Duplicate(
-                                        cJSON_GetObjectItemCaseSensitive(found, "definitions"), 1)
-                                  : cJSON_CreateArray());
-      cJSON_AddItemToObject(out, "imports",
-                            found ? cJSON_Duplicate(
-                                        cJSON_GetObjectItemCaseSensitive(found, "imports"), 1)
-                                  : cJSON_CreateArray());
-      cJSON_AddItemToObject(out, "calls",
-                            found ? cJSON_Duplicate(
-                                        cJSON_GetObjectItemCaseSensitive(found, "calls"), 1)
-                                  : cJSON_CreateArray());
+      cJSON_AddItemToObject(
+          out, "definitions",
+          found ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(found, "definitions"), 1)
+                : cJSON_CreateArray());
+      cJSON_AddItemToObject(
+          out, "imports",
+          found ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(found, "imports"), 1)
+                : cJSON_CreateArray());
+      cJSON_AddItemToObject(
+          out, "calls",
+          found ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(found, "calls"), 1)
+                : cJSON_CreateArray());
       print_json_and_free(out);
    }
    else
@@ -1143,6 +1157,24 @@ static int cmd_local_hybrid(const char *abs_root, const char *query, int max_res
    return 0;
 }
 
+int cli_local_index_check_remote_eligible(const char *abs_root, char *ref_out, size_t ref_cap,
+                                          char *branch_out, size_t branch_cap, int quiet)
+{
+   char reason[256];
+   if (code_collect_remote_default_ref(abs_root, ref_out, ref_cap, branch_out, branch_cap, reason,
+                                       sizeof(reason)) != 0)
+   {
+      if (!quiet)
+         fprintf(stderr,
+                 "aimee: skipping remote code index for '%s' (%s)\n"
+                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
+                 "indexes the current working tree.\n",
+                 abs_root, reason[0] ? reason : "not eligible");
+      return -1;
+   }
+   return 0;
+}
+
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 {
    if (sub_argc < 1 || !sub_argv[0])
@@ -1285,6 +1317,24 @@ int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 }
 
 #else /* !AIMEE_POSIX */
+
+int cli_local_index_check_remote_eligible(const char *abs_root, char *ref_out, size_t ref_cap,
+                                          char *branch_out, size_t branch_cap, int quiet)
+{
+   char reason[256];
+   if (code_collect_remote_default_ref(abs_root, ref_out, ref_cap, branch_out, branch_cap, reason,
+                                       sizeof(reason)) != 0)
+   {
+      if (!quiet)
+         fprintf(stderr,
+                 "aimee: skipping remote code index for '%s' (%s)\n"
+                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
+                 "indexes the current working tree.\n",
+                 abs_root, reason[0] ? reason : "not eligible");
+      return -1;
+   }
+   return 0;
+}
 
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 {

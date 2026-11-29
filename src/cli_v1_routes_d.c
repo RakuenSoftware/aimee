@@ -13,7 +13,8 @@
 #define V1_PROTOCOL_VERSION 1
 #include "util.h"         /* safe_exec_capture (workspace.mirror-sync ships the client diff) */
 #include "aimee_client.h" /* aimee_client_request: transport-agnostic /v1 client (Windows path) */
-#include "code_collect.h" /* code_collect_files + code_collect_discover_repos (thin-client push) */
+#include "code_collect.h"
+#include "cli_local_index.h" /* code_collect_files + code_collect_discover_repos (thin-client push) */
 #include "kb_index_timeouts.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -1354,18 +1355,10 @@ static int ws_ingest_collect_cb(const char *rel_path, const char *content, void 
 
 static int cli_ws_ingest_root(const char *remote, const char *bearer, const char *abs_root)
 {
-   char ref[1024], branch[64], reason[256];
-   if (code_collect_remote_default_ref(abs_root, ref, sizeof(ref), branch, sizeof(branch), reason,
-                                       sizeof(reason)) != 0)
-   {
-      if (!g_cli_ws_json_output)
-         fprintf(stderr,
-                 "aimee: skipping remote code index for '%s' (%s)\n"
-                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
-                 "indexes the current working tree.\n",
-                 abs_root, reason[0] ? reason : "not eligible");
+   char ref[1024], branch[64];
+   if (cli_local_index_check_remote_eligible(abs_root, ref, sizeof(ref), branch, sizeof(branch),
+                                             g_cli_ws_json_output) != 0)
       return 0;
-   }
 
    char project_name[128];
    if (cli_ws_project_identity(remote, bearer, abs_root, project_name, sizeof(project_name)))
@@ -1412,16 +1405,13 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
       (void)cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "abort", s.scan_id, 0,
                                 NULL);
       if (s.oom)
-         fprintf(stderr,
-                 "aimee: ran out of memory building an ingest batch; the scan for '%s' was "
-                 "aborted\n",
+         fprintf(stderr, "aimee: out of memory building ingest batch for '%s'; scan aborted\n",
                  abs_root);
       if (!g_cli_ws_json_output)
          printf("ingested %d file(s) from %s (%d batch%s) — scan aborted\n", s.pushed, abs_root,
                 s.batches, s.batches == 1 ? "" : "es");
       return 1;
    }
-
    if (cli_ws_ingest_phase(remote, bearer, s.base, abs_root, branch, "seal", s.scan_id, s.pushed,
                            NULL) != 0)
    {
@@ -1429,18 +1419,12 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
                                 NULL);
       return 1;
    }
-
    if (!g_cli_ws_json_output)
       printf("ingested %d file(s) from %s (%d batch%s)\n", s.pushed, abs_root, s.batches,
              s.batches == 1 ? "" : "es");
    return 0;
 }
 
-/* Ingest a workspace tree as ONE PROJECT PER GIT REPO: code_collect_discover_repos
- * finds each real checkout under abs_root (skipping linked worktrees and symlink
- * cycles) and we ingest each as its own project (cli_ws_ingest_root names a
- * project by its canonical repository identity). Falls back to ingesting abs_root itself when it
- * holds no nested git repo — e.g. adding a single repo directly, or a plain directory. */
 typedef struct
 {
    const char *remote;
