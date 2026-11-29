@@ -100,7 +100,7 @@ static int cache_path_for_root(const char *abs_root, char *out, size_t cap)
    hash_root_hex(abs_root, hash);
    const char *xdg = getenv("XDG_CACHE_HOME");
    const char *home = getenv("HOME");
-   char dir[PATH_MAX];
+   char dir[PATH_MAX - 64];
    int n;
    if (xdg && xdg[0])
       n = snprintf(dir, sizeof(dir), "%s/aimee/code-index", xdg);

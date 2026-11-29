@@ -1301,7 +1301,7 @@ int cli_index_bootstrap_detached(const char *root)
          dup2(null_fd, STDIN_FILENO);
       dup2(fd, STDOUT_FILENO);
       dup2(fd, STDERR_FILENO);
-      char *const argv[] = {self, "index", "scan", (char *)root, NULL};
+      char *const argv[] = {self, "index", "scan", "--remote", (char *)root, NULL};
       execv(self, argv);
       _exit(127);
    }

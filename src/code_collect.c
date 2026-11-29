@@ -852,6 +852,12 @@ int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_
    if (git_resolve_default_ref(root, ref, sizeof(ref)) != 0 ||
        ref_to_branch_name(ref, branch_out, branch_cap) != 0)
    {
+      /* Unborn `git init` repo (zero commits yet): allow initial upload from
+       * working tree rather than blocking fresh-repo bootstrap. */
+      char head_sha[128];
+      if (git_capture_line(root, "rev-parse --verify --quiet HEAD", head_sha, sizeof(head_sha)) !=
+          0)
+         return 0;
       if (reason_out && reason_cap)
          snprintf(reason_out, reason_cap,
                   "no resolvable default branch (origin/HEAD unset and no main/master)");

@@ -1395,7 +1395,8 @@ static int cli_ws_ingest_root(const char *remote, const char *bearer, const char
    if (begin != 0)
       return 1;
 
-   if (code_collect_remote_default_cb(abs_root, ref, ws_ingest_collect_cb, &s) < 0)
+   if (ref[0] ? code_collect_remote_default_cb(abs_root, ref, ws_ingest_collect_cb, &s) < 0
+              : code_collect_files_working_tree_cb(abs_root, ws_ingest_collect_cb, &s) < 0)
       s.failed++;
    ws_ingest_flush(&s); /* flush the trailing partial batch */
 
