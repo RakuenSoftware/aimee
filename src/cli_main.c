@@ -22,6 +22,7 @@
 #include "client_integrations.h"
 #include "headers/util.h"
 #include "code_collect.h"          /* code_index_install_branch_hook (index watch) */
+#include "cli_local_index.h"       /* local per-repo working-tree code index */
 #include "harness_memory_audit.h"  /* hmem_audit (diagnostic when project unresolved) */
 #include "harness_memory_common.h" /* hmem_resolve_project (client-side project key) */
 #include "hook_session_token.h"
@@ -2352,6 +2353,26 @@ int main(int argc, char **argv)
     * round-trip, so it is handled client-side before the /v1 routing (POSIX-only). */
    if (strcmp(cmd, "index") == 0 && sub_argc >= 1 && strcmp(sub_argv[0], "watch") == 0)
       return cli_index_watch(sub_argc - 1, sub_argv + 1, json_output);
+
+   /* Local-first code indexing against the current working tree (DB-free per-repo
+    * cache under ~/.cache/aimee/code-index/) when targeting a remote server.
+    * Pass `--remote` or `--scope all` to query or push the default branch against
+    * the remote aimee server instead; local UDS servers continue to serve directly. */
+   if (cli_v1_remote_endpoint_is_network() && strcmp(cmd, "index") == 0 && sub_argc >= 1)
+   {
+      int local_rc = cli_local_index_dispatch(sub_argc, sub_argv, json_output);
+      if (local_rc >= 0)
+         return local_rc;
+      /* Strip client-only `--remote` escape hatch before forwarding to /v1. */
+      int w = 0;
+      for (int i = 0; i < sub_argc; i++)
+      {
+         if (sub_argv[i] && strcmp(sub_argv[i], "--remote") == 0)
+            continue;
+         sub_argv[w++] = sub_argv[i];
+      }
+      sub_argc = w;
+   }
 #endif
 
    /* Thin-client workspace push: against a remote (tcp) server the workspace

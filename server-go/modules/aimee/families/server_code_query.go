@@ -141,12 +141,18 @@ func (s *codeStore) searchCode(ctx context.Context, project, query string, limit
  THEN 'ready' ELSE 'rebuilding' END AS readiness,'current_only' AS temporal_coverage
  FROM server_code_projects_current p WHERE ($1='' OR p.name=$1) ORDER BY p.name LIMIT 32) d)`
 		}
-		return reader.codeJSON(ctx, `WITH lexical AS MATERIALIZED (
+		return reader.codeJSON(ctx, `WITH lexical_fts AS MATERIALIZED (
  SELECT project,path,ts_rank_cd(to_tsvector('simple',path||' '||content),plainto_tsquery('simple',$2)) AS rank
  FROM server_code_files_current WHERE ($1='' OR project=$1) AND $2<>'' AND
- (to_tsvector('simple',path||' '||content) @@ plainto_tsquery('simple',$2)
- OR strpos(lower(path||' '||content),lower($2))>0)
+ to_tsvector('simple',path||' '||content) @@ plainto_tsquery('simple',$2)
  ORDER BY rank DESC,project,path LIMIT 32
+), lexical AS MATERIALIZED (
+ SELECT * FROM lexical_fts
+ UNION ALL
+ SELECT project,path,0.01::real AS rank
+ FROM server_code_files_current WHERE NOT EXISTS (SELECT 1 FROM lexical_fts)
+ AND ($1='' OR project=$1) AND $2<>'' AND strpos(lower(path||' '||content),lower($2))>0
+ ORDER BY project,path LIMIT 32
 ), dense AS MATERIALIZED (
  `+denseSQL+`
 ), seeds AS (SELECT * FROM lexical UNION ALL SELECT * FROM dense),
@@ -298,10 +304,33 @@ func (s *codeStore) knownEmbeddings(ctx context.Context, req codeIndexRequest) (
 		paths = append(paths, f.Path)
 		prints = append(prints, f.Fingerprint)
 	}
-	return s.codeJSON(ctx, `SELECT json_build_object('embeddings',COALESCE(json_object_agg(k.path,k.vec),'{}'::json))::text FROM
+	// Chunk lookups so each Postgres json_object_agg text cell stays well under
+	// the 1 MiB module-bus wire limit (~48 vectors * ~10 KiB <= ~480 KiB).
+	const chunkSize = 48
+	merged := make(map[string]json.RawMessage, len(paths))
+	for start := 0; start < len(paths); start += chunkSize {
+		end := start + chunkSize
+		if end > len(paths) {
+			end = len(paths)
+		}
+		raw, err := s.codeJSON(ctx, `SELECT json_build_object('embeddings',COALESCE(json_object_agg(k.path,k.vec),'{}'::json))::text FROM
 (SELECT DISTINCT ON (q.path) q.path, v.embedding::text::json AS vec
    FROM unnest($1::text[],$2::text[]) AS q(path,fingerprint)
    JOIN server_code_file_versions v ON v.fingerprint=q.fingerprint AND v.path=q.path
   WHERE v.embedding IS NOT NULL AND v.embedding_serving=$3
-  ORDER BY q.path) k`, paths, prints, req.EmbeddingServing)
+  ORDER BY q.path) k`, paths[start:end], prints[start:end], req.EmbeddingServing)
+		if err != nil {
+			return nil, err
+		}
+		var part struct {
+			Embeddings map[string]json.RawMessage `json:"embeddings"`
+		}
+		if err := json.Unmarshal(raw, &part); err != nil {
+			return nil, err
+		}
+		for k, v := range part.Embeddings {
+			merged[k] = v
+		}
+	}
+	return json.Marshal(map[string]any{"embeddings": merged})
 }

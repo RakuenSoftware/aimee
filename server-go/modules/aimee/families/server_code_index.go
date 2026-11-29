@@ -52,6 +52,8 @@ type codeIndexRequest struct {
 	Route            string     `json:"route"`
 	Project          string     `json:"project"`
 	Root             string     `json:"root_path"`
+	Branch           string     `json:"branch,omitempty"`
+	DefaultBranch    string     `json:"default_branch,omitempty"`
 	Phase            string     `json:"phase"`
 	ScanID           string     `json:"scan_id"`
 	ExpectedFiles    int        `json:"expected_files"`
@@ -131,9 +133,36 @@ func runtimeCodeIndex(ctx context.Context, db store.DB, fields []string) (uint32
 	}
 	return store.StatusOK, []string{string(raw)}, nil
 }
+func normalizeCodeBranchRef(branch string) string {
+	b := strings.TrimSpace(branch)
+	b = strings.TrimPrefix(b, "refs/remotes/origin/")
+	b = strings.TrimPrefix(b, "refs/heads/")
+	b = strings.TrimPrefix(b, "origin/")
+	return b
+}
+
+// isAllowedRemoteCodeBranch enforces that remote code indexes only retain the
+// repository's default branch (never feature branches or session worktrees) to
+// bound server memory and storage. An empty branch is allowed for legacy
+// callers that predate the field.
+func isAllowedRemoteCodeBranch(branch, defaultBranch string) bool {
+	b := normalizeCodeBranchRef(branch)
+	if b == "" {
+		return true
+	}
+	d := normalizeCodeBranchRef(defaultBranch)
+	return d != "" && b == d
+}
+
 func (s *codeStore) publish(ctx context.Context, db store.DB, r codeIndexRequest) (json.RawMessage, error) {
 	if strings.TrimSpace(r.Project) == "" || strings.TrimSpace(r.Project) != r.Project || len(r.Project) > 127 || r.Root == "" || len(r.Root) > 4096 || len(r.ScanID) > 128 || r.ExpectedFiles < 0 || r.ExpectedFiles > 100000 {
 		return nil, errors.New("invalid code scan identity")
+	}
+	if !isAllowedRemoteCodeBranch(r.Branch, r.DefaultBranch) {
+		return nil, &codeScanRefusal{"branch_not_allowed", "remote code index only accepts the repository's default branch; use local 'aimee index' for the current tree"}
+	}
+	if strings.Contains(r.Root, "/.aimee/worktrees/") {
+		return nil, &codeScanRefusal{"worktree_not_allowed", "remote code index does not accept session worktrees; use local 'aimee index' for the current tree"}
 	}
 	for i := range r.Files {
 		f := &r.Files[i]

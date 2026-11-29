@@ -288,6 +288,11 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_v1_routes_f.c
     ${AIMEE_SRC_DIR}/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli_index_bootstrap.c
+    ${AIMEE_SRC_DIR}/cli_local_index.c
+    ${AIMEE_SRC_DIR}/extractors.c
+    ${AIMEE_SRC_DIR}/extractors_extra.c
+    ${AIMEE_SRC_DIR}/extractors_new_langs.c
+    ${AIMEE_SRC_DIR}/code_treesitter.c
     ${AIMEE_SRC_DIR}/cli_launch.c
     ${AIMEE_SRC_DIR}/cli_proxy.c
     ${AIMEE_SRC_DIR}/cli_proxy_cmd.c

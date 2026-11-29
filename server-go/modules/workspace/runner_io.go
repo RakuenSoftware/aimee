@@ -182,25 +182,44 @@ func (r *rendezvous) drain(invocation ring.ModuleInvocation) ([]byte, bool, bool
 	return r.take(invocation, item)
 }
 
-// take waits for one chunk, clearing the in-flight stream once the last arrives.
+// How long take() waits for the next response chunk from a runner that claimed
+// an op before declaring the op stalled and releasing the slot. Bounded well
+// below the 600s outer MCP RPC deadline so a dropped runner never pins a turn
+// for ten minutes.
+var ioResponseTimeout = 90 * time.Second
+
+// take waits for one chunk, clearing the in-flight stream once the last arrives
+// or when the invocation is cancelled / the runner stalls or closes.
 func (r *rendezvous) take(invocation ring.ModuleInvocation, item *exchange) ([]byte, bool, bool) {
+	waitStart := time.Now()
+	clearInflight := func() {
+		r.mu.Lock()
+		if r.inflight == item {
+			r.inflight = nil
+		}
+		if r.pending == item {
+			r.pending = nil
+		}
+		r.mu.Unlock()
+	}
 	for {
-		if invocation.Cancelled() {
+		if invocation.Cancelled() || r.isClosed() || time.Since(waitStart) > ioResponseTimeout {
+			clearInflight()
 			return nil, false, false
 		}
 		select {
 		case next, open := <-item.chunks:
 			if !open {
+				clearInflight()
 				return nil, false, false // closed out from under us
 			}
 			if next.final {
-				r.mu.Lock()
-				if r.inflight == item {
-					r.inflight = nil
-				}
-				r.mu.Unlock()
+				clearInflight()
 			}
 			return next.payload, !next.final, true
+		case <-r.done:
+			clearInflight()
+			return nil, false, false
 		case <-time.After(ioWaitTick):
 		}
 	}

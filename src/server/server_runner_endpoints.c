@@ -750,6 +750,28 @@ int handle_runner_respond(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
  * server_dispatch on a socketpair and reads the response synchronously: a reply
  * written later on a detached thread is lost ("rpc produced no response"). The
  * op-run worker runs off the listener thread, so blocking here is fine. */
+static const char *normalize_branch_ref(const char *branch)
+{
+   if (!branch)
+      return "";
+   if (strncmp(branch, "refs/remotes/origin/", 20) == 0)
+      return branch + 20;
+   if (strncmp(branch, "refs/heads/", 11) == 0)
+      return branch + 11;
+   if (strncmp(branch, "origin/", 7) == 0)
+      return branch + 7;
+   return branch;
+}
+
+static int remote_code_branch_allowed(const char *branch, const char *default_branch)
+{
+   if (!branch || !branch[0])
+      return 1; /* legacy callers omit branch */
+   if (!default_branch || !default_branch[0])
+      return 0; /* non-empty branch must declare and match the repository's default_branch */
+   return strcmp(normalize_branch_ref(branch), normalize_branch_ref(default_branch)) == 0;
+}
+
 int handle_index_ingest(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;
@@ -757,6 +779,17 @@ int handle_index_ingest(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    const char *root = jo_str(req, "root", NULL);
    if (!name || !name[0] || !root || !root[0])
       return server_send_error(conn, "index.ingest requires both name and root", NULL);
+   const char *branch = jo_str(req, "branch", NULL);
+   const char *default_branch = jo_str(req, "default_branch", NULL);
+   if (!remote_code_branch_allowed(branch, default_branch))
+      return server_send_error(
+          conn,
+          "remote code index only accepts the repository's default branch; use local 'aimee index'",
+          NULL);
+   if (strstr(root, "/.aimee/worktrees/") != NULL)
+      return server_send_error(
+          conn, "remote code index does not accept session worktrees; use local 'aimee index'",
+          NULL);
 
    const char *phase = jo_str(req, "phase", NULL);
    const char *scan_id = jo_str(req, "scan_id", NULL);
