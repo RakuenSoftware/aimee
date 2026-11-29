@@ -311,7 +311,7 @@
         },
         {
           "path": "Dockerfile.authority-bootstrap",
-          "sha256": "a78a85645d5be52957b37b6dce9b0a8d0344ef867efc45817c4016f154eb060f"
+          "sha256": "5b195f5984a1dc4bfc65e9a7cb25dce3ce882dfdb7aa4f663455b354967ec62e"
         },
         {
           "path": "Dockerfile.control-web",
