@@ -127,7 +127,7 @@ class ThinClientIndexScan(unittest.TestCase):
             return ok(request)
 
         self.server.answer = answer
-        done = self.run_client("index", "scan", str(self.repo))
+        done = self.run_client("index", "scan", "--remote", str(self.repo))
         self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertGreater(sum(1 for _ in self.repo.glob("part*.c")) * 200_000 // 600_000, 2,
                            "fixture must need more than two batches")
@@ -143,7 +143,7 @@ class ThinClientIndexScan(unittest.TestCase):
             return ok(request)
 
         self.server.answer = answer
-        done = self.run_client("index", "scan", str(self.repo))
+        done = self.run_client("index", "scan", "--remote", str(self.repo))
         self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("already being indexed by another session", done.stderr)
         self.assertEqual(self.server.phases, ["begin"], "uploaded into a scan another client holds")
@@ -151,7 +151,7 @@ class ThinClientIndexScan(unittest.TestCase):
     def test_first_discovery_indexes_in_the_background_once(self):
         self.server.hold.clear()  # keep the background job's begin in flight
         started = time.monotonic()
-        first = self.run_client("index", "find", "part1", timeout=30)
+        first = self.run_client("index", "find", "--remote", "part1", timeout=30)
         elapsed = time.monotonic() - started
         self.assertNotEqual(first.returncode, 0)
         self.assertIn("indexing it now in the background", first.stderr)
@@ -161,7 +161,7 @@ class ThinClientIndexScan(unittest.TestCase):
         self.assertEqual(len(logs), 1, logs)
 
         # A second session while the job runs: told about it, no second job.
-        second = self.run_client("index", "find", "part2", timeout=30)
+        second = self.run_client("index", "find", "--remote", "part2", timeout=30)
         self.assertIn("being indexed for the first time in the background", second.stderr)
         self.server.hold.set()
         deadline = time.monotonic() + 60

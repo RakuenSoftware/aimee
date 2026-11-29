@@ -799,6 +799,22 @@ int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb
    return count;
 }
 
+static void copy_truncated(char *dst, size_t cap, const char *src)
+{
+   if (!dst || cap == 0)
+      return;
+   if (!src)
+   {
+      dst[0] = '\0';
+      return;
+   }
+   size_t n = strlen(src);
+   if (n >= cap)
+      n = cap - 1;
+   memcpy(dst, src, n);
+   dst[n] = '\0';
+}
+
 static int ref_to_branch_name(const char *ref, char *branch_out, size_t branch_cap)
 {
    if (!ref || !ref[0])
@@ -812,8 +828,7 @@ static int ref_to_branch_name(const char *ref, char *branch_out, size_t branch_c
       b += 7;
    if (!b[0])
       return -1;
-   if (branch_out && branch_cap > 0)
-      snprintf(branch_out, branch_cap, "%s", b);
+   copy_truncated(branch_out, branch_cap, b);
    return 0;
 }
 
@@ -829,23 +844,20 @@ int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_
       reason_out[0] = '\0';
    if (!root || !root[0])
    {
-      if (reason_out && reason_cap)
-         snprintf(reason_out, reason_cap, "missing repository root");
+      copy_truncated(reason_out, reason_cap, "missing repository root");
       return -1;
    }
    int gk = code_git_kind(root);
    if (gk == 2)
    {
-      if (reason_out && reason_cap)
-         snprintf(reason_out, reason_cap,
-                  "linked git worktree; remote index only accepts default-branch repositories");
+      copy_truncated(reason_out, reason_cap,
+                     "linked git worktree; remote index only accepts default-branch repositories");
       return -1;
    }
    if (gk == 0)
    {
-      if (reason_out && reason_cap)
-         snprintf(reason_out, reason_cap,
-                  "not a git repository; remote index only accepts default-branch repositories");
+      copy_truncated(reason_out, reason_cap,
+                     "not a git repository; remote index only accepts default-branch repositories");
       return -1;
    }
    char ref[1024];
@@ -858,13 +870,11 @@ int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_
       if (git_capture_line(root, "rev-parse --verify --quiet HEAD", head_sha, sizeof(head_sha)) !=
           0)
          return 0;
-      if (reason_out && reason_cap)
-         snprintf(reason_out, reason_cap,
-                  "no resolvable default branch (origin/HEAD unset and no main/master)");
+      copy_truncated(reason_out, reason_cap,
+                     "no resolvable default branch (origin/HEAD unset and no main/master)");
       return -1;
    }
-   if (ref_out && ref_cap)
-      snprintf(ref_out, ref_cap, "%s", ref);
+   copy_truncated(ref_out, ref_cap, ref);
    return 0;
 }
 
