@@ -63,7 +63,7 @@ static int find_repo_root(const char *hint, char *out, size_t cap)
    snprintf(cur, sizeof(cur), "%s", start);
    for (;;)
    {
-      char gitp[PATH_MAX];
+      char gitp[PATH_MAX + 16];
       int n = snprintf(gitp, sizeof(gitp), "%s/.git", cur);
       struct stat st;
       if (n > 0 && (size_t)n < sizeof(gitp) && stat(gitp, &st) == 0)
@@ -144,7 +144,7 @@ static char *read_file_all(const char *path, size_t max_bytes, size_t *len_out)
 
 static int write_file_atomic(const char *path, const char *data, size_t len)
 {
-   char tmp[PATH_MAX];
+   char tmp[PATH_MAX + 32];
    int n = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
    if (n <= 0 || (size_t)n >= sizeof(tmp))
       return -1;
@@ -313,7 +313,7 @@ typedef struct
 static int local_scan_cb(const char *rel_path, const char *content, void *vctx)
 {
    scan_ctx_t *ctx = (scan_ctx_t *)vctx;
-   char full[PATH_MAX];
+   char full[PATH_MAX * 2];
    int n = snprintf(full, sizeof(full), "%s/%s", ctx->abs_root, rel_path);
    if (n <= 0 || (size_t)n >= sizeof(full))
       return 0;
@@ -753,7 +753,7 @@ static int cmd_local_span(const char *abs_root, const char *file_arg, int line_s
 {
    char rel[PATH_MAX];
    normalize_rel_path(abs_root, file_arg, rel, sizeof(rel));
-   char full[PATH_MAX];
+   char full[PATH_MAX * 2];
    int n = snprintf(full, sizeof(full), "%s/%s", abs_root, rel);
    if (n <= 0 || (size_t)n >= sizeof(full))
       return 1;
@@ -1085,7 +1085,7 @@ static int cmd_local_hybrid(const char *abs_root, const char *query, int max_res
          const char *fpath = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "path"));
          if (!fpath)
             continue;
-         char full[PATH_MAX];
+         char full[PATH_MAX * 2];
          int n = snprintf(full, sizeof(full), "%s/%s", abs_root, fpath);
          if (n <= 0 || (size_t)n >= sizeof(full))
             continue;
@@ -1159,6 +1159,9 @@ static int cmd_local_hybrid(const char *abs_root, const char *query, int max_res
 
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 {
+   const char *native_cli = getenv("AIMEE_NATIVE_CLI");
+   if (native_cli && strcmp(native_cli, "1") == 0)
+      return -1;
    if (sub_argc < 1 || !sub_argv[0])
       return -1;
    const char *sub = sub_argv[0];
