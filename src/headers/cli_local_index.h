@@ -14,9 +14,4 @@
  *          `--scope all`, or a subcommand that requires server/MCP execution). */
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output);
 
-/* Validate that `abs_root` is eligible for remote default-branch indexing;
- * prints a skip notice (unless `quiet` is non-zero) and returns -1 if not. */
-int cli_local_index_check_remote_eligible(const char *abs_root, char *ref_out, size_t ref_cap,
-                                          char *branch_out, size_t branch_cap, int quiet);
-
 #endif /* CLI_LOCAL_INDEX_H */

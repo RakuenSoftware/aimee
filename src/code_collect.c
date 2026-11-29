@@ -1009,3 +1009,21 @@ int code_collect_discover_repos(const char *root, code_collect_repo_cb cb, void 
 }
 
 #endif /* AIMEE_POSIX */
+
+int code_collect_check_remote_default_ref(const char *root, char *ref_out, size_t ref_cap,
+                                          char *branch_out, size_t branch_cap, int quiet)
+{
+   char reason[256];
+   if (code_collect_remote_default_ref(root, ref_out, ref_cap, branch_out, branch_cap, reason,
+                                       sizeof(reason)) != 0)
+   {
+      if (!quiet)
+         fprintf(stderr,
+                 "aimee: skipping remote code index for '%s' (%s)\n"
+                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
+                 "indexes the current working tree.\n",
+                 root ? root : "", reason[0] ? reason : "not eligible");
+      return -1;
+   }
+   return 0;
+}

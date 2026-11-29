@@ -1157,24 +1157,6 @@ static int cmd_local_hybrid(const char *abs_root, const char *query, int max_res
    return 0;
 }
 
-int cli_local_index_check_remote_eligible(const char *abs_root, char *ref_out, size_t ref_cap,
-                                          char *branch_out, size_t branch_cap, int quiet)
-{
-   char reason[256];
-   if (code_collect_remote_default_ref(abs_root, ref_out, ref_cap, branch_out, branch_cap, reason,
-                                       sizeof(reason)) != 0)
-   {
-      if (!quiet)
-         fprintf(stderr,
-                 "aimee: skipping remote code index for '%s' (%s)\n"
-                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
-                 "indexes the current working tree.\n",
-                 abs_root, reason[0] ? reason : "not eligible");
-      return -1;
-   }
-   return 0;
-}
-
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 {
    if (sub_argc < 1 || !sub_argv[0])
@@ -1317,24 +1299,6 @@ int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 }
 
 #else /* !AIMEE_POSIX */
-
-int cli_local_index_check_remote_eligible(const char *abs_root, char *ref_out, size_t ref_cap,
-                                          char *branch_out, size_t branch_cap, int quiet)
-{
-   char reason[256];
-   if (code_collect_remote_default_ref(abs_root, ref_out, ref_cap, branch_out, branch_cap, reason,
-                                       sizeof(reason)) != 0)
-   {
-      if (!quiet)
-         fprintf(stderr,
-                 "aimee: skipping remote code index for '%s' (%s)\n"
-                 "  Only the repository's default branch is indexed remotely; local 'aimee index' "
-                 "indexes the current working tree.\n",
-                 abs_root, reason[0] ? reason : "not eligible");
-      return -1;
-   }
-   return 0;
-}
 
 int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
 {

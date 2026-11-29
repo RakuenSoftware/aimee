@@ -13,8 +13,7 @@
 #define V1_PROTOCOL_VERSION 1
 #include "util.h"         /* safe_exec_capture (workspace.mirror-sync ships the client diff) */
 #include "aimee_client.h" /* aimee_client_request: transport-agnostic /v1 client (Windows path) */
-#include "code_collect.h"
-#include "cli_local_index.h" /* code_collect_files + code_collect_discover_repos (thin-client push) */
+#include "code_collect.h" /* code_collect_files + code_collect_discover_repos (thin-client push) */
 #include "kb_index_timeouts.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -1356,7 +1355,7 @@ static int ws_ingest_collect_cb(const char *rel_path, const char *content, void 
 static int cli_ws_ingest_root(const char *remote, const char *bearer, const char *abs_root)
 {
    char ref[1024], branch[64];
-   if (cli_local_index_check_remote_eligible(abs_root, ref, sizeof(ref), branch, sizeof(branch),
+   if (code_collect_check_remote_default_ref(abs_root, ref, sizeof(ref), branch, sizeof(branch),
                                              g_cli_ws_json_output) != 0)
       return 0;
 

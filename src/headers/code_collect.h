@@ -45,6 +45,11 @@ int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_
                                     char *branch_out, size_t branch_cap, char *reason_out,
                                     size_t reason_cap);
 
+/* Convenience wrapper over code_collect_remote_default_ref that prints a skip
+ * notice to stderr (unless `quiet` is non-zero) when `root` is not eligible. */
+int code_collect_check_remote_default_ref(const char *root, char *ref_out, size_t ref_cap,
+                                          char *branch_out, size_t branch_cap, int quiet);
+
 /* Collect indexable blobs strictly from `ref` (a resolved default-branch git
  * ref). Never falls back to the working tree. Returns file count or -1 on error. */
 int code_collect_remote_default_cb(const char *root, const char *ref, code_collect_file_cb cb,
