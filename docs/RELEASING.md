@@ -2,8 +2,8 @@
 
 A release happens when a human approves one. Merging to `main` proposes a version and stops.
 The latest published application release is
-[1.1.4](https://github.com/RakuenSoftware/aimee/releases/tag/v1.1.4); `testing` holds the next
-one, **1.1.5**.
+[1.1.5](https://github.com/RakuenSoftware/aimee/releases/tag/v1.1.5); `testing` holds the next
+one, **1.1.6**.
 
 The automatic 0.2.196 publication exposed why a promotion merge needs a separate release decision.
 It remains marked prerelease. The later **0.3.0 was an intended public release**, published on

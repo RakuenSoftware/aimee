@@ -4,7 +4,7 @@
   "core": {
     "source": "bundled",
     "version": "0.3.1",
-    "source_sha256": "f5ae4c2fd5402b7899a0a301527efd0799a304f95e23c040452b7f5db683fe94"
+    "source_sha256": "1af34f31ce805a9531a46726b743d5fbb036cc09430a44c70b1c0082ec5828b3"
   },
   "modules": [
     {
@@ -207,7 +207,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "5dca57f0d26dbf1c7f0dfc95dd5a7b994259e5537dc2289291ef5639c885423d",
+      "source_sha256": "f5a6fb2aacac57f0fcf88dda70788597d7c3d22eece8a2a0b36d818c06d0ae0d",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 12,
@@ -280,7 +280,7 @@
         "server",
         "kb"
       ],
-      "source_sha256": "55bac441df0ef6f475d0784fb41a7af15f05cb56cdce7865a2742b3766c0a746"
+      "source_sha256": "b7b5531bd4be9e9afbef1ac5f3243eceedfa53c94050080d8fe00ee3cf6a9fcf"
     },
     {
       "id": "execution-policy",
@@ -307,7 +307,7 @@
         "server",
         "kb"
       ],
-      "source_sha256": "bf0a5e0cbf9c3686b0def88ab598656350d8e5ba22bce666412796ad5d1043f1"
+      "source_sha256": "98e66dd37546e5205dec7a7159080a30d348118fae897ba3121c30039a1c87d2"
     },
     {
       "id": "sandbox",
@@ -336,7 +336,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "ab70a29aefd105deca8ceab9591ccba6147f6ff5bbb1454946934b324ba53af9",
+      "source_sha256": "f4bbe4c1957dbbba8fb3a5a461a384c5965c02d32cdafd192c6ccaeb3e874605",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 30,
@@ -397,7 +397,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "9e63e36ff551d52b37cf843505210fd5fce9fa6a05e35f521f4baf2459a0353e",
+      "source_sha256": "31ac885e8640139cb22fac43b92af0b259f94d5174e4c4284e132430e5514974",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 33,
