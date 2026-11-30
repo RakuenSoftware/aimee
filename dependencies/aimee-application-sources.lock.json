@@ -59,7 +59,7 @@
         "server",
         "kb"
       ],
-      "source_sha256": "dd45f2abd9127c1f7c4674e4ed7ed79c84607f95a9952e63c3139f32f7b262a0"
+      "source_sha256": "128e6fa55e7ae40d846a192933ffe7098da83fd2100cb87df28e55910f2779bc"
     },
     {
       "id": "protocols",
@@ -207,7 +207,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "f5a6fb2aacac57f0fcf88dda70788597d7c3d22eece8a2a0b36d818c06d0ae0d",
+      "source_sha256": "481b4b26e64e41544306082e565f9da8da7ee3e3a0f440eb50f420a3a75a1f81",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 12,
