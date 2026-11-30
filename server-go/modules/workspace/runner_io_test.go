@@ -434,3 +434,29 @@ func TestRunnerIOTimeoutClearsStalledInflightOp(t *testing.T) {
 		t.Fatal("timed-out op left pending/inflight set on rendezvous")
 	}
 }
+
+// An idle poll with a bus deadline must exit before the caller's deadline by
+// ioPollDeadlineMargin so the poll goroutine is gone before the client receives
+// have_op:false and dispatches its next command.
+func TestRunnerPollExitsBeforeDeadlineMargin(t *testing.T) {
+	reset()
+	runnerFor(channelA)
+
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		t.Fatal(err)
+	}
+	budget := 500 * time.Millisecond
+	deadline := uint64(now.Nano()) + uint64(budget)
+	start := time.Now()
+	_, status := Handle(ring.ModuleInvocation{StageID: StageRunnerIO, DeadlineNS: deadline},
+		ioRequest(IOOpPoll, channelA, nil))
+	elapsed := time.Since(start)
+	if status != ring.ModuleStatusCancelled {
+		t.Fatalf("idle poll status = %d, want Cancelled", status)
+	}
+	// Must finish at least ~100ms before the 500ms bus deadline (margin is 150ms).
+	if elapsed > budget-100*time.Millisecond {
+		t.Fatalf("idle poll took %v for %v deadline (did not honor safety margin)", elapsed, budget)
+	}
+}

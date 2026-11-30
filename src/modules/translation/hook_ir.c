@@ -59,6 +59,18 @@ void aimee_hook_ir_free(aimee_hook_ir_t *hook)
    free(hook->tool_cwd);
    memset(hook, 0, sizeof *hook);
 }
+static void normalize_antigravity_args(cJSON *input)
+{
+   if (!cJSON_IsObject(input))
+      return;
+   const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(input, "CommandLine");
+   if (cJSON_IsString(cmd) && !cJSON_GetObjectItemCaseSensitive(input, "command"))
+      cJSON_AddStringToObject(input, "command", cmd->valuestring);
+   const cJSON *path = cJSON_GetObjectItemCaseSensitive(input, "Path");
+   if (cJSON_IsString(path) && !cJSON_GetObjectItemCaseSensitive(input, "file_path"))
+      cJSON_AddStringToObject(input, "file_path", path->valuestring);
+}
+
 static int hook_from_object(const cJSON *root, int native, aimee_hook_ir_t *out)
 {
    if (!out)
@@ -71,10 +83,25 @@ static int hook_from_object(const cJSON *root, int native, aimee_hook_ir_t *out)
    out->call.type = AIMEE_BLK_TOOL_USE;
    out->result.type = AIMEE_BLK_TOOL_RESULT;
    int rc = -1;
-   if (text(root, "tool_name", &out->call.tool_name, 1) ||
-       text(root, "tool_use_id", &out->call.tool_id, 0) ||
-       text(root, "namespace", &out->call.tool_namespace, 0) ||
-       text(root, "session_id", &out->session_id, 0) || cwd(root, &out->cwd))
+   const cJSON *ag_call = (native && !cJSON_GetObjectItemCaseSensitive(root, "tool_name"))
+                              ? cJSON_GetObjectItemCaseSensitive(root, "toolCall")
+                              : NULL;
+   if (ag_call && !cJSON_IsObject(ag_call))
+      goto done;
+   if (ag_call)
+   {
+      if (text(ag_call, "name", &out->call.tool_name, 1) ||
+          text(ag_call, "id", &out->call.tool_id, 0) ||
+          text(root, "namespace", &out->call.tool_namespace, 0) ||
+          text(root, "session_id", &out->session_id, 0) || cwd(root, &out->cwd))
+         goto done;
+      if (!out->session_id && text(root, "conversationId", &out->session_id, 0))
+         goto done;
+   }
+   else if (text(root, "tool_name", &out->call.tool_name, 1) ||
+            text(root, "tool_use_id", &out->call.tool_id, 0) ||
+            text(root, "namespace", &out->call.tool_namespace, 0) ||
+            text(root, "session_id", &out->session_id, 0) || cwd(root, &out->cwd))
       goto done;
    char *other = NULL;
    if (text(root, "tool_call_id", &other, 0))
@@ -100,7 +127,8 @@ static int hook_from_object(const cJSON *root, int native, aimee_hook_ir_t *out)
       out->call.tool_namespace = other;
    else
       free(other);
-   const cJSON *input = cJSON_GetObjectItemCaseSensitive(root, "tool_input");
+   const cJSON *input = ag_call ? cJSON_GetObjectItemCaseSensitive(ag_call, "args")
+                                : cJSON_GetObjectItemCaseSensitive(root, "tool_input");
    if (native && cJSON_IsString(input))
    {
       /* Decode a serialized argument object/array exactly once. Opaque string
@@ -119,11 +147,17 @@ static int hook_from_object(const cJSON *root, int native, aimee_hook_ir_t *out)
       out->call.tool_input = input ? cJSON_Duplicate(input, 1) : cJSON_CreateObject();
    if (!out->call.tool_input)
       goto done;
+   if (ag_call)
+      normalize_antigravity_args(out->call.tool_input);
    /* Check nested routing metadata as well, without silently truncating it or
     * conflating it with the outer transport cwd. Host routing owns precedence. */
    if (cJSON_IsObject(out->call.tool_input) && cwd(out->call.tool_input, &out->tool_cwd))
       goto done;
    const cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "tool_response");
+   const cJSON *ag_error =
+       (!result && ag_call) ? cJSON_GetObjectItemCaseSensitive(root, "error") : NULL;
+   if (ag_error && !cJSON_IsString(ag_error))
+      goto done;
    if (result)
    {
       out->result.tool_result = cJSON_Duplicate(result, 1);
@@ -141,6 +175,21 @@ static int hook_from_object(const cJSON *root, int native, aimee_hook_ir_t *out)
           (error && native_error && cJSON_IsTrue(error) != cJSON_IsTrue(native_error)))
          goto done;
       out->result.tool_is_error = cJSON_IsTrue(error) || cJSON_IsTrue(native_error);
+   }
+   else if (ag_error && ag_error->valuestring[0])
+   {
+      out->result.tool_result = cJSON_CreateObject();
+      if (!out->result.tool_result ||
+          !cJSON_AddBoolToObject(out->result.tool_result, "is_error", 1) ||
+          !cJSON_AddStringToObject(out->result.tool_result, "error", ag_error->valuestring))
+         goto done;
+      if (out->call.tool_id)
+      {
+         out->result.tool_id = strdup(out->call.tool_id);
+         if (!out->result.tool_id)
+            goto done;
+      }
+      out->result.tool_is_error = 1;
    }
    rc = 0;
 done:
