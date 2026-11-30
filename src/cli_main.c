@@ -81,9 +81,11 @@ static int client_hook_session_id(const char *payload_sid, char *out, size_t out
 
 int client_hook_payload_session_id(const cJSON *hook_json, char *out, size_t out_len)
 {
-   return client_hook_session_id(
-              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook_json, "session_id")), out,
-              out_len) > 0;
+   const char *sid =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook_json, "session_id"));
+   if (!sid || !sid[0])
+      sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook_json, "conversationId"));
+   return client_hook_session_id(sid, out, out_len) > 0;
 }
 
 /* Emit a structured "server unavailable" error with log path and remediation. */
@@ -840,12 +842,18 @@ static int unsupported_client_command(const char *cmd, const char *subcmd, int j
    return 1;
 }
 
+static int cli_hook_client_is_antigravity(void)
+{
+   const char *client = getenv("AIMEE_HOOK_CLIENT");
+   return client && (strcmp(client, "antigravity") == 0 || strcmp(client, "agy") == 0);
+}
+
 static int cli_hook_client_uses_pretool_json(void)
 {
    const char *client = getenv("AIMEE_HOOK_CLIENT");
    if (client)
       return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
-             strcmp(client, "copilot") == 0;
+             strcmp(client, "copilot") == 0 || cli_hook_client_is_antigravity();
    return getenv("CODEX_THREAD_ID") || getenv("CODEX_SANDBOX") || getenv("CODEX_HOME") ||
           getenv("CODEX_CWD") || getenv("CLAUDE_SESSION_ID");
 }
@@ -854,7 +862,8 @@ static int cli_hook_client_supports_updated_input(void)
 {
    const char *client = getenv("AIMEE_HOOK_CLIENT");
    if (client)
-      return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0;
+      return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
+             cli_hook_client_is_antigravity();
    return getenv("CLAUDE_SESSION_ID") != NULL || getenv("CODEX_THREAD_ID") != NULL ||
           getenv("CODEX_HOME") != NULL;
 }
@@ -862,11 +871,19 @@ static int cli_hook_client_supports_updated_input(void)
 static void emit_pretool_deny_json(const char *reason)
 {
    cJSON *out = cJSON_CreateObject();
-   cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
-   cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
-   cJSON_AddStringToObject(hook_out, "permissionDecision", "deny");
-   cJSON_AddStringToObject(hook_out, "permissionDecisionReason",
-                           reason && reason[0] ? reason : "Blocked by aimee guardrails.");
+   const char *why = reason && reason[0] ? reason : "Blocked by aimee guardrails.";
+   if (cli_hook_client_is_antigravity())
+   {
+      cJSON_AddStringToObject(out, "decision", "deny");
+      cJSON_AddStringToObject(out, "reason", why);
+   }
+   else
+   {
+      cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
+      cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
+      cJSON_AddStringToObject(hook_out, "permissionDecision", "deny");
+      cJSON_AddStringToObject(hook_out, "permissionDecisionReason", why);
+   }
 
    char *s = cJSON_PrintUnformatted(out);
    if (s)
@@ -881,10 +898,34 @@ static void emit_pretool_deny_json(const char *reason)
 static void emit_pretool_updated_json(const cJSON *updated)
 {
    cJSON *out = cJSON_CreateObject();
-   cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
-   cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
-   cJSON_AddStringToObject(hook_out, "permissionDecision", "allow");
-   cJSON_AddItemToObject(hook_out, "updatedInput", cJSON_Duplicate(updated, 1));
+   cJSON *dup = cJSON_Duplicate(updated, 1);
+   if (cli_hook_client_is_antigravity())
+   {
+      if (cJSON_IsObject(dup))
+      {
+         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(dup, "command");
+         if (cJSON_IsString(cmd) && cJSON_GetObjectItemCaseSensitive(dup, "CommandLine"))
+         {
+            cJSON_ReplaceItemInObject(dup, "CommandLine", cJSON_CreateString(cmd->valuestring));
+            cJSON_DeleteItemFromObjectCaseSensitive(dup, "command");
+         }
+         const cJSON *fp = cJSON_GetObjectItemCaseSensitive(dup, "file_path");
+         if (cJSON_IsString(fp) && cJSON_GetObjectItemCaseSensitive(dup, "Path"))
+         {
+            cJSON_ReplaceItemInObject(dup, "Path", cJSON_CreateString(fp->valuestring));
+            cJSON_DeleteItemFromObjectCaseSensitive(dup, "file_path");
+         }
+      }
+      cJSON_AddStringToObject(out, "decision", "allow");
+      cJSON_AddItemToObject(out, "overwrite", dup);
+   }
+   else
+   {
+      cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
+      cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
+      cJSON_AddStringToObject(hook_out, "permissionDecision", "allow");
+      cJSON_AddItemToObject(hook_out, "updatedInput", dup);
+   }
    char *s = cJSON_PrintUnformatted(out);
    if (s)
    {
@@ -1084,6 +1125,8 @@ static int handle_hooks(int argc, char **argv, int json_output)
    hook_cwd = attn_tool_cwd(hook_cwd, hook_input);
    if (client_config_workspace_contains(hook_cwd) == 0)
    {
+      if (!json_output && cli_hook_client_is_antigravity())
+         puts(strcmp(phase, "pre") == 0 ? "{\"decision\":\"allow\"}" : "{}");
       free(stdin_data);
       aimee_hook_ir_free(&hook);
       return 0;
@@ -1148,6 +1191,8 @@ static int handle_hooks(int argc, char **argv, int json_output)
          fprintf(stderr, "aimee: hooks %s: server unavailable — tool call allowed\n", phase);
       if (deny < 0 && local_updated && cli_hook_client_supports_updated_input())
          emit_pretool_updated_json(local_updated);
+      else if (deny < 0 && !json_output && cli_hook_client_is_antigravity())
+         puts(strcmp(phase, "pre") == 0 ? "{\"decision\":\"allow\"}" : "{}");
       free(stdin_data);
       aimee_hook_ir_free(&hook);
       cJSON_Delete(local_updated);
@@ -1310,20 +1355,8 @@ static int handle_hooks(int argc, char **argv, int json_output)
             else
                cJSON_ReplaceItemInObject(orig, "command", cJSON_CreateString(msg_str));
 
-            cJSON *out = cJSON_CreateObject();
-            cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
-            cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
-            cJSON_AddStringToObject(hook_out, "permissionDecision", "allow");
-            cJSON_AddItemToObject(hook_out, "updatedInput", orig);
-
-            char *s = cJSON_PrintUnformatted(out);
-            if (s)
-            {
-               fputs(s, stdout);
-               fputc('\n', stdout);
-               free(s);
-            }
-            cJSON_Delete(out);
+            emit_pretool_updated_json(orig);
+            cJSON_Delete(orig);
             cJSON_Delete(resp);
             aimee_hook_ir_free(&hook);
             cJSON_Delete(local_updated);
@@ -1364,6 +1397,8 @@ static int handle_hooks(int argc, char **argv, int json_output)
 
    if (exit_code == 0 && local_updated && cli_hook_client_supports_updated_input())
       emit_pretool_updated_json(local_updated);
+   else if (exit_code == 0 && !json_output && cli_hook_client_is_antigravity())
+      puts(strcmp(phase, "pre") == 0 ? "{\"decision\":\"allow\"}" : "{}");
 
    aimee_hook_ir_free(&hook);
    cJSON_Delete(local_updated);

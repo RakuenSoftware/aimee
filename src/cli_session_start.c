@@ -520,6 +520,9 @@ int handle_session_start(int json_output)
     * implementation detail and duplicate shared model-ingress context. */
    if (json_output)
       puts("{\"exit_code\":0}");
+   else if (hook_client &&
+            (strcmp(hook_client, "antigravity") == 0 || strcmp(hook_client, "agy") == 0))
+      puts("{}");
    cJSON_Delete(hook_json);
    free(stdin_data);
    return 0;
@@ -560,6 +563,9 @@ int handle_session_end(int json_output)
    (void)client_session_worktree_release_at(sid, payload_cwd);
    if (json_output)
       puts("{\"exit_code\":0}");
+   else if (hook_client &&
+            (strcmp(hook_client, "antigravity") == 0 || strcmp(hook_client, "agy") == 0))
+      puts("{}");
    cJSON_Delete(hook_json);
    free(stdin_data);
    return 0;

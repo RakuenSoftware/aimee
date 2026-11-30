@@ -139,6 +139,27 @@ static void test_owned_hook_ir(void)
    free(large);
    cJSON_Delete(source);
    aimee_hook_ir_free(&hook);
+   const char *ag_pre =
+       "{\"conversationId\":\"ag-conv-1\",\"cwd\":\"/workspace\",\"hookEventName\":\"PreToolUse\","
+       "\"toolCall\":{\"id\":\"toolu_ag1\",\"name\":\"run_command\","
+       "\"args\":{\"CommandLine\":\"git status\"}}}";
+   assert(!aimee_hook_ir_parse(ag_pre, strlen(ag_pre), &hook));
+   assert(!strcmp(hook.call.tool_name, "run_command") && !strcmp(hook.call.tool_id, "toolu_ag1"));
+   assert(!strcmp(hook.session_id, "ag-conv-1") && !strcmp(hook.cwd, "/workspace"));
+   assert(!strcmp(
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook.call.tool_input, "command")),
+       "git status"));
+   aimee_hook_ir_free(&hook);
+   const char *ag_post =
+       "{\"conversationId\":\"ag-conv-1\",\"cwd\":\"/workspace\",\"hookEventName\":\"PostToolUse\","
+       "\"toolCall\":{\"id\":\"toolu_ag2\",\"name\":\"write_file\","
+       "\"args\":{\"Path\":\"/workspace/a.c\"}},\"error\":\"permission denied\"}";
+   assert(!aimee_hook_ir_parse(ag_post, strlen(ag_post), &hook));
+   assert(!strcmp(hook.call.tool_name, "write_file") && hook.result.tool_is_error);
+   assert(!strcmp(
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook.call.tool_input, "file_path")),
+       "/workspace/a.c"));
+   aimee_hook_ir_free(&hook);
    puts(
        "  canonical hook admission: owned identities, arguments, results and exact framing passed");
 }
