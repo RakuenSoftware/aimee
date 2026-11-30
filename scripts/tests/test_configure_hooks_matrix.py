@@ -162,7 +162,10 @@ class ConfigureHooksMatrixTest(unittest.TestCase):
             self.assertIn("keep", ag_mcp_cfg["mcpServers"])
             self.assertIn("aimee", ag_mcp_cfg["mcpServers"])
             self.assertTrue(ag_rule.exists())
-            self.assertIn("trigger: always_on", ag_rule.read_text())
+            rule_text = ag_rule.read_text()
+            self.assertIn("trigger: always_on", rule_text)
+            self.assertIn("`git_status`", rule_text)
+            self.assertNotIn("command not found", result.stderr)
 
             mm_hooks_cfg = json.loads(mm_hooks.read_text())
             self.assertTrue(mm_hooks_cfg["enabled"])
