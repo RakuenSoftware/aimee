@@ -1286,7 +1286,7 @@ BENCH_OBJS = $(OBJDIR)/tests/bench_perf.o $(OBJDIR)/modules/guardrails/guardrail
              $(OBJDIR)/tests/support/git_ownership_stub.o 
 
 tests/bench-perf: $(BENCH_OBJS) $(TEST_DATA_OBJS) $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)
-	$(CC) -o $@ $^ $(TEST_L_FLAGS)
+	$(CC) -o $@ $(filter-out $(OBJDIR)/db1_client/git_ownership.o,$^) $(TEST_L_FLAGS)
 
 bench: tests/bench-perf
 	./tests/bench-perf
