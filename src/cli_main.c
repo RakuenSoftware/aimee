@@ -853,7 +853,8 @@ static int cli_hook_client_uses_pretool_json(void)
    const char *client = getenv("AIMEE_HOOK_CLIENT");
    if (client)
       return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
-             strcmp(client, "copilot") == 0 || cli_hook_client_is_antigravity();
+             strcmp(client, "copilot") == 0 || strcmp(client, "minimax-code") == 0 ||
+             cli_hook_client_is_antigravity();
    return getenv("CODEX_THREAD_ID") || getenv("CODEX_SANDBOX") || getenv("CODEX_HOME") ||
           getenv("CODEX_CWD") || getenv("CLAUDE_SESSION_ID");
 }
@@ -863,7 +864,7 @@ static int cli_hook_client_supports_updated_input(void)
    const char *client = getenv("AIMEE_HOOK_CLIENT");
    if (client)
       return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
-             cli_hook_client_is_antigravity();
+             strcmp(client, "minimax-code") == 0 || cli_hook_client_is_antigravity();
    return getenv("CLAUDE_SESSION_ID") != NULL || getenv("CODEX_THREAD_ID") != NULL ||
           getenv("CODEX_HOME") != NULL;
 }
@@ -950,9 +951,10 @@ static void emit_pretool_rewrite_unsupported_json(int rewrite_rc, const char *re
  * These must never escape the session guardrails. */
 static int client_tool_is_subagent(const char *tool_name)
 {
-   return tool_name && (strcmp(tool_name, "Agent") == 0 || strcmp(tool_name, "spawn_agent") == 0 ||
-                        strcmp(tool_name, "RemoteTrigger") == 0 ||
-                        strcmp(tool_name, "Subagent") == 0 || strcmp(tool_name, "Task") == 0);
+   return tool_name &&
+          (strcmp(tool_name, "Agent") == 0 || strcmp(tool_name, "spawn_agent") == 0 ||
+           strcmp(tool_name, "RemoteTrigger") == 0 || strcmp(tool_name, "Subagent") == 0 ||
+           strcmp(tool_name, "Task") == 0 || strcmp(tool_name, "task") == 0);
 }
 
 /* Fail-closed guard for the pre-hook's fail-open paths: the server normally

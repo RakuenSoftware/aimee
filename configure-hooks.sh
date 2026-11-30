@@ -495,12 +495,151 @@ if [ -d "$HOME_DIR/.gemini/antigravity-cli" ] || [ -d "$HOME_DIR/.gemini/config"
     configure_antigravity
 fi
 
+# MiniMax Code (mcode TUI & Desktop). Reads user hooks from ~/.minimax/hooks.json
+# (requires top-level "enabled": true, mode 0600, integer timeout 1..10s, and
+# lowercase native tool names bash/read/write/edit/task) and MCP servers from
+# ~/.minimax/mcp.json.
+configure_minimax_code() {
+    local data_dir="$HOME_DIR/.minimax"
+    local hooks_path="$data_dir/hooks.json"
+    local mcp_path="$data_dir/mcp.json"
+
+    local was_configured=0
+    if [ -f "$hooks_path" ] && python3 -c "
+import json, sys
+try:
+    h = json.load(open(sys.argv[1]))
+    for entries in (h.get('hooks') or {}).values():
+        for group in entries or []:
+            for item in group.get('hooks') or []:
+                if 'aimee' in item.get('command', ''):
+                    sys.exit(0)
+    sys.exit(1)
+except Exception:
+    sys.exit(1)
+" "$hooks_path" 2>/dev/null; then
+        was_configured=1
+    fi
+
+    mkdir -p "$data_dir"
+    python3 -c "
+import json, os, sys
+
+hooks_path, mcp_path, aimee_bin = sys.argv[1:4]
+
+def load_json(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+def strip_aimee(groups):
+    kept = []
+    for g in groups or []:
+        if not isinstance(g, dict):
+            continue
+        hs = [h for h in (g.get('hooks') or []) if 'aimee' not in str(h.get('command', ''))]
+        if hs:
+            ng = dict(g)
+            ng['hooks'] = hs
+            kept.append(ng)
+    return kept
+
+doc = load_json(hooks_path)
+doc['enabled'] = True
+hooks = doc.get('hooks')
+if not isinstance(hooks, dict):
+    hooks = {}
+
+hooks['SessionStart'] = strip_aimee(hooks.get('SessionStart')) + [
+    {
+        'hooks': [
+            {
+                'type': 'command',
+                'name': 'Aimee session start',
+                'command': f'AIMEE_HOOK_CLIENT=minimax-code {aimee_bin} session-start',
+                'timeout': 10,
+            }
+        ]
+    }
+]
+hooks['SessionEnd'] = strip_aimee(hooks.get('SessionEnd')) + [
+    {
+        'hooks': [
+            {
+                'type': 'command',
+                'name': 'Aimee session end',
+                'command': f'AIMEE_HOOK_CLIENT=minimax-code {aimee_bin} session-end',
+                'timeout': 3,
+            }
+        ]
+    }
+]
+hooks['PreToolUse'] = strip_aimee(hooks.get('PreToolUse')) + [
+    {
+        'hooks': [
+            {
+                'type': 'command',
+                'name': 'Aimee pre-tool guard',
+                'command': f'AIMEE_HOOK_CLIENT=minimax-code {aimee_bin} hooks pre',
+                'timeout': 10,
+            }
+        ]
+    }
+]
+hooks['PostToolUse'] = strip_aimee(hooks.get('PostToolUse')) + [
+    {
+        'matcher': 'write|edit|bash',
+        'hooks': [
+            {
+                'type': 'command',
+                'name': 'Aimee post-tool audit',
+                'command': f'AIMEE_HOOK_CLIENT=minimax-code {aimee_bin} hooks post',
+                'timeout': 10,
+            }
+        ],
+    }
+]
+doc['hooks'] = hooks
+with open(hooks_path, 'w') as f:
+    json.dump(doc, f, indent=2)
+    f.write('\n')
+os.chmod(hooks_path, 0o600)
+
+mcp = load_json(mcp_path)
+servers = mcp.get('mcpServers')
+if not isinstance(servers, dict):
+    servers = {}
+servers['aimee'] = {'command': aimee_bin, 'args': ['mcp-serve']}
+mcp['mcpServers'] = servers
+with open(mcp_path, 'w') as f:
+    json.dump(mcp, f, indent=2)
+    f.write('\n')
+" "$hooks_path" "$mcp_path" "$AIMEE_BIN"
+
+    if [ "$was_configured" -eq 1 ]; then
+        info "Refreshed MiniMax Code (already configured): $data_dir"
+        REFRESHED=$((REFRESHED + 1))
+    else
+        info "Configured MiniMax Code: $data_dir"
+        CONFIGURED=$((CONFIGURED + 1))
+    fi
+}
+
+if [ -d "$HOME_DIR/.minimax" ] || [ -d "$HOME_DIR/.minimax-code" ] || command -v mcode &>/dev/null; then
+    configure_minimax_code
+fi
+
 # Print a summary only when this script is run directly (not sourced by install.sh).
 # install.sh sources this file and prints its own summary using the CONFIGURED/REFRESHED values.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     TOTAL_ACTIVE=$((CONFIGURED + REFRESHED))
     if [ "$TOTAL_ACTIVE" -eq 0 ]; then
-        warn "No supported AI coding tools detected (checked for Claude Code, Gemini CLI, Antigravity, Codex CLI, OpenCode, Hermes, GitHub Copilot, VS Code)."
+        warn "No supported AI coding tools detected (checked for Claude Code, Gemini CLI, Antigravity, MiniMax Code, Codex CLI, OpenCode, Hermes, GitHub Copilot, VS Code)."
     elif [ "$CONFIGURED" -gt 0 ] && [ "$REFRESHED" -eq 0 ]; then
         info "aimee configured for $CONFIGURED new tool(s)."
     elif [ "$REFRESHED" -gt 0 ] && [ "$CONFIGURED" -eq 0 ]; then
