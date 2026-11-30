@@ -52,6 +52,14 @@ const (
 	// wait is chopped into intervals short enough to stay responsive and long
 	// enough not to spin.
 	ioWaitTick = 20 * time.Millisecond
+
+	// Safety margin before a poll invocation's bus deadline. Returning idle
+	// slightly before the C caller's timeout guarantees the poll goroutine has
+	// exited before the HTTP client receives have_op:false and sends its next
+	// command — preventing an expiring poll from claiming a fresh op whose
+	// reply the bus will discard as cancelled (which otherwise stalls take()
+	// for ioResponseTimeout).
+	ioPollDeadlineMargin = 150 * time.Millisecond
 )
 
 // chunk is one piece of a result. A non-final chunk means the caller must drain
@@ -70,6 +78,10 @@ type exchange struct {
 	// submitter drains them. A stalled reader bounds the producer rather than
 	// deadlocking it.
 	chunks chan chunk
+	// Buffered handoff confirmation from poll(): false means the poller was
+	// already closing or past its deadline margin and did not claim the op,
+	// so submit() must re-offer it rather than waiting in take().
+	accepted chan bool
 }
 
 type rendezvous struct {
@@ -149,7 +161,11 @@ func (r *rendezvous) isClosed() bool {
 // the client goes away mid-op — never a partial passed off as complete.
 func (r *rendezvous) submit(invocation ring.ModuleInvocation, payload []byte) (
 	result []byte, more bool, ok bool) {
-	item := &exchange{payload: payload, chunks: make(chan chunk, ioChunkBuffer)}
+	item := &exchange{
+		payload:  payload,
+		chunks:   make(chan chunk, ioChunkBuffer),
+		accepted: make(chan bool, 1),
+	}
 
 	for {
 		if invocation.Cancelled() || !r.hasLiveRunner() {
@@ -157,7 +173,9 @@ func (r *rendezvous) submit(invocation ring.ModuleInvocation, payload []byte) (
 		}
 		select {
 		case r.reqs <- item:
-			goto claimed
+			if <-item.accepted {
+				goto claimed
+			}
 		case <-r.done:
 			return nil, false, false
 		case <-time.After(ioWaitTick):
@@ -232,26 +250,56 @@ func (r *rendezvous) take(invocation ring.ModuleInvocation, item *exchange) ([]b
 // precedence is the bus's convention, not this module's to reinterpret.
 func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 	r.markServing()
-	for {
-		if r.isClosed() {
+	hasDeadline := invocation.DeadlineNS != 0
+	var margin time.Duration
+	if hasDeadline {
+		initial := invocation.Remaining(24 * time.Hour)
+		if initial <= 0 {
 			return nil, false
 		}
+		margin = ioPollDeadlineMargin
+		if initial <= 2*margin {
+			margin = initial / 4
+		}
+	}
+	pollExpired := func() bool {
 		if invocation.Cancelled() {
+			return true
+		}
+		if hasDeadline && invocation.Remaining(margin+time.Millisecond) <= margin {
+			return true
+		}
+		return false
+	}
+	for {
+		if r.isClosed() || pollExpired() {
 			return nil, false
+		}
+		wait := ioWaitTick
+		if hasDeadline {
+			rem := invocation.Remaining(ioWaitTick+margin) - margin
+			if rem <= 0 {
+				return nil, false
+			}
+			if rem < wait {
+				wait = rem
+			}
 		}
 		select {
 		case item := <-r.reqs:
 			r.mu.Lock()
-			if r.closed {
+			if r.closed || pollExpired() {
 				r.mu.Unlock()
+				item.accepted <- false
 				return nil, false
 			}
 			r.pending = item
 			r.mu.Unlock()
+			item.accepted <- true
 			return item.payload, true
 		case <-r.done:
 			return nil, false
-		case <-time.After(ioWaitTick):
+		case <-time.After(wait):
 		}
 	}
 }
