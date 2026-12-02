@@ -2,6 +2,7 @@
  * See workspace_turn.h. Ties the registered per-workspace provider (config) to
  * the detached provider + its runner queue (registry), via the thread-local
  * active-provider seam the file/exec tools resolve through. */
+#define _GNU_SOURCE /* nftw */
 #include "workspace_turn.h"
 #include "aimee_sha256.h"
 #include "platform_random.h"
@@ -23,8 +24,10 @@
  * without it (then every op goes to the tree's own runner). */
 const char *request_context_runner_channel(void) __attribute__((weak));
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <inttypes.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -202,6 +205,96 @@ static int ws_mirror_git_timeout_ms(const char *const args[])
    return GIT_NET_TIMEOUT_MS;
 }
 
+/* Superseded snapshot generations ------------------------------------------
+ * Every client snapshot generation gets its own reconstructed tree
+ * (work-<generation>-<digest>) plus its diff (client.diff-<generation>-<digest>),
+ * and nothing removed the old ones: a busy workspace kept a full checkout per
+ * sync, which filled the server's disk. Once a newer generation is in use, an
+ * older one is removed when it has been idle a day, holds no uncommitted change
+ * and no commit that is absent from its remotes. Anything else is kept. */
+#define WS_MIRROR_GENERATION_IDLE_SECS (24 * 60 * 60)
+
+static int unlink_tree_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+   (void)st;
+   (void)flag;
+   (void)ftw;
+   return remove(path);
+}
+
+static int git_output_empty(const char *const argv[])
+{
+   char *out = NULL;
+   int rc = safe_exec_capture(argv, &out, 4096);
+   int empty = rc == 0 && (!out || !out[strspn(out, " \t\r\n")]);
+   free(out);
+   return empty;
+}
+
+static int generation_is_disposable(const char *work)
+{
+   struct stat st;
+   if (lstat(work, &st) != 0 || !S_ISDIR(st.st_mode) ||
+       time(NULL) - st.st_mtime < WS_MIRROR_GENERATION_IDLE_SECS)
+      return 0;
+   const char *status[] = {"git", "-C", work, "status", "--porcelain", NULL};
+   if (!git_output_empty(status))
+      return 0;
+   /* A clone keeps remote-tracking refs; a detached worktree of the bare mirror
+    * shares the mirror's branches, which are the remote's. */
+   char gitdir[MAX_PATH_LEN];
+   snprintf(gitdir, sizeof gitdir, "%s/.git", work);
+   struct stat gst;
+   int is_clone = stat(gitdir, &gst) == 0 && S_ISDIR(gst.st_mode);
+   const char *unpushed_clone[] = {"git",         "-C",   work,    "log",       "-1",
+                                   "--format=%H", "HEAD", "--not", "--remotes", NULL};
+   const char *unpushed_wt[] = {"git",  "-C",    work,         "log",       "-1",     "--format=%H",
+                                "HEAD", "--not", "--branches", "--remotes", "--tags", NULL};
+   return git_output_empty(is_clone ? unpushed_clone : unpushed_wt);
+}
+
+void workspace_turn_prune_superseded_generations(const char *hashdir, const char *mirror_dir,
+                                                 unsigned long long current)
+{
+   DIR *d = opendir(hashdir);
+   if (!d)
+      return;
+   int removed = 0;
+   struct dirent *e;
+   while ((e = readdir(d)) != NULL)
+   {
+      unsigned long long generation = 0;
+      char digest[65] = "";
+      int consumed = 0;
+      if (sscanf(e->d_name, "work-%llu-%64[a-f0-9]%n", &generation, digest, &consumed) != 2 ||
+          e->d_name[consumed] != '\0' || strlen(digest) != 64 || generation >= current)
+         continue;
+      char work[MAX_PATH_LEN], diff[MAX_PATH_LEN];
+      if (snprintf(work, sizeof work, "%s/%s", hashdir, e->d_name) >= (int)sizeof work ||
+          snprintf(diff, sizeof diff, "%s/client.diff-%llu-%s", hashdir, generation, digest) >=
+              (int)sizeof diff)
+         continue;
+      if (!generation_is_disposable(work))
+         continue;
+      if (nftw(work, unlink_tree_entry, 16, FTW_DEPTH | FTW_PHYS) != 0)
+      {
+         LOG_WARN("workspace", "could not remove superseded snapshot tree %s: %s", work,
+                  strerror(errno));
+         continue;
+      }
+      (void)unlink(diff);
+      removed++;
+   }
+   closedir(d);
+   if (removed)
+   {
+      /* Drop the bare mirror's records of any removed detached worktree. */
+      const char *prune[] = {"git", "-C", mirror_dir, "worktree", "prune", NULL};
+      (void)git_output_empty(prune);
+      LOG_INFO("workspace", "removed %d superseded snapshot tree(s) under %s", removed, hashdir);
+   }
+}
+
 static int ws_mirror_git_runner(void *ctx, const char *const args[], char *out, size_t out_cap)
 {
    const ws_mirror_runner_ctx_t *rctx = (const ws_mirror_runner_ctx_t *)ctx;
@@ -340,6 +433,7 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
    char effective_head[65];
    snprintf(effective_head, sizeof(effective_head), "%s", head);
    char effective_branch[256] = "", effective_upstream[256] = "";
+   unsigned long long current_generation = 0;
    char snapshot_meta[MAX_PATH_LEN], snapshot_diff[MAX_PATH_LEN];
    snapshot_diff[0] = '\0';
    if (workspace_mirror_snapshot_meta_path(base, root, snapshot_meta, sizeof(snapshot_meta)) != 0)
@@ -372,6 +466,7 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
          char *metadata = NULL;
          size_t metadata_len = 0;
          ws_mirror_snapshot_t snapshot;
+         memset(&snapshot, 0, sizeof snapshot);
          int valid =
              shared->read_all(shared, snapshot_meta, &metadata, &metadata_len) == 0 &&
              workspace_mirror_snapshot_parse(metadata, &snapshot) == 0 &&
@@ -381,6 +476,7 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
                                                  snapshot_diff, sizeof(snapshot_diff)) == 0;
          if (valid)
          {
+            current_generation = snapshot.generation;
             snprintf(effective_head, sizeof(effective_head), "%s", snapshot.head);
             snprintf(effective_branch, sizeof(effective_branch), "%s", snapshot.branch);
             snprintf(effective_upstream, sizeof(effective_upstream), "%s", snapshot.upstream);
@@ -443,6 +539,8 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
                remote ? remote : "", head);
       return 0;
    }
+   if (current_generation)
+      workspace_turn_prune_superseded_generations(hashdir, mirror_dir, current_generation);
 
    /* Map the cwd suffix below the workspace root into the reconstructed tree:
     * <root>/src/x  ->  <work_dir>/src/x. */
@@ -686,6 +784,14 @@ int workspace_turn_scope_begin(const char *cwd, workspace_turn_scope_t **out)
 int workspace_turn_scope_begin_background(const char *cwd, workspace_turn_scope_t **out)
 {
    return scope_begin(cwd, out, 1);
+}
+int workspace_turn_explain_failure(char *out, size_t cap)
+{
+   char base[MAX_PATH_LEN];
+   if (!out || !cap)
+      return 0;
+   out[0] = '\0';
+   return workspace_mirror_base(base, sizeof base) == 0 && aimee_low_disk_note(base, out, cap);
 }
 int workspace_turn_scope_end(workspace_turn_scope_t *scope)
 {

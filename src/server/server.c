@@ -1070,7 +1070,17 @@ static int handle_hooks_pre(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    {
       free(ti_heap);
       aimee_hook_ir_free(&hook);
-      return hook_send_blocked(conn, "Cannot acquire the registered workspace source.", request_id);
+      /* A mirror that cannot be fetched or reconstructed lands here; the usual
+       * cause is a full workspaces volume, so say so instead of a bare refusal. */
+      char note[384], reason[512];
+      if (workspace_turn_explain_failure(note, sizeof note))
+         snprintf(reason, sizeof reason,
+                  "Cannot acquire the registered workspace source: workspaces volume %s.", note);
+      else
+         snprintf(reason, sizeof reason,
+                  "Cannot acquire the registered workspace source (see the server log for "
+                  "'mirror lifecycle failed').");
+      return hook_send_blocked(conn, reason, request_id);
    }
    const workspace_provider_t *provider = workspace_provider_active();
    const char *held_cwd = workspace_turn_active_cwd();
@@ -1269,10 +1279,54 @@ static void *session_start_bg_worker(void *arg)
    return NULL;
 }
 
+/* GC one repo's abandoned session worktrees, at most once per UTC day. */
+static void worktree_gc_root_daily(const char *git_root)
+{
+   time_t now = time(NULL);
+   struct tm tm_utc;
+   gmtime_r(&now, &tm_utc);
+   char marker[MAX_PATH_LEN];
+   char suffix[96];
+   int suffix_n = snprintf(suffix, sizeof(suffix), "/.aimee/worktrees/.last-gc-%04d%02d%02d",
+                           tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday);
+   size_t root_n = strlen(git_root);
+   if (suffix_n < 0 || (size_t)suffix_n >= sizeof(suffix) || root_n >= sizeof(marker) ||
+       (size_t)suffix_n >= sizeof(marker) - root_n)
+      return;
+   memcpy(marker, git_root, root_n);
+   memcpy(marker + root_n, suffix, (size_t)suffix_n + 1);
+   struct stat st;
+   if (stat(marker, &st) == 0)
+      return;
+
+   worktree_gc_options_t opts;
+   worktree_gc_options_init(&opts);
+   if (config_worktree_gc_max_age_days() > 0)
+      opts.max_age_days = config_worktree_gc_max_age_days();
+   const char *days_env = getenv("AIMEE_WORKTREE_GC_DAYS");
+   if (days_env && days_env[0])
+   {
+      int n = atoi(days_env);
+      if (n > 0 && n <= 365)
+         opts.max_age_days = n;
+   }
+   worktree_gc_candidate_t cands[WORKTREE_GC_MAX_CANDIDATES];
+   int n = worktree_gc_scan(git_root, &opts, cands, WORKTREE_GC_MAX_CANDIDATES);
+   if (n > 0)
+   {
+      int removed = worktree_gc_apply(git_root, cands, n, &opts);
+      if (removed > 0)
+         LOG_INFO("worktree_gc", "auto-GC removed %d worktree(s) under %s", removed, git_root);
+   }
+   FILE *mf = fopen(marker, "w");
+   if (mf)
+      fclose(mf);
+}
+
 static void session_start_worktree_gc(const char *hook_input)
 {
-   /* Auto-GC is gated on config (worktree_gc.enabled). The AIMEE_WORKTREE_GC
-    * env var, when present, overrides the config flag in either direction. */
+   /* Auto-GC is gated on config (worktree_gc_enabled, on by default). The
+    * AIMEE_WORKTREE_GC env var, when present, overrides it in either direction. */
    int enabled = config_worktree_gc_enabled();
    const char *gc_env = getenv("AIMEE_WORKTREE_GC");
    if (gc_env && gc_env[0])
@@ -1283,57 +1337,22 @@ static void session_start_worktree_gc(const char *hook_input)
    cJSON *hi_json = hook_input && hook_input[0] ? cJSON_Parse(hook_input) : NULL;
    cJSON *jcwd = hi_json ? cJSON_GetObjectItemCaseSensitive(hi_json, "client_cwd") : NULL;
    const char *client_cwd = cJSON_IsString(jcwd) ? jcwd->valuestring : NULL;
-   if (client_cwd && client_cwd[0])
-   {
-      char git_root[MAX_PATH_LEN];
-      if (git_repo_root(client_cwd, git_root, sizeof(git_root)) == 0)
-      {
-         time_t now = time(NULL);
-         struct tm tm_utc;
-         gmtime_r(&now, &tm_utc);
-         char marker[MAX_PATH_LEN];
-         char suffix[96];
-         int suffix_n = snprintf(suffix, sizeof(suffix), "/.aimee/worktrees/.last-gc-%04d%02d%02d",
-                                 tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday);
-         size_t root_n = strlen(git_root);
-         if (suffix_n < 0 || (size_t)suffix_n >= sizeof(suffix) || root_n >= sizeof(marker) ||
-             (size_t)suffix_n >= sizeof(marker) - root_n)
-         {
-            cJSON_Delete(hi_json);
-            return;
-         }
-         memcpy(marker, git_root, root_n);
-         memcpy(marker + root_n, suffix, (size_t)suffix_n + 1);
-         struct stat st;
-         if (stat(marker, &st) != 0)
-         {
-            worktree_gc_options_t opts;
-            worktree_gc_options_init(&opts);
-            if (config_worktree_gc_max_age_days() > 0)
-               opts.max_age_days = config_worktree_gc_max_age_days();
-            const char *days_env = getenv("AIMEE_WORKTREE_GC_DAYS");
-            if (days_env && days_env[0])
-            {
-               int n = atoi(days_env);
-               if (n > 0 && n <= 365)
-                  opts.max_age_days = n;
-            }
-            worktree_gc_candidate_t cands[WORKTREE_GC_MAX_CANDIDATES];
-            int n = worktree_gc_scan(git_root, &opts, cands, WORKTREE_GC_MAX_CANDIDATES);
-            if (n > 0)
-            {
-               int removed = worktree_gc_apply(git_root, cands, n, &opts);
-               if (removed > 0)
-                  LOG_INFO("worktree_gc", "auto-GC removed %d worktree(s) under %s", removed,
-                           git_root);
-            }
-            FILE *mf = fopen(marker, "w");
-            if (mf)
-               fclose(mf);
-         }
-      }
-   }
+   char git_root[MAX_PATH_LEN];
+   if (client_cwd && client_cwd[0] && git_repo_root(client_cwd, git_root, sizeof(git_root)) == 0)
+      worktree_gc_root_daily(git_root);
    cJSON_Delete(hi_json);
+
+   /* Every registered repo that lives on this host, too: a client's cwd is a
+    * path on the client, so on a remote server that alone never reaches the
+    * server's own checkouts, and their session worktrees were never collected. */
+   for (int i = 0; i < config_workspace_count(); i++)
+   {
+      struct stat ws_st;
+      if (stat(config_workspaces(i), &ws_st) != 0 || !S_ISDIR(ws_st.st_mode))
+         continue;
+      if (git_repo_root(config_workspaces(i), git_root, sizeof(git_root)) == 0)
+         worktree_gc_root_daily(git_root);
+   }
 }
 
 /* A harness client name: 1-32 of [a-z0-9_-], the shape every hook installer uses. */

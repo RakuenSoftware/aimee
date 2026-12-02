@@ -602,6 +602,24 @@ static void test_exec_capture_refuses_missing_output(void)
    puts("  PASS: exec capture refuses a missing output receiver and retains valid capture");
 }
 
+/* A refusal caused by a full volume must name the path and its free space; a
+ * volume with room, or no path, gives no note. */
+static void test_low_disk_note(void)
+{
+   char note[384];
+   /* "/" on a test host has far more than 512 MiB; the helper reports no shortfall. */
+   assert(aimee_low_disk_note("/", note, sizeof note) == 0);
+   assert(note[0] == '\0');
+   assert(aimee_low_disk_note("", note, sizeof note) == 0);
+   assert(aimee_low_disk_note(NULL, note, sizeof note) == 0);
+   /* An unreadable path is reported, never treated as having room. */
+   assert(aimee_low_disk_note("/nonexistent/aimee-low-disk-probe", note, sizeof note) == 1);
+   assert(strstr(note, "/nonexistent/aimee-low-disk-probe"));
+   assert(strstr(note, "unreadable"));
+   /* A NULL/zero buffer is tolerated. */
+   assert(aimee_low_disk_note("/nonexistent/aimee-low-disk-probe", NULL, 0) == 1);
+}
+
 int main(void)
 {
    test_read_complete_bounded_frame();
@@ -623,6 +641,7 @@ int main(void)
    test_run_cmd_scoped_executor();
    test_run_cmd_env();
    test_regex_match();
+   test_low_disk_note();
    printf("util: all tests passed\n");
    return 0;
 }

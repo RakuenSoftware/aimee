@@ -102,6 +102,12 @@ struct workspace_turn_scope
 {
    int previous;
 };
+int workspace_turn_explain_failure(char *out, size_t cap)
+{
+   if (out && cap)
+      out[0] = '\0';
+   return 0;
+}
 int workspace_turn_scope_begin(const char *cwd, workspace_turn_scope_t **out)
 {
    *out = NULL;

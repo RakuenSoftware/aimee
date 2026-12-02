@@ -475,6 +475,53 @@ static void test_mirror_runner_transport_and_failure_log(void)
    assert(system(rm) == 0);
 }
 
+/* Superseded snapshot trees: an old, clean, fully pushed generation is removed
+ * with its diff; the generation in use, a dirty old one and an old one holding an
+ * unpushed commit are all kept. */
+static int prune_sh(const char *cmd)
+{
+   int rc = system(cmd);
+   return rc == 0 ? 0 : -1;
+}
+static void test_prune_superseded_generations(const char *temporary)
+{
+   static const char digest[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+   char dir[MAX_PATH_LEN], cmd[8192];
+   snprintf(dir, sizeof dir, "%s/prune", temporary);
+   snprintf(cmd, sizeof cmd,
+            "set -e; d='%s'; rm -rf \"$d\"; mkdir -p \"$d\"; cd \"$d\";"
+            "git init -q -b main origin.git >/dev/null; cd origin.git;"
+            "git -c user.email=t@t -c user.name=t commit -q --allow-empty -m one; cd ..;"
+            "git clone -q --mirror origin.git mirror >/dev/null 2>&1;"
+            "for g in 1 2 3 4; do git clone -q --shared mirror work-$g-%s >/dev/null 2>&1;"
+            "  : > client.diff-$g-%s; done;"
+            "echo dirty > work-2-%s/untracked.txt;"
+            "git -C work-3-%s -c user.email=t@t -c user.name=t commit -q --allow-empty -m mine;"
+            "touch -d '3 days ago' work-1-%s work-2-%s work-3-%s",
+            dir, digest, digest, digest, digest, digest, digest, digest);
+   assert(prune_sh(cmd) == 0);
+
+   char hashdir[MAX_PATH_LEN], mirror[MAX_PATH_LEN], path[MAX_PATH_LEN];
+   snprintf(hashdir, sizeof hashdir, "%s", dir);
+   snprintf(mirror, sizeof mirror, "%s/mirror", dir);
+   workspace_turn_prune_superseded_generations(hashdir, mirror, 4);
+
+   struct stat st;
+   snprintf(path, sizeof path, "%s/work-1-%s", dir, digest);
+   assert(stat(path, &st) != 0); /* old, clean, pushed: removed */
+   snprintf(path, sizeof path, "%s/client.diff-1-%s", dir, digest);
+   assert(stat(path, &st) != 0); /* its diff too */
+   snprintf(path, sizeof path, "%s/work-2-%s", dir, digest);
+   assert(stat(path, &st) == 0); /* uncommitted change: kept */
+   snprintf(path, sizeof path, "%s/work-3-%s", dir, digest);
+   assert(stat(path, &st) == 0); /* unpushed commit: kept */
+   snprintf(path, sizeof path, "%s/work-4-%s", dir, digest);
+   assert(stat(path, &st) == 0); /* the generation in use: kept */
+   snprintf(path, sizeof path, "%s/mirror", dir);
+   assert(stat(path, &st) == 0); /* the durable mirror is never touched */
+   puts("  superseded snapshot trees: idle clean pushed removed, the rest kept: ok");
+}
+
 int main(void)
 {
    test_mirror_runner_transport_and_failure_log();
@@ -1003,6 +1050,7 @@ int main(void)
    }
 
    test_owned_mirror_callback_lease(tmpdir);
+   test_prune_superseded_generations(tmpdir);
    printf("workspace_turn: all tests passed\n");
    return 0;
 }

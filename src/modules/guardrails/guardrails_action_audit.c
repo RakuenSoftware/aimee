@@ -15,7 +15,9 @@
 #include <aimee/audit/audit_worm.h>
 #include "config.h"
 #include "guardrails.h"
+#include "aimee_home.h"
 #include "log.h"
+#include "util.h" /* aimee_low_disk_note */
 
 /* Cached audit_action_enabled. Read once on first use; a legacy_config_read failure
  * leaves the memset-zeroed flag at 0 (audit OFF), so the gate is fail-safe and
@@ -165,8 +167,20 @@ static int check_tool_origin(const char *tool_name, const char *input_json, sess
    if (emit_action_audit(tool_name, input_json, guardrail_mode, state, rc, msg_buf) != 0 && rc != 2)
    {
       if (msg_buf && msg_len > 0)
-         snprintf(msg_buf, msg_len,
-                  "Blocked: required governed-action audit evidence could not be committed.");
+      {
+         /* Name the cause when it is the one an operator can fix: a full audit
+          * volume refused every tool, including reads, with no hint why. */
+         char note[384];
+         if (aimee_low_disk_note(aimee_home(), note, sizeof note))
+            snprintf(msg_buf, msg_len,
+                     "Blocked: required governed-action audit evidence could not be "
+                     "committed: audit volume %s.",
+                     note);
+         else
+            snprintf(msg_buf, msg_len,
+                     "Blocked: required governed-action audit evidence could not be committed "
+                     "(see the server log for 'WORM append failed').");
+      }
       return 2;
    }
    return rc;

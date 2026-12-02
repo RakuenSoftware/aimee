@@ -10,6 +10,7 @@
 /* POSIX process helpers (run_cmd*) live below; their headers and the `environ`
  * declaration are unavailable on Windows (MinGW has no <sys/wait.h>). The thin
  * Windows client does not use run_cmd, so the whole block is POSIX-only. */
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -1298,4 +1299,33 @@ int aimee_main_clone_edits_allowed(const char *repo_cwd)
          return 0;
       *slash = '\0';
    }
+}
+
+/* See util.h. One threshold and one wording for every place that refuses work
+ * because a server volume is full, so the refusal names the cause. */
+int aimee_low_disk_note(const char *path, char *out, size_t cap)
+{
+   if (out && cap)
+      out[0] = '\0';
+   if (!path || !path[0])
+      return 0;
+#ifdef _WIN32
+   return 0;
+#else
+   struct statvfs fs;
+   if (statvfs(path, &fs) != 0)
+   {
+      if (out && cap)
+         snprintf(out, cap, "%s is unreadable for free-space checks", path);
+      return 1;
+   }
+   unsigned long long avail = (unsigned long long)fs.f_bavail * fs.f_frsize;
+   if (avail >= AIMEE_MIN_FREE_BYTES)
+      return 0;
+   if (out && cap)
+      snprintf(out, cap,
+               "%s has %llu MiB free on the server (needs %llu MiB); free disk space there", path,
+               avail >> 20, (unsigned long long)AIMEE_MIN_FREE_BYTES >> 20);
+   return 1;
+#endif
 }
