@@ -2,6 +2,7 @@
 /* util.c: core utilities (normalization, option parsing, security, path helpers) */
 #include "aimee.h"
 #include "headers/util.h"
+#include "headers/low_disk.h"
 #include <ctype.h>
 #include <stdarg.h>
 #include <sys/stat.h>

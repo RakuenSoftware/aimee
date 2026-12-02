@@ -1748,7 +1748,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "9f26ae6fcae13aa1f3a9c54d650142caf8bb7fb8211419b3f2e26f41f5df2dcd",
+      "sha256": "e0d6cf8848e0c71701972e0e76e52fc880878e75d25cf067db5c1674355090af",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -2655,7 +2655,7 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "2ff7d8d274d019743f4ce7414d5656b8d20537ae0d57a5d99d3b1b3d3e4d6192",
+      "sha256": "d9d7bdec71b242b19f16ba70c2a37c6db3c1500a70c9a16f84bff4fdb4c1ca37",
       "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added.",
       "source_revisions": [
         {
@@ -3039,7 +3039,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_RERANK"
       ],
-      "sha256": "cc8b40f5919991efcef408245be092fb52933a437b218ce512e5e94ff3b15865",
+      "sha256": "2363f9ba4897c7958c0b2b0b91d35c321c3cf1e07b51afc161e8c46fbcdcf9db",
       "review": "2026-10-14: Audit capacity readiness only; memory rerank attachment and transport owner are unchanged. test_server_ready covers capacity failure and recovery.",
       "source_revisions": [
         {
@@ -3369,7 +3369,7 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "ffe60db33e953063ecd50b90aff1bc2a18818c41e81a98d421d1199c0d64ec87",
+      "sha256": "4560736dc0110eb310f54b5ffe829f090fb7218f5d33a3e6172ce8bd521e242e",
       "boundary_review": "PR #3098: dispatch fixtures for KB-only commands answering kb_required on a KB-less Server; test-only, no memory policy.",
       "source_revisions": [
         {

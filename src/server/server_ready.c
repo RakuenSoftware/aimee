@@ -42,7 +42,7 @@
 #include "kb_client.h"
 #include "db1_client/db1.h"
 #include "log.h"
-#include "util.h" /* AIMEE_MIN_FREE_BYTES */
+#include "low_disk.h" /* AIMEE_MIN_FREE_BYTES */
 #include <aimee/audit/obs_bus.h>
 #include <aimee/delegates/module_api.h>
 #include <aimee/git/module_api.h>

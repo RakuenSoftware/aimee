@@ -225,6 +225,10 @@ int worktree_gc_scan(const char *git_root, const worktree_gc_options_t *opts,
    (void)max_out;
    return 0;
 }
+void worktree_gc_session_start(const char *client_cwd)
+{
+   (void)client_cwd;
+}
 int worktree_gc_apply(const char *git_root, const worktree_gc_candidate_t *cands, int n,
                       const worktree_gc_options_t *opts)
 {

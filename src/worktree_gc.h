@@ -59,4 +59,11 @@ int worktree_gc_scan(const char *git_root, const worktree_gc_options_t *opts,
 int worktree_gc_apply(const char *git_root, const worktree_gc_candidate_t *cands, int n,
                       const worktree_gc_options_t *opts);
 
+/* Session-start auto-GC: unless disabled (worktree_gc_enabled, on by default;
+ * AIMEE_WORKTREE_GC overrides it either way), collect the repo containing
+ * `client_cwd` and every registered repo present on this host, each at most once
+ * per UTC day. A client's cwd is a path on the client, so on a remote server it
+ * alone never reaches the server's own checkouts. */
+void worktree_gc_session_start(const char *client_cwd);
+
 #endif /* AIMEE_WORKTREE_GC_H */

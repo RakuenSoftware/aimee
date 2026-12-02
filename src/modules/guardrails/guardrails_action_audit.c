@@ -17,7 +17,7 @@
 #include "guardrails.h"
 #include "aimee_home.h"
 #include "log.h"
-#include "util.h" /* aimee_low_disk_note */
+#include "low_disk.h" /* aimee_low_disk_note */
 
 /* Cached audit_action_enabled. Read once on first use; a legacy_config_read failure
  * leaves the memset-zeroed flag at 0 (audit OFF), so the gate is fail-safe and

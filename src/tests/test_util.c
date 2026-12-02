@@ -5,6 +5,7 @@
 #include <string.h>
 #include "aimee.h"
 #include "util.h"
+#include "low_disk.h"
 
 /* text_trim_partial_utf8: undo a byte-wise truncation that split a character.
  *

@@ -13,6 +13,7 @@
 #include "log.h"
 #include "platform_path.h"
 #include "util.h"
+#include "low_disk.h"
 #include "workspace_mirror.h"
 #include "workspace_provider.h"
 #include "workspace_provider_container.h"

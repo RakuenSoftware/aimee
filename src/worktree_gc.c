@@ -1,5 +1,6 @@
 #include "worktree_gc.h"
 
+#include "config.h"
 #include "log.h"
 #include "util.h"
 #include <aimee/workspace/workspace.h>
@@ -338,4 +339,73 @@ int worktree_gc_apply(const char *git_root, const worktree_gc_candidate_t *cands
       }
    }
    return removed;
+}
+
+/* GC one repo's abandoned session worktrees, at most once per UTC day. */
+static void worktree_gc_root_daily(const char *git_root)
+{
+   time_t now = time(NULL);
+   struct tm tm_utc;
+   gmtime_r(&now, &tm_utc);
+   char marker[MAX_PATH_LEN];
+   char suffix[96];
+   int suffix_n = snprintf(suffix, sizeof(suffix), "/.aimee/worktrees/.last-gc-%04d%02d%02d",
+                           tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday);
+   size_t root_n = strlen(git_root);
+   if (suffix_n < 0 || (size_t)suffix_n >= sizeof(suffix) || root_n >= sizeof(marker) ||
+       (size_t)suffix_n >= sizeof(marker) - root_n)
+      return;
+   memcpy(marker, git_root, root_n);
+   memcpy(marker + root_n, suffix, (size_t)suffix_n + 1);
+   struct stat st;
+   if (stat(marker, &st) == 0)
+      return;
+
+   worktree_gc_options_t opts;
+   worktree_gc_options_init(&opts);
+   if (config_worktree_gc_max_age_days() > 0)
+      opts.max_age_days = config_worktree_gc_max_age_days();
+   const char *days_env = getenv("AIMEE_WORKTREE_GC_DAYS");
+   if (days_env && days_env[0])
+   {
+      int n = atoi(days_env);
+      if (n > 0 && n <= 365)
+         opts.max_age_days = n;
+   }
+   worktree_gc_candidate_t *cands = calloc(WORKTREE_GC_MAX_CANDIDATES, sizeof *cands);
+   if (!cands)
+      return;
+   int n = worktree_gc_scan(git_root, &opts, cands, WORKTREE_GC_MAX_CANDIDATES);
+   if (n > 0)
+   {
+      int removed = worktree_gc_apply(git_root, cands, n, &opts);
+      if (removed > 0)
+         LOG_INFO("worktree_gc", "auto-GC removed %d worktree(s) under %s", removed, git_root);
+   }
+   free(cands);
+   FILE *mf = fopen(marker, "w");
+   if (mf)
+      fclose(mf);
+}
+
+void worktree_gc_session_start(const char *client_cwd)
+{
+   int enabled = config_worktree_gc_enabled();
+   const char *gc_env = getenv("AIMEE_WORKTREE_GC");
+   if (gc_env && gc_env[0])
+      enabled = (gc_env[0] == '1' || gc_env[0] == 't' || gc_env[0] == 'T');
+   if (!enabled)
+      return;
+
+   char git_root[MAX_PATH_LEN];
+   if (client_cwd && client_cwd[0] && git_repo_root(client_cwd, git_root, sizeof(git_root)) == 0)
+      worktree_gc_root_daily(git_root);
+   for (int i = 0; i < config_workspace_count(); i++)
+   {
+      struct stat ws_st;
+      if (stat(config_workspaces(i), &ws_st) != 0 || !S_ISDIR(ws_st.st_mode))
+         continue;
+      if (git_repo_root(config_workspaces(i), git_root, sizeof(git_root)) == 0)
+         worktree_gc_root_daily(git_root);
+   }
 }
