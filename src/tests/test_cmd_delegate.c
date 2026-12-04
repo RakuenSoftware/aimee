@@ -453,6 +453,23 @@ static void test_review_evidence_drift_ignores_historical_diff_snippet(void)
                         "```\n";
    assert(delegate_check_review_evidence_drift(review, root, err, sizeof(err)) == 0);
 
+   /* A reproducer is not in the file, and is not claimed to be. The same code
+    * offered as the current source still is drift. */
+   const char *example = "- Location: `src/work.c:3`\n"
+                         "- Failing example:\n"
+                         "  ```c\n"
+                         "  claim();\n"
+                         "  claim(); /* second call is wrong */\n"
+                         "  ```\n";
+   assert(delegate_check_review_evidence_drift(example, root, err, sizeof(err)) == 0);
+   const char *claimed = "- Location: `src/work.c:3`\n"
+                         "- Current code:\n"
+                         "  ```c\n"
+                         "  claim();\n"
+                         "  claim(); /* second call is wrong */\n"
+                         "  ```\n";
+   assert(delegate_check_review_evidence_drift(claimed, root, err, sizeof(err)) == 1);
+
    unlink(path);
    rmdir(srcdir);
    rmdir(root);

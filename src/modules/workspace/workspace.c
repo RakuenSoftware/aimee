@@ -1719,7 +1719,11 @@ static char *worktree_status_porcelain(const char *wt_path)
    if (!esc)
       return NULL;
    char cmd[MAX_PATH_LEN * 2 + 128];
-   snprintf(cmd, sizeof(cmd), "git -C %s status --porcelain 2>/dev/null", esc);
+   /* Callers copy the listed paths one file at a time. Without
+    * --untracked-files=all a new directory is a single "dir/" entry, which is
+    * not a file, so everything inside it was dropped. */
+   snprintf(cmd, sizeof(cmd), "git -C %s status --porcelain --untracked-files=all 2>/dev/null",
+            esc);
    free(esc);
 
    int rc;
@@ -1854,7 +1858,8 @@ static int workspace_copy_file(const char *src_path, const char *dst_path)
 /* Copy uncommitted changes from src_wt into dst_wt.
  * Reads git status --porcelain from src_wt and applies each modified, added,
  * untracked, renamed, or deleted path to the corresponding path under dst_wt.
- * Returns count of files applied, 0 if no changes, -1 on error. */
+ * Returns count of files applied, 0 if no changes, -1 on error, including when
+ * any changed file could not be copied: a partial copy is not a success. */
 int worktree_apply_changes_to_parent(const char *src_wt, const char *dst_wt)
 {
    if (!src_wt || !dst_wt || !src_wt[0] || !dst_wt[0])
@@ -1870,6 +1875,7 @@ int worktree_apply_changes_to_parent(const char *src_wt, const char *dst_wt)
    }
 
    int count = 0;
+   int failed = 0;
    char *line = status;
    while (*line)
    {
@@ -1907,6 +1913,11 @@ int worktree_apply_changes_to_parent(const char *src_wt, const char *dst_wt)
             {
                count++;
             }
+            else
+            {
+               LOG_WARN("workspace", "could not copy delegate change %s to %s", src_path, dst_path);
+               failed = 1;
+            }
          }
       }
 
@@ -1914,7 +1925,7 @@ int worktree_apply_changes_to_parent(const char *src_wt, const char *dst_wt)
    }
 
    free(status);
-   return count;
+   return failed ? -1 : count;
 }
 
 /* Byte-for-byte file comparison. Returns 1 only if both files open and have

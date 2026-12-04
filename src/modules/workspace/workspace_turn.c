@@ -34,6 +34,7 @@ const char *request_context_runner_channel(void) __attribute__((weak));
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -503,6 +504,28 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
       *slash = '\0';
    platform_mkdir_p(hashdir, 0700);
 
+   /* Delegates launched together resolve the same workspace at the same moment.
+    * Unserialized, they collide in the shared mirror and worktree, and a late
+    * one can see `.git` before the checkout behind it is complete. Held until
+    * the tree is ready, so whoever waits finds it already materialized. */
+   char lock_path[MAX_PATH_LEN];
+   int lock_len = snprintf(lock_path, sizeof(lock_path), "%s/materialize.lock", hashdir);
+   int lock_fd = lock_len > 0 && (size_t)lock_len < sizeof(lock_path)
+                     ? open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC, 0600)
+                     : -1;
+   int locked = -1;
+   if (lock_fd >= 0)
+      do
+         locked = flock(lock_fd, LOCK_EX);
+      while (locked != 0 && errno == EINTR);
+   if (locked != 0)
+   {
+      LOG_WARN("workspace", "mirror resolve: cannot lock %s: %s", lock_path, strerror(errno));
+      if (lock_fd >= 0)
+         close(lock_fd);
+      return 0;
+   }
+
    /* Already materialized? A populated worktree carries a `.git` gitlink file; a
     * resumed session skips the (network) seed + the tree-destroying reconstruct
     * so its in-progress edits survive. */
@@ -510,6 +533,7 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
    snprintf(gitmark, sizeof(gitmark), "%s/.git", work_dir);
    struct stat gst;
    int already = (stat(gitmark, &gst) == 0);
+   int work_existed = (stat(work_dir, &gst) == 0);
 
    /* Apply the client's shipped uncommitted diff (workspace.mirror-sync) on top
     * of the head checkout, when one is present, so the reconstructed tree mirrors
@@ -538,10 +562,18 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
    {
       LOG_WARN("workspace", "mirror lifecycle failed for %s (remote=%s head=%.10s)", root,
                remote ? remote : "", head);
+      /* A half-built tree already has `.git`, so the next caller would take it
+       * for a finished one. Remove only what this call created. */
+      if (!work_existed && stat(work_dir, &gst) == 0 &&
+          nftw(work_dir, unlink_tree_entry, 16, FTW_DEPTH | FTW_PHYS) != 0)
+         LOG_WARN("workspace", "could not remove incomplete tree %s: %s", work_dir,
+                  strerror(errno));
+      close(lock_fd);
       return 0;
    }
    if (current_generation)
       workspace_turn_prune_superseded_generations(hashdir, mirror_dir, current_generation);
+   close(lock_fd);
 
    /* Map the cwd suffix below the workspace root into the reconstructed tree:
     * <root>/src/x  ->  <work_dir>/src/x. */

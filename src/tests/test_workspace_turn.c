@@ -25,6 +25,7 @@ const char *request_context_runner_channel(void)
 #include <fcntl.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static const char test_shared_workspace[] = "/tmp/ws-shared";
@@ -996,6 +997,61 @@ int main(void)
             assert(strstr(logged, "mirror resolve") != NULL);
             assert(strstr(logged, "/tmp/ws-mirror-unresolvable") != NULL);
             printf("  unresolvable mirror is reported, not silent: ok\n");
+         }
+
+         /* Delegates launched together resolve one workspace at the same moment.
+          * All of them must get the finished tree; unserialized, they collided in
+          * the shared mirror and every one but the first failed. */
+         {
+            char dir[256], cmd[1024], remote[300], client[300], out[MAX_PATH_LEN];
+            snprintf(dir, sizeof(dir), "%s/wsturn-race-XXXXXX", platform_tmpdir());
+            assert(mkdtemp(dir));
+            snprintf(remote, sizeof(remote), "%s/remote", dir);
+            snprintf(client, sizeof(client), "%s/client", dir);
+            snprintf(cmd, sizeof(cmd),
+                     "git init -q '%s' && cd '%s' && for i in $(seq 1 400); do echo $i > f$i; done"
+                     " && git add . && git -c user.name=t -c user.email=t@example.invalid"
+                     " commit -q -m base && git rev-parse HEAD",
+                     remote, remote);
+            int git_rc = 0;
+            char *oid = run_cmd(cmd, &git_rc);
+            assert(git_rc == 0 && oid);
+            oid[strcspn(oid, "\r\n")] = '\0';
+            char *previous = getenv("AIMEE_WORKSPACES_DIR");
+            previous = previous ? strdup(previous) : NULL;
+            setenv("AIMEE_WORKSPACES_DIR", dir, 1);
+            assert(config_workspace_add(client, "mirror", remote, oid) == 0);
+            pid_t children[6];
+            for (int i = 0; i < 6; i++)
+            {
+               children[i] = fork();
+               assert(children[i] >= 0);
+               if (children[i] == 0)
+               {
+                  char last[MAX_PATH_LEN + 8];
+                  int ok = workspace_turn_resolve_mirror_cwd(client, out, sizeof(out)) == 1;
+                  snprintf(last, sizeof(last), "%s/f400", out);
+                  _exit(ok && access(last, R_OK) == 0 ? 0 : 1);
+               }
+            }
+            int failures = 0;
+            for (int i = 0; i < 6; i++)
+            {
+               int status = 0;
+               assert(waitpid(children[i], &status, 0) == children[i]);
+               failures += !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            }
+            assert(failures == 0);
+            assert(config_workspace_remove(client) == 0);
+            if (previous)
+               setenv("AIMEE_WORKSPACES_DIR", previous, 1);
+            else
+               unsetenv("AIMEE_WORKSPACES_DIR");
+            free(previous);
+            free(oid);
+            snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+            assert(system(cmd) == 0);
+            printf("  simultaneous mirror resolves all get the finished tree: ok\n");
          }
 
          /* restore the real roots for the cases below */

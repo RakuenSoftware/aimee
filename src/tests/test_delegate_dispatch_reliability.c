@@ -20,7 +20,8 @@ int kb_client_index_code_search(const char *query, const char *project, code_sea
                                 int max)
 {
    (void)query;
-   (void)project;
+   /* Context must come from the delegate's own project, not from every index. */
+   assert(project && strcmp(project, "owner/project") == 0);
    int n = g_stub_hit_count < max ? g_stub_hit_count : max;
    for (int i = 0; i < n; i++)
       out[i] = g_stub_hits[i];
@@ -121,7 +122,7 @@ static void graph_flag_write(int on)
 static void test_inject_returns_null_when_no_hits(void)
 {
    stub_hits_reset();
-   char *ctx = delegate_inject_code_context("find foo_function in the codebase");
+   char *ctx = delegate_inject_code_context("find foo_function in the codebase", "owner/project");
    assert(ctx == NULL);
    printf("  PASS: test_inject_returns_null_when_no_hits\n");
 }
@@ -131,7 +132,7 @@ static void test_inject_returns_context_block_with_hits(void)
    stub_hits_reset();
    stub_hits_add("src/foo.c", "int foo_function(void) { return 42; }");
 
-   char *ctx = delegate_inject_code_context("implement foo_function");
+   char *ctx = delegate_inject_code_context("implement foo_function", "owner/project");
    assert(ctx != NULL);
    assert(strstr(ctx, "## Context") != NULL);
    assert(strstr(ctx, "src/foo.c") != NULL);
@@ -146,7 +147,7 @@ static void test_inject_handles_multiple_hits(void)
    stub_hits_add("src/alpha.c", "void alpha(void) {}");
    stub_hits_add("src/beta.c", "void beta(void) {}");
 
-   char *ctx = delegate_inject_code_context("use alpha and beta");
+   char *ctx = delegate_inject_code_context("use alpha and beta", "owner/project");
    assert(ctx != NULL);
    assert(strstr(ctx, "src/alpha.c") != NULL);
    assert(strstr(ctx, "src/beta.c") != NULL);
@@ -157,7 +158,7 @@ static void test_inject_handles_multiple_hits(void)
 static void test_inject_null_prompt(void)
 {
    stub_hits_reset();
-   char *ctx = delegate_inject_code_context(NULL);
+   char *ctx = delegate_inject_code_context(NULL, "owner/project");
    assert(ctx == NULL);
    printf("  PASS: test_inject_null_prompt\n");
 }
