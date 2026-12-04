@@ -24,9 +24,10 @@
           "id": 1,
           "name": "config-store",
           "event_kind": 4609,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         }
       ],
       "notifications": [
@@ -90,9 +91,10 @@
           "id": 1,
           "name": "structured-extraction-indexing",
           "event_kind": 5889,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 2,
@@ -469,9 +471,10 @@
           "id": 3,
           "name": "workspace-runner-io",
           "event_kind": 7171,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         }
       ]
     },
@@ -978,49 +981,55 @@
           "id": 4,
           "name": "aimee-agent-work",
           "event_kind": 11780,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 5,
           "name": "aimee-delegation",
           "event_kind": 11781,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 6,
           "name": "aimee-sessions",
           "event_kind": 11782,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 7,
           "name": "aimee-runtime",
           "event_kind": 11783,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 8,
           "name": "aimee-telemetry",
           "event_kind": 11784,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 9,
           "name": "aimee-guardrail-state",
           "event_kind": 11785,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 10,
@@ -1050,9 +1059,10 @@
           "id": 13,
           "name": "aimee-identity",
           "event_kind": 11789,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 14,
@@ -1098,9 +1108,10 @@
           "id": 19,
           "name": "aimee-pki",
           "event_kind": 11795,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 20,

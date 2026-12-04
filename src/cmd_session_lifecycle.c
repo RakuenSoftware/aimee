@@ -573,7 +573,7 @@ static void remove_stale_worktrees(const char *sid)
  * raw memories into one summary under that owner's maintenance Operator. Absent
  * when the memory overlay is not linked; a request can never reach it. */
 extern int aimee_module_memory_maintenance_extension(const char *verb, const char *principal,
-                                                      const char *args_json, char *out, int cap)
+                                                     const char *args_json, char *out, int cap)
     __attribute__((weak));
 
 /* Fold the pruned sessions' memories, grouped by the owner each session
@@ -664,7 +664,6 @@ void prune_stale_sessions(void)
 
       /* Expire session directives */
       kb_client_directive_expire_session();
-
 
       /* Extract anti-patterns */
       kb_client_anti_pattern_extract_from_feedback();
@@ -901,15 +900,30 @@ static void session_register_worktrees(const char *client_cwd, const char *sid,
    }
 }
 
-/* Prepare an isolated sibling checkout for every registered repo. Never touch
- * the source checkout (it may belong to another session or the user); base the
- * session branch on the configured primary branch's remote ref when available. */
-static void session_checkout_worktrees(const session_state_t *state, const char *sid)
+/* Prepare an isolated sibling checkout for the repo the session starts in. Never
+ * touch the source checkout (it may belong to another session or the user); base
+ * the session branch on the configured primary branch's remote ref when available.
+ *
+ * Only the cwd's repo is checked out up front. Every other registered repo keeps
+ * its mapping and gets its checkout from the guardrail on the first write there.
+ * Checking out every registered repo made each session start on the server copy
+ * every server-local repo (a 280 MB aimee tree per session for a session working
+ * on an unrelated project), and nothing removed them. */
+static void session_checkout_worktrees(const session_state_t *state, const char *sid,
+                                       const char *client_cwd)
 {
+   char cwd[MAX_PATH_LEN], cwd_root[MAX_PATH_LEN] = "";
+   if (client_cwd && client_cwd[0])
+      snprintf(cwd, sizeof(cwd), "%s", client_cwd);
+   else if (!getcwd(cwd, sizeof(cwd)))
+      cwd[0] = '\0';
+   if (!cwd[0] || git_repo_root(cwd, cwd_root, sizeof(cwd_root)) != 0)
+      return;
+
    for (int i = 0; i < state->worktree_count; i++)
    {
       const char *gr = state->worktrees[i].git_root;
-      if (!gr[0])
+      if (!gr[0] || strcmp(gr, cwd_root) != 0)
          continue;
 
       char primary_branch[256] = {0};
@@ -1226,7 +1240,7 @@ void session_start_emit(app_ctx_t *ctx, const char *hook_input, FILE *out)
 
    /* Prepare isolated sibling checkouts (startup only). */
    if (is_startup)
-      session_checkout_worktrees(&state, sid);
+      session_checkout_worktrees(&state, sid, client_cwd);
 
    /* Compute the changelog vs the previous session's HEADs and record any
     * projects needing a background main-index scan. */

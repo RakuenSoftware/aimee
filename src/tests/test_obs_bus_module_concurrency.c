@@ -244,8 +244,8 @@ static void test_scope_secrets_never_enter_capture(void)
       }
    }
    assert(g.capture.len == 0); // Neither key-bearing fragments nor secret-only tails persisted.
-   scope_frame(5889, sequence++, 0, 0, "ordinary-body", 13, 99);
-   scope_frame(5889, sequence++, 1, 0, "ordinary-reply", 14, 99);
+   scope_frame(5890, sequence++, 0, 0, "ordinary-body", 13, 99);
+   scope_frame(5890, sequence++, 1, 0, "ordinary-reply", 14, 99);
    assert(g.capture.len && scope_contains(g.capture.buf, g.capture.len, "ordinary-body", 13));
    assert(scope_contains(g.capture.buf, g.capture.len, "ordinary-reply", 14));
    assert(!scope_contains(g.capture.buf, g.capture.len, secret, strlen(secret)));
@@ -426,8 +426,31 @@ static void test_callback_keeps_original_tls(void)
    callback_thread_marker = 0;
 }
 
+/* Sampled kinds: one verdict per call (request and reply agree), about the
+ * declared rate, and ledger kinds always named. */
+static void test_sampled_kinds_keep_whole_calls(void)
+{
+   assert(durable_event_name(8449u, 1) && durable_event_name(8449u, 2)); /* ledger: always */
+   assert(!durable_event_name(5891u, 1));                                /* capture: never */
+   unsigned kept = 0;
+   for (uint64_t call = 1; call <= 200000; ++call)
+   {
+      const char *request = durable_event_name(11789u, call);
+      const char *reply = durable_event_name(11789u, call);
+      assert(!request == !reply);
+      if (request)
+      {
+         assert(!strcmp(request, "aimee.aimee-identity"));
+         kept++;
+      }
+   }
+   /* 1% of 200000 = 2000; SplitMix64 keeps it well inside +-20%. */
+   assert(kept > 1600 && kept < 2400);
+}
+
 int main(void)
 {
+   test_sampled_kinds_keep_whole_calls();
    pid_t owned_child = fork();
    assert(owned_child >= 0);
    if (!owned_child)

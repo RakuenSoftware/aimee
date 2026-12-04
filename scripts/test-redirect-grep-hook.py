@@ -61,6 +61,22 @@ def main():
     assert hook._client_blocks("gemini")
     assert not hook._client_blocks("codex")
 
+    assert hook._index_missed("")
+    assert hook._index_missed("No matches.")
+    assert hook._index_missed("(no definitions matching 'foo' in local tree)")
+    assert not hook._index_missed("src/a.c:1  function  [repo]")
+
+    # Claude must get a per-call deny, never `continue: false`, which ends the turn.
+    import contextlib, io, json
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = hook._emit_redirect("claude", "results")
+    out = json.loads(buf.getvalue())
+    assert rc == 0
+    assert "continue" not in out
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "results"
+
     print("test-redirect-grep-hook: ok")
 
 

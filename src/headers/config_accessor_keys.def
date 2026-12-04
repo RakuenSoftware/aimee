@@ -354,6 +354,6 @@ CONFIG_INDEX_STRING(workspace_sandbox_image, "workspace_sandbox_image", NULL, 25
 CONFIG_INDEX_STRING(workspace_vcs_head, "workspace_vcs_head", NULL, 65)
 CONFIG_INDEX_STRING(workspace_vcs_remote, "workspace_vcs_remote", NULL, 512)
 CONFIG_INDEX_STRING(workspaces, "workspaces", NULL, MAX_PATH_LEN)
-CONFIG_NUMBER(worktree_gc_enabled, int, "worktree_gc_enabled", 0)
+CONFIG_NUMBER(worktree_gc_enabled, int, "worktree_gc_enabled", 1)
 CONFIG_NUMBER(worktree_gc_max_age_days, int, "worktree_gc_max_age_days", 0)
 CONFIG_NUMBER(worktree_stale_secs, int, "worktree_stale_secs", 0)
