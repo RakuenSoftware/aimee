@@ -1230,6 +1230,10 @@
           "sha256": "d95c790b2eb557ad85d7d792b1b000717a95c2ca420a0b7d538af40a9b0ddfb7"
         },
         {
+          "path": "src/headers/low_disk.h",
+          "sha256": "0b102779b461ae419dbf4beec821271cb59ef84d3e54c931b891441be6fac957"
+        },
+        {
           "path": "src/headers/management_read.h",
           "sha256": "34e5c3bfc3b4d156d0c6643d3895441bf3cc2579b9726aebbeb78e0da5595cbf"
         },
@@ -2172,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "e1a918e6c9cf4544e4a8015287457627a3ad8cf0bb6dc5f3316859cd11c514af",
+      "sha256": "6c5fcd7b8bf6d26827843b32e782ab165fba34763d7d7941d4dc32c53e2d1219",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

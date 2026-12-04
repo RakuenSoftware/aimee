@@ -7,14 +7,16 @@ sources.
 
 ## Promotion candidate
 
-The candidate is `testing` after PR #3130. The application changes since v1.1.7 are:
+The candidate is `testing` after PRs #3129 and #3130 (`72ee7a87e`). The application changes since v1.1.7 are:
 
 - PR #3128: keep Markdown backticks when `configure-hooks.sh` writes the Antigravity rules file.
+- PR #3129: remove superseded workspace snapshots and abandoned worktrees, sample the busiest
+  internal audit events, and name a full disk in hook blocks.
 - PR #3130: give every delegate run the identity and session its file access needs, keep panel
   summaries tool-free, and stop a search repeated with only a new result limit.
 
 Promotion refreshes `dependencies/aimee-application-sources.lock.json` for the bundled module
-sources changed in PR #3130, and `tests/baselines/refactor` for the changed public headers. Compose
+sources changed in PRs #3129 and #3130, and `tests/baselines/refactor` for the changed public headers. Compose
 files, external module pins, and the synthesis and embedder image locks are unchanged from v1.1.7.
 
 [Release notes](../releases/v1.1.8/RELEASE_NOTES.md) describe the user-visible changes.
