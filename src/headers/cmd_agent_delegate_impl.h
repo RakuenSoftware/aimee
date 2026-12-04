@@ -82,7 +82,7 @@ int delegate_request_add_context(aimee_request_t *request, const char *text,
 
 int delegate_request_add_response(aimee_request_t *request, const aimee_response_t *response);
 int delegate_request_map_root(aimee_request_t *request, const char *operator_root,
-                              const char *delegate_root);
+                              const char *delegate_root, int has_tools);
 size_t delegate_request_text_bytes(const aimee_request_t *request);
 
 /* Validate delegate_result_v1 JSON text.  When |owned_files_json| is a non-empty
@@ -215,7 +215,7 @@ int delegate_filter_route_capabilities(agent_config_t *cfg, const char *role,
 /* Build a ## Context block by querying the code index for terms in the prompt.
  * Returns a heap-allocated string (caller must free) or NULL if kb is unreachable
  * or the query yields no results. */
-char *delegate_inject_code_context(const char *prompt);
+char *delegate_inject_code_context(const char *prompt, const char *project);
 
 /* §7 graph-informed delegation: build a "## Structural context (code graph)" block
  * from the callers/dependencies of the file paths the prompt references (joined

@@ -207,6 +207,23 @@ int server_delegate_job_observation(cJSON *resp, int job_id, int full)
          {
             aimee_response_t view = {.content = parsed.blocks, .n_content = parsed.n_blocks};
             char *display = aimee_ir_response_text_alloc(&view);
+            /* An agent given the respond tool answers through it, so the final
+             * message holds a call and no text. Its argument is the answer. */
+            for (int i = 0; display && !display[0] && i < parsed.n_blocks; i++)
+            {
+               const aimee_block_t *block = &parsed.blocks[i];
+               const char *answer = block->type == AIMEE_BLK_TOOL_USE && block->tool_name &&
+                                            !strcmp(block->tool_name, "respond") &&
+                                            (!block->tool_namespace || !block->tool_namespace[0])
+                                        ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+                                              block->tool_input, "message"))
+                                        : NULL;
+               if (answer && answer[0])
+               {
+                  free(display);
+                  display = strdup(answer);
+               }
+            }
             if (display)
                cJSON_AddStringToObject(resp, "result", display);
             free(display);

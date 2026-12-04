@@ -305,6 +305,14 @@ int liveness_is_degenerate_response(const char *content)
       const char *tce = tc ? strstr(tc, "</tool_call>") : NULL;
       if (tce && memchr(tc, '{', (size_t)(tce - tc)))
          return 1;
+      /* The XML form carries <function=name> instead of JSON. Like the JSON rule,
+       * this needs the opening tag directly inside the block; the closing tag may
+       * be missing when the model stopped mid-call. */
+      const char *fn = tc ? tc + sizeof("<tool_call>") - 1 : NULL;
+      while (fn && isspace((unsigned char)*fn))
+         fn++;
+      if (fn && strncmp(fn, "<function=", sizeof("<function=") - 1) == 0)
+         return 1;
    }
 
    int signal = 0;

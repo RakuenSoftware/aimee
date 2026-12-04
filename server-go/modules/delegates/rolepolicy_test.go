@@ -99,10 +99,10 @@ func TestAutoToolsForInvocation(t *testing.T) {
 
 func TestRoleFinalAfterTurns(t *testing.T) {
 	for role, want := range map[string]int{
-		"validate": 8, "search": 10, "diagnose": 12,
+		"validate": 8, "search": 10, "diagnose": 24,
 		"code": -1, "review": -1, "": -1,
 		// Aliases resolve first.
-		"verifier": 8, "recall": 10, "inspect": 12,
+		"verifier": 8, "recall": 10, "inspect": 24,
 	} {
 		if got := RoleFinalAfterTurns(role); got != want {
 			t.Errorf("%q = %d, want %d", role, got, want)
@@ -174,7 +174,7 @@ func TestRolePolicyStageRoundTrip(t *testing.T) {
 	// diagnose has one, and a one-turn probe still gets no implicit tools.
 	response, _ = Handle(ring.ModuleInvocation{StageID: StageRolePolicy},
 		rolePolicyRequestBytes("diagnose", 1, false))
-	if int32(binary.LittleEndian.Uint32(response[20:24])) != 12 {
+	if int32(binary.LittleEndian.Uint32(response[20:24])) != 24 {
 		t.Error("diagnose lost its early-final turn")
 	}
 	if binary.LittleEndian.Uint32(response[16:20]) != 0 {

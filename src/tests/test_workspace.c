@@ -520,8 +520,16 @@ int main(void)
       write_text_file(tracked, "delegate edit\n");
       unlink(remove_me);
       write_text_file(added, "new file\n");
+      /* Files in a directory the delegate created: Git lists only the directory
+       * unless asked for every untracked file. */
+      snprintf(cmd, sizeof(cmd), "mkdir -p '%s/newdir/sub'", delegate_wt);
+      assert(system(cmd) == 0);
+      snprintf(added, sizeof(added), "%s/newdir/sub/nested.txt", delegate_wt);
+      write_text_file(added, "nested file\n");
 
-      assert(worktree_apply_delegate_changes_to_parent(delegate_wt, repo, err, sizeof(err)) == 3);
+      assert(worktree_apply_delegate_changes_to_parent(delegate_wt, repo, err, sizeof(err)) == 4);
+      snprintf(added, sizeof(added), "%s/newdir/sub/nested.txt", repo);
+      assert(file_contains(added, "nested file"));
       snprintf(tracked, sizeof(tracked), "%s/tracked.txt", repo);
       snprintf(remove_me, sizeof(remove_me), "%s/remove.txt", repo);
       snprintf(added, sizeof(added), "%s/added.txt", repo);

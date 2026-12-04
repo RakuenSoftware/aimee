@@ -173,6 +173,15 @@ static int agent_is_local_llama_compat(const agent_t *agent)
    return str_contains_ci(agent->name, "llama") || str_contains_ci(agent->model, "qwen") ||
           str_contains_ci(agent->model, ".gguf");
 }
+/* Thinking is switched off only for endpoints known to be llama.cpp-style. A model
+ * merely NAMED qwen may be served by anything, and tool-using delegates on such a
+ * model looped on tool calls without ever answering when it was off. */
+static int agent_disables_thinking(const agent_t *agent)
+{
+   return strcmp(agent->provider, "llama_native") == 0 || strcmp(agent->provider, "ollama") == 0 ||
+          strcmp(agent->provider, "llama-eval") == 0 || str_contains_ci(agent->name, "llama") ||
+          str_contains_ci(agent->model, ".gguf");
+}
 static int agent_is_mistral_vibe_model(const agent_t *agent)
 {
    return agent && strcmp(agent->provider, "mistral") == 0 &&
@@ -313,7 +322,7 @@ int agent_prepare_host_profile(const agent_t *agent, aimee_wire_t wire, const ch
       ir->has_top_k = (plain && has_top_k) || sampling.top_k >= 0;
       if (!is_anth)
       {
-         int local = !plain && agent_is_local_llama_compat(agent);
+         int local = !plain && agent_disables_thinking(agent);
          aimee_openai_host_profile_t profile = {
              .min_p = sampling.min_p,
              .repeat_penalty = sampling.repeat_penalty,
