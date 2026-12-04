@@ -48,6 +48,7 @@
 #include "log.h"
 #include "model_registry.h"
 #include "openai_runs_store.h"
+#include "platform_random.h"
 #include "platform_process.h"
 #include "prompts.h"
 #include <limits.h>
@@ -417,6 +418,32 @@ static void delegate_request_parent_context(cJSON *jdepth, cJSON *jparent, int *
       depth = 0;
    *depth_out = depth;
    *parent_out = parent;
+}
+
+/* The session a delegate's tools run under. A governed tool needs a canonical
+ * capture, and a capture needs a session, so a run that can call tools must have
+ * one even when its caller (a plain `aimee delegate`) sent none. Such a run gets
+ * a fresh session owned by the attested caller; nothing the client sent names it.
+ * Tool-free runs stay sessionless (their result cache relies on that), as do
+ * unattested ones, whose governed tools stay refused. */
+static const char *delegate_run_session(const compute_ctx_t *cctx, const char *sid, int tools,
+                                        char *minted, size_t cap)
+{
+   if (sid && sid[0])
+      return sid;
+   const char *bound = agent_get_request_session();
+   if (bound && bound[0])
+      return bound;
+   unsigned char random[16];
+   if (!tools || cctx->attested_transport == ATTEST_NONE || !cctx->vault_principal[0] ||
+       cap < sizeof "delegate-" + 2 * sizeof random ||
+       platform_random_bytes(random, sizeof random) != 0)
+      return sid;
+   int used = snprintf(minted, cap, "delegate-");
+   for (size_t i = 0; i < sizeof random; i++)
+      used += snprintf(minted + used, cap - (size_t)used, "%02x", random[i]);
+   agent_set_request_session(minted);
+   return minted;
 }
 
 /* The caller-context a delegate run mutates and must restore exactly: the
@@ -1379,7 +1406,10 @@ static void delegate_worker_run(void *arg)
    }
 
    delegate_run_ctx_t run_ctx;
-   delegate_run_ctx_enter(&run_ctx, deleg_id, sid, current_depth,
+   char minted_session[64] = "";
+   const char *run_sid =
+       delegate_run_session(cctx, sid, force_tools, minted_session, sizeof minted_session);
+   delegate_run_ctx_enter(&run_ctx, deleg_id, run_sid, current_depth,
                           delegate_worktree_path[0] ? delegate_worktree_path : (cwd[0] ? cwd : ""));
    (void)db1_delegation_spawn_record(deleg_id, effective_parent, effective_sid, current_depth,
                                      role);

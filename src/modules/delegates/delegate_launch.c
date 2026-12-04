@@ -16,6 +16,7 @@
 
 #include <aimee/delegates/delegate_launch.h>
 #include "aimee.h"
+#include "server_coord_owner.h"
 #include "agent_tasks.h"
 #include "db1_client/db1.h"
 #include <aimee/delegates/delegate_launch_args.h>
@@ -410,6 +411,11 @@ int delegate_launch_coord_job(cJSON *plan, int max_concurrent, const char *cwd,
    }
 
    int job_id = db1_coord_job_create(plan_id, effective_par);
+   if (job_id > 0 && server_coord_owner_save(job_id) != 0)
+   {
+      db1_coord_job_cancel(job_id);
+      job_id = -1;
+   }
    if (job_id <= 0)
    {
       db1_execution_plan_cancel_by_id(plan_id, "delegate launch could not create coord job");

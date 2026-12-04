@@ -7,6 +7,7 @@
  * server_compute_dispatch_coord_task. */
 
 #include "server_coord_dispatcher.h"
+#include "server_coord_owner.h"
 #include "server.h"
 #include "server_compute_impl.h"
 #include <aimee/delegates/gw_orch_delegates.h>
@@ -107,6 +108,21 @@ static int coord_spawn_delegate(void *ctx, const char *role, const aimee_message
    snprintf(cctx->coord_claim_owner, sizeof(cctx->coord_claim_owner), "%s",
             b->claim_owner ? b->claim_owner : "");
    cctx->req = req;
+   /* The sweep bound the job's owner to this thread. Each attempt is its own
+    * request, so a retried task cannot match an earlier attempt's receipts. */
+   if (request_context_get())
+   {
+      compute_ctx_capture_request_context(cctx, NULL);
+      unsigned char nonce[16];
+      if (platform_random_bytes(nonce, sizeof nonce) != 0)
+      {
+         compute_ctx_free(cctx);
+         return -1;
+      }
+      char *id = cctx->request_context.value.request_id;
+      for (size_t i = 0; i < sizeof nonce; i++)
+         snprintf(id + 2 * i, 3, "%02x", nonce[i]);
+   }
    /* Coord-task delegates are I/O-bound; run on-demand, not the CPU compute
     * pool (see delegate_spawn_ondemand). */
    if (delegate_spawn_ondemand(cctx) != 0)
@@ -299,6 +315,14 @@ static int dispatcher_sweep(int *active)
       if (slots <= 0)
          continue;
 
+      /* Bound before any claim: an unreadable owner leaves the tasks pending
+       * rather than running them as nobody. */
+      if (server_coord_owner_bind(job_id) < 0)
+      {
+         LOG_WARN("coord_dispatcher", "job #%d: cannot read its owner, will retry", job_id);
+         continue;
+      }
+
       for (int s = 0; s < slots; s++)
       {
          db1_coord_task_t task;
@@ -342,6 +366,7 @@ static int dispatcher_sweep(int *active)
          dispatched++;
          aimee_message_free(&message);
       }
+      server_coord_owner_unbind();
    }
    return dispatched;
 }

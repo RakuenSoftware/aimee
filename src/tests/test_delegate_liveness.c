@@ -373,9 +373,40 @@ static void test_degenerate_leaked_xml_tool_call(void)
    printf("  degenerate_leaked_xml_tool_call: ok\n");
 }
 
+static int same_call(const char *a, const char *b)
+{
+   char x[256], y[256];
+   liveness_tool_signature("grep", a, x, sizeof x);
+   liveness_tool_signature("grep", b, y, sizeof y);
+   return !strcmp(x, y);
+}
+
+static void test_tool_signature_ignores_result_limit(void)
+{
+   /* The loop seen live: one search, a new limit every turn. */
+   assert(same_call("{\"path\":\"a.c\",\"pattern\":\".\",\"max_results\":182}",
+                    "{\"path\":\"a.c\",\"pattern\":\".\",\"max_results\":3000}"));
+   assert(same_call("{\"max_results\":5,\"path\":\"a.c\"}", "{\"path\":\"a.c\"}"));
+   assert(same_call("{\"path\":\"a.c\",\"max_results\":5,\"pattern\":\"x\"}",
+                    "{\"path\":\"a.c\",\"pattern\":\"x\"}"));
+   assert(same_call("{\"max_results\":5}", "{}"));
+   /* Different work stays different. */
+   assert(
+       !same_call("{\"path\":\"a.c\",\"max_results\":5}", "{\"path\":\"b.c\",\"max_results\":5}"));
+   assert(!same_call("{\"path\":\"a.c\",\"offset\":1}", "{\"path\":\"a.c\",\"offset\":200}"));
+   /* Text that merely mentions the key is an argument value, not a limit. */
+   assert(!same_call("{\"pattern\":\"\\\"max_results\\\":1\"}",
+                     "{\"pattern\":\"\\\"max_results\\\":2\"}"));
+   char sig[256];
+   liveness_tool_signature(NULL, NULL, sig, sizeof sig);
+   assert(!strcmp(sig, ":"));
+   printf("  PASS: a changed result limit is the same call\n");
+}
+
 int main(void)
 {
    printf("test_delegate_liveness\n");
+   test_tool_signature_ignores_result_limit();
 
    test_empty_null();
    test_empty_empty_string();
