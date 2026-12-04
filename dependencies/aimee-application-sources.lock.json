@@ -207,7 +207,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "481b4b26e64e41544306082e565f9da8da7ee3e3a0f440eb50f420a3a75a1f81",
+      "source_sha256": "9c071ab8473ff616fab65da554778dfa1ed63be028d1de3ef8968e06b0ff1503",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 12,
@@ -307,7 +307,7 @@
         "server",
         "kb"
       ],
-      "source_sha256": "98e66dd37546e5205dec7a7159080a30d348118fae897ba3121c30039a1c87d2"
+      "source_sha256": "12560d6ec6e994a80ae9f5a491e716820930e1bfc8857d9358e5abf687469829"
     },
     {
       "id": "sandbox",
