@@ -180,7 +180,23 @@ def _client_blocks(client):
     return client not in ADVISORY_CLIENTS
 
 
+def _index_missed(out):
+    """`aimee index find` reports a miss as "(no definitions matching ...)";
+    blocking on that hands the agent nothing in place of its own search."""
+    out = (out or "").strip()
+    return not out or out == "No matches." or out.startswith("(no definitions")
+
+
 def _emit_redirect(client, msg):
+    if client == "claude":
+        # Deny only this tool call and hand the results back. `continue: false`
+        # would end the agent's whole turn, not just refuse the command.
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": msg,
+        }}))
+        return 0
     if _client_blocks(client):
         print(json.dumps({"continue": False, "stopReason": msg}))
         return 2
@@ -211,7 +227,7 @@ def main():
         )
         out = (r.stdout or "").strip()
         # If the index has nothing useful, let the command run rather than blocking blind.
-        if r.returncode != 0 or not out or out == "No matches.":
+        if r.returncode != 0 or _index_missed(out):
             sys.exit(0)
         msg = f"aimee index find {term}:\n{out}"
         sys.exit(_emit_redirect(client, msg))

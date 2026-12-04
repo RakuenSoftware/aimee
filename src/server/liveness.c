@@ -431,6 +431,25 @@ int liveness_is_unexecuted_tool_plan_response(const char *content)
    return future_intent && fenced > 0 && command_lines > 0 && prose_lines <= 2;
 }
 
+void liveness_tool_signature(const char *tool, const char *args, char *out, size_t cap)
+{
+   static const char key[] = "\"max_results\":";
+   const char *a = args ? args : "";
+   const char *hit = strstr(a, key);
+   /* A real key follows '{' or ','; inside a string value the quote is escaped. */
+   while (hit && (hit == a || (hit[-1] != '{' && hit[-1] != ',')))
+      hit = strstr(hit + 1, key);
+   size_t head = hit ? (size_t)(hit - a) : strlen(a);
+   const char *tail = hit ? hit + strcspn(hit, ",}") : "";
+   if (hit && a[head - 1] == ',')
+      head--; /* drop the separator before the key, or the one after it */
+   else if (*tail == ',')
+      tail++;
+   char args_sig[201];
+   snprintf(args_sig, sizeof args_sig, "%.*s%s", (int)(head > 200 ? 200 : head), a, tail);
+   snprintf(out, cap, "%s:%s", tool ? tool : "", args_sig);
+}
+
 int liveness_circuit_breaker_tripped(int total_triggers)
 {
    return total_triggers >= LIVENESS_REPEAT_ABORT_THRESHOLD;

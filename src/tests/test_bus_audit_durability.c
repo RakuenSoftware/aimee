@@ -132,7 +132,7 @@ int main(void)
     * bus's typed capability_absent response (never a fake successful echo). */
    char module_response[16];
    uint32_t module_response_len = 0;
-   assert(obs_bus_module_call(5889, 1, 1, now_ns() + 1000000000ULL, "probe", 5, module_response,
+   assert(obs_bus_module_call(5890, 1, 1, now_ns() + 1000000000ULL, "probe", 5, module_response,
                               sizeof module_response, &module_response_len, NULL,
                               NULL) == OURO_MODULE_CALL_CAPABILITY_ABSENT);
    assert(module_response_len == 0);
@@ -162,7 +162,7 @@ int main(void)
    assert(first_idle > 0);
    usleep(300 * 1000);
    assert(atomic_load(&idle_calls) == first_idle); /* no wakeups with no work */
-   assert(obs_bus_module_call(5889, 1, 2, now_ns() + 1000000000ULL, "again", 5, module_response,
+   assert(obs_bus_module_call(5890, 1, 2, now_ns() + 1000000000ULL, "again", 5, module_response,
                               sizeof module_response, &module_response_len, NULL,
                               NULL) == OURO_MODULE_CALL_CAPABILITY_ABSENT);
    for (int i = 0; i < 2000 && atomic_load(&idle_calls) <= first_idle; i++)

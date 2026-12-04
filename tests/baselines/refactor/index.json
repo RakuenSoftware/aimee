@@ -1223,11 +1223,15 @@
         },
         {
           "path": "src/headers/liveness.h",
-          "sha256": "8d7fc6d9d9c50a6958a3c27d8818b8072c352914177858f32b525ee0963c1245"
+          "sha256": "633f63f35e18cebfe14bebfb4a82ea90b985afcc69eb161e0d8d6c7903d809a6"
         },
         {
           "path": "src/headers/log.h",
           "sha256": "d95c790b2eb557ad85d7d792b1b000717a95c2ca420a0b7d538af40a9b0ddfb7"
+        },
+        {
+          "path": "src/headers/low_disk.h",
+          "sha256": "0b102779b461ae419dbf4beec821271cb59ef84d3e54c931b891441be6fac957"
         },
         {
           "path": "src/headers/management_read.h",
@@ -1492,6 +1496,10 @@
         {
           "path": "src/headers/server_coord_dispatcher.h",
           "sha256": "726ddc43f47e77b9804e2c6435e252c78a04160734c38eedd7f80ff2eddea9c6"
+        },
+        {
+          "path": "src/headers/server_coord_owner.h",
+          "sha256": "ed357f64d9f6abd7d18c8138a9d3331765529a66d1e68af56379bbb7b6724bd9"
         },
         {
           "path": "src/headers/server_delegate_input.h",
@@ -2168,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "b7289448f86e089e8921696d24430707a6b50e3dc49d86b470ee118ba1c7033b",
+      "sha256": "6c5fcd7b8bf6d26827843b32e782ab165fba34763d7d7941d4dc32c53e2d1219",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

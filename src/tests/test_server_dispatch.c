@@ -102,6 +102,12 @@ struct workspace_turn_scope
 {
    int previous;
 };
+int workspace_turn_explain_failure(char *out, size_t cap)
+{
+   if (out && cap)
+      out[0] = '\0';
+   return 0;
+}
 int workspace_turn_scope_begin(const char *cwd, workspace_turn_scope_t **out)
 {
    *out = NULL;
@@ -218,6 +224,10 @@ int worktree_gc_scan(const char *git_root, const worktree_gc_options_t *opts,
    (void)out;
    (void)max_out;
    return 0;
+}
+void worktree_gc_session_start(const char *client_cwd)
+{
+   (void)client_cwd;
 }
 int worktree_gc_apply(const char *git_root, const worktree_gc_candidate_t *cands, int n,
                       const worktree_gc_options_t *opts)

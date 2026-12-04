@@ -404,7 +404,7 @@ except Exception:
     fi
 
     mkdir -p "$cfg_dir/rules"
-    python3 -c "
+    python3 - "$hooks_path" "$mcp_path" "$rule_path" "$AIMEE_BIN" <<'PY'
 import json, os, sys
 
 hooks_path, mcp_path, rule_path, aimee_bin = sys.argv[1:5]
@@ -480,7 +480,7 @@ Use the configured `aimee` MCP server tools as the primary surface for git, PRs,
 '''
 with open(rule_path, 'w') as f:
     f.write(rule)
-" "$hooks_path" "$mcp_path" "$rule_path" "$AIMEE_BIN"
+PY
 
     if [ "$was_configured" -eq 1 ]; then
         info "Refreshed Antigravity (already configured): $cfg_dir"

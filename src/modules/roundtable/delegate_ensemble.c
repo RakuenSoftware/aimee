@@ -266,8 +266,16 @@ static int delegate_run_inline(agent_config_t *acfg, const char *agent_name, con
          leased = 1;
       }
    }
-   int rc = (agent_name && agent_name[0]) ? agent_run_named(acfg, agent_name, role, request, out)
-                                          : agent_run(acfg, role, request, out);
+   int rc;
+   if (agent_name && agent_name[0])
+      rc = agent_run_named(acfg, agent_name, role, request, out); /* always tool-free */
+   else
+   {
+      /* agent_run would re-enable tools for an exec role such as "review". */
+      agent_run_force_no_tools(1);
+      rc = agent_run(acfg, role, request, out);
+      agent_run_force_no_tools(0);
+   }
    if (rc == 0 && ensemble_admit_result(out) != 0)
       rc = -1;
    ensemble_fold_cost(acfg, out, agent_name);

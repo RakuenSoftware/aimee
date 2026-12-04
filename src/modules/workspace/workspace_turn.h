@@ -35,6 +35,15 @@ int workspace_turn_scope_begin_background(const char *cwd, workspace_turn_scope_
  * reconstruction, never a prefix grant or a model-supplied mount path. */
 int workspace_turn_scope_hold_created_worktree(workspace_turn_scope_t *scope, const char *cwd);
 int workspace_turn_scope_end(workspace_turn_scope_t *scope);
+/* After scope_begin returns -1: write a one-line cause an operator can act on
+ * (today: the mirror volume is out of space) and return 1, or return 0 when the
+ * cause is not known here and the server log has the detail. */
+int workspace_turn_explain_failure(char *out, size_t cap);
+/* Remove reconstructed snapshot trees (work-<generation>-<digest>) of generations
+ * older than `current` under a mirror's hash dir, with their diffs, when a tree
+ * has been idle a day and holds no uncommitted change and no unpushed commit. */
+void workspace_turn_prune_superseded_generations(const char *hashdir, const char *mirror_dir,
+                                                 unsigned long long current);
 
 /* An owned mirror directory capability for retained callbacks. Capture duplicates
  * the owner's held descriptor. Bind borrows an immutable capability until restore;

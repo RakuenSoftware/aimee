@@ -1,4 +1,5 @@
 #include "modules/kb_client/kb_client_pii.h"
+#include "server_coord_owner.h"
 /* server_mcp.c: handle mcp.call -- dispatches MCP tool calls within the server */
 #include "server_mcp_internal.h"
 #include "server_native_tool_admission.h"
@@ -1692,6 +1693,11 @@ cJSON *tool_job_start(cJSON *args)
    int job_id = db1_coord_job_create(plan_id, max_concurrent);
    if (job_id < 0)
       return text_content("error: failed to create job");
+   if (server_coord_owner_save(job_id) != 0)
+   {
+      db1_coord_job_cancel(job_id);
+      return text_content("error: failed to record the job's owner");
+   }
 
    int added = 0;
    for (int i = 0; i < plan.step_count; i++)

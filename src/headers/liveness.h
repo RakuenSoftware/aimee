@@ -101,6 +101,11 @@ int liveness_is_degenerate_response(const char *content);
  * only treat this as fatal when the delegate recorded zero tool calls. */
 int liveness_is_unexecuted_tool_plan_response(const char *content);
 
+/* Identity of a tool call for repeat detection: its name and arguments, minus
+ * "max_results". A model stuck on clipped output asks for the same search again
+ * with a different limit, and that is still the same call. args is compact JSON. */
+void liveness_tool_signature(const char *tool, const char *args, char *out, size_t cap);
+
 /* Returns 1 if the circuit breaker should trip.
  * total_triggers: number of warning injections so far (incremented by caller).
  * Callers should increment before calling, so the first warning = trigger 1. */

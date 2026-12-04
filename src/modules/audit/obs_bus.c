@@ -1426,8 +1426,6 @@ static const struct
    uint32_t kind;
    const char *name;
 } LEDGER_EVENT_KINDS[] = {
-    {4609u, "config.config-store"},
-    {5889u, "memory.structured-extraction-indexing"},
     {5890u, "memory.memory-write"},
     {5892u, "memory.candidate-retrieval"},
     {5893u, "memory.reranking"},
@@ -1462,7 +1460,6 @@ static const struct
     {6913u, "tools.tool-dispatch"},
     {7169u, "workspace.workspace-access"},
     {7170u, "workspace.workspace-runner"},
-    {7171u, "workspace.workspace-runner-io"},
     {7425u, "git.git-operation"},
     {7426u, "git.git-ref-validation"},
     {7427u, "git.git-ci-grade"},
@@ -1486,22 +1483,14 @@ static const struct
     {11777u, "aimee.aimee-economizer-state"},
     {11778u, "aimee.aimee-git-ownership"},
     {11779u, "aimee.aimee-conversation"},
-    {11780u, "aimee.aimee-agent-work"},
-    {11781u, "aimee.aimee-delegation"},
-    {11782u, "aimee.aimee-sessions"},
-    {11783u, "aimee.aimee-runtime"},
-    {11784u, "aimee.aimee-telemetry"},
-    {11785u, "aimee.aimee-guardrail-state"},
     {11786u, "aimee.aimee-ensemble"},
     {11787u, "aimee.aimee-workflow"},
     {11788u, "aimee.aimee-roundtable"},
-    {11789u, "aimee.aimee-identity"},
     {11790u, "aimee.aimee-checkpoints"},
     {11791u, "aimee.aimee-jti-replay"},
     {11792u, "aimee.aimee-lifecycle"},
     {11793u, "aimee.aimee-mgmt-jwks"},
     {11794u, "aimee.aimee-mgmt-nonce"},
-    {11795u, "aimee.aimee-pki"},
     {11796u, "aimee.aimee-peer-delivery"},
     {11797u, "aimee.aimee-peer-inbox"},
     {11798u, "aimee.aimee-peer-grant"},
@@ -1527,13 +1516,26 @@ static const struct
    uint32_t kind;
    const char *name;
    uint32_t parts_per_million;
-} SAMPLED_EVENT_KINDS[] = {{0u, NULL, 0u}};
+} SAMPLED_EVENT_KINDS[] = {
+    {4609u, "config.config-store", 10000u},
+    {5889u, "memory.structured-extraction-indexing", 10000u},
+    {7171u, "workspace.workspace-runner-io", 10000u},
+    {11780u, "aimee.aimee-agent-work", 10000u},
+    {11781u, "aimee.aimee-delegation", 10000u},
+    {11782u, "aimee.aimee-sessions", 10000u},
+    {11783u, "aimee.aimee-runtime", 10000u},
+    {11784u, "aimee.aimee-telemetry", 10000u},
+    {11785u, "aimee.aimee-guardrail-state", 10000u},
+    {11789u, "aimee.aimee-identity", 10000u},
+    {11795u, "aimee.aimee-pki", 10000u},
+};
 
-static int sampled_event_selected(uint32_t kind, uint32_t parts_per_million)
+static int sampled_event_selected(uint32_t kind, uint32_t parts_per_million, uint64_t call_seed)
 {
-   static atomic_uint_least64_t occurrence = 0;
-   uint64_t x = atomic_fetch_add_explicit(&occurrence, 1, memory_order_relaxed) +
-                ((uint64_t)kind << 32) + 0x9e3779b97f4a7c15ULL;
+   /* Keyed on the call, not an occurrence counter: every frame of one call (the
+    * request, its fragments and the reply) gets the same verdict, so a sampled
+    * call keeps a complete request/reply pair instead of half of one. */
+   uint64_t x = call_seed + ((uint64_t)kind << 32) + 0x9e3779b97f4a7c15ULL;
    /* SplitMix64: stable, cheap distribution without global random state. */
    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
@@ -1541,14 +1543,14 @@ static int sampled_event_selected(uint32_t kind, uint32_t parts_per_million)
    return x % 1000000u < parts_per_million;
 }
 
-static const char *durable_event_name(uint32_t kind)
+static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
 {
    for (size_t i = 0; i < sizeof LEDGER_EVENT_KINDS / sizeof LEDGER_EVENT_KINDS[0]; ++i)
       if (LEDGER_EVENT_KINDS[i].kind == kind)
          return LEDGER_EVENT_KINDS[i].name;
    for (size_t i = 0; i < sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0]; ++i)
       if (SAMPLED_EVENT_KINDS[i].kind == kind &&
-          sampled_event_selected(kind, SAMPLED_EVENT_KINDS[i].parts_per_million))
+          sampled_event_selected(kind, SAMPLED_EVENT_KINDS[i].parts_per_million, call_seed))
          return SAMPLED_EVENT_KINDS[i].name;
    return NULL;
 }
@@ -1585,7 +1587,11 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
       ouro_capture_tap(&g.capture, frame, payload, payload_len);
 
    uint16_t pattern = frame->hdr_flags & (OURO_F_REQUEST | OURO_F_REPLY);
-   const char *name = sinks.durable ? durable_event_name(frame->event_kind) : NULL;
+   const char *name =
+       sinks.durable
+           ? durable_event_name(frame->event_kind,
+                                frame->correlation_id ^ ((uint64_t)frame->principal_ref << 48))
+           : NULL;
    if (!name || (pattern != OURO_F_REQUEST && pattern != OURO_F_REPLY))
       return;
 

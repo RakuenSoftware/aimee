@@ -42,6 +42,7 @@
 #include "kb_client.h"
 #include "db1_client/db1.h"
 #include "log.h"
+#include "low_disk.h" /* AIMEE_MIN_FREE_BYTES */
 #include <aimee/audit/obs_bus.h>
 #include <aimee/delegates/module_api.h>
 #include <aimee/git/module_api.h>
@@ -305,7 +306,7 @@ void server_ready_sample_now(void)
       struct statvfs fs;
       s.audit_capacity_failed =
           statvfs(audit_home, &fs) != 0 ||
-          (unsigned long long)fs.f_bavail * fs.f_frsize < 512u * 1024u * 1024u;
+          (unsigned long long)fs.f_bavail * fs.f_frsize < AIMEE_MIN_FREE_BYTES;
       if (s.audit_capacity_failed)
          snprintf(s.failed_boundary, sizeof(s.failed_boundary), "audit_capacity");
    }
