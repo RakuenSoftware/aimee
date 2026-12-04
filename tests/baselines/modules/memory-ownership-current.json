@@ -2831,10 +2831,23 @@
         "kb_client_memory_scope_context_set",
         "server_module_memory_data"
       ],
-      "sha256": "59692ba15b32a0696c43976db47aa6d2c80e5c0c8542170f62b23d5b12a06de3",
-      "boundary_change": "2026-11-13: mechanical clang-format 19 formatting of the Server typed-fact row merge.",
-      "boundary_review": "2026-11-13: reviewed the formatting-only diff; memory policy, source selection and host transport remain unchanged. This is source-boundary analysis, not independent release approval.",
+      "sha256": "c3280cca15bd4f08cc8c1f7842fbfc96c17ce18d63cac11e863b49d62e18779f",
+      "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
+      "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_audit_note",
+            "kb_client_memory_scope_context_apply",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_set",
+            "server_module_memory_data"
+          ],
+          "sha256": "59692ba15b32a0696c43976db47aa6d2c80e5c0c8542170f62b23d5b12a06de3",
+          "boundary_change": "2026-11-13: mechanical clang-format 19 formatting of the Server typed-fact row merge.",
+          "boundary_review": "2026-11-13: reviewed the formatting-only diff; memory policy, source selection and host transport remain unchanged. This is source-boundary analysis, not independent release approval."
+        },
         {
           "disposition": "host-transport",
           "symbols": [

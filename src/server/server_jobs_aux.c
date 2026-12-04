@@ -1,5 +1,6 @@
 /* server/server_jobs_aux.c: RPC handlers for durable delegate jobs and aux routing. */
 #include "aimee.h"
+#include "server_coord_owner.h"
 #include "aux_router.h"
 #include "server_delegate_input.h"
 #include <aimee/ir/session_event.h>
@@ -266,6 +267,11 @@ int handle_coord_job_start(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    int job_id = db1_coord_job_create(plan_id, max_concurrent);
    if (job_id < 0)
       return server_send_error(conn, "coord job start: could not create job", NULL);
+   if (server_coord_owner_save(job_id) != 0)
+   {
+      db1_coord_job_cancel(job_id);
+      return server_send_error(conn, "coord job start: could not record the job's owner", NULL);
+   }
 
    int added = 0;
    for (int i = 0; i < plan.step_count; i++)

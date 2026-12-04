@@ -492,9 +492,16 @@ static int is_synthesis_prompt(const char *p)
    return p && (strstr(p, "synthesis aggregator") || strstr(p, "consolidating"));
 }
 
+static int g_no_tools;
+void agent_run_force_no_tools(int on)
+{
+   g_no_tools = on;
+}
+
 int agent_run(agent_config_t *cfg, const char *role, const aimee_request_t *request,
               agent_result_t *out)
 {
+   assert(g_no_tools); /* a summariser never runs tools */
    assert_task_custody(request, 1);
    const char *system_prompt = request->n_system ? request->system[0].text : NULL;
    const char *user_prompt = fixture_request_view(request);

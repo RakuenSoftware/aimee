@@ -482,8 +482,56 @@ static void test_delegate_public_policy_admission(void)
    assert(!strcmp(blocks[1].text, "memory evidence in the system slot"));
 }
 
+static char bound_session[128];
+void agent_set_request_session(const char *session_id)
+{
+   snprintf(bound_session, sizeof bound_session, "%s", session_id ? session_id : "");
+}
+const char *agent_get_request_session(void)
+{
+   return bound_session;
+}
+int platform_random_bytes(void *buf, size_t len)
+{
+   static unsigned char next;
+   memset(buf, ++next, len);
+   return 0;
+}
+
+/* A tool run with no caller session still needs one for canonical capture. */
+static void test_tool_run_session(void)
+{
+   char a[64] = "", b[64] = "";
+   compute_ctx_t owner = {.attested_transport = ATTEST_UDS_PEERCRED};
+   snprintf(owner.vault_principal, sizeof owner.vault_principal, "%s", "webuser:tester");
+
+   agent_set_request_session(NULL);
+   const char *first = delegate_run_session(&owner, NULL, 1, a, sizeof a);
+   assert(first == a && !strncmp(a, "delegate-", 9) && strlen(a) == 41);
+   /* Dispatch and capture must name the same session, or the gate refuses. */
+   assert(!strcmp(agent_get_request_session(), a));
+   agent_set_request_session(NULL);
+   assert(delegate_run_session(&owner, "", 1, b, sizeof b) == b && strcmp(a, b));
+
+   /* The caller's own session always wins. */
+   agent_set_request_session("caller");
+   assert(!strcmp(delegate_run_session(&owner, "caller", 1, a, sizeof a), "caller"));
+   assert(!strcmp(delegate_run_session(&owner, NULL, 1, a, sizeof a), "caller"));
+
+   /* No tools, or no attested owner: unchanged, still sessionless. */
+   agent_set_request_session(NULL);
+   assert(!delegate_run_session(&owner, NULL, 0, a, sizeof a));
+   owner.attested_transport = ATTEST_NONE;
+   assert(!delegate_run_session(&owner, NULL, 1, a, sizeof a));
+   owner.attested_transport = ATTEST_UDS_PEERCRED;
+   owner.vault_principal[0] = 0;
+   assert(!delegate_run_session(&owner, NULL, 1, a, sizeof a));
+   assert(!agent_get_request_session()[0]);
+}
+
 int main(void)
 {
+   test_tool_run_session();
    test_delegate_queue_input_is_ir();
    test_delegate_public_policy_admission();
    test_terminal_consumers();

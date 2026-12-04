@@ -2324,9 +2324,8 @@ native_provider_http:
       if (call_count > 0)
       {
          char tool_sig[256];
-         snprintf(tool_sig, sizeof(tool_sig), "%s:%.*s",
-                  aimee_ir_response_tool(&response, 0)->tool_name, 200,
-                  tool_arguments[0] ? tool_arguments[0] : "");
+         liveness_tool_signature(aimee_ir_response_tool(&response, 0)->tool_name, tool_arguments[0],
+                                 tool_sig, sizeof(tool_sig));
          if (strcmp(tool_sig, last_tool_sig) == 0)
          {
             repeat_count++;
