@@ -2,7 +2,6 @@ package families
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -41,7 +40,7 @@ func TestRuntimeCodeIndexRetainedPublicationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"schema_server_code_index.sql", "schema_server_code_scan_progress.sql"} {
+	for _, file := range []string{"schema_server_code_index.sql", "schema_server_code_scan_progress.sql", "schema_server_code_drop_vectors.sql"} {
 		body, _ := schemaFS.ReadFile(file)
 		if _, err = pool.Exec(ctx, string(body)); err != nil {
 			t.Fatal(err)
@@ -87,7 +86,7 @@ func TestRuntimeCodeIndexRetainedPublicationPostgres(t *testing.T) {
 	find := func(symbol string) []any {
 		return call(codeIndexRequest{Route: "/v1/code/find?project=fixture&identifier=" + symbol})["hits"].([]any)
 	}
-	file := codeFile{Path: "engine.c", Content: "int engine(void) { return 42; }", Definitions: []codeDefinition{{Name: "engine", Kind: "function", Line: 1, LineEnd: 1}}, Embedding: []float64{1, 0}, EmbeddingServing: "verified-fixture-identity", EmbeddingPolicy: codeGenerationPolicy}
+	file := codeFile{Path: "engine.c", Content: "int engine(void) { return 42; }", Definitions: []codeDefinition{{Name: "engine", Kind: "function", Line: 1, LineEnd: 1}}}
 	call(scan("begin", "first"))
 	call(scan("stage", "first", file))
 	call(scan("stage", "first", file))
@@ -107,33 +106,38 @@ func TestRuntimeCodeIndexRetainedPublicationPostgres(t *testing.T) {
 		t.Fatal("published symbol unavailable")
 	}
 	t.Setenv("AIMEE_GRAPH_FUSION", "on")
-	dense := call(codeIndexRequest{Route: "/v1/code/hybrid?project=fixture&query=indirect", Embedding: []float64{1, 0}, EmbeddingServing: file.EmbeddingServing, EmbeddingPolicy: codeGenerationPolicy})
-	if dense["dense_state"] != "query_executed" || len(dense["hits"].([]any)) != 1 {
-		t.Fatal("matching immutable vector was not queried")
+	// Code vectors live in aims-db, not here: the columns are gone and search
+	// is text plus call graph, reporting that no vector arm ran.
+	var vectorColumns int
+	if e := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=$1
+ AND table_name='server_code_file_versions' AND column_name IN ('embedding','embedding_serving')`, schema).Scan(&vectorColumns); e != nil || vectorColumns != 0 {
+		t.Fatalf("code vector columns remain: %d %v", vectorColumns, e)
 	}
-	mismatch := call(codeIndexRequest{Route: "/v1/code/hybrid?project=fixture&query=indirect", Embedding: []float64{1, 0}, EmbeddingServing: "other-space", EmbeddingPolicy: codeGenerationPolicy})
-	if len(mismatch["hits"].([]any)) != 0 {
-		t.Fatal("foreign vector space used")
+	hybrid := call(codeIndexRequest{Route: "/v1/code/hybrid?project=fixture&query=engine"})
+	if hybrid["dense_state"] != "unavailable" || len(hybrid["hits"].([]any)) != 1 {
+		t.Fatalf("text search over the published file failed: %v", hybrid)
 	}
-	// A later scan reuses the stored vector for an unchanged file, under the same
-	// embedder identity only, and never for changed content.
-	lookup := func(serving string, files ...codeFile) map[string]any {
-		return call(codeIndexRequest{Route: "/v1/code/embeddings", Project: "fixture", EmbeddingServing: serving, Files: files})["embeddings"].(map[string]any)
+	if b, _ := json.Marshal(codeIndexRequest{Route: "/v1/code/embeddings", Project: "fixture"}); true {
+		if s, _, e := runtimeCodeIndex(ctx, db, []string{string(b)}); e == nil && s == store.StatusOK {
+			t.Fatal("vector reuse lookup is still served")
+		}
 	}
-	print := func(content string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(content))) }
-	same := codeFile{Path: "engine.c", Fingerprint: print(file.Content)}
-	if got := lookup(file.EmbeddingServing, same); len(got) != 1 || len(got["engine.c"].([]any)) != 2 {
-		t.Fatalf("unchanged file's vector not reused: %v", got)
+	// A client that still attaches a vector is accepted, and the vector is
+	// dropped rather than stored in the file's retained data.
+	legacy := `{"route":"/v1/code/scan","project":"fixture","root_path":"/owned/fixture","phase":"","expected_files":1,
+ "files":[{"rel_path":"legacy.c","content":"int legacy(void);","embedding":[1,0],"embedding_serving":"x","embedding_policy":"y"}]}`
+	if s, fields, e := runtimeCodeIndex(ctx, db, []string{legacy}); e != nil || s != store.StatusOK || len(fields) != 1 {
+		t.Fatalf("scan carrying a vector was refused: %d %v", s, e)
 	}
-	if got := lookup("other-space", same); len(got) != 0 {
-		t.Fatal("vector reused across embedder identities")
+	var withVector int
+	if e := pool.QueryRow(ctx, `SELECT count(*) FROM server_code_file_versions WHERE project='fixture' AND data ? 'embedding'`).Scan(&withVector); e != nil || withVector != 0 {
+		t.Fatalf("a code vector was stored: %d %v", withVector, e)
 	}
-	if got := lookup(file.EmbeddingServing, codeFile{Path: "engine.c", Fingerprint: print("changed")}); len(got) != 0 {
-		t.Fatal("vector reused for changed content")
-	}
-	if got := lookup(file.EmbeddingServing, codeFile{Path: "other.c", Fingerprint: print(file.Content)}); len(got) != 0 {
-		t.Fatal("vector reused for another path")
-	}
+	call(scan("begin", "republish"))
+	call(scan("stage", "republish", file))
+	republish := scan("seal", "republish")
+	republish.ExpectedFiles = 1
+	call(republish)
 	call(scan("begin", "abandoned"))
 	call(scan("stage", "abandoned", changed))
 	call(scan("abort", "abandoned"))
@@ -177,7 +181,7 @@ func TestRuntimeCodeIndexRetainedPublicationPostgres(t *testing.T) {
 		}
 	}
 	var retained, old int
-	if e := pool.QueryRow(ctx, `SELECT count(*) FROM server_code_file_versions WHERE project='fixture'`).Scan(&retained); e != nil || retained != 2 {
+	if e := pool.QueryRow(ctx, `SELECT count(*) FROM server_code_file_versions WHERE project='fixture'`).Scan(&retained); e != nil || retained != 4 {
 		t.Fatalf("source history lost: %d %v", retained, e)
 	}
 	if e := pool.QueryRow(ctx, `SELECT count(*) FROM user_code_files WHERE content='historical source'`).Scan(&old); e != nil || old != 1 {

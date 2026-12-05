@@ -42,8 +42,6 @@ func (s *codeStore) queryCode(ctx context.Context, route *url.URL, req codeIndex
 		limit = 128
 	}
 	switch route.Path {
-	case "/v1/code/embeddings":
-		return s.knownEmbeddings(ctx, req)
 	case "/v1/code/span":
 		return s.codeSpan(ctx, project, req)
 	case "/v1/code/projects":
@@ -54,8 +52,8 @@ func (s *codeStore) queryCode(ctx context.Context, route *url.URL, req codeIndex
 		return json.RawMessage(`{"status":"ok"}`), err
 	case "/v1/code/project-stats":
 		return s.codeJSON(ctx, `SELECT json_build_object('files',count(*),'definitions',COALESCE(sum(jsonb_array_length(definitions)),0),
-'calls',COALESCE(sum(jsonb_array_length(calls)),0),'embeddings',count(*) FILTER(WHERE embedding IS NOT NULL AND embedding_policy=$2),'projects',count(DISTINCT project))::text
-FROM server_code_files_current WHERE ($1='' OR project=$1)`, project, codeGenerationPolicy)
+'calls',COALESCE(sum(jsonb_array_length(calls)),0),'projects',count(DISTINCT project))::text
+FROM server_code_files_current WHERE ($1='' OR project=$1)`, project)
 	case "/v1/code/find":
 		return s.codeJSON(ctx, `SELECT json_build_object('hits',COALESCE(json_agg(h),'[]'::json))::text FROM
 (SELECT f.project,f.path AS file_path,(d->>'line')::int AS line,(d->>'line_end')::int AS line_end,
@@ -70,7 +68,7 @@ WHERE ($1='' OR f.project=$1) AND c->>'callee'=$2 ORDER BY f.project,f.path,line
 		return s.codeJSON(ctx, `SELECT COALESCE((SELECT json_build_object('definitions',definitions,'imports',imports,'calls',calls)
 FROM server_code_files_current WHERE project=$1 AND path=$2), '{"definitions":[],"imports":[],"calls":[]}'::json)::text`, project, q.Get("file_path"))
 	case "/v1/code/search", "/v1/code/hybrid", "/v1/code/context":
-		return s.searchCode(ctx, project, q.Get("query"), limit, req)
+		return s.searchCode(ctx, project, q.Get("query"), limit)
 	case "/v1/code/blast-radius":
 		return s.blastCode(ctx, project, q.Get("file_path"))
 	default:
@@ -108,44 +106,15 @@ FROM anchors a JOIN targets t USING(project,path)
 JOIN refs r ON r.project=t.project AND r.name=t.name AND r.kind=t.kind
 WHERE t.path<>r.path`
 
-func (s *codeStore) searchCode(ctx context.Context, project, query string, limit int, req codeIndexRequest) (json.RawMessage, error) {
-	vector, _ := codeVector(req.Embedding)
-	serving := req.EmbeddingServing
-	if serving == "" || len(serving) > 160 || req.EmbeddingPolicy != codeGenerationPolicy {
-		vector = ""
-	}
-
-	run := func(reader *codeStore, dense bool) (json.RawMessage, error) {
-		denseSQL := `SELECT project,path,0::real AS rank FROM server_code_files_current WHERE false`
-		diagnostics := `'[]'::json`
-		args := []any{project, query, limit, s.graphFusionEnabled()}
-		if dense {
-			args = append(args, vector, serving, codeGenerationPolicy)
-			denseSQL = `SELECT f.project,f.path,1-(f.embedding <=> $5::vector) AS rank
- FROM server_code_files_current f
- WHERE ($1='' OR f.project=$1) AND f.embedding_serving=$6 AND f.embedding_policy=$7
- AND CASE WHEN vector_dims(f.embedding)=vector_dims($5::vector)
- THEN 1-(f.embedding <=> $5::vector)>0.3 ELSE false END
- AND NOT EXISTS (SELECT 1 FROM server_code_files_current pending WHERE pending.project=f.project
- AND (pending.embedding IS NULL OR pending.embedding_serving<>$6 OR pending.embedding_policy<>$7
- OR vector_dims(pending.embedding)<>vector_dims($5::vector) OR vector_norm(pending.embedding)=0))
- ORDER BY rank DESC,f.project,f.path LIMIT 32`
-			diagnostics = `(SELECT COALESCE(json_agg(d),'[]'::json) FROM (
- SELECT p.name AS project,'code:'||encode(sha256(convert_to(jsonb_build_array($6::text,$7::text)::text,'UTF8')),'hex') AS index_generation,
- 'verified' AS identity_state,p.generation AS current_watermark,
- CASE WHEN NOT EXISTS(SELECT 1 FROM server_code_files_current f WHERE f.project=p.name
- AND (f.embedding IS NULL OR f.embedding_serving<>$6 OR f.embedding_policy<>$7 OR vector_dims(f.embedding)<>vector_dims($5::vector) OR vector_norm(f.embedding)=0))
- THEN p.generation ELSE -1 END AS validated_watermark,
- CASE WHEN NOT EXISTS(SELECT 1 FROM server_code_files_current f WHERE f.project=p.name
- AND (f.embedding IS NULL OR f.embedding_serving<>$6 OR f.embedding_policy<>$7 OR vector_dims(f.embedding)<>vector_dims($5::vector) OR vector_norm(f.embedding)=0))
- THEN 'ready' ELSE 'rebuilding' END AS readiness,'current_only' AS temporal_coverage
- FROM server_code_projects_current p WHERE ($1='' OR p.name=$1) ORDER BY p.name LIMIT 32) d)`
-		}
-		// matched reads the versions table alone so the text index is used under a
-		// generic plan too. Filtering through the current-files view let a cached
-		// prepared statement re-parse every file, which ran into the statement
-		// timeout. ranked is cut to the limit before any file content is fetched.
-		return reader.codeJSON(ctx, `WITH matched AS MATERIALIZED (
+// searchCode ranks files by text match and expands them through the call
+// graph. Code vectors are not kept in aimee: semantic code search belongs to
+// aims-db, so this reports dense_state "unavailable".
+func (s *codeStore) searchCode(ctx context.Context, project, query string, limit int) (json.RawMessage, error) {
+	// matched reads the versions table alone so the text index is used under a
+	// generic plan too. Filtering through the current-files view let a cached
+	// prepared statement re-parse every file, which ran into the statement
+	// timeout. ranked is cut to the limit before any file content is fetched.
+	return s.codeJSON(ctx, `WITH matched AS MATERIALIZED (
  SELECT project,scan_id,path FROM server_code_file_versions WHERE ($1='' OR project=$1) AND $2<>'' AND
  to_tsvector('simple',path||' '||content) @@ plainto_tsquery('simple',$2)
 ), lexical_fts AS MATERIALIZED (
@@ -160,9 +129,7 @@ func (s *codeStore) searchCode(ctx context.Context, project, query string, limit
  FROM server_code_files_current WHERE NOT EXISTS (SELECT 1 FROM lexical_fts)
  AND ($1='' OR project=$1) AND $2<>'' AND strpos(lower(path||' '||content),lower($2))>0
  ORDER BY project,path LIMIT 32
-), dense AS MATERIALIZED (
- `+denseSQL+`
-), seeds AS (SELECT * FROM lexical UNION ALL SELECT * FROM dense),
+), seeds AS (SELECT * FROM lexical),
  anchors AS MATERIALIZED (SELECT DISTINCT project,path FROM seeds WHERE $4),
  edges AS (`+codeCallEdges+`), expanded AS (
  SELECT e.project,CASE WHEN e.source=l.path THEN e.target ELSE e.source END AS path,
@@ -177,51 +144,11 @@ func (s *codeStore) searchCode(ctx context.Context, project, query string, limit
  1 AS line,json_build_object('kind','file','line_start',1,'line_end',1) AS span,
  p.generation,'current' AS freshness,f.fingerprint AS content_hash,
  r.rank,r.rank AS score,1 AS signal_hits,
- json_build_array(CASE WHEN EXISTS(SELECT 1 FROM lexical l WHERE l.project=f.project AND l.path=f.path) THEN 'code'
- WHEN EXISTS(SELECT 1 FROM dense d WHERE d.project=f.project AND d.path=f.path) THEN 'vector' ELSE 'graph' END) AS signals,
- CASE WHEN EXISTS(SELECT 1 FROM lexical l WHERE l.project=f.project AND l.path=f.path) THEN 'code'
- WHEN EXISTS(SELECT 1 FROM dense d WHERE d.project=f.project AND d.path=f.path) THEN 'vector' ELSE 'graph' END AS source
+ json_build_array(CASE WHEN r.direct THEN 'code' ELSE 'graph' END) AS signals,
+ CASE WHEN r.direct THEN 'code' ELSE 'graph' END AS source
  FROM ranked r JOIN server_code_files_current f USING(project,path) JOIN server_code_projects_current p ON p.name=f.project
  ORDER BY r.direct DESC,r.rank DESC,f.project,f.path LIMIT $3
-) SELECT json_build_object('hits',COALESCE(json_agg(hits),'[]'::json),'results',COALESCE(json_agg(hits),'[]'::json),'status','ok','index_generations',`+diagnostics+`,'dense_state',CASE WHEN `+strconv.FormatBool(dense)+` THEN 'query_executed' ELSE 'unavailable' END,'graph_code_fusion_state',CASE WHEN $4 THEN 'on' ELSE 'off' END)::text FROM hits`, args...)
-	}
-	if vector == "" {
-		return run(s, false)
-	}
-	// Isolate optional-index SQL failures from the lexical read and the caller's
-	// transaction. Store-backed calls own a transaction; bound calls own a savepoint.
-	if db, ok := s.db.(store.DB); ok {
-		tx, err := db.Begin(ctx)
-		if err != nil {
-			return run(s, false)
-		}
-		bound := *s
-		bound.db = tx
-		raw, queryErr := run(&bound, true)
-		if queryErr == nil {
-			if err = tx.Commit(ctx); err == nil {
-				return raw, nil
-			}
-		}
-		_ = tx.Rollback(context.Background())
-		return run(s, false)
-	}
-	if _, err := s.db.Exec(ctx, `SAVEPOINT code_vectors`); err != nil {
-		return nil, err
-	}
-	raw, queryErr := run(s, true)
-	if queryErr != nil {
-		if _, err := s.db.Exec(ctx, `ROLLBACK TO SAVEPOINT code_vectors`); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := s.db.Exec(ctx, `RELEASE SAVEPOINT code_vectors`); err != nil {
-		return nil, err
-	}
-	if queryErr != nil {
-		return run(s, false)
-	}
-	return raw, nil
+) SELECT json_build_object('hits',COALESCE(json_agg(hits),'[]'::json),'results',COALESCE(json_agg(hits),'[]'::json),'status','ok','index_generations','[]'::json,'dense_state','unavailable','graph_code_fusion_state',CASE WHEN $4 THEN 'on' ELSE 'off' END)::text FROM hits`, project, query, limit, s.graphFusionEnabled())
 }
 
 func (s *codeStore) blastCode(ctx context.Context, project, file string) (json.RawMessage, error) {
@@ -292,53 +219,3 @@ func (s *codeStore) codeSpan(ctx context.Context, project string, req codeIndexR
 
 // Instance policy is independent of request or client labels.
 func codeFusionEnabled() bool { return !strings.EqualFold(os.Getenv("AIMEE_GRAPH_FUSION"), "off") }
-
-// knownEmbeddings returns stored vectors for files whose path and content are
-// unchanged, under the same embedder identity, so a scan does not recompute
-// them. The embedded text is the path plus the content's first 8 KiB, so an
-// identical (path, content fingerprint, serving identity) has the same vector.
-// The lookup may use any project's retained versions: content is the key, and
-// no source text is returned.
-func (s *codeStore) knownEmbeddings(ctx context.Context, req codeIndexRequest) (json.RawMessage, error) {
-	if req.EmbeddingServing == "" || len(req.EmbeddingServing) > 160 || len(req.Files) > 4096 {
-		return nil, errors.New("invalid embedding lookup")
-	}
-	paths := make([]string, 0, len(req.Files))
-	prints := make([]string, 0, len(req.Files))
-	for _, f := range req.Files {
-		if !validCodePath(f.Path) || len(f.Fingerprint) != 64 {
-			return nil, errors.New("invalid embedding lookup")
-		}
-		paths = append(paths, f.Path)
-		prints = append(prints, f.Fingerprint)
-	}
-	// Chunk lookups so each Postgres json_object_agg text cell stays well under
-	// the 1 MiB module-bus wire limit (~48 vectors * ~10 KiB <= ~480 KiB).
-	const chunkSize = 48
-	merged := make(map[string]json.RawMessage, len(paths))
-	for start := 0; start < len(paths); start += chunkSize {
-		end := start + chunkSize
-		if end > len(paths) {
-			end = len(paths)
-		}
-		raw, err := s.codeJSON(ctx, `SELECT json_build_object('embeddings',COALESCE(json_object_agg(k.path,k.vec),'{}'::json))::text FROM
-(SELECT DISTINCT ON (q.path) q.path, v.embedding::text::json AS vec
-   FROM unnest($1::text[],$2::text[]) AS q(path,fingerprint)
-   JOIN server_code_file_versions v ON v.fingerprint=q.fingerprint AND v.path=q.path
-  WHERE v.embedding IS NOT NULL AND v.embedding_serving=$3
-  ORDER BY q.path) k`, paths[start:end], prints[start:end], req.EmbeddingServing)
-		if err != nil {
-			return nil, err
-		}
-		var part struct {
-			Embeddings map[string]json.RawMessage `json:"embeddings"`
-		}
-		if err := json.Unmarshal(raw, &part); err != nil {
-			return nil, err
-		}
-		for k, v := range part.Embeddings {
-			merged[k] = v
-		}
-	}
-	return json.Marshal(map[string]any{"embeddings": merged})
-}

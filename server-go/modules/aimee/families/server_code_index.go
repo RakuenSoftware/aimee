@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"path"
 	"strings"
@@ -17,8 +16,6 @@ import (
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
 )
-
-const codeGenerationPolicy = "runtime-code-path-prefix8192-bytes-cosine/v1"
 
 type codeDefinition struct {
 	Name    string `json:"name"`
@@ -38,11 +35,6 @@ type codeFile struct {
 	Definitions      []codeDefinition `json:"definitions"`
 	Calls            []codeCall       `json:"calls"`
 	Imports          []string         `json:"imports"`
-	Embedding        []float64        `json:"embedding,omitempty"`
-	EmbeddingServing string           `json:"embedding_serving,omitempty"`
-	EmbeddingPolicy  string           `json:"embedding_policy,omitempty"`
-	// Fingerprint is sent only to /v1/code/embeddings; staging computes its own.
-	Fingerprint string `json:"fingerprint,omitempty"`
 }
 type codeIndexRequest struct {
 	FilePath         string     `json:"file_path"`
@@ -58,9 +50,6 @@ type codeIndexRequest struct {
 	ScanID           string     `json:"scan_id"`
 	ExpectedFiles    int        `json:"expected_files"`
 	Files            []codeFile `json:"files"`
-	Embedding        []float64  `json:"embedding"`
-	EmbeddingServing string     `json:"embedding_serving"`
-	EmbeddingPolicy  string     `json:"embedding_policy"`
 }
 type codeStore struct{ db store.Queryer }
 
@@ -86,23 +75,6 @@ func validCodePath(p string) bool {
 		}
 	}
 	return true
-}
-func codeVector(v []float64) (string, error) {
-	if len(v) < 1 || len(v) > 4000 {
-		return "", errors.New("invalid code vector dimension")
-	}
-	norm := 0.0
-	for _, x := range v {
-		if math.IsNaN(x) || math.IsInf(x, 0) {
-			return "", errors.New("nonfinite code vector")
-		}
-		norm += x * x
-	}
-	if norm == 0 || math.IsInf(norm, 0) {
-		return "", errors.New("invalid code vector norm")
-	}
-	b, e := json.Marshal(v)
-	return string(b), e
 }
 func runtimeCodeIndex(ctx context.Context, db store.DB, fields []string) (uint32, []string, error) {
 	var r codeIndexRequest
@@ -166,7 +138,7 @@ func (s *codeStore) publish(ctx context.Context, db store.DB, r codeIndexRequest
 	}
 	for i := range r.Files {
 		f := &r.Files[i]
-		if !validCodePath(f.Path) || len(f.ModuleIdentity) > 4096 || len(f.Content) > 512*1024 || !utf8.ValidString(f.Content) || strings.ContainsRune(f.Content, 0) || len(f.Definitions) > 256 || len(f.Calls) > 512 || len(f.Imports) > 128 || len(f.EmbeddingServing) > 160 {
+		if !validCodePath(f.Path) || len(f.ModuleIdentity) > 4096 || len(f.Content) > 512*1024 || !utf8.ValidString(f.Content) || strings.ContainsRune(f.Content, 0) || len(f.Definitions) > 256 || len(f.Calls) > 512 || len(f.Imports) > 128 {
 			return nil, errors.New("invalid code file")
 		}
 		if f.Definitions == nil {
@@ -177,13 +149,6 @@ func (s *codeStore) publish(ctx context.Context, db store.DB, r codeIndexRequest
 		}
 		if f.Imports == nil {
 			f.Imports = []string{}
-		}
-		if len(f.Embedding) > 0 {
-			if _, err := codeVector(f.Embedding); err != nil || f.EmbeddingServing == "" || f.EmbeddingPolicy != codeGenerationPolicy {
-				return nil, errors.New("unqualified code embedding")
-			}
-		} else if f.EmbeddingServing != "" {
-			return nil, errors.New("code embedding identity has no vector")
 		}
 	}
 	if r.Phase == "" {
@@ -255,15 +220,11 @@ func (s *codeStore) publish(ctx context.Context, db store.DB, r codeIndexRequest
 			if e != nil {
 				return nil, e
 			}
-			var vector any
-			if len(f.Embedding) > 0 {
-				vector, _ = codeVector(f.Embedding)
-			}
 			fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(f.Content)))
 			var accepted bool
-			err = tx.QueryRow(ctx, `WITH accepted AS (INSERT INTO server_code_file_versions(project,scan_id,path,data,content,fingerprint,embedding,embedding_serving)
-    VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::vector,$8) ON CONFLICT(project,scan_id,path) DO NOTHING RETURNING 1)
-    SELECT EXISTS(SELECT 1 FROM accepted) OR EXISTS(SELECT 1 FROM server_code_file_versions WHERE project=$1 AND scan_id=$2 AND path=$3 AND data=$4::jsonb)`, r.Project, r.ScanID, f.Path, string(body), f.Content, fingerprint, vector, f.EmbeddingServing).Scan(&accepted)
+			err = tx.QueryRow(ctx, `WITH accepted AS (INSERT INTO server_code_file_versions(project,scan_id,path,data,content,fingerprint)
+    VALUES($1,$2,$3,$4::jsonb,$5,$6) ON CONFLICT(project,scan_id,path) DO NOTHING RETURNING 1)
+    SELECT EXISTS(SELECT 1 FROM accepted) OR EXISTS(SELECT 1 FROM server_code_file_versions WHERE project=$1 AND scan_id=$2 AND path=$3 AND data=$4::jsonb)`, r.Project, r.ScanID, f.Path, string(body), f.Content, fingerprint).Scan(&accepted)
 			if err != nil {
 				return nil, err
 			}
