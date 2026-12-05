@@ -152,7 +152,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "2b476c81d356e17011b144ee2059628fc280e2a143596eec43514a1a66b08b63",
+      "source_sha256": "70cd4822845c5abb8f8bb9465329163668852d2e6ffeb0a5961e4fe632c9d48f",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 10,
@@ -207,7 +207,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "9c071ab8473ff616fab65da554778dfa1ed63be028d1de3ef8968e06b0ff1503",
+      "source_sha256": "49b1010512c76b55582370ccf07feb783f7ccdf6ed446f96fcf45d3e7ca0a3a9",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 12,
@@ -336,7 +336,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "f4bbe4c1957dbbba8fb3a5a461a384c5965c02d32cdafd192c6ccaeb3e874605",
+      "source_sha256": "57ab45437dcfaa3cb02be5d14fa7441656c5ef45546d51d5335a9956dde5a5ca",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 30,
