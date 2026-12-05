@@ -1702,6 +1702,7 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/index/verify", NULL, RM_EXACT, "index.verify", 0, rh_dispatch_op},
     {"POST", "/v1/index/structure", NULL, RM_EXACT, "index.structure", 0, rh_dispatch_op},
     {"POST", "/v1/index/span", NULL, RM_EXACT, "index.span", 0, rh_dispatch_op},
+    {"POST", "/v1/index/history", NULL, RM_EXACT, "index.history", 0, rh_dispatch_op},
     {"POST", "/v1/index/investigate", NULL, RM_EXACT, "index.investigate", 0, rh_dispatch_op},
     {"POST", "/v1/index/hybrid", NULL, RM_EXACT, "index.hybrid", 0, rh_dispatch_op},
     {"POST", "/v1/index/find_callers", NULL, RM_EXACT, "index.find_callers", 0, rh_dispatch_op},

@@ -507,6 +507,7 @@ int handle_index_list(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_index_blast_radius(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_index_structure(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_index_span(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
+int handle_index_history(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 /* Canonical investigation packet shared by the command and MCP surfaces.  The
  * returned object is owned by the caller.  It performs the product-level
  * context -> hybrid fallback and attaches systemic-scope evidence. */

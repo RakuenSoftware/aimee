@@ -2010,6 +2010,41 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /index/history:
+    post:
+      summary: List the retained revisions of one indexed file
+      description: >
+        Memory keeps a published file's superseded source as its record's
+        earlier revisions. This lists them, newest first, by digest
+        (source_version) and size; it never returns the source itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_path]
+              properties:
+                project: { type: string }
+                file_path: { type: string }
+                cwd: { type: string }
+      responses:
+        "200":
+          description: History envelope with the file's revisions
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          description: Missing file_path, no active project, or the file is not published
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "502":
+          description: Knowledge service unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
   /index/structure:
     post:
       summary: List the definitions in an indexed file

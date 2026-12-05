@@ -523,6 +523,28 @@ int kb_client_index_list(project_info_t *out, int max)
    return count;
 }
 
+char *kb_client_index_history(const char *project, const char *file_path, int *status)
+{
+   if (status)
+      *status = 0;
+   if (!project || !project[0] || !file_path || !file_path[0])
+      return NULL;
+   char *project_q = kb_client_query_escape(project);
+   char *file_q = kb_client_query_escape(file_path);
+   char *json = NULL;
+   if (project_q && file_q)
+   {
+      char path[MAX_PATH_LEN + 512];
+      int n = snprintf(path, sizeof(path), "/v1/code/history?project=%s&file_path=%s", project_q,
+                       file_q);
+      if (n > 0 && (size_t)n < sizeof(path))
+         json = kb_client_v1_get_json(path, kb_client_index_read_timeout_ms(), status);
+   }
+   free(project_q);
+   free(file_q);
+   return json;
+}
+
 int kb_client_index_blast_radius(const char *project, const char *file_path, blast_radius_t *out)
 {
    if (!project || !file_path || !out)

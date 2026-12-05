@@ -5,6 +5,7 @@ Runs only against an owned aimee-e2e-server-* stack, or creates its own stack.
 Fixture source changes and dependency restarts are confined to that project.
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -85,15 +86,13 @@ def main():
         return api('/v1/memory/get', dict(id=str(memory_id)))[1].get('memory')
 
     def historical_source_count():
-        # Read-only SQL in the owned database; its own credential stays inside it.
-        sql = ("BEGIN READ ONLY; SELECT count(*) FROM server_code_file_versions WHERE project='" +
-               project + "' AND fingerprint=encode(sha256(convert_to('" +
-               first.replace("'", "''") + "','UTF8')),'hex'); COMMIT;")
-        command = ('export PGPASSWORD="$AIMEE_STORE_RUNTIME_PASSWORD" PGSSLMODE=require; '
-                   'exec psql -h 127.0.0.1 -U aimee_store_runtime -d aimee_store '
-                   '-X -At -v ON_ERROR_STOP=1')
-        result = matrix.command('docker', 'exec', '-i', args.store_db, 'sh', '-c', command, data=sql)
-        return next(int(line) for line in result.splitlines() if line.isdigit())
+        # Memory keeps each publication of a file as a revision of its record;
+        # count the retained revisions that hold the first committed source.
+        fingerprint = hashlib.sha256(first.encode('utf-8')).hexdigest()
+        status, body = api('/v1/index/history', dict(project=project, file_path='engine.c'))
+        if status != 200 or body.get('status') != 'ok':
+            raise RuntimeError('history unavailable: ' + str(body.get('error', status)))
+        return sum(1 for r in body['history']['revisions'] if r.get('source_version') == fingerprint)
 
     try:
         if owned:
@@ -151,7 +150,7 @@ for a in [('add','.'),('commit','-qm','changed source'),('update-ref','refs/remo
         eventually('changed default branch automatically republishes', lambda: bool(query('find', identifier='release_changed').get('hits')))
         check('superseded definition unavailable in its current source file',
               not any(h.get('file_path') == 'engine.c' for h in query('find', identifier='release_engine').get('hits', [])))
-        check('superseded original code bytes remain in SQL history', historical_source_count() >= before)
+        check('superseded original code bytes remain in memory history', historical_source_count() >= before)
         check('code publication never changes personal memory', control_memory() == memory_before)
         embedder = expected_label + '-aimee-embedder-1'
         label = matrix.command('docker', 'inspect', '--format',
