@@ -1,9 +1,11 @@
 #include "aimee/kb/index_observer.h"
-/* Private code indexing: reuse the shipping collector and language extractors;
- * persist immutable snapshots through the runtime and PostgreSQL modules. */
+/* Private code indexing: reuse the shipping collector and language extractors.
+ * Code is memory: each request goes over the ring to the memory module, which
+ * keeps default-branch source as records in aims-db beside the memories that
+ * link to it, and indexes it there for text and vector retrieval. */
 #include "server_code_index.h"
 #include "code_span.h"
-#include "db1_client/runtime_code_index.h"
+#include "module_stage_adapters.h"
 #include "aimee.h"
 #include "index.h"
 #include "kb_client.h"
@@ -105,12 +107,16 @@ static cJSON *call_code(const char *route, const cJSON *body, const cJSON *file)
       cJSON *files = cJSON_AddArrayToObject(index, "files");
       cJSON_AddItemToArray(files, extract_file(file));
    }
-   char *request = cJSON_PrintUnformatted(index);
-   cJSON_Delete(index);
-   char *response = request ? db1_runtime_code_index(request) : NULL;
-   free(request);
-   cJSON *reply = response ? cJSON_Parse(response) : NULL;
-   free(response);
+   cJSON *request = cJSON_CreateObject();
+   if (!request)
+   {
+      cJSON_Delete(index);
+      return NULL;
+   }
+   cJSON_AddStringToObject(request, "operation", "code-index");
+   cJSON_AddItemToObject(request, "code_index", index);
+   cJSON *reply = server_module_memory_data(request);
+   cJSON_Delete(request);
    return reply;
 }
 

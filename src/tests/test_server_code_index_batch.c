@@ -1,11 +1,11 @@
 /* test_server_code_index_batch.c: a staged code-scan batch sends every file to
- * the store as source and extracted structure only, one file per frame, and
- * stops at the store's first refusal.
+ * the memory module as source and extracted structure only, one file per
+ * frame, as the `code-index` memory data operation, and stops at the first
+ * refusal.
  *
- * Code vectors are not kept in aimee: they belong to aims-db. The batch must
- * therefore never ask the store for stored vectors or attach an embedding to
- * a file. This drives the real batch path (local_code -> call_code ->
- * extract_file -> store) against a fake store. */
+ * Code is memory: aims-db keeps and indexes it, vectors included. The batch
+ * never attaches an embedding to a file. This drives the real batch path
+ * (local_code -> call_code -> extract_file -> memory) against a fake module. */
 #include "cJSON.h"
 #include <assert.h>
 #include <stdarg.h>
@@ -15,19 +15,21 @@
 
 #include "../server/server_code_index.c"
 
-/* ---- fake store ---------------------------------------------------------- */
+/* ---- fake memory module ---------------------------------------------------- */
 static int g_stages, g_other_routes, g_refuse_stage, g_files_with_vectors;
 
-char *db1_runtime_code_index(const char *request_json)
+cJSON *server_module_memory_data(const cJSON *wire)
 {
-   cJSON *req = cJSON_Parse(request_json);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(wire, "operation")),
+                  "code-index"));
+   cJSON *req = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(wire, "code_index"), 1);
    assert(req);
    const char *route = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "route"));
    if (strcmp(route, "/v1/code/scan") != 0)
    {
       g_other_routes++;
       cJSON_Delete(req);
-      return strdup("{\"error\":\"unexpected route\"}");
+      return cJSON_Parse("{\"error\":\"unexpected route\"}");
    }
    g_stages++;
    const cJSON *files = cJSON_GetObjectItemCaseSensitive(req, "files");
@@ -40,7 +42,7 @@ char *db1_runtime_code_index(const char *request_json)
       if (cJSON_GetObjectItemCaseSensitive(file, vector_fields[k]))
          g_files_with_vectors++;
    assert(!cJSON_GetObjectItemCaseSensitive(req, "embedding"));
-   char *out = strdup(g_refuse_stage && g_stages == 1
+   cJSON *out = cJSON_Parse(g_refuse_stage && g_stages == 1
                           ? "{\"status\":\"error\",\"code\":\"scan_superseded\",\"error\":\"taken "
                             "over\"}"
                           : "{\"status\":\"ok\",\"files\":1}");

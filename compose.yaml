@@ -76,6 +76,8 @@ services:
         condition: service_completed_successfully
       aimee-delegate-runtime:
         condition: service_healthy
+      aimee-vectors:
+        condition: service_started
     ulimits:
       stack: 67108864
       memlock: 1073741824
@@ -97,6 +99,8 @@ services:
       AIMEE_DELEGATE_RUNTIME_PATHS: shared
       EMBEDDER_MODEL: ${EMBEDDER_MODEL:-bekko-a25m}
       EMBEDDER_URL: ${EMBEDDER_URL:-https://aimee-embedder:8762}
+      # aims-db projects memory vectors, code included, into this Qdrant.
+      AIMEE_QDRANT_URL: http://aimee-vectors:6333
       EMBEDDER_DIMS: ${EMBEDDER_DIMS:-384}
       SYNTHESIS_MODEL: ${SYNTHESIS_MODEL:-}
       SYNTHESIS_ENDPOINT: ${SYNTHESIS_ENDPOINT:-}
@@ -152,6 +156,18 @@ services:
       start_period: 30s
       retries: 12
 
+  # Vectors for aims-db: every memory record, code included, is embedded into
+  # one generation that the database projects here. Reachable only from the
+  # private store network.
+  aimee-vectors:
+    restart: unless-stopped
+    image: ${AIMEE_QDRANT_IMAGE:-qdrant/qdrant:v1.19.2}
+    environment:
+      QDRANT__TELEMETRY_DISABLED: 'true'
+    networks: [store]
+    volumes:
+      - aimee-vectors:/qdrant/storage
+    stop_grace_period: 30s
   aimee-embedder:
     restart: unless-stopped
     image: ${AIMEE_EMBEDDER_IMAGE:-ghcr.io/rakuensoftware/aimee-embedder-${AIMEE_EMBEDDER_VARIANT:-a25m}:${AIMEE_IMAGE_TAG:-latest}}
@@ -189,6 +205,7 @@ volumes:
   aimee-delegate-runtime-socket:
   aimee-delegate-runtime-data:
   aimee-memory:
+  aimee-vectors:
   aimee-model-tls:
     driver_opts:
       type: tmpfs

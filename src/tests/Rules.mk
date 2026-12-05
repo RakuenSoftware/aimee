@@ -4093,7 +4093,7 @@ $(TESTPREFIX)/unit-test-kb-audit-worm: $(OBJDIR)/tests/test_kb_audit_worm.o \
 $(OBJDIR)/tests/test_kb_audit_worm.o \
 $(OBJDIR)/tests/test_kb_audit_worm_pg.o \
 $(OBJDIR)/tests/test_code_project_lifecycle.o: C_FLAGS += -Imodules/kb/include
-$(OBJDIR)/tests/test_server_code_index_batch.o: C_FLAGS += -Imodules/kb/include -Idb1_client -I.
+$(OBJDIR)/tests/test_server_code_index_batch.o: C_FLAGS += -Imodules/kb/include -I.
 
 $(TESTPREFIX)/unit-test-decision-log: $(OBJDIR)/tests/test_decision_log.o \
                                $(TEST_DATA_OBJS_MOCK)

@@ -106,7 +106,12 @@ cJSON *server_module_memory_data(const cJSON *request)
    cJSON_Delete(wire);
    if (!encoded)
       return NULL;
-   if (vault_content_protect_json)
+   /* Source code is not screened as memory text is: ordinary code is full of
+    * `token = ...`, and the index must hold each file as the branch has it. */
+   const cJSON *wire_operation = cJSON_GetObjectItemCaseSensitive(request, "operation");
+   int code_index =
+       cJSON_IsString(wire_operation) && strcmp(wire_operation->valuestring, "code-index") == 0;
+   if (vault_content_protect_json && !code_index)
    {
       char *safe = NULL;
       if (vault_content_protect_json(encoded, &safe))
