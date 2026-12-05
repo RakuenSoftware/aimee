@@ -3798,10 +3798,23 @@ static void test_source_authority_local_code_tools(void)
    assert(result != NULL && strstr(result, "current_source.c:3") != NULL);
    free(result);
    result = tool_find_symbol("local_unique_symbol");
-   assert(result != NULL && strstr(result, "No symbol found") != NULL);
+   /* Exactly the words the exploration policy recognises as an indexed miss. */
+   assert(result != NULL && strcmp(result, "No symbol found for 'local_unique_symbol'") == 0);
    free(result);
 
+   /* Without a delegate worktree, a session's tools ask about the checkout of
+    * the directory they run in (run_cmd_set_cwd), not the process's own. */
    assert(platform_setenv("AIMEE_DELEGATE_WORKTREE_ROOT", "") == 0);
+   const char *init[] = {"git", "init", "-q", root, NULL};
+   char *init_out = NULL;
+   assert(safe_exec_capture(init, &init_out, 1024) == 0);
+   free(init_out);
+   run_cmd_set_cwd(root);
+   result = tool_find_symbol("renamed_unique_symbol");
+   assert(result != NULL && strstr(result, "current_source.c:3") != NULL);
+   free(result);
+   run_cmd_set_cwd(NULL);
+
    assert(platform_setenv("XDG_CACHE_HOME", "") == 0);
    remove_tree(root);
    remove_tree(cache);

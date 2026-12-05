@@ -98,8 +98,10 @@ static const char *source_authority_root(void)
 }
 
 /* The checkout this thread's code questions are about: the delegate's worktree
- * when it has one, else the process's own checkout. Empty when neither is a
- * checkout; the caller then has only the server's default-branch index. */
+ * when it has one, else the checkout of the directory this thread's tools run
+ * in (a session's working directory, set with run_cmd_set_cwd), else the
+ * process's own. Empty when none is a checkout; the caller then has only the
+ * server's default-branch index. */
 static int code_root(char *out, size_t cap)
 {
    /* A delegate's worktree is its checkout as named: never widened to an
@@ -114,7 +116,10 @@ static int code_root(char *out, size_t cap)
       return 0;
    }
    char cwd[MAX_PATH_LEN];
-   if (!getcwd(cwd, sizeof(cwd)) || code_local_index_root(cwd, out, cap) != 0)
+   const char *dir = run_cmd_get_cwd();
+   if (!dir || !dir[0])
+      dir = getcwd(cwd, sizeof(cwd));
+   if (!dir || code_local_index_root(dir, out, cap) != 0)
       return -1;
    char git[MAX_PATH_LEN + 8];
    struct stat st;
@@ -215,7 +220,12 @@ char *tool_find_symbol(const char *identifier)
    term_hit_t hits[20];
    int count = kb_client_index_find(identifier, hits, 20);
    if (count <= 0)
-      return safe_strdup("No symbol found (no checkout here, and none in the default branches)");
+   {
+      /* The same words as a miss in a checkout: the exploration policy
+       * recognises exactly this result as an indexed miss. */
+      snprintf(buf, sizeof(buf), "No symbol found for '%s'", identifier);
+      return safe_strdup(buf);
+   }
    pos += snprintf(buf + pos, sizeof(buf) - pos,
                    "Definitions of '%s' on default branches (no checkout here):\n\n", identifier);
    for (int i = 0; i < count && pos < (int)sizeof(buf) - 512; i++)
