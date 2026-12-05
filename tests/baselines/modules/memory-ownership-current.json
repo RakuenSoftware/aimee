@@ -2043,7 +2043,7 @@
         "kb_client_memory_scope_context_snapshot",
         "kb_client_memory_scope_context_state_t"
       ],
-      "sha256": "871b6e31ad6afc7e450723bc34faa799010b226533d0d045c60ba9ebb2b9c170",
+      "sha256": "aa36eacbdfedc6d6e86938d5e9f5d62fe20af2a5c81e30faecd69cbaf996ea17",
       "source_revisions": [
         {
           "disposition": "kb-client",
@@ -2136,9 +2136,36 @@
           "sha256": "1547cbc2a826e49e0c642d0f872f3e55eae420694657fe633424baa7181b9c93",
           "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
           "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
+        },
+        {
+          "disposition": "kb-client",
+          "symbols": [
+            "kb_client_memory_assemble_typed_context",
+            "kb_client_memory_assemble_typed_context_json",
+            "kb_client_memory_assemble_typed_context_requirements_json",
+            "kb_client_memory_assemble_typed_context_with_limits",
+            "kb_client_memory_audit_hook_fn",
+            "kb_client_memory_audit_note",
+            "kb_client_memory_benchmark_json",
+            "kb_client_memory_check_drift",
+            "kb_client_memory_compact_windows",
+            "kb_client_memory_learn_style",
+            "kb_client_memory_recall_json",
+            "kb_client_memory_recall_json_ex",
+            "kb_client_memory_recall_native_json",
+            "kb_client_memory_recall_shared_json",
+            "kb_client_memory_scan_conversations",
+            "kb_client_memory_scope_context_apply",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_restore",
+            "kb_client_memory_scope_context_set",
+            "kb_client_memory_scope_context_snapshot",
+            "kb_client_memory_scope_context_state_t"
+          ],
+          "sha256": "871b6e31ad6afc7e450723bc34faa799010b226533d0d045c60ba9ebb2b9c170"
         }
       ],
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
+      "boundary_review": "2026-12-06 feat/local-code-index: declares kb_client_index_history, a read of one published file's retained revisions from the memory-backed code index over the existing /v1/code/* local provider. No memory symbol, route policy or authority change.",
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
     },
     "src/modules/kb_client/kb_client_agent.c": {
@@ -2743,8 +2770,8 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "3f1b88e48b9afdc31d9c4cb519771fbf7c61f1b5776d2106299e22e9821bba83",
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
+      "sha256": "355d50ef543c3bae88d4372f41f68f2bc43ed148a53789e5d540f31ac36f5add",
+      "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history dispatch entry beside index.span. The memory_stats catalog symbol and memory routing are unchanged.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2770,6 +2797,13 @@
           "sha256": "ae1325b811d7563612d6b88c6065c2d37b360fca1f95ff36811bcd7c4c720fa1",
           "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
           "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "3f1b88e48b9afdc31d9c4cb519771fbf7c61f1b5776d2106299e22e9821bba83"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
@@ -2786,9 +2820,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "17affecd652791c8e483f81bdcb83297d010b41075780f09098d6ab66d54ef01",
+      "sha256": "b37556bd77b1b305d87fc9f53f77a9bc46423ea613cc9c816060fab1ebc30d8d",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "Code is memory (1.2.0): drops the index.h include left from cloned repositories being written to the KB's PostgreSQL code tables; clones are now indexed by the server's memory-backed code index. No memory symbol or policy change.",
+      "boundary_review": "2026-12-06 feat/local-code-index: adds POST /v1/index/history beside /v1/index/span, served by the memory-backed code index. The memory_stats catalog symbol and all memory routing/authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2834,6 +2868,13 @@
             "memory_stats"
           ],
           "sha256": "63b3829ac5504512528304fb3fd1b73f57dde060383e9a6f231e37b3a1e918f8"
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "17affecd652791c8e483f81bdcb83297d010b41075780f09098d6ab66d54ef01"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
@@ -3398,8 +3439,8 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "4560736dc0110eb310f54b5ffe829f090fb7218f5d33a3e6172ce8bd521e242e",
-      "boundary_review": "PR #3098: dispatch fixtures for KB-only commands answering kb_required on a KB-less Server; test-only, no memory policy.",
+      "sha256": "b32dd05fcc434c8c619ec3088a3d747fe0a6ddb3525cb1bdac1ed0627f37a937",
+      "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history stub handler beside index.span so the dispatch table links. Memory symbols and their stubs are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
@@ -3452,6 +3493,15 @@
           ],
           "sha256": "6fd1344decc89aaadd274c5b93d8a9a8ba4cee00ffcc4bb41508bb1910c44607",
           "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced."
+        },
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "memory_stats",
+            "server_module_memory_data"
+          ],
+          "sha256": "4560736dc0110eb310f54b5ffe829f090fb7218f5d33a3e6172ce8bd521e242e"
         }
       ]
     },
@@ -3779,16 +3829,34 @@
       "symbols": [
         "server_module_memory_data"
       ],
-      "sha256": "78e43c44492a25eea032a395e5d4b9cbbbad613b7ae2dd8656210dc6642ea6db",
-      "boundary_review": "Code is memory (1.2.0): the server sends each project's default-branch source over the ring to the memory module, which keeps it as record kinds in aims-db beside the memories that link to it. No local store, no fallback."
+      "sha256": "4e469680c404768d833bda3cd24da7bc304d977766aa886a419efc448a13e2cc",
+      "boundary_review": "2026-12-06 feat/local-code-index: /v1/code/projects without a project is answered one registered project at a time, because a user's grant opens one exact project per request; an unanswered project is an outage. Still only server_module_memory_data over the ring; no local store or fallback.",
+      "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "server_module_memory_data"
+          ],
+          "sha256": "78e43c44492a25eea032a395e5d4b9cbbbad613b7ae2dd8656210dc6642ea6db"
+        }
+      ]
     },
     "src/tests/test_server_code_index_batch.c": {
       "disposition": "host-fixture",
       "symbols": [
         "server_module_memory_data"
       ],
-      "sha256": "74484aeae3fb353e1c67dd51bd45f80c6b536156fa3a2909d3c038d6f04bd219",
-      "boundary_review": "Fixture for the server code index: batches staged to the memory module without vectors, stopping on refusal."
+      "sha256": "153de3573b83801b7ab2ffc73a7c4ba261fdd098cc54b81501232a40e5322980",
+      "boundary_review": "2026-12-06 feat/local-code-index: the fake memory module also answers /v1/code/projects per addressed project, and a ws_reg_each stub drives the per-project listing and its outage case. The batch's memory calls are unchanged.",
+      "source_revisions": [
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "server_module_memory_data"
+          ],
+          "sha256": "74484aeae3fb353e1c67dd51bd45f80c6b536156fa3a2909d3c038d6f04bd219"
+        }
+      ]
     }
   },
   "generated_files": {
@@ -3856,12 +3924,12 @@
         "AIMEE_MEMORY_HEALTH_ENABLED",
         "memory_stats"
       ],
-      "sha256": "6a3994b9e880c551771bd75f5ab96fafc63d87323e67eed19764e4b106470786",
+      "sha256": "c2b7248e780ebb6ca0720ab2574537868f91790e4d387f1a70599af1f015373f",
       "inputs": {
         "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
-        "api/openapi-server-v1.yaml": "0a1547becc23d320059a1ffad4f682bcaae6e5022552df5dc154909393a8549f"
+        "api/openapi-server-v1.yaml": "776ea45f16a5ca39cbbbda464a2f93c32bfa7e28e8406677852c230687c68aaa"
       },
-      "boundary_review": "PR #3098: /memory/health description only — the 1.1 memory module answers a typed disabled error and AIMEE_MEMORY_HEALTH_ENABLED is no longer read. Regenerated with the unchanged generator; the generated memory-symbol finding set is unchanged.",
+      "boundary_review": "2026-12-06 feat/local-code-index: reviewed only the added /index/history documentation path, a read of a published file's retained revisions by digest and size served by the aims-db memory module's code index. Regenerated with the unchanged pinned generator; the previous spec reproduces the previously pinned output exactly. Memory routes, symbols and Go ownership are unchanged.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -3914,6 +3982,19 @@
             "api/openapi-server-v1.yaml": "45de473d3055768e9a038d94e9be42d08f08f0f78925b2b4fb00739ec92e8a44"
           },
           "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced."
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "AIMEE_MEMORY_HEALTH_ENABLED",
+            "memory_stats"
+          ],
+          "sha256": "6a3994b9e880c551771bd75f5ab96fafc63d87323e67eed19764e4b106470786",
+          "inputs": {
+            "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
+            "api/openapi-server-v1.yaml": "0a1547becc23d320059a1ffad4f682bcaae6e5022552df5dc154909393a8549f"
+          },
+          "boundary_review": "PR #3098: /memory/health description only — the 1.1 memory module answers a typed disabled error and AIMEE_MEMORY_HEALTH_ENABLED is no longer read. Regenerated with the unchanged generator; the generated memory-symbol finding set is unchanged."
         }
       ]
     },
