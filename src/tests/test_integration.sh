@@ -1269,11 +1269,18 @@ fi
 RESP=$(srv_req '{"method":"index.investigate","query":"where is the shared date helper"}') || true
 check_output "index.investigate refuses without a project scope" 'scope_required' echo "$RESP"
 
-# The standalone local index is healthy without a remote KB. An unindexed
-# project is empty evidence; the stopped-owner check above proves a real outage.
+# The standalone local index needs no remote KB: code is memory, kept by the
+# aims-db memory module, and with it an unindexed project is empty evidence.
+# This harness runs no such module (its selectable memory owners are frozen
+# references that do not serve the code index), so the index has no owner here
+# and must say so rather than report empty evidence. The deployment matrix's
+# standalone index gate runs the real module.
 RESP=$(srv_req '{"method":"index.investigate","query":"where is the shared date helper","project":"integration-scope"}') || true
-check_output "standalone index.investigate is healthy without a KB" '"status":"ok"' echo "$RESP"
-check_output "standalone index.investigate reports empty evidence" '"result_status":"empty"' echo "$RESP"
+check_output "index.investigate without the code owner names it" '"dependency":"local_code"' echo "$RESP"
+check_output "index.investigate without the code owner reports no empty evidence" \
+    'not an index with no evidence' echo "$RESP"
+echo "SKIP: standalone index.investigate empty evidence (no aims-db memory module here; covered by the standalone index E2E gate)"
+SKIP=$((SKIP + 1))
 
 # The /v1 HTTP surface is the only transport now (the NDJSON RPC socket was
 # removed). Confirm the local /v1 UDS is bound and an allowlisted read returns a
