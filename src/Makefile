@@ -9,6 +9,12 @@ $(error aimee proper builds only on Linux; build the macOS or Windows thin clien
 endif
 AR      ?= ar
 OBJDIR  = build/obj
+# Tree-sitter parses code for every product (client, server, KB). Pass
+# AIMEE_TREESITTER=0 to build without it (stub front-end, hand-rolled extractors).
+AIMEE_TREESITTER ?= 1
+ifeq ($(AIMEE_TREESITTER),0)
+override undefine AIMEE_TREESITTER
+endif
 
 NULLDEV = /dev/null
 RM      = rm -rf
@@ -510,10 +516,12 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/cli_code_treesitter.o $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
-# Thin client uses the hand-rolled extractors without pulling the vendored
-# tree-sitter grammar archive, even when AIMEE_TREESITTER=1 is set for the KB/server.
-$(OBJDIR)/cli_code_treesitter.o: code_treesitter.c | $(OBJDIR)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+# The thin client's local code index parses with tree-sitter, like the server and KB:
+# it links code_treesitter.o and the vendored grammars (TS_VENDOR_OBJS). Only an
+# AIMEE_TREESITTER=0 build falls back to the stub and the hand-rolled extractors.
+$(OBJDIR)/cli_code_treesitter.o: code_treesitter.c
+	@mkdir -p $(@D)
 	$(CC) $(filter-out -DAIMEE_TREESITTER,$(C_FLAGS)) -UAIMEE_TREESITTER -c -o $@ $<
 # Canonical identity is filesystem/Git-only; the thin client never links the
 # workspace discovery/context or server store graph.
@@ -783,19 +791,20 @@ KB_DATA_SRCS += integrity_ingress.c
 KB_DATA_OBJS = $(KB_DATA_SRCS:%.c=$(OBJDIR)/kb/%.o)
 KB_PLATFORM_OBJS = $(CLIENT_TRANSPORT_OBJS) $(PLATFORM_BASIC_OBJS) $(filter %/agent_bridge.o %/cli_client.o %/memory.o,$(PLATFORM_EXTRA_OBJS) $(PLATFORM_AGENT_OBJS))
 
-# --- §2 tree-sitter extraction front-end (opt-in: `make AIMEE_TREESITTER=1`) ---
-# Default build: code_treesitter.c compiles to a stub (no tree-sitter), so nothing is
-# fetched/linked and the binary is unchanged (TS_VENDOR_OBJS is undefined -> empty in the
-# KB link). Opt-in: the runtime + grammars are fetched (scripts/fetch-treesitter.sh) and
-# compiled (with -w, since vendored generated code does not pass -Werror), and the KB's
-# code_treesitter.o is built with -DAIMEE_TREESITTER.
+# --- §2 tree-sitter extraction front-end (on by default; `make AIMEE_TREESITTER=0` opts out) ---
+# The runtime + grammars are fetched (scripts/fetch-treesitter.sh) and compiled (with -w,
+# since vendored generated code does not pass -Werror), and every code_treesitter.o — the
+# client's, the server's and the KB's — is built with -DAIMEE_TREESITTER. With
+# AIMEE_TREESITTER=0, code_treesitter.c compiles to a stub, nothing is fetched or linked
+# (TS_VENDOR_OBJS is empty) and the hand-rolled extractors answer alone.
 ifdef AIMEE_TREESITTER
 # Runtime + one object per grammar parser.c, plus a scanner object for grammars that ship
 # an external scanner. The language set mirrors the hand-rolled extractors (extractors.c).
 # Add a language by vendoring it (fetch-treesitter.sh), registering it in code_treesitter.c,
 # adding its object(s) to TS_VENDOR_OBJS + its source(s) to the fetch prerequisite list, and
 # a $(call ts_obj,...) below. ts_obj compiles one vendored source with -w (vendored generated
-# code does not pass -Werror) and the grammar's own src dir on the include path.
+# code does not pass -Werror), -fPIC (the client and server link as PIE whatever the
+# compiler's default) and the grammar's own src dir on the include path.
 TS_VENDOR_OBJS = $(OBJDIR)/vendor/ts_runtime.o \
                  $(OBJDIR)/vendor/ts_c.o \
                  $(OBJDIR)/vendor/ts_cpp.o $(OBJDIR)/vendor/ts_cpp_scan.o \
@@ -820,12 +829,15 @@ TS_VENDOR_OBJS = $(OBJDIR)/vendor/ts_runtime.o \
                  $(OBJDIR)/vendor/ts_objc.o \
                  $(OBJDIR)/vendor/ts_elixir.o $(OBJDIR)/vendor/ts_elixir_scan.o \
                  $(OBJDIR)/vendor/ts_powershell.o $(OBJDIR)/vendor/ts_powershell_scan.o
-$(OBJDIR)/kb/code_treesitter.o: C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
+TS_FRONTEND_OBJS = $(OBJDIR)/code_treesitter.o $(OBJDIR)/server/code_treesitter.o $(OBJDIR)/kb/code_treesitter.o
+$(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
 # code_treesitter.c includes tree_sitter/api.h, which the fetch produces — so on a cold
-# checkout the fetch must run before this object compiles. Order-only: trigger the fetch
+# checkout the fetch must run before these objects compile. Order-only: trigger the fetch
 # if the headers are missing, but don't recompile just because lib.c is newer.
-$(OBJDIR)/kb/code_treesitter.o: | vendor/tree-sitter/lib/src/lib.c
-# Any missing vendored source triggers a single fetch of the whole set.
+$(TS_FRONTEND_OBJS): | vendor/tree-sitter/lib/src/lib.c
+CLIENT_TREESITTER_OBJS = $(OBJDIR)/code_treesitter.o $(TS_VENDOR_OBJS)
+# Any missing vendored source triggers a single fetch of the whole set: a grouped
+# target (&:), so a parallel build runs the fetch once rather than once per file.
 vendor/tree-sitter/lib/src/lib.c \
 vendor/tree-sitter-c/src/parser.c \
 vendor/tree-sitter-cpp/src/parser.c vendor/tree-sitter-cpp/src/scanner.c \
@@ -849,16 +861,16 @@ vendor/tree-sitter-scala/src/parser.c vendor/tree-sitter-scala/src/scanner.c \
 vendor/tree-sitter-groovy/src/parser.c \
 vendor/tree-sitter-objc/src/parser.c \
 vendor/tree-sitter-elixir/src/parser.c vendor/tree-sitter-elixir/src/scanner.c \
-vendor/tree-sitter-powershell/src/parser.c vendor/tree-sitter-powershell/src/scanner.c:
+vendor/tree-sitter-powershell/src/parser.c vendor/tree-sitter-powershell/src/scanner.c &:
 	../scripts/fetch-treesitter.sh
 $(OBJDIR)/vendor/ts_runtime.o: vendor/tree-sitter/lib/src/lib.c
 	@mkdir -p $(OBJDIR)/vendor
-	$(CC) -c -Os -w -Ivendor/tree-sitter/lib/src -Ivendor/tree-sitter/lib/include -o $@ $<
+	$(CC) -c -Os -w -fPIC -Ivendor/tree-sitter/lib/src -Ivendor/tree-sitter/lib/include -o $@ $<
 # $(call ts_obj,<obj-suffix>,<grammar-src-dir>,<source-file>)
 define ts_obj
 $$(OBJDIR)/vendor/ts_$(1).o: vendor/$(2)/$(3)
 	@mkdir -p $$(OBJDIR)/vendor
-	$$(CC) -c -Os -w -Ivendor/$(2) -o $$@ $$<
+	$$(CC) -c -Os -w -fPIC -Ivendor/$(2) -o $$@ $$<
 endef
 $(eval $(call ts_obj,c,tree-sitter-c/src,parser.c))
 $(eval $(call ts_obj,cpp,tree-sitter-cpp/src,parser.c))
@@ -901,6 +913,8 @@ $(eval $(call ts_obj,elixir,tree-sitter-elixir/src,parser.c))
 $(eval $(call ts_obj,elixir_scan,tree-sitter-elixir/src,scanner.c))
 $(eval $(call ts_obj,powershell,tree-sitter-powershell/src,parser.c))
 $(eval $(call ts_obj,powershell_scan,tree-sitter-powershell/src,scanner.c))
+else
+CLIENT_TREESITTER_OBJS = $(OBJDIR)/cli_code_treesitter.o
 endif
 
 # All source files for linting (excluding vendored cJSON)
@@ -1394,7 +1408,7 @@ $(DELEGATE_EGRESS): $(DELEGATE_EGRESS_GO_SRCS)
 # synthesize a tcp: endpoint from a --server / AIMEE_SERVER_URL / remote.conf
 # target. --gc-sections drops the rest of aimee_client (the actual TCP/TLS
 # transport), so no extra net/tls/uds objects are needed here.
-$(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_MEMORY_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/aimee_client.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
+$(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_MEMORY_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/aimee_client.o $(TS_VENDOR_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	$(CC) -o $@ $^ $(L_SERVER) $(CORE_CODEC_LIB)
 

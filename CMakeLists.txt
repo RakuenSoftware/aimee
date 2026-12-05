@@ -445,6 +445,83 @@ target_include_directories(aimee PRIVATE
 target_compile_definitions(aimee PRIVATE AIMEE_ARTIFACT_TRUST_NO_AUDIT=1)
 target_compile_options(aimee PRIVATE ${AIMEE_COMMON_WARNINGS})
 target_link_libraries(aimee PRIVATE aimee-core-connection aimee-core-codec OpenSSL::Crypto)
+
+# Tree-sitter parses code for the local code index, as in the make build. The
+# runtime and grammars are generated sources fetched by scripts/fetch-treesitter.sh
+# (pinned commits); configure fetches them when they are missing. Each grammar
+# compiles against its own src/ (every grammar ships its own tree_sitter/parser.h),
+# with warnings off because generated code does not pass the project's warnings.
+option(AIMEE_TREESITTER "Parse code with tree-sitter (local code index)" ON)
+if(AIMEE_TREESITTER)
+    set(AIMEE_TS_VENDOR "${AIMEE_SRC_DIR}/vendor")
+    if(NOT EXISTS "${AIMEE_TS_VENDOR}/tree-sitter/lib/src/lib.c")
+        find_program(AIMEE_SH sh REQUIRED)
+        execute_process(COMMAND "${AIMEE_SH}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-treesitter.sh"
+                        RESULT_VARIABLE AIMEE_TS_FETCH)
+        if(NOT AIMEE_TS_FETCH EQUAL 0)
+            message(FATAL_ERROR "fetching tree-sitter failed; configure with -DAIMEE_TREESITTER=OFF to build without it")
+        endif()
+    endif()
+    set(AIMEE_TS_GRAMMARS
+        tree-sitter-c/src/parser.c
+        tree-sitter-cpp/src/parser.c
+        tree-sitter-cpp/src/scanner.c
+        tree-sitter-c-sharp/src/parser.c
+        tree-sitter-c-sharp/src/scanner.c
+        tree-sitter-python/src/parser.c
+        tree-sitter-python/src/scanner.c
+        tree-sitter-go/src/parser.c
+        tree-sitter-javascript/src/parser.c
+        tree-sitter-javascript/src/scanner.c
+        tree-sitter-typescript/typescript/src/parser.c
+        tree-sitter-typescript/typescript/src/scanner.c
+        tree-sitter-typescript/tsx/src/parser.c
+        tree-sitter-typescript/tsx/src/scanner.c
+        tree-sitter-rust/src/parser.c
+        tree-sitter-rust/src/scanner.c
+        tree-sitter-java/src/parser.c
+        tree-sitter-ruby/src/parser.c
+        tree-sitter-ruby/src/scanner.c
+        tree-sitter-php/php/src/parser.c
+        tree-sitter-php/php/src/scanner.c
+        tree-sitter-lua/src/parser.c
+        tree-sitter-lua/src/scanner.c
+        tree-sitter-bash/src/parser.c
+        tree-sitter-bash/src/scanner.c
+        tree-sitter-swift/src/parser.c
+        tree-sitter-swift/src/scanner.c
+        tree-sitter-kotlin/src/parser.c
+        tree-sitter-kotlin/src/scanner.c
+        tree-sitter-dart/src/parser.c
+        tree-sitter-dart/src/scanner.c
+        tree-sitter-css/src/parser.c
+        tree-sitter-css/src/scanner.c
+        tree-sitter-scala/src/parser.c
+        tree-sitter-scala/src/scanner.c
+        tree-sitter-groovy/src/parser.c
+        tree-sitter-objc/src/parser.c
+        tree-sitter-elixir/src/parser.c
+        tree-sitter-elixir/src/scanner.c
+        tree-sitter-powershell/src/parser.c
+        tree-sitter-powershell/src/scanner.c)
+    add_library(aimee-treesitter STATIC "${AIMEE_TS_VENDOR}/tree-sitter/lib/src/lib.c")
+    set_source_files_properties("${AIMEE_TS_VENDOR}/tree-sitter/lib/src/lib.c" PROPERTIES
+        INCLUDE_DIRECTORIES "${AIMEE_TS_VENDOR}/tree-sitter/lib/src;${AIMEE_TS_VENDOR}/tree-sitter/lib/include")
+    foreach(grammar_source IN LISTS AIMEE_TS_GRAMMARS)
+        get_filename_component(grammar_dir "${AIMEE_TS_VENDOR}/${grammar_source}" DIRECTORY)
+        target_sources(aimee-treesitter PRIVATE "${AIMEE_TS_VENDOR}/${grammar_source}")
+        set_source_files_properties("${AIMEE_TS_VENDOR}/${grammar_source}" PROPERTIES INCLUDE_DIRECTORIES "${grammar_dir}")
+    endforeach()
+    if(MSVC)
+        target_compile_options(aimee-treesitter PRIVATE /w)
+    else()
+        target_compile_options(aimee-treesitter PRIVATE -w -Os)
+    endif()
+    set_source_files_properties(${AIMEE_SRC_DIR}/code_treesitter.c PROPERTIES
+        COMPILE_DEFINITIONS AIMEE_TREESITTER
+        INCLUDE_DIRECTORIES "${AIMEE_TS_VENDOR}/tree-sitter/lib/include")
+    target_link_libraries(aimee PRIVATE aimee-treesitter)
+endif()
 find_package(ZLIB QUIET)
 if(ZLIB_FOUND)
     target_sources(aimee PRIVATE ${AIMEE_SRC_DIR}/http_content_encoding.c)

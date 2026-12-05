@@ -3516,14 +3516,9 @@ $(TESTPREFIX)/unit-test-server-conn-accept: $(OBJDIR)/tests/test_server_conn_acc
                                            $(OBJDIR)/server/server_conn_io.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 
-# §2 tree-sitter front-end test — opt-in only (links the fetched runtime + grammar).
-# Default `make unit-tests` (CI) never builds it: the target + its TEST_TARGETS entry are
-# gated on AIMEE_TREESITTER, so the vendored objects are required only when enabled.
+# §2 tree-sitter front-end test (links the fetched runtime + grammars). Built whenever
+# tree-sitter is (the default); src/Makefile sets the object's flags and fetch order.
 ifdef AIMEE_TREESITTER
-$(OBJDIR)/code_treesitter.o: C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
-# Order-only dep on a fetch target so a cold checkout fetches tree_sitter/api.h before
-# this object (which includes it) is compiled (see the same note in src/Makefile).
-$(OBJDIR)/code_treesitter.o: | vendor/tree-sitter/lib/src/lib.c
 # The blanket `$(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)` earlier in this file
 # expands TEST_TARGETS where it is written, and this target appends itself
 # BELOW that line -- so it never inherited the dependency. It still links the
