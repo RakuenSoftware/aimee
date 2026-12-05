@@ -31,10 +31,14 @@
 typedef int (*code_collect_file_cb)(const char *rel_path, const char *content, void *ctx);
 int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx);
 
-/* Always walk the current working tree on disk (ignores git default-branch
- * indirection). Used by the local per-repo CLI code index so queries reflect
- * the exact files currently checked out / edited. */
-int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx);
+/* The walk's filters, for callers that list files themselves (the local code
+ * index lists with git and stats before reading). code_collect_path_skipped is
+ * 1 when a directory component of the repository-relative `rel` is one the walk
+ * skips (hidden, node_modules, vendor, build, ...). code_collect_path_wanted is
+ * 1 when `rel` is not skipped and the collector would send it (code by
+ * extension, or a build manifest). */
+int code_collect_path_skipped(const char *rel);
+int code_collect_path_wanted(const char *rel);
 
 /* Strict remote-index eligibility gate: succeeds (0) ONLY when `root` is a
  * real git checkout (not a linked worktree) with a resolvable default branch

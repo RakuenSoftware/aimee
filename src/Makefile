@@ -399,7 +399,7 @@ endif
 # --- Layer 1: Data & policy (index, rules, guardrails, workspace) ---
 # Memory policy and persistence live in server-go/modules/memory. C retains only
 # the ring connection adapters compiled with the server/KB products.
-DATA_SRCS = code_match.c rel_types.c \
+DATA_SRCS = code_match.c rel_types.c code_local_index.c code_local_tools.c \
             index.c cochange.c extractors.c extractors_extra.c extractors_new_langs.c code_treesitter.c modules/css/css_analyze.c modules/css/css_render_oracle.c modules/css/css_render_cmd.c \
             context_discover.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c modules/learning/learning_eval_synthesis.c eval_synthesis.c approach_store.c dogfood.c working_profile.c modules/guardrails/guardrails.c modules/guardrails/guardrails_orchestrator.c modules/guardrails/guardrails_action_audit.c modules/guardrails/guardrails_tdd.c workflow_learn.c session_state.c session_briefing.c file_safety.c branch_ownership.c integrity_gate.c conversation_context.c payload_rewrite.c modules/guardrails/guardrails_semantic.c modules/guardrails/guardrails_blast_radius.c modules/gateway/gateway_policy.c modules/gateway/gateway_delegate.c \
             modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_session_lookup.c session_worktree_key.c worktree_gc.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/routing/agent_config.c modules/vault/agent_credentials.c modules/routing/agent_registry.c modules/routing/routing.c cmd_describe.c \
@@ -516,7 +516,7 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/code_local_index.o $(OBJDIR)/code_local_tools.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
 # The thin client's local code index parses with tree-sitter, like the server and KB:
 # it links code_treesitter.o and the vendored grammars (TS_VENDOR_OBJS). Only an
 # AIMEE_TREESITTER=0 build falls back to the stub and the hand-rolled extractors.
@@ -836,6 +836,12 @@ $(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/incl
 # if the headers are missing, but don't recompile just because lib.c is newer.
 $(TS_FRONTEND_OBJS): | vendor/tree-sitter/lib/src/lib.c
 CLIENT_TREESITTER_OBJS = $(OBJDIR)/code_treesitter.o $(TS_VENDOR_OBJS)
+# Test binaries link the grammars from an archive (TEST_L_FLAGS), so a test pulls in
+# only what its code_treesitter.o needs and the test rules need not name them.
+TS_TEST_LIB = $(OBJDIR)/vendor/libaimee-treesitter.a
+$(TS_TEST_LIB): $(TS_VENDOR_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 # Any missing vendored source triggers a single fetch of the whole set: a grouped
 # target (&:), so a parallel build runs the fetch once rather than once per file.
 vendor/tree-sitter/lib/src/lib.c \
@@ -915,6 +921,7 @@ $(eval $(call ts_obj,powershell,tree-sitter-powershell/src,parser.c))
 $(eval $(call ts_obj,powershell_scan,tree-sitter-powershell/src,scanner.c))
 else
 CLIENT_TREESITTER_OBJS = $(OBJDIR)/cli_code_treesitter.o
+TS_TEST_LIB =
 endif
 
 # All source files for linting (excluding vendored cJSON)

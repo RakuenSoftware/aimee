@@ -289,6 +289,8 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli_index_bootstrap.c
     ${AIMEE_SRC_DIR}/cli_local_index.c
+    ${AIMEE_SRC_DIR}/code_local_index.c
+    ${AIMEE_SRC_DIR}/code_local_tools.c
     ${AIMEE_SRC_DIR}/extractors.c
     ${AIMEE_SRC_DIR}/extractors_extra.c
     ${AIMEE_SRC_DIR}/extractors_new_langs.c

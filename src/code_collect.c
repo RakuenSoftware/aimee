@@ -966,17 +966,31 @@ int code_collect_discover_repos(const char *root, code_collect_repo_cb cb, void 
    return n;
 }
 
+int code_collect_path_skipped(const char *rel)
+{
+   return !rel || !rel[0] || code_path_skipped(rel);
+}
+
+int code_collect_path_wanted(const char *rel)
+{
+   return !code_collect_path_skipped(rel) && code_file_wanted(rel);
+}
+
 #else /* !AIMEE_POSIX */
 
-int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx)
+int code_collect_path_skipped(const char *rel)
 {
-   (void)root;
-   (void)cb;
-   (void)ctx;
+   (void)rel;
+   return 1;
+}
+
+int code_collect_path_wanted(const char *rel)
+{
+   (void)rel;
    return 0;
 }
 
-int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx)
+int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx)
 {
    (void)root;
    (void)cb;
