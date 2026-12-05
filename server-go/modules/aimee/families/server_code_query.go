@@ -141,11 +141,18 @@ func (s *codeStore) searchCode(ctx context.Context, project, query string, limit
  THEN 'ready' ELSE 'rebuilding' END AS readiness,'current_only' AS temporal_coverage
  FROM server_code_projects_current p WHERE ($1='' OR p.name=$1) ORDER BY p.name LIMIT 32) d)`
 		}
-		return reader.codeJSON(ctx, `WITH lexical_fts AS MATERIALIZED (
- SELECT project,path,ts_rank_cd(to_tsvector('simple',path||' '||content),plainto_tsquery('simple',$2)) AS rank
- FROM server_code_files_current WHERE ($1='' OR project=$1) AND $2<>'' AND
+		// matched reads the versions table alone so the text index is used under a
+		// generic plan too. Filtering through the current-files view let a cached
+		// prepared statement re-parse every file, which ran into the statement
+		// timeout. ranked is cut to the limit before any file content is fetched.
+		return reader.codeJSON(ctx, `WITH matched AS MATERIALIZED (
+ SELECT project,scan_id,path FROM server_code_file_versions WHERE ($1='' OR project=$1) AND $2<>'' AND
  to_tsvector('simple',path||' '||content) @@ plainto_tsquery('simple',$2)
- ORDER BY rank DESC,project,path LIMIT 32
+), lexical_fts AS MATERIALIZED (
+ SELECT v.project,v.path,ts_rank_cd(to_tsvector('simple',v.path||' '||v.content),plainto_tsquery('simple',$2)) AS rank
+ FROM matched JOIN server_code_projects_current p ON p.name=matched.project AND p.current_scan=matched.scan_id
+ JOIN server_code_file_versions v USING(project,scan_id,path)
+ ORDER BY rank DESC,v.project,v.path LIMIT 32
 ), lexical AS MATERIALIZED (
  SELECT * FROM lexical_fts
  UNION ALL
@@ -164,6 +171,7 @@ func (s *codeStore) searchCode(ctx context.Context, project, query string, limit
 ), ranked AS (
  SELECT project,path,max(rank) AS rank,bool_or(direct) AS direct FROM
  (SELECT *,true AS direct FROM seeds UNION ALL SELECT *,false AS direct FROM expanded) c GROUP BY project,path
+ ORDER BY direct DESC,rank DESC,project,path LIMIT $3
 ), hits AS (
  SELECT f.project,f.path AS file_path,left(f.content,2048) AS snippet,
  1 AS line,json_build_object('kind','file','line_start',1,'line_end',1) AS span,

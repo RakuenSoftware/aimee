@@ -675,7 +675,7 @@
         },
         {
           "path": "src/headers/cmd_agent_delegate_impl.h",
-          "sha256": "62fd7b74b582cd7d036a74f7ed33d5cd666fbb18ee4645ca2d47835633069577"
+          "sha256": "4911c09a4a3c3dce5289da46641c098d205099af9d47367e8e8203b03ee997a1"
         },
         {
           "path": "src/headers/cmd_describe_platform.h",
@@ -2176,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "6c5fcd7b8bf6d26827843b32e782ab165fba34763d7d7941d4dc32c53e2d1219",
+      "sha256": "f4aa8de3fb0aefb5f6b8857021f27dc9946000970f82ac1f3d311d9120edc628",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

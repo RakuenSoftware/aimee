@@ -1256,6 +1256,28 @@ static void test_native_seeded_host_profile(void)
    puts("native host profile normalizes ingress framing, preserving full typed seed and source OK");
 }
 
+/* Thinking is off for llama.cpp-style endpoints only, not for a model that merely
+ * has "qwen" in its name. */
+static void test_thinking_disabled_by_endpoint_not_name(void)
+{
+   const char *const models[] = {"qwen4-35b-a3b", "local-model.gguf"};
+   for (int i = 0; i < 2; i++)
+   {
+      agent_t agent = {0};
+      snprintf(agent.provider, sizeof agent.provider, "openai");
+      snprintf(agent.model, sizeof agent.model, "%s", models[i]);
+      cJSON *messages = cJSON_Parse("[{\"role\":\"user\",\"content\":\"task\"}]");
+      cJSON *body = build_chat_profile(&agent, messages, NULL, 128, 0.2);
+      assert(body);
+      const cJSON *kwargs = cJSON_GetObjectItemCaseSensitive(body, "chat_template_kwargs");
+      assert(i ? cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(kwargs, "enable_thinking"))
+               : kwargs == NULL);
+      cJSON_Delete(body);
+      cJSON_Delete(messages);
+   }
+   puts("thinking is disabled by endpoint type, not by model name OK");
+}
+
 static void test_seeded_host_extensions(void)
 {
    const char *wire =
@@ -1777,6 +1799,7 @@ int main(int argc, char **argv)
    test_canonical_request_profiles();
    test_owned_canonical_request_preparation();
    test_native_seeded_host_profile();
+   test_thinking_disabled_by_endpoint_not_name();
    test_seeded_host_extensions();
    test_missing_response_output();
    printf("test_agent_http: ");

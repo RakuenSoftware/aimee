@@ -190,6 +190,23 @@ static void test_jobs_aux(void)
    cJSON_Delete(view);
    db1_agent_job_free(&job);
 
+   /* An answer given through the respond tool is the job's result. */
+   reset("completed");
+   aimee_block_t respond = {.type = AIMEE_BLK_TOOL_USE,
+                            .tool_id = "call-1",
+                            .tool_name = "respond",
+                            .tool_input = cJSON_Parse("{\"message\":\"answer by tool\"}")};
+   append_message("current-turn", "webuser:owner", &respond, 1);
+   assert(db1_agent_job_get(7, &job) == 0);
+   view = agent_job_to_json(&job, 1, 1);
+   assert(view && !strcmp(string(view, "result"), "answer by tool"));
+   cJSON_Delete(view);
+   cJSON_Delete(respond.tool_input);
+   db1_agent_job_free(&job);
+   reset("completed");
+   append_text("current-turn", "webuser:owner", "first current group");
+   append_text("current-turn", "webuser:owner", "last current group");
+
    cJSON *req = cJSON_CreateObject();
    cJSON_AddNumberToObject(req, "job_id", 7);
    assert(handle_jobs_logs(NULL, NULL, req) == 0);

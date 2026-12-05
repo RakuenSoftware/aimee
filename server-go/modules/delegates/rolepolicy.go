@@ -167,7 +167,9 @@ func RoleFinalAfterTurns(role string) int {
 	case "search":
 		return 10
 	case "diagnose":
-		return 12
+		// Tracing a cause across files takes more reading than a lookup does. At
+		// 12, runs were told to answer while still one file short of the cause.
+		return 24
 	}
 	return -1
 }

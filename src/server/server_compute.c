@@ -1292,6 +1292,11 @@ static void delegate_worker_run(void *arg)
    char parent_worktree_fingerprint[64] = "";
    (void)delegate_git_worktree_fingerprint(parent_worktree_path, parent_worktree_fingerprint,
                                            sizeof(parent_worktree_fingerprint));
+   /* Code context comes from the repository the delegate works in. Unresolved
+    * stays empty, which searches every indexed project as before. */
+   char context_project[512] = "";
+   if (cwd[0])
+      (void)server_learning_project_from_cwd(cwd, context_project, sizeof(context_project));
    /* Role/persona policy is generated independently of the admitted task. */
    if (delegate_assemble_policy_ir(server_delegate_input_has_policy(&cctx->delegate_request), role,
                                    cwd, persona_override, delegate_worktree_path,
@@ -1299,7 +1304,7 @@ static void delegate_worker_run(void *arg)
        server_delegate_request_prepare(&cctx->delegate_request, &delegate_policy, max_tokens,
                                        &request) ||
        (!delegate_shared_worktree &&
-        delegate_request_map_root(&request, cwd, delegate_worktree_path)) ||
+        delegate_request_map_root(&request, cwd, delegate_worktree_path, force_tools)) ||
        delegate_request_add_context(&request, resolved_prompt, AIMEE_CTX_ORIGIN_RETRIEVAL,
                                     AIMEE_CTX_AUTH_EVIDENCE) ||
        (!caller_provided_target &&
@@ -1307,7 +1312,8 @@ static void delegate_worker_run(void *arg)
             &request,
             delegate_prepend_parent_diff_evidence("", role, delegate_allows_writes, cwd, deleg_id),
             AIMEE_CTX_ORIGIN_TOOL, AIMEE_CTX_AUTH_EVIDENCE)) ||
-       delegate_append_owned_context(&request, delegate_inject_code_context(prompt),
+       delegate_append_owned_context(&request,
+                                     delegate_inject_code_context(prompt, context_project),
                                      AIMEE_CTX_ORIGIN_RETRIEVAL, AIMEE_CTX_AUTH_EVIDENCE) ||
        delegate_append_owned_context(&request, delegate_inject_graph_context(prompt, cwd),
                                      AIMEE_CTX_ORIGIN_RETRIEVAL, AIMEE_CTX_AUTH_EVIDENCE))

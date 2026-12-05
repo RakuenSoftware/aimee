@@ -364,6 +364,10 @@ static void test_degenerate_leaked_xml_tool_call(void)
    assert(liveness_is_degenerate_response(
               "I need to read the file.<tool_call>\n{\"name\":\"read_file\"}\n</tool_call>") == 1);
    assert(liveness_is_degenerate_response("<tool_call>{\"name\":\"x\"}</tool_call>") == 1);
+   /* The XML form has no JSON body, and its command reads like prose. */
+   assert(liveness_is_degenerate_response("<tool_call>\n<function=command>\n"
+                                          "cd work && ls -a && python3 -V\n"
+                                          "</function>\n</tool_call>") == 1);
    /* ...but an empty <tool_call></tool_call> merely mentioned in prose is NOT,
     * and a real answer discussing the markup is NOT (regression guards). */
    assert(liveness_is_degenerate_response(

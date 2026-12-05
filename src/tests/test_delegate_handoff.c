@@ -48,10 +48,18 @@ static void test_canonical_context_preserves_task(void)
    assert(strcmp(repair.messages[0].blocks[0].text, "Review @README.md") == 0);
    assert(strcmp(repair.messages[0].blocks[0].context.revision_domain, "source-task") == 0);
    assert(strcmp(repair.messages[0].blocks[0].context.revision_scope, "sha256:original") == 0);
-   assert(delegate_request_map_root(&repair, "/operator/root", "/isolated/root") == 0);
+   assert(delegate_request_map_root(&repair, "/operator/root", "/isolated/root", 1) == 0);
+   assert(strstr(repair.messages[0].blocks[4].text, "Run commands"));
    assert(strstr(repair.messages[0].blocks[4].text, "\"operator_root\":\"/operator/root\""));
    assert(strstr(repair.messages[0].blocks[4].text, "\"delegate_root\":\"/isolated/root\""));
    assert(repair.messages[0].blocks[4].context.authority == AIMEE_CTX_AUTH_POLICY);
+   /* Told to run commands without tools, a delegate writes the call as text. */
+   aimee_request_t toolless = {0};
+   assert(aimee_ir_request_clone(&request, &toolless) == 0);
+   assert(delegate_request_map_root(&toolless, "/operator/root", "/isolated/root", 0) == 0);
+   assert(strstr(toolless.messages[0].blocks[3].text, "no tools"));
+   assert(!strstr(toolless.messages[0].blocks[3].text, "Run commands"));
+   aimee_request_free(&toolless);
    aimee_response_t response = {0};
    assert(fixture_ir_response_from_text(&response, "invalid model JSON", "model") == 0);
    response.content[0].raw = cJSON_Parse("{\"native_unknown\":123}");
