@@ -2546,13 +2546,13 @@
         "AIMEE_MEMORY_STAGE_DATA",
         "server_module_memory_data"
       ],
-      "sha256": "da81afc1fc06231c55abebacaf23c44f9705f6a4b753d297ea21013df141b8da",
+      "sha256": "5399979cc2f2c4513bdf476c7c34422a9ff39bdec63bd6256e1c082c7998deb9",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "boundary_review": "Vault host intake before memory data framing; preserve Native scope and write admission. No raw-value screening RPC or replacement memory owner.",
+      "boundary_review": "Code is memory (1.2.0): server_module_memory_data passes code-index requests (operation \"code-index\") to the memory module without the vault content screen, because source code holds credential-shaped text (`token = ...`) and the index must keep each file as the default branch has it. Memory text is still screened; no other operation is exempt.",
       "boundary_change": " Tools-only adapter registration is extracted with its production initialization order preserved. Tool classification consumes the existing full-name metadata wire; legacy wire serving remains intact. Memory stage registrations, scoped request forwarding and eligibility remain unchanged and Go-owned. This is boundary analysis, not independent reviewer approval.",
       "source_revisions": [
         {
@@ -2645,6 +2645,15 @@
           "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
           "boundary_change": " Tools-only adapter registration is extracted with its production initialization order preserved. Tool classification consumes the existing full-name metadata wire; legacy wire serving remains intact. Memory stage registrations, scoped request forwarding and eligibility remain unchanged and Go-owned. This is boundary analysis, not independent reviewer approval.",
           "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
+        },
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "AIMEE_MEMORY_EVENT_DATA",
+            "AIMEE_MEMORY_STAGE_DATA",
+            "server_module_memory_data"
+          ],
+          "sha256": "da81afc1fc06231c55abebacaf23c44f9705f6a4b753d297ea21013df141b8da"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
@@ -2777,9 +2786,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "63b3829ac5504512528304fb3fd1b73f57dde060383e9a6f231e37b3a1e918f8",
+      "sha256": "17affecd652791c8e483f81bdcb83297d010b41075780f09098d6ab66d54ef01",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
+      "boundary_review": "Code is memory (1.2.0): drops the index.h include left from cloned repositories being written to the KB's PostgreSQL code tables; clones are now indexed by the server's memory-backed code index. No memory symbol or policy change.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2818,6 +2827,13 @@
           "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
           "boundary_review": "PR #3091 CI repair: replace the included generic console implementation with its separately compiled server_http_module_console.c owner. The sole memory_stats protocol-catalog finding is unchanged; no memory policy moves into the host.",
           "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "63b3829ac5504512528304fb3fd1b73f57dde060383e9a6f231e37b3a1e918f8"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
@@ -3757,6 +3773,22 @@
         }
       ],
       "boundary_review": "2026-11-27: reviewed the exact source delta. A memory.runtime failure is logged as a warning the first time each (operation, dispatch result, owner kind, message) is seen in the process and at debug afterwards, so a deployment-fixed refusal does not warn on every delegate start. Dispatch, framing, routing and results are unchanged; no memory symbol, policy or fallback added."
+    },
+    "src/server/server_code_index.c": {
+      "disposition": "host-transport",
+      "symbols": [
+        "server_module_memory_data"
+      ],
+      "sha256": "78e43c44492a25eea032a395e5d4b9cbbbad613b7ae2dd8656210dc6642ea6db",
+      "boundary_review": "Code is memory (1.2.0): the server sends each project's default-branch source over the ring to the memory module, which keeps it as record kinds in aims-db beside the memories that link to it. No local store, no fallback."
+    },
+    "src/tests/test_server_code_index_batch.c": {
+      "disposition": "host-fixture",
+      "symbols": [
+        "server_module_memory_data"
+      ],
+      "sha256": "41b7c7bc79b8c28f03aa6aa42ffe4495722e4078e5796bd249a7a316b5cfe2a7",
+      "boundary_review": "Fixture for the server code index: batches staged to the memory module without vectors, stopping on refusal."
     }
   },
   "generated_files": {
@@ -4712,18 +4744,17 @@
     }
   },
   "current_repository_index_owner_review": {
-    "reason": "Repository persistence moved to runtime business state with retained immutable scan generations. The C collector no longer sends code-index to a memory owner. Model execution stays in the declared Native embedding provider; no local memory implementation or source-witness fallback was added.",
-    "removed_memory_transport": {
+    "reason": "Code is memory (1.2.0): the C collector sends each project's default branch to the memory module over the ring, and aims-db keeps it as memory record kinds (files, symbols, callers, manifests) so memories can link to code. The runtime code-index tables and their Go families are removed. Work in progress is answered by the client's local index, never sent to memory.",
+    "memory_transport": {
       "src/server/server_code_index.c": {
         "disposition": "host-transport",
         "symbols": [
           "server_module_memory_data"
-        ],
-        "sha256": "e7cb541559ecb39a34148ab94ff152e2b92a8778b59e7300a8e3f20578ac3d1d"
+        ]
       }
     },
     "evidence": [
-      "server-go/modules/aimee/families/server_code_index_test.go",
+      "src/tests/test_server_code_index_batch.c",
       "src/tests/test_db1_store_probe.c"
     ]
   }

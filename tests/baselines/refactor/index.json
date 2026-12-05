@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "9930c0c06320f91ebd38f5a0d79b67371fd9ef0d7739960368c32071243508a0"
+          "sha256": "e05b32be1313692e374c969b67524be62f9accfd642203b7814d736750bc823a"
         }
       ]
     },
@@ -230,14 +230,6 @@
           "sha256": "4acb2d3cde8a2c8416a47826e6b7e070b3e60d40a6324066744c356ecddea892"
         },
         {
-          "path": "server-go/modules/aimee/families/schema_server_code_index.sql",
-          "sha256": "c656672c5a3045dbd8a4091d03d8c323228b2e93fe792a272214457eb86bc1be"
-        },
-        {
-          "path": "server-go/modules/aimee/families/schema_server_code_scan_progress.sql",
-          "sha256": "1a48cbf61f17254ee0bcb2ae27c7a5d972e67d83a86cc49b467982e28ac4986e"
-        },
-        {
           "path": "server-go/modules/aimee/families/schema_session_cache.sql",
           "sha256": "dcc34ce702c27c99f7af74364878b877f65bd2a6fea54222a516b4e24124412f"
         },
@@ -439,7 +431,7 @@
         },
         {
           "path": "src/headers/agent_source_authority.h",
-          "sha256": "9227426d842df65e56567897a9f6052b2b887652d3bc56ca4f0f3437f3f4ee6c"
+          "sha256": "817369ee0caae95206e82b9ffe2dc64783636a43614f9e7aab1cc19d69a60a01"
         },
         {
           "path": "src/headers/agent_tasks.h",
@@ -703,11 +695,19 @@
         },
         {
           "path": "src/headers/code_collect.h",
-          "sha256": "b018e9f44b621fc5d0265248aff77aaa92d0fccc0e583f2c31d889b1edf6dd45"
+          "sha256": "23e593159699fde1aa94a39031b3b766fe065451bb5eb81170e7a5fdb73677a8"
         },
         {
           "path": "src/headers/code_extractors.h",
-          "sha256": "6e887f0e04934acf4a65482d5c4f32bc6fbd115d0c61077184fadec573d34700"
+          "sha256": "48ba55fd151728b6792cacb39cebe0a119393394c4537cebcc0ebc0ee5dc841b"
+        },
+        {
+          "path": "src/headers/code_local_index.h",
+          "sha256": "4470ac0034b57f6b51f35e128e87346d1de8caa89d94a881d88d0c5867e31da3"
+        },
+        {
+          "path": "src/headers/code_local_tools.h",
+          "sha256": "288e0147d35b3fb1a5842dd4a448efe8f24a38d1a5fbda5b36e287f124cd3a1a"
         },
         {
           "path": "src/headers/code_match.h",
@@ -2176,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "f4aa8de3fb0aefb5f6b8857021f27dc9946000970f82ac1f3d311d9120edc628",
+      "sha256": "51eac3eed99e2f185b1e8cde6eb9f5385115b9ade53a6e6d130f85762bfa0998",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

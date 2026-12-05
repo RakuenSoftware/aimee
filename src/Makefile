@@ -2585,8 +2585,9 @@ $(OBJDIR)/tests/fuzz_server_mgmt_read_config.o: tests/fuzz_server_mgmt_read_conf
 	@mkdir -p $(OBJDIR)/tests
 	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
 
-tests/fuzz_extractors: $(FUZZ_EXTRACTOR_OBJS)
-	$(CC) -o $@ $^ $(L_FULL)
+# The extractors call into tree-sitter; link the grammars as the tests do.
+tests/fuzz_extractors: $(FUZZ_EXTRACTOR_OBJS) | $(TS_TEST_LIB)
+	$(CC) -o $@ $^ $(L_FULL) $(TS_TEST_LIB)
 
 tests/fuzz_json_parse: $(FUZZ_JSON_OBJS)
 	$(CC) -o $@ $^ $(L_CORE)
