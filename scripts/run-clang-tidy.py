@@ -103,8 +103,11 @@ def main():
         parser.error('--jobs must be positive')
     if args.shard_count < 1 or not 0 <= args.shard_index < args.shard_count:
         parser.error('shard count must be positive and index must be in range')
+    # The tree-sitter runtime is fetched source (its headers included by
+    # code_treesitter.c), so it is prepared like the generated headers.
     generated = subprocess.run(['make', 'agent_help_data.h',
-        'schema_data.h', 'kb/http/openapi_data.h', 'server/openapi_server_data.h'],
+        'schema_data.h', 'kb/http/openapi_data.h', 'server/openapi_server_data.h',
+        'vendor/tree-sitter/lib/src/lib.c'],
         cwd=ROOT / 'src', text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if generated.returncode:
         print(generated.stderr, file=sys.stderr)

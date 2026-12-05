@@ -264,7 +264,10 @@ static cJSON *search_one(code_local_index_t *x, const char *query, const char *s
       if (match)
       {
          cJSON *score = cJSON_GetObjectItemCaseSensitive(match, "score");
-         cJSON_SetNumberValue(score, score->valuedouble + bonus);
+         if (cJSON_IsNumber(score))
+            cJSON_SetNumberHelper(score, score->valuedouble + bonus);
+         else
+            cJSON_AddNumberToObject(match, "score", bonus);
          cJSON_AddBoolToObject(match, "calls_symbol", 1);
       }
       else if (cJSON_GetArraySize(hits) < max * 2)

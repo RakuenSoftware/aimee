@@ -1704,9 +1704,15 @@ cJSON *code_local_index_span(const code_local_index_t *x, const char *file, int 
    }
    size_t cap = 4096, len = 0;
    char *buf = malloc(cap);
+   if (!buf)
+   {
+      fclose(fp);
+      cJSON_AddStringToObject(out, "error", "out of memory");
+      return out;
+   }
    char line[4096];
    int at = 0, last = start - 1;
-   while (buf && fgets(line, sizeof(line), fp))
+   while (fgets(line, sizeof(line), fp))
    {
       size_t ll = strlen(line);
       int lineno = at + 1; /* a long line arrives in several chunks */
@@ -1730,11 +1736,10 @@ cJSON *code_local_index_span(const code_local_index_t *x, const char *file, int 
       last = lineno;
    }
    fclose(fp);
-   if (buf)
-      buf[len] = '\0';
+   buf[len] = '\0';
    cJSON_AddNumberToObject(out, "line_start", start);
    cJSON_AddNumberToObject(out, "line_end", last);
-   cJSON_AddStringToObject(out, "content", buf ? buf : "");
+   cJSON_AddStringToObject(out, "content", buf);
    free(buf);
    return out;
 }
