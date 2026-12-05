@@ -3787,7 +3787,7 @@
       "symbols": [
         "server_module_memory_data"
       ],
-      "sha256": "41b7c7bc79b8c28f03aa6aa42ffe4495722e4078e5796bd249a7a316b5cfe2a7",
+      "sha256": "74484aeae3fb353e1c67dd51bd45f80c6b536156fa3a2909d3c038d6f04bd219",
       "boundary_review": "Fixture for the server code index: batches staged to the memory module without vectors, stopping on refusal."
     }
   },

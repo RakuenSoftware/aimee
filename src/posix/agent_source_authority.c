@@ -102,9 +102,17 @@ static const char *source_authority_root(void)
  * checkout; the caller then has only the server's default-branch index. */
 static int code_root(char *out, size_t cap)
 {
+   /* A delegate's worktree is its checkout as named: never widened to an
+    * enclosing repository, which would answer from code outside it. */
    const char *root = source_authority_root();
    if (root && root[0])
-      return code_local_index_root(root, out, cap);
+   {
+      char resolved[MAX_PATH_LEN];
+      if (!realpath(root, resolved) || strlen(resolved) >= cap)
+         return -1;
+      memcpy(out, resolved, strlen(resolved) + 1);
+      return 0;
+   }
    char cwd[MAX_PATH_LEN];
    if (!getcwd(cwd, sizeof(cwd)) || code_local_index_root(cwd, out, cap) != 0)
       return -1;

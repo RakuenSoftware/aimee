@@ -457,8 +457,20 @@ option(AIMEE_TREESITTER "Parse code with tree-sitter (local code index)" ON)
 if(AIMEE_TREESITTER)
     set(AIMEE_TS_VENDOR "${AIMEE_SRC_DIR}/vendor")
     if(NOT EXISTS "${AIMEE_TS_VENDOR}/tree-sitter/lib/src/lib.c")
-        find_program(AIMEE_SH sh REQUIRED)
-        execute_process(COMMAND "${AIMEE_SH}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-treesitter.sh"
+        # On Windows the POSIX shell comes with Git, outside the default PATH.
+        find_program(AIMEE_SH NAMES sh bash REQUIRED
+                     HINTS "$ENV{ProgramFiles}/Git/usr/bin" "$ENV{ProgramFiles}/Git/bin"
+                           "C:/msys64/usr/bin")
+        # The script needs the shell's own tools (git, sha256sum, awk) on PATH,
+        # which Git for Windows does not add for a shell started directly.
+        get_filename_component(AIMEE_SH_DIR "${AIMEE_SH}" DIRECTORY)
+        if(WIN32)
+            set(AIMEE_SH_PATH "${AIMEE_SH_DIR};$ENV{PATH}")
+        else()
+            set(AIMEE_SH_PATH "${AIMEE_SH_DIR}:$ENV{PATH}")
+        endif()
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PATH=${AIMEE_SH_PATH}"
+                                "${AIMEE_SH}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-treesitter.sh"
                         RESULT_VARIABLE AIMEE_TS_FETCH)
         if(NOT AIMEE_TS_FETCH EQUAL 0)
             message(FATAL_ERROR "fetching tree-sitter failed; configure with -DAIMEE_TREESITTER=OFF to build without it")

@@ -837,11 +837,14 @@ $(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/incl
 $(TS_FRONTEND_OBJS): | vendor/tree-sitter/lib/src/lib.c
 CLIENT_TREESITTER_OBJS = $(OBJDIR)/code_treesitter.o $(TS_VENDOR_OBJS)
 # Test binaries link the grammars from an archive (TEST_L_FLAGS), so a test pulls in
-# only what its code_treesitter.o needs and the test rules need not name them.
+# only what its code_treesitter.o needs and the test rules need not name them. A
+# binary linking a code_treesitter.o gets the archive built first; one that does
+# not neither builds nor links it.
 TS_TEST_LIB = $(OBJDIR)/vendor/libaimee-treesitter.a
 $(TS_TEST_LIB): $(TS_VENDOR_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(TS_FRONTEND_OBJS): | $(TS_TEST_LIB)
 # Any missing vendored source triggers a single fetch of the whole set: a grouped
 # target (&:), so a parallel build runs the fetch once rather than once per file.
 vendor/tree-sitter/lib/src/lib.c \
@@ -2586,8 +2589,8 @@ $(OBJDIR)/tests/fuzz_server_mgmt_read_config.o: tests/fuzz_server_mgmt_read_conf
 	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
 
 # The extractors call into tree-sitter; link the grammars as the tests do.
-tests/fuzz_extractors: $(FUZZ_EXTRACTOR_OBJS) | $(TS_TEST_LIB)
-	$(CC) -o $@ $^ $(L_FULL) $(TS_TEST_LIB)
+tests/fuzz_extractors: $(FUZZ_EXTRACTOR_OBJS)
+	$(CC) -o $@ $^ $(L_FULL) $(TS_LINK_LIB)
 
 tests/fuzz_json_parse: $(FUZZ_JSON_OBJS)
 	$(CC) -o $@ $^ $(L_CORE)

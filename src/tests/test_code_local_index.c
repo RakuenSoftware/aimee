@@ -206,9 +206,10 @@ static void test_mcp_tools_answer_locally(void)
       cJSON_Delete(args);
    }
 
-   /* Outside a checkout nothing is indexed implicitly. */
+   /* Outside a checkout nothing is indexed implicitly. The filesystem root
+    * is outside every checkout, wherever the test's temporary directory is. */
    args = cJSON_Parse("{\"identifier\":\"util_square\"}");
-   assert(code_local_tool_call("find_symbol", args, cache) == NULL);
+   assert(code_local_tool_call("find_symbol", args, "/") == NULL);
    cJSON_Delete(args);
 }
 

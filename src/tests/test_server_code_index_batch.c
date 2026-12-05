@@ -42,10 +42,11 @@ cJSON *server_module_memory_data(const cJSON *wire)
       if (cJSON_GetObjectItemCaseSensitive(file, vector_fields[k]))
          g_files_with_vectors++;
    assert(!cJSON_GetObjectItemCaseSensitive(req, "embedding"));
-   cJSON *out = cJSON_Parse(g_refuse_stage && g_stages == 1
-                          ? "{\"status\":\"error\",\"code\":\"scan_superseded\",\"error\":\"taken "
-                            "over\"}"
-                          : "{\"status\":\"ok\",\"files\":1}");
+   cJSON *out =
+       cJSON_Parse(g_refuse_stage && g_stages == 1
+                       ? "{\"status\":\"error\",\"code\":\"scan_superseded\",\"error\":\"taken "
+                         "over\"}"
+                       : "{\"status\":\"ok\",\"files\":1}");
    cJSON_Delete(req);
    return out;
 }

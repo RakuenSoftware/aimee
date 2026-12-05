@@ -21,7 +21,7 @@
 #include "modules/git/git_org_repos.h" /* git_org_repos_list for /v1/workspace/org-repos */
 #include "modules/git/git_project.h" /* git_project_clone/_delete for /v1/workspace/clone + delete */
 #include "modules/git/git_ssh_agent.h" /* git_ssh_agent_stop — drop live key handles on revoke */
-#include "server_code_index.h" /* server_code_index_wake after a webuser clone (WP-D) */
+#include "server_code_index.h"         /* server_code_index_wake after a webuser clone (WP-D) */
 #include "kb_client.h"      /* kb_client_index_scan — push webuser clones into aimee-kb */
 #include "vault_service.h"  /* vault_service_set/delete for the per-webuser ssh-key route */
 #include "webuser_editor.h" /* webuser_editor_ensure for /v1/workspace/editor (WP-I) */

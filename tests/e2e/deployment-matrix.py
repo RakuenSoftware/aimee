@@ -319,14 +319,14 @@ class Stack:
                         command('docker','network','disconnect',network,identity)
         return command('docker', 'compose', *self.compose_args(), *args, env=self.env)
 
-    def pull_delegate_runtime(self):
-        # The Server's private delegate runtime is a published image, not one this
-        # tree builds, and the stack starts with --pull never. A KB runs no delegates.
-        if self.role != 'server':
-            return
+    def pull_published(self):
+        # Published images this tree does not build, since the stack starts with
+        # --pull never: the vector store aims-db projects into (both roles) and
+        # the Server's private delegate runtime (a KB runs no delegates).
+        services = ['aimee-vectors'] + (['aimee-delegate-runtime'] if self.role == 'server' else [])
         for attempt in range(1, 6):
             try:
-                self.compose('pull', '--quiet', 'aimee-delegate-runtime')
+                self.compose('pull', '--quiet', *services)
                 return
             except Exception:
                 if attempt == 5:
@@ -334,7 +334,7 @@ class Stack:
                 time.sleep(attempt * 5)
 
     def start(self):
-        self.pull_delegate_runtime()
+        self.pull_published()
         command('python3', str(ROOT / 'scripts/compose-vault-init.py'),
                 *self.compose_args(), 'up', env=self.env)
         self.compose('up', '-d', '--no-build', '--pull', 'never')

@@ -3669,7 +3669,8 @@ static void test_dispatch_tool_call(void)
 /* Delegate code tools answer from the local index of the delegate's own
  * worktree, held per thread (agent_source_authority_tls_set). Threads in two
  * groups each own a worktree whose unique symbol exists only there; each must
- * find its own symbol and never the other group's. */
+ * find its own symbol and never the other group's. The two symbols share no
+ * word, since code search ranks by the words a name is made of. */
 typedef struct
 {
    const char *root;      /* this group's worktree */
@@ -3732,8 +3733,8 @@ static void test_source_authority_tls_thread_isolation(void)
    snprintf(root_b, sizeof(root_b), "%s/aimee-sa-b-XXXXXX", platform_tmpdir());
    assert(platform_mkdtemp(cache) && platform_mkdtemp(root_a) && platform_mkdtemp(root_b));
    assert(platform_setenv("XDG_CACHE_HOME", cache) == 0);
-   write_file(root_a, "group_a.c", "int alpha_unique_marker(void) { return 1; }\n");
-   write_file(root_b, "group_b.c", "int beta_unique_marker(void) { return 2; }\n");
+   write_file(root_a, "group_a.c", "int alpha_quartz_lantern(void) { return 1; }\n");
+   write_file(root_b, "group_b.c", "int beta_violet_harbor(void) { return 2; }\n");
 
    enum
    {
@@ -3746,8 +3747,8 @@ static void test_source_authority_tls_thread_isolation(void)
    {
       int is_a = (i % 2 == 0);
       args[i].root = is_a ? root_a : root_b;
-      args[i].own_sym = is_a ? "alpha_unique_marker" : "beta_unique_marker";
-      args[i].other_sym = is_a ? "beta_unique_marker" : "alpha_unique_marker";
+      args[i].own_sym = is_a ? "alpha_quartz_lantern" : "beta_violet_harbor";
+      args[i].other_sym = is_a ? "beta_violet_harbor" : "alpha_quartz_lantern";
       args[i].iters = ITERS;
       args[i].failed = 0;
       assert(pthread_create(&th[i], NULL, sa_tls_worker, &args[i]) == 0);

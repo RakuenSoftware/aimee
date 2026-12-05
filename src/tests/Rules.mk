@@ -21,7 +21,10 @@ $(OBJDIR)/tests/agent_job_progress_owner.o: server/agent_tasks.c
 PROVIDER_IR_OBJS = $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/log.o
 PROVIDER_CLIENT_IR_OBJS = $(PROVIDER_IR_OBJS) $(MODEL_WIRE_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/aimee_sha256.o
 TEST_C_FLAGS = $(C_FLAGS) -I..
-TEST_L_FLAGS = $(L_FULL) $(KB_STORE_TEST_BACKEND_LIB) $(TS_TEST_LIB)
+# The tree-sitter grammars, for a binary whose objects ($^) include a
+# code_treesitter.o; nothing for one that does not parse code.
+TS_LINK_LIB = $(if $(filter %/code_treesitter.o,$^),$(TS_TEST_LIB))
+TEST_L_FLAGS = $(L_FULL) $(KB_STORE_TEST_BACKEND_LIB) $(TS_LINK_LIB)
 
 # Which object supplies the aimee_pg_* surface to test binaries.
 #
@@ -7164,6 +7167,3 @@ $(TESTPREFIX)/unit-test-db1-agent-job-list: $(OBJDIR)/tests/test_db1_agent_job_l
 $(TESTPREFIX)/unit-test-workspace-client-diff: $(OBJDIR)/tests/test_workspace_client_diff.o \
     $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o $(OBJDIR)/tests/support/log_stub.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
-# Every test links the tree-sitter archive (TEST_L_FLAGS); build it first.
-$(TEST_TARGETS): | $(TS_TEST_LIB)

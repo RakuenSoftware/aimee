@@ -426,7 +426,14 @@ def network_mcp_bootstrap_check(binary: pathlib.Path) -> None:
         home.mkdir()
         (repo / "aimee.workspace.yaml").write_text("id: canonical-mcp-bootstrap\n")
         (repo / "main.py").write_text("print('actual collected source')\n")
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        # Memory holds default branches only: the bootstrap uploads what is
+        # committed there, never the working tree's uncommitted files.
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "aimee.workspace.yaml", "main.py"], check=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "init"],
+                       check=True)
+        (repo / "draft.py").write_text("print('uncommitted work in progress')\n")
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BootstrapHandler)
         server.calls = []
         server.mode = "unindexed"
@@ -475,6 +482,7 @@ def network_mcp_bootstrap_check(binary: pathlib.Path) -> None:
                     assert [r["phase"] for r in ingest] == ["begin", "stage", "seal"], ingest
                     files = {f["rel_path"]: f["content"] for f in ingest[1]["files"]}
                     assert files["main.py"] == "print('actual collected source')\n"
+                    assert "draft.py" not in files, files
                     assert ingest[-1]["expected_files"] == len(files)
                 else:
                     assert not ingest, (mode, ingest)

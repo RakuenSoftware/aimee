@@ -202,6 +202,25 @@ cJSON *mcp_build_tools_list(void)
    return cJSON_CreateArray();
 }
 
+/* The local code index (code_local_tools.c) is tested on its own; here it
+ * declines every call, so calls are forwarded, unless a test sets an answer. */
+static const char *g_local_answer;
+static char g_local_tool[64];
+cJSON *code_local_tool_call(const char *tool, const cJSON *args, const char *cwd)
+{
+   (void)args;
+   (void)cwd;
+   snprintf(g_local_tool, sizeof(g_local_tool), "%s", tool ? tool : "");
+   if (!g_local_answer)
+      return NULL;
+   cJSON *result = cJSON_CreateObject();
+   cJSON *block = cJSON_CreateObject();
+   cJSON_AddStringToObject(block, "type", "text");
+   cJSON_AddStringToObject(block, "text", g_local_answer);
+   cJSON_AddItemToArray(cJSON_AddArrayToObject(result, "content"), block);
+   return result;
+}
+
 static cJSON *stub_git_content(const char *name)
 {
    cJSON *arr = cJSON_CreateArray();
@@ -1003,6 +1022,32 @@ static void test_mcp_only_allowlist_filters_listing_and_dispatch(void)
    unsetenv("AIMEE_MCP_TOOL_ALLOWLIST");
 }
 
+/* A code question about this checkout is answered from its local index and
+ * never reaches the server. */
+static void test_tools_call_answered_locally_first(void)
+{
+   g_local_answer = "{\"mode\":\"local\"}";
+   g_local_tool[0] = '\0';
+   g_last_mcp_call_tool[0] = '\0';
+   cJSON *req = cJSON_CreateObject();
+   cJSON_AddStringToObject(req, "jsonrpc", "2.0");
+   cJSON_AddNumberToObject(req, "id", 114);
+   cJSON_AddStringToObject(req, "method", "tools/call");
+   cJSON *params = cJSON_AddObjectToObject(req, "params");
+   cJSON_AddStringToObject(params, "name", "find_symbol");
+   cJSON_AddStringToObject(cJSON_AddObjectToObject(params, "arguments"), "identifier", "x");
+   cJSON *resp = capture_response(req);
+   cJSON *content = cJSON_GetObjectItemCaseSensitive(
+       cJSON_GetObjectItemCaseSensitive(resp, "result"), "content");
+   const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
+   assert(cJSON_IsString(text) && strcmp(text->valuestring, g_local_answer) == 0);
+   assert(strcmp(g_local_tool, "find_symbol") == 0);
+   assert(g_last_mcp_call_tool[0] == '\0'); /* not forwarded */
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+   g_local_answer = NULL;
+}
+
 static void test_remote_discovery_retries_are_safe(void)
 {
    cJSON *req = cJSON_CreateObject();
@@ -1580,6 +1625,7 @@ int main(void)
    test_tools_list_preserves_server_error();
    test_remote_discovery_retries_are_safe();
    test_tools_call_success();
+   test_tools_call_answered_locally_first();
    test_git_call_refreshes_mirror_and_fails_closed();
    test_tools_call_cwd_is_transport_owned();
    test_tools_call_preview_blast_radius();
