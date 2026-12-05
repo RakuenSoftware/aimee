@@ -1,7 +1,8 @@
 /* test_server_code_index_batch.c: a staged code-scan batch sends every file to
  * the memory module as source and extracted structure only, one file per
  * frame, as the `code-index` memory data operation, and stops at the first
- * refusal.
+ * refusal. The project list is asked of memory once per project this Server
+ * has published, since a user's grant opens one exact project per request.
  *
  * Code is memory: aims-db keeps and indexes it, vectors included. The batch
  * never attaches an embedding to a file. This drives the real batch path
@@ -17,6 +18,10 @@
 
 /* ---- fake memory module ---------------------------------------------------- */
 static int g_stages, g_other_routes, g_refuse_stage, g_files_with_vectors;
+static int g_listed;
+static const char *g_registered[] = {"acme/api", "tools", NULL};
+static const char *g_unindexed = "tools"; /* registered, not yet published */
+static const char *g_down;                /* memory does not answer for this one */
 
 cJSON *server_module_memory_data(const cJSON *wire)
 {
@@ -25,6 +30,28 @@ cJSON *server_module_memory_data(const cJSON *wire)
    cJSON *req = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(wire, "code_index"), 1);
    assert(req);
    const char *route = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "route"));
+   if (!strncmp(route, "/v1/code/projects?", strlen("/v1/code/projects?")))
+   {
+      /* Memory reads only the addressed project's scope. */
+      const char *project = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "project"));
+      assert(project && project[0]);
+      g_listed++;
+      cJSON *out = NULL;
+      if (g_down && !strcmp(project, g_down))
+         out = NULL;
+      else if (!strcmp(project, g_unindexed))
+         out = cJSON_Parse("{\"projects\":[]}");
+      else
+      {
+         out = cJSON_Parse("{\"projects\":[]}");
+         cJSON *row = cJSON_CreateObject();
+         cJSON_AddStringToObject(row, "name", project);
+         cJSON_AddNumberToObject(row, "generation", 1);
+         cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(out, "projects"), row);
+      }
+      cJSON_Delete(req);
+      return out;
+   }
    if (strcmp(route, "/v1/code/scan") != 0)
    {
       g_other_routes++;
@@ -153,6 +180,17 @@ int ws_reg_ready(void)
 {
    return 0;
 }
+int ws_reg_each(int (*fn)(const char *ref, void *ctx), void *ctx)
+{
+   int visited = 0;
+   for (int i = 0; g_registered[i]; i++)
+   {
+      visited++;
+      if (fn(g_registered[i], ctx))
+         break;
+   }
+   return visited;
+}
 int ws_scope_environment_root(char *out, size_t cap)
 {
    (void)out;
@@ -225,10 +263,48 @@ static void test_refusal_stops_the_batch_with_409(void)
    cJSON_Delete(body);
 }
 
+static void test_projects_are_listed_one_project_at_a_time(void)
+{
+   reset();
+   g_listed = 0;
+   g_down = NULL;
+   int status = 0;
+   char *reply = local_code("/v1/code/projects?max_results=50", NULL, &status);
+   assert(status == 200);
+   assert(g_listed == 2); /* one request per registered project */
+   cJSON *out = cJSON_Parse(reply);
+   const cJSON *projects = cJSON_GetObjectItemCaseSensitive(out, "projects");
+   assert(cJSON_GetArraySize(projects) == 1); /* only the published one */
+   assert(!strcmp(cJSON_GetStringValue(
+                      cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(projects, 0), "name")),
+                  "acme/api"));
+   cJSON_Delete(out);
+   free(reply);
+}
+
+static void test_an_unanswered_project_is_an_outage_not_a_shorter_list(void)
+{
+   reset();
+   g_listed = 0;
+   g_down = "tools";
+   int status = 0;
+   char *reply = local_code("/v1/code/projects?max_results=50", NULL, &status);
+   assert(status == 503);
+   cJSON *out = cJSON_Parse(reply);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(out, "status")), "error"));
+   assert(!cJSON_GetObjectItemCaseSensitive(out, "projects"));
+   cJSON_Delete(out);
+   free(reply);
+   g_down = NULL;
+}
+
 int main(void)
 {
    test_every_file_is_staged_without_vectors();
    test_refusal_stops_the_batch_with_409();
-   printf("server code index: batch stages source without vectors, stops on refusal\n");
+   test_projects_are_listed_one_project_at_a_time();
+   test_an_unanswered_project_is_an_outage_not_a_shorter_list();
+   printf("server code index: batch stages source without vectors, stops on refusal; "
+          "projects listed per registered project\n");
    return 0;
 }

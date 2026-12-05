@@ -16,6 +16,8 @@
 #include "log.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -147,6 +149,72 @@ static cJSON *local_code_span(const char *project, const char *path, int start, 
    return reply;
 }
 
+typedef struct
+{
+   cJSON *projects;
+   int limit;
+   int failed;
+} project_listing_t;
+
+static int list_one_project(const char *ref, void *ctx_v)
+{
+   project_listing_t *ctx = ctx_v;
+   if (cJSON_GetArraySize(ctx->projects) >= ctx->limit)
+      return 1;
+   cJSON *body = cJSON_CreateObject();
+   cJSON_AddStringToObject(body, "project", ref);
+   cJSON *reply = call_code("/v1/code/projects?max_results=1", body, NULL);
+   cJSON_Delete(body);
+   if (!reply || code_reply_refused(reply))
+   {
+      cJSON_Delete(reply);
+      ctx->failed = 1;
+      return 1;
+   }
+   cJSON *rows = cJSON_GetObjectItemCaseSensitive(reply, "projects");
+   cJSON *row;
+   cJSON_ArrayForEach(row, rows)
+   {
+      /* Only the addressed project is readable, but name it to be sure. */
+      const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "name"));
+      if (name && strcmp(name, ref) == 0)
+         cJSON_AddItemToArray(ctx->projects, cJSON_Duplicate(row, 1));
+   }
+   cJSON_Delete(reply);
+   return 0;
+}
+
+/* Which of this Server's repositories memory holds an index of. Memory keeps
+ * each project's code in that project's own scope, and a user's grant opens
+ * one exact project per request, never all of them; so the list is asked per
+ * project the Server has published, from its workspace registry. NULL when
+ * memory did not answer for one of them, so an outage is reported as one, not
+ * as a shorter list. */
+static cJSON *list_projects(const char *route)
+{
+   int limit = 50;
+   const char *max = strstr(route, "max_results=");
+   if (max)
+      limit = atoi(max + strlen("max_results="));
+   if (limit <= 0 || limit > 512)
+      limit = 512;
+   project_listing_t ctx = {.projects = cJSON_CreateArray(), .limit = limit};
+   if (!ctx.projects || ws_reg_each(list_one_project, &ctx) < 0 || ctx.failed)
+   {
+      cJSON_Delete(ctx.projects);
+      return NULL;
+   }
+   cJSON *reply = cJSON_CreateObject();
+   cJSON_AddItemToObject(reply, "projects", ctx.projects);
+   return reply;
+}
+
+static int route_is(const char *route, const char *path)
+{
+   size_t n = strlen(path);
+   return strncmp(route, path, n) == 0 && (route[n] == 0 || route[n] == '?');
+}
+
 static char *local_code(const char *route, const void *body_v, int *status)
 {
    if (atomic_load(&scan_stop))
@@ -180,6 +248,8 @@ static char *local_code(const char *route, const void *body_v, int *status)
          }
       }
    }
+   else if (route && route_is(route, "/v1/code/projects") && !strstr(route, "project="))
+      reply = list_projects(route);
    else
       reply = call_code(route, body, NULL);
    const char *phase = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase"));
