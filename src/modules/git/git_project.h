@@ -8,7 +8,7 @@
  * workspace_scope (no cross-tenant escape), the user's vaulted git credentials
  * are injected (WP-C) into the git child env only, and `git clone` runs without
  * a shell (argv + envp), so a hostile URL cannot inject a command or a flag.
- * Indexing the cloned project is the caller's concern (index_scan_project). */
+ * Indexing the cloned project is the caller's concern (server_code_index_wake). */
 
 /* Clone `url` as an org-scoped project under `principal` (a `webuser:<name>`).
  * The repo name derives from `name` (when non-empty) or the URL basename minus

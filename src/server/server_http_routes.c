@@ -85,7 +85,6 @@ __attribute__((weak)) int server_agent_management_set_enabled(const char *name, 
 #include "modules/workspace/workspace_scope.h" /* ws_scope_user_root — project workspace root */
 #include "server_session_control.h"
 #include "webchat_live.h" /* db1_webchat_live_get — the browser's live-turn poll */
-#include "index.h"        /* index_scan_project after a webuser clone (WP-D) */
 #include "kb_client.h"    /* kb_client_index_scan — push webuser clones into aimee-kb */
 #include "aimee_home.h"   /* aimee_home — proposal artifact dir for /v1/dev/submit */
 #include <math.h>         /* isfinite — validate the /v1/dev/submit budget cap */

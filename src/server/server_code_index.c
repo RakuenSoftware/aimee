@@ -322,6 +322,13 @@ void server_code_index_start(void)
    scan_started = pthread_create(&scan_thread, NULL, scan_main, NULL) == 0;
 }
 
+void server_code_index_wake(void)
+{
+   pthread_mutex_lock(&scan_mutex);
+   pthread_cond_signal(&scan_wake);
+   pthread_mutex_unlock(&scan_mutex);
+}
+
 void server_code_index_stop(void)
 {
    atomic_store(&scan_stop, 1);

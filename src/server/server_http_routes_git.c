@@ -21,7 +21,7 @@
 #include "modules/git/git_org_repos.h" /* git_org_repos_list for /v1/workspace/org-repos */
 #include "modules/git/git_project.h" /* git_project_clone/_delete for /v1/workspace/clone + delete */
 #include "modules/git/git_ssh_agent.h" /* git_ssh_agent_stop — drop live key handles on revoke */
-#include "index.h"                     /* index_scan_project after a webuser clone (WP-D) */
+#include "server_code_index.h" /* server_code_index_wake after a webuser clone (WP-D) */
 #include "kb_client.h"      /* kb_client_index_scan — push webuser clones into aimee-kb */
 #include "vault_service.h"  /* vault_service_set/delete for the per-webuser ssh-key route */
 #include "webuser_editor.h" /* webuser_editor_ensure for /v1/workspace/editor (WP-I) */
@@ -60,8 +60,8 @@ int git_surface_enabled(void)
 }
 
 /* Push a freshly cloned webuser project into aimee-kb (/v1/code/scan) so the
- * curator queues its code units for synthesis + embedding. index_scan_project
- * only feeds this server's local lexical index — without this push a
+ * curator queues its code units for synthesis + embedding. The server's own
+ * code index, kept in memory, is fed by its workspace scan — without this push a
  * GUI-cloned repo never reaches the kb (no code_embeddings, no corpus).
  * Best-effort: clone success never depends on the knowledge service; the
  * outcome is reported on `out` as kb_indexed (+ kb_reason on failure). */
@@ -146,8 +146,9 @@ int rh_workspace_clone(const route_req_t *rq, char *resp, int cap)
        * to a different remote) are 409; validation failures stay 400. */
       return err_json(resp, cap, rc == GP_ERR_CONFLICT ? 409 : 400, err);
 
-   /* Best-effort index so the new project is searchable by the agent + listed. */
-   index_scan_project(pname, dest, 0);
+   /* The workspace scan indexes the new project into memory, where the agent
+    * searches and lists it; wake it rather than wait for its next pass. */
+   server_code_index_wake();
 
    cJSON *out = cJSON_CreateObject();
    cJSON_AddBoolToObject(out, "ok", 1);
@@ -280,7 +281,7 @@ int rh_workspace_clone_org(const route_req_t *rq, char *resp, int cap)
                          : -1;
       if (rc == 0)
       {
-         index_scan_project(pname, dest, 0); /* best-effort: make it searchable */
+         server_code_index_wake(); /* the workspace scan indexes it into memory */
          cJSON_AddBoolToObject(r, "ok", 1);
          cJSON_AddStringToObject(r, "project", pname);
          cJSON_AddNullToObject(r, "error");
