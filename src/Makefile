@@ -536,7 +536,7 @@ SERVER_SRCS = server/server_http_module_console.c server/server_http_owned_sourc
               server/server_workflow_api.c
 SERVER_SRCS += server/agent_result_cache.c server/server_compute_lifetime.c
 SERVER_SRCS += server/server_governed_action.c server/server_clean_retry.c
-SERVER_SRCS += server/server_code_index.c server/server_code_index_embedding.c
+SERVER_SRCS += server/server_code_index.c
 SERVER_SRCS += server/server_mcp_project.c
 SERVER_SRCS += server/server_runtime_identity.c
 # The command catalogue the thin client renders (served via /v1/cli/manifest).

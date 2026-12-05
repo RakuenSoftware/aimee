@@ -135,9 +135,9 @@ git('add','.');git('commit','-qm','fixture');git('update-ref','refs/remotes/orig
         check('published span retains exact Unicode source', span.get('span', {}).get('content') == first)
         hybrid = query('hybrid', query='heliotrope_release_probe', graph_code_fusion_state='off')
         result = hybrid.get('results', [{}])[0].get('result', {})
-        check('hybrid uses the actual embedding provider', result.get('dense_state') == 'query_executed')
+        # Code vectors belong to aims-db; this index runs text and call-graph arms only.
+        check('hybrid runs no vector arm outside aims-db', result.get('dense_state') == 'unavailable')
         check('hybrid resolves source and instance graph policy', result.get('graph_code_fusion_state') == 'on' and any(h.get('file_path') == 'engine.c' for h in result.get('results', result.get('hits', []))))
-        check('complete embedding generation is ready', bool(result.get('index_generations')) and all(g.get('readiness') == 'ready' for g in result['index_generations']))
         investigation = query('investigate', query='heliotrope_release_probe')
         entries = investigation.get('results', [{}])[0].get('result', {}).get('results', [])
         check('investigation includes actual source and version', any('heliotrope_release_probe' in h.get('code', '') and h.get('generation', 0) > 0 for h in entries))
@@ -169,18 +169,12 @@ for a in [('add','.'),('commit','-qm','changed source'),('update-ref','refs/remo
                        lambda: 'provider_outage_probe' in query('span', file_path='engine.c',
                            line_start=1, line_end=3).get('span', {}).get('content', ''), 240)
             degraded = query('hybrid', query='provider_outage_probe').get('results', [{}])[0].get('result', {})
-            check('embedding outage preserves lexical retrieval with explicit degradation',
+            check('embedding outage leaves code retrieval unchanged',
                   degraded.get('dense_state') == 'unavailable' and
                   any(h.get('file_path') == 'engine.c' for h in degraded.get('results', [])))
         finally:
             matrix.command('docker', 'start', embedder)
-        def dense_recovered():
-            result = query('hybrid', query='provider_outage_probe').get('results', [{}])[0].get('result', {})
-            return (result.get('dense_state') == 'query_executed' and
-                    bool(result.get('index_generations')) and
-                    all(g.get('readiness') == 'ready' for g in result['index_generations']))
-        eventually('provider recovery rebuilds missing vectors at the same Git commit', dense_recovered, 240)
-        check('embedding recovery retains original source history', historical_source_count() >= before)
+        check('embedder outage retains original source history', historical_source_count() >= before)
         matrix.command('docker', 'stop', args.store_db)
         try:
             status, failed = api('/v1/sessions/create', dict(client_type='index-readiness-outage'))
