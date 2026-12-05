@@ -94,8 +94,9 @@ aimee memory get <id>
 ## Code Index
 
 ```
-aimee index find <symbol>
-aimee index list
+aimee index find <symbol>     # in this checkout
+aimee index scan              # this checkout's local index
+aimee index list              # projects in memory's index (default branches)
 ```
 
 There are two code indexes. Code questions while working (`aimee index`, the

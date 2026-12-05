@@ -122,9 +122,12 @@ int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
    if (sub_argc < 1 || !sub_argv[0])
       return -1;
    const char *sub = sub_argv[0];
-   static const char *const local[] = {
-       "scan", "overview",     "list", "find",   "callers",     "callees", "structure",
-       "span", "blast-radius", "deps", "hybrid", "investigate", "search",  NULL};
+   /* Which projects are indexed (overview, list) is a question about memory's
+    * index of default branches, so the server answers it; `index scan` gives
+    * this checkout's local index. */
+   static const char *const local[] = {"scan",      "find",        "callers", "callees",
+                                       "structure", "span",        "deps",    "blast-radius",
+                                       "hybrid",    "investigate", "search",  NULL};
    int known = 0;
    for (int i = 0; local[i]; i++)
       if (strcmp(sub, local[i]) == 0)
@@ -180,8 +183,7 @@ int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
          line_end = atoi(pos[2]);
    }
 
-   int is_scan =
-       strcmp(sub, "scan") == 0 || strcmp(sub, "overview") == 0 || strcmp(sub, "list") == 0;
+   int is_scan = strcmp(sub, "scan") == 0;
    if (!is_scan && npos < 1)
    {
       if (strcmp(sub, "span") == 0)
