@@ -70,9 +70,6 @@ int code_collect_files(const char *root, cJSON *files_arr);
  * gate deciding whether a stored vs current SHA warrants a re-index. */
 int git_resolve_default_sha(const char *root, char *out, size_t outlen);
 int code_default_branch_changed(const char *stored_sha, const char *current_sha);
-/* 1 if AIMEE_CODE_INDEX_SOURCE=worktree (the index tracks WIP, so the default-branch
- * SHA gate must NOT be applied). */
-int code_index_source_is_worktree(void);
 
 /* §6 live: install a post-merge git hook in `project_root` that backgrounds
  * `aimee index scan <project_name> <project_root>` so the code graph re-indexes after a

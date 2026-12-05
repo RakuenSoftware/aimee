@@ -244,8 +244,7 @@ static void scan_repo(const char *root, void *base_v)
    if (lstat(root, &root_stat) != 0 || !S_ISDIR(root_stat.st_mode))
       return;
    char sha[64] = "";
-   int stable =
-       !code_index_source_is_worktree() && git_resolve_default_sha(root, sha, sizeof(sha)) == 0;
+   int stable = git_resolve_default_sha(root, sha, sizeof(sha)) == 0;
    int slot = -1;
    for (int i = 0; i < scanned_count; ++i)
       if (strcmp(scanned_repos[i].root, root) == 0)

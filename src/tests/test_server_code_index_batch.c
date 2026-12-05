@@ -77,10 +77,6 @@ int code_import_identity(const char *importer_path, const char *raw_import, char
    (void)out_cap;
    return -1;
 }
-int code_index_source_is_worktree(void)
-{
-   return 0;
-}
 int code_path_import_identity(const char *path, char *out, size_t out_cap)
 {
    (void)path;

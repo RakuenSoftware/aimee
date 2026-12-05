@@ -191,10 +191,9 @@ static int code_collect_walk(const char *root, const char *rel, code_collect_fil
  * Code indexing is sourced from the git DEFAULT branch (e.g. origin/main), not
  * the working tree, so the kb's code view is stable and canonical: a user's WIP
  * on a feature branch, or uncommitted edits, never thrash the graph/embeddings.
- * The working-tree walk above is reserved for non-git dirs and an explicit
- * AIMEE_CODE_INDEX_SOURCE=worktree opt-in. (Edit-time tools that ask "what does
- * THIS change touch" — e.g. blast-radius — read the working tree via their own
- * reader and deliberately do NOT route through here.) */
+ * The working-tree walk above is reserved for non-git dirs. Work in progress is
+ * the local code index's (code_local_index.h), which lists and reads the
+ * working tree itself and does NOT route through here. */
 
 /* Every git invocation here runs in an automated indexing path, so it must never
  * block on an interactive credential / SSH-passphrase prompt or hang on a
@@ -325,15 +324,6 @@ int git_resolve_default_sha(const char *root, char *out, size_t outlen)
       return -1;
    }
    return 0;
-}
-
-/* 1 when AIMEE_CODE_INDEX_SOURCE opts into indexing the working tree (so the index
- * reflects WIP, not the default branch). The default-branch SHA gate is invalid in
- * that mode — the branch SHA can't see a worktree edit — so callers skip the gate. */
-int code_index_source_is_worktree(void)
-{
-   const char *mode = getenv("AIMEE_CODE_INDEX_SOURCE");
-   return mode && strcmp(mode, "worktree") == 0;
 }
 
 /* Write one reindex git hook (`hook_name`) in `hooks_dir` that backgrounds
@@ -739,62 +729,29 @@ int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx)
    if (!root || !root[0] || !cb)
       return 0;
 
-   /* Source selection (AIMEE_CODE_INDEX_SOURCE): "worktree" forces the working
-    * tree (a user who wants their WIP indexed); "default"/"auto"/unset index the
-    * git default branch for a git repo. Non-git dirs always use the working
-    * tree. A git repo with no resolvable default branch falls back to the
-    * working tree and SAYS SO. */
-   const char *mode = getenv("AIMEE_CODE_INDEX_SOURCE");
-   if (!mode || !mode[0])
-      mode = "auto";
-
+   /* This index is memory's: each project's default branch, so memories link
+    * to code that holds still. Work in progress is the local index's
+    * (code_local_index.h), never this one. A directory outside git has one state
+    * and is walked. */
    int count = 0;
-   if (strcmp(mode, "worktree") != 0 && code_git_kind(root) != 0)
+   if (code_git_kind(root) != 0)
    {
       char ref[1024];
-      if (git_resolve_default_ref(root, ref, sizeof(ref)) == 0)
+      if (git_resolve_default_ref(root, ref, sizeof(ref)) != 0)
       {
-         int rc = code_collect_from_git(root, ref, cb, ctx, &count);
-         if (rc >= 0)
-            return count;
-         /* git enumeration failed unexpectedly: fall through to the working
-          * tree so a transient git error doesn't drop the project entirely. */
-         fprintf(stderr, "[code_collect] %s: git read of %s failed; using working tree\n", root,
-                 ref);
-      }
-      else
-      {
-         /* No default branch: index the working tree rather than nothing.
-          *
-          * The old behaviour returned 0 files here, on the reasoning that
-          * indexing a branch-less repo risks capturing unstable WIP. But the
-          * repos that reach this branch are overwhelmingly the STABLE ones: a
-          * detached checkout pinned at a commit, a CI clone, a git worktree.
-          * None has an origin/HEAD and none is going to move under the index.
-          *
-          * The cost of the old choice was not a stale graph, it was a silent
-          * one. The caller got "0 files" with no reason it could report, and
-          * the kb then warned that it "saw no files at that path -- it may not
-          * be able to read it", which was flatly untrue: the files were there
-          * and readable, and every symbol lookup afterwards missed for a reason
-          * nothing in the system could name. Skipping is still a defensible
-          * policy; skipping without telling the caller is not. */
          fprintf(stderr,
                  "[code_collect] %s: no default branch resolvable (origin/HEAD unset, no "
-                 "main/master); indexing the working tree instead\n",
+                 "main/master); not indexed: memory holds default branches only\n",
                  root);
+         return 0;
       }
+      int rc = code_collect_from_git(root, ref, cb, ctx, &count);
+      if (rc < 0)
+         fprintf(stderr, "[code_collect] %s: git read of %s failed; not indexed this pass\n", root,
+                 ref);
+      return rc < 0 ? 0 : count;
    }
 
-   code_collect_walk(root, NULL, cb, ctx, &count);
-   return count;
-}
-
-int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx)
-{
-   if (!root || !root[0] || !cb)
-      return 0;
-   int count = 0;
    code_collect_walk(root, NULL, cb, ctx, &count);
    return count;
 }
@@ -864,12 +821,9 @@ int code_collect_remote_default_ref(const char *root, char *ref_out, size_t ref_
    if (git_resolve_default_ref(root, ref, sizeof(ref)) != 0 ||
        ref_to_branch_name(ref, branch_out, branch_cap) != 0)
    {
-      /* Unborn `git init` repo (zero commits yet): allow initial upload from
-       * working tree rather than blocking fresh-repo bootstrap. */
-      char head_sha[128];
-      if (git_capture_line(root, "rev-parse --verify --quiet HEAD", head_sha, sizeof(head_sha)) !=
-          0)
-         return 0;
+      /* An unborn repository (no commits yet) has no default branch either:
+       * memory holds default branches only, so nothing is uploaded until there
+       * is one. */
       copy_truncated(reason_out, reason_cap,
                      "no resolvable default branch (origin/HEAD unset and no main/master)");
       return -1;
@@ -1051,7 +1005,7 @@ int code_collect_check_remote_default_ref(const char *root, char *ref_out, size_
          fprintf(stderr,
                  "aimee: skipping remote code index for '%s' (%s)\n"
                  "  Only the repository's default branch is indexed remotely; local 'aimee index' "
-                 "indexes the current working tree.\n",
+                 "covers the working tree.\n",
                  root ? root : "", reason[0] ? reason : "not eligible");
       return -1;
    }

@@ -1001,7 +1001,6 @@ ENV_DESC = {
     "AIMEE_CI_WEBHOOK_SECRET": ("Workflow engine", "HMAC secret authenticating inbound CI webhook events."),
     "AIMEE_CLIENT_TYPE": ("Client & session", "Calling client type used for integration-specific request shaping."),
     "AIMEE_CODEX_REFRESH_SKEW": ("Delegates & backends", "Seconds before Codex OAuth expiry at which the server refreshes the token."),
-    "AIMEE_CODE_INDEX_SOURCE": ("Knowledge base (aimee-kb)", "Source label recorded for code-index ingestion."),
     "AIMEE_KB_STORE_EVAL_URL": ("Database & vectors", "Separate KB_STORE URL used by evaluation harnesses; never the production default. The harness applies the KB_STORE schema into the named database: into its public schema when that schema is empty, otherwise into a throwaway schema beside it. Either way the copy is dropped on close, so point this at a disposable server."),
     "AIMEE_DELEGATE_MAX_INFLIGHT": ("Delegates & backends", "Process-wide maximum number of admitted delegate attempts."),
     "AIMEE_DIM_PROBE_BUDGET_MS": ("Database & vectors", "Time budget for probing an embedder's output dimension."),
