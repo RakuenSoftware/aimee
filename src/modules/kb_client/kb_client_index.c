@@ -284,8 +284,9 @@ static int kb_client_code_scan_once(const char *name, const char *root, int forc
          }
          else
             snprintf(out->message, sizeof(out->message),
-                     "code index scan got no reply within %ds — the knowledge service may still "
-                     "be scanning; raise AIMEE_KB_SCAN_TIMEOUT_MS for a tree this size",
+                     "code index scan got no reply within %ds; every request it makes to memory "
+                     "is bounded, so the server log's \"memory\" entries name the one that "
+                     "stalled",
                      timeout_ms / 1000);
       }
       free(json);
