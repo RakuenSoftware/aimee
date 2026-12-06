@@ -20,7 +20,9 @@ The candidate is `testing` after PR #3143 (`72f90d3a1`). Application changes sin
 
 PR #3141 pairs with aims-db PR #16, which makes each memory request do a bounded slice of work and
 resumes a seal or delete over as many requests as it needs. Promotion vendors `vendor/aims-memory`
-built from that aims-db change against this tree. It refreshes the application source lock for
+built from that aims-db change (`0d6904d`) against aimee `aa1c5ac8b` (#3141's head; no
+fingerprinted header changed after it), by step 1 of `reproduce_composition.sh` and
+`build_vendor_bundle.py`; its 79 public file fingerprints match this tree. It refreshes the application source lock for
 the bundled modules whose sources changed (`git`, `runtime-web`, `workspace` and `egress`) and
 `tests/baselines/refactor`. Synthesis and embedder image locks are unchanged from v1.2.0.
 
