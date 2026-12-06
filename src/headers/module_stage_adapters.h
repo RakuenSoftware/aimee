@@ -23,4 +23,7 @@ int server_module_skill_should_fire(int hook_count, int interval, int *fire);
  * Returns a newly allocated JSON reply, or NULL when the module did not answer. */
 cJSON *server_module_memory_data(const cJSON *request);
 
+/* 1 when the memory module is registered and ready to answer data requests. */
+int server_module_memory_ready(void);
+
 #endif

@@ -48,6 +48,10 @@ static int64_t g_producer_generation;
 static char *g_upstream_wire;
 static const char *g_next_response =
     "{\"status\":\"ok\",\"skipped\":false,\"projects\":1,\"files\":0}";
+/* Seals the store answers "pending" before one publishes; and the scan it
+ * names, as a one-shot push learns it only from the reply. */
+static int g_seal_pending = 0;
+static int g_seals = 0;
 
 const char *kb_client_v1_base_url(void)
 {
@@ -73,6 +77,18 @@ char *kb_client_v1_post_json(const char *path, cJSON *body, int timeout_ms, int 
    }
    if (status_out)
       *status_out = g_next_status;
+   const char *phase =
+       body ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase")) : NULL;
+   if (!phase || !strcmp(phase, "seal"))
+   {
+      g_seals++;
+      if (g_seal_pending > 0)
+      {
+         g_seal_pending--;
+         return strdup("{\"status\":\"pending\",\"reason\":\"sealing\",\"project\":\"proj\","
+                       "\"scan_id\":\"store-scan\",\"seal_step\":\"files\",\"files\":1}");
+      }
+   }
    return strdup(g_next_response);
 }
 
@@ -411,6 +427,60 @@ static void test_remote_mode_empty_dir(void)
    reset_stub();
 }
 
+/* A store that publishes over several bounded requests answers "pending"
+ * until the last seal: the client seals again, and reports the publication. */
+static void test_a_pending_seal_is_repeated_until_it_publishes(void)
+{
+   reset_stub();
+   g_remote_mode = 1;
+   char tmpdir[256];
+   snprintf(tmpdir, sizeof tmpdir, "%s/aimee_idx_test_XXXXXX", platform_tmpdir());
+   assert(mkdtemp(tmpdir) != NULL);
+
+   g_seal_pending = 2;
+   g_seals = 0;
+   kb_client_index_scan_result_t res;
+   assert(kb_client_index_scan("proj", tmpdir, 0, &res) == 0);
+   assert(g_seals == 3);
+   assert(g_post_calls == 4); /* begin + three seals */
+   assert(strcmp(res.reason, "sealing") != 0);
+   cJSON *body = cJSON_Parse(g_last_body);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase")), "seal"));
+   cJSON_Delete(body);
+
+   /* A one-shot push learns its scan from the reply and seals that one. */
+   reset_stub();
+   g_remote_mode = 1;
+   g_seal_pending = 1;
+   g_seals = 0;
+   cJSON *files = cJSON_CreateArray();
+   cJSON *f = cJSON_CreateObject();
+   cJSON_AddStringToObject(f, "rel_path", "a.c");
+   cJSON_AddStringToObject(f, "content", "int a;");
+   cJSON_AddItemToArray(files, f);
+   memset(&res, 0, sizeof(res));
+   assert(kb_client_code_scan_push("proj", tmpdir, 0, files, &res) == 0);
+   assert(g_seals == 2);
+   body = cJSON_Parse(g_last_body);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase")), "seal"));
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "scan_id")),
+                  "store-scan"));
+   assert(cJSON_GetObjectItemCaseSensitive(body, "expected_files")->valueint == 1);
+   cJSON_Delete(body);
+
+   /* A store that never finishes is reported, not waited on for ever. */
+   reset_stub();
+   g_remote_mode = 1;
+   g_seal_pending = 1 << 30;
+   memset(&res, 0, sizeof(res));
+   assert(kb_client_index_scan("proj", tmpdir, 0, &res) != 0);
+   assert(strstr(res.message, "still pending"));
+   g_seal_pending = 0;
+
+   rmdir_r(tmpdir);
+   reset_stub();
+}
+
 /* Remote mode: a tree whose content exceeds the per-request batch budget must
  * be pushed as MULTIPLE /v1/code/scan requests, each under aimee-kb's 1 MB
  * request-body cap, with every file present across the batches. A single
@@ -699,6 +769,7 @@ int main(void)
    test_local_mode_no_files_array();
    test_remote_mode_pushes_files();
    test_remote_mode_empty_dir();
+   test_a_pending_seal_is_repeated_until_it_publishes();
    test_remote_mode_batches_large_tree();
    test_remote_mode_missing_args();
    test_scan_refusal_preserves_kb_error();

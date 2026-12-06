@@ -1,8 +1,11 @@
 /* test_server_code_index_batch.c: a staged code-scan batch sends every file to
  * the memory module as source and extracted structure only, one file per
  * frame, as the `code-index` memory data operation, and stops at the first
- * refusal. The project list is asked of memory once per project this Server
- * has published, since a user's grant opens one exact project per request.
+ * refusal or failure. A failure memory reports in its reply body is one, with
+ * memory's reason passed on. The project list is asked of memory once per
+ * project this Server has published, since a user's grant opens one exact
+ * project per request. A project delete memory answers "pending" is asked
+ * again until it is done.
  *
  * Code is memory: aims-db keeps and indexes it, vectors included. The batch
  * never attaches an embedding to a file. This drives the real batch path
@@ -17,7 +20,8 @@
 #include "../server/server_code_index.c"
 
 /* ---- fake memory module ---------------------------------------------------- */
-static int g_stages, g_other_routes, g_refuse_stage, g_files_with_vectors;
+static int g_stages, g_other_routes, g_refuse_stage, g_fail_stage, g_files_with_vectors;
+static int g_deletes, g_delete_pending;
 static int g_listed;
 static const char *g_registered[] = {"acme/api", "tools", NULL};
 static const char *g_unindexed = "tools"; /* registered, not yet published */
@@ -52,6 +56,14 @@ cJSON *server_module_memory_data(const cJSON *wire)
       cJSON_Delete(req);
       return out;
    }
+   if (!strcmp(route, "/v1/code/project/delete"))
+   {
+      g_deletes++;
+      cJSON_Delete(req);
+      return cJSON_Parse(g_deletes <= g_delete_pending
+                             ? "{\"status\":\"pending\",\"reason\":\"deleting\"}"
+                             : "{\"status\":\"ok\"}");
+   }
    if (strcmp(route, "/v1/code/scan") != 0)
    {
       g_other_routes++;
@@ -69,6 +81,13 @@ cJSON *server_module_memory_data(const cJSON *wire)
       if (cJSON_GetObjectItemCaseSensitive(file, vector_fields[k]))
          g_files_with_vectors++;
    assert(!cJSON_GetObjectItemCaseSensitive(req, "embedding"));
+   if (g_fail_stage && g_stages == 1)
+   {
+      /* How the memory module reports a request it could not carry out. */
+      cJSON_Delete(req);
+      return cJSON_Parse("{\"records\":[],\"failure\":{\"kind\":\"invalid_request\","
+                         "\"message\":\"code index request cancelled\",\"retryable\":false}}");
+   }
    cJSON *out =
        cJSON_Parse(g_refuse_stage && g_stages == 1
                        ? "{\"status\":\"error\",\"code\":\"scan_superseded\",\"error\":\"taken "
@@ -82,6 +101,10 @@ cJSON *server_module_memory_data(const cJSON *wire)
 int aimee_kb_index_observer_required(void)
 {
    return 0;
+}
+int server_module_memory_ready(void)
+{
+   return 1;
 }
 void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
 {
@@ -226,7 +249,8 @@ static cJSON *batch(void)
 
 static void reset(void)
 {
-   g_stages = g_other_routes = g_refuse_stage = g_files_with_vectors = 0;
+   g_stages = g_other_routes = g_refuse_stage = g_fail_stage = g_files_with_vectors = 0;
+   g_deletes = g_delete_pending = 0;
 }
 
 static void test_every_file_is_staged_without_vectors(void)
@@ -261,6 +285,33 @@ static void test_refusal_stops_the_batch_with_409(void)
    cJSON_Delete(out);
    free(reply);
    cJSON_Delete(body);
+}
+
+static void test_a_failure_memory_reports_stops_the_batch_with_its_reason(void)
+{
+   reset();
+   g_fail_stage = 1;
+   cJSON *body = batch();
+   int status = 0;
+   char *reply = local_code("/v1/code/scan", body, &status);
+   /* Before, an OK frame carrying a failure body read as a staged file. */
+   assert(status == 503);
+   assert(g_stages == 1);
+   cJSON *out = cJSON_Parse(reply);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(out, "status")), "error"));
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(out, "error")),
+                  "code index request cancelled"));
+   cJSON_Delete(out);
+   free(reply);
+   cJSON_Delete(body);
+}
+
+static void test_a_pending_delete_is_asked_again_until_done(void)
+{
+   reset();
+   g_delete_pending = 2;
+   assert(gp_local_index_delete("acme/api") == 0);
+   assert(g_deletes == 3);
 }
 
 static void test_projects_are_listed_one_project_at_a_time(void)
@@ -302,9 +353,11 @@ int main(void)
 {
    test_every_file_is_staged_without_vectors();
    test_refusal_stops_the_batch_with_409();
+   test_a_failure_memory_reports_stops_the_batch_with_its_reason();
+   test_a_pending_delete_is_asked_again_until_done();
    test_projects_are_listed_one_project_at_a_time();
    test_an_unanswered_project_is_an_outage_not_a_shorter_list();
-   printf("server code index: batch stages source without vectors, stops on refusal; "
-          "projects listed per registered project\n");
+   printf("server code index: batch stages source without vectors, stops on refusal or "
+          "failure; pending delete repeated; projects listed per registered project\n");
    return 0;
 }

@@ -146,9 +146,59 @@ static int kb_index_find_callers_parse(cJSON *resp, caller_hit_t *out, int max)
    return count;
 }
 
+/* A store publishes a large repository over several bounded requests: each
+ * seal answers {"status":"pending","reason":"sealing"} with its place saved,
+ * until the last one publishes. The ceiling only stops a store that never
+ * finishes; each round is one bounded request, so it is not a timeout. */
+#define KB_CLIENT_SEAL_ROUNDS_MAX 4096
+
+static int kb_scan_reply_sealing(const cJSON *resp)
+{
+   const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "status"));
+   const char *reason = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "reason"));
+   return status && reason && strcmp(status, "pending") == 0 && strcmp(reason, "sealing") == 0;
+}
+
+/* One request. Returns 1, with the scan and its file count, when the store
+ * answered that the seal is still under way. */
+static int kb_client_code_scan_once(const char *name, const char *root, int force,
+                                    const char *phase, const char *scan_id, int expected_files,
+                                    void *files_arr_v, kb_client_index_scan_result_t *out,
+                                    char *sealing_scan, size_t sealing_cap, int *sealing_files);
+
 static int kb_client_code_scan_request(const char *name, const char *root, int force,
                                        const char *phase, const char *scan_id, int expected_files,
                                        void *files_arr_v, kb_client_index_scan_result_t *out)
+{
+   char sealing_scan[128] = "";
+   int sealing_files = 0;
+   int rc = kb_client_code_scan_once(name, root, force, phase, scan_id, expected_files, files_arr_v,
+                                     out, sealing_scan, sizeof(sealing_scan), &sealing_files);
+   for (int round = 1; rc == 1; round++)
+   {
+      if (!sealing_scan[0] || round >= KB_CLIENT_SEAL_ROUNDS_MAX)
+      {
+         rc = kb_client_index_scan_apply_response(NULL, out);
+         if (out)
+         {
+            snprintf(out->reason, sizeof(out->reason), "error");
+            snprintf(out->message, sizeof(out->message),
+                     "code index seal of '%s' was still pending after %d requests", name, round);
+         }
+         return rc;
+      }
+      char scan[128];
+      snprintf(scan, sizeof(scan), "%s", sealing_scan);
+      rc = kb_client_code_scan_once(name, root, force, "seal", scan, sealing_files, NULL, out,
+                                    sealing_scan, sizeof(sealing_scan), &sealing_files);
+   }
+   return rc;
+}
+
+static int kb_client_code_scan_once(const char *name, const char *root, int force,
+                                    const char *phase, const char *scan_id, int expected_files,
+                                    void *files_arr_v, kb_client_index_scan_result_t *out,
+                                    char *sealing_scan, size_t sealing_cap, int *sealing_files)
 {
    cJSON *files_arr = (cJSON *)files_arr_v;
 
@@ -244,6 +294,17 @@ static int kb_client_code_scan_request(const char *name, const char *root, int f
 
    cJSON *resp = cJSON_Parse(json);
    free(json);
+   if (resp && kb_scan_reply_sealing(resp))
+   {
+      /* A one-shot push names its scan only in the reply. */
+      const char *named = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "scan_id"));
+      snprintf(sealing_scan, sealing_cap, "%s",
+               named && named[0] ? named : (scan_id ? scan_id : ""));
+      const cJSON *files = cJSON_GetObjectItemCaseSensitive(resp, "files");
+      *sealing_files = cJSON_IsNumber(files) ? (int)files->valuedouble : expected_files;
+      cJSON_Delete(resp);
+      return 1;
+   }
    int rc = kb_client_index_scan_apply_response(resp, out);
    if (rc == 0 && out && out->projects == 0)
       out->projects = 1;
