@@ -1034,8 +1034,9 @@ static cJSON *tp_git_pr(void)
 {
    cJSON *params = tp_obj();
    cJSON *props = cJSON_CreateObject();
-   tp_prop(props, "action", "string",
-           "create | view | list | edit | checks | failures | merge_status | update_branch | merge");
+   tp_prop(
+       props, "action", "string",
+       "create | view | list | edit | checks | failures | merge_status | update_branch | merge");
    tp_prop(props, "path", "string",
            "Path to the git repository / worktree — the SAME path you pass to git_status. "
            "Without it the repo is resolved from the session, which may not be your worktree.");

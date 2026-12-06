@@ -184,6 +184,15 @@ This is presentation only: cancellation remains non-green in the Go-owned merge 
 PR metadata edits run the attribution gate and can supersede an in-flight CI run on the same
 head; inspect the replacement run before treating cancelled checks as test regressions.
 
+### Why CI failed
+
+`action=checks` lists each check with its state and a details URL, which an agent cannot open.
+`action=failures` (`aimee git pr failures number=N`) answers why the head commit is red: each failed
+job, the step inside it that failed, and the tail of that job's log, cut at the failed step. Logs are
+fetched for the first `count` failed jobs only (default 3, at most 10), since a run with many red jobs
+usually has one cause. A check still running is not a failure. Both actions are one snapshot each:
+blocking waits are refused, so poll by calling `checks` again.
+
 ## Data and migrations
 
 Git state includes repository index/refs/commits, verify configuration/state, `git_project` mappings, host

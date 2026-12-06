@@ -2830,9 +2830,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "b37556bd77b1b305d87fc9f53f77a9bc46423ea613cc9c816060fab1ebc30d8d",
+      "sha256": "f13054dacbbfadc2fcdb21016e7a8818453ae0f626667d02fc42e3f84e95ddc1",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-06 feat/local-code-index: adds POST /v1/index/history beside /v1/index/span, served by the memory-backed code index. The memory_stats catalog symbol and all memory routing/authority are unchanged.",
+      "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2885,6 +2885,13 @@
             "memory_stats"
           ],
           "sha256": "17affecd652791c8e483f81bdcb83297d010b41075780f09098d6ab66d54ef01"
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "b37556bd77b1b305d87fc9f53f77a9bc46423ea613cc9c816060fab1ebc30d8d"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
