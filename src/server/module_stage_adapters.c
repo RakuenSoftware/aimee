@@ -23,6 +23,7 @@
 #include "modules/webuser/webuser_runtime.h"
 #include "modules/workspace/workspace_scope.h"
 #include <aimee/audit/obs_bus.h>
+#include "log.h"
 #include <aimee/benchmarks/module_api.h>
 #include <ouroboros/module_protocol.h>
 #include <aimee/delegates/delegate_role.h>
@@ -53,6 +54,11 @@
 #define MODULE_STAGE_DEADLINE_NS (500ULL * 1000000ULL)
 /* Match KB and the shared memory adapter: data stages perform database I/O. */
 #define MODULE_MEMORY_DATA_DEADLINE_NS (5ULL * 1000000000ULL)
+/* Every code-index request does bounded work: memory publishes or deletes a
+ * large repository over several requests of at most 8 s each, answering
+ * "pending" between them. 120 s here once let one request run past the 30 s
+ * database capability it carries, and its later writes were then refused. */
+#define MODULE_CODE_INDEX_DEADLINE_NS (15ULL * 1000000000ULL)
 
 static atomic_uint_fast64_t next_trace = 1;
 
@@ -85,6 +91,41 @@ static int call_module(uint32_t event_kind, uint32_t stage_id, const void *reque
 {
    return call_module_with_budget(event_kind, stage_id, request, request_len, response,
                                   response_capacity, response_len, MODULE_STAGE_DEADLINE_NS);
+}
+
+int server_module_memory_ready(void)
+{
+   return obs_bus_module_available(AIMEE_MEMORY_EVENT_DATA) > 0;
+}
+
+static const char *module_call_result_name(int rc)
+{
+   switch ((ouro_module_call_result_t)rc)
+   {
+   case OURO_MODULE_CALL_OK:
+      return "ok";
+   case OURO_MODULE_CALL_CAPABILITY_ABSENT:
+      return "not registered";
+   case OURO_MODULE_CALL_CAPABILITY_DENIED:
+      return "capability denied";
+   case OURO_MODULE_CALL_CANCELLED:
+      return "cancelled";
+   case OURO_MODULE_CALL_DEADLINE_EXCEEDED:
+      return "deadline exceeded";
+   case OURO_MODULE_CALL_INVALID_REQUEST:
+      return "invalid request";
+   case OURO_MODULE_CALL_INTERNAL:
+      return "internal error";
+   case OURO_MODULE_CALL_RESPONSE_TOO_LARGE:
+      return "response too large";
+   case OURO_MODULE_CALL_TRANSPORT:
+      return "transport failure";
+   case OURO_MODULE_CALL_PROTOCOL:
+      return "protocol error";
+   case OURO_MODULE_CALL_INVALID_ARGUMENT:
+      return "invalid argument";
+   }
+   return rc < 0 ? "not sent" : "unknown result";
 }
 
 cJSON *server_module_memory_data(const cJSON *request)
@@ -146,20 +187,31 @@ cJSON *server_module_memory_data(const cJSON *request)
    const cJSON *operation = cJSON_GetObjectItemCaseSensitive(request, "operation");
    if (cJSON_IsString(operation) && strcmp(operation->valuestring, "reset-derived") == 0)
       budget = 120ULL * 1000000000ULL;
+   const cJSON *index = cJSON_GetObjectItemCaseSensitive(request, "code_index");
+   const char *route = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "route"));
    if (cJSON_IsString(operation) && strcmp(operation->valuestring, "code-index") == 0)
-   {
-      const cJSON *index = cJSON_GetObjectItemCaseSensitive(request, "code_index");
-      const cJSON *route = cJSON_GetObjectItemCaseSensitive(index, "route");
-      /* Publication builds the search index atomically. A repository scan must
-       * not inherit the five-second budget for an individual memory lookup. */
-      budget = cJSON_IsString(route) && strcmp(route->valuestring, "/v1/code/scan") == 0
-                   ? 120ULL * 1000000000ULL
-                   : 30ULL * 1000000000ULL;
-   }
+      budget = MODULE_CODE_INDEX_DEADLINE_NS;
+   uint64_t started = monotonic_ns();
    int rc = call_module_with_budget(AIMEE_MEMORY_EVENT_DATA, AIMEE_MEMORY_STAGE_DATA, encoded,
                                     (uint32_t)request_len, response, OURO_MODULE_MESSAGE_MAX_BODY,
                                     &response_len, budget);
    free(encoded);
+   if (rc != 0)
+   {
+      /* The bus logs the bare result. Say which request it was, and whether it
+       * ran out of time or was refused at once, so the caller's own "no answer"
+       * line can be traced to a cause. */
+      uint64_t ended = monotonic_ns();
+      const char *phase = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "phase"));
+      const char *project =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "project"));
+      aimee_log(LOG_WARN, "memory", "%s%s%s%s%s%s%s failed: %s after %llums (budget %llums)",
+                cJSON_IsString(operation) ? operation->valuestring : "data request",
+                route ? " " : "", route ? route : "", phase ? " " : "", phase ? phase : "",
+                project ? " of " : "", project ? project : "", module_call_result_name(rc),
+                (unsigned long long)(ended > started ? (ended - started) / 1000000ULL : 0),
+                (unsigned long long)(budget / 1000000ULL));
+   }
    cJSON *decoded = NULL;
    if (rc == 0 && response_len > 0)
       decoded = cJSON_ParseWithLength((const char *)response, response_len);
