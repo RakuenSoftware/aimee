@@ -706,10 +706,9 @@ int kb_client_index_scan_apply_response(const void *resp, kb_client_index_scan_r
 int kb_client_index_blast_response_valid(const void *resp, char *why, size_t why_n);
 int kb_client_index_blast_edges_valid(const void *edges, const char *identity_field);
 
-/* Timeout the code-index scan POST uses, in ms: the whole scan, which the
- * server carries out as many requests to memory, each bounded on its own.
- * Default 15 minutes (AIMEE_KB_SCAN_TIMEOUT_MS). Values outside (0, 24h] are
- * ignored so a typo cannot disable the bound. */
+/* Timeout the code-index scan POST uses, in ms. Default 5 minutes; raise with
+ * AIMEE_KB_SCAN_TIMEOUT_MS for trees whose scan legitimately runs longer.
+ * Values outside (0, 24h] are ignored so a typo cannot disable the bound. */
 int kb_client_index_scan_timeout_ms(void);
 int kb_client_index_read_timeout_ms(void);
 
