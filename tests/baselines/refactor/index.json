@@ -7,7 +7,7 @@
       "files": [
         {
           "path": "docs/gen/cli-commands.md",
-          "sha256": "25bc364af96f9b0baeddb2c1c7fd21c6cd1cabc8dfb5b09d7b01bc97afac9551"
+          "sha256": "1e8ae0a431de52911534faf4fb8eb914918ed889d8d71fac4cf836c4aeb556cb"
         },
         {
           "path": "src/kb/kb_main.c",
@@ -1287,7 +1287,7 @@
         },
         {
           "path": "src/headers/module_stage_adapters.h",
-          "sha256": "6307840aaa14f82644a7445798b4c5dce1ab98902840b69fad0c85b803184261"
+          "sha256": "264714fb1aa4bf7dc5641d44d6586f2597ee606e80405f9988e652e881437429"
         },
         {
           "path": "src/headers/msg_session_key.h",
@@ -2176,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "b462bb96f6ebc99d3030efbc6228c976d15a10dbf8dc78e7a763363dddd3b84f",
+      "sha256": "0a2e7de1fd5ff5865c2cd68a0ba8a8ff5fc187bc3d536abf9ccc99d46fa66fdb",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

@@ -29,6 +29,9 @@ func (s *server) handleConfigAll(w http.ResponseWriter, r *http.Request) {
 // handleConfigSet proxies POST /api/config/set {key,value} -> /v1/config/set.
 // The server validates the key against config_fields and persists aimee.yaml;
 // the response may include a "notice" (e.g. the claude-CLI-delegate warning).
+// It forwards the signed-in account: the server reserves some keys (the memory
+// backend, roundtable policy) for the appliance administrator, and without the
+// account it sees an anonymous local caller and refuses them.
 func (s *server) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -42,7 +45,7 @@ func (s *server) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
 	defer cancel()
-	st, data, err := s.v1Request(ctx, http.MethodPost, "/v1/config/set", body)
+	st, data, err := s.v1RequestWebuser(ctx, currentUser(r), http.MethodPost, "/v1/config/set", body)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, "config service unreachable")

@@ -70,7 +70,12 @@ and avoid duplicating canonical application data in the web tier.
 
 The web proxy's attested `ATTEST_WEBCHAT_TRUSTED` principal, Vault/login boundary, TLS, CSRF, session
 cookies, origin handling, and server token are security-sensitive. The GUI cannot elevate a browser
-identity, bypass core `execution-policy`, or read vault secrets for display. OAuth tokens used by Git
+identity, bypass core `execution-policy`, or read vault secrets for display. Proxies for
+administrator-gated changes forward the signed-in account as `X-Aimee-Webuser` over the root-attested
+socket, and the server judges that account. Roundtable changes and configuration saves
+(`/api/config/set`, `/api/settings`) do so: the memory backend and roundtable policy are reserved for the appliance administrator, the account
+that replaced the generated first-boot login, and an unforwarded save reaches the server as an anonymous
+local caller and is refused with 403. OAuth tokens used by Git
 remain Git/vault data; they do not make the Runtime web module an OIDC provider or governance owner.
 
 ## Supported journeys

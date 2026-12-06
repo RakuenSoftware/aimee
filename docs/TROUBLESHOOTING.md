@@ -74,6 +74,21 @@ connection limits. The server does not autostart a missing KB.
 Check scope, ingest status, document commit, code-index freshness, embedder readiness, and filters.
 An honest degraded lexical result differs from an empty ingest.
 
+## A repository is cloned but never indexed
+
+The Server publishes a scan to memory as many small requests, each with a 15-second deadline: the
+scan's begin, each batch of staged files, and the seal. Memory seals a large repository over as
+many requests as it needs, answering "pending" until it publishes; the Server asks again until it
+does. Deleting a large project works the same way. No single request grows with the repository,
+so a scan that stops is a failure, not a lack of time, and raising a timeout does not help.
+
+Each failure is logged once under `memory`, naming the operation, route, phase, project, the
+result and the time it took against its budget, for example
+`code-index /v1/code/scan stage of linux failed: deadline exceeded after 15002ms (budget
+15000ms)`. When memory itself refused, the Server logs the reason memory gave, and the scan is
+reported as `did not publish (...); will retry`. The periodic scan waits until the memory module
+is available rather than failing every project while it starts.
+
 ## Delegate fails
 
 Run `aimee agent probe <name>`. Then inspect admission, provider auth, model capability, agent limit,

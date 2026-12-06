@@ -21,6 +21,13 @@ import (
 // Retry only authenticated reads after transient transport/server failures. No
 // incomplete response reaches policy evaluation, and exhausted reads still deny.
 func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, token string) ([]byte, error) {
+	body, _, err := readAttributionPage(ctx, client, endpoint, token)
+	return body, err
+}
+
+// readAttributionPage is readAttributionAPI that also returns the response's
+// Link header, which names the next page of a cursor-paged listing.
+func readAttributionPage(ctx context.Context, client *http.Client, endpoint, token string) ([]byte, string, error) {
 	var failure error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -28,13 +35,13 @@ func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, toke
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return nil, ctx.Err()
+				return nil, "", ctx.Err()
 			case <-timer.C:
 			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/vnd.github+json")
@@ -51,11 +58,11 @@ func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, toke
 			location, parseErr := url.Parse(response.Header.Get("Location"))
 			response.Body.Close()
 			if parseErr != nil || location.Scheme != "https" || location.Hostname() == "" || location.User != nil || location.Fragment != "" || location.Port() != "" && location.Port() != "443" {
-				return nil, fmt.Errorf("invalid attribution log download")
+				return nil, "", fmt.Errorf("invalid attribution log download")
 			}
 			download, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, location.String(), nil)
 			if requestErr != nil {
-				return nil, requestErr
+				return nil, "", requestErr
 			}
 			download.Header.Set("Accept", "text/plain")
 			owned := *client
@@ -63,7 +70,7 @@ func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, toke
 			owned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 			response, err = owned.Do(download)
 			if err != nil {
-				return nil, fmt.Errorf("attribution log download failed")
+				return nil, "", fmt.Errorf("attribution log download failed")
 			}
 			status = response.StatusCode
 		}
@@ -73,17 +80,17 @@ func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, toke
 			if status == 500 || status == 502 || status == 503 || status == 504 {
 				continue
 			}
-			return nil, failure
+			return nil, "", failure
 		}
 		const limit = 16 << 20
 		body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 		response.Body.Close()
 		if err != nil || len(body) > limit {
-			return nil, fmt.Errorf("incomplete attribution API response")
+			return nil, "", fmt.Errorf("incomplete attribution API response")
 		}
-		return body, nil
+		return body, response.Header.Get("Link"), nil
 	}
-	return nil, failure
+	return nil, "", failure
 }
 
 func check(ctx context.Context, verdict *attribution.Verdict) error {
@@ -92,12 +99,16 @@ func check(ctx context.Context, verdict *attribution.Verdict) error {
 		return fmt.Errorf("repository and authenticated read access are required")
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	c := attribution.Checker{Repository: repo, Get: func(ctx context.Context, path string) ([]byte, error) {
-		body, err := readAttributionAPI(ctx, client, "https://api.github.com/repos/"+repo+"/"+path, token)
+	list := func(ctx context.Context, path string) ([]byte, string, error) {
+		body, link, err := readAttributionPage(ctx, client, "https://api.github.com/repos/"+repo+"/"+path, token)
 		if err != nil {
-			return nil, &attribution.ExecutionError{Code: "api_read", Message: err.Error()}
+			return nil, "", &attribution.ExecutionError{Code: "api_read", Message: err.Error()}
 		}
-		return body, nil
+		return body, link, nil
+	}
+	c := attribution.Checker{Repository: repo, List: list, Get: func(ctx context.Context, path string) ([]byte, error) {
+		body, _, err := list(ctx, path)
+		return body, err
 	}}
 	path := os.Getenv("GITHUB_EVENT_PATH")
 	raw, err := os.ReadFile(path)

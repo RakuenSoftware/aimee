@@ -4,7 +4,7 @@ Deploy Server for a human's runtime and personal memory; deploy KB separately fo
 They use the same application image and module implementations with independent identities,
 Vaults, databases, and models. [Server and KB](SERVER_AND_KB.md) defines the ownership contract.
 
-![Separate Server and optional KB Compose projects, each with home and Vault, PostgreSQL and model sidecars](images/architecture/deployment.svg)
+![Separate Server and optional KB Compose projects, each with home and Vault, PostgreSQL, embedding and Qdrant vector sidecars, and aims-db memory provisioned at first start](images/architecture/deployment.svg)
 
 The topology is current integration behavior. Published image versions and newer memory adapter
 builds have distinct support; see [release status](WHATS_NEW.md) before selecting a tag.

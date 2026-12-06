@@ -45,12 +45,14 @@ static int runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *r
    if (trace == 0)
       trace = atomic_fetch_add_explicit(&g_trace, 1, memory_order_relaxed);
    uint64_t deadline = now + timeout_ms * 1000000ULL;
-   /* A long poll's deadline is its "nothing arrived" answer, not a failure:
-    * logged as one, an idle detached workspace wrote a WARN every poll. */
-   return long_poll ? (int)obs_bus_module_call_expect(event_kind, stage_id, trace, deadline,
-                                                      request, request_len, response,
-                                                      response_capacity, response_len, NULL, NULL,
-                                                      OURO_MODULE_CALL_DEADLINE_EXCEEDED)
+   /* A long poll that ends with nothing to run is the idle case, not a failure:
+    * logged as one, an idle detached workspace wrote a WARN every poll. The
+    * module ends that wait just before the deadline and answers CANCELLED
+    * (runner_io.go, poll), so that is the expected outcome here; expecting
+    * DEADLINE_EXCEEDED still logged every idle poll, every two seconds. */
+   return long_poll ? (int)obs_bus_module_call_expect(
+                          event_kind, stage_id, trace, deadline, request, request_len, response,
+                          response_capacity, response_len, NULL, NULL, OURO_MODULE_CALL_CANCELLED)
                     : (int)obs_bus_module_call(event_kind, stage_id, trace, deadline, request,
                                                request_len, response, response_capacity,
                                                response_len, NULL, NULL);

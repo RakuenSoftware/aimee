@@ -80,8 +80,35 @@ static cJSON *extract_file(const cJSON *file)
    return out;
 }
 
+/* Why the last code request on this thread failed, for the reply to its client. */
+static __thread char code_failure[256];
+
+/* The memory module answers a request it could not carry out with
+ * {"records":[],"failure":{"kind":...,"message":...}} on an OK frame. Taken as
+ * a reply, that read as success: a scan whose begin had failed went on to stage
+ * into a scan the store did not hold, every stage was refused as superseded,
+ * and the cause was logged nowhere. Say it here, once for every code route, and
+ * hand callers the NULL they already treat as a failure. */
+static cJSON *code_reply_or_failure(cJSON *reply, const char *route, const cJSON *body)
+{
+   const cJSON *failure = cJSON_GetObjectItemCaseSensitive(reply, "failure");
+   if (!reply || !cJSON_IsObject(failure))
+      return reply;
+   const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(failure, "kind"));
+   const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(failure, "message"));
+   const char *phase = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase"));
+   const char *project = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "project"));
+   snprintf(code_failure, sizeof(code_failure), "%s", message && message[0] ? message : "");
+   LOG_WARN("code-index", "%s %s of '%s' failed in memory: %s: %s", route, phase ? phase : "-",
+            project ? project : "?", kind ? kind : "error",
+            message && message[0] ? message : "(no message)");
+   cJSON_Delete(reply);
+   return NULL;
+}
+
 static cJSON *call_code(const char *route, const cJSON *body, const cJSON *file)
 {
+   code_failure[0] = 0;
    if (aimee_kb_index_observer_required())
       return NULL; /* independent legacy user-code owner is not source-qualified */
 
@@ -119,7 +146,7 @@ static cJSON *call_code(const char *route, const cJSON *body, const cJSON *file)
    cJSON_AddItemToObject(request, "code_index", index);
    cJSON *reply = server_module_memory_data(request);
    cJSON_Delete(request);
-   return reply;
+   return code_reply_or_failure(reply, route, body);
 }
 
 /* A structured refusal from the store ({"status":"error","code":...}): a scan
@@ -267,15 +294,15 @@ static char *local_code(const char *route, const void *body_v, int *status)
    }
    if (!reply)
    {
-      /* The store failed outright; its own log line (module stderr) has the
-       * cause. Without this the 503 reached the client with nothing logged here. */
-      LOG_WARN("code-index",
-               "%s %s of '%s' failed: the store did not answer (see the store "
-               "module log)",
-               route, phase ? phase : "-", project ? project : "?");
+      /* The line above says why: memory's own refusal, or the call that did
+       * not complete. The client gets the same reason. */
+      LOG_WARN("code-index", "%s %s of '%s' failed: %s", route, phase ? phase : "-",
+               project ? project : "?",
+               code_failure[0] ? code_failure : "memory did not answer (see the line above)");
       reply = cJSON_CreateObject();
       cJSON_AddStringToObject(reply, "status", "error");
-      cJSON_AddStringToObject(reply, "error", "local code index unavailable or request invalid");
+      cJSON_AddStringToObject(reply, "error",
+                              code_failure[0] ? code_failure : "local code index unavailable");
    }
    char *encoded = cJSON_PrintUnformatted(reply);
    cJSON_Delete(reply);
@@ -289,10 +316,20 @@ int gp_local_index_delete(const char *ref)
       return 0;
    cJSON *body = cJSON_CreateObject();
    cJSON_AddStringToObject(body, "project", ref);
-   cJSON *reply = call_code("/v1/code/project/delete", body, NULL);
+   /* Memory deletes a large project over several bounded requests, answering
+    * "pending" until nothing is left. */
+   int rc = -1;
+   for (int round = 0; round < 4096; ++round)
+   {
+      cJSON *reply = call_code("/v1/code/project/delete", body, NULL);
+      const char *state = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "status"));
+      int pending = state && strcmp(state, "pending") == 0;
+      rc = reply && !pending ? 0 : -1;
+      cJSON_Delete(reply);
+      if (!pending)
+         break;
+   }
    cJSON_Delete(body);
-   int rc = reply ? 0 : -1;
-   cJSON_Delete(reply);
    return rc;
 }
 
@@ -343,7 +380,9 @@ static void scan_repo(const char *root, void *base_v)
    {
       kb_client_index_scan_result_t result;
       if (kb_client_index_scan(ref, root, 0, &result) != 0)
-         aimee_log(LOG_WARN, "code-index", "local repository scan pending; will retry");
+         aimee_log(LOG_WARN, "code-index", "scan of '%s' did not publish (%s: %s); will retry", ref,
+                   result.reason[0] ? result.reason : "error",
+                   result.message[0] ? result.message : "no detail from the scan");
       else if (stable)
       {
          if (slot < 0 && scanned_count < 512)
@@ -366,7 +405,9 @@ static void *scan_main(void *unused)
    while (!atomic_load(&scan_stop))
    {
       char base[4096];
-      if (kb_client_local_code_enabled() && ws_reg_ready() &&
+      /* Not before memory answers: a pass at startup otherwise failed every
+       * repository at once, before the database module had registered. */
+      if (kb_client_local_code_enabled() && ws_reg_ready() && server_module_memory_ready() &&
           ws_scope_environment_root(base, sizeof(base)) == 0)
          code_collect_discover_repos(base, scan_repo, base);
       pthread_mutex_lock(&scan_mutex);

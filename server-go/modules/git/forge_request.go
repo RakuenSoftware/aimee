@@ -143,17 +143,25 @@ func nameOK(s string) bool {
 // set on the governed header and nowhere else.
 func forgeCall(ctx context.Context, traceID uint64, executor egress.Executor,
 	method, path, operation, resource string, credential *egress.CredentialEnvelope, body any) (int, []byte, error) {
+	status, payload, _, err := forgeCallLink(ctx, traceID, executor, method, path, operation, resource, credential, body)
+	return status, payload, err
+}
+
+// forgeCallLink is forgeCall that also returns the response's Link header,
+// for a listing that pages by cursor.
+func forgeCallLink(ctx context.Context, traceID uint64, executor egress.Executor,
+	method, path, operation, resource string, credential *egress.CredentialEnvelope, body any) (int, []byte, string, error) {
 	var encoded []byte
 	if body != nil {
 		var err error
 		encoded, err = json.Marshal(body)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, "", err
 		}
 	}
 	target := forgeBaseURL + path
 	if executor == nil {
-		return 0, nil, fmt.Errorf("egress transport is not configured")
+		return 0, nil, "", fmt.Errorf("egress transport is not configured")
 	}
 	headers := map[string]string{"Accept": forgeAccept}
 	if body != nil {
@@ -167,9 +175,9 @@ func forgeCall(ctx context.Context, traceID uint64, executor egress.Executor,
 		Credential:       credential,
 		MaxResponseBytes: int64(ring.ModuleMessageMaxBody) - 12, TimeoutMS: forgeTimeoutMS})
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
-	return response.Status, response.Body, nil
+	return response.Status, response.Body, response.Link, nil
 }
 
 // forgeError extracts the forge's own message. GitHub answers a rejected
@@ -392,17 +400,22 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 		if method != "merge" && method != "squash" && method != "rebase" {
 			return ForgeResponse{Error: "pr merge: unsupported merge method"}
 		}
-		checker := attribution.Checker{Repository: request.Owner + "/" + request.Repo, Get: func(ctx context.Context, path string) ([]byte, error) {
-			status, payload, err := forgeCall(ctx, traceID, executor, methodGet,
+		list := func(ctx context.Context, path string) ([]byte, string, error) {
+			status, payload, link, err := forgeCallLink(ctx, traceID, executor, methodGet,
 				repo+"/"+path, request.Op, resource, request.Credential, nil)
 			if err != nil {
-				return nil, &attribution.ExecutionError{Code: "api_read", Message: err.Error()}
+				return nil, "", &attribution.ExecutionError{Code: "api_read", Message: err.Error()}
 			}
 			if status != 200 {
-				return nil, &attribution.ExecutionError{Code: "api_read", Message: fmt.Sprintf("attribution API returned HTTP %d", status)}
+				return nil, "", &attribution.ExecutionError{Code: "api_read", Message: fmt.Sprintf("attribution API returned HTTP %d: %s", status, forgeError(status, payload, path))}
 			}
-			return payload, nil
-		}}
+			return payload, link, nil
+		}
+		checker := attribution.Checker{Repository: request.Owner + "/" + request.Repo, List: list,
+			Get: func(ctx context.Context, path string) ([]byte, error) {
+				payload, _, err := list(ctx, path)
+				return payload, err
+			}}
 		head, err := checker.CheckPull(ctx, request.Number, request.ExpectedHeadSHA)
 		if err != nil {
 			return ForgeResponse{Error: "pr merge: attribution denied: " + err.Error()}

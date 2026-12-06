@@ -1790,15 +1790,16 @@
     "src/headers/module_stage_adapters.h": {
       "disposition": "host-transport",
       "symbols": [
-        "server_module_memory_data"
+        "server_module_memory_data",
+        "server_module_memory_ready"
       ],
-      "sha256": "6307840aaa14f82644a7445798b4c5dce1ab98902840b69fad0c85b803184261",
+      "sha256": "264714fb1aa4bf7dc5641d44d6586f2597ee606e80405f9988e652e881437429",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
+      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2571,15 +2572,16 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_DATA",
         "AIMEE_MEMORY_STAGE_DATA",
-        "server_module_memory_data"
+        "server_module_memory_data",
+        "server_module_memory_ready"
       ],
-      "sha256": "5399979cc2f2c4513bdf476c7c34422a9ff39bdec63bd6256e1c082c7998deb9",
+      "sha256": "8903d64e5849e2a2ac57de288c84225bbc31009aea2ae11b213189c8102805d4",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "boundary_review": "Code is memory (1.2.0): server_module_memory_data passes code-index requests (operation \"code-index\") to the memory module without the vault content screen, because source code holds credential-shaped text (`token = ...`) and the index must keep each file as the default branch has it. Memory text is still screened; no other operation is exempt.",
+      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "boundary_change": " Tools-only adapter registration is extracted with its production initialization order preserved. Tool classification consumes the existing full-name metadata wire; legacy wire serving remains intact. Memory stage registrations, scoped request forwarding and eligibility remain unchanged and Go-owned. This is boundary analysis, not independent reviewer approval.",
       "source_revisions": [
         {
@@ -2820,9 +2822,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "b37556bd77b1b305d87fc9f53f77a9bc46423ea613cc9c816060fab1ebc30d8d",
+      "sha256": "f13054dacbbfadc2fcdb21016e7a8818453ae0f626667d02fc42e3f84e95ddc1",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-06 feat/local-code-index: adds POST /v1/index/history beside /v1/index/span, served by the memory-backed code index. The memory_stats catalog symbol and all memory routing/authority are unchanged.",
+      "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2875,6 +2877,13 @@
             "memory_stats"
           ],
           "sha256": "17affecd652791c8e483f81bdcb83297d010b41075780f09098d6ab66d54ef01"
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "b37556bd77b1b305d87fc9f53f77a9bc46423ea613cc9c816060fab1ebc30d8d"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
@@ -3827,10 +3836,11 @@
     "src/server/server_code_index.c": {
       "disposition": "host-transport",
       "symbols": [
-        "server_module_memory_data"
+        "server_module_memory_data",
+        "server_module_memory_ready"
       ],
-      "sha256": "4e469680c404768d833bda3cd24da7bc304d977766aa886a419efc448a13e2cc",
-      "boundary_review": "2026-12-06 feat/local-code-index: /v1/code/projects without a project is answered one registered project at a time, because a user's grant opens one exact project per request; an unanswered project is an outage. Still only server_module_memory_data over the ring; no local store or fallback.",
+      "sha256": "afe13fe2aa1c13024105b68e9c2b18ff0073618841358315d3d8277ae2ed3191",
+      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3844,10 +3854,11 @@
     "src/tests/test_server_code_index_batch.c": {
       "disposition": "host-fixture",
       "symbols": [
-        "server_module_memory_data"
+        "server_module_memory_data",
+        "server_module_memory_ready"
       ],
-      "sha256": "153de3573b83801b7ab2ffc73a7c4ba261fdd098cc54b81501232a40e5322980",
-      "boundary_review": "2026-12-06 feat/local-code-index: the fake memory module also answers /v1/code/projects per addressed project, and a ws_reg_each stub drives the per-project listing and its outage case. The batch's memory calls are unchanged.",
+      "sha256": "fd845c9bb592b6d69fb71e3d8650c68e2fae01cc15d40b2bf798154c819fea2d",
+      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-fixture",

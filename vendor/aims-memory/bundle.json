@@ -1,10 +1,10 @@
 {
   "platforms": {
     "linux-amd64": {
-      "aimee_commit": "c9bb60411abc445a0e7f6bbe8c231cd47f676c21",
-      "aims_db_commit": "5d1724b1cf5115b78bb7a6ece1d3ee9379e235b7",
+      "aimee_commit": "aa1c5ac8b5c0dbf8ea7d6c3f6bf5708e0b09b4fb",
+      "aims_db_commit": "0d6904dac794cc113c44f0c1ae3a21a79ccce41d",
       "archive": "linux-amd64.tar.xz",
-      "bytes": 26982580,
+      "bytes": 27020244,
       "public_headers": {
         "src/core/codec/include/aimee/core/codec/base64.h": "cd2a11f93c6c515ab03ac489fa0dbf34fa1f193f0b67dedfbd1519bda9fe2fce",
         "src/db1_client/caches.h": "127e251b55faa57b0a74d2d71d092ed0b79bb1b0dca8af9ba06f1b30888b5827",
@@ -86,7 +86,7 @@
         "src/vendor/cJSON.c": "ce880e1f26f9a10f54a5b8d534604b6159fdebb83075a522779bb7f7322aa37b",
         "src/vendor/headers/cJSON.h": "0e390c0955c04baf5c2eca34839a17b4f01bb2d9a51c05ef8198cd9c37aa9718"
       },
-      "sha256": "2e3ac2bbf449f7fe66ed25745c8ffb83fe914238dfa5928752334e3ec0c17e6f"
+      "sha256": "cd1fb401c66767cef3d5f102de43acd8510ca05eaa6aa7dde15af54efac8ed3a"
     }
   },
   "schema_version": 1

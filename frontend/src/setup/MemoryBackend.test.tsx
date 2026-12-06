@@ -31,6 +31,14 @@ describe('first-start memory selection', () => {
   fireEvent.click(button); await waitFor(()=>expect(onSaved).toHaveBeenCalledOnce());
   expect(stub.calls).toEqual([{key:'memory.backend',value:{engine:'native',endpoint:'',auth:'bearer'}}]);
  });
+ it("shows the server's reason when it refuses the save", async () => {
+  const onSaved=vi.fn();
+  const fetchImpl=vi.fn(async () => ({ status: 403, json: async () => ({status:'error',message:'memory backend changes require the appliance administrator'}) } as Response)) as unknown as typeof fetch;
+  render(<MemoryBackend config={{}} onSaved={onSaved} fetchImpl={fetchImpl}/>);
+  fireEvent.click(screen.getByText('Save memory backend'));
+  expect((await screen.findByRole('alert')).textContent).toBe('memory backend changes require the appliance administrator');
+  expect(onSaved).not.toHaveBeenCalled();
+ });
  it('reports a refused replacement without claiming it was saved', async () => {
   const stub=transport('memory.backend'), onSaved=vi.fn();render(<MemoryBackend config={{}} onSaved={onSaved} fetchImpl={stub.fetchImpl}/>);
   fireEvent.click(screen.getByText('Save memory backend'));

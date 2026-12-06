@@ -138,3 +138,16 @@ func TestLogRedirectRequiresExactTrustedFirstHopAndHTTPS(t *testing.T) {
 		}
 	}
 }
+
+func TestAttributionPageReturnsTheNextPageLink(t *testing.T) {
+	link := `<https://api.github.com/repositories/1/issues?per_page=100&after=c2>; rel="next"`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", link)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+	body, got, err := readAttributionPage(context.Background(), server.Client(), server.URL, "fixture")
+	if err != nil || string(body) != `[]` || got != link {
+		t.Fatalf("body=%q link=%q error=%v", body, got, err)
+	}
+}
