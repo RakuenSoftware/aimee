@@ -225,7 +225,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "bda54150c122826c5d97e15f722a4d21cf65a9d17b9a82e3f31c070210ec311d",
+      "source_sha256": "873cb256c95ef629e4fea3b6573781f299537705a865c2950fa2988624a8d183",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 13,
@@ -535,7 +535,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "f51ace4f1e9075c9a6316ae590e9cbeed5c26df21778a93f54d3674b4d17c508",
+      "source_sha256": "eafbea2ebcd794b6662d912d836d72651122fcf4b0664958f2f71fded334953a",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 23,
