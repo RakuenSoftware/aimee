@@ -1327,7 +1327,7 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
            "Sub-action for: branch (create/switch/list/delete/claim/release/orphan; claim "
            "force=true transfers stale ownership, release drops it; switch creates a "
            "local tracking branch from origin/<name> when needed), pr "
-           "(create/view/list/edit/checks/merge_status/update_branch/merge/ready), stash "
+           "(create/view/list/edit/checks/failures/merge_status/update_branch/merge/ready), stash "
            "(push/pop/apply/list/drop), tag (create/list/delete), issue (list), verify "
            "(run/check/conflicts/env/prepare-pr/status), merge / rebase / sync / cherry_pick / "
            "revert (omit to start one; continue/abort/skip to drive one that stopped on a "
@@ -1352,13 +1352,15 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
           {"prune", "boolean",
            "fetch: prune stale refs only under refs/remotes/<remote>/*; local branches are never "
            "fetch/prune destinations."},
-          {"count", "integer", "log: number of commits (default 10, max 50)."},
+          {"count", "integer",
+           "log: number of commits (default 10, max 50); pr failures: failed jobs whose log "
+           "tail is included (default 3, max 10)."},
           {"diff_stat", "boolean", "log: include per-commit diffstat."},
           {"stat_only", "boolean", "diff_summary: file-level stats only (default true)."},
           {"title", "string", "pr: title (create/edit)."},
           {"body", "string", "pr: body (create/edit)."},
           {"number", "integer",
-           "pr: PR number (view/edit/checks/watch/merge_status/update_branch/wait)."},
+           "pr: PR number (view/edit/checks/failures/watch/merge_status/update_branch/wait)."},
           {"wait", "boolean",
            "Deprecated for pr checks: blocking waits are rejected; poll snapshots instead."},
           {"auto", "boolean",

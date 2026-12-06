@@ -295,8 +295,9 @@
      "  stash <action>   push/pop/apply/list/drop\n"
      "  tag <action>     create/list/delete\n"
      "  log / diff       History and diff summaries\n"
-     "  pr <action>      create/view/list/edit/checks/merge_status/merge/ready\n"
-     "                   (create writes its own title and body from your commits)\n"
+     "  pr <action>      create/view/list/edit/checks/failures/merge_status/merge/ready\n"
+     "                   (create writes its own title and body from your commits;\n"
+     "                   failures names each failed job, its failed step and log tail)\n"
      "  issue list       Open issues\n"
      "  clone <url>      Clone a repository\n"
      "  verify           Verify the current changes before merge\n"},

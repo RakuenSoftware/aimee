@@ -2365,8 +2365,8 @@
         "memory_get",
         "memory_recall"
       ],
-      "sha256": "609697e42dcb4335b84e758611c446c98ec5329f124d531e84b1d068cdde2b3f",
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+      "sha256": "6d5fc66ccdfa393857d35c2c62645b3a9d2f6ffa8ed60c0d5b7ac465c18ff98b",
+      "boundary_review": "2026-12-06 PR #3140: the git tool's description lists the existing pr action failures and documents its count argument. Text only; no memory schema, handler, argument, admission or Go policy change.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
@@ -2389,6 +2389,16 @@
           ],
           "sha256": "0411733d350dc705a8e3b01e243737d9a51397966a68aedccfb67e5d67354368",
           "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+        },
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_alerts",
+            "memory_briefing",
+            "memory_get",
+            "memory_recall"
+          ],
+          "sha256": "609697e42dcb4335b84e758611c446c98ec5329f124d531e84b1d068cdde2b3f"
         }
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions."
