@@ -21,6 +21,7 @@ func TestHTTPStageExecutesBoundBytesAndDoesNotFollowRedirects(t *testing.T) {
 			http.Redirect(w, r, evil.URL, http.StatusFound)
 			return
 		}
+		w.Header().Set("Link", `<https://api.example/items?after=c2>; rel="next"`)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`[1,2,3]`))
 	}))
@@ -37,7 +38,8 @@ func TestHTTPStageExecutesBoundBytesAndDoesNotFollowRedirects(t *testing.T) {
 	}
 	reply, status := call(server.URL + "/embed")
 	response, err := decodeHTTPResponse(reply)
-	if status != ring.ModuleStatusOK || err != nil || response.Status != http.StatusCreated || string(response.Body) != `[1,2,3]` {
+	if status != ring.ModuleStatusOK || err != nil || response.Status != http.StatusCreated || string(response.Body) != `[1,2,3]` ||
+		response.Link != `<https://api.example/items?after=c2>; rel="next"` {
 		t.Fatalf("status=%d response=%+v err=%v", status, response, err)
 	}
 	reply, status = call(server.URL + "/embed?redirect=1")

@@ -27,16 +27,21 @@ func fixture() map[string][]byte {
 		"compare/" + base + "..." + head + "?per_page=100&page=1":                    encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(head)}}),
 		"commits/" + head + "/pulls?per_page=100&page=1":                             []byte(`[{"number":3054}]`),
 		"commits/" + head + "/check-runs?filter=all&per_page=100&page=1":             []byte(`{"total_count":0,"check_runs":[]}`),
-		"issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=1": encoded([]any{issue(3054, nil)}),
+		catalogPath: encoded([]any{issue(3054, nil)}),
 	}
 }
 func checker(t *testing.T, data map[string][]byte) *Checker {
 	t.Helper()
-	return &Checker{Get: func(_ context.Context, path string) ([]byte, error) {
+	get := func(_ context.Context, path string) ([]byte, error) {
 		if b, ok := data[path]; ok {
 			return b, nil
 		}
 		return nil, fmt.Errorf("unexpected/unavailable API endpoint: %s", path)
+	}
+	// A page's Link header is the fixture entry "link:<path>".
+	return &Checker{Get: get, List: func(ctx context.Context, path string) ([]byte, string, error) {
+		b, err := get(ctx, path)
+		return b, string(data["link:"+path]), err
 	}}
 }
 
@@ -54,7 +59,7 @@ func TestEmptyCommitAndReplacementCannotEraseClosedOriginal(t *testing.T) {
 	// Model the actual API after #3054 merged: the original #3051 is omitted.
 	data["commits/"+ancestor+"/pulls?per_page=100&page=1"] = []byte(`[{"number":3054}]`)
 	data["commits/"+ancestor+"/check-runs?filter=all&per_page=100&page=1"] = []byte(`{"total_count":0,"check_runs":[]}`)
-	data["issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=1"] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"}), issue(3054, nil)})
+	data[catalogPath] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"}), issue(3054, nil)})
 	data["pulls/3051"] = []byte(`{"number":3051,"commits":1,"merge_commit_sha":null,"base":{"sha":"cccccccccccccccccccccccccccccccccccccccc"},"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`)
 	data["compare/"+strings.Repeat("c", 40)+"..."+base+"?per_page=100&page=1"] = encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(ancestor)}})
 	_, err := checker(t, data).CheckPull(context.Background(), 3054, head)
@@ -221,24 +226,52 @@ func TestClosedOriginalOnLaterCatalogPageCannotBeHidden(t *testing.T) {
 	for i := 1; i <= 100; i++ {
 		issues = append(issues, issue(i, nil))
 	}
-	path := "issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page="
-	data[path+"1"] = encoded(issues)
-	data[path+"2"] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
+	next := catalogPath + "&after=Y3Vyc29yOnYyOpLPAAAB%2Bw%3D%3D"
+	data[catalogPath] = encoded(issues)
+	data["link:"+catalogPath] = []byte(`<https://api.github.com/repositories/1/issues?per_page=100&after=Y3Vyc29yOnYyOpLPAAAB%2Bw%3D%3D>; rel="next"`)
+	data[next] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
+	data["link:"+next] = []byte(`<https://api.github.com/repositories/1/issues?per_page=100&before=x>; rel="prev"`)
 	data["pulls/3051"] = []byte(`{"number":3051,"commits":1,"merge_commit_sha":null,"base":{"sha":"cccccccccccccccccccccccccccccccccccccccc"},"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`)
 	data["compare/"+strings.Repeat("c", 40)+"..."+base+"?per_page=100&page=1"] = encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(head)}})
 	if err := checker(t, data).CheckRange(context.Background(), base, head); err == nil || !strings.Contains(err.Error(), "rejected PR #3051") {
 		t.Fatalf("later original escaped: %v", err)
 	}
-	delete(data, path+"2")
+	delete(data, next)
 	if err := checker(t, data).CheckRange(context.Background(), base, head); err == nil {
 		t.Fatal("missing catalog page passed")
+	}
+	// A full page whose Link header was lost is not the end of the catalog.
+	delete(data, "link:"+catalogPath)
+	if err := checker(t, data).CheckRange(context.Background(), base, head); err == nil || !strings.Contains(err.Error(), "named no next page") {
+		t.Fatalf("a lost Link header ended the catalog: %v", err)
+	}
+}
+
+func TestNextCursorTakesOnlyTheCursorOfTheNextLink(t *testing.T) {
+	for link, want := range map[string]string{
+		`<https://api.github.com/repositories/9/issues?page=2&after=abc%3D>; rel="next", <https://x/?before=z>; rel="prev"`: "abc=",
+		`<https://x/?before=z>; rel="prev", <https://evil.example/elsewhere?after=c2>;rel="next"`:                         "c2",
+		`<https://x/?before=z>; rel="prev"`: "",
+		``:                                  "",
+	} {
+		if got := nextCursor(link); got != want {
+			t.Errorf("nextCursor(%q) = %q, want %q", link, got, want)
+		}
+	}
+}
+
+func TestACatalogWithoutACursoredListingIsRefused(t *testing.T) {
+	c := checker(t, fixture())
+	c.List = nil
+	if err := c.CheckRange(context.Background(), base, head); err == nil || !strings.Contains(err.Error(), "cursor-paged") {
+		t.Fatalf("catalog walked without a cursor: %v", err)
 	}
 }
 
 func TestIncompleteRejectedPRInventoryIsNotPermissionToSkip(t *testing.T) {
 	for _, reply := range []string{`{"number":3051}`, `{"number":3051,"commits":3000}`, `{"number":3051,"commits":2}`} {
 		data := fixture()
-		data["issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=1"] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
+		data[catalogPath] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
 		data["pulls/3051"] = []byte(reply)
 		data["pulls/3051/commits?per_page=100&page=1"] = []byte(`[]`)
 		if err := checker(t, data).CheckRange(context.Background(), base, head); err == nil {
@@ -249,7 +282,7 @@ func TestIncompleteRejectedPRInventoryIsNotPermissionToSkip(t *testing.T) {
 
 func TestIntermediateSquashCannotEraseOriginalOpeningAttribution(t *testing.T) {
 	data := fixture()
-	data["issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=1"] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
+	data[catalogPath] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
 	data["pulls/3051"] = encoded(map[string]any{"number": 3051, "commits": 1, "merge_commit_sha": head, "head": map[string]string{"sha": base}, "base": map[string]string{"sha": strings.Repeat("c", 40)}})
 	if err := checker(t, data).CheckRange(context.Background(), base, head); err == nil || !strings.Contains(err.Error(), "merge result belongs to rejected PR #3051") {
 		t.Fatalf("squashed provenance escaped: %v", err)
@@ -389,7 +422,7 @@ func TestExplicitHistoricalSubjectAlreadyInAcceptedBase(t *testing.T) {
 	data["actions/jobs/77/logs"] = []byte("2026-10-26T16:29:16.5758459Z attribution denied after 14.557s : PR #3030 carries GitHub app attribution: chatgpt-codex-connector\n")
 	data["issues/3030"] = encoded(issue(3030, map[string]any{"id": 123, "slug": "chatgpt-codex-connector"}))
 	data["pulls/3030"] = encoded(map[string]any{"number": 3030, "merged": true, "state": "closed", "commits": 1, "merge_commit_sha": merge, "base": map[string]string{"sha": oldBase}, "head": map[string]string{"sha": oldHead}})
-	data["issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=1"] = encoded([]any{issue(3054, nil), issue(3030, map[string]any{"id": 123, "slug": "chatgpt-codex-connector"})})
+	data[catalogPath] = encoded([]any{issue(3054, nil), issue(3030, map[string]any{"id": 123, "slug": "chatgpt-codex-connector"})})
 	data["compare/"+oldBase+"..."+oldHead+"?per_page=100&page=1"] = encoded(map[string]any{"total_commits": 1, "commits": []any{map[string]string{"sha": oldHead}}})
 	keys := []string{}
 	for _, pair := range [][2]string{{oldHead, merge}, {merge, head}, {oldHead, base}, {merge, base}} {

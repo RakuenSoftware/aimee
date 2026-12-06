@@ -44,8 +44,11 @@ type HTTPRequest struct {
 type HTTPResponse struct {
 	Status   int
 	Location string
-	Body     []byte
-	Error    string
+	// Link is the response's Link header, which carries the cursor of the next
+	// page where a listing pages by cursor rather than by page number.
+	Link  string
+	Body  []byte
+	Error string
 }
 
 // RequestDigest is the single request-identity grammar used by every caller
@@ -92,18 +95,20 @@ func (a *BusAuthorizer) Do(ctx context.Context, traceID uint64, request HTTPRequ
 }
 
 func encodeHTTPResponse(response HTTPResponse) ([]byte, error) {
-	if len(response.Location) > 65535 || len(response.Error) > 65535 ||
-		httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Body) > int(ring.ModuleMessageMaxBody) {
+	if len(response.Location) > 65535 || len(response.Error) > 65535 || len(response.Link) > 65535 ||
+		httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Link)+len(response.Body) > int(ring.ModuleMessageMaxBody) {
 		return nil, errors.New("egress HTTP response exceeds the module body limit")
 	}
-	out := make([]byte, httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Body))
+	out := make([]byte, httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Link)+len(response.Body))
 	binary.LittleEndian.PutUint32(out[0:4], httpResponseMagic)
 	binary.LittleEndian.PutUint16(out[4:6], uint16(response.Status))
 	binary.LittleEndian.PutUint16(out[6:8], uint16(len(response.Location)))
 	binary.LittleEndian.PutUint16(out[8:10], uint16(len(response.Error)))
-	copy(out[httpHeaderBytes:], response.Location)
-	copy(out[httpHeaderBytes+len(response.Location):], response.Error)
-	copy(out[httpHeaderBytes+len(response.Location)+len(response.Error):], response.Body)
+	binary.LittleEndian.PutUint16(out[10:12], uint16(len(response.Link)))
+	offset := copy(out[httpHeaderBytes:], response.Location) + httpHeaderBytes
+	offset += copy(out[offset:], response.Error)
+	offset += copy(out[offset:], response.Link)
+	copy(out[offset:], response.Body)
 	return out, nil
 }
 
@@ -113,7 +118,8 @@ func decodeHTTPResponse(encoded []byte) (HTTPResponse, error) {
 	}
 	locationLen := int(binary.LittleEndian.Uint16(encoded[6:8]))
 	errorLen := int(binary.LittleEndian.Uint16(encoded[8:10]))
-	if httpHeaderBytes+locationLen+errorLen > len(encoded) {
+	linkLen := int(binary.LittleEndian.Uint16(encoded[10:12]))
+	if httpHeaderBytes+locationLen+errorLen+linkLen > len(encoded) {
 		return HTTPResponse{}, errors.New("egress transport returned a truncated response")
 	}
 	offset := httpHeaderBytes
@@ -122,6 +128,8 @@ func decodeHTTPResponse(encoded []byte) (HTTPResponse, error) {
 	offset += locationLen
 	response.Error = string(encoded[offset : offset+errorLen])
 	offset += errorLen
+	response.Link = string(encoded[offset : offset+linkLen])
+	offset += linkLen
 	response.Body = append([]byte(nil), encoded[offset:]...)
 	return response, nil
 }
@@ -285,7 +293,8 @@ func (p policy) executeHTTP(invocation ring.ModuleInvocation, request HTTPReques
 	if int64(len(payload)) > request.MaxResponseBytes {
 		return HTTPResponse{Status: response.StatusCode, Error: "egress: response exceeds " + strconv.FormatInt(request.MaxResponseBytes, 10) + " bytes"}
 	}
-	return HTTPResponse{Status: response.StatusCode, Location: response.Header.Get("Location"), Body: payload}
+	return HTTPResponse{Status: response.StatusCode, Location: response.Header.Get("Location"),
+		Link: response.Header.Get("Link"), Body: payload}
 }
 
 func forgeCredentialTargetAllowed(operation, resource, method, path string) bool {

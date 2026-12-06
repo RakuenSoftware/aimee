@@ -21,6 +21,33 @@ import (
 // reject transport errors, non-2xx responses, and truncated response bodies.
 type Get func(context.Context, string) ([]byte, error)
 
+// List is Get that also returns the response's Link header, so a listing can
+// follow its next-page cursor.
+type List func(context.Context, string) ([]byte, string, error)
+
+// catalogPath lists every issue and PR, oldest first. GitHub refuses page
+// numbers past the first thousand entries of a large repository ("use cursor
+// based pagination"), so the walk follows the Link header's cursor instead.
+const catalogPath = "issues?state=all&filter=all&sort=created&direction=asc&per_page=100"
+
+// nextCursor is the `after` cursor of the Link header's rel="next" target, or
+// "" when the header names no next page. Only the cursor is taken: the walk
+// stays on the repository path it was given, whatever the link points at.
+func nextCursor(link string) string {
+	for _, part := range strings.Split(link, ",") {
+		target, params, found := strings.Cut(strings.TrimSpace(part), ";")
+		if !found || !strings.Contains(strings.ReplaceAll(params, " ", ""), `rel="next"`) {
+			continue
+		}
+		parsed, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
+		if err != nil {
+			return ""
+		}
+		return parsed.Query().Get("after")
+	}
+	return ""
+}
+
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // A trailer or footer may follow any run of non-letter, non-digit characters --
@@ -105,6 +132,7 @@ func (c commit) check() error {
 // Checker caches checked PRs only for this single admission attempt.
 type Checker struct {
 	Get        Get
+	List       List
 	Repository string
 	checked    map[int]bool
 }
@@ -678,9 +706,13 @@ func (c *Checker) catalog(ctx context.Context, incoming map[string]bool) error {
 	if len(incoming) == 0 {
 		return nil
 	}
+	if c.List == nil {
+		return &ExecutionError{Code: "api_read", Message: "the PR attribution catalog needs a cursor-paged listing"}
+	}
 	seen := make(map[int]bool)
+	path := catalogPath
 	for page := 1; page <= 10000; page++ {
-		raw, err := c.Get(ctx, fmt.Sprintf("issues?state=all&filter=all&sort=created&direction=asc&per_page=100&page=%d", page))
+		raw, link, err := c.List(ctx, path)
 		if err != nil {
 			return err
 		}
@@ -729,9 +761,17 @@ func (c *Checker) catalog(ctx context.Context, incoming map[string]bool) error {
 		if err := catalogFailure(errors); err != nil {
 			return err
 		}
-		if len(issues) < 100 {
+		cursor := nextCursor(link)
+		if cursor == "" {
+			// GitHub sends a Link header on every page of a listing that has
+			// more than one. A full page without one is a lost header, not
+			// the end of the catalog.
+			if len(issues) == 100 && link == "" {
+				return fmt.Errorf("incomplete PR attribution catalog: a full page named no next page")
+			}
 			return nil
 		}
+		path = catalogPath + "&after=" + url.QueryEscape(cursor)
 	}
 	return fmt.Errorf("PR attribution catalog exceeds pagination limit")
 }
