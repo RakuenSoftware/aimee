@@ -491,7 +491,7 @@
         },
         {
           "path": "src/headers/aimee_version.h",
-          "sha256": "ce1534ce055baa8dd1822eb5656ce7ddc990e79ee3f2fd1e793f776e000ba64f"
+          "sha256": "d00bb8398b4754b7f58ce71fa7d98e373b490e638eaeec8c019c841b72355703"
         },
         {
           "path": "src/headers/anchor_snapshot.h",
@@ -2176,7 +2176,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "24b05f75740c103666e3116e1c6b8f92212b6f9f1158eb0bb1ddac8f30b272fa",
+      "sha256": "b462bb96f6ebc99d3030efbc6228c976d15a10dbf8dc78e7a763363dddd3b84f",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
