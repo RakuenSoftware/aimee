@@ -24,9 +24,9 @@ func fixture() map[string][]byte {
 	return map[string][]byte{
 		"pulls/3054":  encoded(map[string]any{"number": 3054, "base": map[string]string{"sha": base}, "head": map[string]string{"sha": head}}),
 		"issues/3054": encoded(issue(3054, nil)),
-		"compare/" + base + "..." + head + "?per_page=100&page=1":                    encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(head)}}),
-		"commits/" + head + "/pulls?per_page=100&page=1":                             []byte(`[{"number":3054}]`),
-		"commits/" + head + "/check-runs?filter=all&per_page=100&page=1":             []byte(`{"total_count":0,"check_runs":[]}`),
+		"compare/" + base + "..." + head + "?per_page=100&page=1":        encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(head)}}),
+		"commits/" + head + "/pulls?per_page=100&page=1":                 []byte(`[{"number":3054}]`),
+		"commits/" + head + "/check-runs?filter=all&per_page=100&page=1": []byte(`{"total_count":0,"check_runs":[]}`),
 		catalogPath: encoded([]any{issue(3054, nil)}),
 	}
 }
@@ -250,7 +250,7 @@ func TestClosedOriginalOnLaterCatalogPageCannotBeHidden(t *testing.T) {
 func TestNextCursorTakesOnlyTheCursorOfTheNextLink(t *testing.T) {
 	for link, want := range map[string]string{
 		`<https://api.github.com/repositories/9/issues?page=2&after=abc%3D>; rel="next", <https://x/?before=z>; rel="prev"`: "abc=",
-		`<https://x/?before=z>; rel="prev", <https://evil.example/elsewhere?after=c2>;rel="next"`:                         "c2",
+		`<https://x/?before=z>; rel="prev", <https://evil.example/elsewhere?after=c2>;rel="next"`:                           "c2",
 		`<https://x/?before=z>; rel="prev"`: "",
 		``:                                  "",
 	} {
