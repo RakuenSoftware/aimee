@@ -38,6 +38,11 @@ on:
       - "Dockerfile.postgres"
       - "Dockerfile.control-web"
       - "Dockerfile.authority-bootstrap"
+      - ".dockerignore"
+      # The OpenAPI specs generate code compiled into the server.
+      - "api/**"
+      # The memory bundle installed at /opt/aims-memory in the server image.
+      - "vendor/aims-memory/**"
       - ".github/workflows/publish-testing.yml"
   workflow_dispatch:
 
