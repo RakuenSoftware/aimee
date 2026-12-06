@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "9930c0c06320f91ebd38f5a0d79b67371fd9ef0d7739960368c32071243508a0"
+          "sha256": "992450d562c4f31c396f60160a9e93fc82b35967ac47be5d25902407bfad16d2"
         }
       ]
     },
@@ -230,14 +230,6 @@
           "sha256": "4acb2d3cde8a2c8416a47826e6b7e070b3e60d40a6324066744c356ecddea892"
         },
         {
-          "path": "server-go/modules/aimee/families/schema_server_code_index.sql",
-          "sha256": "c656672c5a3045dbd8a4091d03d8c323228b2e93fe792a272214457eb86bc1be"
-        },
-        {
-          "path": "server-go/modules/aimee/families/schema_server_code_scan_progress.sql",
-          "sha256": "1a48cbf61f17254ee0bcb2ae27c7a5d972e67d83a86cc49b467982e28ac4986e"
-        },
-        {
           "path": "server-go/modules/aimee/families/schema_session_cache.sql",
           "sha256": "dcc34ce702c27c99f7af74364878b877f65bd2a6fea54222a516b4e24124412f"
         },
@@ -439,7 +431,7 @@
         },
         {
           "path": "src/headers/agent_source_authority.h",
-          "sha256": "9227426d842df65e56567897a9f6052b2b887652d3bc56ca4f0f3437f3f4ee6c"
+          "sha256": "817369ee0caae95206e82b9ffe2dc64783636a43614f9e7aab1cc19d69a60a01"
         },
         {
           "path": "src/headers/agent_tasks.h",
@@ -499,7 +491,7 @@
         },
         {
           "path": "src/headers/aimee_version.h",
-          "sha256": "ce1534ce055baa8dd1822eb5656ce7ddc990e79ee3f2fd1e793f776e000ba64f"
+          "sha256": "d00bb8398b4754b7f58ce71fa7d98e373b490e638eaeec8c019c841b72355703"
         },
         {
           "path": "src/headers/anchor_snapshot.h",
@@ -703,11 +695,19 @@
         },
         {
           "path": "src/headers/code_collect.h",
-          "sha256": "b018e9f44b621fc5d0265248aff77aaa92d0fccc0e583f2c31d889b1edf6dd45"
+          "sha256": "23e593159699fde1aa94a39031b3b766fe065451bb5eb81170e7a5fdb73677a8"
         },
         {
           "path": "src/headers/code_extractors.h",
-          "sha256": "6e887f0e04934acf4a65482d5c4f32bc6fbd115d0c61077184fadec573d34700"
+          "sha256": "48ba55fd151728b6792cacb39cebe0a119393394c4537cebcc0ebc0ee5dc841b"
+        },
+        {
+          "path": "src/headers/code_local_index.h",
+          "sha256": "4470ac0034b57f6b51f35e128e87346d1de8caa89d94a881d88d0c5867e31da3"
+        },
+        {
+          "path": "src/headers/code_local_tools.h",
+          "sha256": "288e0147d35b3fb1a5842dd4a448efe8f24a38d1a5fbda5b36e287f124cd3a1a"
         },
         {
           "path": "src/headers/code_match.h",
@@ -1475,7 +1475,7 @@
         },
         {
           "path": "src/headers/server.h",
-          "sha256": "e45c15023f4c4a4a8a833508fef15d35ec04f1b1ae28df74f1b15a52b08577e3"
+          "sha256": "60f37d5405b479ea8d4c198bf1ceaf9023db307d971d6421501c465bf071269b"
         },
         {
           "path": "src/headers/server_cli_oauth.h",
@@ -1843,7 +1843,7 @@
         },
         {
           "path": "src/headers/ws_registry.h",
-          "sha256": "728bf11075efba1073f1424ce3038f76f3ae09258cb30e2cccd64604c492707e"
+          "sha256": "a6f3eb6fcedfd15523d007df01af4e85ffc3514b1184d6ef4844cee4363dbdd5"
         },
         {
           "path": "src/headers/yaml.h",
@@ -2176,14 +2176,14 @@
       ]
     },
     "public-symbols": {
-      "sha256": "f4aa8de3fb0aefb5f6b8857021f27dc9946000970f82ac1f3d311d9120edc628",
+      "sha256": "b462bb96f6ebc99d3030efbc6228c976d15a10dbf8dc78e7a763363dddd3b84f",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
       "files": [
         {
           "path": "docs/gen/v1-route-descriptor.json",
-          "sha256": "1d09a78a21681eaba3c1af983588925c1ab45c1b2075651ef20a8ba0b2708de9"
+          "sha256": "aa4ced3bf91f07437a23bc7822a42b86a828c362dc1909b59d83a3e3664234d5"
         }
       ]
     }

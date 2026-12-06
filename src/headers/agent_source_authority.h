@@ -4,9 +4,11 @@
 #include "aimee.h"
 #include "cJSON.h"
 
-void agent_source_add_index_freshness(cJSON *obj, const char *project, const char *file_path);
-int agent_source_append_overlay_code_hits(cJSON *arr, const char *query, const char *project,
-                                          int max_results);
+/* code_search over the local index of this thread's checkout (the delegate's
+ * worktree, else the process's): a JSON array of hits, or NULL when the query
+ * is about another project or there is no checkout, for the server's
+ * default-branch index to answer. */
+char *agent_source_code_search(const char *query, const char *project, int max_results);
 
 /* Thread-local source-authority context for an in-process delegate run. Set by
  * delegate_run_ctx_enter; the code_search overlay reads it (TLS) instead of the

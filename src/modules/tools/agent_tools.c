@@ -2016,15 +2016,16 @@ char *tool_code_search(const char *query, const char *project, int max_results)
    if (max_results > 200)
       max_results = 200;
 
+   char *local = agent_source_code_search(query, project, max_results);
+   if (local)
+      return local;
+
+   /* Another project, or no checkout: the server's default-branch index. */
    code_search_hit_t *hits = calloc((size_t)max_results, sizeof(code_search_hit_t));
    if (!hits)
       return safe_strdup("error: out of memory");
-
+   int count = kb_client_index_code_search(query, project, hits, max_results);
    cJSON *arr = cJSON_CreateArray();
-   int overlay_count = agent_source_append_overlay_code_hits(arr, query, project, max_results);
-   int remaining = max_results - overlay_count;
-   int count = remaining > 0 ? kb_client_index_code_search(query, project, hits, remaining) : 0;
-
    for (int i = 0; i < count; i++)
    {
       cJSON *h = cJSON_CreateObject();
@@ -2032,7 +2033,7 @@ char *tool_code_search(const char *query, const char *project, int max_results)
       cJSON_AddStringToObject(h, "file", hits[i].file_path);
       cJSON_AddStringToObject(h, "snippet", hits[i].snippet);
       cJSON_AddNumberToObject(h, "rank", hits[i].rank);
-      agent_source_add_index_freshness(h, hits[i].project, hits[i].file_path);
+      cJSON_AddStringToObject(h, "source", "default_branch");
       cJSON_AddItemToArray(arr, h);
    }
    free(hits);

@@ -2391,11 +2391,11 @@ int main(int argc, char **argv)
    if (strcmp(cmd, "index") == 0 && sub_argc >= 1 && strcmp(sub_argv[0], "watch") == 0)
       return cli_index_watch(sub_argc - 1, sub_argv + 1, json_output);
 
-   /* Local-first code indexing against the current working tree (DB-free per-repo
-    * cache under ~/.cache/aimee/code-index/) when targeting a remote server.
-    * Pass `--remote` or `--scope all` to query or push the default branch against
-    * the remote aimee server instead; local UDS servers continue to serve directly. */
-   if (cli_v1_remote_endpoint_is_network() && strcmp(cmd, "index") == 0 && sub_argc >= 1)
+   /* Code is explored in the local index of the checkout the command runs in
+    * (code_local_index.h): the current branch with its uncommitted edits, whatever
+    * server the client talks to. The server's index holds default branches only,
+    * for memory; `--remote` or `--scope all` asks it instead. */
+   if (strcmp(cmd, "index") == 0 && sub_argc >= 1)
    {
       int local_rc = cli_local_index_dispatch(sub_argc, sub_argv, json_output);
       if (local_rc >= 0)

@@ -5810,11 +5810,6 @@ int code_default_branch_changed(const char *stored_sha, const char *current_sha)
       return 1;
    return strcmp(stored_sha, current_sha) != 0;
 }
-static int g_worktree_mode = 0; /* drives the SHA-gate bypass under the worktree opt-in */
-int code_index_source_is_worktree(void)
-{
-   return g_worktree_mode;
-}
 static int g_hook_install_rc = 0; /* return for the §6 post-merge hook installer stub */
 static char g_hook_project[128] = "";
 int code_index_install_branch_hook(const char *project_root, const char *project_name)
@@ -5864,25 +5859,6 @@ static void test_code_scan_runs_on_branch_move(void)
    assert(strstr(buf, "\"skipped\":false") != NULL); /* not declined: accepted and queued */
    assert(strstr(buf, "\"queued\":true") != NULL);
    assert(g_runtime_state_set_val[0] == '\0'); /* the worker persists it, not the route */
-}
-
-/* Under the worktree opt-in the branch-SHA gate is bypassed: even an unchanged
- * default-branch SHA must NOT skip, because the index tracks the working tree. */
-static void test_code_scan_worktree_ignores_sha(void)
-{
-   char buf[512];
-   g_db_initialized = 1;
-   g_code_scan_rc = 5;
-   g_worktree_mode = 1;
-   snprintf(g_branch_sha, sizeof(g_branch_sha), "tree-aaa");
-   snprintf(g_stored_sha, sizeof(g_stored_sha), "tree-aaa"); /* would skip in default mode */
-   const char *body = "{\"project\":\"proj-alpha\",\"root_path\":\"/tmp/repo\"}";
-   int s = kb_http_route_ex("POST", "/v1/code/scan", NULL, NULL, NULL, body, (int)strlen(body), buf,
-                            sizeof(buf));
-   g_worktree_mode = 0;
-   g_branch_sha[0] = '\0';
-   assert(s == 200);
-   assert(strstr(buf, "\"skipped\":false") != NULL); /* worktree mode never skips */
 }
 
 /* §6 live: install_hook=true on a git repo (resolved SHA) installs the post-merge
@@ -7823,7 +7799,6 @@ int main(int argc, char **argv)
    test_code_project_lifecycle_routes();
    test_code_scan_skips_unchanged_branch();
    test_code_scan_runs_on_branch_move();
-   test_code_scan_worktree_ignores_sha();
    test_code_scan_installs_hook();
    test_code_scan_missing_root_path();
    test_code_scan_pushed_files_ok();

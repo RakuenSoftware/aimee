@@ -27,4 +27,8 @@ int code_path_import_identity(const char *path, char *out, size_t out_cap);
 int code_import_identity(const char *importer_path, const char *raw_import, char *out,
                          size_t out_cap);
 
+/* 1 when a hand-rolled extractor handles extension `ext` (".c", ".py", ...). */
+int index_has_extractor(const char *ext);
+/* 1 when a tree-sitter grammar for `ext` is compiled in (code_treesitter.h). */
+int code_treesitter_available(const char *ext);
 #endif /* AIMEE_CODE_EXTRACTORS_H */

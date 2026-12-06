@@ -36,6 +36,10 @@ fetch() {
     # reachable; the source files are independently verified below.
     mkdir -p "$dest"
     git -C "$dest" init -q
+    # The files must be the pinned bytes the manifest verifies: no CRLF
+    # conversion, whatever the user's or a Windows runner's git defaults.
+    git -C "$dest" config core.autocrlf false
+    git -C "$dest" config core.eol lf
     git -C "$dest" remote add origin "$url"
     # RETRIED, because one 503 from the forge fails an entire image build. Observed:
     #   error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503

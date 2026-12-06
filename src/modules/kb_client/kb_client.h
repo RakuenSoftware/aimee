@@ -746,6 +746,11 @@ int kb_client_index_find_project(const char *project, const char *identifier, te
 int kb_client_index_find_scoped(const char *preferred_project, int all_projects,
                                 const char *identifier, term_hit_t *out, int max);
 
+/* The retained revisions of one published source file, newest first, as the
+ * raw JSON body (caller frees), or NULL when the index did not answer; *status
+ * gets the HTTP status when non-NULL. */
+char *kb_client_index_history(const char *project, const char *file_path, int *status);
+
 /* List indexed projects. Returns count on success (0 = empty index),
  * or -1 if the knowledge service is unreachable. */
 int kb_client_index_list(project_info_t *out, int max);

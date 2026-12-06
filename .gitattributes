@@ -5,3 +5,10 @@ docs/releases/**/*.sig binary
 
 # Opaque native plugin candidates are binary release artifacts.
 docs/releases/**/*.whl binary
+
+# Shell scripts run under a POSIX shell on every platform, Windows included
+# (CMake runs scripts/fetch-treesitter.sh with Git's sh): keep them LF in a
+# checkout made with core.autocrlf, as is the default on Windows runners. The
+# tree-sitter manifest is read by sha256sum, which takes a CR as part of a name.
+*.sh text eol=lf
+scripts/treesitter-sha256.txt text eol=lf

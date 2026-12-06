@@ -21,7 +21,10 @@ $(OBJDIR)/tests/agent_job_progress_owner.o: server/agent_tasks.c
 PROVIDER_IR_OBJS = $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/log.o
 PROVIDER_CLIENT_IR_OBJS = $(PROVIDER_IR_OBJS) $(MODEL_WIRE_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/aimee_sha256.o
 TEST_C_FLAGS = $(C_FLAGS) -I..
-TEST_L_FLAGS = $(L_FULL) $(KB_STORE_TEST_BACKEND_LIB)
+# The tree-sitter grammars, for a binary whose objects ($^) include a
+# code_treesitter.o; nothing for one that does not parse code.
+TS_LINK_LIB = $(if $(filter %/code_treesitter.o,$^),$(TS_TEST_LIB))
+TEST_L_FLAGS = $(L_FULL) $(KB_STORE_TEST_BACKEND_LIB) $(TS_LINK_LIB)
 
 # Which object supplies the aimee_pg_* surface to test binaries.
 #
@@ -305,7 +308,7 @@ TEST_FACT_MUTATION_MIN_OBJS = $(OBJDIR)/kb_store/fact_mutation.o $(OBJDIR)/kb_st
 TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/tests/support/memory_migration_stub.o $(OBJDIR)/rel_types.o $(OBJDIR)/agent_job_release.o $(OBJDIR)/delegate_exit_classify.o $(OBJDIR)/diagnose_render.o $(OBJDIR)/clarify_render.o $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/learning/learning_router.o $(OBJDIR)/modules/learning/learning_regret.o $(OBJDIR)/modules/learning/learning_implicit.o $(OBJDIR)/dogfood.o $(OBJDIR)/working_profile.o $(OBJDIR)/integrity_gate.o \
                  $(OBJDIR)/kb_store/kb_payload.o $(OBJDIR)/kb_store/vector_index_ops.o $(OBJDIR)/kb_store/code_index_ops.o \
                  $(OBJDIR)/workflow_learn.o \
-                 $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/css_graph.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o \
+                 $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/css_graph.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o $(OBJDIR)/code_local_index.o \
                  $(OBJDIR)/render.o \
                  $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/kb_store/agent_hints.o $(OBJDIR)/kb_store/agent_outcomes.o $(OBJDIR)/kb_store/anti_patterns.o $(OBJDIR)/kb_store/collab_rules.o $(OBJDIR)/kb_store/curiosity.o $(OBJDIR)/kb_store/decision_log.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/kb_store/entity_edges.o $(OBJDIR)/kb_store/entity_nodes.o $(OBJDIR)/kb_store/code_projection.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/kb_store/feedback.o $(OBJDIR)/kb_store/notes.o $(OBJDIR)/kb_store/rules.o $(OBJDIR)/kb_store/tasks.o $(OBJDIR)/kb_store/tool_registry.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/kb_store/kb_service_backend.o $(OBJDIR)/kb_store/kb_service_backend_ingest.o $(OBJDIR)/kb_store/learning.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/sketch.o $(OBJDIR)/kb_store/pgvec_transport.o $(OBJDIR)/kb_store/kb_vectors.o $(OBJDIR)/kb_store/vector_status.o $(OBJDIR)/kb_store/pgvec_kb_service.o $(OBJDIR)/kb/kb.o $(OBJDIR)/kb/kb_fusion.o $(OBJDIR)/kb/kb_neardup.o $(OBJDIR)/sketch.o $(OBJDIR)/approach_store.o \
                  $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o \
@@ -467,7 +470,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-index-investigate-status \
                $(TESTPREFIX)/unit-test-kb-client-index \
                $(TESTPREFIX)/unit-test-kb-client-index-remote \
-               $(TESTPREFIX)/unit-test-server-code-index-reuse \
+               $(TESTPREFIX)/unit-test-server-code-index-batch \
                $(TESTPREFIX)/unit-test-kb-client-docs \
                $(TESTPREFIX)/unit-test-kb-client-search \
                $(TESTPREFIX)/unit-test-mcp-memory-answer \
@@ -1064,6 +1067,7 @@ endif
 ifdef AIMEE_TREESITTER
 TEST_TARGETS += $(TESTPREFIX)/unit-test-code-treesitter
 endif
+TEST_TARGETS += $(TESTPREFIX)/unit-test-code-local-index
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-core-base64
 $(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)
@@ -2155,7 +2159,7 @@ $(TESTPREFIX)/unit-test-kb-client-index: $(OBJDIR)/tests/test_kb_client_index.o 
 	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-server-code-index-reuse: $(OBJDIR)/tests/test_server_code_index_reuse.o \
+$(TESTPREFIX)/unit-test-server-code-index-batch: $(OBJDIR)/tests/test_server_code_index_batch.o \
 	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -3516,14 +3520,9 @@ $(TESTPREFIX)/unit-test-server-conn-accept: $(OBJDIR)/tests/test_server_conn_acc
                                            $(OBJDIR)/server/server_conn_io.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 
-# §2 tree-sitter front-end test — opt-in only (links the fetched runtime + grammar).
-# Default `make unit-tests` (CI) never builds it: the target + its TEST_TARGETS entry are
-# gated on AIMEE_TREESITTER, so the vendored objects are required only when enabled.
+# §2 tree-sitter front-end test (links the fetched runtime + grammars). Built whenever
+# tree-sitter is (the default); src/Makefile sets the object's flags and fetch order.
 ifdef AIMEE_TREESITTER
-$(OBJDIR)/code_treesitter.o: C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
-# Order-only dep on a fetch target so a cold checkout fetches tree_sitter/api.h before
-# this object (which includes it) is compiled (see the same note in src/Makefile).
-$(OBJDIR)/code_treesitter.o: | vendor/tree-sitter/lib/src/lib.c
 # The blanket `$(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)` earlier in this file
 # expands TEST_TARGETS where it is written, and this target appends itself
 # BELOW that line -- so it never inherited the dependency. It still links the
@@ -3539,6 +3538,19 @@ $(TESTPREFIX)/unit-test-code-treesitter: $(OBJDIR)/tests/test_code_treesitter.o 
                                          $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 endif
+
+# The local code index of a working tree and the MCP code tools over it.
+$(TESTPREFIX)/unit-test-code-local-index: $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)
+$(TESTPREFIX)/unit-test-code-local-index: $(OBJDIR)/tests/test_code_local_index.o \
+                                          $(OBJDIR)/code_local_index.o $(OBJDIR)/code_local_tools.o \
+                                          $(OBJDIR)/code_collect.o $(OBJDIR)/code_treesitter.o \
+                                          $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o \
+                                          $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/cJSON.o \
+                                          $(OBJDIR)/modules/workspace/workspace_identity.o \
+                                          $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/report_enrichment.o \
+                                          $(OBJDIR)/util.o $(OBJDIR)/util_url.o $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o \
+                                          $(PLATFORM_BASIC_OBJS)
+	$(TESTLINK) -o $@ $^ $(L_CORE) $(TS_TEST_LIB) -lm
 
 # Cross-repo dependency graph S2a/S2b: pure resolver core (import resolution +
 # distinctiveness) and tier classification (multiplicity + pipeline). DB-free, so
@@ -4093,7 +4105,7 @@ $(TESTPREFIX)/unit-test-kb-audit-worm: $(OBJDIR)/tests/test_kb_audit_worm.o \
 $(OBJDIR)/tests/test_kb_audit_worm.o \
 $(OBJDIR)/tests/test_kb_audit_worm_pg.o \
 $(OBJDIR)/tests/test_code_project_lifecycle.o: C_FLAGS += -Imodules/kb/include
-$(OBJDIR)/tests/test_server_code_index_reuse.o: C_FLAGS += -Imodules/kb/include -Idb1_client -I.
+$(OBJDIR)/tests/test_server_code_index_batch.o: C_FLAGS += -Imodules/kb/include -I.
 
 $(TESTPREFIX)/unit-test-decision-log: $(OBJDIR)/tests/test_decision_log.o \
                                $(TEST_DATA_OBJS_MOCK)
@@ -7006,8 +7018,15 @@ $(TESTPREFIX)/unit-test-cli-acp-projection: $(OBJDIR)/tests/test_cli_acp_project
 $(TESTPREFIX)/unit-test-agent-usage-audit: $(OBJDIR)/tests/test_agent_usage_audit.o $(OBJDIR)/server/agent_logging.o $(OBJDIR)/server/token_tracker.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -Wl,--gc-sections -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-provider-attempt-usage: $(OBJDIR)/tests/test_provider_attempt_usage.o $(OBJDIR)/modules/delegates/delegate_launch_args.o $(filter-out $(OBJDIR)/server/agent_tasks.o $(OBJDIR)/posix/agent_runtime.o $(OBJDIR)/server/agent_result_cache.o,$(AGENT_CONTEXT_REFUSAL_TEST_COMMON)) $(OBJDIR)/tests/job_progress_agent_runtime.o $(OBJDIR)/tests/job_progress_result_cache.o $(OBJDIR)/tests/agent_job_progress_owner.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/posix/agent_bridge.o
-	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/module_commands.o $(OBJDIR)/server/ingress_preinject.o $(OBJDIR)/server/server_governed_action.o $(OBJDIR)/server/server_active_project.o,$^) $(OURO_RING_LIB) $(TEST_L_FLAGS) -Wl,--wrap=db1_delegation_spawn_is_stopped -Wl,--wrap=db1_delegation_spawn_stop_reason
+# Keep the delegation stop checks interposable in this test under LTO: with the
+# definitions in LTO IR, GCC 13 inlines the real db1_delegation_spawn_is_stopped
+# into its caller and --wrap never sees the call.
+$(OBJDIR)/tests/provider_attempt_usage_delegation.o: db1_client/delegation.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(C_FLAGS) -fno-lto -o $@ $<
+
+$(TESTPREFIX)/unit-test-provider-attempt-usage: $(OBJDIR)/tests/test_provider_attempt_usage.o $(OBJDIR)/tests/provider_attempt_usage_delegation.o $(OBJDIR)/modules/delegates/delegate_launch_args.o $(filter-out $(OBJDIR)/server/agent_tasks.o $(OBJDIR)/posix/agent_runtime.o $(OBJDIR)/server/agent_result_cache.o,$(AGENT_CONTEXT_REFUSAL_TEST_COMMON)) $(OBJDIR)/tests/job_progress_agent_runtime.o $(OBJDIR)/tests/job_progress_result_cache.o $(OBJDIR)/tests/agent_job_progress_owner.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/posix/agent_bridge.o
+	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/module_commands.o $(OBJDIR)/server/ingress_preinject.o $(OBJDIR)/server/server_governed_action.o $(OBJDIR)/server/server_active_project.o $(OBJDIR)/db1_client/delegation.o,$^) $(OURO_RING_LIB) $(TEST_L_FLAGS) -Wl,--wrap=db1_delegation_spawn_is_stopped -Wl,--wrap=db1_delegation_spawn_stop_reason
 
 # Actual thin-CLI forwarding consumers share the canonical identity closure.
 $(TESTPREFIX)/unit-test-cli-argspec \

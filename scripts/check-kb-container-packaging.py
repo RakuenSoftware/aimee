@@ -230,11 +230,18 @@ def delegate_runtime_failures(runtime: dict, base: dict) -> list[str]:
 def composition_failures(base: dict, kb: dict, managed: dict) -> list[str]:
     failures = []
     services = base.get('services', {})
-    if set(services) != {'aimee-server', 'aimee-store-db', 'aimee-embedder', 'aimee-llm', 'aimee-memory-init',
-                         'aimee-delegate-runtime'}:
-        failures.append('standard composition must install only Server, PostgreSQL, model services, one-shot memory '
-                        'provisioning and the private delegate runtime')
+    if set(services) != {'aimee-server', 'aimee-store-db', 'aimee-vectors', 'aimee-embedder', 'aimee-llm',
+                         'aimee-memory-init', 'aimee-delegate-runtime'}:
+        failures.append('standard composition must install only Server, PostgreSQL, the aims-db vector store, model '
+                        'services, one-shot memory provisioning and the private delegate runtime')
         return failures
+    # aims-db's vectors: private like PostgreSQL, and persistent.
+    vectors = services['aimee-vectors']
+    if vectors.get('networks') != ['store'] or vectors.get('ports') or vectors.get('privileged') \
+            or vectors.get('network_mode'):
+        failures.append('the vector store must stay on the private store network')
+    if vectors.get('volumes') != ['aimee-vectors:/qdrant/storage'] or 'aimee-vectors' not in base.get('volumes', {}):
+        failures.append('the vector store must keep its vectors in its own persistent volume')
     failures += delegate_runtime_failures(services['aimee-delegate-runtime'], base)
     app, pg = services['aimee-server'], services['aimee-store-db']
     failures += memory_failures('server', app, services['aimee-memory-init'], base)
@@ -251,6 +258,9 @@ def composition_failures(base: dict, kb: dict, managed: dict) -> list[str]:
         failures.append('PostgreSQL network must be internal')
     if app.get('depends_on', {}).get('aimee-store-db', {}).get('condition') != 'service_started':
         failures.append('application must unlock PostgreSQL before waiting for SQL health')
+    if app.get('depends_on', {}).get('aimee-vectors', {}).get('condition') != 'service_started' \
+            or env.get('AIMEE_QDRANT_URL') != 'http://aimee-vectors:6333':
+        failures.append('application must reach the aims-db vector store on the private network')
     if env.get('AIMEE_POSTGRES_STORAGE_SOCKET') or pg.get('environment', {}).get('AIMEE_POSTGRES_STORAGE', 'plain') != 'plain':
         failures.append('standard composition must default to plain storage')
     if any(pg.get(key) for key in ('cap_add', 'devices', 'device_cgroup_rules', 'security_opt')):
@@ -279,8 +289,11 @@ def composition_failures(base: dict, kb: dict, managed: dict) -> list[str]:
     if services['aimee-llm'].get('profiles') != ['synthesis']:
         failures.append('synthesis must remain optional')
     kb_services = kb.get('services', {})
-    if set(kb_services) != {'aimee-kb', 'aimee-store-db', 'aimee-embedder', 'aimee-llm', 'aimee-memory-init'}:
-        failures.append('KB must use the same PostgreSQL, model and memory provisioning composition')
+    if set(kb_services) != {'aimee-kb', 'aimee-store-db', 'aimee-vectors', 'aimee-embedder', 'aimee-llm',
+                            'aimee-memory-init'}:
+        failures.append('KB must use the same PostgreSQL, vector store, model and memory provisioning composition')
+    if kb_services.get('aimee-vectors', {}) != {'extends': {'file': 'compose.yaml', 'service': 'aimee-vectors'}}:
+        failures.append('KB must inherit the standard vector store')
     role = kb_services.get('aimee-kb', {})
     if role.get('extends') != {'file': 'compose.yaml', 'service': 'aimee-server'}:
         failures.append('KB must inherit the unified application')

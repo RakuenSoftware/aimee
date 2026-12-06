@@ -21,6 +21,7 @@ services:
     depends_on: !override
       aimee-store-db: {condition: service_started}
       aimee-memory-init: {condition: service_completed_successfully}
+      aimee-vectors: {condition: service_started}
     ports: !override
       - '127.0.0.1:${AIMEE_KB_HEALTH_PORT:-8741}:8741'
       - '${AIMEE_KB_PORT:-8745}:8745'
@@ -38,6 +39,8 @@ services:
       - {type: volume, source: aimee-server-home, target: /opt/aims-memory/kb/run, volume: {nocopy: true, subpath: private-memory/kb/run}}
     healthcheck:
       test: [CMD-SHELL, 'curl -fsS --max-time 4 http://127.0.0.1:8741/v1/health >/dev/null']
+  aimee-vectors:
+    extends: {file: compose.yaml, service: aimee-vectors}
   aimee-embedder:
     extends: {file: compose.yaml, service: aimee-embedder}
     depends_on: !override
@@ -52,6 +55,7 @@ volumes:
   aimee-server-home:
   aimee-server-workspaces:
   aimee-memory:
+  aimee-vectors:
   aimee-model-tls:
     driver_opts: {type: tmpfs, device: tmpfs, o: 'size=1048576,uid=1000,gid=1000,mode=0700'}
   aimee-embedding-tls:

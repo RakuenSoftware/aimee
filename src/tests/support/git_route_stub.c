@@ -1,6 +1,6 @@
 /* git_route_stub.c: no-op stubs for the WP-D clone route's collaborators, for
  * tests that link server_http.o (whose rh_workspace_clone references
- * git_project_clone + index_scan_project — retained under CI LTO) but exercise
+ * git_project_clone + server_code_index_wake — retained under CI LTO) but exercise
  * only HTTP parsing / routing, not the real git-clone or indexer subsystems.
  * Binaries that need the real behavior (unit-test-git-project) link the real
  * objects and must NOT also link this TU. */
@@ -14,6 +14,7 @@
 #include "modules/git/git_pr_api.h"
 #include "modules/git/git_project.h"
 #include "modules/git/git_ssh_agent.h"
+#include "server/server_code_index.h"
 #include "modules/kb_client/kb_client.h"
 #include "index.h"
 #include "webuser_editor.h"
@@ -76,12 +77,8 @@ int git_project_remote(const char *principal, const char *ref, char *out, size_t
    return -1;
 }
 
-int index_scan_project(const char *name, const char *root, int force)
+void server_code_index_wake(void)
 {
-   (void)name;
-   (void)root;
-   (void)force;
-   return 0;
 }
 
 int kb_client_is_live(void)

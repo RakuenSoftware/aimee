@@ -49,6 +49,12 @@ int ws_reg_resync(const char *ref);
  * registrations) and is retried on the next call. */
 int ws_reg_ready(void);
 
+/* Call `fn` with each registered ref, in no particular order, until it
+ * returns nonzero. Returns the count visited, or -1 when the registry cannot
+ * be read. Takes no lock: a ref registered or removed meanwhile may or may not
+ * be visited. */
+int ws_reg_each(int (*fn)(const char *ref, void *ctx), void *ctx);
+
 /* Rebuild the registry from the published clones on disk (each webuser tree's
  * sidecars). Crash-window drift self-heals here; entries derive from
  * PUBLISHED clones only. Called once at server startup. Returns 0 or -1. */
