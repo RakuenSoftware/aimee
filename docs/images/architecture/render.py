@@ -58,7 +58,7 @@ for x,title in [(25,'Server Compose project'),(605,'Optional separate KB project
  d.arrow([(x+392,220),(x+392,285)])
  d.text(x+265,431,'Back up home, Vault, store and audit as a matched set.','edge')
 d.arrow([(555,171),(605,171)],'/v1',580,150,dashed=True)
-d.box(160,490,840,70,'Memory: aims-db, provisioned at first start for each role',['aimee-memory-init installs it from the image bundle; records stay in the home volume, vectors in aimee-vectors'])
+d.box(160,490,840,70,'Memory: aims-db, provisioned at first start for each role',['Installed by aimee-memory-init from the image bundle; vectors in aimee-vectors'])
 d.save('deployment.svg')
 
 d=Diagram(1160,490,'Selected records become attention memory on the inference host','An enrolled vLLM plugin requests the Aimee native primitive. Aimee authorizes the request and selects records through the installed memory implementation. The inference host prepares model-specific banks and uses them in native attention. Storage engine selection is independent.')
