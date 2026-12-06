@@ -7,7 +7,7 @@
       "files": [
         {
           "path": "docs/gen/cli-commands.md",
-          "sha256": "25bc364af96f9b0baeddb2c1c7fd21c6cd1cabc8dfb5b09d7b01bc97afac9551"
+          "sha256": "1e8ae0a431de52911534faf4fb8eb914918ed889d8d71fac4cf836c4aeb556cb"
         },
         {
           "path": "src/kb/kb_main.c",
