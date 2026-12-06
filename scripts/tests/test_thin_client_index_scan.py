@@ -82,12 +82,17 @@ class ThinClientIndexScan(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.repo = self.root / "fixture"
         self.repo.mkdir()
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
         subprocess.run(["git", "-C", str(self.repo), "remote", "add", "origin",
                         "https://github.com/example/fixture.git"], check=True)
         # Several byte-bounded batches: each file is ~200 KB, a batch ~600 KB.
         for i in range(12):
             (self.repo / f"part{i}.c").write_text(f"int part{i}(void) {{ return {i}; }}\n" + "/* pad */\n" * 20000)
+        # Memory indexes a repository's default branch, so the source is committed.
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "init"],
+                       check=True)
         self.home = self.root / "home"
         self.home.mkdir()
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)

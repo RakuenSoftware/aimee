@@ -31,10 +31,14 @@
 typedef int (*code_collect_file_cb)(const char *rel_path, const char *content, void *ctx);
 int code_collect_files_cb(const char *root, code_collect_file_cb cb, void *ctx);
 
-/* Always walk the current working tree on disk (ignores git default-branch
- * indirection). Used by the local per-repo CLI code index so queries reflect
- * the exact files currently checked out / edited. */
-int code_collect_files_working_tree_cb(const char *root, code_collect_file_cb cb, void *ctx);
+/* The walk's filters, for callers that list files themselves (the local code
+ * index lists with git and stats before reading). code_collect_path_skipped is
+ * 1 when a directory component of the repository-relative `rel` is one the walk
+ * skips (hidden, node_modules, vendor, build, ...). code_collect_path_wanted is
+ * 1 when `rel` is not skipped and the collector would send it (code by
+ * extension, or a build manifest). */
+int code_collect_path_skipped(const char *rel);
+int code_collect_path_wanted(const char *rel);
 
 /* Strict remote-index eligibility gate: succeeds (0) ONLY when `root` is a
  * real git checkout (not a linked worktree) with a resolvable default branch
@@ -66,9 +70,6 @@ int code_collect_files(const char *root, cJSON *files_arr);
  * gate deciding whether a stored vs current SHA warrants a re-index. */
 int git_resolve_default_sha(const char *root, char *out, size_t outlen);
 int code_default_branch_changed(const char *stored_sha, const char *current_sha);
-/* 1 if AIMEE_CODE_INDEX_SOURCE=worktree (the index tracks WIP, so the default-branch
- * SHA gate must NOT be applied). */
-int code_index_source_is_worktree(void);
 
 /* §6 live: install a post-merge git hook in `project_root` that backgrounds
  * `aimee index scan <project_name> <project_root>` so the code graph re-indexes after a

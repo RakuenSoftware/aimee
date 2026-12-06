@@ -3666,83 +3666,89 @@ static void test_dispatch_tool_call(void)
 #include <pthread.h>
 #include "support/config_test_setters.h"
 
-/* Regression test for the concurrent-delegate source-authority race: each
- * delegate installs its source context via agent_source_authority_tls_set
- * (thread-local), and the code_search overlay must read THIS thread's context,
- * never a neighbor's. Pre-fix the context lived in process-global env vars, so
- * 8 threads each setting a different worktree/paths clobbered each other and the
- * overlay resolved against the wrong tree (flakiness that varied with timing).
- *
- * Two thread groups (A/B) each own a distinct file whose unique symbol exists
- * ONLY in their file. Each thread, looping, sets its TLS paths and asserts the
- * overlay finds ITS symbol (>=1 hit) and NOT the other group's symbol (0 hits).
- * Any cross-thread TLS leak flips one of those assertions. */
+/* Delegate code tools answer from the local index of the delegate's own
+ * worktree, held per thread (agent_source_authority_tls_set). Threads in two
+ * groups each own a worktree whose unique symbol exists only there; each must
+ * find its own symbol and never the other group's. The two symbols share no
+ * word, since code search ranks by the words a name is made of. */
 typedef struct
 {
-   const char *path;      /* this group's source file */
-   const char *own_sym;   /* symbol present only in `path` */
-   const char *other_sym; /* the other group's symbol, absent from `path` */
-   const char *root;
+   const char *root;      /* this group's worktree */
+   const char *own_sym;   /* symbol present only in `root` */
+   const char *other_sym; /* the other group's symbol */
    int iters;
    int failed;
 } sa_tls_worker_arg_t;
+
+static int code_search_hits(const char *query)
+{
+   char *json = agent_source_code_search(query, NULL, 5);
+   if (!json)
+      return -1;
+   cJSON *arr = cJSON_Parse(json);
+   free(json);
+   int n = cJSON_GetArraySize(arr);
+   cJSON_Delete(arr);
+   return n;
+}
 
 static void *sa_tls_worker(void *argp)
 {
    sa_tls_worker_arg_t *a = (sa_tls_worker_arg_t *)argp;
    for (int i = 0; i < a->iters; i++)
    {
-      agent_source_authority_tls_set(1, a->root, a->path);
-
-      cJSON *own = cJSON_CreateArray();
-      int own_hits = agent_source_append_overlay_code_hits(own, a->own_sym, NULL, 5);
-      cJSON *other = cJSON_CreateArray();
-      int other_hits = agent_source_append_overlay_code_hits(other, a->other_sym, NULL, 5);
-
-      if (own_hits < 1 || other_hits != 0)
-         a->failed = 1; /* TLS leaked from another thread */
-      cJSON_Delete(own);
-      cJSON_Delete(other);
+      agent_source_authority_tls_set(1, a->root, NULL);
+      if (code_search_hits(a->own_sym) < 1 || code_search_hits(a->other_sym) != 0)
+         a->failed = 1; /* resolved against another thread's worktree */
    }
-   /* Release the heap-held paths for this thread (zeroed snapshot frees + clears). */
    agent_source_authority_snapshot_t z;
    memset(&z, 0, sizeof(z));
    agent_source_authority_tls_restore(&z);
    return NULL;
 }
 
+static void write_file(const char *dir, const char *name, const char *text)
+{
+   char path[768];
+   snprintf(path, sizeof(path), "%s/%s", dir, name);
+   FILE *f = fopen(path, "w");
+   assert(f);
+   fputs(text, f);
+   fclose(f);
+}
+
+static void remove_tree(const char *dir)
+{
+   const char *argv[] = {"rm", "-rf", dir, NULL};
+   char *out = NULL;
+   (void)safe_exec_capture(argv, &out, 1024);
+   free(out);
+}
+
 static void test_source_authority_tls_thread_isolation(void)
 {
-   char tmpdir[512];
-   snprintf(tmpdir, sizeof(tmpdir), "%s/aimee-sa-tls-XXXXXX", platform_tmpdir());
-   assert(platform_mkdtemp(tmpdir) != NULL);
-
-   char path_a[768], path_b[768];
-   snprintf(path_a, sizeof(path_a), "%s/group_a.c", tmpdir);
-   snprintf(path_b, sizeof(path_b), "%s/group_b.c", tmpdir);
-   FILE *fa = fopen(path_a, "w");
-   assert(fa);
-   fputs("int alpha_unique_marker(void) { return 1; }\n", fa);
-   fclose(fa);
-   FILE *fb = fopen(path_b, "w");
-   assert(fb);
-   fputs("int beta_unique_marker(void) { return 2; }\n", fb);
-   fclose(fb);
+   char cache[512], root_a[512], root_b[512];
+   snprintf(cache, sizeof(cache), "%s/aimee-sa-cache-XXXXXX", platform_tmpdir());
+   snprintf(root_a, sizeof(root_a), "%s/aimee-sa-a-XXXXXX", platform_tmpdir());
+   snprintf(root_b, sizeof(root_b), "%s/aimee-sa-b-XXXXXX", platform_tmpdir());
+   assert(platform_mkdtemp(cache) && platform_mkdtemp(root_a) && platform_mkdtemp(root_b));
+   assert(platform_setenv("XDG_CACHE_HOME", cache) == 0);
+   write_file(root_a, "group_a.c", "int alpha_quartz_lantern(void) { return 1; }\n");
+   write_file(root_b, "group_b.c", "int beta_violet_harbor(void) { return 2; }\n");
 
    enum
    {
       NW = 8,
-      ITERS = 150
+      ITERS = 40
    };
    pthread_t th[NW];
    sa_tls_worker_arg_t args[NW];
    for (int i = 0; i < NW; i++)
    {
       int is_a = (i % 2 == 0);
-      args[i].path = is_a ? path_a : path_b;
-      args[i].own_sym = is_a ? "alpha_unique_marker" : "beta_unique_marker";
-      args[i].other_sym = is_a ? "beta_unique_marker" : "alpha_unique_marker";
-      args[i].root = tmpdir;
+      args[i].root = is_a ? root_a : root_b;
+      args[i].own_sym = is_a ? "alpha_quartz_lantern" : "beta_violet_harbor";
+      args[i].other_sym = is_a ? "beta_violet_harbor" : "alpha_quartz_lantern";
       args[i].iters = ITERS;
       args[i].failed = 0;
       assert(pthread_create(&th[i], NULL, sa_tls_worker, &args[i]) == 0);
@@ -3750,55 +3756,68 @@ static void test_source_authority_tls_thread_isolation(void)
    for (int i = 0; i < NW; i++)
    {
       pthread_join(th[i], NULL);
-      assert(args[i].failed == 0); /* no cross-thread source-authority leak */
+      assert(args[i].failed == 0);
    }
-
-   unlink(path_a);
-   unlink(path_b);
-   rmdir(tmpdir);
+   assert(platform_setenv("XDG_CACHE_HOME", "") == 0);
+   remove_tree(root_a);
+   remove_tree(root_b);
+   remove_tree(cache);
 }
 
-static void test_source_authority_overlay_tools(void)
+/* An edit in the worktree is seen by the next query: no index to refresh, no
+ * default-branch snippet to distrust. */
+static void test_source_authority_local_code_tools(void)
 {
-   char tmpdir[512];
-   snprintf(tmpdir, sizeof(tmpdir), "%s/aimee-source-overlay-XXXXXX", platform_tmpdir());
-   assert(platform_mkdtemp(tmpdir) != NULL);
+   char cache[512], root[512];
+   snprintf(cache, sizeof(cache), "%s/aimee-local-cache-XXXXXX", platform_tmpdir());
+   snprintf(root, sizeof(root), "%s/aimee-local-tree-XXXXXX", platform_tmpdir());
+   assert(platform_mkdtemp(cache) && platform_mkdtemp(root));
+   assert(platform_setenv("XDG_CACHE_HOME", cache) == 0);
+   assert(platform_setenv("AIMEE_DELEGATE_WORKTREE_ROOT", root) == 0);
+   write_file(root, "current_source.c", "int local_unique_symbol(void) { return 42; }\n");
 
-   char path[768];
-   snprintf(path, sizeof(path), "%s/current_source.c", tmpdir);
-   FILE *f = fopen(path, "w");
-   assert(f != NULL);
-   fputs("int overlay_unique_symbol(void) { return 42; }\n", f);
-   fclose(f);
-
-   assert(platform_setenv("AIMEE_DELEGATE_SOURCE_AUTHORITY", "1") == 0);
-   assert(platform_setenv("AIMEE_DELEGATE_SOURCE_PATHS", path) == 0);
-   assert(platform_setenv("AIMEE_DELEGATE_WORKTREE_ROOT", tmpdir) == 0);
-
-   char *result = tool_code_search("overlay_unique_symbol", NULL, 5);
+   char *result = tool_code_search("local_unique_symbol", NULL, 5);
    assert(result != NULL);
    cJSON *arr = parse_json_or_die(result);
-   assert(cJSON_IsArray(arr));
    cJSON *first = cJSON_GetArrayItem(arr, 0);
    assert(first != NULL);
-   assert(strcmp(cJSON_GetObjectItem(first, "project")->valuestring, "current_overlay") == 0);
-   assert(strcmp(cJSON_GetObjectItem(first, "freshness")->valuestring, "source_packet_current") ==
-          0);
-   assert(strcmp(cJSON_GetObjectItem(first, "authority")->valuestring, "current_source") == 0);
+   assert(strcmp(cJSON_GetObjectItem(first, "file")->valuestring, "current_source.c") == 0);
+   assert(strcmp(cJSON_GetObjectItem(first, "source")->valuestring, "local") == 0);
    cJSON_Delete(arr);
    free(result);
 
-   result = tool_find_symbol("overlay_unique_symbol");
-   assert(result != NULL);
-   assert(strstr(result, "source_packet_current") != NULL);
-   assert(strstr(result, "authority=current_source") != NULL);
+   result = tool_find_symbol("local_unique_symbol");
+   assert(result != NULL && strstr(result, "current_source.c:1") != NULL);
    free(result);
 
-   assert(platform_setenv("AIMEE_DELEGATE_SOURCE_AUTHORITY", "") == 0);
-   assert(platform_setenv("AIMEE_DELEGATE_SOURCE_PATHS", "") == 0);
+   /* Rewrite the file (a different size, so the change is seen whatever the
+    * filesystem's timestamp resolution). */
+   write_file(root, "current_source.c",
+              "/* moved */\n\nint renamed_unique_symbol(void) { return 43; }\n");
+   result = tool_find_symbol("renamed_unique_symbol");
+   assert(result != NULL && strstr(result, "current_source.c:3") != NULL);
+   free(result);
+   result = tool_find_symbol("local_unique_symbol");
+   /* Exactly the words the exploration policy recognises as an indexed miss. */
+   assert(result != NULL && strcmp(result, "No symbol found for 'local_unique_symbol'") == 0);
+   free(result);
+
+   /* Without a delegate worktree, a session's tools ask about the checkout of
+    * the directory they run in (run_cmd_set_cwd), not the process's own. */
    assert(platform_setenv("AIMEE_DELEGATE_WORKTREE_ROOT", "") == 0);
-   unlink(path);
-   rmdir(tmpdir);
+   const char *init[] = {"git", "init", "-q", root, NULL};
+   char *init_out = NULL;
+   assert(safe_exec_capture(init, &init_out, 1024) == 0);
+   free(init_out);
+   run_cmd_set_cwd(root);
+   result = tool_find_symbol("renamed_unique_symbol");
+   assert(result != NULL && strstr(result, "current_source.c:3") != NULL);
+   free(result);
+   run_cmd_set_cwd(NULL);
+
+   assert(platform_setenv("XDG_CACHE_HOME", "") == 0);
+   remove_tree(root);
+   remove_tree(cache);
 }
 
 static void test_parse_openai_tool_calls(void)
@@ -4705,7 +4724,7 @@ int main(int argc, char **argv)
    test_tool_list_files();
    test_tool_grep_excludes_heavy_dirs();
    test_dispatch_tool_call();
-   test_source_authority_overlay_tools();
+   test_source_authority_local_code_tools();
    test_source_authority_tls_thread_isolation();
    test_parse_openai_tool_calls();
    test_path_traversal_rejected();

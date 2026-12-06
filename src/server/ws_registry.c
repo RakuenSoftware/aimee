@@ -161,6 +161,37 @@ int ws_reg_lookup(const char *ref, char *remote, size_t remote_cap)
    return entry_read(path, remote, remote_cap);
 }
 
+int ws_reg_each(int (*fn)(const char *ref, void *ctx), void *ctx)
+{
+   char dir[PATH_MAX];
+   if (!fn || state_dir(".registry", dir, sizeof(dir)) != 0)
+      return -1;
+   DIR *d = opendir(dir);
+   if (!d)
+      return errno == ENOENT ? 0 : -1;
+   int visited = 0;
+   struct dirent *e;
+   while ((e = readdir(d)) != NULL)
+   {
+      /* Entry names are refs with '/' stored as '%'; skip dot files and the
+       * temporaries entry_write leaves only across a crash. */
+      if (e->d_name[0] == '.' || strlen(e->d_name) > WS_REF_MAX)
+         continue;
+      char ref[WS_REF_MAX + 1];
+      size_t i = 0;
+      for (; e->d_name[i]; i++)
+         ref[i] = e->d_name[i] == '%' ? '/' : e->d_name[i];
+      ref[i] = 0;
+      if (!ws_scope_project_ref_valid(ref, i))
+         continue;
+      visited++;
+      if (fn(ref, ctx))
+         break;
+   }
+   closedir(d);
+   return visited;
+}
+
 int ws_reg_register(const char *ref, const char *remote)
 {
    if (!remote || !remote[0] || strlen(remote) >= WSREG_REMOTE_MAX || strchr(remote, ' ') ||

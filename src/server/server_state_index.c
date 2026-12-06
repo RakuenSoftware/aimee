@@ -302,6 +302,46 @@ int handle_index_span(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    return send_and_free(conn, resp);
 }
 
+/* The retained revisions of one published source file, newest first: memory
+ * keeps a file's superseded source as its record's earlier revisions, and
+ * this shows which, by digest and size, never the source. */
+int handle_index_history(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   const char *file_path;
+   if (jo_need_str(req, "file_path", &file_path) < 0 || !file_path[0])
+      return server_send_error(conn, "missing file_path", NULL);
+   char project_buf[MAX_PATH_LEN] = "";
+   const char *project = jo_str(req, "project", NULL);
+   if (!project || !project[0])
+   {
+      const char *cwd = jo_str(req, "cwd", NULL);
+      if (!cwd || server_active_project_from_cwd(cwd, project_buf, sizeof(project_buf)) != 0)
+         return server_send_error(conn, "scope_required: no active project", NULL);
+      project = project_buf;
+   }
+   int status = 0;
+   char *json = kb_client_index_history(project, file_path, &status);
+   cJSON *history = json ? cJSON_Parse(json) : NULL;
+   free(json);
+   if (!history)
+   {
+      aimee_log(LOG_WARN, "index", "history '%s' '%s': the index did not answer (http=%d)", project,
+                file_path, status);
+      return server_send_error(conn, "code index unavailable", NULL);
+   }
+   const char *error = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(history, "error"));
+   if (error)
+   {
+      int rc = server_send_error(conn, error, NULL);
+      cJSON_Delete(history);
+      return rc;
+   }
+   cJSON *resp = jo_ok();
+   cJSON_AddItemToObject(resp, "history", history);
+   return send_and_free(conn, resp);
+}
+
 /* One fused lexical+semantic query against the index. */
 static cJSON *hybrid_row(const char *query, const char *symbol, const char *project,
                          int all_projects, int max_results)

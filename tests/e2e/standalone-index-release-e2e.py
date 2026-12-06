@@ -5,6 +5,7 @@ Runs only against an owned aimee-e2e-server-* stack, or creates its own stack.
 Fixture source changes and dependency restarts are confined to that project.
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -85,15 +86,13 @@ def main():
         return api('/v1/memory/get', dict(id=str(memory_id)))[1].get('memory')
 
     def historical_source_count():
-        # Read-only SQL in the owned database; its own credential stays inside it.
-        sql = ("BEGIN READ ONLY; SELECT count(*) FROM server_code_file_versions WHERE project='" +
-               project + "' AND fingerprint=encode(sha256(convert_to('" +
-               first.replace("'", "''") + "','UTF8')),'hex'); COMMIT;")
-        command = ('export PGPASSWORD="$AIMEE_STORE_RUNTIME_PASSWORD" PGSSLMODE=require; '
-                   'exec psql -h 127.0.0.1 -U aimee_store_runtime -d aimee_store '
-                   '-X -At -v ON_ERROR_STOP=1')
-        result = matrix.command('docker', 'exec', '-i', args.store_db, 'sh', '-c', command, data=sql)
-        return next(int(line) for line in result.splitlines() if line.isdigit())
+        # Memory keeps each publication of a file as a revision of its record;
+        # count the retained revisions that hold the first committed source.
+        fingerprint = hashlib.sha256(first.encode('utf-8')).hexdigest()
+        status, body = api('/v1/index/history', dict(project=project, file_path='engine.c'))
+        if status != 200 or body.get('status') != 'ok':
+            raise RuntimeError('history unavailable: ' + str(body.get('error', status)))
+        return sum(1 for r in body['history']['revisions'] if r.get('source_version') == fingerprint)
 
     try:
         if owned:
@@ -135,9 +134,9 @@ git('add','.');git('commit','-qm','fixture');git('update-ref','refs/remotes/orig
         check('published span retains exact Unicode source', span.get('span', {}).get('content') == first)
         hybrid = query('hybrid', query='heliotrope_release_probe', graph_code_fusion_state='off')
         result = hybrid.get('results', [{}])[0].get('result', {})
-        check('hybrid uses the actual embedding provider', result.get('dense_state') == 'query_executed')
+        # Code vectors belong to aims-db; this index runs text and call-graph arms only.
+        check('hybrid runs no vector arm outside aims-db', result.get('dense_state') == 'unavailable')
         check('hybrid resolves source and instance graph policy', result.get('graph_code_fusion_state') == 'on' and any(h.get('file_path') == 'engine.c' for h in result.get('results', result.get('hits', []))))
-        check('complete embedding generation is ready', bool(result.get('index_generations')) and all(g.get('readiness') == 'ready' for g in result['index_generations']))
         investigation = query('investigate', query='heliotrope_release_probe')
         entries = investigation.get('results', [{}])[0].get('result', {}).get('results', [])
         check('investigation includes actual source and version', any('heliotrope_release_probe' in h.get('code', '') and h.get('generation', 0) > 0 for h in entries))
@@ -151,7 +150,7 @@ for a in [('add','.'),('commit','-qm','changed source'),('update-ref','refs/remo
         eventually('changed default branch automatically republishes', lambda: bool(query('find', identifier='release_changed').get('hits')))
         check('superseded definition unavailable in its current source file',
               not any(h.get('file_path') == 'engine.c' for h in query('find', identifier='release_engine').get('hits', [])))
-        check('superseded original code bytes remain in SQL history', historical_source_count() >= before)
+        check('superseded original code bytes remain in memory history', historical_source_count() >= before)
         check('code publication never changes personal memory', control_memory() == memory_before)
         embedder = expected_label + '-aimee-embedder-1'
         label = matrix.command('docker', 'inspect', '--format',
@@ -169,18 +168,12 @@ for a in [('add','.'),('commit','-qm','changed source'),('update-ref','refs/remo
                        lambda: 'provider_outage_probe' in query('span', file_path='engine.c',
                            line_start=1, line_end=3).get('span', {}).get('content', ''), 240)
             degraded = query('hybrid', query='provider_outage_probe').get('results', [{}])[0].get('result', {})
-            check('embedding outage preserves lexical retrieval with explicit degradation',
+            check('embedding outage leaves code retrieval unchanged',
                   degraded.get('dense_state') == 'unavailable' and
                   any(h.get('file_path') == 'engine.c' for h in degraded.get('results', [])))
         finally:
             matrix.command('docker', 'start', embedder)
-        def dense_recovered():
-            result = query('hybrid', query='provider_outage_probe').get('results', [{}])[0].get('result', {})
-            return (result.get('dense_state') == 'query_executed' and
-                    bool(result.get('index_generations')) and
-                    all(g.get('readiness') == 'ready' for g in result['index_generations']))
-        eventually('provider recovery rebuilds missing vectors at the same Git commit', dense_recovered, 240)
-        check('embedding recovery retains original source history', historical_source_count() >= before)
+        check('embedder outage retains original source history', historical_source_count() >= before)
         matrix.command('docker', 'stop', args.store_db)
         try:
             status, failed = api('/v1/sessions/create', dict(client_type='index-readiness-outage'))

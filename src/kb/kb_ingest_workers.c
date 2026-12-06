@@ -38,7 +38,7 @@
 #include "modules/kb/c/db_postgres.h"
 #include "modules/kb/c/lifecycle.h"
 #include "modules/kb/c/pgvec_kb_service.h"
-#include "code_collect.h" /* git_resolve_default_sha, code_index_source_is_worktree */
+#include "code_collect.h" /* git_resolve_default_sha */
 #include "kb_doc_hash.h"
 #include "integrity.h"
 #include "memory.h"
@@ -206,8 +206,7 @@ static void kbiw_process_job(const kb_store_kb_ingest_job_t *job)
     * ran -- and a later failure would leave that claim standing, so every
     * !force scan would skip a project that was never ingested. */
    char scanned_sha[128] = "";
-   if (!code_index_source_is_worktree() &&
-       git_resolve_default_sha(job->root_path, scanned_sha, sizeof(scanned_sha)) == 0 &&
+   if (git_resolve_default_sha(job->root_path, scanned_sha, sizeof(scanned_sha)) == 0 &&
        scanned_sha[0])
    {
       char sha_key[320];

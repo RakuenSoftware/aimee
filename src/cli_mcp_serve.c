@@ -5,6 +5,7 @@
  * over the Unix socket. If the server disconnects, it reconnects
  * transparently. */
 #include "aimee_home.h"
+#include "code_local_tools.h"
 #include "cli_client.h"
 #include "cli_mcp_serve.h"
 #include "client_constants.h"
@@ -686,6 +687,21 @@ static void handle_tools_call(cJSON *id, cJSON *req)
    {
       mcp_error(id, -32601, "Tool is not registered on this MCP-only capability surface");
       return;
+   }
+
+   /* Code intelligence is answered here, from the local index of the checkout
+    * this session works in: its branch, uncommitted and untracked edits. The
+    * server's index holds default branches only (for memory), so it answers just
+    * what code_local_tool_call declines: scope=all, another project, and the
+    * graph analytics. */
+   {
+      char cwd[MAX_PATH_LEN] = "";
+      cJSON *local = getcwd(cwd, sizeof(cwd)) ? code_local_tool_call(tool, args, cwd) : NULL;
+      if (local)
+      {
+         mcp_respond(id, local);
+         return;
+      }
    }
 
    /* A remote bridge only needs the detached-workspace long poll once an

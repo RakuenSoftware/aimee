@@ -428,8 +428,8 @@
     {
       "target": "unit-test-kb-http-routes",
       "source": "src/tests/test_kb_http_routes.c",
-      "sha256": "6c3daafb7afd3383077bd6e9b19bf02c57df94c55b7d0865033d7c17421f11bb",
-      "assert_calls": 1291,
+      "sha256": "5d4a82b0fef49ea48f63e1116feaa209a5ef84163739b4cbc998373b68a07340",
+      "assert_calls": 1289,
       "test_functions": [
         "test_health",
         "test_health_ex_rich",
@@ -516,7 +516,6 @@
         "test_blast_radius_ok",
         "test_code_scan_skips_unchanged_branch",
         "test_code_scan_runs_on_branch_move",
-        "test_code_scan_worktree_ignores_sha",
         "test_code_scan_installs_hook",
         "test_code_scan_ok",
         "test_code_project_lifecycle_routes",
@@ -800,17 +799,23 @@
         {
           "sha256": "fa2faaac175da1cc4a2e680217280822a7c42ef7db0901b202cce31cd7839a48",
           "reason": "Before obsolete subject-erasure route removal"
+        },
+        {
+          "sha256": "6c3daafb7afd3383077bd6e9b19bf02c57df94c55b7d0865033d7c17421f11bb",
+          "reason": "Before the AIMEE_CODE_INDEX_SOURCE=worktree opt-in was removed (1.2.0)"
         }
       ],
       "merge_review": "Ouroboros ring names, current route fixtures and removed stale stubs reviewed; current assertion count stays 1291. Exact pre-merge source and assertion inventory remain recorded.",
-      "retired_test_functions_in_this_revision": [],
+      "retired_test_functions_in_this_revision": [
+        "test_code_scan_worktree_ignores_sha"
+      ],
       "pre_merge_reference": {
         "commit": "01b6cd29b41d061bbf535c868ff07c47b8d4d0fd",
         "path": "src/tests/test_kb_http_routes.c",
         "sha256": "7a81904c468d0d805eeb70718826128cf21067a6c85bcc9ab40c5bfe445db2be",
         "meaning": "Exact pre-merge source is retained in Git; current fixture follows current canonical/ring interfaces and explicit retired API exclusions."
       },
-      "boundary_review": "Only removed obsolete deletion assertions/stubs and added a focused absence check for the retired routes. Existing memory compatibility assertions remain opt-in and otherwise unchanged."
+      "boundary_review": "1.2.0 removes the AIMEE_CODE_INDEX_SOURCE=worktree opt-in (memory holds default branches only), so the test of its SHA-gate bypass and its stub go; two assertions removed. Memory compatibility assertions are unchanged and stay opt-in."
     },
     {
       "target": "unit-test-workflow-transport",

@@ -94,19 +94,24 @@ aimee memory get <id>
 ## Code Index
 
 ```
-aimee index find <symbol>
-aimee index list
+aimee index find <symbol>     # in this checkout
+aimee index scan              # this checkout's local index
+aimee index list              # projects in memory's index (default branches)
 ```
 
-For delegates, the code index is authoritative for discovery: use it to find
-symbols, likely files, and broader structure before falling back to broad shell
-search. Current source is authoritative for file contents. Source packets from
-`--files`, `--context-file`, `--context-dir`, and same-worktree `read_file`
-results override indexed snippets when they differ; index-backed tool results
-may include freshness metadata such as `source_packet_current` or
-`worktree_differs_from_main`. Main checkouts are re-indexed when their HEAD
-differs from the last successfully indexed HEAD; the marker advances only after
-the KB scan succeeds.
+There are two code indexes. Code questions while working (`aimee index`, the
+MCP code tools and a delegate's `code_search` and `find_symbol`) go to the
+**local index** of the checkout they run in: a delegate's worktree, otherwise
+the current directory's checkout. It covers the branch as it stands, uncommitted
+and untracked edits included. It is parsed with tree-sitter, searched by BM25,
+kept under `~/.cache/aimee/code-index/`, and refreshed on each query by
+re-parsing only files whose size, mtime or inode changed. Nothing in it leaves
+the machine.
+
+The server's index is part of memory. It holds each project's default branch
+only, so memories can link to code, and it answers only `--scope all`,
+`--remote`, questions about another project and the graph analytics. Semantic
+questions go to memory (`search_memory`); the local index has no vectors.
 
 ---
 

@@ -85,7 +85,6 @@ __attribute__((weak)) int server_agent_management_set_enabled(const char *name, 
 #include "modules/workspace/workspace_scope.h" /* ws_scope_user_root — project workspace root */
 #include "server_session_control.h"
 #include "webchat_live.h" /* db1_webchat_live_get — the browser's live-turn poll */
-#include "index.h"        /* index_scan_project after a webuser clone (WP-D) */
 #include "kb_client.h"    /* kb_client_index_scan — push webuser clones into aimee-kb */
 #include "aimee_home.h"   /* aimee_home — proposal artifact dir for /v1/dev/submit */
 #include <math.h>         /* isfinite — validate the /v1/dev/submit budget cap */
@@ -1703,6 +1702,7 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/index/verify", NULL, RM_EXACT, "index.verify", 0, rh_dispatch_op},
     {"POST", "/v1/index/structure", NULL, RM_EXACT, "index.structure", 0, rh_dispatch_op},
     {"POST", "/v1/index/span", NULL, RM_EXACT, "index.span", 0, rh_dispatch_op},
+    {"POST", "/v1/index/history", NULL, RM_EXACT, "index.history", 0, rh_dispatch_op},
     {"POST", "/v1/index/investigate", NULL, RM_EXACT, "index.investigate", 0, rh_dispatch_op},
     {"POST", "/v1/index/hybrid", NULL, RM_EXACT, "index.hybrid", 0, rh_dispatch_op},
     {"POST", "/v1/index/find_callers", NULL, RM_EXACT, "index.find_callers", 0, rh_dispatch_op},
