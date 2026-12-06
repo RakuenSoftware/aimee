@@ -744,7 +744,7 @@ cJSON *handle_git_pr(cJSON *args)
    cJSON *jaction = cJSON_GetObjectItemCaseSensitive(args, "action");
    if (!cJSON_IsString(jaction))
       return mcp_text("error: 'action' parameter is required "
-                      "(create/view/list/edit/checks/merge_status/merge)");
+                      "(create/view/list/edit/checks/failures/merge_status/merge)");
 
    const char *action = jaction->valuestring;
    int watch_checks = 0;
@@ -1428,5 +1428,5 @@ cJSON *handle_git_pr(cJSON *args)
       return pr_ready(args);
 
    return mcp_text("error: unknown action. Use "
-                   "create/view/list/edit/checks/watch/merge_status/merge/wait/ready");
+                   "create/view/list/edit/checks/failures/watch/merge_status/merge/wait/ready");
 }

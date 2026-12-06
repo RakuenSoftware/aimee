@@ -1,5 +1,23 @@
 # What's new
 
+## After 1.2.0
+
+- **The dashboard's administrator can save the memory backend.** The browser forwarded
+  configuration saves without the signed-in account, so the server refused the appliance
+  administrator's own save of the administrator-reserved memory backend, and the panel showed only
+  `save failed (502)`. Saves now carry the account. A refusal is a 403 with the server's reason.
+- **Agents can read why CI failed.** `aimee git pr failures number=N` (the `git_pr` tool's
+  `action=failures`) names each failed job, the step that failed and the tail of its log. It is
+  now listed in the CLI help and in every tool schema that lists PR actions. See
+  [Git](modules/git.md#why-ci-failed).
+
+## 1.2.0: code is memory
+
+A clean install, not an upgrade: the Server's code index moves into aims-db memory (default
+branches only), the thin client keeps a local tree-sitter index of the checkout it works in, and a
+Qdrant `aimee-vectors` service joins both stacks. See the
+[1.2.0 release notes](releases/v1.2.0/RELEASE_NOTES.md).
+
 ## After 1.0.2: memory leaves the application image
 
 This is the largest change since [1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2).

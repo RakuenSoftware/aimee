@@ -928,8 +928,9 @@ Subcommands:
   stash <action>   push/pop/apply/list/drop
   tag <action>     create/list/delete
   log / diff       History and diff summaries
-  pr <action>      create/view/list/edit/checks/merge_status/merge/ready
-                   (create writes its own title and body from your commits)
+  pr <action>      create/view/list/edit/checks/failures/merge_status/merge/ready
+                   (create writes its own title and body from your commits;
+                   failures names each failed job, its failed step and log tail)
   issue list       Open issues
   clone <url>      Clone a repository
   verify           Verify the current changes before merge

@@ -153,7 +153,9 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		body, _ := json.Marshal(map[string]interface{}{"key": req.Key, "value": req.Value})
-		st, data, err := s.v1Request(ctx, http.MethodPost, "/v1/config/set", body)
+		// Forward the signed-in account, as /api/config/set does, so keys the
+		// server reserves for the appliance administrator are judged against it.
+		st, data, err := s.v1RequestWebuser(ctx, currentUser(r), http.MethodPost, "/v1/config/set", body)
 		if err != nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "aimee-server unavailable")
 			return

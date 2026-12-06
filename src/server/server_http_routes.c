@@ -1271,6 +1271,15 @@ int rh_dispatch_op(const route_req_t *rq, char *resp, int cap)
          return err_json(resp, cap, 403,
                          "roundtable changes require the authenticated appliance administrator");
       }
+      /* The memory backend is reserved the same way; refuse it here too so the
+       * caller sees 403 rather than the bridge's generic error status. */
+      if (key && (!strncmp(key, "memory.backend", 14) || !strncmp(key, "memory_backend", 14)) &&
+          !route_roundtable_mutation_authorized(server_http_identity_principal()))
+      {
+         cJSON_Delete(req);
+         return err_json(resp, cap, 403,
+                         "memory backend changes require the appliance administrator");
+      }
    }
    /* method is server-set from the matched row, never the client body. */
    cJSON_DeleteItemFromObjectCaseSensitive(req, "method");

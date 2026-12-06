@@ -31,7 +31,7 @@ Call these directly without CLI. All available via the MCP server.
 | `git_branch action [name] [base]` | create/switch/list/delete/claim/orphan |
 | `git_log [count] [ref] [diff_stat]` | Commit log |
 | `git_diff_summary [ref] [stat_only] [files]` | Diff summary |
-| `git_pr action [title] [body] [number] [base]` | create/view/list/edit/checks/watch/merge_status/merge/**ready**. `create` derives title+body from your commits when omitted; `ready` = sync + push + open the PR |
+| `git_pr action [title] [body] [number] [base]` | create/view/list/edit/checks/**failures**/watch/merge_status/merge/**ready**. `failures` names each failed CI job, the step that failed and the tail of its log. `create` derives title+body from your commits when omitted; `ready` = sync + push + open the PR |
 | `git_pull [rebase]` | Pull from remote |
 | `git_clone url [path] [branch] [depth]` | Clone repo |
 | `git_stash action [message] [index]` | push/pop/apply/list/drop |
@@ -212,7 +212,8 @@ aimee git commit "fix: short description"
 aimee git push
 aimee git sync                         # fetch + rebase onto the base branch
 aimee git pr create base=testing       # title and body written from the commits
-aimee git pr checks number=123 wait=true
+aimee git pr checks number=123        # one snapshot; run it again to poll
+aimee git pr failures number=123      # failed jobs, failed step, log tail
 aimee git pr merge number=123
 ```
 

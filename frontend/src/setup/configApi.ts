@@ -51,16 +51,18 @@ export async function saveConfigValue(
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ key, value }),
     });
-    let data: { error?: string; value?: unknown } = {};
+    let data: { error?: string; message?: string; status?: string; value?: unknown } = {};
     try {
-      data = (await r.json()) as { error?: string; value?: unknown };
+      data = (await r.json()) as { error?: string; message?: string; status?: string; value?: unknown };
     } catch {
       /* empty/invalid body — fall through to status check */
     }
-    if (r.status >= 200 && r.status < 300 && !data.error) {
+    if (r.status >= 200 && r.status < 300 && !data.error && data.status !== 'error') {
       return { ok: true, value: data.value !== undefined ? data.value : value };
     }
-    return { ok: false, error: data.error || `save failed (${r.status})` };
+    // The server reports refusals as {"status":"error","message":...}.
+    const reason = data.error || (data.status === 'error' ? data.message : undefined);
+    return { ok: false, error: reason || `save failed (${r.status})` };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'network error' };
   }
