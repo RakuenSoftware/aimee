@@ -51,12 +51,6 @@ surfaces where declared. Paths are resolved beneath approved roots, file permiss
 and logs omit credentials. Optimistic `version` checks prevent one actor from silently overwriting
 another actor's reviewed configuration update or replacing a newer complete snapshot.
 
-A few keys are reserved for the appliance administrator: `memory.backend` (and its flat
-`memory_backend*` aliases) and `roundtable.*`. The server accepts them only from the account that
-replaced the generated first-boot login, asserted by the browser proxy over the root-attested socket,
-and refuses anyone else with 403. A shell, delegate or agent on the local socket is attributed to its
-uid and cannot change them.
-
 ## Supported journeys
 
 On startup the module parses one file, applies defaults, validates the complete tree, and publishes a
