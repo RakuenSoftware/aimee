@@ -764,3 +764,32 @@ func TestApprovedLegacyShellBadgeFailureRequiresCompleteEvidence(t *testing.T) {
 		t.Fatal("legacy identity/trailer checks not proven")
 	}
 }
+
+// Rejected PRs are examined while the walk reads on; a later page that cannot
+// be read does not hide a denial an earlier page already produced.
+func TestALaterUnreadablePageDoesNotHideAnEarlierDenial(t *testing.T) {
+	data := fixture()
+	issues := []any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})}
+	for i := 1; i < 100; i++ {
+		issues = append(issues, issue(i, nil))
+	}
+	data[catalogPath] = encoded(issues)
+	data["link:"+catalogPath] = []byte(`<https://api.github.com/repositories/1/issues?after=c2>; rel="next"`)
+	data["pulls/3051"] = []byte(`{"number":3051,"commits":1,"merge_commit_sha":null,"base":{"sha":"cccccccccccccccccccccccccccccccccccccccc"},"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`)
+	data["compare/"+strings.Repeat("c", 40)+"..."+strings.Repeat("a", 40)+"?per_page=100&page=1"] = encoded(map[string]any{"total_commits": 1, "commits": []any{humanCommit(head)}})
+	// Page two (after=c2) is absent: its read fails, as a production read
+	// does, with an execution error.
+	c := checker(t, data)
+	list := c.List
+	c.List = func(ctx context.Context, path string) ([]byte, string, error) {
+		b, link, err := list(ctx, path)
+		if err != nil {
+			return nil, "", &ExecutionError{Code: "api_read", Message: err.Error()}
+		}
+		return b, link, nil
+	}
+	err := c.CheckRange(context.Background(), base, head)
+	if err == nil || !strings.Contains(err.Error(), "rejected PR #3051") {
+		t.Fatalf("an unreadable later page hid the denial: %v", err)
+	}
+}
