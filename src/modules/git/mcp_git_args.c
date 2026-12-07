@@ -25,8 +25,8 @@
  *  - no_session_redirect: set by the CLI's verify framing and by the server's
  *    own mirror reconstruction (dispatch_git_tool_inner) to pin the resolved
  *    checkout. */
-static const char *const transport_keys[] = {"path", "cwd", "project", "command",
-                                             "no_session_redirect", NULL};
+static const char *const transport_keys[] = {
+    "path", "cwd", "project", "command", "no_session_redirect", NULL};
 
 #define KEYS(...)                                                                                  \
    (const char *const[])                                                                           \
