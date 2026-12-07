@@ -26,6 +26,7 @@
 #include "cJSON.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -186,6 +187,19 @@ static void attn_emit_updated_input(cJSON *updated)
       free(json);
    }
    cJSON_Delete(out);
+}
+
+/* Every isolation refusal says why: "isolation failed" alone gave a session no
+ * way to tell what to change. */
+static void attn_isolation_refused(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void attn_isolation_refused(const char *fmt, ...)
+{
+   char why[1200];
+   va_list ap;
+   va_start(ap, fmt);
+   vsnprintf(why, sizeof why, fmt, ap);
+   va_end(ap);
+   fprintf(stderr, "aimee: session workspace isolation refused this tool call: %s\n", why);
 }
 
 double attn_score(const attn_record_t *recs, int n, const char *path, long now_ts)
@@ -1769,7 +1783,8 @@ int handle_attention_guard(void)
                       : 1;
    if (route_rc == -2 || route_rc == -3)
    {
-      fprintf(stderr, "aimee: internal session workspace isolation failed; tool call blocked\n");
+      const char *why = client_session_worktree_refusal();
+      attn_isolation_refused("%s", why ? why : "the session worktree could not be prepared");
       cJSON_Delete(hook);
       free(stdin_data);
       return 2;
@@ -1833,8 +1848,12 @@ int handle_attention_guard(void)
                 resolved && attn_git_shares_foreign_session_history(gitdir, defref, gitown);
             if (attn_unregistered_lineage_blocked(resolved, foreign))
             {
-               fputs("aimee: internal session workspace isolation failed; tool call blocked\n",
-                     stderr);
+               attn_isolation_refused(
+                   "%s is not a registered session worktree and its branch '%s' %s; start the "
+                   "session in its own worktree (aimee launch or the client's worktree tool)",
+                   gitdir, gitown,
+                   resolved ? "carries another session's history"
+                            : "cannot be checked against the default branch");
                cJSON_Delete(updated_input);
                cJSON_Delete(hook);
                free(stdin_data);
@@ -1844,8 +1863,9 @@ int handle_attention_guard(void)
          else if (reg_state == 2 && base[0] &&
                   attn_session_branch_blocked(base, defbr, parent_registered))
          {
-            fputs("aimee: internal session workspace isolation failed; tool call blocked\n",
-                  stderr);
+            attn_isolation_refused("the session worktree %s was rooted on '%s', which is neither "
+                                   "the default branch '%s' nor a registered parent session",
+                                   gitdir, base, defbr);
             cJSON_Delete(updated_input);
             cJSON_Delete(hook);
             free(stdin_data);
@@ -1857,7 +1877,8 @@ int handle_attention_guard(void)
        * isolation check below only sees the cwd for a Bash call. */
       if (bash_cmd && bash_cmd[0] && attn_bash_escapes_worktree(bash_cmd, cwd))
       {
-         fputs("aimee: internal session workspace isolation failed; tool call blocked\n", stderr);
+         attn_isolation_refused("the command changes files outside this session's worktree %s",
+                                cwd);
          cJSON_Delete(updated_input);
          cJSON_Delete(hook);
          free(stdin_data);
@@ -1866,7 +1887,9 @@ int handle_attention_guard(void)
 
       if (attn_session_isolation_blocked(op, fp, cwd, sid))
       {
-         fputs("aimee: internal session workspace isolation failed; tool call blocked\n", stderr);
+         attn_isolation_refused("a change to %s is outside an Aimee session worktree; changes "
+                                "are made in this session's own worktree",
+                                fp && fp[0] ? fp : cwd);
          cJSON_Delete(updated_input);
          cJSON_Delete(hook);
          free(stdin_data);

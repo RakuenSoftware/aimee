@@ -10,6 +10,7 @@
 #include "aimee_git_command.h"
 #include "session_worktree_key.h"
 #include <errno.h>
+#include <stdarg.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,16 @@
 #include <time.h>
 #endif
 
+/* Why the last routing or provisioning call on this thread refused (-2/-3).
+ * The hook puts this in its denial: "isolation failed" alone left the session
+ * with no way to tell what to change. */
+static _Thread_local char csw_reason[1024];
+
+const char *client_session_worktree_refusal(void)
+{
+   return csw_reason[0] ? csw_reason : NULL;
+}
+
 void client_session_worktree_key(const char *sid, char *out, size_t cap)
 {
    /* One derivation, shared with the server (session_worktree_key.c). This used
@@ -32,6 +43,18 @@ void client_session_worktree_key(const char *sid, char *out, size_t cap)
 }
 
 #ifndef _WIN32
+
+static int csw_refuse(int rc, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static int csw_refuse(int rc, const char *fmt, ...)
+{
+   va_list ap;
+   va_start(ap, fmt);
+   vsnprintf(csw_reason, sizeof csw_reason, fmt, ap);
+   va_end(ap);
+   fprintf(stderr, "aimee: %s\n", csw_reason);
+   return rc;
+}
+
 /* --- Session-id rendezvous -------------------------------------------------
  *
  * Every process of one agent session must agree on the session id, because the
@@ -698,16 +721,16 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
 
    if (csw_exclude_worktree_store(git_root) != 0)
    {
-      fprintf(stderr, "aimee: could not hide the internal session workspace store\n");
-      return -2;
+      return csw_refuse(-2, "could not hide the internal session workspace store in %s",
+                        git_root);
    }
 
    char wt[4200];
    if (snprintf(wt, sizeof wt, "%s/.aimee/worktrees/%s/main", git_root, key) >= (int)sizeof wt)
-      return -2;
+      return csw_refuse(-2, "the session worktree path under %s is too long", git_root);
    char branch[128];
    if (snprintf(branch, sizeof branch, "aimee/session/%s", key) >= (int)sizeof branch)
-      return -2;
+      return csw_refuse(-2, "the session branch name for key %s is too long", key);
 
    struct stat st;
    int created = 0;
@@ -721,17 +744,18 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
       {
          /* Deliberately NOT falling back to the checkout's current branch: that
           * is how a session inherits another session's work as its base. */
-         fprintf(stderr,
-                 "aimee: cannot resolve the session worktree base for '%s'. The default is the "
-                 "REMOTE default branch (origin/HEAD); it is unset or unreachable here. Fix the "
-                 "remote (git remote set-head origin -a) or set AIMEE_SESSION_WORKTREE_BASE to an "
-                 "explicit ref.\n",
-                 git_root);
-         return -2;
+         return csw_refuse(
+             -2,
+             "cannot resolve the session worktree base for '%s'. The default is the "
+             "REMOTE default branch (origin/HEAD); it is unset or unreachable here. Fix the "
+             "remote (git remote set-head origin -a) or set AIMEE_SESSION_WORKTREE_BASE to an "
+             "explicit ref.",
+             git_root);
       }
       /* A base ref that begins with '-' would be parsed as a git option. */
       if (base_ref[0] == '-')
-         return -2;
+         return csw_refuse(-2, "the session worktree base '%s' looks like a git option",
+                           base_ref);
 
       /* Prune stale registrations (a worktree dir removed out-of-band leaves an
        * entry under .git/worktrees that makes `worktree add` fail), then create
@@ -754,8 +778,9 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
    }
    if (stat(wt, &st) != 0 || !S_ISDIR(st.st_mode))
    {
-      fprintf(stderr, "aimee: failed to create the session worktree at %s\n", wt);
-      return -2; /* don't hand the caller a path that isn't there */
+      /* don't hand the caller a path that isn't there */
+      return csw_refuse(-2, "failed to create the session worktree at %s (branch %s)", wt,
+                        branch);
    }
 
    /* A user-selected feature/release base may already contain the exact
@@ -794,9 +819,8 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
             (void)csw_git(abort_argv, NULL, 0);
             (void)csw_git(remove_argv, NULL, 0);
             (void)csw_git(branch_argv, NULL, 0);
-            fprintf(stderr, "aimee: the requested session base could not incorporate the latest "
-                            "default branch without conflicts; no client was started\n");
-            return -2;
+            return csw_refuse(-2, "the requested session base could not incorporate the latest "
+                                  "default branch without conflicts; no client was started");
          }
       }
    }
@@ -830,14 +854,15 @@ int client_session_worktree_ensure_at(const char *sid, const char *cwd, char *ou
    if (csw_git_common_dir(source, common_dir, sizeof common_dir) != 0 ||
        snprintf(lock_path, sizeof lock_path, "%s/aimee-session-worktrees.lock", common_dir) >=
            (int)sizeof lock_path)
-      return -2;
+      return csw_refuse(-2, "cannot find the git common directory of %s", source);
    int lock_fd = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
    if (lock_fd < 0 || flock(lock_fd, LOCK_EX) != 0)
    {
+      int error = errno;
       if (lock_fd >= 0)
          close(lock_fd);
-      fprintf(stderr, "aimee: could not lock session worktree provisioning for %s\n", source);
-      return -2;
+      return csw_refuse(-2, "could not lock session worktree provisioning for %s: %s", source,
+                        strerror(error));
    }
    int rc = csw_ensure_at_unlocked(sid, cwd, out, cap);
    (void)flock(lock_fd, LOCK_UN);
@@ -906,6 +931,20 @@ static int csw_is_foreign_worktree(const char *path, const char *sid)
    return !key[0] || strlen(key) != n || strncmp(m, key, n) != 0;
 }
 
+/* Whether `path` lies in the same Aimee-managed worktree as `cwd`: both carry
+ * the marker and agree up to the end of the key segment. */
+static int csw_same_managed_tree(const char *path, const char *cwd)
+{
+   const char *pm = path ? strstr(path, "/.aimee/worktrees/") : NULL;
+   const char *cm = cwd ? strstr(cwd, "/.aimee/worktrees/") : NULL;
+   if (!pm || !cm || pm - path != cm - cwd)
+      return 0;
+   const char *pk = pm + strlen("/.aimee/worktrees/");
+   const char *ps = strchr(pk, '/');
+   size_t n = (size_t)((ps ? ps : pk + strlen(pk)) - path);
+   return strncmp(path, cwd, n) == 0 && (cwd[n] == '\0' || cwd[n] == '/');
+}
+
 static int csw_has_native_worktree_marker(const char *path)
 {
    return path && (strstr(path, "/.claude/worktrees/") || strstr(path, "/.codex/worktrees/"));
@@ -935,11 +974,25 @@ int client_session_worktree_route_path(const char *sid, const char *cwd, const c
       return 1; /* Routing is disabled, including existing session mappings. */
 
    out[0] = '\0';
-   char target[8192];
-   if (csw_normalize(cwd, input, target, sizeof target) != 0)
-      return -2;
-   if (csw_is_foreign_worktree(target, sid) || csw_is_foreign_native_path(target, cwd, sid))
-      return -3;
+   csw_reason[0] = '\0';
+   char target[8192], here[8192];
+   if (csw_normalize(cwd, input, target, sizeof target) != 0 ||
+       csw_normalize(cwd, NULL, here, sizeof here) != 0)
+      return csw_refuse(-2, "cannot resolve '%s' against the working directory %s",
+                        input && input[0] ? input : ".", cwd ? cwd : "(none)");
+   /* Only a path that NAMES another session's tree is refused. Standing in one
+    * (its cwd itself, or a relative path inside it) routes to this session's own
+    * worktree at the same repository-relative place, as the header promises;
+    * refusing that too left a session that had wandered in unable to run even
+    * `cd` to leave. */
+   int standing_in = !(input && input[0] == '/') && csw_same_managed_tree(target, here);
+   if ((csw_is_foreign_worktree(target, sid) && !standing_in) ||
+       csw_is_foreign_native_path(target, cwd, sid))
+      return csw_refuse(-3,
+                        "'%s' is inside another session's worktree; sessions may not use each "
+                        "other's checkouts. Name the path in this session's worktree or the "
+                        "repository instead",
+                        target);
 
    /* Decide whether the target belongs to this repository before provisioning
     * anything. External paths (for example a read from a client-owned memory
@@ -980,7 +1033,7 @@ int client_session_worktree_route_path(const char *sid, const char *cwd, const c
     * to its top-level checkout, but must land at the same repository-relative
     * location in this session's checkout. */
    if (snprintf(out, cap, "%s%s", wt, relative) >= (int)cap)
-      return -2;
+      return csw_refuse(-2, "the routed path %s%s is too long", wt, relative);
    return 0;
 }
 
@@ -1027,8 +1080,12 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
    if (aimee_git_command(command))
       return 1; /* Git request target is authoritative; the server owns Git policy. */
 
+   csw_reason[0] = '\0';
    if (csw_is_foreign_worktree(command, sid))
-      return -3;
+      return csw_refuse(-3,
+                        "the command names another session's worktree (%.200s); sessions may "
+                        "not use each other's checkouts",
+                        strstr(command, "/.aimee/worktrees/"));
    char source[4096], top[4096];
    int owned = 0;
    if (csw_repo_context(cwd, sid, source, sizeof source, top, sizeof top, &owned) != 0)
@@ -1056,7 +1113,8 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
          }
       }
       if (foreign)
-         return -3;
+         return csw_refuse(-3, "the command names another client session's native worktree; "
+                               "sessions may not use each other's checkouts");
    }
    char mapped_cwd[8192];
    int rc = client_session_worktree_route_path(sid, cwd, NULL, mapped_cwd, sizeof mapped_cwd);
@@ -1065,7 +1123,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
    char quoted[16384], prefix[16416];
    if (csw_shell_quote(mapped_cwd, quoted, sizeof quoted) != 0 ||
        snprintf(prefix, sizeof prefix, "cd -- %s && ", quoted) >= (int)sizeof prefix)
-      return -2;
+      return csw_refuse(-2, "the routed working directory %s is too long to quote", mapped_cwd);
    if (strncmp(command, prefix, strlen(prefix)) == 0)
    {
       snprintf(out, cap, "%s", command);
@@ -1104,7 +1162,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
       {
          size_t n = strlen(wt);
          if (used + n >= sizeof remapped)
-            return -2;
+            return csw_refuse(-2, "the routed command is too long");
          memcpy(remapped + used, wt, n);
          used += n;
          p += from_n;
@@ -1112,7 +1170,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
       else
       {
          if (used + 1 >= sizeof remapped)
-            return -2;
+            return csw_refuse(-2, "the routed command is too long");
          remapped[used++] = *p++;
       }
    }
@@ -1125,7 +1183,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
    }
 
    if (snprintf(out, cap, "cd -- %s && %s", quoted, remapped) >= (int)cap)
-      return -2;
+      return csw_refuse(-2, "the routed command is too long");
    return 0;
 }
 
@@ -1176,6 +1234,7 @@ int client_session_worktree_route_patch(const char *sid, const char *cwd, const 
       return -2;
    if (!client_config_bool("require_session_worktree", 1))
       return 1; /* Routing is disabled, including existing session mappings. */
+   csw_reason[0] = '\0';
 
    static const char *const leaders[] = {
        "*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ", NULL};
@@ -1204,7 +1263,7 @@ int client_session_worktree_route_patch(const char *sid, const char *cwd, const 
          char raw[8192], mapped[8192], relative[8192];
          size_t n = line_n - leader_n;
          if (n >= sizeof raw)
-            return -2;
+            return csw_refuse(-2, "a patch path is too long");
          memcpy(raw, path, n);
          raw[n] = '\0';
          int rc = client_session_worktree_route_path(sid, cwd, raw, mapped, sizeof mapped);
@@ -1213,10 +1272,10 @@ int client_session_worktree_route_patch(const char *sid, const char *cwd, const 
          if (rc == 0)
          {
             if (csw_relative(cwd, mapped, relative, sizeof relative) != 0)
-               return -2;
+               return csw_refuse(-2, "cannot express %s relative to %s", mapped, cwd);
             int wrote = snprintf(out + used, cap - used, "%.*s%s", (int)leader_n, line, relative);
             if (wrote < 0 || (size_t)wrote >= cap - used)
-               return -2;
+               return csw_refuse(-2, "the routed patch is too long");
             used += (size_t)wrote;
             changed = 1;
             line_routed = 1;
@@ -1225,14 +1284,14 @@ int client_session_worktree_route_patch(const char *sid, const char *cwd, const 
       if (!line_routed)
       {
          if (used + line_n + 1 >= cap)
-            return -2;
+            return csw_refuse(-2, "the routed patch is too long");
          memcpy(out + used, line, line_n);
          used += line_n;
       }
       if (end)
       {
          if (used + 2 > cap)
-            return -2;
+            return csw_refuse(-2, "the routed patch is too long");
          out[used++] = '\n';
          line = end + 1;
       }
