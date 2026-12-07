@@ -2013,6 +2013,11 @@ static cJSON *dispatch_git_tool_inner(server_ctx_t *ctx, server_conn_t *conn, co
 static cJSON *dispatch_git_tool(server_ctx_t *ctx, server_conn_t *conn, const char *tool,
                                 cJSON *args, const char *sid)
 {
+   /* Before any state changes: an argument the tool does not take is refused,
+    * not ignored (a dropped --dry-run once pushed for real). */
+   cJSON *refused = mcp_git_refuse_unknown_args(tool, args);
+   if (refused)
+      return refused;
    char previous_cwd[MAX_PATH_LEN], previous_session[128] = "";
    const char *cwd = run_cmd_get_cwd();
    snprintf(previous_cwd, sizeof previous_cwd, "%s", cwd ? cwd : "");

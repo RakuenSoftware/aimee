@@ -782,6 +782,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-dense-vector-scope \
                $(TESTPREFIX)/unit-test-mcp-roundtable-contract \
                $(TESTPREFIX)/unit-test-mcp-delegate-contract \
+               $(TESTPREFIX)/unit-test-mcp-git-args-contract \
                $(TESTPREFIX)/unit-test-server-mcp-delegate \
                $(TESTPREFIX)/unit-test-server-mcp-git-scope \
                $(TESTPREFIX)/unit-test-workspace-prune-dead \
@@ -5978,6 +5979,12 @@ $(TESTPREFIX)/unit-test-mcp-delegate-contract: $(OBJDIR)/tests/test_mcp_delegate
                                      $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
+$(TESTPREFIX)/unit-test-mcp-git-args-contract: $(OBJDIR)/tests/test_mcp_git_args_contract.o \
+                                     $(OBJDIR)/modules/protocols/mcp/mcp_tools.o \
+                                     $(OBJDIR)/modules/git/mcp_git_args.o \
+                                     $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS)
+	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
+
 $(TESTPREFIX)/unit-test-kb-dense-vector-scope: $(OBJDIR)/tests/test_kb_dense_vector_scope.o \
                                      $(OBJDIR)/kb/kb.o $(KB_TEST_OBJS) $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
@@ -6753,7 +6760,7 @@ $(TESTPREFIX)/unit-test-server-native-cache: $(OBJDIR)/tests/test_server_native_
 $(OBJDIR)/tests/server_mcp_git_scope_subject.o: server/server_mcp.c agent_help_data.h
 	@mkdir -p $(dir $@)
 	$(CC) $(C_FLAGS) -ffunction-sections -fdata-sections -c -o $@ $<
-$(TESTPREFIX)/unit-test-server-mcp-git-scope: $(OBJDIR)/tests/test_server_mcp_git_scope.o $(OBJDIR)/tests/server_mcp_git_scope_subject.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-server-mcp-git-scope: $(OBJDIR)/tests/test_server_mcp_git_scope.o $(OBJDIR)/tests/server_mcp_git_scope_subject.o $(OBJDIR)/modules/git/mcp_git_args.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lpthread
 
 $(TESTPREFIX)/unit-test-agent-result-cache: $(OBJDIR)/tests/test_agent_result_cache.o \
