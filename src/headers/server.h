@@ -732,6 +732,10 @@ cJSON *memory_task_promotion_command(const cJSON *req);
  * user-search-graph or user-entity-edges. Owned ok reply, or NULL when the
  * memory module is unavailable or refuses. */
 cJSON *memory_user_typed_command(const char *operation, const cJSON *req);
+/* `memory stats` for the request's account (no store or store "user": the
+ * personal runtime's user-stats; store "kb": the KB). Owned reply: a raw ok
+ * envelope with "stats", or an error object with kind and message. */
+cJSON *memory_stats_command(const cJSON *req);
 int handle_task_projection(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 
 #endif /* DEC_SERVER_H */
