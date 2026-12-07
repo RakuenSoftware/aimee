@@ -780,8 +780,9 @@ static void test_isolation_enforcement(void)
    assert(handle_attention_guard() == 2);
    unsetenv("AIMEE_GUARD");
 
-   /* (7) Isolation is an implementation detail. Even a fail-closed response
-    * must not tell the agent/user to create or reason about worktrees. */
+   /* (7) Isolation is an implementation detail: a fail-closed response must
+    * not tell the agent/user to create or reason about worktrees. It does say
+    * why, in workspace terms, naming the path the call itself supplied. */
    char wtcwd[512];
    snprintf(wtcwd, sizeof(wtcwd), "%s/repo/.aimee/worktrees/ab/main", g_home);
    platform_mkdir_p(wtcwd, 0700);
@@ -792,8 +793,8 @@ static void test_isolation_enforcement(void)
    g_stdin_json = EDIT_PRIMARY_HOOK; /* target /home/u/repo/src/x.c, cwd IS managed */
    char msg[4096];
    assert(capture_stderr(&msg[0], sizeof(msg)) == 2);
-   assert(strstr(msg, "internal session workspace isolation failed") != NULL);
-   assert(strstr(msg, "/home/u/repo/src/x.c") == NULL);
+   assert(strstr(msg, "session workspace isolation refused this tool call") != NULL);
+   assert(strstr(msg, "/home/u/repo/src/x.c is outside this session's workspace") != NULL);
    assert(strstr(msg, "worktree") == NULL);
 
    /* A Bash mutation has no file_path, so the cwd IS the judged target and

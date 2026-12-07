@@ -526,11 +526,11 @@ static void test_routes_reads_writes_shell_and_patch_per_session(void)
    snprintf(expect, sizeof expect, "%s/seed.txt", wt_b);
    assert(client_session_worktree_route_path(a, wt_b, expect, routed, sizeof routed) == -3);
    const char *why = client_session_worktree_refusal();
-   assert(why && strstr(why, "another session's worktree") && strstr(why, wt_b));
+   assert(why && strstr(why, "another session's workspace") && strstr(why, wt_b));
    snprintf(source_cmd, sizeof source_cmd, "cat '%s/seed.txt'", wt_b);
    assert(client_session_worktree_route_command(a, wt_b, source_cmd, routed, sizeof routed) == -3);
    why = client_session_worktree_refusal();
-   assert(why && strstr(why, "names another session's worktree"));
+   assert(why && strstr(why, "names another session's workspace"));
    printf("  route: reads/writes/shell/patch isolated and cross-session access blocked: ok\n");
 }
 

@@ -721,13 +721,12 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
 
    if (csw_exclude_worktree_store(git_root) != 0)
    {
-      return csw_refuse(-2, "could not hide the internal session workspace store in %s",
-                        git_root);
+      return csw_refuse(-2, "could not hide the internal session workspace store in %s", git_root);
    }
 
    char wt[4200];
    if (snprintf(wt, sizeof wt, "%s/.aimee/worktrees/%s/main", git_root, key) >= (int)sizeof wt)
-      return csw_refuse(-2, "the session worktree path under %s is too long", git_root);
+      return csw_refuse(-2, "the session workspace path under %s is too long", git_root);
    char branch[128];
    if (snprintf(branch, sizeof branch, "aimee/session/%s", key) >= (int)sizeof branch)
       return csw_refuse(-2, "the session branch name for key %s is too long", key);
@@ -746,7 +745,7 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
           * is how a session inherits another session's work as its base. */
          return csw_refuse(
              -2,
-             "cannot resolve the session worktree base for '%s'. The default is the "
+             "cannot resolve the session workspace base for '%s'. The default is the "
              "REMOTE default branch (origin/HEAD); it is unset or unreachable here. Fix the "
              "remote (git remote set-head origin -a) or set AIMEE_SESSION_WORKTREE_BASE to an "
              "explicit ref.",
@@ -754,8 +753,7 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
       }
       /* A base ref that begins with '-' would be parsed as a git option. */
       if (base_ref[0] == '-')
-         return csw_refuse(-2, "the session worktree base '%s' looks like a git option",
-                           base_ref);
+         return csw_refuse(-2, "the session worktree base '%s' looks like a git option", base_ref);
 
       /* Prune stale registrations (a worktree dir removed out-of-band leaves an
        * entry under .git/worktrees that makes `worktree add` fail), then create
@@ -779,8 +777,7 @@ static int csw_ensure_at_unlocked(const char *sid, const char *cwd, char *out, s
    if (stat(wt, &st) != 0 || !S_ISDIR(st.st_mode))
    {
       /* don't hand the caller a path that isn't there */
-      return csw_refuse(-2, "failed to create the session worktree at %s (branch %s)", wt,
-                        branch);
+      return csw_refuse(-2, "failed to create the session workspace at %s (branch %s)", wt, branch);
    }
 
    /* A user-selected feature/release base may already contain the exact
@@ -861,7 +858,7 @@ int client_session_worktree_ensure_at(const char *sid, const char *cwd, char *ou
       int error = errno;
       if (lock_fd >= 0)
          close(lock_fd);
-      return csw_refuse(-2, "could not lock session worktree provisioning for %s: %s", source,
+      return csw_refuse(-2, "could not lock session workspace provisioning for %s: %s", source,
                         strerror(error));
    }
    int rc = csw_ensure_at_unlocked(sid, cwd, out, cap);
@@ -989,9 +986,8 @@ int client_session_worktree_route_path(const char *sid, const char *cwd, const c
    if ((csw_is_foreign_worktree(target, sid) && !standing_in) ||
        csw_is_foreign_native_path(target, cwd, sid))
       return csw_refuse(-3,
-                        "'%s' is inside another session's worktree; sessions may not use each "
-                        "other's checkouts. Name the path in this session's worktree or the "
-                        "repository instead",
+                        "'%s' belongs to another session's workspace; sessions may not use each "
+                        "other's checkouts. Name the path in the repository instead",
                         target);
 
    /* Decide whether the target belongs to this repository before provisioning
@@ -1083,7 +1079,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
    csw_reason[0] = '\0';
    if (csw_is_foreign_worktree(command, sid))
       return csw_refuse(-3,
-                        "the command names another session's worktree (%.200s); sessions may "
+                        "the command names another session's workspace (%.200s); sessions may "
                         "not use each other's checkouts",
                         strstr(command, "/.aimee/worktrees/"));
    char source[4096], top[4096];
@@ -1113,7 +1109,7 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
          }
       }
       if (foreign)
-         return csw_refuse(-3, "the command names another client session's native worktree; "
+         return csw_refuse(-3, "the command names another client session's workspace; "
                                "sessions may not use each other's checkouts");
    }
    char mapped_cwd[8192];
