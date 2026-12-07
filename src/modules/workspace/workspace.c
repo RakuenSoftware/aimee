@@ -567,24 +567,46 @@ static void worktree_session_key_old(const char *sid, char *out, size_t cap)
  * create a second worktree for a branch that is checked out, so a nested
  * session worktree can never be made there. Reads .git/HEAD directly; only a
  * main checkout (a .git directory) can qualify. */
+/* Whether git_root has the session branch checked out. Ask git: in a linked
+ * worktree (an aimee session worktree is one) .git is a FILE naming the real git
+ * dir, so <root>/.git/HEAD never opened and the session's own worktree was taken
+ * for a repository and given a worktree path nested inside itself. run_cmd also
+ * keeps the probe on the workspace's filesystem when it is a detached client's. */
 static int worktree_root_is_session_branch(const char *git_root, const char *branch)
 {
-   char head_path[MAX_PATH_LEN];
-   int n = snprintf(head_path, sizeof(head_path), "%s/.git/HEAD", git_root);
-   if (n < 0 || (size_t)n >= sizeof(head_path))
+   char *esc = shell_quote(git_root);
+   if (!esc)
       return 0;
-   FILE *f = fopen(head_path, "r");
-   if (!f)
+   char cmd[MAX_PATH_LEN * 2 + 96];
+   int n = snprintf(cmd, sizeof(cmd), "git -C %s symbolic-ref -q HEAD 2>/dev/null", esc);
+   free(esc);
+   if (n < 0 || (size_t)n >= sizeof(cmd))
       return 0;
-   char head[256];
-   char *line = fgets(head, sizeof(head), f);
-   fclose(f);
-   if (!line)
+   int rc = -1;
+   char *head = run_cmd(cmd, &rc);
+   int on_branch = 0;
+   if (rc == 0 && head)
+   {
+      head[strcspn(head, "\r\n")] = '\0';
+      static const char prefix[] = "refs/heads/";
+      on_branch = strncmp(head, prefix, sizeof(prefix) - 1) == 0 &&
+                  strcmp(head + sizeof(prefix) - 1, branch) == 0;
+   }
+   free(head);
+   return on_branch;
+}
+
+/* Whether git_root already is this session's managed worktree
+ * (<repo>/.aimee/worktrees/<key>/<name>), whatever it has checked out. */
+static int worktree_root_is_session_worktree(const char *git_root, const char *key)
+{
+   static const char marker[] = "/.aimee/worktrees/";
+   const char *m = strstr(git_root, marker);
+   if (!m)
       return 0;
-   head[strcspn(head, "\r\n")] = '\0';
-   static const char prefix[] = "ref: refs/heads/";
-   return strncmp(head, prefix, sizeof(prefix) - 1) == 0 &&
-          strcmp(head + sizeof(prefix) - 1, branch) == 0;
+   m += sizeof(marker) - 1;
+   size_t klen = strlen(key);
+   return strncmp(m, key, klen) == 0 && m[klen] == '/' && m[klen + 1] && !strchr(m + klen + 1, '/');
 }
 
 /* Compute the expected aimee-managed worktree path for a git repo and session.
@@ -613,7 +635,8 @@ int worktree_sibling_path(const char *git_root, const char *sid, const char *wor
    }
    char branch[128];
    snprintf(branch, sizeof(branch), "aimee/session/%s", short_id);
-   if (worktree_root_is_session_branch(git_root, branch))
+   if (worktree_root_is_session_worktree(git_root, short_id) ||
+       worktree_root_is_session_branch(git_root, branch))
       snprintf(wt_buf, wt_len, "%s", git_root);
    else
       snprintf(wt_buf, wt_len, "%s/.aimee/worktrees/%s/main", git_root, short_id);

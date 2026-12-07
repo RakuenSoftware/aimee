@@ -841,6 +841,20 @@ static void test_aimee_git_keeps_explicit_target(void)
    assert(!aimee_git_command("aimee git push; git push"));
    assert(!aimee_git_command("aimee git status $(touch file)"));
    assert(!aimee_git_command("aimee git status >file"));
+   /* Agents chain with "&&" and cd into their worktree first. */
+   assert(aimee_git_command("cd /wt && /home/user/.local/bin/aimee git push"));
+   assert(aimee_git_command("cd -- '/wt dir' && aimee git push && aimee git pr create base=main"));
+   assert(aimee_git_command("aimee git verify && aimee git push"));
+   assert(!aimee_git_command("cd /wt"));
+   assert(!aimee_git_command("cd /wt && git push"));
+   assert(!aimee_git_command("cd /wt && aimee git push && git push --force"));
+   assert(!aimee_git_command("cd /wt & aimee git push"));
+   assert(!aimee_git_command("cd /wt || aimee git push"));
+   assert(!aimee_git_command("cd /wt && aimee git push &&"));
+   assert(!aimee_git_command("cd -P /wt && aimee git push"));
+   assert(!aimee_git_command("cd /a /b && aimee git push"));
+   assert(!aimee_git_command("cd $HOME && aimee git push"));
+   assert(aimee_git_command("aimee git commit message='a && b'"));
    cJSON *input = cJSON_Parse("{\"workdir\":\"/other\",\"cmd\":\"aimee git push repo=/other\"}");
    cJSON *updated = NULL;
    assert(attn_route_tool_input("s", "/blog", "exec_command", input, &updated) == 1);
