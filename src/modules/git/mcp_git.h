@@ -85,6 +85,18 @@ const char *mcp_git_identity_error(int rc);
  * non-empty, sets the session-id override for the call. */
 cJSON *mcp_git_run_tool(const char *tool, cJSON *args, const char *sid);
 
+/* The arguments each git tool accepts (mcp_git_args.c). mcp_git_tool_params
+ * gives a tool's own keys (NULL-terminated; NULL for a name with no contract);
+ * mcp_git_transport_params the keys every git tool takes (path, cwd, project,
+ * command, no_session_redirect). mcp_git_refuse_unknown_args returns NULL when
+ * every key of args is accepted, else owned MCP error content naming the unknown
+ * keys and listing the accepted ones: the caller returns it without running
+ * anything. A misspelt or unsupported argument (`--dry-run` on push) is refused,
+ * never silently ignored while the operation runs. */
+const char *const *mcp_git_tool_params(const char *tool);
+const char *const *mcp_git_transport_params(void);
+cJSON *mcp_git_refuse_unknown_args(const char *tool, const cJSON *args);
+
 /* Track whether the current MCP git operation is running in a worktree. */
 void mcp_git_set_worktree(int val);
 int mcp_git_get_worktree(void);

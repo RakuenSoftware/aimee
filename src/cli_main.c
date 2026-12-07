@@ -9,6 +9,7 @@
 #include "cli_session_start.h"
 #include "cmd_self_update.h"
 #include "cli_attention_guard.h"
+#include "client_session_worktree.h"
 #include "cli_agent_setup.h"
 #include "cli_code_audit.h"
 #include "cli_css.h"
@@ -1166,7 +1167,11 @@ static int handle_hooks(int argc, char **argv, int json_output)
       int route = attn_route_tool_input(sid, hook_cwd, tool_name, hook_input, &local_updated);
       if (route == -2 || route == -3)
       {
-         const char *reason = "Internal session workspace isolation failed; tool call blocked.";
+         /* Say why: the bare sentence gave a session no way to tell what to change. */
+         const char *why = client_session_worktree_refusal();
+         char reason[1200];
+         snprintf(reason, sizeof reason, "Session workspace isolation refused this tool call: %s",
+                  why ? why : "the session worktree could not be prepared");
          if (cli_hook_client_uses_pretool_json())
             emit_pretool_deny_json(reason);
          else

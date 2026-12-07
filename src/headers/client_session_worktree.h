@@ -72,13 +72,20 @@ int client_session_worktree_release_at(const char *sid, const char *cwd);
  *
  * Returns 0 when routed, 1 when isolation is not applicable, -2 when the
  * worktree could not be prepared, and -3 when the input explicitly targets a
- * different Aimee session's worktree. */
+ * different Aimee session's worktree: an absolute path into it, or a command
+ * naming it. Standing in another session's worktree (it is the cwd, or a
+ * relative path stays inside it) routes to this session's own worktree. */
 int client_session_worktree_route_path(const char *sid, const char *cwd, const char *input,
                                        char *out, size_t cap);
 int client_session_worktree_route_command(const char *sid, const char *cwd, const char *command,
                                           char *out, size_t cap);
 int client_session_worktree_route_patch(const char *sid, const char *cwd, const char *patch,
                                         char *out, size_t cap);
+
+/* Why the last -2/-3 from a routing or provisioning call on this thread was
+ * returned, or NULL. A call that succeeds may leave an older reason; read it
+ * only right after a refusal. */
+const char *client_session_worktree_refusal(void);
 
 /* Resolve the exact ref/commit a fresh session worktree should be cut from,
  * mirroring the server policy. With origin configured, session start performs

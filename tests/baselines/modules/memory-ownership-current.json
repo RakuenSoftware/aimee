@@ -2897,9 +2897,9 @@
         "kb_client_memory_scope_context_set",
         "server_module_memory_data"
       ],
-      "sha256": "c3280cca15bd4f08cc8c1f7842fbfc96c17ce18d63cac11e863b49d62e18779f",
+      "sha256": "7497f4464502251808f4255aac51dddd9643a38134552a00d90b4f983edbe6dc",
       "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
-      "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval.",
+      "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval. 2026-12-07: dispatch_git_tool refuses a git tool argument the tool does not take (mcp_git_refuse_unknown_args) before any state change; a dropped --dry-run had pushed for real. Memory handlers, symbols and ownership are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3162,11 +3162,10 @@
       "disposition": "host-transport",
       "symbols": [
         "kb_client_memory_audit_note",
-        "memory_stats",
-        "server_module_memory_data"
+        "memory_stats"
       ],
-      "sha256": "6392c64704d3a863bf5f53188332d60201d8f393735527fe4ebc8c7726e3a65d",
-      "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged.",
+      "sha256": "6c492fa28b171793a921f1d867d333b4bab3bc94cfc9a80ae3518453da76b4b8",
+      "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged. 2026-12-07 (2): dashboard_local_memory_stats asks the personal runtime for the account's statistics through memory_stats_command (user-stats, the owner `aimee memory stats` uses) instead of the memory data stage, which has no stats operation and refused every poll as 'unsupported memory data operation'. server_module_memory_data is no longer called here. Actor checks and ownership are unchanged; the user-stats call carries the request's account context.",
       "source_revisions": [
         {
           "disposition": "host-transport",

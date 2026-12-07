@@ -1894,24 +1894,35 @@ int handle_dashboard_onboard(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 
 static cJSON *dashboard_local_memory_stats(void)
 {
+   /* The account's own statistics come from the personal runtime (user-stats),
+    * the owner `aimee memory stats` uses. The data stage has no stats
+    * operation and refused every poll as "unsupported memory data operation". */
    cJSON *request = cJSON_CreateObject();
-   cJSON_AddStringToObject(request, "operation", "stats");
-   cJSON *reply = server_module_memory_data(request);
+   cJSON *owned = request ? memory_stats_command(request) : NULL;
    cJSON_Delete(request);
-   cJSON *stats = cJSON_DetachItemFromObjectCaseSensitive(reply, "stats");
+   cJSON *reply = owned;
+   if (cJSON_IsRaw(owned))
+   {
+      reply = cJSON_ParseWithOpts(owned->valuestring, NULL, 1);
+      cJSON_Delete(owned);
+   }
+   cJSON *stats = !strcmp(jo_cstr(reply, "status"), "ok")
+                      ? cJSON_DetachItemFromObjectCaseSensitive(reply, "stats")
+                      : NULL;
    if (!cJSON_IsObject(stats))
    {
-      /* Keep memory's own reason: a bare "unavailable" hid every cause. With
-       * no reply at all, server_module_memory_data has already logged why. */
+      /* Keep memory's own reason: a bare "unavailable" hid every cause. */
       char why[512];
+      const cJSON *message = cJSON_GetObjectItemCaseSensitive(reply, "message");
       const cJSON *error = cJSON_GetObjectItemCaseSensitive(reply, "error");
-      char *printed =
-          !reply || cJSON_IsString(error) ? NULL : cJSON_PrintUnformatted(error ? error : reply);
+      if (!cJSON_IsString(message))
+         message = error;
+      char *printed = !reply || cJSON_IsString(message) ? NULL : cJSON_PrintUnformatted(reply);
       snprintf(why, sizeof(why), "local memory statistics unavailable: %s",
-               !reply                  ? "memory did not answer (see the memory line in the log)"
-               : cJSON_IsString(error) ? error->valuestring
-               : printed               ? printed
-                                       : "reply carried no statistics");
+               !reply                    ? "memory did not answer (see the memory line in the log)"
+               : cJSON_IsString(message) ? message->valuestring
+               : printed                 ? printed
+                                         : "reply carried no statistics");
       free(printed);
       /* The dashboard polls: say each new reason once, not on every poll. */
       static pthread_mutex_t said_lock = PTHREAD_MUTEX_INITIALIZER;
