@@ -1863,9 +1863,10 @@ int handle_attention_guard(void)
          else if (reg_state == 2 && base[0] &&
                   attn_session_branch_blocked(base, defbr, parent_registered))
          {
-            attn_isolation_refused("the session workspace %s was started from '%s', which is neither "
-                                   "the default branch '%s' nor a registered parent session",
-                                   gitdir, base, defbr);
+            attn_isolation_refused(
+                "the session workspace %s was started from '%s', which is neither "
+                "the default branch '%s' nor a registered parent session",
+                gitdir, base, defbr);
             cJSON_Delete(updated_input);
             cJSON_Delete(hook);
             free(stdin_data);
