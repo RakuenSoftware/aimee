@@ -2366,8 +2366,8 @@
         "memory_get",
         "memory_recall"
       ],
-      "sha256": "641bc9bf93110f9976eb13ee75fcbc527cbf173008e6e8aa0a6d2cc8cfd0a571",
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced. 2026-12-07: the git tool schema advertises git_verify's format and commit arguments (read by the handler, never published) and states that each git command accepts only its own share of the union, refusing any other key (mcp_git_args.c). No memory tool, symbol or ownership change.",
+      "sha256": "609697e42dcb4335b84e758611c446c98ec5329f124d531e84b1d068cdde2b3f",
+      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",
