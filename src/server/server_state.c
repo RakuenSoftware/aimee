@@ -1899,13 +1899,35 @@ static cJSON *dashboard_local_memory_stats(void)
    cJSON *reply = server_module_memory_data(request);
    cJSON_Delete(request);
    cJSON *stats = cJSON_DetachItemFromObjectCaseSensitive(reply, "stats");
-   cJSON_Delete(reply);
    if (!cJSON_IsObject(stats))
    {
+      /* Keep memory's own reason: a bare "unavailable" hid every cause. With
+       * no reply at all, server_module_memory_data has already logged why. */
+      char why[512];
+      const cJSON *error = cJSON_GetObjectItemCaseSensitive(reply, "error");
+      char *printed =
+          !reply || cJSON_IsString(error) ? NULL : cJSON_PrintUnformatted(error ? error : reply);
+      snprintf(why, sizeof(why), "local memory statistics unavailable: %s",
+               !reply                  ? "memory did not answer (see the memory line in the log)"
+               : cJSON_IsString(error) ? error->valuestring
+               : printed               ? printed
+                                       : "reply carried no statistics");
+      free(printed);
+      /* The dashboard polls: say each new reason once, not on every poll. */
+      static pthread_mutex_t said_lock = PTHREAD_MUTEX_INITIALIZER;
+      static char said[512];
+      pthread_mutex_lock(&said_lock);
+      int fresh = strcmp(why, said) != 0;
+      if (fresh)
+         snprintf(said, sizeof(said), "%s", why);
+      pthread_mutex_unlock(&said_lock);
+      if (fresh)
+         aimee_log(LOG_WARN, "dashboard", "%s", why);
       cJSON_Delete(stats);
       stats = cJSON_CreateObject();
-      cJSON_AddStringToObject(stats, "error", "local memory statistics unavailable");
+      cJSON_AddStringToObject(stats, "error", why);
    }
+   cJSON_Delete(reply);
    cJSON_AddStringToObject(stats, "store", "user");
    return stats;
 }
