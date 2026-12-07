@@ -28,6 +28,7 @@ class ProtocolPeer:
         self.fail_completion = False
         self.prepare_failure = False
         self.alter_completion = False
+        self.leases = []
 
     async def __call__(self, action, body):
         if action != "memory.conversation" or body["contract"] != CONTRACT or body["project"] != PROJECT:
@@ -50,7 +51,8 @@ class ProtocolPeer:
                 "dispatch_nonce": body["dispatch_nonce"]}
             if self.alter_completion:
                 completion["purpose"] = "other"
-            return {**result, "completion": completion, "lease_ms": 1000, "send_guard": "acquired", "intent_reference":{"source":{},"version":{}}}
+            lease = self.leases.pop(0) if self.leases else 1000
+            return {**result, "completion": completion, "lease_ms": lease, "send_guard": "acquired", "intent_reference":{"source":{},"version":{}}}
         if op == "dispatch_finish":
             return {**result, "send_guard": "released", "dispatch_state": "finished", "receipt": None}
         if op == "dispatch_complete":
@@ -185,6 +187,37 @@ class NativeTransportTests(unittest.IsolatedAsyncioTestCase):
         data = AdmittedPayload(b"source", time.monotonic()+1, [False])
         with self.assertRaises(RuntimeError):
             await data.write_with_length(Writer(), 3)
+
+    async def test_lease_ending_with_its_second_is_reacquired_once_without_sending(self):
+        # A check late in a UTC second gets a lease of a few milliseconds.
+        await self.native.context("amber")
+        self.peer.leases = [1, 1000]
+        value = await self.native.transmit(self.session, self.url, {"text": self.native.text}, purpose="model")
+        self.assertEqual(value["choices"][0]["message"]["content"], "reply")
+        prepares = [c for c in self.peer.calls if c["operation"] == "dispatch_prepare"]
+        self.assertEqual(len(prepares), 2)
+        self.assertNotEqual(prepares[0]["request_id"], prepares[1]["request_id"])
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.peer.completions[0]["outcome"]["state"], "not_sent")
+        self.assertEqual(self.peer.completions[1]["outcome"]["state"], "received")
+        self.assertFalse(list(Path(self.directory.name).glob("*.json")))
+
+    async def test_lease_expiring_twice_refuses_without_sending(self):
+        await self.native.context("amber")
+        self.peer.leases = [1, 1]
+        with self.assertRaisesRegex(AdmissionExpired, "twice"):
+            await self.native.transmit(self.session, self.url, {"text": self.native.text}, purpose="model")
+        self.assertEqual(self.requests, [])
+        self.assertEqual([c["outcome"]["state"] for c in self.peer.completions], ["not_sent", "not_sent"])
+
+    async def test_failed_completion_is_reported_not_swallowed(self):
+        await self.native.context("amber")
+        self.peer.alter_completion = True
+        self.peer.fail_completion = True
+        with self.assertRaises(RuntimeError) as raised:
+            await self.native.transmit(self.session, self.url, {"text": self.native.text}, purpose="model")
+        self.assertTrue(any("completion unavailable" in n for n in getattr(raised.exception, "__notes__", [])))
+        self.assertEqual(self.requests, [])
 
     async def test_lost_prepare_ack_uses_presaved_completion_without_http_retry(self):
         await self.native.context("amber")
