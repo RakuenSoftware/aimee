@@ -1316,7 +1316,9 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
          cJSON_AddItemToArray(en, cJSON_CreateString(git_cmds[i]));
 
       /* Parameter union across subcommands; each description says which commands
-       * consume it. dispatch_git_tool reads only the params its command needs. */
+       * consume it. Each command accepts only its own share (mcp_git_args.c), and
+       * dispatch_git_tool refuses any other key rather than ignore it;
+       * test_mcp_git_args_contract.c holds this union equal to those shares. */
       static const struct
       {
          const char *key;
@@ -1381,6 +1383,11 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
           {"staged", "boolean", "restore: unstage (restore --staged)."},
           {"source", "string", "restore: restore from this ref."},
           {"async", "boolean", "verify run: run in background (default true)."},
+          {"format", "string",
+           "verify: json returns the machine-stable structured verdict instead of text."},
+          {"commit", "string",
+           "verify check: the commit SHA to validate (the pre-push hook passes the SHA being "
+           "pushed); default the checkout's HEAD."},
           {"job_id", "integer", "verify: job id for action=status."},
           {"index", "integer", "stash: stash index for apply/drop."},
           {"abort_on_conflict", "boolean",
