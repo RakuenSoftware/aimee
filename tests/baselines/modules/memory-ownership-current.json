@@ -3838,7 +3838,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "afe13fe2aa1c13024105b68e9c2b18ff0073618841358315d3d8277ae2ed3191",
+      "sha256": "a31bdb1410378f47173bcac53f96a8214e207daa7b622d20bb930d314df75a2e",
       "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
@@ -3856,7 +3856,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "fd845c9bb592b6d69fb71e3d8650c68e2fae01cc15d40b2bf798154c819fea2d",
+      "sha256": "ab40daee309ee50d26fb7ad2adb3104b75d853b5016dfa75d14cdcb7a69c0f35",
       "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
       "source_revisions": [
         {

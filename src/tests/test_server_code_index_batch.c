@@ -1,6 +1,7 @@
 /* test_server_code_index_batch.c: a staged code-scan batch sends every file to
- * the memory module as source and extracted structure only, one file per
- * frame, as the `code-index` memory data operation, and stops at the first
+ * the memory module as source and extracted structure only, many files per
+ * frame within a file count and a source size, as the `code-index` memory
+ * data operation, and stops at the first
  * refusal or failure. A failure memory reports in its reply body is one, with
  * memory's reason passed on. The project list is asked of memory once per
  * project this Server has published, since a user's grant opens one exact
@@ -21,6 +22,8 @@
 
 /* ---- fake memory module ---------------------------------------------------- */
 static int g_stages, g_other_routes, g_refuse_stage, g_fail_stage, g_files_with_vectors;
+static int g_staged_files, g_largest_frame;
+static size_t g_largest_frame_bytes;
 static int g_deletes, g_delete_pending;
 static int g_listed;
 static const char *g_registered[] = {"acme/api", "tools", NULL};
@@ -72,14 +75,26 @@ cJSON *server_module_memory_data(const cJSON *wire)
    }
    g_stages++;
    const cJSON *files = cJSON_GetObjectItemCaseSensitive(req, "files");
-   assert(cJSON_GetArraySize(files) == 1); /* one file per frame */
-   const cJSON *file = cJSON_GetArrayItem(files, 0);
-   assert(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(file, "content")));
-   assert(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(file, "definitions")));
-   const char *vector_fields[] = {"embedding", "embedding_serving", "embedding_policy"};
-   for (unsigned k = 0; k < sizeof(vector_fields) / sizeof(vector_fields[0]); k++)
-      if (cJSON_GetObjectItemCaseSensitive(file, vector_fields[k]))
-         g_files_with_vectors++;
+   int in_frame = cJSON_GetArraySize(files);
+   assert(in_frame >= 1 && in_frame <= 64);
+   g_staged_files += in_frame;
+   if (in_frame > g_largest_frame)
+      g_largest_frame = in_frame;
+   size_t frame_bytes = 0;
+   const cJSON *file;
+   cJSON_ArrayForEach(file, files)
+   {
+      assert(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(file, "content")));
+      assert(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(file, "definitions")));
+      frame_bytes +=
+          strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(file, "content")));
+      const char *vector_fields[] = {"embedding", "embedding_serving", "embedding_policy"};
+      for (unsigned k = 0; k < sizeof(vector_fields) / sizeof(vector_fields[0]); k++)
+         if (cJSON_GetObjectItemCaseSensitive(file, vector_fields[k]))
+            g_files_with_vectors++;
+   }
+   if (frame_bytes > g_largest_frame_bytes)
+      g_largest_frame_bytes = frame_bytes;
    assert(!cJSON_GetObjectItemCaseSensitive(req, "embedding"));
    if (g_fail_stage && g_stages == 1)
    {
@@ -250,6 +265,8 @@ static cJSON *batch(void)
 static void reset(void)
 {
    g_stages = g_other_routes = g_refuse_stage = g_fail_stage = g_files_with_vectors = 0;
+   g_staged_files = g_largest_frame = 0;
+   g_largest_frame_bytes = 0;
    g_deletes = g_delete_pending = 0;
 }
 
@@ -260,7 +277,8 @@ static void test_every_file_is_staged_without_vectors(void)
    int status = 0;
    char *reply = local_code("/v1/code/scan", body, &status);
    assert(status == 200);
-   assert(g_stages == 3 && g_other_routes == 0);
+   /* The whole batch is one frame. */
+   assert(g_stages == 1 && g_staged_files == 3 && g_other_routes == 0);
    assert(g_files_with_vectors == 0);
    cJSON *out = cJSON_Parse(reply);
    assert(cJSON_GetObjectItemCaseSensitive(out, "files")->valueint == 3);
@@ -268,6 +286,66 @@ static void test_every_file_is_staged_without_vectors(void)
    cJSON_Delete(out);
    free(reply);
    cJSON_Delete(body);
+}
+
+/* A batch past a frame's file count or source size goes over several frames,
+ * every file in exactly one of them. */
+static void test_a_large_batch_goes_in_bounded_frames(void)
+{
+   reset();
+   cJSON *body = batch();
+   cJSON *files = cJSON_GetObjectItemCaseSensitive(body, "files");
+   for (int i = 3; i < 130; i++)
+   {
+      char path[32];
+      snprintf(path, sizeof(path), "f%d.c", i);
+      cJSON *f = cJSON_CreateObject();
+      cJSON_AddStringToObject(f, "rel_path", path);
+      cJSON_AddStringToObject(f, "content", "int g(void) { return 1; }");
+      cJSON_AddItemToArray(files, f);
+   }
+   int status = 0;
+   char *reply = local_code("/v1/code/scan", body, &status);
+   assert(status == 200);
+   assert(g_stages == 3 && g_staged_files == 130 && g_largest_frame == 64);
+   cJSON *out = cJSON_Parse(reply);
+   assert(cJSON_GetObjectItemCaseSensitive(out, "files")->valueint == 130);
+   cJSON_Delete(out);
+   free(reply);
+   cJSON_Delete(body);
+
+   /* Three 3 MiB files: no two fit one frame's 4 MiB. */
+   reset();
+   body = batch();
+   files = cJSON_GetObjectItemCaseSensitive(body, "files");
+   size_t big = (size_t)3 * 1024 * 1024;
+   char *text = malloc(big + 1);
+   assert(text);
+   memset(text, 'x', big);
+   text[big] = 0;
+   cJSON *item;
+   cJSON_ArrayForEach(item, files)
+   {
+      cJSON_ReplaceItemInObjectCaseSensitive(item, "content", cJSON_CreateString(text));
+   }
+   free(text);
+   reply = local_code("/v1/code/scan", body, &status);
+   assert(status == 200);
+   assert(g_stages == 3 && g_staged_files == 3 && g_largest_frame_bytes == big);
+   free(reply);
+   cJSON_Delete(body);
+}
+
+/* A repository whose scan keeps failing waits one pass, then twice as long
+ * each time, never more than an hour. */
+static void test_a_failing_scan_backs_off_to_an_hour(void)
+{
+   assert(code_index_retry_delay(1) == 60);
+   assert(code_index_retry_delay(2) == 120);
+   assert(code_index_retry_delay(3) == 240);
+   assert(code_index_retry_delay(6) == 1920);
+   assert(code_index_retry_delay(7) == 3600);
+   assert(code_index_retry_delay(1000) == 3600);
 }
 
 static void test_refusal_stops_the_batch_with_409(void)
@@ -352,6 +430,8 @@ static void test_an_unanswered_project_is_an_outage_not_a_shorter_list(void)
 int main(void)
 {
    test_every_file_is_staged_without_vectors();
+   test_a_large_batch_goes_in_bounded_frames();
+   test_a_failing_scan_backs_off_to_an_hour();
    test_refusal_stops_the_batch_with_409();
    test_a_failure_memory_reports_stops_the_batch_with_its_reason();
    test_a_pending_delete_is_asked_again_until_done();

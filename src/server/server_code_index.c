@@ -106,7 +106,16 @@ static cJSON *code_reply_or_failure(cJSON *reply, const char *route, const cJSON
    return NULL;
 }
 
-static cJSON *call_code(const char *route, const cJSON *body, const cJSON *file)
+/* A stage frame carries up to this many files, and no more source than this
+ * unless one file alone is larger. Memory keeps every write for good, and a
+ * frame is the unit it records which unchanged files a scan saw: one file per
+ * frame cost a record per file on every rescan. The bounds keep a frame far
+ * inside the ring's 16 MiB message and its writes inside one request's time. */
+#define CODE_FRAME_FILES 64
+#define CODE_FRAME_BYTES ((size_t)4 * 1024 * 1024)
+
+static cJSON *call_code(const char *route, const cJSON *body, const cJSON *const *frame,
+                        int frame_files)
 {
    code_failure[0] = 0;
    if (aimee_kb_index_observer_required())
@@ -131,10 +140,11 @@ static cJSON *call_code(const char *route, const cJSON *body, const cJSON *file)
       if (cJSON_IsNumber(v))
          cJSON_AddNumberToObject(index, line_fields[i], v->valuedouble);
    }
-   if (file)
+   if (frame_files > 0)
    {
       cJSON *files = cJSON_AddArrayToObject(index, "files");
-      cJSON_AddItemToArray(files, extract_file(file));
+      for (int i = 0; i < frame_files; ++i)
+         cJSON_AddItemToArray(files, extract_file(frame[i]));
    }
    cJSON *request = cJSON_CreateObject();
    if (!request)
@@ -166,7 +176,7 @@ static cJSON *local_code_span(const char *project, const char *path, int start, 
    cJSON_AddNumberToObject(body, "line_start", start);
    cJSON_AddNumberToObject(body, "line_end", end);
    cJSON_AddNumberToObject(body, "max_lines", max);
-   cJSON *reply = call_code("/v1/code/span", body, NULL);
+   cJSON *reply = call_code("/v1/code/span", body, NULL, 0);
    cJSON_Delete(body);
    if (!reply)
    {
@@ -190,7 +200,7 @@ static int list_one_project(const char *ref, void *ctx_v)
       return 1;
    cJSON *body = cJSON_CreateObject();
    cJSON_AddStringToObject(body, "project", ref);
-   cJSON *reply = call_code("/v1/code/projects?max_results=1", body, NULL);
+   cJSON *reply = call_code("/v1/code/projects?max_results=1", body, NULL, 0);
    cJSON_Delete(body);
    if (!reply || code_reply_refused(reply))
    {
@@ -255,11 +265,24 @@ static char *local_code(const char *route, const void *body_v, int *status)
    int n = cJSON_IsArray(files) ? cJSON_GetArraySize(files) : 0;
    if (n)
    {
-      /* One file per frame keeps extraction metadata within the bus limit. */
-      for (int i = 0; i < n; ++i)
+      const cJSON *next = files->child;
+      while (next)
       {
+         const cJSON *frame[CODE_FRAME_FILES];
+         int count = 0;
+         size_t bytes = 0;
+         for (; next && count < CODE_FRAME_FILES; next = next->next)
+         {
+            const char *content =
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(next, "content"));
+            size_t size = content ? strlen(content) : 0;
+            if (count > 0 && bytes + size > CODE_FRAME_BYTES)
+               break;
+            frame[count++] = next;
+            bytes += size;
+         }
          cJSON_Delete(reply);
-         reply = call_code(route, body, cJSON_GetArrayItem(files, i));
+         reply = call_code(route, body, frame, count);
          if (!reply || code_reply_refused(reply))
             break;
       }
@@ -278,7 +301,7 @@ static char *local_code(const char *route, const void *body_v, int *status)
    else if (route && route_is(route, "/v1/code/projects") && !strstr(route, "project="))
       reply = list_projects(route);
    else
-      reply = call_code(route, body, NULL);
+      reply = call_code(route, body, NULL, 0);
    const char *phase = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "phase"));
    const char *project = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "project"));
    *status = reply ? 200 : 503;
@@ -321,7 +344,7 @@ int gp_local_index_delete(const char *ref)
    int rc = -1;
    for (int round = 0; round < 4096; ++round)
    {
-      cJSON *reply = call_code("/v1/code/project/delete", body, NULL);
+      cJSON *reply = call_code("/v1/code/project/delete", body, NULL, 0);
       const char *state = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "status"));
       int pending = state && strcmp(state, "pending") == 0;
       rc = reply && !pending ? 0 : -1;
@@ -333,14 +356,32 @@ int gp_local_index_delete(const char *ref)
    return rc;
 }
 
+/* A scan writes to memory before it can fail, and memory keeps every write.
+ * A repository whose scan fails is therefore not tried again every pass: the
+ * wait doubles from one pass up to an hour, and a new default-branch commit
+ * or a new clone starts it over. */
+#define SCAN_RETRY_BASE_S 60
+#define SCAN_RETRY_MAX_S  3600
+
 typedef struct
 {
    char root[4096];
    char sha[64];
    ino_t inode;
    time_t created;
+   int published; /* sha/inode/created were published by a scan */
+   int failures;  /* consecutive failed scans of this sha and clone */
+   time_t retry_at;
 } scanned_repo_t;
 static scanned_repo_t scanned_repos[512];
+
+long code_index_retry_delay(int failures)
+{
+   long delay = SCAN_RETRY_BASE_S;
+   for (int i = 1; i < failures && delay < SCAN_RETRY_MAX_S; ++i)
+      delay *= 2;
+   return delay < SCAN_RETRY_MAX_S ? delay : SCAN_RETRY_MAX_S;
+}
 static int scanned_count;
 
 static void scan_repo(const char *root, void *base_v)
@@ -353,14 +394,20 @@ static void scan_repo(const char *root, void *base_v)
    char sha[64] = "";
    int stable = git_resolve_default_sha(root, sha, sizeof(sha)) == 0;
    int slot = -1;
+   time_t now = time(NULL);
    for (int i = 0; i < scanned_count; ++i)
       if (strcmp(scanned_repos[i].root, root) == 0)
       {
          slot = i;
-         if (stable && scanned_repos[i].inode == root_stat.st_ino &&
-             scanned_repos[i].created == root_stat.st_ctime &&
-             strcmp(scanned_repos[i].sha, sha) == 0)
+         /* Without a default-branch commit to compare, the clone itself is
+          * all that identifies what was scanned. */
+         int same = scanned_repos[i].inode == root_stat.st_ino &&
+                    scanned_repos[i].created == root_stat.st_ctime &&
+                    strcmp(scanned_repos[i].sha, stable ? sha : "") == 0;
+         if (same && (scanned_repos[i].published || now < scanned_repos[i].retry_at))
             return;
+         if (!same)
+            scanned_repos[i].failures = 0;
          break;
       }
    const char *base = base_v;
@@ -379,22 +426,32 @@ static void scan_repo(const char *root, void *base_v)
        S_ISDIR(st.st_mode))
    {
       kb_client_index_scan_result_t result;
-      if (kb_client_index_scan(ref, root, 0, &result) != 0)
-         aimee_log(LOG_WARN, "code-index", "scan of '%s' did not publish (%s: %s); will retry", ref,
-                   result.reason[0] ? result.reason : "error",
-                   result.message[0] ? result.message : "no detail from the scan");
-      else if (stable)
+      int failed = kb_client_index_scan(ref, root, 0, &result) != 0;
+      if (slot < 0 && scanned_count < 512)
       {
-         if (slot < 0 && scanned_count < 512)
-            slot = scanned_count++;
-         if (slot >= 0)
-         {
-            snprintf(scanned_repos[slot].root, sizeof(scanned_repos[slot].root), "%s", root);
-            snprintf(scanned_repos[slot].sha, sizeof(scanned_repos[slot].sha), "%s", sha);
-            scanned_repos[slot].inode = root_stat.st_ino;
-            scanned_repos[slot].created = root_stat.st_ctime;
-         }
+         slot = scanned_count++;
+         memset(&scanned_repos[slot], 0, sizeof(scanned_repos[slot]));
       }
+      if (slot >= 0)
+      {
+         scanned_repo_t *repo = &scanned_repos[slot];
+         snprintf(repo->root, sizeof(repo->root), "%s", root);
+         snprintf(repo->sha, sizeof(repo->sha), "%s", stable ? sha : "");
+         repo->inode = root_stat.st_ino;
+         repo->created = root_stat.st_ctime;
+         repo->published = !failed && stable;
+         repo->failures = failed ? repo->failures + 1 : 0;
+         /* A clone whose default branch cannot be resolved is scanned again
+          * at most hourly: nothing says when it changed. */
+         repo->retry_at = failed    ? now + code_index_retry_delay(repo->failures)
+                          : !stable ? now + SCAN_RETRY_MAX_S
+                                    : 0;
+      }
+      if (failed)
+         aimee_log(LOG_WARN, "code-index", "scan of '%s' did not publish (%s: %s); retry in %lds",
+                   ref, result.reason[0] ? result.reason : "error",
+                   result.message[0] ? result.message : "no detail from the scan",
+                   (long)code_index_retry_delay(slot >= 0 ? scanned_repos[slot].failures : 1));
    }
    close(lock);
 }
