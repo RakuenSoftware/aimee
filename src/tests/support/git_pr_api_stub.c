@@ -147,6 +147,20 @@ void git_pr_failures_free(git_pr_failure_t *rows, int count)
    (void)count;
 }
 
+int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long long job_id,
+                                 long tail_bytes, char **out_log, char *err, size_t errlen)
+{
+   (void)principal;
+   (void)slug;
+   (void)job_id;
+   (void)tail_bytes;
+   if (out_log)
+      *out_log = NULL;
+   if (err && errlen)
+      snprintf(err, errlen, "pr api unavailable (stub)");
+   return -1;
+}
+
 int git_pr_list_open_via_api_slug(const char *principal, const char *slug, int limit,
                                   git_pr_list_item_t *out, int *count, char *err, size_t errlen)
 {

@@ -47,7 +47,7 @@ static const struct
     {"git_branch", KEYS("action", "name", "base", "force", "remote")},
     {"git_log", KEYS("count", "ref", "diff_stat")},
     {"git_diff_summary", KEYS("ref", "stat_only", "files")},
-    {"git_pr", KEYS("action", "number", "title", "body", "base", "count", "wait", "auto",
+    {"git_pr", KEYS("action", "number", "job_id", "title", "body", "base", "count", "wait", "auto",
                     "merge_method", "expected_head_sha")},
     {"git_issue", KEYS("action", "state")},
     {"git_clone", KEYS("url", "branch", "depth")},
