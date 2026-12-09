@@ -1632,10 +1632,10 @@ static void test_remote_git_uses_local_runner_and_skips_mirror_sync(void)
 
    cJSON *req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.5,\"method\":\"tools/call\","
                             "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"status\","
-                            "\"path\":\"/tmp/session-wt\"}}}");
+                            "\"path\":\"/var/empty/session-wt\"}}}");
    cJSON *resp = capture_response(req);
    assert(resp && g_git_runner_starts == 1 && g_git_runner_stops == 1);
-   assert(strcmp(g_git_runner_last_target, "/tmp/session-wt") == 0);
+   assert(strcmp(g_git_runner_last_target, "/var/empty/session-wt") == 0);
    assert(g_reverse_channel_starts == 0 && g_reverse_channel_syncs == 0);
    assert(g_remote_http_calls == 1);
    cJSON_Delete(resp);
@@ -1645,10 +1645,10 @@ static void test_remote_git_uses_local_runner_and_skips_mirror_sync(void)
    g_git_runner_last_target[0] = '\0';
    req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.6,\"method\":\"tools/call\","
                      "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"clone\","
-                     "\"path\":\"/tmp/new-dest\",\"cwd\":\"/tmp/parent-dir\"}}}");
+                     "\"path\":\"/var/empty/new-dest\",\"cwd\":\"/var/empty/parent-dir\"}}}");
    resp = capture_response(req);
    assert(resp && g_git_runner_starts == 2 && g_git_runner_stops == 2);
-   assert(strcmp(g_git_runner_last_target, "/tmp/parent-dir") == 0);
+   assert(strcmp(g_git_runner_last_target, "/var/empty/parent-dir") == 0);
    cJSON_Delete(resp);
    cJSON_Delete(req);
 
@@ -1657,7 +1657,7 @@ static void test_remote_git_uses_local_runner_and_skips_mirror_sync(void)
    int calls_before = g_remote_http_calls;
    req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.7,\"method\":\"tools/call\","
                      "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"status\","
-                     "\"path\":\"/tmp/session-wt\"}}}");
+                     "\"path\":\"/var/empty/session-wt\"}}}");
    resp = capture_response(req);
    cJSON *result = cJSON_GetObjectItemCaseSensitive(resp, "result");
    assert(cJSON_IsObject(result) &&
