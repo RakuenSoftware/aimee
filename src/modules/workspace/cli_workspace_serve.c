@@ -449,7 +449,7 @@ int cli_workspace_git_runner_start(const char *target)
          if (!path || !workspace_root_contains(path, cwd))
             continue;
          covered = 1;
-         if (!provider || strcmp(provider, "detached") != 0)
+         if (!provider || (strcmp(provider, "detached") != 0 && strcmp(provider, "mirror") != 0))
             continue;
          size_t n = strlen(path);
          if (n > best_len)
@@ -465,7 +465,7 @@ int cli_workspace_git_runner_start(const char *target)
          cJSON_Delete(list);
          free(endpoint);
          free(bearer);
-         return 0; /* An existing shared/mirror provider remains authoritative. */
+         return 0; /* An existing shared (server-local) provider remains authoritative. */
       }
       cJSON_Delete(list);
       list = NULL;

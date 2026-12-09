@@ -703,17 +703,24 @@ static int bind_active_into(const char *cwd, ws_detached_provider_t *detached,
       ws_provider_kind_t kind = config_workspace_providers(i)[0]
                                     ? ws_provider_kind_from_string(config_workspace_providers(i))
                                     : WS_PROVIDER_SHARED;
-      if (kind == WS_PROVIDER_DETACHED && !background)
+      const char *channel =
+          (!background && request_context_runner_channel) ? request_context_runner_channel() : "";
+      int has_runner_channel = aimee_ws_runner_channel_valid(channel);
+      /* A foreground caller that announces a live per-command runner channel
+       * (e.g. `aimee git` or MCP `git` standing in a local checkout or session
+       * worktree) runs against its own filesystem even when the workspace is
+       * registered as `mirror` for background delegates. Background delegates
+       * and callers without a runner channel still bind the server mirror. */
+      if (!background &&
+          (kind == WS_PROVIDER_DETACHED || (kind == WS_PROVIDER_MIRROR && has_runner_channel)))
       {
          /* The runner queue is the requesting CLI's own channel when it sent
           * one, so the client that asked runs the op -- not whichever client
           * polled the tree first, with its own environment and credentials.
           * Otherwise it is keyed by the workspace root, the id `aimee
           * workspace serve <root>` polls. */
-         const char *channel =
-             request_context_runner_channel ? request_context_runner_channel() : "";
          ws_runner_queue_t *q = NULL;
-         if (aimee_ws_runner_channel_valid(channel))
+         if (has_runner_channel)
          {
             /* The binding owns the channel's handle: the registry's handles
              * are a fixed table for trees, and one per command would run out. */

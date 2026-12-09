@@ -984,6 +984,27 @@ int main(void)
             assert(bound < 0 && !failed);
             assert(workspace_turn_reject_foreign_cwd(bound, 1, "/tmp/ws-mirror-unresolvable/src"));
 
+            /* A foreground caller announcing a private runner channel on a
+             * mirror workspace binds that live runner channel instead of the
+             * server mirror; background delegates still stay on the mirror. */
+            {
+               static const char channel[] = "runner:fedcba9876543210fedcba9876543210";
+               g_test_runner_channel = channel;
+               workspace_turn_scope_t *fg = NULL;
+               assert(workspace_turn_scope_begin("/tmp/ws-mirror-unresolvable/src", &fg) == 1);
+               assert(fg && workspace_provider_active()->kind == WS_PROVIDER_DETACHED);
+               const ws_detached_provider_t *dp =
+                   (const ws_detached_provider_t *)workspace_provider_active();
+               assert(!strcmp(((const ws_runner_queue_t *)dp->transport_ctx)->id, channel));
+               assert(workspace_turn_scope_end(fg) == 0);
+
+               workspace_turn_scope_t *bg = NULL;
+               assert(workspace_turn_scope_begin_background("/tmp/ws-mirror-unresolvable/src",
+                                                            &bg) < 0 &&
+                      !bg);
+               g_test_runner_channel = "";
+            }
+
             FILE *f = fopen(capture, "r");
             assert(f);
             char logged[4096] = "";
