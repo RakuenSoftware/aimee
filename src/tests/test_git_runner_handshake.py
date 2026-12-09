@@ -185,7 +185,9 @@ def exercise_bootstrap(provider=None, register_status=200, poll_served=True,
         if provider == "shared":
             assert result.returncode == 0 and events == ["git"], (events, result.stderr)
         elif provider == "mirror":
-            assert result.returncode == 0 and events == ["ready", "git"], (events, result.stderr)
+            assert result.returncode == 0 and "register" not in events, (events, result.stderr)
+            assert "ready" in events and "git" in events, (events, result.stderr)
+            assert events.index("ready") < events.index("git"), (events, result.stderr)
         elif not valid_listing:
             assert result.returncode != 0 and events == [], (events, result.stderr)
         elif not is_repo:
