@@ -15,6 +15,14 @@ static inline int aimee_git_command_segment(const char *p, const char *end)
          p++;
       if (p >= end)
          break;
+      /* Allow harmless stderr-to-stdout merge ("2>&1") after an aimee git
+       * subcommand; reject all other redirections. */
+      if (!cd && count >= 3 && (size_t)(end - p) >= 4 && memcmp(p, "2>&1", 4) == 0 &&
+          (p + 4 == end || p[4] == ' ' || p[4] == '\t'))
+      {
+         p += 4;
+         continue;
+      }
       char word[4096];
       size_t n = 0;
       char quote = 0;
