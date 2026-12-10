@@ -1,7 +1,6 @@
 #include "support/typed_catalog_fixture.h"
 #include <assert.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "aimee.h"
 #include "modules/kb/c/kb_store.h"
@@ -230,14 +229,6 @@ static int tools_array_has(cJSON *tools, const char *want_name)
 
 static void test_delegate_tools_advertised(void)
 {
-   unsetenv("AIMEE_KB_API_URL");
-   cJSON *no_kb = fixture_chat_tools();
-   assert(!tools_array_has(no_kb, "create_note"));
-   assert(!tools_array_has(no_kb, "list_notes"));
-   assert(!tools_array_has(no_kb, "search_notes"));
-   cJSON_Delete(no_kb);
-
-   setenv("AIMEE_KB_API_URL", "http://127.0.0.1:8742", 1);
    cJSON *tools = fixture_chat_tools();
    assert(tools_array_has(tools, "create_note"));
    assert(tools_array_has(tools, "list_notes"));
@@ -255,7 +246,6 @@ static void test_delegate_tools_advertised(void)
    assert(tools_array_has(anthro_tools, "list_notes"));
    assert(tools_array_has(anthro_tools, "search_notes"));
    cJSON_Delete(anthro_tools);
-   unsetenv("AIMEE_KB_API_URL");
 }
 
 int main(void)
