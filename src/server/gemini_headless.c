@@ -14,6 +14,11 @@
 #include "platform_path.h"
 #include "vault_service.h"
 
+/* Non-server unit tests link gemini_headless.o without vault_service.o. */
+extern vault_status_t vault_service_get_server_principal(const char *agent, const char *cred,
+                                                         char *out, size_t out_len)
+    __attribute__((weak));
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -207,7 +212,8 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
    chmod(dir, 0700);
    char secret[65536];
    memset(secret, 0, sizeof(secret));
-   if (vault_service_get_server_principal("gemini", "oauth", secret, sizeof(secret)) != VAULT_OK ||
+   if (!vault_service_get_server_principal ||
+       vault_service_get_server_principal("gemini", "oauth", secret, sizeof(secret)) != VAULT_OK ||
        !secret[0])
    {
       memset(secret, 0, sizeof(secret));

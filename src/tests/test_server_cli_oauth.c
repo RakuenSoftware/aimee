@@ -3,7 +3,6 @@
  * Real pane samples come from the 2026-06-15 spike. */
 #include "server_cli_oauth.h"
 #include "gemini_headless.h"
-#include "vault_service.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -36,15 +35,6 @@ void aimee_log(int level, const char *module, const char *fmt, ...)
    (void)level;
    (void)module;
    (void)fmt;
-}
-vault_status_t vault_service_get_server_principal(const char *agent, const char *cred, char *out,
-                                                  size_t cap)
-{
-   (void)agent;
-   (void)cred;
-   if (out && cap)
-      out[0] = '\0';
-   return VAULT_ERR_NOT_FOUND;
 }
 
 static const char *CLAUDE_PANE =
