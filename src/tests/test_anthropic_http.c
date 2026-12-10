@@ -2031,6 +2031,135 @@ static void test_native_empty_assistant_projection_requires_capture(void)
    PASS("native_empty_assistant_projection_requires_capture");
 }
 
+static void test_anthropic_safeguards_passthrough(void)
+{
+   const delegate_driver_t anthropic = {.name = "anthropic"};
+   const delegate_driver_t openai = {.name = "openai"};
+   char response[8192];
+
+   /* 1. Buffered Anthropic parity: safeguards preserved even when host guidance
+    *    re-renders the request, and safeguard_results preserved on the JSON reply. */
+   reset_capture();
+   g_driver = &anthropic;
+   g_response_body =
+       "{\"id\":\"msg_sg1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude\","
+       "\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"Bash\","
+       "\"input\":{\"command\":\"ls\"}}],\"stop_reason\":\"tool_use\","
+       "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+       "\"safeguard_results\":[{\"tool_use_id\":\"tu_1\",\"decision\":\"allow\"}]}";
+   const char *buffered_req = "{\"model\":\"ignored\",\"max_tokens\":64,"
+                              "\"safeguards\":{\"mode\":\"auto\",\"rules\":[{\"id\":\"r1\"}]},"
+                              "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],"
+                              "\"tools\":[{\"name\":\"Bash\",\"input_schema\":{\"type\":\"object\","
+                              "\"properties\":{\"command\":{\"type\":\"string\"}}}}]}";
+   assert(messages_buffered(buffered_req, response, sizeof response) == 200);
+   cJSON *sent = parse(g_last_body);
+   cJSON *sg = cJSON_GetObjectItemCaseSensitive(sent, "safeguards");
+   assert(cJSON_IsObject(sg) &&
+          !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sg, "mode")), "auto"));
+   cJSON_Delete(sent);
+   cJSON *out = parse(response);
+   cJSON *sgr = cJSON_GetObjectItemCaseSensitive(out, "safeguard_results");
+   assert(cJSON_IsArray(sgr) && cJSON_GetArraySize(sgr) == 1);
+   cJSON *first = cJSON_GetArrayItem(sgr, 0);
+   assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "tool_use_id")),
+                  "tu_1"));
+   assert(
+       !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "decision")), "allow"));
+   cJSON_Delete(out);
+
+   /* 2. Native Anthropic SSE streaming: safeguards forwarded, and safeguard_results
+    *    preserved across message_start, message_delta (top-level & delta), message_stop,
+    *    and standalone safeguard_results SSE events. */
+   reset_capture();
+   g_driver = &anthropic;
+   g_stream_payload =
+       "event: message_start\n"
+       "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_sg2\",\"type\":\"message\","
+       "\"role\":\"assistant\",\"model\":\"claude\",\"content\":[],"
+       "\"usage\":{\"input_tokens\":12,\"output_tokens\":0},"
+       "\"safeguard_results\":{\"stage\":\"start\"}}}\n\n"
+       "event: content_block_start\n"
+       "data: {\"type\":\"content_block_start\",\"index\":0,"
+       "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+       "event: content_block_delta\n"
+       "data: {\"type\":\"content_block_delta\",\"index\":0,"
+       "\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n"
+       "event: content_block_stop\n"
+       "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+       "event: safeguard_results\n"
+       "data: {\"type\":\"safeguard_results\",\"results\":[{\"decision\":\"allow\"}]}\n\n"
+       "event: message_delta\n"
+       "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\","
+       "\"safeguard_results\":{\"inner\":true}},\"usage\":{\"output_tokens\":4},"
+       "\"safeguard_results\":[{\"decision\":\"allow\",\"id\":\"tu_2\"}]}\n\n"
+       "event: message_stop\n"
+       "data: {\"type\":\"message_stop\",\"safeguard_results\":{\"stage\":\"stop\"}}\n\n";
+   const char *stream_req = "{\"model\":\"ignored\",\"max_tokens\":64,\"stream\":true,"
+                            "\"safeguards\":{\"mode\":\"auto\"},"
+                            "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+   emit_capture_t cap = {0};
+   assert(messages_stream(stream_req, cap_emit, &cap) == 0);
+   sent = parse(g_last_body);
+   sg = cJSON_GetObjectItemCaseSensitive(sent, "safeguards");
+   assert(cJSON_IsObject(sg) &&
+          !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sg, "mode")), "auto"));
+   cJSON_Delete(sent);
+   int saw_start = 0, saw_standalone = 0, saw_delta = 0, saw_stop = 0;
+   for (int i = 0; i < cap.count; i++)
+   {
+      if (!strcmp(cap.events[i], "message_start"))
+      {
+         cJSON *ev = parse(cap.data[i]);
+         cJSON *msg = cJSON_GetObjectItemCaseSensitive(ev, "message");
+         cJSON *msgr = cJSON_GetObjectItemCaseSensitive(msg, "safeguard_results");
+         assert(cJSON_IsObject(msgr) &&
+                !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(msgr, "stage")),
+                        "start"));
+         cJSON_Delete(ev);
+         saw_start = 1;
+      }
+      else if (!strcmp(cap.events[i], "safeguard_results"))
+      {
+         assert(strstr(cap.data[i], "\"decision\":\"allow\""));
+         saw_standalone = 1;
+      }
+      else if (!strcmp(cap.events[i], "message_delta"))
+      {
+         cJSON *ev = parse(cap.data[i]);
+         cJSON *top = cJSON_GetObjectItemCaseSensitive(ev, "safeguard_results");
+         cJSON *d = cJSON_GetObjectItemCaseSensitive(ev, "delta");
+         cJSON *inner = cJSON_GetObjectItemCaseSensitive(d, "safeguard_results");
+         assert(cJSON_IsArray(top) && cJSON_GetArraySize(top) == 1);
+         assert(cJSON_IsObject(inner) &&
+                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(inner, "inner")));
+         cJSON_Delete(ev);
+         saw_delta = 1;
+      }
+      else if (!strcmp(cap.events[i], "message_stop"))
+      {
+         cJSON *ev = parse(cap.data[i]);
+         cJSON *ssgr = cJSON_GetObjectItemCaseSensitive(ev, "safeguard_results");
+         assert(cJSON_IsObject(ssgr) &&
+                !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ssgr, "stage")),
+                        "stop"));
+         cJSON_Delete(ev);
+         saw_stop = 1;
+      }
+   }
+   assert(saw_start && saw_standalone && saw_delta && saw_stop);
+
+   /* 3. Non-Anthropic providers must not receive Anthropic-only safeguards. */
+   reset_capture();
+   g_driver = &openai;
+   assert(messages_buffered(buffered_req, response, sizeof response) == 200);
+   sent = parse(g_last_body);
+   assert(cJSON_GetObjectItemCaseSensitive(sent, "safeguards") == NULL);
+   cJSON_Delete(sent);
+   reset_capture();
+   PASS("anthropic_safeguards_passthrough");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2071,6 +2200,7 @@ int main(void)
    test_durable_receipt_refusal_blocks_buffered_and_streamed();
    test_count_tokens_validates_request_shape();
    test_messages_buffered_rejects_missing_messages();
+   test_anthropic_safeguards_passthrough();
    printf("anthropic_http: OK\n");
    return 0;
 }

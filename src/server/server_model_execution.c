@@ -47,6 +47,8 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
    if (incremental)
       request->stream = 1;
    char *body = agent_render_gateway_request_ir(agent, request, wire);
+   if (body && options && options->request_body_patch)
+      body = options->request_body_patch(body, wire, options->request_body_patch_context);
    if (!body)
    {
       snprintf(error, capacity, "the selected provider cannot represent the canonical request");
@@ -113,7 +115,7 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       return SERVER_MODEL_CONNECTION_UNAVAILABLE;
    }
    aimee_wire_t wire = (driver->name && !strcmp(driver->name, "anthropic")) ? AIMEE_WIRE_ANTHROPIC
-                       : strstr(url, "/responses")                          ? AIMEE_WIRE_RESPONSES
+                       : strstr(url, "/responses") ? AIMEE_WIRE_RESPONSES
                                                    : AIMEE_WIRE_OPENAI_CHAT;
    if (options && options->connection &&
        options->connection(agent, wire, url, sizeof url, headers, sizeof headers))
@@ -196,6 +198,8 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
    int rc = stream && stream->used
                 ? 0
                 : aimee_backend_parse_wire(reply, strlen(reply), wire, out, error, capacity);
+   if (!rc && !(stream && stream->used) && reply && options && options->raw_reply)
+      options->raw_reply(reply, wire, options->raw_reply_context);
    free(reply);
    if (!rc && wire == AIMEE_WIRE_ANTHROPIC && aimee_anthropic_bind_response(&replay, out))
    {
