@@ -13,6 +13,8 @@ import (
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
+var defaultAttributionCache = attribution.NewCatalogCache()
+
 // Forge operations. Named rather than numbered on the wire for the same reason
 // the CI verdict is: an enum renumbered on one side of the boundary changes
 // meaning silently on the other.
@@ -401,17 +403,33 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 			return ForgeResponse{Error: "pr merge: unsupported merge method"}
 		}
 		list := func(ctx context.Context, path string) ([]byte, string, error) {
-			status, payload, link, err := forgeCallLink(ctx, traceID, executor, methodGet,
-				repo+"/"+path, request.Op, resource, request.Credential, nil)
+			var (
+				status  int
+				payload []byte
+				link    string
+				err     error
+			)
+			for attempt := 0; attempt < 3; attempt++ {
+				status, payload, link, err = forgeCallLink(ctx, traceID, executor, methodGet,
+					repo+"/"+path, request.Op, resource, request.Credential, nil)
+				if err == nil && status == 200 {
+					return payload, link, nil
+				}
+				if err != nil || (status != 502 && status != 503 && status != 504) || attempt == 2 {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return nil, "", &attribution.ExecutionError{Code: "api_read", Message: ctx.Err().Error()}
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
 			if err != nil {
 				return nil, "", &attribution.ExecutionError{Code: "api_read", Message: err.Error()}
 			}
-			if status != 200 {
-				return nil, "", &attribution.ExecutionError{Code: "api_read", Message: fmt.Sprintf("attribution API returned HTTP %d: %s", status, forgeError(status, payload, path))}
-			}
-			return payload, link, nil
+			return nil, "", &attribution.ExecutionError{Code: "api_read", Message: fmt.Sprintf("attribution API returned HTTP %d: %s", status, forgeError(status, payload, path))}
 		}
-		checker := attribution.Checker{Repository: request.Owner + "/" + request.Repo, List: list,
+		checker := attribution.Checker{Repository: request.Owner + "/" + request.Repo, List: list, Cache: defaultAttributionCache,
 			Get: func(ctx context.Context, path string) ([]byte, error) {
 				payload, _, err := list(ctx, path)
 				return payload, err
