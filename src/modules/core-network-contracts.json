@@ -115,7 +115,7 @@
         {
           "primitive": "http",
           "path": "src/modules/git/git_pr_api.c",
-          "count": 5
+          "count": 6
         },
         {
           "primitive": "http",

@@ -564,6 +564,9 @@ static const struct
     {"diff_summary", "git_diff_summary", "ref", NULL, 1, NULL},
     {"pr", "git_pr", "action", NULL, 0,
      "usage: aimee git pr <action> [key=value ...]; actions and keys: aimee get-help git\n"},
+    {"actions", "git_actions", "action", NULL, 0,
+     "usage: aimee git actions <runs|jobs|logs|rerun|dispatch> [repo=owner/repo|url=...] "
+     "[run_id=N] [job_id=N]\n"},
     {"issue", "git_issue", "action", NULL, 0, NULL},
     {"clone", "git_clone", "url", "path", 0, "usage: aimee git clone <url> [path]\n"},
     {"stash", "git_stash", "action", NULL, 0, NULL},
@@ -744,7 +747,9 @@ static cJSON *marshal_git_cli(int argc, char **argv)
    /* Which checkout this is, as everywhere else: the caller's directory unless
     * they named one. Added last — cJSON keeps duplicates and readers take the
     * first, so an explicit path= must not be shadowed. */
-   if (!cJSON_GetObjectItemCaseSensitive(args, "path"))
+   if (!(strcmp(sub, "actions") == 0 && (cJSON_GetObjectItemCaseSensitive(args, "repo") ||
+                                         cJSON_GetObjectItemCaseSensitive(args, "url"))) &&
+       !cJSON_GetObjectItemCaseSensitive(args, "path"))
    {
       char cwd[4096];
       if (getcwd(cwd, sizeof(cwd)))

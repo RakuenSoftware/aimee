@@ -49,6 +49,8 @@ static const struct
     {"git_diff_summary", KEYS("ref", "stat_only", "files")},
     {"git_pr", KEYS("action", "number", "job_id", "title", "body", "base", "count", "wait", "auto",
                     "merge_method", "expected_head_sha")},
+    {"git_actions", KEYS("action", "repo", "url", "run_id", "job_id", "workflow", "branch", "event",
+                         "status", "count", "tail", "ref", "inputs", "failed_only")},
     {"git_issue", KEYS("action", "state")},
     {"git_clone", KEYS("url", "branch", "depth")},
     {"git_stash", KEYS("action", "message", "index")},

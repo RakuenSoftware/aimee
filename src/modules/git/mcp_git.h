@@ -13,6 +13,7 @@ cJSON *handle_git_branch(cJSON *args);
 cJSON *handle_git_log(cJSON *args);
 cJSON *handle_git_diff_summary(cJSON *args);
 cJSON *handle_git_pr(cJSON *args);
+cJSON *handle_git_actions(cJSON *args);
 /* handle_git_verify lives in headers/git_verify.h with the canonical
  * signature (takes server_ctx_t* for pool plumbing). */
 cJSON *handle_git_pull(cJSON *args);

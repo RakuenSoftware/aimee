@@ -1813,6 +1813,7 @@ static const struct
     {"git_log", handle_git_log, 0},
     {"git_diff_summary", handle_git_diff_summary, 0},
     {"git_pr", handle_git_pr, 1},
+    {"git_actions", handle_git_actions, 1},
     {"git_pull", handle_git_pull, 1},
     {"git_clone", handle_git_clone, 0},
     {"git_stash", handle_git_stash, 0},
@@ -1846,6 +1847,18 @@ static cJSON *dispatch_git_tool_inner(server_ctx_t *ctx, server_conn_t *conn, co
       conn_active_verify(conn, verify_sid, 1);
    if (sid && sid[0])
       session_id_set_override(sid);
+
+   /* Cross-repo GitHub Actions queries (repo= or url=) need no local checkout. */
+   if (strcmp(tool, "git_actions") == 0 &&
+       (cJSON_IsString(cJSON_GetObjectItemCaseSensitive(args, "repo")) ||
+        cJSON_IsString(cJSON_GetObjectItemCaseSensitive(args, "url"))))
+   {
+      cJSON *unknown = mcp_git_refuse_unknown_args(tool, args);
+      cJSON *res = unknown ? unknown : handle_git_actions(args);
+      if (sid && sid[0])
+         session_id_clear_override();
+      return res;
+   }
 
    /* Acquire using the registered client identity before replacing any path.
     * Resolving first loses the mirror's retained directory capability and makes

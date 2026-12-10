@@ -2366,7 +2366,7 @@
         "memory_get",
         "memory_recall"
       ],
-      "sha256": "609697e42dcb4335b84e758611c446c98ec5329f124d531e84b1d068cdde2b3f",
+      "sha256": "8843055786f1b30a59ff46678dd83e66f0fddd766a7a812455e6394d24f89e16",
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
         {
@@ -2897,7 +2897,7 @@
         "kb_client_memory_scope_context_set",
         "server_module_memory_data"
       ],
-      "sha256": "7497f4464502251808f4255aac51dddd9643a38134552a00d90b4f983edbe6dc",
+      "sha256": "27aed0c72c3229b2ed0858543167034c1dc6e299042905bd571779432893a283",
       "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
       "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval. 2026-12-07: dispatch_git_tool refuses a git tool argument the tool does not take (mcp_git_refuse_unknown_args) before any state change; a dropped --dry-run had pushed for real. Memory handlers, symbols and ownership are unchanged.",
       "source_revisions": [
@@ -3349,7 +3349,7 @@
       "symbols": [
         "memory_recall"
       ],
-      "sha256": "37349a8ee126012f2a2ec85970d8c58894324e17c95193e363663ebd1cbd0fac",
+      "sha256": "01005958feebdeb6f88ffdccf30e6cb74e0cb8a54db4302f02f6c98a1158f668",
       "boundary_change": "Adds Git family identity and output-capacity regressions. Existing memory recall catalog assertions are unchanged. This records boundary analysis, not independent approval. Catalog signature scratch arrays are initialized for the pinned static analyzer; schema assertions retain their existing meaning.",
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
@@ -4004,7 +4004,7 @@
             "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
             "api/openapi-server-v1.yaml": "0a1547becc23d320059a1ffad4f682bcaae6e5022552df5dc154909393a8549f"
           },
-          "boundary_review": "PR #3098: /memory/health description only — the 1.1 memory module answers a typed disabled error and AIMEE_MEMORY_HEALTH_ENABLED is no longer read. Regenerated with the unchanged generator; the generated memory-symbol finding set is unchanged."
+          "boundary_review": "PR #3098: /memory/health description only \u2014 the 1.1 memory module answers a typed disabled error and AIMEE_MEMORY_HEALTH_ENABLED is no longer read. Regenerated with the unchanged generator; the generated memory-symbol finding set is unchanged."
         }
       ]
     },

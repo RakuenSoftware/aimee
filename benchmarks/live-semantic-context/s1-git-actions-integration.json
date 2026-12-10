@@ -1,0 +1,24 @@
+{
+  "review": "Exact reversible git actions catalog schema and golden-registry additions. No LSP implementation, provider fixtures, signatures, or thresholds change. Every remaining byte is compared with the frozen candidate.",
+  "paths": {
+    "src/modules/protocols/mcp/mcp_tools.c": [
+      {
+        "release_text": "      static const char *const git_cmds[] = {\n          \"status\",       \"commit\",  \"push\",    \"pull\",     \"fetch\",  \"branch\", \"log\",\n          \"diff_summary\", \"pr\",      \"actions\", \"issue\",    \"clone\",  \"stash\",  \"tag\",\n          \"reset\",        \"restore\", \"verify\",  \"merge\",    \"rebase\", \"sync\",   \"cherry_pick\",\n          \"revert\",       \"add\",     \"switch\",  \"checkout\", NULL};\n",
+        "frozen_text": "      static const char *const git_cmds[] = {\n          \"status\",       \"commit\", \"push\",     \"pull\",   \"fetch\", \"branch\",      \"log\",\n          \"diff_summary\", \"pr\",     \"issue\",    \"clone\",  \"stash\", \"tag\",         \"reset\",\n          \"restore\",      \"verify\", \"merge\",    \"rebase\", \"sync\",  \"cherry_pick\", \"revert\",\n          \"add\",          \"switch\", \"checkout\", NULL};\n",
+        "review": "PR #3169: add 'actions' subcommand to git MCP tool enum; no LSP or semantic-context changes."
+      },
+      {
+        "release_text": "          {\"url\", \"string\", \"clone: repository URL; actions: GitHub Actions run/job URL.\"},\n          {\"repo\", \"string\",\n           \"actions: target GitHub repository slug (owner/repo) for cross-repo queries.\"},\n          {\"run_id\", \"integer\", \"actions: GitHub Actions workflow run ID (jobs/rerun).\"},\n          {\"workflow\", \"string\", \"actions: workflow filename or ID (runs filter / dispatch).\"},\n          {\"event\", \"string\",\n           \"actions runs: filter by trigger event (e.g. workflow_dispatch, push).\"},\n          {\"status\", \"string\",\n           \"actions runs: filter by status/conclusion (e.g. completed, failure).\"},\n          {\"tail\", \"integer\",\n           \"actions logs: maximum trailing bytes to fetch (default 16000, max 262144).\"},\n          {\"inputs\", \"string\", \"actions dispatch: JSON object of workflow_dispatch inputs.\"},\n          {\"failed_only\", \"boolean\", \"actions rerun: true to rerun only failed jobs.\"},\n",
+        "frozen_text": "          {\"url\", \"string\", \"clone: repository URL.\"},\n",
+        "review": "PR #3169: add git actions parameters to git MCP tool schema; no LSP or semantic-context changes."
+      }
+    ],
+    "src/tests/test_mcp_client_registry.c": [
+      {
+        "release_text": "   \"git \"                                                                                          \\\n   \"{abort_on_conflict,action,all,async,auto,base,body,branch,command,count,depth,diff_stat,\"      \\\n   \"event,expected_head_sha,failed_only,files,force,index,inputs,job_id,merge_method,message,\"     \\\n   \"mirror,mode,name,number,path,prune,rebase,ref,remote,repo,run_id,source,staged,stat_only,\"     \\\n   \"state,status,tail,title,url,wait,workflow} req:command\\n\"                                      \\\n",
+        "frozen_text": "   \"git \"                                                                                          \\\n   \"{abort_on_conflict,action,all,async,auto,base,body,branch,command,count,depth,diff_stat,\"      \\\n   \"expected_head_sha,files,force,index,job_id,merge_method,message,mirror,mode,name,number,path,\" \\\n   \"prune,rebase,ref,remote,source,staged,stat_only,state,title,url,wait} req:command\\n\"           \\\n",
+        "review": "PR #3169: update MCP_TOOLS_GOLDEN git parameter union for git actions; no LSP or semantic-context changes."
+      }
+    ]
+  }
+}
