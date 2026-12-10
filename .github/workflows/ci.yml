@@ -1409,18 +1409,18 @@ jobs:
           git fetch --no-tags --depth=1 origin 0e29dd14f8c96de8f8366d763dfe56992aedc2b0
           mkdir -p "$RUNNER_TEMP/live-auth-memory-reference"
           python3 scripts/build_reference_memory_fixture.py --output "$RUNNER_TEMP/live-auth-memory-reference/aimee-module-memory"
-      - name: Run DB-isolated live auth rigs in parallel (tier gate, PAM, residual/scope/mTLS)
+      - name: The tier gate, end to end
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           AIMEE_LIVE_REFERENCE_MEMORY_OWNER: ${{ runner.temp }}/live-auth-memory-reference/aimee-module-memory
+        run: sudo -E bash scripts/run-write-tier-enforce-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_enforce_ci
+
+      - name: Run DB-isolated PAM and residual/scope/mTLS live rigs in parallel
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -uo pipefail
           logdir="$RUNNER_TEMP/live-auth-rig-logs"
           mkdir -p "$logdir"
-          (
-            sudo -E bash scripts/run-write-tier-enforce-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_enforce_ci
-          ) >"$logdir/tier-gate.log" 2>&1 &
-          p_tier=$!
           (
             sudo -E bash scripts/run-pam-login-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_pam_ci
           ) >"$logdir/pam-login.log" 2>&1 &
@@ -1435,7 +1435,7 @@ jobs:
           ) >"$logdir/resid-scope-mtls.log" 2>&1 &
           p_resid=$!
           rc=0
-          for entry in "tier-gate:$p_tier" "pam-login:$p_pam" "resid-scope-mtls:$p_resid"; do
+          for entry in "pam-login:$p_pam" "resid-scope-mtls:$p_resid"; do
             name="${entry%%:*}"; pid="${entry##*:}"
             if wait "$pid"; then
               echo "::group::live-auth-rig PASS: $name"
