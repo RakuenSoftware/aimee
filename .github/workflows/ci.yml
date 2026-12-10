@@ -773,7 +773,7 @@ jobs:
           # without adding coverage (production `build` keeps -flto).
           make -j"$(nproc)" CC="ccache gcc" \
             OBJDIR=build/obj-sanitize \
-            EXTRA_C_FLAGS="-O1 -g -fno-omit-frame-pointer -fno-lto -fsanitize=address,undefined" \
+            EXTRA_C_FLAGS="-O1 -g -fno-omit-frame-pointer -fno-lto -Wno-format-truncation -fsanitize=address,undefined" \
             EXTRA_L_FLAGS="-fno-lto -fsanitize=address,undefined" \
             GIT_VERSION=ci GIT_COMMIT_TIME=1700000000 \
             UNIT_TEST_SHARD_COUNT=4 \
@@ -919,7 +919,7 @@ jobs:
           # unit-tests-pg rebuilds the template and then runs the suite; the shard
           # variables pass straight through to the inner `make unit-tests`.
           make -j"$(nproc)" CC="ccache gcc" \
-            EXTRA_C_FLAGS="-fno-lto" \
+            EXTRA_C_FLAGS="-fno-lto -Wno-format-truncation" \
             EXTRA_L_FLAGS="-fno-lto" \
             GIT_VERSION=ci GIT_COMMIT_TIME=1700000000 \
             UNIT_TEST_SHARD_COUNT=3 \
