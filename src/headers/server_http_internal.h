@@ -220,6 +220,8 @@ int server_http_gzip_peek(void);
  * readable; everything else logs at INFO as before. */
 void server_http_log_access(const char *method, const char *path, int status,
                             const char *request_id);
+int server_http_tls_bridge_open(int fd, int *read_fd, int *write_fd);
+void server_http_tls_bridge_pump(int fd, int read_fd, int *write_fd);
 
 /* PC2: CI webhook route handler (defined in server_ci_route.c). */
 int rh_dev_ci_event(const route_req_t *rq, char *resp, int cap);

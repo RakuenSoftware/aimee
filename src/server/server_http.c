@@ -1106,19 +1106,13 @@ static void handle_native_chat_stream_mode(int fd, const char *headers, const ch
       pthread_setcancelstate(previous_cancel, NULL);
       return;
    }
-   int tls_bridge = server_conn_io_get_ssl(fd) != NULL;
-   if (tls_bridge)
+   int tls_bridge = server_http_tls_bridge_open(fd, &scope.tls_read_fd, &scope.tls_write_fd);
+   if (tls_bridge < 0)
    {
-      int sp[2] = {-1, -1};
-      if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sp) != 0)
-      {
-         chat_ingress_cleanup(&scope);
-         send_response(fd, 503, "{\"error\":\"chat stream transport unavailable\"}", request_id);
-         pthread_setcancelstate(previous_cancel, NULL);
-         return;
-      }
-      scope.tls_read_fd = sp[0];
-      scope.tls_write_fd = sp[1];
+      chat_ingress_cleanup(&scope);
+      send_response(fd, 503, "{\"error\":\"chat stream transport unavailable\"}", request_id);
+      pthread_setcancelstate(previous_cancel, NULL);
+      return;
    }
    scope.connection.fd = tls_bridge ? scope.tls_write_fd : fd;
    scope.connection.capabilities = conn_caps;
@@ -1133,23 +1127,7 @@ static void handle_native_chat_stream_mode(int fd, const char *headers, const ch
    write_ndjson_stream_headers(fd, request_id);
    handle_chat_send_stream(server_active_ctx(), &scope.connection, scope.request);
    if (tls_bridge)
-   {
-      int wfd = scope.tls_write_fd;
-      scope.tls_write_fd = -1;
-      close(wfd);
-      char chunk[8192];
-      for (;;)
-      {
-         ssize_t n = read(scope.tls_read_fd, chunk, sizeof(chunk));
-         if (n > 0)
-         {
-            if (write_all_fd(fd, chunk, (int)n) < 0)
-               break;
-         }
-         else if (n == 0 || errno != EINTR)
-            break;
-      }
-   }
+      server_http_tls_bridge_pump(fd, scope.tls_read_fd, &scope.tls_write_fd);
    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
    pthread_cleanup_pop(1);
    pthread_setcancelstate(previous_cancel, NULL);
