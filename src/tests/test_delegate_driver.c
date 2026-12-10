@@ -72,12 +72,9 @@ static void test_driver_names(void)
    d = delegate_driver_get("chatgpt");
    assert(strcmp(d->name, "chatgpt") == 0);
 
-   /* gemini has no driver of its own any more: it speaks the OpenAI shape, so the
-    * unknown-provider fallback hands it the openai driver. Pinned by identity
-    * rather than by "not NULL" -- the fallback returns openai for ANY unknown
-    * name, so != NULL would pass even if the routing were wrong. */
+   /* gemini has its own OpenAI-compatible driver normalizing /v1beta -> /v1beta/openai. */
    d = delegate_driver_get("gemini");
-   assert(d != NULL && strcmp(d->name, "openai") == 0);
+   assert(d != NULL && strcmp(d->name, "gemini") == 0);
 
    d = delegate_driver_get("mistral");
    assert(strcmp(d->name, "mistral") == 0);
