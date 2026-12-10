@@ -1582,6 +1582,9 @@ def main():
     parser.add_argument('--skip-kb-free-gate', action='store_true',
                         help='omit the KB-free personal memory gate on the standalone Server; '
                              'T3 runs that gate against the identical composition')
+    parser.add_argument('--skip-provider-async-gates', action='store_true',
+                        help='omit the provider-bound and async native memory gates; '
+                             'T2 runs those identical gates on a linked Server')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, AIMEE_RUNTIME_WEB_ENABLED='0', AIMEE_POSTGRES_VOLUME_MIB='512',
@@ -1736,14 +1739,15 @@ def main():
                 command('python3', str(ROOT / 'tests/e2e/memory-exploratory-e2e.py'), *common,
                     '--output', str(args.output / 'exploratory-memory.json'), timeout=300)
                 check('Concurrent memory, exact IDs and supervised owner recovery gate', True)
-            command('python3', str(ROOT / 'tests/e2e/memory-provider-boundary-e2e.py'),
-                '--server', server.application, '--output', str(args.output / 'provider-boundary.json'), timeout=600)
-            check('Provider-bound memory, constraints, tools and continuation gate', True)
-            command('python3', str(ROOT / 'tests/e2e/memory-native-async-e2e.py'),
-                '--server', server.application,
-                '--shared-profile', 'public-reference' if args.reference_memory_owner else 'kb-link',
-                '--output', str(args.output / 'native-async.json'), timeout=600)
-            check('Live asynchronous native memory refusal and recovery gate', True)
+            if not args.skip_provider_async_gates:
+                command('python3', str(ROOT / 'tests/e2e/memory-provider-boundary-e2e.py'),
+                    '--server', server.application, '--output', str(args.output / 'provider-boundary.json'), timeout=600)
+                check('Provider-bound memory, constraints, tools and continuation gate', True)
+                command('python3', str(ROOT / 'tests/e2e/memory-native-async-e2e.py'),
+                    '--server', server.application,
+                    '--shared-profile', 'public-reference' if args.reference_memory_owner else 'kb-link',
+                    '--output', str(args.output / 'native-async.json'), timeout=600)
+                check('Live asynchronous native memory refusal and recovery gate', True)
             if args.topology == 'T3' and not args.reference_memory_owner:
                 command('python3', str(ROOT / 'tests/e2e/standalone-index-release-e2e.py'),
                     '--server', server.application, '--store-db', server.postgres,
