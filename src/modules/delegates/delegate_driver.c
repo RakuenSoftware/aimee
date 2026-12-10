@@ -19,6 +19,7 @@ extern const delegate_driver_t delegate_driver_chatgpt;
 extern const delegate_driver_t delegate_driver_openrouter;
 extern const delegate_driver_t delegate_driver_mistral;
 extern const delegate_driver_t delegate_driver_minimax;
+extern const delegate_driver_t delegate_driver_gemini;
 
 void delegate_driver_register(const delegate_driver_t *driver)
 {
@@ -43,6 +44,7 @@ static void register_builtin_drivers(void)
    delegate_driver_register(&delegate_driver_openrouter);
    delegate_driver_register(&delegate_driver_mistral);
    delegate_driver_register(&delegate_driver_minimax);
+   delegate_driver_register(&delegate_driver_gemini);
 }
 
 /* Request threads call this concurrently. A flag set before registering let a

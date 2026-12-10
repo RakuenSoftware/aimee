@@ -526,6 +526,180 @@ static void messages_native_error(int status, const char *body, void *context)
    error->body = body ? strdup(body) : NULL;
 }
 
+/* Preserve the client's `safeguards` object verbatim on Anthropic parity
+ * requests so Claude Code auto-mode classifier traffic passes through intact. */
+static char *anthropic_inject_safeguards_json(char *prov_body, const cJSON *req)
+{
+   if (!prov_body || !req)
+      return prov_body;
+   const cJSON *sg = cJSON_GetObjectItemCaseSensitive(req, "safeguards");
+   if (!sg)
+      return prov_body;
+   cJSON *root = cJSON_Parse(prov_body);
+   if (!root || !cJSON_IsObject(root))
+   {
+      cJSON_Delete(root);
+      free(prov_body);
+      return NULL;
+   }
+   if (cJSON_GetObjectItemCaseSensitive(root, "safeguards"))
+   {
+      cJSON_Delete(root);
+      return prov_body;
+   }
+   cJSON *dup = cJSON_Duplicate(sg, 1);
+   if (!dup)
+   {
+      cJSON_Delete(root);
+      free(prov_body);
+      return NULL;
+   }
+   cJSON_DeleteItemFromObjectCaseSensitive(root, "safeguards");
+   if (!cJSON_AddItemToObject(root, "safeguards", dup))
+   {
+      cJSON_Delete(dup);
+      cJSON_Delete(root);
+      free(prov_body);
+      return NULL;
+   }
+   char *patched = cJSON_PrintUnformatted(root);
+   cJSON_Delete(root);
+   free(prov_body);
+   return patched;
+}
+
+static char *messages_patch_anthropic_request(char *body, aimee_wire_t wire, void *ctx)
+{
+   return wire == AIMEE_WIRE_ANTHROPIC ? anthropic_inject_safeguards_json(body, (const cJSON *)ctx)
+                                       : body;
+}
+
+static void anthropic_safeguard_replace(cJSON **dst, const cJSON *src)
+{
+   if (!dst || !src)
+      return;
+   cJSON *dup = cJSON_Duplicate(src, 1);
+   if (!dup)
+      return;
+   cJSON_Delete(*dst);
+   *dst = dup;
+}
+
+static void anthropic_extract_safeguard_results(const char *json, cJSON **out_sg)
+{
+   if (!json || !out_sg)
+      return;
+   cJSON *root = cJSON_Parse(json);
+   if (!root || !cJSON_IsObject(root))
+   {
+      cJSON_Delete(root);
+      return;
+   }
+   const cJSON *sg = cJSON_GetObjectItemCaseSensitive(root, "safeguard_results");
+   if (sg)
+      anthropic_safeguard_replace(out_sg, sg);
+   cJSON_Delete(root);
+}
+
+static void messages_capture_anthropic_reply(const char *reply, aimee_wire_t wire, void *ctx)
+{
+   if (wire == AIMEE_WIRE_ANTHROPIC)
+      anthropic_extract_safeguard_results(reply, (cJSON **)ctx);
+}
+
+typedef struct
+{
+   server_http_sse_event_emit emit;
+   void *emit_ctx;
+   cJSON *msg_start_top;
+   cJSON *msg_start_message;
+   cJSON *msg_delta_top;
+   cJSON *msg_delta_inner;
+   cJSON *msg_stop_top;
+} anthropic_safeguard_emit_t;
+
+static void anthropic_safeguard_emit_free(anthropic_safeguard_emit_t *sg)
+{
+   if (!sg)
+      return;
+   cJSON_Delete(sg->msg_start_top);
+   cJSON_Delete(sg->msg_start_message);
+   cJSON_Delete(sg->msg_delta_top);
+   cJSON_Delete(sg->msg_delta_inner);
+   cJSON_Delete(sg->msg_stop_top);
+   sg->msg_start_top = NULL;
+   sg->msg_start_message = NULL;
+   sg->msg_delta_top = NULL;
+   sg->msg_delta_inner = NULL;
+   sg->msg_stop_top = NULL;
+}
+
+static int anthropic_attach_json_copy(cJSON *obj, const char *key, const cJSON *val)
+{
+   if (!obj || !cJSON_IsObject(obj) || !val)
+      return 0;
+   cJSON *dup = cJSON_Duplicate(val, 1);
+   if (!dup)
+      return -1;
+   cJSON_DeleteItemFromObjectCaseSensitive(obj, key);
+   if (!cJSON_AddItemToObject(obj, key, dup))
+   {
+      cJSON_Delete(dup);
+      return -1;
+   }
+   return 0;
+}
+
+static void anthropic_safeguard_emit_cb(void *ctx, const char *event, const char *data)
+{
+   anthropic_safeguard_emit_t *sg = ctx;
+   if (!sg || !sg->emit)
+      return;
+   int need = 0;
+   if (event && !strcmp(event, "message_start") && (sg->msg_start_top || sg->msg_start_message))
+      need = 1;
+   else if (event && !strcmp(event, "message_delta") && (sg->msg_delta_top || sg->msg_delta_inner))
+      need = 1;
+   else if (event && !strcmp(event, "message_stop") && sg->msg_stop_top)
+      need = 1;
+   if (!need || !data)
+   {
+      sg->emit(sg->emit_ctx, event, data);
+      return;
+   }
+   cJSON *root = cJSON_Parse(data);
+   if (!root || !cJSON_IsObject(root))
+   {
+      cJSON_Delete(root);
+      sg->emit(sg->emit_ctx, event, data);
+      return;
+   }
+   int err = 0;
+   if (!strcmp(event, "message_start"))
+   {
+      err |= anthropic_attach_json_copy(root, "safeguard_results", sg->msg_start_top);
+      err |= anthropic_attach_json_copy(cJSON_GetObjectItemCaseSensitive(root, "message"),
+                                        "safeguard_results", sg->msg_start_message);
+   }
+   else if (!strcmp(event, "message_delta"))
+   {
+      err |= anthropic_attach_json_copy(root, "safeguard_results", sg->msg_delta_top);
+      err |= anthropic_attach_json_copy(cJSON_GetObjectItemCaseSensitive(root, "delta"),
+                                        "safeguard_results", sg->msg_delta_inner);
+   }
+   else if (!strcmp(event, "message_stop"))
+      err |= anthropic_attach_json_copy(root, "safeguard_results", sg->msg_stop_top);
+   char *patched = err ? NULL : cJSON_PrintUnformatted(root);
+   cJSON_Delete(root);
+   if (!patched)
+   {
+      sg->emit(sg->emit_ctx, event, data);
+      return;
+   }
+   sg->emit(sg->emit_ctx, event, patched);
+   free(patched);
+}
+
 /* Rendering never reimports a second native projection. */
 static int messages_buffered(const char *body, char *resp, int cap)
 {
@@ -533,6 +707,7 @@ static int messages_buffered(const char *body, char *resp, int cap)
    agent_t agbuf;
    agent_t *ag;
    cJSON *out = NULL;
+   cJSON *safeguard_results = NULL;
    aimee_request_t policy = {0};
    char policy_error[128];
    messages_http_error_t upstream = {0};
@@ -608,14 +783,19 @@ static int messages_buffered(const char *body, char *resp, int cap)
                            "cannot admit canonical provider request", 0);
       goto cleanup;
    }
-   server_model_execution_options_t options = {.admitted = shadow_mirror_dispatch_admitted,
-                                               .retry_attempts = 1,
-                                               .capture_error_observations = 1,
-                                               .responses_stream = 1,
-                                               .connection = messages_model_connection,
-                                               .native_error = messages_native_error,
-                                               .error_context = &upstream,
-                                               .response_projection = messages_response_projection};
+   server_model_execution_options_t options = {
+       .admitted = shadow_mirror_dispatch_admitted,
+       .retry_attempts = 1,
+       .capture_error_observations = 1,
+       .responses_stream = 1,
+       .connection = messages_model_connection,
+       .native_error = messages_native_error,
+       .error_context = &upstream,
+       .response_projection = messages_response_projection,
+       .request_body_patch = parity ? messages_patch_anthropic_request : NULL,
+       .request_body_patch_context = req,
+       .raw_reply = parity ? messages_capture_anthropic_reply : NULL,
+       .raw_reply_context = &safeguard_results};
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
    if (rc)
@@ -663,11 +843,18 @@ static int messages_buffered(const char *body, char *resp, int cap)
 
    mint_msg_id(msg_id, sizeof(msg_id));
    out = messages_render_response(&parsed, msg_id, model);
+   if (out && safeguard_results)
+   {
+      cJSON_DeleteItemFromObjectCaseSensitive(out, "safeguard_results");
+      if (cJSON_AddItemToObject(out, "safeguard_results", safeguard_results))
+         safeguard_results = NULL;
+   }
    rc = write_json(out, resp, cap);
    status = rc;
 
 cleanup:
    aimee_response_free(&parsed);
+   cJSON_Delete(safeguard_results);
    cJSON_Delete(out);
    free(upstream.body);
    aimee_request_free(&policy);
@@ -703,6 +890,7 @@ typedef struct
    aimee_anthropic_replay_t replay;
    const char *model;
    char *message_id;
+   anthropic_safeguard_emit_t safeguard_emit;
 } native_ir_stream_ctx_t;
 
 static int messages_publish_delta(const char *message_id, const aimee_delta_t *delta)
@@ -837,6 +1025,44 @@ static int native_ir_flush(native_ir_stream_ctx_t *c)
    cJSON *payload = aimee_ir_json_parse_frame(c->data, c->data_len);
    const char *type = jo_cstr(payload, "type");
    const char *event = c->event[0] ? c->event : type;
+   if (payload && (!type[0] || !strcmp(type, event)))
+   {
+      if (!strcmp(event, "safeguard_results"))
+      {
+         if (c->emit)
+            c->emit(c->emit_ctx, event, c->data);
+         c->emitted++;
+         cJSON_Delete(payload);
+         c->event[0] = 0;
+         c->data_len = 0;
+         c->data[0] = 0;
+         return c->failed ? -1 : 0;
+      }
+      if (!strcmp(event, "message_start"))
+      {
+         anthropic_safeguard_replace(
+             &c->safeguard_emit.msg_start_top,
+             cJSON_GetObjectItemCaseSensitive(payload, "safeguard_results"));
+         anthropic_safeguard_replace(
+             &c->safeguard_emit.msg_start_message,
+             cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(payload, "message"),
+                                              "safeguard_results"));
+      }
+      else if (!strcmp(event, "message_delta"))
+      {
+         anthropic_safeguard_replace(
+             &c->safeguard_emit.msg_delta_top,
+             cJSON_GetObjectItemCaseSensitive(payload, "safeguard_results"));
+         anthropic_safeguard_replace(
+             &c->safeguard_emit.msg_delta_inner,
+             cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(payload, "delta"),
+                                              "safeguard_results"));
+      }
+      else if (!strcmp(event, "message_stop"))
+         anthropic_safeguard_replace(
+             &c->safeguard_emit.msg_stop_top,
+             cJSON_GetObjectItemCaseSensitive(payload, "safeguard_results"));
+   }
    aimee_delta_t delta;
    int n = payload && (!type[0] || !strcmp(type, event))
                ? anthropic_stream_to_deltas(event, payload, &c->backend, &delta, 1)
@@ -874,8 +1100,10 @@ static int native_ir_flush(native_ir_stream_ctx_t *c)
    {
       if (delta.kind == AIMEE_BLK_THINKING && (delta.text_delta || delta.redacted_content))
          c->saw_reasoning = 1;
-      int emitted =
-          anthropic_delta_emit(&delta, &c->frontend, c->message_id, c->model, c->emit, c->emit_ctx);
+      c->safeguard_emit.emit = c->emit;
+      c->safeguard_emit.emit_ctx = c->emit_ctx;
+      int emitted = anthropic_delta_emit(&delta, &c->frontend, c->message_id, c->model,
+                                         anthropic_safeguard_emit_cb, &c->safeguard_emit);
       if (emitted < 0)
          c->failed = 1;
       else
@@ -969,6 +1197,9 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
    int status =
        wire_fence_post(url, auth, prov_body, prov_body_len, &frame, ag->timeout_ms,
                        extra[0] ? extra : NULL, 1, 0, 0, ag->provider, ag->model, NULL, route);
+   anthropic_safeguard_emit_t sg_emit = {.emit = emit, .emit_ctx = ctx};
+   if (status == 200 && route == WIRE_FENCE_ANTHROPIC_MESSAGES)
+      anthropic_extract_safeguard_results(frame, &sg_emit.msg_delta_top);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)
       messages_stream_pipeline_error(emit, ctx);
    else if (status != 200 ||
@@ -976,7 +1207,7 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
             agent_response_govern(&response, server_model_governance_enabled(),
                                   gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
             gw_ir_response_run_completion(&response, policy) < 0 ||
-            messages_emit_response(&response, msg_id, model, emit, ctx))
+            messages_emit_response(&response, msg_id, model, anthropic_safeguard_emit_cb, &sg_emit))
    {
       anthropic_stream_state_t state = {0};
       char reason[128];
@@ -992,6 +1223,7 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
           ag->name, ag->model, model, messages_stop_reason(&response), (int)response.usage_in,
           (int)response.usage_out, (int)response.usage_cache_write, (int)response.usage_cache_read,
           "anthropic-ingress", response.usage_unobserved ? "unobserved" : NULL);
+   anthropic_safeguard_emit_free(&sg_emit);
    aimee_response_free(&response);
    free(frame);
 }
@@ -1002,7 +1234,10 @@ static int messages_stream_native_ir(const char *url, const char *auth, const vo
                                      const char *model, server_http_sse_event_emit emit, void *ctx,
                                      int *invalid_frame_out)
 {
-   native_ir_stream_ctx_t stream = {.emit = emit, .emit_ctx = ctx, .model = model};
+   native_ir_stream_ctx_t stream = {.emit = emit,
+                                    .emit_ctx = ctx,
+                                    .model = model,
+                                    .safeguard_emit = {.emit = emit, .emit_ctx = ctx}};
    if (aimee_anthropic_replay_prepare(prov_body, prov_body_len, &stream.replay))
    {
       aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
@@ -1048,6 +1283,7 @@ static int messages_stream_native_ir(const char *url, const char *auth, const vo
    if (invalid_frame_out)
       *invalid_frame_out = stream.saw_invalid_request;
    sse_parser_free(&stream.parser);
+   anthropic_safeguard_emit_free(&stream.safeguard_emit);
    free(stream.data);
    free(stream.message_id);
    aimee_ir_response_builder_free(&stream.assembled);
@@ -1219,6 +1455,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
                                                parity           ? AIMEE_WIRE_ANTHROPIC
                                                : responses_wire ? AIMEE_WIRE_RESPONSES
                                                                 : AIMEE_WIRE_OPENAI_CHAT);
+   if (prov_body && parity)
+      prov_body = anthropic_inject_safeguards_json(prov_body, req);
 
    if (!prov_body)
    {

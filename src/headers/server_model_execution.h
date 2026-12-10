@@ -23,6 +23,10 @@ typedef struct
    void (*cache_invalidate)(void *);
    void (*cache_write)(const agent_t *, const aimee_response_t *, void *);
    void *cache_context;
+   char *(*request_body_patch)(char *, aimee_wire_t, void *);
+   void *request_body_patch_context;
+   void (*raw_reply)(const char *, aimee_wire_t, void *);
+   void *raw_reply_context;
 } server_model_execution_options_t;
 enum
 {

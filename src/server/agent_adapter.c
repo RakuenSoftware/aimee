@@ -60,9 +60,9 @@ static const agent_adapter_t g_adapters[] = {
         .name = "gemini",
         .provider = "gemini",
         .display_name = "Gemini",
-        .default_endpoint = "https://generativelanguage.googleapis.com/v1beta",
+        .default_endpoint = "https://generativelanguage.googleapis.com/v1beta/openai",
         .default_model = "gemini-2.5-flash",
-        .auth_type = "none",
+        .auth_type = "bearer",
         .capabilities = AGENT_ADAPTER_CAP_DELEGATE_TURN | AGENT_ADAPTER_CAP_PRIMARY_CONVERSATION |
                         AGENT_ADAPTER_CAP_DIRECT_HTTP | AGENT_ADAPTER_CAP_PRIMARY_SESSION,
     },

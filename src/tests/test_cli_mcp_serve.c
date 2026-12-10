@@ -1671,6 +1671,18 @@ static void test_remote_git_uses_local_runner_and_skips_mirror_sync(void)
    g_remote_active = 0;
 }
 
+static void test_mcp_tool_timeouts(void)
+{
+   assert(mcp_tool_timeout_ms("git") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("git_pr") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("git_status") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("index") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("delegate") == DELEGATE_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("call_tool") == DELEGATE_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("note") == DEFAULT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms(NULL) == DEFAULT_TIMEOUT_MS);
+}
+
 int main(void)
 {
    setenv("AIMEE_SESSION_ID", "test-session", 1);
@@ -1709,6 +1721,7 @@ int main(void)
    test_notification_no_response();
    test_tools_call_error_flag_fidelity();
    test_scoped_owner_mcp_never_bootstraps_or_falls_back();
+   test_mcp_tool_timeouts();
    puts("cli_mcp_serve: all tests passed");
    return 0;
 }

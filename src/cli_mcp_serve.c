@@ -30,6 +30,7 @@
 #define MCP_VERSION          AIMEE_VERSION
 
 #define DEFAULT_TIMEOUT_MS  30000
+#define GIT_TIMEOUT_MS      180000
 #define DELEGATE_TIMEOUT_MS 300000
 /* Reconnect: exponential backoff up to RECONNECT_RETRIES attempts.
  * Total budget covers a normal aimee-server restart cycle (~30s). 3 × 500ms
@@ -459,6 +460,17 @@ static cJSON *server_request(cJSON *req, int timeout_ms)
    return NULL;
 }
 
+static int mcp_tool_timeout_ms(const char *tool)
+{
+   if (!tool || !tool[0])
+      return DEFAULT_TIMEOUT_MS;
+   if (strcmp(tool, "delegate") == 0 || strcmp(tool, "call_tool") == 0)
+      return DELEGATE_TIMEOUT_MS;
+   if (strcmp(tool, "git") == 0 || strncmp(tool, "git_", 4) == 0 || strcmp(tool, "index") == 0)
+      return GIT_TIMEOUT_MS;
+   return DEFAULT_TIMEOUT_MS;
+}
+
 static cJSON *forward_to_server(const char *tool, cJSON *args, int timeout_ms)
 {
    cJSON *req = cJSON_CreateObject();
@@ -770,17 +782,26 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       return;
    }
 
-   int timeout = DEFAULT_TIMEOUT_MS;
-   if (strcmp(tool, "delegate") == 0)
-      timeout = DELEGATE_TIMEOUT_MS;
-
+   int timeout = mcp_tool_timeout_ms(tool);
+   long long started_ms = util_now_ms();
    cJSON *resp = forward_to_server(tool, args, timeout);
    if (git_runner > 0)
       cli_workspace_git_runner_stop();
    if (!resp)
    {
-      mcp_error(id, -32000,
-                "aimee-server unavailable after retries. Restart aimee-server and retry.");
+      long long elapsed_ms = util_now_ms() - started_ms;
+      if (elapsed_ms >= (long long)timeout - 1000)
+      {
+         char msg[256];
+         snprintf(msg, sizeof msg,
+                  "aimee-server request timed out after %ds waiting for '%s'; the server may still "
+                  "be completing the operation -- check status before retrying.",
+                  timeout / 1000, tool);
+         mcp_error(id, -32000, msg);
+      }
+      else
+         mcp_error(id, -32000,
+                   "aimee-server unavailable after retries. Restart aimee-server and retry.");
       return;
    }
 

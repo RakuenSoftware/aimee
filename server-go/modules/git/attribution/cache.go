@@ -148,7 +148,7 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 		merged[k] = v
 	}
 
-	basePath := catalogPath
+	basePath := incrementalCatalogPath
 	incremental := !watermark.IsZero()
 	if incremental {
 		since := watermark.Add(-2 * time.Second).UTC().Format(time.RFC3339)
@@ -156,7 +156,6 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 	}
 
 	var (
-		pending  sync.WaitGroup
 		mu       sync.Mutex
 		failures []error
 	)
@@ -167,7 +166,6 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 		mu.Unlock()
 	}
 	finish := func(walkComplete bool, maxUpdated time.Time) error {
-		pending.Wait()
 		judged := make(chan error, len(failures))
 		for _, err := range failures {
 			judged <- err
@@ -204,6 +202,9 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			fail(fmt.Errorf("incomplete PR attribution catalog"))
 			return finish(false, maxUpdated)
 		}
+		var pageWG sync.WaitGroup
+		pageMax := maxUpdated
+		pageErrsBefore := len(failures)
 		for _, rawIssue := range issues {
 			var issue struct {
 				Number    int             `json:"number"`
@@ -216,8 +217,8 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			}
 			seen[issue.Number] = true
 			if issue.UpdatedAt != "" {
-				if ts, err := time.Parse(time.RFC3339, issue.UpdatedAt); err == nil && ts.After(maxUpdated) {
-					maxUpdated = ts
+				if ts, err := time.Parse(time.RFC3339, issue.UpdatedAt); err == nil && ts.After(pageMax) {
+					pageMax = ts
 				}
 			}
 			if len(issue.Pull) == 0 {
@@ -229,9 +230,9 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			}
 			if err := c.checkIssue(ctx, rawIssue, issue.Number); err != nil {
 				limit <- struct{}{}
-				pending.Add(1)
+				pageWG.Add(1)
 				go func(number int, reason error) {
-					defer pending.Done()
+					defer pageWG.Done()
 					defer func() { <-limit }()
 					entry, collectErr := c.collectRejectedPull(ctx, number, reason)
 					if collectErr != nil {
@@ -247,6 +248,20 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 				delete(merged, issue.Number)
 				mu.Unlock()
 			}
+		}
+		pageWG.Wait()
+		if pageMax.After(maxUpdated) {
+			maxUpdated = pageMax
+		}
+		// Because pages walk in ascending updated_at order, checkpointing after
+		// each clean page lets a cold walk on a large repository resume via since=
+		// if a later page hits the request deadline.
+		mu.Lock()
+		pageClean := len(failures) == pageErrsBefore
+		mu.Unlock()
+		if pageClean && maxUpdated.After(watermark) {
+			watermark = maxUpdated
+			c.Cache.commit(c.Repository, watermark, merged)
 		}
 		cursor := nextCursor(link)
 		if cursor == "" {
