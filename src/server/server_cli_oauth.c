@@ -59,7 +59,15 @@ static const vendor_info_t g_vendors[] = {
     /* codex ships a plain-JS entrypoint (bin/codex.js) with no postinstall. */
     [CLI_OAUTH_CODEX] = {"codex", "codex", "@openai/codex", AIMEE_CODEX_CLIENT_VERSION, "codex",
                          "https://auth.openai.com/codex/device", NULL},
+    /* gemini-cli ships a plain-JS entrypoint with NO_BROWSER=true headless OAuth. */
+    [CLI_OAUTH_GEMINI] = {"gemini", "gemini", "@google/gemini-cli", "0.73.0", "gemini",
+                          "https://accounts.google.com/", NULL},
 };
+
+static int cli_oauth_vendor_valid(cli_oauth_vendor_t v)
+{
+   return v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_CODEX || v == CLI_OAUTH_GEMINI;
+}
 
 int cli_oauth_vendor_parse(const char *s, cli_oauth_vendor_t *out)
 {
@@ -75,16 +83,21 @@ int cli_oauth_vendor_parse(const char *s, cli_oauth_vendor_t *out)
       *out = CLI_OAUTH_CODEX;
       return 0;
    }
+   if (strcmp(s, "gemini") == 0 || strcmp(s, "gemini-oauth") == 0)
+   {
+      *out = CLI_OAUTH_GEMINI;
+      return 0;
+   }
    return -1;
 }
 
 const char *cli_oauth_vendor_name(cli_oauth_vendor_t v)
 {
-   return (v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_CODEX) ? g_vendors[v].name : "?";
+   return cli_oauth_vendor_valid(v) ? g_vendors[v].name : "?";
 }
 const char *cli_oauth_agent_name(cli_oauth_vendor_t v)
 {
-   return (v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_CODEX) ? g_vendors[v].agent : "?";
+   return cli_oauth_vendor_valid(v) ? g_vendors[v].agent : "?";
 }
 
 /* --- paths / environment -------------------------------------------------- */
@@ -136,7 +149,20 @@ static int oauth_runtime_prepare(cli_oauth_vendor_t v)
 /* The vendor CLI's on-disk OAuth token file, relative to the vendor HOME. */
 static const char *oauth_token_relpath(cli_oauth_vendor_t v)
 {
-   return v == CLI_OAUTH_CODEX ? ".codex/auth.json" : ".claude/.credentials.json";
+   if (v == CLI_OAUTH_CODEX)
+      return ".codex/auth.json";
+   if (v == CLI_OAUTH_GEMINI)
+      return ".gemini/oauth_creds.json";
+   return ".claude/.credentials.json";
+}
+
+static const char *oauth_config_subdir(cli_oauth_vendor_t v)
+{
+   if (v == CLI_OAUTH_CODEX)
+      return ".codex";
+   if (v == CLI_OAUTH_GEMINI)
+      return ".gemini";
+   return ".claude";
 }
 
 /* Read up to cap bytes of a small credential file into a fresh NUL-terminated
@@ -238,6 +264,30 @@ int cli_oauth_claude_token_is_fresh(const char *path)
    return fresh;
 }
 
+int cli_oauth_gemini_token_is_fresh(const char *path)
+{
+   char *buf = oauth_read_secret_file(path);
+   if (!buf)
+      return 0;
+   int fresh = 0;
+   const char *p = strstr(buf, "\"expiry_date\"");
+   if (p)
+   {
+      p += strlen("\"expiry_date\"");
+      while (*p == ':' || *p == ' ' || *p == '\t')
+         p++;
+      long long expires_ms = strtoll(p, NULL, 10);
+      long long now_ms = (long long)time(NULL) * 1000LL;
+      if (expires_ms > now_ms)
+         fresh = 1;
+   }
+   else if (strstr(buf, "\"refresh_token\"") && strstr(buf, "\"access_token\""))
+      fresh = 1;
+   memset(buf, 0, strlen(buf));
+   free(buf);
+   return fresh;
+}
+
 /* Persist the vendor's freshly-written OAuth token into the vault as the single
  * source of truth, keyed (agent=<vendor>, cred="oauth") under the server principal
  * (server-KEK wrapped, no unlock). Delegate launches materialize it from here, so a
@@ -282,7 +332,7 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
  * the persistent volume. Fills `buf`
  * (>= 7 slots) with "KEY=VALUE" strings stored in `store` (a flat char buffer)
  * and NUL-terminates `buf`. */
-static void build_env(cli_oauth_vendor_t v, char store[8][512], char *buf[9])
+static void build_env(cli_oauth_vendor_t v, char store[9][512], char *buf[10])
 {
    char h[512];
    oauth_runtime_home(v, h, sizeof(h));
@@ -299,10 +349,12 @@ static void build_env(cli_oauth_vendor_t v, char store[8][512], char *buf[9])
     * owns the pinned install, so forbid the vendor auto-updater. This env array
     * does not inherit the process env, so set it explicitly for install/login. */
    snprintf(store[7], 512, "DISABLE_AUTOUPDATER=1");
+   /* gemini-cli attempts to open a local browser unless NO_BROWSER=true is set. */
+   snprintf(store[8], 512, "NO_BROWSER=true");
    (void)v;
-   for (int i = 0; i < 8; i++)
+   for (int i = 0; i < 9; i++)
       buf[i] = store[i];
-   buf[8] = NULL;
+   buf[9] = NULL;
 }
 
 /* Absolute path to the installed executable in the npm prefix. */
@@ -345,7 +397,7 @@ static void diag_snippet(const char *src, char *out, size_t n)
 
 int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
 {
-   if (v != CLI_OAUTH_CLAUDE && v != CLI_OAUTH_CODEX)
+   if (!cli_oauth_vendor_valid(v))
    {
       snprintf(err, errn, "unsupported vendor");
       return -1;
@@ -355,8 +407,8 @@ int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
       snprintf(err, errn, "could not prepare the ephemeral %s login directory", g_vendors[v].name);
       return -1;
    }
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
 
    char exe[600];
@@ -442,8 +494,8 @@ static void tmux_paths(cli_oauth_vendor_t v, char *sock, size_t sockn, char *ses
 
 static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess, char **out)
 {
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
    /* -J joins wrapped lines so a verification URL wider than the pane is captured
     * as one logical line (paired with the wide pane in cli_oauth_start) — without
@@ -455,8 +507,8 @@ static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess
 
 static void tmux_kill(cli_oauth_vendor_t v, const char *sock, const char *sess)
 {
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
    const char *argv[] = {"tmux", "-S", sock, "kill-session", "-t", sess, NULL};
    char *out = NULL;
@@ -550,7 +602,7 @@ static int lock_acquire(cli_oauth_vendor_t v)
 
 int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, size_t errn)
 {
-   if ((v != CLI_OAUTH_CLAUDE && v != CLI_OAUTH_CODEX) || !out)
+   if (!cli_oauth_vendor_valid(v) || !out)
    {
       snprintf(err, errn, "unsupported vendor");
       return -1;
@@ -573,8 +625,7 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
       snprintf(err, errn, "could not prepare the ephemeral %s login directory", g_vendors[v].name);
       return -1;
    }
-   snprintf(cfgdir, sizeof(cfgdir), "%s/%s", login_home,
-            v == CLI_OAUTH_CODEX ? ".codex" : ".claude");
+   snprintf(cfgdir, sizeof(cfgdir), "%s/%s", login_home, oauth_config_subdir(v));
    platform_mkdir_p(cfgdir, 0700);
    chmod(cfgdir, 0700);
    snprintf(tmuxdir, sizeof(tmuxdir), "%s/.tmux", login_home);
@@ -585,8 +636,8 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    tmux_paths(v, sock, sizeof(sock), sess, sizeof(sess));
    tmux_kill(v, sock, sess); /* clear any stale session before starting */
 
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
 
    /* Launch the login in a detached tmux session, argv-only. The vendor matrix:
@@ -620,11 +671,13 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
       argv[ai++] = "login";
       argv[ai++] = "--claudeai";
    }
-   else
+   else if (v == CLI_OAUTH_CODEX)
    {
       argv[ai++] = "login";
       argv[ai++] = "--device-auth";
    }
+   /* CLI_OAUTH_GEMINI launches `gemini` with NO_BROWSER=true; it prompts for
+    * Google OAuth and prints the https://accounts.google.com/... URL. */
    argv[ai] = NULL;
 
    char *cap = NULL;
@@ -667,7 +720,7 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    }
 
    snprintf(out->session, sizeof(out->session), "%s", sess);
-   out->needs_code_back = (v == CLI_OAUTH_CLAUDE) ? 1 : 0;
+   out->needs_code_back = (v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_GEMINI) ? 1 : 0;
    /* Release the lock fd: the session persists; _submit/_poll re-acquire as a
     * best-effort guard. (The single fixed session name already serialises.) */
    close(lock);
@@ -699,7 +752,7 @@ int cli_oauth_code_is_safe(const char *code)
 int cli_oauth_submit_code(cli_oauth_vendor_t v, const char *session, const char *code, char *err,
                           size_t errn)
 {
-   if (v != CLI_OAUTH_CLAUDE)
+   if (v != CLI_OAUTH_CLAUDE && v != CLI_OAUTH_GEMINI)
    {
       snprintf(err, errn, "%s does not take a pasted code", cli_oauth_vendor_name(v));
       return -1;
@@ -716,8 +769,8 @@ int cli_oauth_submit_code(cli_oauth_vendor_t v, const char *session, const char 
       snprintf(err, errn, "unknown session");
       return -1;
    }
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
    /* send-keys is argv: the code is a literal key string, never shell-parsed. */
    const char *keys[] = {"tmux", "-S", sock, "send-keys", "-t", sess, code, "Enter", NULL};
@@ -735,7 +788,7 @@ int cli_oauth_submit_code(cli_oauth_vendor_t v, const char *session, const char 
 int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t *state, char *err,
                    size_t errn)
 {
-   if ((v != CLI_OAUTH_CLAUDE && v != CLI_OAUTH_CODEX) || !state)
+   if (!cli_oauth_vendor_valid(v) || !state)
    {
       snprintf(err, errn, "unsupported vendor");
       return -1;
@@ -750,8 +803,8 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
    *state = CLI_OAUTH_PENDING;
 
    /* Authoritative check: does the vendor now report a valid login? */
-   char store[8][512];
-   char *env[9];
+   char store[9][512];
+   char *env[10];
    build_env(v, store, env);
    char exe[600];
    exe_path(v, exe, sizeof(exe));
@@ -763,6 +816,13 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
       authed =
           (safe_exec_capture_cwd_env_timeout(st, NULL, env, &o, 4096, OAUTH_PROBE_TIMEOUT_MS) == 0);
       free(o);
+   }
+   else if (v == CLI_OAUTH_GEMINI)
+   {
+      char login_home[512], tok[600];
+      oauth_runtime_home(v, login_home, sizeof(login_home));
+      snprintf(tok, sizeof(tok), "%s/.gemini/oauth_creds.json", login_home);
+      authed = cli_oauth_gemini_token_is_fresh(tok);
    }
    else
    {
@@ -792,8 +852,7 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
       /* Lock down the token files, then tear the session down. */
       char login_home[512], tokdir[600];
       oauth_runtime_home(v, login_home, sizeof(login_home));
-      snprintf(tokdir, sizeof(tokdir), "%s/%s", login_home,
-               v == CLI_OAUTH_CODEX ? ".codex" : ".claude");
+      snprintf(tokdir, sizeof(tokdir), "%s/%s", login_home, oauth_config_subdir(v));
       chmod(tokdir, 0700);
       tmux_kill(v, sock, sess);
       *state = CLI_OAUTH_AUTHENTICATED;
