@@ -711,11 +711,16 @@ static void handle_tools_call(cJSON *id, cJSON *req)
     * When the target is server-local (runner start returns 0), fall back to the
     * mirror reverse channel and its fail-closed sync gate below. */
    int git_runner = 0;
-   if (!cli_native_bridge_enabled() && strcmp(tool, "git") == 0 &&
+   const char *git_cmd =
+       (strcmp(tool, "git") == 0 && args)
+           ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "command"))
+           : NULL;
+   int actions_cross_repo = git_cmd && strcmp(git_cmd, "actions") == 0 &&
+                            (cJSON_GetObjectItemCaseSensitive(args, "repo") ||
+                             cJSON_GetObjectItemCaseSensitive(args, "url"));
+   if (!cli_native_bridge_enabled() && strcmp(tool, "git") == 0 && !actions_cross_repo &&
        cli_v1_remote_endpoint_is_network())
    {
-      const char *git_cmd =
-          args ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "command")) : NULL;
       int is_clone = git_cmd && strcmp(git_cmd, "clone") == 0;
       const char *target = args ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
                                       args, is_clone ? "cwd" : "path"))
@@ -753,8 +758,8 @@ static void handle_tools_call(cJSON *id, cJSON *req)
     * generation (preserving server-side commits/index state), while local
     * commits or edits select a fresh worktree. Fail closed if the refresh cannot
     * be acknowledged; forwarding would knowingly act on stale source. */
-   if (!cli_native_bridge_enabled() && !git_runner && strcmp(tool, "git") == 0 &&
-       cli_workspace_reverse_channel_sync() != 0)
+   if (!cli_native_bridge_enabled() && !git_runner && !actions_cross_repo &&
+       strcmp(tool, "git") == 0 && cli_workspace_reverse_channel_sync() != 0)
    {
       cJSON *result = cJSON_CreateObject();
       cJSON *content = cJSON_AddArrayToObject(result, "content");

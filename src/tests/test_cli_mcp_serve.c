@@ -280,6 +280,11 @@ cJSON *handle_git_pr(cJSON *args)
    (void)args;
    return stub_git_content("git_pr");
 }
+cJSON *handle_git_actions(cJSON *args)
+{
+   (void)args;
+   return stub_git_content("git_actions");
+}
 cJSON *handle_git_verify(server_ctx_t *ctx, cJSON *args, const char *session_id)
 {
    (void)ctx;

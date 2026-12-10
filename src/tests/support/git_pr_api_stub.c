@@ -161,6 +161,77 @@ int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long l
    return -1;
 }
 
+int git_actions_parse_url(const char *url, char *slug, size_t slug_cap, long long *run_id_out,
+                          long long *job_id_out)
+{
+   (void)url;
+   if (slug && slug_cap)
+      slug[0] = '\0';
+   if (run_id_out)
+      *run_id_out = 0;
+   if (job_id_out)
+      *job_id_out = 0;
+   return -1;
+}
+
+int git_actions_list_runs_via_api_slug(const char *principal, const char *slug,
+                                       const char *workflow, const char *branch, const char *event,
+                                       const char *status_filter, int limit, char **out_text,
+                                       char *err, size_t errlen)
+{
+   (void)principal;
+   (void)slug;
+   (void)workflow;
+   (void)branch;
+   (void)event;
+   (void)status_filter;
+   (void)limit;
+   if (out_text)
+      *out_text = NULL;
+   if (err && errlen)
+      snprintf(err, errlen, "actions api unavailable (stub)");
+   return -1;
+}
+
+int git_actions_list_jobs_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                       char **out_text, char *err, size_t errlen)
+{
+   (void)principal;
+   (void)slug;
+   (void)run_id;
+   if (out_text)
+      *out_text = NULL;
+   if (err && errlen)
+      snprintf(err, errlen, "actions api unavailable (stub)");
+   return -1;
+}
+
+int git_actions_rerun_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                   int failed_only, char *err, size_t errlen)
+{
+   (void)principal;
+   (void)slug;
+   (void)run_id;
+   (void)failed_only;
+   if (err && errlen)
+      snprintf(err, errlen, "actions api unavailable (stub)");
+   return -1;
+}
+
+int git_actions_dispatch_via_api_slug(const char *principal, const char *slug, const char *workflow,
+                                      const char *ref, const char *inputs_json, char *err,
+                                      size_t errlen)
+{
+   (void)principal;
+   (void)slug;
+   (void)workflow;
+   (void)ref;
+   (void)inputs_json;
+   if (err && errlen)
+      snprintf(err, errlen, "actions api unavailable (stub)");
+   return -1;
+}
+
 int git_pr_list_open_via_api_slug(const char *principal, const char *slug, int limit,
                                   git_pr_list_item_t *out, int *count, char *err, size_t errlen)
 {

@@ -1308,10 +1308,10 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
       cJSON_AddStringToObject(cmd, "description", "Git subcommand to run (required).");
       cJSON *en = cJSON_AddArrayToObject(cmd, "enum");
       static const char *const git_cmds[] = {
-          "status",       "commit", "push",     "pull",   "fetch", "branch",      "log",
-          "diff_summary", "pr",     "issue",    "clone",  "stash", "tag",         "reset",
-          "restore",      "verify", "merge",    "rebase", "sync",  "cherry_pick", "revert",
-          "add",          "switch", "checkout", NULL};
+          "status",       "commit",  "push",    "pull",     "fetch",  "branch", "log",
+          "diff_summary", "pr",      "actions", "issue",    "clone",  "stash",  "tag",
+          "reset",        "restore", "verify",  "merge",    "rebase", "sync",   "cherry_pick",
+          "revert",       "add",     "switch",  "checkout", NULL};
       for (int i = 0; git_cmds[i]; i++)
          cJSON_AddItemToArray(en, cJSON_CreateString(git_cmds[i]));
 
@@ -1366,7 +1366,19 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
           {"merge_method", "string", "pr merge: merge / squash / rebase (default merge)."},
           {"expected_head_sha", "string", "pr merge: refuse if the head SHA has moved."},
           {"state", "string", "issue: filter open/closed/all (default open)."},
-          {"url", "string", "clone: repository URL."},
+          {"url", "string", "clone: repository URL; actions: GitHub Actions run/job URL."},
+          {"repo", "string",
+           "actions: target GitHub repository slug (owner/repo) for cross-repo queries."},
+          {"run_id", "integer", "actions: GitHub Actions workflow run ID (jobs/rerun)."},
+          {"workflow", "string", "actions: workflow filename or ID (runs filter / dispatch)."},
+          {"event", "string",
+           "actions runs: filter by trigger event (e.g. workflow_dispatch, push)."},
+          {"status", "string",
+           "actions runs: filter by status/conclusion (e.g. completed, failure)."},
+          {"tail", "integer",
+           "actions logs: maximum trailing bytes to fetch (default 16000, max 262144)."},
+          {"inputs", "string", "actions dispatch: JSON object of workflow_dispatch inputs."},
+          {"failed_only", "boolean", "actions rerun: true to rerun only failed jobs."},
           {"path", "string",
            "WHICH REPOSITORY every command acts on — pass it whenever you mean a specific "
            "checkout, not just for clone/verify. mcp_chdir_git_root takes it as the "
