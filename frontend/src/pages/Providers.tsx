@@ -2,9 +2,30 @@
 import { useCallback, useEffect, useState } from "react";
 import { Panel, Badge, Spinner, Modal, InlineStatus, EmptyState, Button } from "@rakuensoftware/smoothgui";
 import { providerRequest, type ProviderConnection } from "../providers/api";
+import OAuthFlow, { type OAuthVendor } from "../providers/OAuthFlow";
 
 const inputStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "6px 8px", marginTop: 4 };
-const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude", "chatgpt"];
+const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude", "chatgpt", "gemini-oauth"];
+const CODEX_DEFAULT_ENDPOINT = "https://chatgpt.com/backend-api/codex";
+
+function oauthVendorFor(provider: string, auth: string): { vendor: OAuthVendor; label: string; defaultName: string } | null {
+  if (auth === "claude-oauth" || provider === "claude" || provider === "claude-code") {
+    return { vendor: "claude", label: "Claude", defaultName: "claude" };
+  }
+  if (auth === "codex-oauth" || provider === "chatgpt") {
+    return { vendor: "codex", label: "Codex", defaultName: "codex" };
+  }
+  if (auth === "gemini-oauth" || provider === "gemini-oauth") {
+    return { vendor: "gemini", label: "Gemini", defaultName: "gemini" };
+  }
+  return null;
+}
+
+function initialProviderType(connection: ProviderConnection | null): string {
+  if (!connection) return "openai";
+  if (connection.provider === "gemini" && connection.auth_type === "gemini-oauth") return "gemini-oauth";
+  return connection.provider;
+}
 
 function ProviderEditor({ connection, onClose, onSaved }: {
   connection: ProviderConnection | null;
@@ -12,71 +33,156 @@ function ProviderEditor({ connection, onClose, onSaved }: {
   onSaved: () => void;
 }) {
   const [name, setName] = useState(connection?.name || "");
-  const [provider, setProvider] = useState(connection?.provider || "openai");
+  const [provider, setProvider] = useState(initialProviderType(connection));
   const [endpoint, setEndpoint] = useState(connection?.endpoint || "");
   const [auth, setAuth] = useState(connection?.auth_type || "bearer");
   const [nativeCodex, setNativeCodex] = useState(connection?.backend === "provider-cli" && connection?.cli_kind === "codex");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const oauthInfo = oauthVendorFor(provider, auth);
+  const isOAuth = oauthInfo !== null;
+  const effectiveProvider = provider === "gemini-oauth" ? "gemini" : provider;
+  const modalBusy = busy || oauthBusy;
+
+  const selectProviderType = (next: string) => {
+    setProvider(next);
+    setNativeCodex(false);
+    setKey("");
+    setError("");
+    if (next === "anthropic") {
+      setAuth("x-api-key");
+    } else if (next === "claude") {
+      setAuth("claude-oauth");
+      if (!connection) { setEndpoint(""); if (!name.trim()) setName("claude"); }
+    } else if (next === "chatgpt") {
+      setAuth("codex-oauth");
+      if (!connection) { setEndpoint(CODEX_DEFAULT_ENDPOINT); if (!name.trim()) setName("codex"); }
+    } else if (next === "gemini-oauth") {
+      setAuth("gemini-oauth");
+      if (!connection) { setEndpoint(""); if (!name.trim()) setName("gemini"); }
+    } else {
+      setAuth("bearer");
+    }
+  };
+
+  const buildSavePayload = (saveName: string, create: boolean) => {
+    const resolvedEndpoint =
+      effectiveProvider === "chatgpt" && auth === "codex-oauth" && !endpoint.trim()
+        ? CODEX_DEFAULT_ENDPOINT
+        : endpoint.trim();
+    const isGeminiOAuth = effectiveProvider === "gemini" && auth === "gemini-oauth";
+    return {
+      name: saveName,
+      provider: effectiveProvider,
+      endpoint: isGeminiOAuth || effectiveProvider === "claude" ? "" : resolvedEndpoint,
+      auth_type: auth,
+      create,
+      ...(!isOAuth && key.trim() ? { api_key: key.trim() } : {}),
+      ...(effectiveProvider === "chatgpt" ? {
+        backend: nativeCodex ? "provider-cli" : "http",
+        ...(nativeCodex ? { cli_kind: "codex", cli_cmd: connection?.cli_cmd || "codex", session_reuse: connection?.session_reuse ?? true } : {}),
+      } : isGeminiOAuth ? {
+        backend: "provider-cli",
+        cli_kind: "gemini",
+        cli_cmd: connection?.cli_cmd || "gemini",
+        session_reuse: connection?.session_reuse ?? true,
+      } : connection?.provider === "chatgpt" && effectiveProvider !== connection.provider ? { backend: "http" } : {}),
+    };
+  };
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await providerRequest("/api/providers/save", {
-        name: name.trim(), provider, endpoint: endpoint.trim(), auth_type: auth,
-        create: !connection, ...(key.trim() ? { api_key: key.trim() } : {}),
-        ...(provider === "chatgpt" ? {
-          backend: nativeCodex ? "provider-cli" : "http",
-          ...(nativeCodex ? { cli_kind: "codex", cli_cmd: connection?.cli_cmd || "codex", session_reuse: connection?.session_reuse ?? true } : {}),
-        } : connection?.provider === "chatgpt" && provider !== connection.provider ? { backend: "http" } : {}),
-      });
+      await providerRequest("/api/providers/save", buildSavePayload(name.trim(), !connection));
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save provider");
     } finally { setBusy(false); }
   };
+
+  const handleOAuthAuthenticated = useCallback(async (agent: string) => {
+    if (connection) {
+      // Editing an existing OAuth connection: credentials are refreshed in Vault.
+      return;
+    }
+    const desiredName = name.trim() || oauthInfo?.defaultName || agent;
+    // The OAuth poll already registered the default vendor connection (agent).
+    // Save explicitly if the operator picked a custom name or Codex CLI execution.
+    if (desiredName !== agent || (effectiveProvider === "chatgpt" && nativeCodex)) {
+      setBusy(true);
+      setError("");
+      try {
+        await providerRequest("/api/providers/save", buildSavePayload(desiredName, desiredName !== agent));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Signed in, but could not save provider settings");
+        setBusy(false);
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    onSaved();
+  }, [connection, name, oauthInfo, effectiveProvider, nativeCodex, endpoint, auth, onSaved]);
+
   return (
-    <Modal open title={connection ? "Edit provider" : "Add provider"} onClose={() => { if (!busy) onClose(); }} size="md">
+    <Modal open title={connection ? "Edit provider" : "Add provider"} onClose={() => { if (!modalBusy) onClose(); }} size="md">
       <form onSubmit={save}>
         <div style={{ display: "grid", gap: 12 }}>
           <label>Provider name
-            <input style={inputStyle} value={name} onChange={e => setName(e.target.value)} required maxLength={63}
-              disabled={busy || !!connection} placeholder="e.g. work-openai" autoFocus={!connection} />
+            <input style={inputStyle} value={name} onChange={e => setName(e.target.value)} required={!isOAuth} maxLength={63}
+              disabled={modalBusy || !!connection} placeholder={oauthInfo ? oauthInfo.defaultName : "e.g. work-openai"} autoFocus={!connection} />
           </label>
           <label>Provider type
-            <select style={inputStyle} value={provider} disabled={busy || !!connection?.model_count}
-              onChange={e => { setProvider(e.target.value); setNativeCodex(false); setAuth(e.target.value === "anthropic" ? "x-api-key" : e.target.value === "claude" ? "none" : e.target.value === "chatgpt" ? "codex-oauth" : "bearer"); }}>
-              {[...new Set([...protocols, provider])].map(p => <option key={p}>{p}</option>)}
+            <select style={inputStyle} value={provider} disabled={modalBusy || !!connection?.model_count}
+              onChange={e => selectProviderType(e.target.value)}>
+              {[...new Set([...protocols, provider])].map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
-          {provider === "chatgpt" && <label>Execution
-            <select style={inputStyle} value={nativeCodex ? "codex" : "http"} disabled={busy}
+          {effectiveProvider === "chatgpt" && <label>Execution
+            <select style={inputStyle} value={nativeCodex ? "codex" : "http"} disabled={modalBusy}
               onChange={e => setNativeCodex(e.target.value === "codex")}>
               <option value="http">Direct model API</option>
               <option value="codex">Codex agent</option>
             </select>
           </label>}
-          <label>Endpoint
-            <input style={inputStyle} value={endpoint} onChange={e => setEndpoint(e.target.value)} disabled={busy}
-              placeholder="https://api.example.com/v1" required={provider !== "claude" && provider !== "claude-code"} />
-          </label>
-          <label>Authentication
-            <select style={inputStyle} value={auth} onChange={e => setAuth(e.target.value)} disabled={busy}>
-              {[...new Set(["bearer", "x-api-key", "none", "codex-oauth", "claude-oauth", auth])].map(a => <option key={a}>{a}</option>)}
-            </select>
-          </label>
-          {auth !== "none" && <label>{connection ? "API key (leave blank to keep current)" : "API key"}
-            <input style={inputStyle} type="password" autoComplete="new-password" value={key}
-              onChange={e => setKey(e.target.value)} disabled={busy} />
-          </label>}
+          {!isOAuth && <>
+            <label>Endpoint
+              <input style={inputStyle} value={endpoint} onChange={e => setEndpoint(e.target.value)} disabled={modalBusy}
+                placeholder="https://api.example.com/v1" required />
+            </label>
+            <label>Authentication
+              <select style={inputStyle} value={auth} onChange={e => setAuth(e.target.value)} disabled={modalBusy}>
+                {[...new Set(["bearer", "x-api-key", "none", ...(effectiveProvider === "gemini" ? ["gemini-oauth"] : []), auth])].map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+            {auth !== "none" && <label>{connection ? "API key (leave blank to keep current)" : "API key"}
+              <input style={inputStyle} type="password" autoComplete="new-password" value={key}
+                onChange={e => setKey(e.target.value)} disabled={modalBusy} />
+            </label>}
+          </>}
+          {isOAuth && oauthInfo && (
+            <OAuthFlow
+              vendor={oauthInfo.vendor}
+              label={oauthInfo.label}
+              reauthenticate={!!connection}
+              disabled={busy}
+              onAuthenticated={handleOAuthAuthenticated}
+              onBusyChange={setOauthBusy}
+            />
+          )}
         </div>
         {connection && <p>Connection changes apply to its attached models.</p>}
         {error && <InlineStatus status={{ kind: "err", msg: error }} />}
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save provider"}</Button>
-          <Button type="button" onClick={onClose} disabled={busy}>Cancel</Button>
+          {(!isOAuth || !!connection) && (
+            <Button type="submit" disabled={modalBusy}>{busy ? "Saving…" : "Save provider"}</Button>
+          )}
+          <Button type="button" onClick={onClose} disabled={modalBusy}>Cancel</Button>
         </div>
       </form>
     </Modal>

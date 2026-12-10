@@ -297,7 +297,10 @@ func (m *Manager) saveProvider(ctx context.Context, req Request, root object) (o
 	if name == "" || protocol == "" || !validText(name, 64) || !validText(protocol, 16) || !validText(endpoint, 512) || !validText(auth, 16) {
 		return nil, errors.New("provider name and type are required and must fit their limits")
 	}
-	if endpoint == "" && protocol != "claude" && protocol != "claude-code" {
+	if endpoint == "" && protocol == "chatgpt" && auth == "codex-oauth" {
+		endpoint = "https://chatgpt.com/backend-api/codex"
+	}
+	if endpoint == "" && protocol != "claude" && protocol != "claude-code" && auth != "claude-oauth" && auth != "gemini-oauth" && str(a, "backend") != "provider-cli" {
 		return nil, errors.New("provider endpoint required")
 	}
 	if strings.HasPrefix(endpoint, "-") {

@@ -156,6 +156,35 @@ func TestSubscriptionRegistrationIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestGeminiSubscriptionRegistrationIsIdempotent(t *testing.T) {
+	m, _, _ := manager(t)
+	call(t, m, "model.register_subscription", object{"vendor": "gemini"})
+	call(t, m, "model.register_subscription", object{"vendor": "gemini"})
+	models := rows(call(t, m, "model.list", nil), "agents")
+	if len(models) != 1 || str(models[0], "provider") != "gemini" || str(models[0], "auth_type") != "gemini-oauth" || str(models[0], "backend") != "provider-cli" || str(models[0], "cli_kind") != "gemini" {
+		t.Fatal(models)
+	}
+	providers := rows(call(t, m, "provider.connections", nil), "providers")
+	if len(providers) != 1 || str(providers[0], "name") != "gemini" || str(providers[0], "auth_type") != "gemini-oauth" {
+		t.Fatal(providers)
+	}
+}
+
+func TestSaveOAuthConnectionsAllowOmittedEndpoint(t *testing.T) {
+	m, _, _ := manager(t)
+	call(t, m, "provider.save_connection", object{"name": "my-gemini", "provider": "gemini", "endpoint": "", "auth_type": "gemini-oauth", "backend": "provider-cli", "cli_kind": "gemini", "cli_cmd": "gemini", "session_reuse": true, "create": true})
+	call(t, m, "provider.save_connection", object{"name": "my-claude", "provider": "claude", "endpoint": "", "auth_type": "claude-oauth", "create": true})
+	call(t, m, "provider.save_connection", object{"name": "my-codex", "provider": "chatgpt", "endpoint": "", "auth_type": "codex-oauth", "create": true})
+	providers := rows(call(t, m, "provider.connections", nil), "providers")
+	if len(providers) != 3 {
+		t.Fatal(providers)
+	}
+	codex := find(providers, "my-codex")
+	if str(codex, "endpoint") != "https://chatgpt.com/backend-api/codex" {
+		t.Fatal(codex)
+	}
+}
+
 func TestNativeSnapshotPreservesUnknownFieldsAndConnectionEdits(t *testing.T) {
 	m, home, _ := manager(t)
 	os.WriteFile(filepath.Join(home, "models.json"), []byte(`{"models":[{"name":"seat","model":"m","endpoint":"http://old/v1","future":{"enabled":true}}]}`), 0600)
