@@ -21,7 +21,7 @@ func TestCatalogCacheIncrementalWalkAndRejection(t *testing.T) {
 	listFn := func(ctx context.Context, path string) ([]byte, string, error) {
 		seenPaths = append(seenPaths, path)
 		if phase == 1 {
-			if path != catalogPath {
+			if path != incrementalCatalogPath {
 				return nil, "", fmt.Errorf("unexpected cold path: %s", path)
 			}
 			issues := []map[string]any{
@@ -121,5 +121,51 @@ func TestCatalogCacheIncrementalWalkAndRejection(t *testing.T) {
 	}
 	if len(seenPaths) != 3 {
 		t.Fatalf("expected 3 list calls (1 cold + 2 incremental), got %d: %v", len(seenPaths), seenPaths)
+	}
+}
+
+func TestCatalogCacheResumesAfterPartialWalkError(t *testing.T) {
+	goodSHA := strings.Repeat("e", 40)
+	cache := NewCatalogCache()
+	attempt := 1
+	var seenPaths []string
+
+	listFn := func(ctx context.Context, path string) ([]byte, string, error) {
+		seenPaths = append(seenPaths, path)
+		if attempt == 1 {
+			if path == incrementalCatalogPath {
+				issues := []map[string]any{
+					{
+						"number":                   1,
+						"title":                    "Page 1 PR",
+						"body":                     "clean",
+						"performed_via_github_app": nil,
+						"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/1"},
+						"updated_at":               "2026-12-10T09:00:00Z",
+					},
+				}
+				raw, _ := json.Marshal(issues)
+				return raw, `<https://api.github.com/repos/o/r/issues?after=cur1>; rel="next"`, nil
+			}
+			return nil, "", context.DeadlineExceeded
+		}
+		if !strings.HasPrefix(path, incrementalCatalogPath+"&since=") {
+			return nil, "", fmt.Errorf("expected resumed since= query, got: %s", path)
+		}
+		return []byte("[]"), "", nil
+	}
+
+	c1 := Checker{Repository: "o/r", List: listFn, Cache: cache}
+	if err := c1.catalog(context.Background(), map[string]bool{goodSHA: true}); err == nil {
+		t.Fatalf("expected deadline error on attempt 1")
+	}
+
+	attempt = 2
+	c2 := Checker{Repository: "o/r", List: listFn, Cache: cache}
+	if err := c2.catalog(context.Background(), map[string]bool{goodSHA: true}); err != nil {
+		t.Fatalf("expected resumed walk to succeed, got: %v", err)
+	}
+	if len(seenPaths) != 3 || !strings.HasPrefix(seenPaths[2], incrementalCatalogPath+"&since=") {
+		t.Fatalf("expected resume via since= on attempt 2, got paths: %v", seenPaths)
 	}
 }
