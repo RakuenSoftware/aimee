@@ -1415,39 +1415,22 @@ jobs:
           AIMEE_LIVE_REFERENCE_MEMORY_OWNER: ${{ runner.temp }}/live-auth-memory-reference/aimee-module-memory
         run: sudo -E bash scripts/run-write-tier-enforce-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_enforce_ci
 
-      - name: Run DB-isolated PAM and residual/scope/mTLS live rigs in parallel
+      - name: PAM login, end to end, against real host accounts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          set -uo pipefail
-          logdir="$RUNNER_TEMP/live-auth-rig-logs"
-          mkdir -p "$logdir"
-          (
-            sudo -E bash scripts/run-pam-login-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_pam_ci
-          ) >"$logdir/pam-login.log" 2>&1 &
-          p_pam=$!
-          (
-            set -e
-            sudo -E bash scripts/run-authz-residual-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
-            AIMEE_STORE_URL=postgresql://aimee:aimee@127.0.0.1:5432/aimee_resid_ci \
-              sudo -E bash scripts/validate-kb-authz-live.sh
-            AIMEE_STORE_URL=postgresql://aimee:aimee@127.0.0.1:5432/aimee_resid_ci \
-              sudo -E bash scripts/validate-kb-mtls-scope-live.sh
-          ) >"$logdir/resid-scope-mtls.log" 2>&1 &
-          p_resid=$!
-          rc=0
-          for entry in "pam-login:$p_pam" "resid-scope-mtls:$p_resid"; do
-            name="${entry%%:*}"; pid="${entry##*:}"
-            if wait "$pid"; then
-              echo "::group::live-auth-rig PASS: $name"
-              cat "$logdir/$name.log"
-              echo "::endgroup::"
-            else
-              echo "::error::live-auth-rig FAILED: $name"
-              cat "$logdir/$name.log"
-              rc=1
-            fi
-          done
-          exit "$rc"
+        run: sudo -E bash scripts/run-pam-login-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_pam_ci
+      - name: Revocation, CSRF and the startup warning, measured
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: sudo -E bash scripts/run-authz-residual-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
+      - name: Live scope confinement over the wire
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          AIMEE_STORE_URL: postgresql://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
+        run: sudo -E bash scripts/validate-kb-authz-live.sh
+      - name: Live mTLS certificate scope
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          AIMEE_STORE_URL: postgresql://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
+        run: sudo -E bash scripts/validate-kb-mtls-scope-live.sh
 
       # The OIDC relying-party login against a REAL identity provider.
       #
