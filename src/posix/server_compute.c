@@ -823,7 +823,8 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
                              system_prompt ? system_prompt : "", message, &result);
    else
    {
-      const char *client_type = json_string(cctx->req, "client_type");
+      const char *client_type =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cctx->req, "client_type"));
       int is_discord = client_type && strcmp(client_type, "discord") == 0;
       if (is_discord)
          agent_tools_set_active_toolset("discord");
