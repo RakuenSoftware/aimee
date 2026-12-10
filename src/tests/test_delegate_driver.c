@@ -156,6 +156,38 @@ static void test_build_url(void)
    d = delegate_driver_get("mistral");
    assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
    assert(strcmp(url, "https://api.mistral.ai/v1/chat/completions") == 0);
+
+   /* Gemini: normalizes host root, /v1beta, and /v1beta/openai to
+    * .../v1beta/openai/chat/completions */
+   d = delegate_driver_get("gemini");
+   assert(d && strcmp(d->name, "gemini") == 0);
+   agent.endpoint[0] = '\0';
+   assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ==
+          0);
+   snprintf(agent.endpoint, sizeof(agent.endpoint), "https://generativelanguage.googleapis.com");
+   assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ==
+          0);
+   snprintf(agent.endpoint, sizeof(agent.endpoint),
+            "https://generativelanguage.googleapis.com/v1beta");
+   assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ==
+          0);
+   snprintf(agent.endpoint, sizeof(agent.endpoint),
+            "https://generativelanguage.googleapis.com/v1beta/openai");
+   assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ==
+          0);
+   snprintf(agent.endpoint, sizeof(agent.endpoint), "https://gemini-proxy.internal/v1");
+   assert(delegate_build_url(d, &agent, url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://gemini-proxy.internal/v1/chat/completions") == 0);
+   driver_caps_t gcaps = {0};
+   delegate_get_caps(d, &agent, &gcaps);
+   assert((gcaps.capability_flags & DRIVER_CAP_TOOL_CALLS) != 0);
+   assert((gcaps.capability_flags & DRIVER_CAP_STREAMING) != 0);
+   assert((gcaps.capability_flags & DRIVER_CAP_VISION) != 0);
+   assert(gcaps.context_limit == DRIVER_CTX_HUGE);
 }
 
 static void test_get_caps(void)
