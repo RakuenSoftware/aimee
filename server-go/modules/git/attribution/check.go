@@ -134,6 +134,7 @@ type Checker struct {
 	Get        Get
 	List       List
 	Repository string
+	Cache      *CatalogCache
 	checked    map[int]bool
 }
 
@@ -708,6 +709,9 @@ func (c *Checker) catalog(ctx context.Context, incoming map[string]bool) error {
 	}
 	if c.List == nil {
 		return &ExecutionError{Code: "api_read", Message: "the PR attribution catalog needs a cursor-paged listing"}
+	}
+	if c.Cache != nil && c.Repository != "" {
+		return c.catalogCached(ctx, incoming)
 	}
 	// Bound concurrent evidence reads so repository history does not turn a
 	// merge admission into hundreds of serial network round trips. They run
