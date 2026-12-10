@@ -149,6 +149,12 @@ int git_pr_failures_via_api_slug(const char *principal, const char *slug, int nu
                                  char *err, size_t errlen);
 void git_pr_failures_free(git_pr_failure_t *rows, int count);
 
+/* Fetch the tail (up to `tail_bytes`) of a specific GitHub Actions job's log by
+ * numeric `job_id`. Returns 0 with a malloc'd NUL-terminated buffer in `*out_log`
+ * (caller frees), or -1 with `err` set. */
+int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long long job_id,
+                                 long tail_bytes, char **out_log, char *err, size_t errlen);
+
 /* One row of an open-PR listing. */
 typedef struct
 {

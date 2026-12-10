@@ -908,7 +908,7 @@ int git_pr_checks_via_api_slug(const char *principal, const char *slug, int numb
 /* A check run's details_url ends ".../actions/runs/<run>/job/<job>"; the job id is
  * the only handle the steps and log endpoints take, and reading it from the URL
  * we already have avoids listing every job in the run to match by name. */
-static long gh_job_id_from_details_url(const char *url)
+static long long gh_job_id_from_details_url(const char *url)
 {
    if (!url || !url[0])
       return 0;
@@ -917,7 +917,7 @@ static long gh_job_id_from_details_url(const char *url)
       return 0;
    seg += 5;
    char *end = NULL;
-   long id = strtol(seg, &end, 10);
+   long long id = strtoll(seg, &end, 10);
    if (end == seg || id <= 0)
       return 0;
    return id;
@@ -926,13 +926,13 @@ static long gh_job_id_from_details_url(const char *url)
 /* First failed step of a job: the name, and the 1-based position. For a step the
  * workflow did not name, the forge reports the command line, which is exactly what
  * a caller needs in order to run the same gate locally. */
-static void gh_failed_step(const gh_ctx_t *cx, long job_id, char *name, size_t name_cap,
+static void gh_failed_step(const gh_ctx_t *cx, long long job_id, char *name, size_t name_cap,
                            int *number)
 {
    name[0] = '\0';
    *number = 0;
    char path[96];
-   snprintf(path, sizeof(path), "actions/jobs/%ld", job_id);
+   snprintf(path, sizeof(path), "actions/jobs/%lld", job_id);
    char *resp = NULL;
    int st = gh_get(cx, path, &resp);
    if (st < 200 || st >= 300 || !resp)
@@ -1015,7 +1015,7 @@ static char *gh_log_keep_tail(char *body, long tail_bytes)
  * Authorization header, because that would hand the forge token to a third-party
  * host. Range asks for the tail so a multi-megabyte log costs one small read, and
  * the tail is where the error is. Returns malloc'd text, or NULL. */
-static char *gh_job_log_tail(const gh_ctx_t *cx, long job_id, long tail_bytes,
+static char *gh_job_log_tail(const gh_ctx_t *cx, long long job_id, long tail_bytes,
                              long long deadline_ms)
 {
    int timeout_ms = gh_log_timeout_ms(deadline_ms);
@@ -1024,7 +1024,7 @@ static char *gh_job_log_tail(const gh_ctx_t *cx, long job_id, long tail_bytes,
 
    char url[512];
    if ((size_t)snprintf(url, sizeof(url),
-                        "https://api.github.com/repos/%s/%s/actions/jobs/%ld/logs", cx->owner,
+                        "https://api.github.com/repos/%s/%s/actions/jobs/%lld/logs", cx->owner,
                         cx->repo, job_id) >= sizeof(url))
       return NULL;
    char hdrs[480];
@@ -1135,7 +1135,7 @@ int git_pr_failures_via_api_slug(const char *principal, const char *slug, int nu
       if (cJSON_IsString(url) && url->valuestring)
          snprintf(row->url, sizeof(row->url), "%s", url->valuestring);
 
-      long job_id = gh_job_id_from_details_url(row->url);
+      long long job_id = gh_job_id_from_details_url(row->url);
       if (job_id > 0)
       {
          gh_failed_step(&cx, job_id, row->failed_step, sizeof(row->failed_step),
@@ -1160,6 +1160,39 @@ void git_pr_failures_free(git_pr_failure_t *rows, int count)
       free(rows[i].log_tail);
       rows[i].log_tail = NULL;
    }
+}
+
+#define GH_JOB_LOG_MAX_TAIL_BYTES 262144L
+
+int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long long job_id,
+                                 long tail_bytes, char **out_log, char *err, size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (out_log)
+      *out_log = NULL;
+   if (!out_log || job_id <= 0 || tail_bytes <= 0)
+   {
+      snprintf(err, errlen, "invalid job logs request");
+      return -1;
+   }
+   if (tail_bytes > GH_JOB_LOG_MAX_TAIL_BYTES)
+      tail_bytes = GH_JOB_LOG_MAX_TAIL_BYTES;
+
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+      return -1;
+
+   const long long log_deadline_ms = util_now_ms() + GH_LOG_BUDGET_MS;
+   char *log = gh_job_log_tail(&cx, job_id, tail_bytes, log_deadline_ms);
+   gh_ctx_done(&cx);
+   if (!log)
+   {
+      snprintf(err, errlen, "job %lld log unavailable", job_id);
+      return -1;
+   }
+   *out_log = log;
+   return 0;
 }
 
 int git_pr_list_open_via_api_slug(const char *principal, const char *slug, int limit,

@@ -82,13 +82,16 @@ int agent_http_get(const char *url, const char *headers, char **resp, int timeou
    return 404;
 }
 
+static char g_last_log_url[256];
+
 int agent_http_get_location(const char *url, const char *extra_headers, char *location,
                             size_t location_cap, char **response_buf, int timeout_ms)
 {
    (void)extra_headers;
    (void)timeout_ms;
    *response_buf = NULL;
-   assert(strstr(url, "/actions/jobs/42/logs"));
+   snprintf(g_last_log_url, sizeof(g_last_log_url), "%s", url ? url : "");
+   assert(strstr(url, "/actions/jobs/42/logs") || strstr(url, "/actions/jobs/148472292770/logs"));
    snprintf(location, location_cap, "%s", LOG_URL);
    return 302;
 }
@@ -172,7 +175,28 @@ int main(void)
    assert(!strstr(rows[0].log_tail, "Post job cleanup."));
 
    git_pr_failures_free(rows, n);
+
+   /* Direct job log fetch by 64-bit job_id: validates input, preserves full
+    * 64-bit ID in the request URL, and bounds the returned tail. */
+   char *direct_log = NULL;
+   assert(git_pr_job_logs_via_api_slug(NULL, "acme/widgets", 0, TAIL_BYTES, &direct_log, err,
+                                       sizeof(err)) == -1);
+   assert(direct_log == NULL);
+
+   err[0] = '\0';
+   rc = git_pr_job_logs_via_api_slug(NULL, "acme/widgets", 148472292770LL, TAIL_BYTES, &direct_log,
+                                     err, sizeof(err));
+   if (rc != 0)
+      fprintf(stderr, "pr job_logs: %s\n", err);
+   assert(rc == 0);
+   assert(strstr(g_last_log_url, "/actions/jobs/148472292770/logs") != NULL);
+   assert(direct_log != NULL);
+   assert(strlen(direct_log) <= TAIL_BYTES);
+   assert(strstr(direct_log, FAILURE_MSG));
+   assert(!strstr(direct_log, "Post job cleanup."));
+   free(direct_log);
+
    free(g_log);
-   puts("git pr failures log tail: bounded and cut at the failed step");
+   puts("git pr failures & job_logs tail: bounded and cut at the failed step");
    return 0;
 }

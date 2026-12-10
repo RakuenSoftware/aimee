@@ -524,9 +524,9 @@ static void add_verify_arg(cJSON *args, const char *name, const char *val)
    else
    {
       char *end = NULL;
-      long n = strtol(val, &end, 10);
+      long long n = strtoll(val, &end, 10);
       if (val[0] && end && *end == '\0')
-         cJSON_AddNumberToObject(args, name, n);
+         cJSON_AddNumberToObject(args, name, (double)n);
       else
          cJSON_AddStringToObject(args, name, val);
    }

@@ -20,7 +20,8 @@
 /* How much of a failed job's log to bring back. Enough for a compiler error list
  * or a failed assertion with context; small enough that several failures in one
  * response stay readable. */
-#define PR_LOG_TAIL_BYTES 6000
+#define PR_LOG_TAIL_BYTES    6000
+#define PR_JOB_LOG_MAX_BYTES 262144L
 
 /* --- Helpers --- */
 
@@ -744,7 +745,7 @@ cJSON *handle_git_pr(cJSON *args)
    cJSON *jaction = cJSON_GetObjectItemCaseSensitive(args, "action");
    if (!cJSON_IsString(jaction))
       return mcp_text("error: 'action' parameter is required "
-                      "(create/view/list/edit/checks/failures/merge_status/merge)");
+                      "(create/view/list/edit/checks/failures/job_logs/merge_status/merge)");
 
    const char *action = jaction->valuestring;
    int watch_checks = 0;
@@ -868,6 +869,57 @@ cJSON *handle_git_pr(cJSON *args)
       git_pr_failures_free(rows, n);
       char *text = dstr_steal(&res);
       cJSON *r = mcp_text(text ? text : "error: out of memory rendering failures");
+      free(text);
+      return r;
+   }
+
+   if (strcmp(action, "job_logs") == 0 || strcmp(action, "logs") == 0)
+   {
+      cJSON *jjid = cJSON_GetObjectItemCaseSensitive(args, "job_id");
+      long long job_id = 0;
+      if (cJSON_IsNumber(jjid) && jjid->valuedouble > 0 && jjid->valuedouble < 9007199254740992.0)
+         job_id = (long long)jjid->valuedouble;
+      else if (cJSON_IsString(jjid) && jjid->valuestring && jjid->valuestring[0])
+      {
+         char *end = NULL;
+         long long parsed = strtoll(jjid->valuestring, &end, 10);
+         if (end && *end == '\0' && parsed > 0)
+            job_id = parsed;
+      }
+      if (job_id <= 0)
+         return mcp_text("error: positive 'job_id' parameter is required for job_logs");
+
+      char slug[264];
+      if (get_origin_repo_slug(slug, sizeof(slug)) != 0)
+         return mcp_text("error: cannot resolve a github.com origin for this checkout");
+
+      cJSON *jcount = cJSON_GetObjectItemCaseSensitive(args, "count");
+      long tail_bytes = PR_LOG_TAIL_BYTES;
+      if (cJSON_IsNumber(jcount) && jcount->valueint > 0)
+         tail_bytes = (long)jcount->valueint;
+      if (tail_bytes > PR_JOB_LOG_MAX_BYTES)
+         tail_bytes = PR_JOB_LOG_MAX_BYTES;
+
+      char *log = NULL;
+      char err[512] = "";
+      if (git_pr_job_logs_via_api_slug(agent_get_request_vault_principal(), slug, job_id,
+                                       tail_bytes, &log, err, sizeof(err)) != 0)
+         return mcp_error("error: pr job_logs failed: %s", err[0] ? err : "unknown");
+
+      const char *tail = log;
+      if ((long)strlen(log) >= tail_bytes)
+      {
+         const char *nl = strchr(tail, '\n');
+         if (nl && nl[1])
+            tail = nl + 1;
+      }
+
+      dstr_t res;
+      dstr_init(&res);
+      dstr_appendf(&res, "=== job %lld (last %ld bytes) ===\n%s\n", job_id, tail_bytes, tail);
+      free(log);
+      char *text = dstr_steal(&res);
+      cJSON *r = mcp_text(text ? text : "error: out of memory rendering job logs");
       free(text);
       return r;
    }
@@ -1427,6 +1479,7 @@ cJSON *handle_git_pr(cJSON *args)
    if (strcmp(action, "ready") == 0)
       return pr_ready(args);
 
-   return mcp_text("error: unknown action. Use "
-                   "create/view/list/edit/checks/failures/watch/merge_status/merge/wait/ready");
+   return mcp_text(
+       "error: unknown action. Use "
+       "create/view/list/edit/checks/failures/job_logs/watch/merge_status/merge/wait/ready");
 }
