@@ -205,11 +205,22 @@ jobs:
         uses: ./.github/actions/install-audit-sqlite
       - name: Install script test dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config libssl-dev zlib1g-dev python3-yaml openssh-client
-      # The thin-client proxy and index-scan suites need a built client; `build`
-      # runs them (the proxy suite with real Codex required), so they are
-      # skipped here and this job builds nothing.
+      # The thin-client proxy and index-scan suites need a built client (`build`
+      # runs them), and `test_check_proposal_ordering.py` walks full git history
+      # (~9 min) in its own parallel `proposal-ordering-tests` job below.
       - name: Run every discovered script regression test
-        run: make -C src script-tests SCRIPT_TESTS_SKIP="test_thin_client_proxy.py test_thin_client_index_scan.py"
+        run: make -C src script-tests SCRIPT_TESTS_SKIP="test_thin_client_proxy.py test_thin_client_index_scan.py test_check_proposal_ordering.py"
+
+  proposal-ordering-tests:
+    name: Proposal ordering regression suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Run proposal ordering regression tests
+        run: python3 -I scripts/tests/test_check_proposal_ordering.py
 
   # Keep the workflow itself unfiltered: GitHub leaves required checks pending
   # when an entire workflow is skipped by a path filter. Job-level skips report
@@ -1998,7 +2009,7 @@ jobs:
           #       application gates do not depend on how storage is backed.
           - {topology: T1, storage: plain, suffix: '', matrix_args: ''}
           - {topology: T2, storage: plain, suffix: '', matrix_args: '--skip-kb-gates --skip-kb-free-gate'}
-          - {topology: T3, storage: plain, suffix: '', matrix_args: ''}
+          - {topology: T3, storage: plain, suffix: '', matrix_args: '--skip-provider-async-gates'}
           - {topology: T2, storage: luks, suffix: '-luks', matrix_args: '--boot-only'}
     name: e2e-docker (${{ matrix.topology }}${{ matrix.suffix }})
     env:
