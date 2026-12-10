@@ -684,7 +684,7 @@ class ModelClient:
 
         allowed_names = (turn.author_name, *(name for _, name in turn.mentions)) if turn else ()
         # One repair within the same deadline, never an unbounded retry loop.
-        async with asyncio.timeout(120):
+        async with asyncio.timeout(180):
             result = await generate()
             english_leak = klingon_only and self.contains_english_prose(result, allowed_names)
             repeated = self.repeats_recent_reply(result, recent_history, text)

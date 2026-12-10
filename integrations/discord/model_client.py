@@ -34,7 +34,7 @@ class ThinClient:
         self.library = config.aimee_library
         self.profile = config.aimee_profile
         self.socket = config.aimee_socket
-        self.timeout = 120
+        self.timeout = 180
         self._lib = None
         self._sessions = {}
         self._locks = {}

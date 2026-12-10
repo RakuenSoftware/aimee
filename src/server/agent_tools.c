@@ -1511,6 +1511,14 @@ int agent_tools_is_git_write(const char *name)
           strcmp(name, "git_branch") == 0 || strcmp(name, "git_pr") == 0;
 }
 
+static int agent_tools_requires_kb(const char *name)
+{
+   if (!name)
+      return 0;
+   return strcmp(name, "create_note") == 0 || strcmp(name, "list_notes") == 0 ||
+          strcmp(name, "search_notes") == 0;
+}
+
 /* The MCP-derived surface: tools declared once in the server's MCP table and
  * registered here so aimee's own agents get them too. See agent_tools.h. */
 static agent_mcp_call_fn g_mcp_call_fn = NULL;
@@ -1772,7 +1780,8 @@ int agent_tools_catalog(aimee_wire_t exposure, aimee_request_t *out)
       const builtin_tool_def_t *definition = g_builtin_tools + i;
       if ((aimee_module_tool_source_mode && aimee_module_tool_source_mode(definition->name) < 0) ||
           !(definition->surfaces & surface) ||
-          (agent_tools_is_git_write(definition->name) && !g_git_write_fn))
+          (agent_tools_is_git_write(definition->name) && !g_git_write_fn) ||
+          (agent_tools_requires_kb(definition->name) && !kb_client_connection_configured()))
          continue;
       aimee_tool_t tool = {0};
       if (builtin_ir_definition(definition, &tool))
@@ -1865,7 +1874,8 @@ int agent_tools_execution_definition(const char *name, aimee_tool_t *out)
       return agent_tools_module_native_definition(name, out);
    for (size_t i = 0; i < sizeof g_builtin_tools / sizeof *g_builtin_tools; ++i)
       if (!strcmp(name, g_builtin_tools[i].name))
-         return agent_tools_is_git_write(name) && !g_git_write_fn
+         return (agent_tools_is_git_write(name) && !g_git_write_fn) ||
+                        (agent_tools_requires_kb(name) && !kb_client_connection_configured())
                     ? -1
                     : builtin_ir_definition(g_builtin_tools + i, out);
    if (agent_tools_is_mcp_derived(name) && g_mcp_call_fn && g_mcp_advert_fn)
