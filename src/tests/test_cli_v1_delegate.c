@@ -1204,6 +1204,19 @@ static void test_git_verify_failure_detection(void)
    assert(git_verify_response_is_failure(failed_check));
    cJSON_Delete(failed_check);
 
+   cJSON *cli_ok = mcp_text_response("pushed: main -> origin/main (abc1234)");
+   assert(!git_cli_response_is_failure(cli_ok));
+   cJSON_Delete(cli_ok);
+
+   cJSON *cli_err_text = mcp_text_response("error: git push failed: auth refused");
+   assert(git_cli_response_is_failure(cli_err_text));
+   cJSON_Delete(cli_err_text);
+
+   cJSON *cli_is_error = mcp_text_response("push refused");
+   cJSON_AddBoolToObject(cli_is_error, "isError", 1);
+   assert(git_cli_response_is_failure(cli_is_error));
+   cJSON_Delete(cli_is_error);
+
    printf("  PASS: test_git_verify_failure_detection\n");
 }
 

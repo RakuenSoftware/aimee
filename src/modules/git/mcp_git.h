@@ -108,6 +108,7 @@ int mcp_git_get_worktree(void);
  * thread-local run_cmd CWD (mcp_chdir_git_root) is honored either way. Drop-in
  * for run_cmd(cmd, &rc) at the mcp_git call sites. */
 char *mcp_git_run(const char *cmd, int *exit_code);
+int mcp_git_is_detached_workspace(void);
 
 /* Git helper utilities shared between mcp_git_query.c and mcp_git_write.c. */
 /* Would merging HEAD into `base` conflict? 1 yes (conflicting paths appended to

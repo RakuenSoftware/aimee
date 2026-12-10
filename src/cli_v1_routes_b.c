@@ -628,7 +628,8 @@ static int git_cli_flag_alias(const char *arg, cJSON *args)
 
 static cJSON *marshal_git_cli(int argc, char **argv)
 {
-   if (argc < 1 || !argv[0] || !argv[0][0])
+   if (argc < 1 || !argv[0] || !argv[0][0] ||
+       (git_cli_is_help_word(argv[0]) && (argc < 2 || !argv[1] || !argv[1][0])))
    {
       fprintf(stderr, "usage: aimee git <command> [primary] [key=value ...]\n"
                       "  status commit push pull fetch branch log diff pr issue clone stash\n"
@@ -637,7 +638,8 @@ static cJSON *marshal_git_cli(int argc, char **argv)
       return NULL;
    }
 
-   const char *sub = argv[0];
+   int want_help = git_cli_is_help_word(argv[0]);
+   const char *sub = want_help ? argv[1] : argv[0];
    int row = -1;
    for (int i = 0; GIT_CLI[i].sub; i++)
       if (strcmp(sub, GIT_CLI[i].sub) == 0)
@@ -652,6 +654,14 @@ static cJSON *marshal_git_cli(int argc, char **argv)
               "branch log diff pr issue clone stash tag reset restore verify add merge "
               "rebase sync cherry-pick revert switch checkout\n",
               sub);
+      return NULL;
+   }
+   if (want_help || (argc >= 2 && git_cli_is_help_word(argv[1])))
+   {
+      if (GIT_CLI[row].usage)
+         fputs(GIT_CLI[row].usage, stderr);
+      else
+         fprintf(stderr, "usage: aimee git %s [key=value ...] (schema: aimee get-help git)\n", sub);
       return NULL;
    }
    if (argc == 1 && GIT_CLI[row].usage)
