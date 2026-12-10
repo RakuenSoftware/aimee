@@ -205,3 +205,55 @@ it.each(["execution_error", "execution_message"])("shows the model probe's %s", 
   await screen.findByText("provider returned HTTP 403");
   expect(screen.getByText("unavailable")).toBeTruthy();
 });
+
+it.each([
+  { type: "claude", vendor: "claude", label: "Claude", needsCodeBack: true, url: "https://claude.ai/oauth" },
+  { type: "chatgpt", vendor: "codex", label: "Codex", needsCodeBack: false, code: "ABCD-1234", url: "https://auth.openai.com/codex/device" },
+  { type: "gemini-oauth", vendor: "gemini", label: "Gemini", needsCodeBack: true, url: "https://accounts.google.com/o/oauth2/auth" },
+])("adds $label OAuth provider with OAuth flow and hides API-key textboxes", async ({ type, vendor, label, needsCodeBack, code, url }) => {
+  const fetcher = vi.fn(async (path: string) => {
+    if (path === "/api/providers") return reply({ providers: [] });
+    if (path === "/api/models/oauth/start") return reply({ session: "sess-1", url, code, needs_code_back: needsCodeBack });
+    if (path === "/api/models/oauth/code") return reply({ status: "ok" });
+    if (path === "/api/models/oauth/poll") return reply({ state: "authenticated", agent: vendor });
+    return reply({ status: "ok" });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Providers />);
+  await screen.findByText(/No providers configured/);
+  fireEvent.click(screen.getByText("+ Add provider"));
+  fireEvent.change(screen.getByLabelText("Provider type"), { target: { value: type } });
+
+  // OAuth providers must not show irrelevant API textboxes.
+  expect(screen.queryByLabelText("Endpoint")).toBeNull();
+  expect(screen.queryByLabelText("Authentication")).toBeNull();
+  expect(screen.queryByLabelText(/API key/i)).toBeNull();
+
+  fireEvent.click(screen.getByText(`Sign in with ${label}`));
+  await screen.findByText(url);
+  if (code) expect(screen.getByText(code)).toBeTruthy();
+  if (needsCodeBack) {
+    fireEvent.change(screen.getByLabelText("Paste authorization code"), { target: { value: "auth-code-99" } });
+    fireEvent.click(screen.getByText("Submit code"));
+  }
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const startCall = fetcher.mock.calls.find(c => c[0] === "/api/models/oauth/start")!;
+  expect(JSON.parse(startCall[1].body)).toEqual({ vendor });
+  if (needsCodeBack) {
+    const codeCall = fetcher.mock.calls.find(c => c[0] === "/api/models/oauth/code")!;
+    expect(JSON.parse(codeCall[1].body)).toEqual({ vendor, session: "sess-1", code: "auth-code-99" });
+  }
+  const pollCall = fetcher.mock.calls.find(c => c[0] === "/api/models/oauth/poll")!;
+  expect(JSON.parse(pollCall[1].body)).toEqual({ vendor, session: "sess-1" });
+});
+
+it("edits an existing Gemini OAuth provider without showing an API key field", async () => {
+  const gemini = { ...work, name: "gemini", provider: "gemini", endpoint: "", auth_type: "gemini-oauth", backend: "provider-cli", cli_kind: "gemini", cli_cmd: "gemini", session_reuse: true };
+  const fetcher = vi.fn().mockResolvedValue(reply({ providers: [gemini] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Providers />);
+  fireEvent.click(await screen.findByText("Edit provider"));
+  expect(screen.queryByLabelText(/API key/i)).toBeNull();
+  expect(screen.queryByLabelText("Endpoint")).toBeNull();
+  expect(screen.getByText("Re-authenticate with Gemini")).toBeTruthy();
+});

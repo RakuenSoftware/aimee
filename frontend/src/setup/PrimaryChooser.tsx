@@ -26,8 +26,8 @@ import { Button } from '@rakuensoftware/smoothgui';
  * only the verification URL, an optional device code, an opaque session handle,
  * and the login state ever reach the browser. */
 
-type ApiKind = 'anthropic' | 'openai';
-type SubKind = 'claude-sub' | 'codex-sub';
+type ApiKind = 'anthropic' | 'openai' | 'gemini';
+type SubKind = 'claude-sub' | 'codex-sub' | 'gemini-sub';
 type Kind = ApiKind | SubKind;
 
 interface ApiSpec {
@@ -44,7 +44,7 @@ interface SubSpec {
   kind: SubKind;
   label: string;
   blurb: string;
-  vendor: 'claude' | 'codex';
+  vendor: 'claude' | 'codex' | 'gemini';
   provider: string; // `provider` config breadcrumb
 }
 
@@ -67,6 +67,15 @@ const API_SPECS: ApiSpec[] = [
     model: 'gpt-5.5',
     keyHint: 'sk-…',
   },
+  {
+    kind: 'gemini',
+    label: 'Gemini API',
+    blurb: 'Gemini models via a Google AI Studio API key.',
+    provider: 'gemini',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-pro',
+    keyHint: 'AIza…',
+  },
 ];
 
 const SUB_SPECS: SubSpec[] = [
@@ -83,6 +92,13 @@ const SUB_SPECS: SubSpec[] = [
     blurb: 'Sign in with your ChatGPT/Codex plan — no API key.',
     vendor: 'codex',
     provider: 'codex',
+  },
+  {
+    kind: 'gemini-sub',
+    label: 'Gemini Subscription',
+    blurb: 'Sign in with your Google/Gemini account — no API key.',
+    vendor: 'gemini',
+    provider: 'gemini',
   },
 ];
 
@@ -186,8 +202,8 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
   // --- API-key agent: agent.add (primary mode adds --default) -------------
   const submitApi = async () => {
     if (!apiSpec) return;
-    if (!endpoint.trim() || !model.trim() || (apiSpec.kind === 'anthropic' && !apiKey.trim())) {
-      setError(apiSpec.kind === 'anthropic' ? 'Endpoint, model, and API key are all required.' : 'Endpoint and model are required.');
+    if (!endpoint.trim() || !model.trim() || ((apiSpec.kind === 'anthropic' || apiSpec.kind === 'gemini') && !apiKey.trim())) {
+      setError((apiSpec.kind === 'anthropic' || apiSpec.kind === 'gemini') ? 'Endpoint, model, and API key are all required.' : 'Endpoint and model are required.');
       return;
     }
     if (delegate && !name.trim()) {
