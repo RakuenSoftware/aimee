@@ -17,6 +17,7 @@ func preflight(prompt string, writesAllowed bool, paths ...NamedPath) DriftVerdi
 // --- pre-flight -------------------------------------------------------------
 
 func TestPreflightNonexistentNoCreateIntent(t *testing.T) {
+	t.Parallel()
 	v := preflight("Edit src/nonexistent.c to fix the bug.", true,
 		NamedPath{Path: "src/nonexistent.c"})
 	if v.Severity != DriftHard {
@@ -30,6 +31,7 @@ func TestPreflightNonexistentNoCreateIntent(t *testing.T) {
 }
 
 func TestPreflightNonexistentWithCreateIntent(t *testing.T) {
+	t.Parallel()
 	v := preflight("Create a new file src/newfile.c with the module.", true,
 		NamedPath{Path: "src/newfile.c"})
 	if v.Severity != DriftNone {
@@ -44,6 +46,7 @@ func TestPreflightNonexistentWithCreateIntent(t *testing.T) {
 // says "do not edit" no longer makes a write-capable delegate read-only: that
 // was a rule the prompt could rewrite, and it disagreed with the mount.
 func TestPreflightReadonlyMissingFileAsContext(t *testing.T) {
+	t.Parallel()
 	v := preflight("Read-only review of src/newfile.c. Do not edit files.", false,
 		NamedPath{Path: "src/newfile.c"})
 	if v.Severity != DriftNone {
@@ -52,6 +55,7 @@ func TestPreflightReadonlyMissingFileAsContext(t *testing.T) {
 }
 
 func TestPreflightExistingFileNoError(t *testing.T) {
+	t.Parallel()
 	v := preflight("Edit the config parser to handle edge cases.", true,
 		NamedPath{Path: "src/config.c", Exists: true})
 	if v.Severity != DriftNone {
@@ -63,6 +67,7 @@ func TestPreflightExistingFileNoError(t *testing.T) {
 // artifact from its reply, so a path scraped out of reference content threaded
 // into its prompt must never fail it.
 func TestReadRoleScrapedPathNoHardDrift(t *testing.T) {
+	t.Parallel()
 	v := preflight("Summarise what src/nonexistent_xyz.c is for.", false,
 		NamedPath{Path: "src/nonexistent_xyz.c"})
 	if v.Severity == DriftHard {
@@ -73,6 +78,7 @@ func TestReadRoleScrapedPathNoHardDrift(t *testing.T) {
 // --- pre-flight: paths that are referenced, not produced --------------------
 
 func TestPreflightRemoteScpPathSkipped(t *testing.T) {
+	t.Parallel()
 	v := JudgeNamedFileDrift(DriftFacts{
 		Paths: []NamedPath{{Path: "/mnt/media/other/thing.c"}},
 		Prompt: "Update aimee-server on the host. The server config lives at " +
@@ -86,6 +92,7 @@ func TestPreflightRemoteScpPathSkipped(t *testing.T) {
 }
 
 func TestPreflightAbsoluteOutsideWorktreeSkipped(t *testing.T) {
+	t.Parallel()
 	v := JudgeNamedFileDrift(DriftFacts{
 		Paths:         []NamedPath{{Path: "/etc/aimee/other.c"}},
 		Prompt:        "Edit /etc/aimee/other.c to fix the bug.",
@@ -99,6 +106,7 @@ func TestPreflightAbsoluteOutsideWorktreeSkipped(t *testing.T) {
 
 // A path UNDER the worktree is a genuine create target and still fails.
 func TestPreflightRelativeUnderWorktreeStillFails(t *testing.T) {
+	t.Parallel()
 	v := JudgeNamedFileDrift(DriftFacts{
 		Paths:         []NamedPath{{Path: "/home/user/repo/src/missing.c"}},
 		Prompt:        "Edit src/missing.c to fix the bug.",
@@ -112,6 +120,7 @@ func TestPreflightRelativeUnderWorktreeStillFails(t *testing.T) {
 
 // The prefix guard: /home/user/repo must not swallow /home/user/repository.
 func TestAWorktreePrefixDoesNotSwallowASiblingDirectory(t *testing.T) {
+	t.Parallel()
 	if !PathIsExternalToWorktree("/home/user/repository/a.c", "/home/user/repo") {
 		t.Error("/home/user/repository is not inside /home/user/repo")
 	}
@@ -128,6 +137,7 @@ func TestAWorktreePrefixDoesNotSwallowASiblingDirectory(t *testing.T) {
 // Hits that exist but none in this path mean the path came from prompt examples
 // -- a system include, a quoted snippet -- not from this repository.
 func TestIndexHitsElsewhereMarkThePathAsNotOurs(t *testing.T) {
+	t.Parallel()
 	v := preflight("Edit stdio.h to fix the bug.", true,
 		NamedPath{Path: "stdio.h", IndexHitFiles: []string{"src/vendor/other.h", "src/a.c"}})
 	if v.Severity != DriftNone {
@@ -136,6 +146,7 @@ func TestIndexHitsElsewhereMarkThePathAsNotOurs(t *testing.T) {
 }
 
 func TestAnIndexHitInThisPathLeavesTheCheckAlone(t *testing.T) {
+	t.Parallel()
 	v := preflight("Edit src/parser.c to fix the bug.", true,
 		NamedPath{Path: "src/parser.c", IndexHitFiles: []string{"/repo/src/parser.c"}})
 	if v.Severity != DriftHard {
@@ -146,6 +157,7 @@ func TestAnIndexHitInThisPathLeavesTheCheckAlone(t *testing.T) {
 // An empty hit list is AMBIGUOUS -- index down, or stem not indexed -- and must
 // fall through to the create-intent check rather than excusing the path.
 func TestAnUnreachableIndexDoesNotExcuseAMissingFile(t *testing.T) {
+	t.Parallel()
 	v := preflight("Edit src/parser.c to fix the bug.", true, NamedPath{Path: "src/parser.c"})
 	if v.Severity != DriftHard {
 		t.Fatalf("an index outage must not change the verdict: %v (%q)", v.Severity, v.Message)
@@ -165,6 +177,7 @@ func postRunWithWorktree(roleIsWrite bool, paths ...NamedPath) DriftVerdict {
 }
 
 func TestPostRunPathInDiffIsClean(t *testing.T) {
+	t.Parallel()
 	if v := postRunWithWorktree(true, NamedPath{Path: "src/a.c", Exists: true, InDiff: true}); v.Severity != DriftNone {
 		t.Fatalf("a touched file has not drifted: %v (%q)", v.Severity, v.Message)
 	}
@@ -172,6 +185,7 @@ func TestPostRunPathInDiffIsClean(t *testing.T) {
 
 // An existing file the delegate did not touch was context, not a target.
 func TestPostRunExistingUntouchedFileIsSoft(t *testing.T) {
+	t.Parallel()
 	v := postRunWithWorktree(true, NamedPath{Path: "src/a.c", Exists: true})
 	if v.Severity != DriftSoft {
 		t.Fatalf("want soft, got %v (%q)", v.Severity, v.Message)
@@ -184,6 +198,7 @@ func TestPostRunExistingUntouchedFileIsSoft(t *testing.T) {
 // A write delegate that was asked for a file and produced nothing is the case
 // this whole check exists to catch.
 func TestPostRunUncreatedFileIsHardForAWriteDelegate(t *testing.T) {
+	t.Parallel()
 	v := postRunWithWorktree(true, NamedPath{Path: "src/new.c"})
 	if v.Severity != DriftHard {
 		t.Fatalf("want hard, got %v (%q)", v.Severity, v.Message)
@@ -194,6 +209,7 @@ func TestPostRunUncreatedFileIsHardForAWriteDelegate(t *testing.T) {
 }
 
 func TestPostRunWorktreeReadonlyMissingFileIsSoft(t *testing.T) {
+	t.Parallel()
 	v := postRunWithWorktree(false, NamedPath{Path: "src/new.c"})
 	if v.Severity != DriftSoft {
 		t.Fatalf("a read delegate promised nothing: %v (%q)", v.Severity, v.Message)
@@ -212,6 +228,7 @@ func postRunNoWorktree(response string, roleIsWrite bool, paths ...NamedPath) Dr
 }
 
 func TestPostRunPathInResponse(t *testing.T) {
+	t.Parallel()
 	v := postRunNoWorktree("I edited src/config.c to fix the parsing bug.", true,
 		NamedPath{Path: "src/config.c", Exists: true})
 	if v.Severity != DriftNone {
@@ -220,6 +237,7 @@ func TestPostRunPathInResponse(t *testing.T) {
 }
 
 func TestPostRunPathAbsentIsHard(t *testing.T) {
+	t.Parallel()
 	v := postRunNoWorktree("I completed the task without touching that file.", true,
 		NamedPath{Path: "src/config.c", Exists: true})
 	if v.Severity != DriftHard {
@@ -228,6 +246,7 @@ func TestPostRunPathAbsentIsHard(t *testing.T) {
 }
 
 func TestPostRunReadonlyPathAbsentIsSoft(t *testing.T) {
+	t.Parallel()
 	v := postRunNoWorktree("I completed the task without touching that file.", false,
 		NamedPath{Path: "src/config.c", Exists: true})
 	if v.Severity != DriftSoft {
@@ -238,6 +257,7 @@ func TestPostRunReadonlyPathAbsentIsSoft(t *testing.T) {
 // A bare basename could name any of several files, so it is evidence but not
 // proof.
 func TestPostRunBasenameOnlyIsSoft(t *testing.T) {
+	t.Parallel()
 	v := postRunNoWorktree("I fixed config.c as requested.", true,
 		NamedPath{Path: "src/config.c", Exists: true})
 	if v.Severity != DriftSoft {
@@ -249,6 +269,7 @@ func TestPostRunBasenameOnlyIsSoft(t *testing.T) {
 }
 
 func TestPostRunNonexistentPathSkipped(t *testing.T) {
+	t.Parallel()
 	v := postRunNoWorktree("done", true, NamedPath{Path: "src/never.c"})
 	if v.Severity != DriftNone {
 		t.Fatalf("with no worktree there is nothing to conclude: %v (%q)", v.Severity, v.Message)
@@ -259,6 +280,7 @@ func TestPostRunNonexistentPathSkipped(t *testing.T) {
 
 // One hard path outranks any number of soft ones, whatever the order.
 func TestHardDriftWinsOverSoft(t *testing.T) {
+	t.Parallel()
 	v := postRunWithWorktree(true,
 		NamedPath{Path: "src/context.c", Exists: true},
 		NamedPath{Path: "src/new.c"},
@@ -274,6 +296,7 @@ func TestHardDriftWinsOverSoft(t *testing.T) {
 // Among soft findings the FIRST is reported: it is the one the operator will
 // recognise from the brief they wrote.
 func TestTheFirstSoftFindingIsTheOneReported(t *testing.T) {
+	t.Parallel()
 	v := postRunWithWorktree(true,
 		NamedPath{Path: "src/first.c", Exists: true},
 		NamedPath{Path: "src/second.c", Exists: true},
@@ -284,6 +307,7 @@ func TestTheFirstSoftFindingIsTheOneReported(t *testing.T) {
 }
 
 func TestNoPathsIsNoVerdict(t *testing.T) {
+	t.Parallel()
 	if v := JudgeNamedFileDrift(DriftFacts{Prompt: "anything"}); v.Severity != DriftNone {
 		t.Fatalf("nothing named, nothing to check: %v", v.Severity)
 	}
@@ -292,6 +316,7 @@ func TestNoPathsIsNoVerdict(t *testing.T) {
 // --- create intent ----------------------------------------------------------
 
 func TestCreateIntentIsCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	for _, prompt := range []string{
 		"Implement a foo", "CREATE the module", "Add file src/a.c", "Generate the stub",
 		"write the guard",

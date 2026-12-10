@@ -46,6 +46,7 @@ func connection(name, key string) object {
 	return object{"name": name, "provider": "openai", "endpoint": "http://127.0.0.1:18765/v1", "auth_type": "bearer", "api_key": key, "create": true}
 }
 func TestProviderLifecycleAndCredentialIsolation(t *testing.T) {
+	t.Parallel()
 	m, home, vault := manager(t)
 	call(t, m, "provider.save_connection", connection("work", "key-work"))
 	call(t, m, "provider.save_connection", connection("personal", "key-personal"))
@@ -103,6 +104,7 @@ func TestProviderLifecycleAndCredentialIsolation(t *testing.T) {
 	}
 }
 func TestModelDeclarationsAndSurgicalEdits(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	call(t, m, "model.add", object{"args": []string{"model", "http://localhost/v1", "m"}})
 	call(t, m, "model.set", object{"args": []string{"model", "--price-in", "0", "--price-out", "2.5", "--price-cached", "0.25", "--context-window", "40000", "--max-output", "4096", "--roles", "code,review"}})
@@ -121,6 +123,7 @@ func TestModelDeclarationsAndSurgicalEdits(t *testing.T) {
 	}
 }
 func TestMalformedRosterAndDuplicateLeaveStateUntouched(t *testing.T) {
+	t.Parallel()
 	m, home, _ := manager(t)
 	call(t, m, "provider.save_connection", connection("work", ""))
 	before, _ := os.ReadFile(filepath.Join(home, "models.json"))
@@ -145,6 +148,7 @@ func TestMalformedRosterAndDuplicateLeaveStateUntouched(t *testing.T) {
 	}
 }
 func TestLegacyRegistrationAndSnapshotWriterPreserveProvider(t *testing.T) {
+	t.Parallel()
 	m, home, _ := manager(t)
 	original := `{"agents":[{"name":"legacy","model":"m","endpoint":"http://localhost/v1","api_key":"$LEGACY_KEY","custom_field":{"keep":true}}],"network":{"keep":"yes"}}`
 	if err := os.WriteFile(filepath.Join(home, "agents.json"), []byte(original), 0600); err != nil {
@@ -172,6 +176,7 @@ func TestLegacyRegistrationAndSnapshotWriterPreserveProvider(t *testing.T) {
 	}
 }
 func TestConcurrentManagersSerializeMutations(t *testing.T) {
+	t.Parallel()
 	m, home, _ := manager(t)
 	var wg sync.WaitGroup
 	failures := make(chan error, 10)
@@ -197,6 +202,7 @@ func TestConcurrentManagersSerializeMutations(t *testing.T) {
 	}
 }
 func TestUnattestedCredentialWriteFailsClosed(t *testing.T) {
+	t.Parallel()
 	m, _, vault := manager(t)
 	_, err := m.Manage(context.Background(), Request{Operation: "provider.save_connection", Arguments: connection("work", "secret")})
 	if err == nil || len(vault.values) != 0 {
@@ -205,6 +211,7 @@ func TestUnattestedCredentialWriteFailsClosed(t *testing.T) {
 }
 
 func TestProfileOperationsDistinguishMissingAndUnknownNames(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	for _, op := range []string{"provider.show", "provider.models", "provider.test"} {
 		for _, tc := range []struct{ name, kind string }{{"", "invalid_argument"}, {"unknown-fixture", "not_found"}} {
@@ -217,6 +224,7 @@ func TestProfileOperationsDistinguishMissingAndUnknownNames(t *testing.T) {
 }
 
 func TestClaudeModelCommandsKeepExecutableSeparate(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "claude-code"} {
 		t.Run(provider, func(t *testing.T) {
 			m, home, vault := manager(t)
@@ -268,6 +276,7 @@ func TestClaudeModelCommandsKeepExecutableSeparate(t *testing.T) {
 }
 
 func TestClaudeLegacyGeneratedCommandAndExplicitPaths(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, command, want string }{
 		{"generated", "claude --model claude-opus-5", "claude"},
 		{"custom-path", "/opt/owned-sdk/claude", "/opt/owned-sdk/claude"},
@@ -304,6 +313,7 @@ func TestClaudeLegacyGeneratedCommandAndExplicitPaths(t *testing.T) {
 }
 
 func TestClaudeConnectionOnlyEnrollmentRetainsNativeDispatch(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "claude-code"} {
 		t.Run(provider, func(t *testing.T) {
 			m, home, vault := manager(t)
@@ -336,6 +346,7 @@ func TestClaudeConnectionOnlyEnrollmentRetainsNativeDispatch(t *testing.T) {
 }
 
 func TestAnthropicAPIConnectionDoesNotBecomeNativeClaude(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	call(t, m, "provider.save_connection", object{"name": "api", "provider": "anthropic", "endpoint": "https://api.anthropic.com/v1/messages", "auth_type": "bearer", "api_key": "$ANTHROPIC_API_KEY", "create": true})
 	call(t, m, "model.add", object{"args": []string{"api:opus", "ignored", "claude-opus-5", "--registration", "api"}})
@@ -347,6 +358,7 @@ func TestAnthropicAPIConnectionDoesNotBecomeNativeClaude(t *testing.T) {
 }
 
 func TestClaudeMirroredLegacyConnectionDoesNotPoisonNewRegisteredModel(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"claude --model claude-opus-5", "/opt/owned-sdk/claude", "claude --model unrelated"} {
 		t.Run(command, func(t *testing.T) {
 			m, home, vault := manager(t)
@@ -382,6 +394,7 @@ func TestClaudeMirroredLegacyConnectionDoesNotPoisonNewRegisteredModel(t *testin
 }
 
 func TestClaudeSDKConnectionDefaultsSelectOAuthLineage(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "claude-code"} {
 		for _, auth := range []string{"none", "bearer", "claude-oauth", "x-api-key", "custom-auth"} {
 			t.Run(provider+"/"+auth, func(t *testing.T) {
@@ -422,6 +435,7 @@ func TestClaudeSDKConnectionDefaultsSelectOAuthLineage(t *testing.T) {
 }
 
 func TestCustomClaudeAdapterDoesNotAcquireSDKOAuthIdentity(t *testing.T) {
+	t.Parallel()
 	model := object{"name": "custom", "provider": "custom-native", "backend": "provider-cli", "cli_kind": "claude", "cli_cmd": "/opt/owned/custom", "model": "custom-model", "auth_type": "none", "endpoint": "https://custom.invalid/v1", "api_key": "$CUSTOM_KEY"}
 	if err := normalizeModel(model); err != nil {
 		t.Fatal(err)
@@ -432,6 +446,7 @@ func TestCustomClaudeAdapterDoesNotAcquireSDKOAuthIdentity(t *testing.T) {
 }
 
 func TestNativeClaudeExplicitWireSurvivesSnapshotAndReload(t *testing.T) {
+	t.Parallel()
 	for _, wire := range []string{"openai", "anthropic", "chatgpt", "claude", "claude-code"} {
 		for _, auth := range []string{"api_key", "bearer"} {
 			t.Run(wire+"/"+auth, func(t *testing.T) {

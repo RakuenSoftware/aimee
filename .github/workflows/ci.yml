@@ -206,21 +206,13 @@ jobs:
       - name: Install script test dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config libssl-dev zlib1g-dev python3-yaml openssh-client
       # The thin-client proxy and index-scan suites need a built client (`build`
-      # runs them), and `test_check_proposal_ordering.py` walks full git history
-      # (~9 min) in its own parallel `proposal-ordering-tests` job below.
+      # runs them). `PROPOSAL_ORDERING_FULL_SCAN_DONE=1` avoids repeating the
+      # 9-minute full-history scan already enforced by module-inventory.yml while
+      # still running all 38 unit tests in test_check_proposal_ordering.py.
       - name: Run every discovered script regression test
-        run: make -C src script-tests SCRIPT_TESTS_SKIP="test_thin_client_proxy.py test_thin_client_index_scan.py test_check_proposal_ordering.py"
-
-  proposal-ordering-tests:
-    name: Proposal ordering regression suite
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - name: Run proposal ordering regression tests
-        run: python3 -I scripts/tests/test_check_proposal_ordering.py
+        env:
+          PROPOSAL_ORDERING_FULL_SCAN_DONE: "1"
+        run: make -C src script-tests SCRIPT_TESTS_SKIP="test_thin_client_proxy.py test_thin_client_index_scan.py"
 
   # Keep the workflow itself unfiltered: GitHub leaves required checks pending
   # when an entire workflow is skipped by a path filter. Job-level skips report
