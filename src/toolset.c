@@ -72,6 +72,10 @@ static const builtin_toolset_t BUILTINS[] = {
       "find_symbol", "context_contract_expand", "search_memory", "search_docs", "request_input",
       NULL}},
     {"full_stack", {"code", "review", "git", NULL}, {NULL}},
+    /* Conversational Discord turns only need memory recall, not coding/git/shell
+     * tools. Keeping the catalog scoped avoids dumping ~10k tokens of unused tool
+     * schemas into every chat turn on small local models. */
+    {"discord", {NULL}, {"search_memory", "search_graph", NULL}},
     {NULL, {NULL}, {NULL}},
 };
 
@@ -120,6 +124,7 @@ static const char *const KNOWN_TOOLS[] = {
     "run_tests",
     "web_read",
     "search_memory",
+    "search_graph",
     "record_attempt",
     "respond",
     NULL,

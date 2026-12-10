@@ -823,11 +823,17 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
                              system_prompt ? system_prompt : "", message, &result);
    else
    {
+      const char *client_type = json_string(cctx->req, "client_type");
+      int is_discord = client_type && strcmp(client_type, "discord") == 0;
+      if (is_discord)
+         agent_tools_set_active_toolset("discord");
       aimee_request_t request = {0};
       rc = aimee_ir_request_from_message(&request, system_prompt, message, AGENT_DEFAULT_MAX_TOKENS,
                                          0.3)
                ? AGENT_RC_CONTEXT_REFUSED
                : agent_run_with_tools(&acfg, "code", &request, &result);
+      if (is_discord)
+         agent_tools_set_active_toolset(NULL);
       aimee_request_free(&request);
    }
    agent_routing_set_primary_turn(0);
