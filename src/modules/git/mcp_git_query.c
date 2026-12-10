@@ -377,6 +377,12 @@ static int forge_workspace_for_cwd(const char *cwd, int provider_kind, int *runs
    return found ? 0 : 1;
 }
 
+int mcp_git_is_detached_workspace(void)
+{
+   const workspace_provider_t *ws = workspace_provider_active();
+   return ws && ws->kind == WS_PROVIDER_DETACHED;
+}
+
 char *mcp_git_run(const char *cmd, int *exit_code)
 {
    const workspace_provider_t *ws = workspace_provider_active();

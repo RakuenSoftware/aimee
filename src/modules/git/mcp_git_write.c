@@ -9,7 +9,6 @@
 #include "branch_ownership.h"
 #include "agent_config.h" /* agent_get_request_vault_principal */
 #include "git_forge_vault.h"
-#include "modules/workspace/workspace_provider.h"
 #include <dirent.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -449,8 +448,7 @@ cJSON *handle_git_push(cJSON *args)
    char *out = mcp_git_run(cmd, &rc);
    if (rc != 0)
    {
-      const workspace_provider_t *ws = workspace_provider_active();
-      int detached_https_prompt = ws && ws->kind == WORKSPACE_RUNNER && out &&
+      int detached_https_prompt = mcp_git_is_detached_workspace() && out &&
                                   (strstr(out, "could not read Username") != NULL ||
                                    strstr(out, "Terminal prompts disabled") != NULL);
       cJSON *r =
