@@ -969,9 +969,9 @@ int main(void)
             assert(saved >= 0);
             assert(dup2(cap_fd, STDERR_FILENO) >= 0);
 
+            const char *mirror_src = "/tmp/ws-mirror-unresolvable/src";
             char out[MAX_PATH_LEN] = "sentinel";
-            int rc = workspace_turn_resolve_mirror_cwd("/tmp/ws-mirror-unresolvable/src", out,
-                                                       sizeof(out));
+            int rc = workspace_turn_resolve_mirror_cwd(mirror_src, out, sizeof(out));
 
             fflush(stderr);
             assert(dup2(saved, STDERR_FILENO) >= 0);
@@ -980,9 +980,28 @@ int main(void)
             assert(rc == 0); /* behaviour unchanged: still refuses to resolve */
             assert(!out[0]); /* and still clears the output */
             workspace_turn_scope_t *failed = NULL;
-            int bound = workspace_turn_scope_begin("/tmp/ws-mirror-unresolvable/src", &failed);
+            int bound = workspace_turn_scope_begin(mirror_src, &failed);
             assert(bound < 0 && !failed);
-            assert(workspace_turn_reject_foreign_cwd(bound, 1, "/tmp/ws-mirror-unresolvable/src"));
+            assert(workspace_turn_reject_foreign_cwd(bound, 1, mirror_src));
+
+            /* A foreground caller announcing a private runner channel on a
+             * mirror workspace binds that live runner channel instead of the
+             * server mirror; background delegates still stay on the mirror. */
+            {
+               static const char channel[] = "runner:fedcba9876543210fedcba9876543210";
+               g_test_runner_channel = channel;
+               workspace_turn_scope_t *fg = NULL;
+               assert(workspace_turn_scope_begin(mirror_src, &fg) == 1);
+               assert(fg && workspace_provider_active()->kind == WS_PROVIDER_DETACHED);
+               const ws_detached_provider_t *dp =
+                   (const ws_detached_provider_t *)workspace_provider_active();
+               assert(!strcmp(((const ws_runner_queue_t *)dp->transport_ctx)->id, channel));
+               assert(workspace_turn_scope_end(fg) == 0);
+
+               workspace_turn_scope_t *bg = NULL;
+               assert(workspace_turn_scope_begin_background(mirror_src, &bg) < 0 && !bg);
+               g_test_runner_channel = "";
+            }
 
             FILE *f = fopen(capture, "r");
             assert(f);
