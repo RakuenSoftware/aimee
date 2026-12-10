@@ -143,6 +143,7 @@ func normalizeModel(model object) error {
 		}
 	}
 	if str(model, "backend") == "provider-cli" && (str(model, "cli_kind") == "gemini" || str(model, "cli_kind") == "gemini-oauth") {
+		wasOAuthAlias := str(model, "cli_kind") == "gemini-oauth"
 		model["cli_kind"] = "gemini"
 		if str(model, "cli_cmd") == "" {
 			model["cli_cmd"] = "gemini"
@@ -150,7 +151,7 @@ func normalizeModel(model object) error {
 		if _, present := model["session_reuse"]; !present {
 			model["session_reuse"] = true
 		}
-		if auth := str(model, "auth_type"); str(model, "endpoint") == "" && (auth == "none" || auth == "bearer") {
+		if wasOAuthAlias && str(model, "endpoint") == "" {
 			model["auth_type"] = "gemini-oauth"
 		}
 	}
