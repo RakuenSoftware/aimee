@@ -1056,11 +1056,16 @@ typedef struct
    host_original_submission **previous;
    cJSON *request;
    server_conn_t connection;
+   int tls_read_fd, tls_write_fd;
    int initialized, bound, protected_input;
 } chat_ingress_scope;
 static void chat_ingress_cleanup(void *state)
 {
    chat_ingress_scope *scope = state;
+   if (scope->tls_write_fd >= 0)
+      close(scope->tls_write_fd);
+   if (scope->tls_read_fd >= 0)
+      close(scope->tls_read_fd);
    if (scope->bound)
       host_original_submission_pending_bind(scope->previous);
    host_original_submission_destroy(&scope->submission);
@@ -1079,7 +1084,7 @@ static void handle_native_chat_stream_mode(int fd, const char *headers, const ch
 {
    int previous_cancel;
    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &previous_cancel);
-   chat_ingress_scope scope = {0};
+   chat_ingress_scope scope = {.tls_read_fd = -1, .tls_write_fd = -1};
    host_text_status status =
        source_only
            ? host_original_submission_capture_user_source(headers, body, body_length,
@@ -1101,7 +1106,21 @@ static void handle_native_chat_stream_mode(int fd, const char *headers, const ch
       pthread_setcancelstate(previous_cancel, NULL);
       return;
    }
-   scope.connection.fd = fd;
+   int tls_bridge = server_conn_io_get_ssl(fd) != NULL;
+   if (tls_bridge)
+   {
+      int sp[2] = {-1, -1};
+      if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sp) != 0)
+      {
+         chat_ingress_cleanup(&scope);
+         send_response(fd, 503, "{\"error\":\"chat stream transport unavailable\"}", request_id);
+         pthread_setcancelstate(previous_cancel, NULL);
+         return;
+      }
+      scope.tls_read_fd = sp[0];
+      scope.tls_write_fd = sp[1];
+   }
+   scope.connection.fd = tls_bridge ? scope.tls_write_fd : fd;
    scope.connection.capabilities = conn_caps;
    server_http_identity_apply(&scope.connection);
    pthread_mutex_init(&scope.connection.mutex, NULL);
@@ -1113,6 +1132,24 @@ static void handle_native_chat_stream_mode(int fd, const char *headers, const ch
    pthread_setcancelstate(previous_cancel, NULL);
    write_ndjson_stream_headers(fd, request_id);
    handle_chat_send_stream(server_active_ctx(), &scope.connection, scope.request);
+   if (tls_bridge)
+   {
+      int wfd = scope.tls_write_fd;
+      scope.tls_write_fd = -1;
+      close(wfd);
+      char chunk[8192];
+      for (;;)
+      {
+         ssize_t n = read(scope.tls_read_fd, chunk, sizeof(chunk));
+         if (n > 0)
+         {
+            if (write_all_fd(fd, chunk, (int)n) < 0)
+               break;
+         }
+         else if (n == 0 || errno != EINTR)
+            break;
+      }
+   }
    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
    pthread_cleanup_pop(1);
    pthread_setcancelstate(previous_cancel, NULL);
