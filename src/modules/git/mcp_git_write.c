@@ -9,6 +9,7 @@
 #include "branch_ownership.h"
 #include "agent_config.h" /* agent_get_request_vault_principal */
 #include "git_forge_vault.h"
+#include "modules/workspace/workspace_provider.h"
 #include <dirent.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -448,7 +449,20 @@ cJSON *handle_git_push(cJSON *args)
    char *out = mcp_git_run(cmd, &rc);
    if (rc != 0)
    {
-      cJSON *r = mcp_error("error: git push failed: %s", out ? out : "unknown");
+      const workspace_provider_t *ws = workspace_provider_active();
+      int detached_https_prompt = ws && ws->kind == WORKSPACE_RUNNER && out &&
+                                  (strstr(out, "could not read Username") != NULL ||
+                                   strstr(out, "Terminal prompts disabled") != NULL);
+      cJSON *r =
+          detached_https_prompt
+              ? mcp_error(
+                    "error: git push failed: %s\n"
+                    "hint: detached workspaces run `git push` on the client host using local "
+                    "credentials (server-vaulted HTTPS tokens are only injected on server/mirror "
+                    "workspaces). Switch the origin remote to SSH, configure a local git "
+                    "credential.helper, or register this repo as a mirror workspace.",
+                    out)
+              : mcp_error("error: git push failed: %s", out ? out : "unknown");
       free(out);
       return r;
    }
