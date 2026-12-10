@@ -130,8 +130,11 @@ static int setup_ensure_server(const char *method, const char **sock)
  * through the agent.add /v1 route so the server stores it and vaults the key. */
 static int setup_api_provider_cmd(const char *provider, int json_output)
 {
-   const char *default_url = strcmp(provider, "anthropic") == 0 ? "https://api.anthropic.com/v1"
-                                                                : "https://api.openai.com/v1";
+   const char *default_url = "https://api.openai.com/v1";
+   if (strcmp(provider, "anthropic") == 0)
+      default_url = "https://api.anthropic.com/v1";
+   else if (strcmp(provider, "gemini") == 0)
+      default_url = "https://generativelanguage.googleapis.com/v1beta/openai";
 
    char name[128], url[512], model[256], key[4096];
    fprintf(stderr, "\n=== %s agent setup ===\n", provider);
@@ -397,10 +400,11 @@ int handle_agent_setup_cmd(int argc, char **argv, int json_output)
    if (!provider || provider[0] == '\0')
    {
       fprintf(stderr, "aimee agent setup: provider required "
-                      "(openai, anthropic, codex-oauth, claude-oauth)\n");
+                      "(openai, anthropic, gemini, codex-oauth, claude-oauth)\n");
       return 1;
    }
-   if (strcmp(provider, "openai") == 0 || strcmp(provider, "anthropic") == 0)
+   if (strcmp(provider, "openai") == 0 || strcmp(provider, "anthropic") == 0 ||
+       strcmp(provider, "gemini") == 0)
       return setup_api_provider_cmd(provider, json_output);
    if (strcmp(provider, "codex-oauth") == 0)
       return setup_oauth_cli_cmd("codex", json_output);
@@ -408,7 +412,7 @@ int handle_agent_setup_cmd(int argc, char **argv, int json_output)
       return setup_oauth_cli_cmd("claude", json_output);
    fprintf(stderr,
            "aimee agent setup: unsupported provider '%s' "
-           "(expected: openai, anthropic, codex-oauth, claude-oauth)\n",
+           "(expected: openai, anthropic, gemini, codex-oauth, claude-oauth)\n",
            provider);
    return 1;
 }
