@@ -657,7 +657,7 @@ int main(int argc, char **argv)
     * install on first setup still covers it. Exits without starting the server. */
    if (argc >= 2 && strcmp(argv[1], "--prewarm-cli-oauth") == 0)
    {
-      const cli_oauth_vendor_t vendors[] = {CLI_OAUTH_CLAUDE, CLI_OAUTH_CODEX};
+      const cli_oauth_vendor_t vendors[] = {CLI_OAUTH_CLAUDE, CLI_OAUTH_CODEX, CLI_OAUTH_GEMINI};
       for (size_t k = 0; k < sizeof(vendors) / sizeof(vendors[0]); k++)
       {
          char err[256] = "";

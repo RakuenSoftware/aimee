@@ -7,6 +7,7 @@
 #include "server_native_sdk_profile.h"
 #include "cli_claude_native.h"
 #include "claude_headless.h"
+#include "gemini_headless.h"
 #include "server_native_runtime.h"
 #include "server_native_cache.h"
 #include "server_native_cache_lease.h"
@@ -876,6 +877,13 @@ static int stdio_guard_parent(void *context, pid_t child)
 {
    assert(context && child > 0);
    return 0;
+}
+int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+{
+   (void)cfg;
+   if (out)
+      memset(out, 0, sizeof(*out));
+   return -1;
 }
 int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_fn bind,
                         void *context, agent_result_t *out)

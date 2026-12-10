@@ -397,7 +397,7 @@ int handle_agent_setup_cmd(int argc, char **argv, int json_output)
    if (!provider || provider[0] == '\0')
    {
       fprintf(stderr, "aimee agent setup: provider required "
-                      "(openai, anthropic, codex-oauth, claude-oauth)\n");
+                      "(openai, anthropic, codex-oauth, claude-oauth, gemini-oauth)\n");
       return 1;
    }
    if (strcmp(provider, "openai") == 0 || strcmp(provider, "anthropic") == 0)
@@ -406,9 +406,11 @@ int handle_agent_setup_cmd(int argc, char **argv, int json_output)
       return setup_oauth_cli_cmd("codex", json_output);
    if (strcmp(provider, "claude-oauth") == 0)
       return setup_oauth_cli_cmd("claude", json_output);
+   if (strcmp(provider, "gemini-oauth") == 0)
+      return setup_oauth_cli_cmd("gemini", json_output);
    fprintf(stderr,
            "aimee agent setup: unsupported provider '%s' "
-           "(expected: openai, anthropic, codex-oauth, claude-oauth)\n",
+           "(expected: openai, anthropic, codex-oauth, claude-oauth, gemini-oauth)\n",
            provider);
    return 1;
 }

@@ -2,6 +2,8 @@
  * module — vendor allowlist, URL/code scraping, and paste-back-code validation.
  * Real pane samples come from the 2026-06-15 spike. */
 #include "server_cli_oauth.h"
+#include "gemini_headless.h"
+#include "vault_service.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -35,6 +37,15 @@ void aimee_log(int level, const char *module, const char *fmt, ...)
    (void)module;
    (void)fmt;
 }
+vault_status_t vault_service_get_server_principal(const char *agent, const char *cred, char *out,
+                                                  size_t cap)
+{
+   (void)agent;
+   (void)cred;
+   if (out && cap)
+      out[0] = '\0';
+   return VAULT_ERR_NOT_FOUND;
+}
 
 static const char *CLAUDE_PANE =
     "Browser didn't open? Use the url below to sign in (c to copy)\n\n"
@@ -56,6 +67,8 @@ static void test_vendor_parse(void)
    assert(cli_oauth_vendor_parse("claude-oauth", &v) == 0 && v == CLI_OAUTH_CLAUDE);
    assert(cli_oauth_vendor_parse("codex", &v) == 0 && v == CLI_OAUTH_CODEX);
    assert(cli_oauth_vendor_parse("codex-oauth", &v) == 0 && v == CLI_OAUTH_CODEX);
+   assert(cli_oauth_vendor_parse("gemini", &v) == 0 && v == CLI_OAUTH_GEMINI);
+   assert(cli_oauth_vendor_parse("gemini-oauth", &v) == 0 && v == CLI_OAUTH_GEMINI);
    /* anything outside the closed set is rejected before any process runs */
    assert(cli_oauth_vendor_parse("claude; rm -rf /", &v) == -1);
    assert(cli_oauth_vendor_parse("../evil", &v) == -1);
@@ -63,6 +76,8 @@ static void test_vendor_parse(void)
    assert(cli_oauth_vendor_parse(NULL, &v) == -1);
    assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_CLAUDE), "claude") == 0);
    assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_CODEX), "codex") == 0);
+   assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_GEMINI), "gemini") == 0);
+   assert(strcmp(cli_oauth_agent_name(CLI_OAUTH_GEMINI), "gemini") == 0);
    printf("  test_vendor_parse: ok\n");
 }
 
@@ -144,6 +159,53 @@ static void test_claude_token_is_fresh(void)
    printf("  test_claude_token_is_fresh: ok\n");
 }
 
+static void test_gemini_token_and_stream_json(void)
+{
+   const char *path = "test_gemini_creds.tmp";
+   char body[256];
+   long long now_ms = (long long)time(NULL) * 1000LL;
+
+   remove(path);
+   assert(cli_oauth_gemini_token_is_fresh(path) == 0);
+   snprintf(body, sizeof(body), "{\"access_token\":\"a\",\"expiry_date\":%lld}", now_ms - 60000LL);
+   write_file(path, body);
+   assert(cli_oauth_gemini_token_is_fresh(path) == 0);
+   snprintf(body, sizeof(body), "{\"access_token\":\"a\",\"expiry_date\":%lld}",
+            now_ms + 3600000LL);
+   write_file(path, body);
+   assert(cli_oauth_gemini_token_is_fresh(path) == 1);
+   remove(path);
+
+   char url[1024];
+   const char *gemini_pane =
+       "Please visit the following URL to authorize:\n"
+       "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&response_type=code\n";
+   assert(cli_oauth_scrape_url(gemini_pane, "https://accounts.google.com/", url, sizeof(url)) == 0);
+   assert(strncmp(url, "https://accounts.google.com/o/oauth2/v2/auth?", 45) == 0);
+
+   gemini_headless_state_t st = {0};
+   assert(gemini_headless_parse_line(
+              "{\"type\":\"init\",\"session_id\":\"gem-sess-1\",\"model\":\"gemini-2.5-flash\"}",
+              &st) == 0);
+   assert(st.saw_init && strcmp(st.session_id, "gem-sess-1") == 0);
+   assert(gemini_headless_parse_line(
+              "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"Hello \",\"delta\":true}",
+              &st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"type\":\"tool_use\",\"name\":\"read_file\",\"arguments\":{}}", &st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"world!\",\"delta\":true}",
+              &st) == 0);
+   assert(gemini_headless_parse_line("{\"type\":\"result\",\"status\":\"success\",\"stats\":"
+                                     "{\"input_tokens\":42,\"output_tokens\":11,\"cached\":8}}",
+                                     &st) == 0);
+   assert(st.saw_result && st.result_ok && st.tool_calls == 1);
+   assert(st.prompt_tokens == 42 && st.completion_tokens == 11 && st.cached_tokens == 8);
+   assert(st.response && strcmp(st.response, "Hello world!") == 0);
+   gemini_headless_state_free(&st);
+   printf("  test_gemini_token_and_stream_json: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -152,6 +214,7 @@ int main(void)
    test_scrape_codex_code();
    test_code_is_safe();
    test_claude_token_is_fresh();
+   test_gemini_token_and_stream_json();
    printf("all tests passed\n");
    return 0;
 }

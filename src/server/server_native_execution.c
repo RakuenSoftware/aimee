@@ -6,6 +6,7 @@
 #include "server_native_sdk_profile.h"
 #include "cli_claude_native.h"
 #include "claude_headless.h"
+#include "gemini_headless.h"
 #include "server_native_runtime.h"
 #include "server_native_cache.h"
 #include "server_native_cache_lease.h"
@@ -1513,6 +1514,8 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
    if (!cfg || !cfg->agent)
       return 1;
    memset(out, 0, sizeof *out);
+   if (!strcmp(cfg->agent->cli_kind, "gemini"))
+      return gemini_headless_run(cfg, out);
    if (strcmp(cfg->agent->cli_kind, "codex") && strcmp(cfg->agent->cli_kind, "claude"))
    {
       snprintf(out->error, sizeof out->error,
