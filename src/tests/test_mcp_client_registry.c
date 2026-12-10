@@ -631,8 +631,9 @@ static void test_osv_offline_cache_miss_allows(void)
    "get_identity {} req:\n"                                                                        \
    "git "                                                                                          \
    "{abort_on_conflict,action,all,async,auto,base,body,branch,command,count,depth,diff_stat,"      \
-   "expected_head_sha,files,force,index,job_id,merge_method,message,mirror,mode,name,number,path," \
-   "prune,rebase,ref,remote,source,staged,stat_only,state,title,url,wait} req:command\n"           \
+   "event,expected_head_sha,failed_only,files,force,index,inputs,job_id,merge_method,message,"     \
+   "mirror,mode,name,number,path,prune,rebase,ref,remote,repo,run_id,source,staged,stat_only,"     \
+   "state,status,tail,title,url,wait,workflow} req:command\n"                                      \
    "graph {command,cwd,entity,episode_key,limit,project,query,scope,workspace} req:command\n"      \
    "host {command,name} req:command\n"                                                             \
    "index "                                                                                        \
