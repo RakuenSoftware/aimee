@@ -211,11 +211,16 @@ it.each([
   { type: "chatgpt", vendor: "codex", label: "Codex", needsCodeBack: false, code: "ABCD-1234", url: "https://auth.openai.com/codex/device" },
   { type: "gemini-oauth", vendor: "gemini", label: "Gemini", needsCodeBack: true, url: "https://accounts.google.com/o/oauth2/auth" },
 ])("adds $label OAuth provider with OAuth flow and hides API-key textboxes", async ({ type, vendor, label, needsCodeBack, code, url }) => {
+  let releasePoll: (() => void) | null = null;
+  const pollGate = needsCodeBack ? Promise.resolve() : new Promise<void>(resolve => { releasePoll = resolve; });
   const fetcher = vi.fn(async (path: string) => {
     if (path === "/api/providers") return reply({ providers: [] });
     if (path === "/api/models/oauth/start") return reply({ session: "sess-1", url, code, needs_code_back: needsCodeBack });
     if (path === "/api/models/oauth/code") return reply({ status: "ok" });
-    if (path === "/api/models/oauth/poll") return reply({ state: "authenticated", agent: vendor });
+    if (path === "/api/models/oauth/poll") {
+      await pollGate;
+      return reply({ state: "authenticated", agent: vendor });
+    }
     return reply({ status: "ok" });
   });
   vi.stubGlobal("fetch", fetcher);
@@ -235,6 +240,8 @@ it.each([
   if (needsCodeBack) {
     fireEvent.change(screen.getByLabelText("Paste authorization code"), { target: { value: "auth-code-99" } });
     fireEvent.click(screen.getByText("Submit code"));
+  } else {
+    releasePoll?.();
   }
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const startCall = fetcher.mock.calls.find(c => c[0] === "/api/models/oauth/start")!;
