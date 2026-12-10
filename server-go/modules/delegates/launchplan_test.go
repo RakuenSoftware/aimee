@@ -26,6 +26,7 @@ func okPlan(packets ...LaunchPacket) LaunchPlan {
 }
 
 func TestPlanLaunchBuildsOneStepAndTaskPerPacket(t *testing.T) {
+	t.Parallel()
 	plan := okPlan(
 		implPacket("p1", LaunchOwnedFile{Path: "src/a.c", Exists: true}),
 		implPacket("p2", LaunchOwnedFile{Path: "src/b.c", Exists: true}),
@@ -49,6 +50,7 @@ func TestPlanLaunchBuildsOneStepAndTaskPerPacket(t *testing.T) {
 // A reviewer is carried in the plan but never launched: it produces no step and
 // no coord task, and its absence does not make the plan empty.
 func TestPlanLaunchSkipsReviewerPackets(t *testing.T) {
+	t.Parallel()
 	reviewer := implPacket("rev")
 	reviewer.Role = "review"
 	plan := okPlan(implPacket("p1", LaunchOwnedFile{Path: "src/a.c", Exists: true}), reviewer)
@@ -69,6 +71,7 @@ func TestPlanLaunchSkipsReviewerPackets(t *testing.T) {
 // A plan made only of reviewers has no work in it, and saying so is better than
 // creating an empty coord job that never finishes.
 func TestPlanLaunchRejectsPlanWithNoImplementationPackets(t *testing.T) {
+	t.Parallel()
 	reviewer := implPacket("rev")
 	reviewer.Role = "review"
 	d := PlanLaunch(okPlan(reviewer), 0)
@@ -81,6 +84,7 @@ func TestPlanLaunchRejectsPlanWithNoImplementationPackets(t *testing.T) {
 }
 
 func TestPlanLaunchRejectsWrongSchema(t *testing.T) {
+	t.Parallel()
 	plan := okPlan(implPacket("p1", LaunchOwnedFile{Path: "a.c", Exists: true}))
 	plan.Schema = "delegate_plan_v2"
 	if d := PlanLaunch(plan, 0); !strings.Contains(d.Error, "invalid delegate plan schema") {
@@ -91,6 +95,7 @@ func TestPlanLaunchRejectsWrongSchema(t *testing.T) {
 // The planner's own "I could not find these" list blocks the launch. This side
 // does not try to repair them: the planner already looked and failed.
 func TestPlanLaunchRejectsPlannerReportedMissingFiles(t *testing.T) {
+	t.Parallel()
 	plan := okPlan(implPacket("p1", LaunchOwnedFile{Path: "a.c", Exists: true}))
 	plan.MissingOwnedFiles = []string{"src/gone.c"}
 	d := PlanLaunch(plan, 0)
@@ -100,6 +105,7 @@ func TestPlanLaunchRejectsPlannerReportedMissingFiles(t *testing.T) {
 }
 
 func TestPlanLaunchRejectsPacketWithoutOwnedFiles(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1")), 0)
 	if !strings.Contains(d.Error, "missing owned_files") {
 		t.Fatalf("want missing owned_files error, got %q", d.Error)
@@ -107,6 +113,7 @@ func TestPlanLaunchRejectsPacketWithoutOwnedFiles(t *testing.T) {
 }
 
 func TestPlanLaunchRejectsPacketWithoutResultContract(t *testing.T) {
+	t.Parallel()
 	p := implPacket("p1", LaunchOwnedFile{Path: "a.c", Exists: true})
 	p.HandoffSchema = ""
 	d := PlanLaunch(okPlan(p), 0)
@@ -116,6 +123,7 @@ func TestPlanLaunchRejectsPacketWithoutResultContract(t *testing.T) {
 }
 
 func TestPlanLaunchRejectsMoreThanMaxPlanSteps(t *testing.T) {
+	t.Parallel()
 	var packets []LaunchPacket
 	for i := 0; i <= MaxPlanSteps; i++ {
 		packets = append(packets, implPacket("p", LaunchOwnedFile{Path: "a.c", Exists: true}))
@@ -131,6 +139,7 @@ func TestPlanLaunchRejectsMoreThanMaxPlanSteps(t *testing.T) {
 // An existing file is never looked up, even when its basename is ambiguous in
 // the repository. Existence is the whole answer.
 func TestPathRepairLeavesExistingPathsAlone(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1", LaunchOwnedFile{
 		Path: "src/a.c", Exists: true, Candidates: []string{"src/a.c", "vendor/a.c"},
 	})), 0)
@@ -148,6 +157,7 @@ func TestPathRepairLeavesExistingPathsAlone(t *testing.T) {
 // Exactly one file in the repository has the missing path's basename, so the
 // planner named the right file in the wrong place. Repair it and say so.
 func TestPathRepairRewritesAUniqueBasenameMatch(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1", LaunchOwnedFile{
 		Path: "util.c", Candidates: []string{"src/modules/util.c"},
 	})), 0)
@@ -165,6 +175,7 @@ func TestPathRepairRewritesAUniqueBasenameMatch(t *testing.T) {
 // No match is NOT an error: a packet may legitimately be about to create the
 // file. The path stands and the caller gets a warning to log.
 func TestPathRepairWarnsButAllowsAnUnmatchedPath(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1", LaunchOwnedFile{Path: "src/brand_new.c"})), 0)
 	if d.Error != "" {
 		t.Fatalf("a new-file packet must launch, got error %q", d.Error)
@@ -181,6 +192,7 @@ func TestPathRepairWarnsButAllowsAnUnmatchedPath(t *testing.T) {
 // delegate at the wrong file. Fail before anything is written, and name the
 // candidates so the plan can be repaired by hand.
 func TestPathRepairRejectsAnAmbiguousBasename(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1", LaunchOwnedFile{
 		Path: "util.c", Candidates: []string{"src/a/util.c", "src/b/util.c"},
 	})), 0)
@@ -200,6 +212,7 @@ func TestPathRepairRejectsAnAmbiguousBasename(t *testing.T) {
 // --- the brief -------------------------------------------------------------
 
 func TestLaunchPromptStatesObjectiveAndOwnedFiles(t *testing.T) {
+	t.Parallel()
 	p := implPacket("p1")
 	got := LaunchPrompt(p, []string{"src/a.c", "src/b.c"})
 	for _, want := range []string{"packet p1", "Objective: do p1", "src/a.c, src/b.c",
@@ -213,6 +226,7 @@ func TestLaunchPromptStatesObjectiveAndOwnedFiles(t *testing.T) {
 // A packet with no title falls back to something a human can still read, rather
 // than briefing a delegate with an empty first line.
 func TestLaunchPromptFallsBackWhenTitleAndObjectiveAreEmpty(t *testing.T) {
+	t.Parallel()
 	got := LaunchPrompt(LaunchPacket{}, nil)
 	if !strings.HasPrefix(got, "delegate packet") {
 		t.Errorf("want a readable fallback title, got:\n%s", got)
@@ -226,6 +240,7 @@ func TestLaunchPromptFallsBackWhenTitleAndObjectiveAreEmpty(t *testing.T) {
 // a packet owning enough files told its delegate to "modify only these" while
 // withholding some of them. Every owned file is now named.
 func TestLaunchPromptNamesEveryOwnedFileNoMatterHowMany(t *testing.T) {
+	t.Parallel()
 	var files []string
 	for i := 0; i < 200; i++ {
 		files = append(files, "src/some/moderately/long/path/file"+string(rune('a'+i%26))+".c")
@@ -244,6 +259,7 @@ func TestLaunchPromptNamesEveryOwnedFileNoMatterHowMany(t *testing.T) {
 // A packet with no role becomes an execute task rather than a task with no role
 // at all, which the coordinator could not dispatch.
 func TestTaskRoleDefaultsToExecute(t *testing.T) {
+	t.Parallel()
 	p := implPacket("p1", LaunchOwnedFile{Path: "a.c", Exists: true})
 	p.Role = ""
 	d := PlanLaunch(okPlan(p), 0)
@@ -256,6 +272,7 @@ func TestTaskRoleDefaultsToExecute(t *testing.T) {
 }
 
 func TestMaxConcurrentIsHonouredWhenPositive(t *testing.T) {
+	t.Parallel()
 	d := PlanLaunch(okPlan(implPacket("p1", LaunchOwnedFile{Path: "a.c", Exists: true})), 7)
 	if d.MaxConcurrent != 7 {
 		t.Errorf("want 7, got %d", d.MaxConcurrent)

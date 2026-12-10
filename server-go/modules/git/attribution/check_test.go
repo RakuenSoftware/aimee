@@ -46,6 +46,7 @@ func checker(t *testing.T, data map[string][]byte) *Checker {
 }
 
 func TestCleanAdmissionPinsFullHead(t *testing.T) {
+	t.Parallel()
 	got, err := checker(t, fixture()).CheckPull(context.Background(), 3054, "")
 	if got != head || err != nil {
 		t.Fatalf("got %s, %v", got, err)
@@ -53,6 +54,7 @@ func TestCleanAdmissionPinsFullHead(t *testing.T) {
 }
 
 func TestEmptyCommitAndReplacementCannotEraseClosedOriginal(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	ancestor := "df8b24de887491a0c0d7882f7eb5bf1dd990eee8"
 	data["compare/"+base+"..."+head+"?per_page=100&page=1"] = encoded(map[string]any{"total_commits": 2, "commits": []any{humanCommit(ancestor), humanCommit(head)}})
@@ -69,6 +71,7 @@ func TestEmptyCommitAndReplacementCannotEraseClosedOriginal(t *testing.T) {
 }
 
 func TestOldFailureOnAncestorSurvivesSuccessOnReplacement(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	runs := []any{}
 	for i := 1; i <= 100; i++ {
@@ -84,6 +87,7 @@ func TestOldFailureOnAncestorSurvivesSuccessOnReplacement(t *testing.T) {
 }
 
 func TestNoHistoricalSHAOrIntegrationExemption(t *testing.T) {
+	t.Parallel()
 	for _, sha := range []string{head, "9f327867cd62a14e50e9a41af9b871fc7792e4bd", "003255217a10a8559e47bf0b6fedeb2c0faa6cce"} {
 		data := fixture()
 		entry := humanCommit(sha)
@@ -96,6 +100,7 @@ func TestNoHistoricalSHAOrIntegrationExemption(t *testing.T) {
 }
 
 func TestIssueMetadataFailsClosedAndRejectsAllAttributionForms(t *testing.T) {
+	t.Parallel()
 	for _, app := range []any{map[string]any{"id": 1236702, "slug": "renamed"}, map[string]any{"id": 1, "slug": "claude-code"}, map[string]any{"id": 2, "slug": "unknown-new-app"}, "claude", map[string]any{"slug": "claude"}} {
 		if err := CheckIssue(encoded(issue(1, app)), 1); err == nil {
 			t.Fatalf("accepted app %v", app)
@@ -127,6 +132,7 @@ func TestIssueMetadataFailsClosedAndRejectsAllAttributionForms(t *testing.T) {
 }
 
 func TestEveryEvidenceReadIsRequired(t *testing.T) {
+	t.Parallel()
 	for path := range fixture() {
 		t.Run(path, func(t *testing.T) {
 			data := fixture()
@@ -143,6 +149,7 @@ func TestEveryEvidenceReadIsRequired(t *testing.T) {
 }
 
 func TestRawAssistantIdentityAndMissingCommitFieldsAreRejected(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Claude", "Codex", "copilot[bot]", "aimee-wfe", ""} {
 		entry := humanCommit(head)
 		entry["commit"].(map[string]any)["committer"] = map[string]any{"name": name, "email": "x@example.com"}
@@ -155,6 +162,7 @@ func TestRawAssistantIdentityAndMissingCommitFieldsAreRejected(t *testing.T) {
 }
 
 func TestMovedHeadAndBaseAreRejected(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	c := checker(t, data)
 	if _, err := c.CheckPull(context.Background(), 3054, base); err == nil {
@@ -178,6 +186,7 @@ func TestMovedHeadAndBaseAreRejected(t *testing.T) {
 }
 
 func TestPRTextIsRecheckedAfterProvenanceTraversal(t *testing.T) {
+	t.Parallel()
 	c := checker(t, fixture())
 	get := c.Get
 	reads := 0
@@ -198,6 +207,7 @@ func TestPRTextIsRecheckedAfterProvenanceTraversal(t *testing.T) {
 }
 
 func TestIncomingCommitPaginationCannotHideLastTrailer(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	entries := []any{}
 	for i := 1; i <= 100; i++ {
@@ -221,6 +231,7 @@ func TestIncomingCommitPaginationCannotHideLastTrailer(t *testing.T) {
 }
 
 func TestClosedOriginalOnLaterCatalogPageCannotBeHidden(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	issues := []any{}
 	for i := 1; i <= 100; i++ {
@@ -248,6 +259,7 @@ func TestClosedOriginalOnLaterCatalogPageCannotBeHidden(t *testing.T) {
 }
 
 func TestNextCursorTakesOnlyTheCursorOfTheNextLink(t *testing.T) {
+	t.Parallel()
 	for link, want := range map[string]string{
 		`<https://api.github.com/repositories/9/issues?page=2&after=abc%3D>; rel="next", <https://x/?before=z>; rel="prev"`: "abc=",
 		`<https://x/?before=z>; rel="prev", <https://evil.example/elsewhere?after=c2>;rel="next"`:                           "c2",
@@ -261,6 +273,7 @@ func TestNextCursorTakesOnlyTheCursorOfTheNextLink(t *testing.T) {
 }
 
 func TestACatalogWithoutACursoredListingIsRefused(t *testing.T) {
+	t.Parallel()
 	c := checker(t, fixture())
 	c.List = nil
 	if err := c.CheckRange(context.Background(), base, head); err == nil || !strings.Contains(err.Error(), "cursor-paged") {
@@ -269,6 +282,7 @@ func TestACatalogWithoutACursoredListingIsRefused(t *testing.T) {
 }
 
 func TestIncompleteRejectedPRInventoryIsNotPermissionToSkip(t *testing.T) {
+	t.Parallel()
 	for _, reply := range []string{`{"number":3051}`, `{"number":3051,"commits":3000}`, `{"number":3051,"commits":2}`} {
 		data := fixture()
 		data[catalogPath] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
@@ -281,6 +295,7 @@ func TestIncompleteRejectedPRInventoryIsNotPermissionToSkip(t *testing.T) {
 }
 
 func TestIntermediateSquashCannotEraseOriginalOpeningAttribution(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	data[catalogPath] = encoded([]any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})})
 	data["pulls/3051"] = encoded(map[string]any{"number": 3051, "commits": 1, "merge_commit_sha": head, "head": map[string]string{"sha": base}, "base": map[string]string{"sha": strings.Repeat("c", 40)}})
@@ -290,6 +305,7 @@ func TestIntermediateSquashCannotEraseOriginalOpeningAttribution(t *testing.T) {
 }
 
 func TestRejectedPRWith322CommitsUsesCompleteComparison(t *testing.T) {
+	t.Parallel()
 	data := map[string][]byte{}
 	originalBase, originalHead := strings.Repeat("c", 40), strings.Repeat("d", 40)
 	data["pulls/2997"] = encoded(map[string]any{"number": 2997, "commits": 322, "merge_commit_sha": nil, "base": map[string]string{"sha": originalBase}, "head": map[string]string{"sha": originalHead}})
@@ -318,6 +334,7 @@ func TestRejectedPRWith322CommitsUsesCompleteComparison(t *testing.T) {
 }
 
 func TestNewBranchUsesImmutableDefaultMergeBase(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	defaultHead := strings.Repeat("c", 40)
 	data["commits/main"] = encoded(map[string]any{"sha": defaultHead})
@@ -358,6 +375,7 @@ func executionFixture() map[string][]byte {
 	return data
 }
 func TestHistoricalInputFailureIsNotContentDenial(t *testing.T) {
+	t.Parallel()
 	data := executionFixture()
 	c := checker(t, data)
 	c.Repository = "owner/repo"
@@ -370,6 +388,7 @@ func TestHistoricalInputFailureIsNotContentDenial(t *testing.T) {
 	}
 }
 func TestHistoricalExecutionEvidenceFailsClosed(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"check-runs/77", "actions/jobs/77", "actions/runs/88", "check-runs/77/annotations?per_page=100&page=1", "actions/jobs/77/logs"} {
 		t.Run(key, func(t *testing.T) {
 			data := executionFixture()
@@ -398,6 +417,7 @@ func TestHistoricalExecutionEvidenceFailsClosed(t *testing.T) {
 	}
 }
 func TestVersionedExecutionVerdictRequiresExactBinding(t *testing.T) {
+	t.Parallel()
 	v := Verdict{Version: 1, Repository: "owner/repo", HeadSHA: head, BaseSHA: base, RunID: 88, RunAttempt: 1, Event: "push", Outcome: "execution_error", Code: "api_read"}
 	for _, mutate := range []func(*Verdict){func(*Verdict) {}, func(v *Verdict) { v.HeadSHA = base }, func(v *Verdict) { v.RunID = 99 }, func(v *Verdict) { v.Outcome = "denied" }, func(v *Verdict) { v.Code = "unknown" }} {
 		data := executionFixture()
@@ -415,6 +435,7 @@ func TestVersionedExecutionVerdictRequiresExactBinding(t *testing.T) {
 }
 
 func TestExplicitHistoricalSubjectAlreadyInAcceptedBase(t *testing.T) {
+	t.Parallel()
 	data := executionFixture()
 	oldHead := strings.Repeat("c", 40)
 	merge := strings.Repeat("d", 40)
@@ -455,6 +476,7 @@ func TestExplicitHistoricalSubjectAlreadyInAcceptedBase(t *testing.T) {
 	}
 }
 func TestVerdictRejectsAmbiguousSchema(t *testing.T) {
+	t.Parallel()
 	v := Verdict{Version: 1, Repository: "owner/repo", HeadSHA: head, BaseSHA: base, RunID: 88, RunAttempt: 1, Event: "push", Outcome: "execution_error", Code: "api_read"}
 	good := string(encoded(v))
 	for _, bad := range []string{strings.TrimSuffix(good, "}") + `,"code":"api_read"}`, strings.TrimSuffix(good, "}") + `,"unknown":true}`, good + good, `{"version":1}`, strings.Replace(good, `"run_id":88`, `"run_id":"88"`, 1)} {
@@ -465,6 +487,7 @@ func TestVerdictRejectsAmbiguousSchema(t *testing.T) {
 }
 
 func TestHistoricalEvidenceTransportErrorIsNotContentVerdict(t *testing.T) {
+	t.Parallel()
 	data := executionFixture()
 	c := checker(t, data)
 	c.Repository = "owner/repo"
@@ -483,6 +506,7 @@ func TestHistoricalEvidenceTransportErrorIsNotContentVerdict(t *testing.T) {
 }
 
 func TestRecordedFailureChainRetainsOriginalSubjectAndRejectsCycles(t *testing.T) {
+	t.Parallel()
 	data := executionFixture()
 	for _, pair := range [][2]string{{"check-runs/77", "check-runs/66"}, {"actions/jobs/77", "actions/jobs/66"}, {"actions/runs/88", "actions/runs/89"}} {
 		data[pair[1]] = []byte(strings.ReplaceAll(strings.ReplaceAll(string(data[pair[0]]), "77", "66"), "88", "89"))
@@ -507,6 +531,7 @@ func TestRecordedFailureChainRetainsOriginalSubjectAndRejectsCycles(t *testing.T
 }
 
 func TestConcurrentEvidenceNeverRelabelsObservedDenialAsExecution(t *testing.T) {
+	t.Parallel()
 	transient := &ExecutionError{Code: "api_read", Message: "temporary unavailable"}
 	denied := fmt.Errorf("incoming commit belongs to rejected PR #3030")
 	for _, observed := range [][]error{{transient, denied}, {denied, transient}} {
@@ -528,6 +553,7 @@ func TestConcurrentEvidenceNeverRelabelsObservedDenialAsExecution(t *testing.T) 
 }
 
 func TestApproved3030BadgeIsExactAndDoesNotWaiveContent(t *testing.T) {
+	t.Parallel()
 	raw := encoded(issue(3030, map[string]any{"id": 1144995, "slug": "chatgpt-codex-connector"}))
 	pull := map[string]any{"number": 3030, "merged": true, "state": "closed", "merge_commit_sha": "c6e933b923a67249673980cb1674f37aaf1bdb17", "head": map[string]string{"sha": "5229e17d3beec898e93eea81df1c069eac97c9a0"}}
 	data := map[string][]byte{"pulls/3030": encoded(pull)}
@@ -606,6 +632,7 @@ func TestApproved3030BadgeIsExactAndDoesNotWaiveContent(t *testing.T) {
 }
 
 func TestAllApprovedHistoricalBadgesRemainPinned(t *testing.T) {
+	t.Parallel()
 	for number, approved := range approvedHistoricalPulls {
 		t.Run(fmt.Sprint(number), func(t *testing.T) {
 			raw := encoded(issue(number, map[string]any{"id": approved.appID, "slug": approved.app}))
@@ -636,6 +663,7 @@ func TestAllApprovedHistoricalBadgesRemainPinned(t *testing.T) {
 }
 
 func TestHistoricalCommitIdentityExceptionNeverWaivesTrailers(t *testing.T) {
+	t.Parallel()
 	for sha, approved := range approvedHistoricalCommits {
 		t.Run(sha, func(t *testing.T) {
 			entry := humanCommit(sha)
@@ -684,6 +712,7 @@ func TestHistoricalCommitIdentityExceptionNeverWaivesTrailers(t *testing.T) {
 }
 
 func TestApprovedLegacyShellBadgeFailureRequiresCompleteEvidence(t *testing.T) {
+	t.Parallel()
 	data := executionFixture()
 	for key, value := range data {
 		data[key] = []byte(strings.ReplaceAll(string(value), "owner/repo", "RakuenSoftware/aimee"))
@@ -768,6 +797,7 @@ func TestApprovedLegacyShellBadgeFailureRequiresCompleteEvidence(t *testing.T) {
 // Rejected PRs are examined while the walk reads on; a later page that cannot
 // be read does not hide a denial an earlier page already produced.
 func TestALaterUnreadablePageDoesNotHideAnEarlierDenial(t *testing.T) {
+	t.Parallel()
 	data := fixture()
 	issues := []any{issue(3051, map[string]any{"id": 1236702, "slug": "claude"})}
 	for i := 1; i < 100; i++ {

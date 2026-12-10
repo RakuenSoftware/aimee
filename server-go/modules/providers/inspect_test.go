@@ -33,6 +33,7 @@ func response(status int, body string) egress.HTTPResponse {
 	return egress.HTTPResponse{Status: status, Body: []byte(body)}
 }
 func TestDiscoveryPaginationAndPublishedLimits(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	network := &fixtureNetwork{replies: []egress.HTTPResponse{response(200, `{"data":[{"id":"one","max_input_tokens":1000000,"max_tokens":128000}],"has_more":true,"last_id":"one"}`), response(200, `{"data":[{"id":"two"}],"has_more":false}`)}}
 	m.SetEgress(network)
@@ -54,6 +55,7 @@ func TestDiscoveryPaginationAndPublishedLimits(t *testing.T) {
 	}
 }
 func TestDiscoveryErrorsStayErrors(t *testing.T) {
+	t.Parallel()
 	for _, reply := range []egress.HTTPResponse{response(401, `{}`), response(200, `bad json`), response(200, `{}`), response(200, `{"data":[],"has_more":true}`)} {
 		m, _, _ := manager(t)
 		m.SetEgress(&fixtureNetwork{replies: []egress.HTTPResponse{reply}})
@@ -64,6 +66,7 @@ func TestDiscoveryErrorsStayErrors(t *testing.T) {
 	}
 }
 func TestProbeNoRunAndExecutionFailure(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	call(t, m, "provider.save_connection", connection("work", "key"))
 	call(t, m, "model.add", object{"args": []string{"model", "unused", "m", "--registration", "work"}})
@@ -80,6 +83,7 @@ func TestProbeNoRunAndExecutionFailure(t *testing.T) {
 }
 
 func TestBundledSynthesisProbeRequiresFinalText(t *testing.T) {
+	t.Parallel()
 	for _, final := range []bool{false, true} {
 		m, _, _ := manager(t)
 		call(t, m, "model.add", object{"args": []string{"local", "https://aimee-llm:8761/v1", "m", "--auth-type", "none"}})
@@ -110,6 +114,7 @@ func TestBundledSynthesisProbeRequiresFinalText(t *testing.T) {
 // MiniMax lists "MiniMax-M3" and serves "minimax-m3"; the probe called that
 // configuration unavailable while its execution succeeded.
 func TestProbeMatchesCatalogIgnoringCaseAndReportsSpelling(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		model, listedAs string
 		available       bool
@@ -132,6 +137,7 @@ func TestProbeMatchesCatalogIgnoringCaseAndReportsSpelling(t *testing.T) {
 }
 
 func TestAnthropicProbeUsesVersionedMessagesRoute(t *testing.T) {
+	t.Parallel()
 	for _, endpoint := range []string{"https://api.minimax.io/anthropic", "https://api.minimax.io/anthropic/", "https://api.minimax.io/anthropic/v1", "https://api.minimax.io/anthropic/v1/messages"} {
 		t.Run(endpoint, func(t *testing.T) {
 			m, _, _ := manager(t)
@@ -159,6 +165,7 @@ func TestAnthropicProbeUsesVersionedMessagesRoute(t *testing.T) {
 const codexCompleted = "event: response.completed\ndata: " + `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}` + "\n\n"
 
 func TestCodexProbeUsesResponsesAndSelectedOAuthAccount(t *testing.T) {
+	t.Parallel()
 	for _, document := range []bool{false, true} {
 		m, _, vault := manager(t)
 		p := connection("codex", "wrong-api-key")
@@ -212,6 +219,7 @@ func TestCodexProbeUsesResponsesAndSelectedOAuthAccount(t *testing.T) {
 }
 
 func TestCodexProbeDoesNotBorrowAnotherConnectionsCredentials(t *testing.T) {
+	t.Parallel()
 	m, _, vault := manager(t)
 	vault.values["codex:codex_oauth_token"] = "other-account"
 	vault.values["personal:api_key"] = "not-an-oauth-token"
@@ -221,6 +229,7 @@ func TestCodexProbeDoesNotBorrowAnotherConnectionsCredentials(t *testing.T) {
 }
 
 func TestProbeResponseRequiresFinalSuccessfulOutput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body, wire string
 		ok               bool
@@ -246,6 +255,7 @@ func TestProbeResponseRequiresFinalSuccessfulOutput(t *testing.T) {
 }
 
 func TestCodexProbeAcceptsStreamedOutputWithEmptyCompletion(t *testing.T) {
+	t.Parallel()
 	completed := "data: " + `{"type":"response.completed","response":{"status":"completed","output":[]}}` + "\n\n"
 	for _, output := range []string{
 		`{"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}}`,
@@ -266,6 +276,7 @@ func TestCodexProbeAcceptsStreamedOutputWithEmptyCompletion(t *testing.T) {
 }
 
 func TestProbeFailureRetainsNativeClientFields(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	call(t, m, "provider.save_connection", connection("work", "key"))
 	call(t, m, "model.add", object{"args": []string{"model", "unused", "m", "--registration", "work"}})
@@ -282,6 +293,7 @@ func codexPair(token, account string) string {
 }
 
 func TestCodexProbeUsesSelectedServingSnapshot(t *testing.T) {
+	t.Parallel()
 	m, _, vault := manager(t)
 	vault.values["codex:codex_oauth_credentials"] = codexPair("refreshed-access", "account-current")
 	vault.values["codex:oauth"] = `{"tokens":{"access_token":"expired-access","account_id":"account-a"}}`
@@ -322,6 +334,7 @@ func (v failedCanonicalVault) Credential(ctx context.Context, op, agent, cred, s
 }
 
 func TestCodexRefreshFailureDoesNotReuseStaleDocument(t *testing.T) {
+	t.Parallel()
 	m, _, vault := manager(t)
 	vault.values["codex:oauth"] = `{"access_token":"expired-access"}`
 	m.resources = failedCanonicalVault{vault}
