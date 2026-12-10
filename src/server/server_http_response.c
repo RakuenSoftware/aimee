@@ -46,6 +46,7 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <unistd.h>
 
 #define SHTTP_RATE_WINDOW_SECS 60
 
@@ -426,4 +427,43 @@ int server_http_sse_event_format(const char *event, const char *data_json, char 
    }
    append_sse_text(buf, n, &pos, "\n", 1);
    return (int)pos;
+}
+
+/* Bridge an async dup(fd) streaming handler onto a TLS connection whose SSL *
+ * is owned by the HTTP worker thread. Returns 1 if a bridge was opened, 0 if
+ * fd is not TLS, or -1 if socketpair() failed. */
+int server_http_tls_bridge_open(int fd, int *read_fd, int *write_fd)
+{
+   *read_fd = -1;
+   *write_fd = -1;
+   if (!server_conn_io_get_ssl(fd))
+      return 0;
+   int sp[2] = {-1, -1};
+   if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sp) != 0)
+      return -1;
+   *read_fd = sp[0];
+   *write_fd = sp[1];
+   return 1;
+}
+
+void server_http_tls_bridge_pump(int fd, int read_fd, int *write_fd)
+{
+   if (write_fd && *write_fd >= 0)
+   {
+      int wfd = *write_fd;
+      *write_fd = -1;
+      close(wfd);
+   }
+   char chunk[8192];
+   for (;;)
+   {
+      ssize_t n = read(read_fd, chunk, sizeof(chunk));
+      if (n > 0)
+      {
+         if (write_all_fd(fd, chunk, (int)n) < 0)
+            break;
+      }
+      else if (n == 0 || errno != EINTR)
+         break;
+   }
 }
