@@ -44,6 +44,7 @@ void __attribute__((unused)) cli_v1_sleep_ms(int ms);
 const char *cli_v1_run_failure_reason(cJSON *result, cJSON *snapshot);
 int git_verify_response_is_failure(cJSON *resp);
 int git_cli_response_is_failure(cJSON *resp);
+int git_cli_is_help_word(const char *w);
 double json_double(cJSON *obj, const char *key, double def);
 int json_int(cJSON *obj, const char *key, int def);
 const char *json_str(cJSON *obj, const char *key);

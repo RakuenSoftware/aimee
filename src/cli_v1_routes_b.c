@@ -626,22 +626,6 @@ static int git_cli_flag_alias(const char *arg, cJSON *args)
    return 0;
 }
 
-static int git_cli_is_help_word(const char *w)
-{
-   return w && (strcmp(w, "help") == 0 || strcmp(w, "--help") == 0 || strcmp(w, "-h") == 0);
-}
-
-static void git_cli_print_sub_usage(int row)
-{
-   if (GIT_CLI[row].usage)
-      fputs(GIT_CLI[row].usage, stderr);
-   else
-      fprintf(stderr,
-              "usage: aimee git %s [key=value ...]\n"
-              "  Full argument schema: aimee get-help git\n",
-              GIT_CLI[row].sub);
-}
-
 static cJSON *marshal_git_cli(int argc, char **argv)
 {
    if (argc < 1 || !argv[0] || !argv[0][0] ||
@@ -654,13 +638,8 @@ static cJSON *marshal_git_cli(int argc, char **argv)
       return NULL;
    }
 
-   int help_requested = 0;
-   const char *sub = argv[0];
-   if (git_cli_is_help_word(sub))
-   {
-      help_requested = 1;
-      sub = argv[1];
-   }
+   int want_help = git_cli_is_help_word(argv[0]);
+   const char *sub = want_help ? argv[1] : argv[0];
    int row = -1;
    for (int i = 0; GIT_CLI[i].sub; i++)
       if (strcmp(sub, GIT_CLI[i].sub) == 0)
@@ -677,9 +656,12 @@ static cJSON *marshal_git_cli(int argc, char **argv)
               sub);
       return NULL;
    }
-   if (help_requested || (argc >= 2 && git_cli_is_help_word(argv[1])))
+   if (want_help || (argc >= 2 && git_cli_is_help_word(argv[1])))
    {
-      git_cli_print_sub_usage(row);
+      if (GIT_CLI[row].usage)
+         fputs(GIT_CLI[row].usage, stderr);
+      else
+         fprintf(stderr, "usage: aimee git %s [key=value ...] (schema: aimee get-help git)\n", sub);
       return NULL;
    }
    if (argc == 1 && GIT_CLI[row].usage)
@@ -1770,27 +1752,6 @@ int git_verify_response_is_failure(cJSON *resp)
       cJSON *text = cJSON_GetObjectItemCaseSensitive(item, "text");
       if (cJSON_IsString(type) && strcmp(type->valuestring, "text") == 0 && cJSON_IsString(text) &&
           git_verify_text_is_failure(text->valuestring))
-         return 1;
-   }
-   return 0;
-}
-
-int git_cli_response_is_failure(cJSON *resp)
-{
-   if (!resp)
-      return 0;
-   if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "isError")))
-      return 1;
-   cJSON *content = cJSON_GetObjectItemCaseSensitive(resp, "content");
-   if (!cJSON_IsArray(content))
-      return 0;
-   cJSON *item;
-   cJSON_ArrayForEach(item, content)
-   {
-      cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
-      cJSON *text = cJSON_GetObjectItemCaseSensitive(item, "text");
-      if (cJSON_IsString(type) && strcmp(type->valuestring, "text") == 0 && cJSON_IsString(text) &&
-          strncmp(text->valuestring, "error:", 6) == 0)
          return 1;
    }
    return 0;

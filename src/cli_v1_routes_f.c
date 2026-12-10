@@ -357,3 +357,29 @@ void cli_v1_publish_delegate_source_for(const char *method)
        (strcmp(method, "delegate") == 0 || strcmp(method, "delegate.launch") == 0))
       (void)delegate_source_publish();
 }
+
+int git_cli_is_help_word(const char *w)
+{
+   return w && (strcmp(w, "help") == 0 || strcmp(w, "--help") == 0 || strcmp(w, "-h") == 0);
+}
+
+int git_cli_response_is_failure(cJSON *resp)
+{
+   if (!resp)
+      return 0;
+   if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "isError")))
+      return 1;
+   cJSON *content = cJSON_GetObjectItemCaseSensitive(resp, "content");
+   if (!cJSON_IsArray(content))
+      return 0;
+   cJSON *item;
+   cJSON_ArrayForEach(item, content)
+   {
+      cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
+      cJSON *text = cJSON_GetObjectItemCaseSensitive(item, "text");
+      if (cJSON_IsString(type) && strcmp(type->valuestring, "text") == 0 && cJSON_IsString(text) &&
+          strncmp(text->valuestring, "error:", 6) == 0)
+         return 1;
+   }
+   return 0;
+}
