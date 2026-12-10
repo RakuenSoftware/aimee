@@ -1067,6 +1067,13 @@ static int cli_delegate_probe(void)
    return avail;
 }
 
+/* True when a pre-tool shell command may trigger server-side git/worktree
+ * probes (e.g. push/PR verification against a detached workspace). */
+static int hook_needs_git_runner(const char *cmd)
+{
+   return cmd && cmd[0] && (strstr(cmd, "git") != NULL || strstr(cmd, "gh") != NULL);
+}
+
 /* Handle hooks specially -- use dedicated server methods for lower latency */
 static int handle_hooks(int argc, char **argv, int json_output)
 {
@@ -1276,7 +1283,20 @@ static int handle_hooks(int argc, char **argv, int json_output)
          cJSON_AddStringToObject(req, "harness_home", client_home);
    }
 
-   cJSON *resp = cli_v1_dispatch(req, 5000);
+   /* Pre-tool checks for shell git/gh commands may run git probes on the server
+    * against a detached workspace. Start a foreground per-call runner so the
+    * server's workspace_turn_bind_active() reaches this client's worktree
+    * instead of failing on an unserved detached queue. */
+   int hook_runner_started = 0;
+   if (use_remote && strcmp(phase, "pre") == 0 && hook_needs_git_runner(discovery_command))
+   {
+      const char *runner_cwd = local_updated ? attn_tool_cwd(cwd, local_updated)
+                                             : (hook_cwd && hook_cwd[0] ? hook_cwd : cwd);
+      if (cli_workspace_git_runner_start(runner_cwd) == 0)
+         hook_runner_started = 1;
+   }
+   const int dispatch_timeout_ms = hook_runner_started ? 15000 : 5000;
+   cJSON *resp = cli_v1_dispatch(req, dispatch_timeout_ms);
    /* Hook identities are process-local on the server. After a restart (or for a
     * resumed client that missed SessionStart) every hook would otherwise run
     * untrusted for the rest of the session: renewal was limited to non-Git
@@ -1303,10 +1323,12 @@ static int handle_hooks(int argc, char **argv, int json_output)
          cJSON_DeleteItemFromObjectCaseSensitive(req, "hook_token");
          cJSON_AddStringToObject(req, "hook_token", token);
          cJSON_Delete(resp);
-         resp = cli_v1_dispatch(req, 5000);
+         resp = cli_v1_dispatch(req, dispatch_timeout_ms);
       }
       cJSON_Delete(renewed);
    }
+   if (hook_runner_started)
+      cli_workspace_git_runner_stop();
    cJSON_Delete(req);
    free(stdin_data);
 

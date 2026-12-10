@@ -156,7 +156,7 @@ def exercise_bootstrap(provider=None, register_status=200, poll_served=True,
                     self.reply({"ok": True, "have_op": False, "served": poll_served})
                 elif body.get("tool") == "git_status":
                     state["events"].append("git")
-                    if provider not in ("shared", "mirror"):
+                    if provider != "shared":
                         if not state["ready"]:
                             self.reply({"error": "requested git path is outside the session checkout"}, 403)
                             return
@@ -182,8 +182,12 @@ def exercise_bootstrap(provider=None, register_status=200, poll_served=True,
             server.server_close()
             thread.join()
         events = state["events"]
-        if provider in ("shared", "mirror"):
+        if provider == "shared":
             assert result.returncode == 0 and events == ["git"], (events, result.stderr)
+        elif provider == "mirror":
+            assert result.returncode == 0 and "register" not in events, (events, result.stderr)
+            assert "ready" in events and "git" in events, (events, result.stderr)
+            assert events.index("ready") < events.index("git"), (events, result.stderr)
         elif not valid_listing:
             assert result.returncode != 0 and events == [], (events, result.stderr)
         elif not is_repo:

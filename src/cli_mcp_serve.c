@@ -704,12 +704,48 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       }
    }
 
+   /* Remote MCP Git calls on a local checkout (including session worktrees) use
+    * the same private per-call runner channel as `aimee git`: the server runs
+    * git against the caller's live tree instead of a server-side mirror, which
+    * avoids syncing ignored session worktrees or stalling/dropping >16 MiB diffs.
+    * When the target is server-local (runner start returns 0), fall back to the
+    * mirror reverse channel and its fail-closed sync gate below. */
+   int git_runner = 0;
+   if (!cli_native_bridge_enabled() && strcmp(tool, "git") == 0 &&
+       cli_v1_remote_endpoint_is_network())
+   {
+      const char *git_cmd =
+          args ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "command")) : NULL;
+      int is_clone = git_cmd && strcmp(git_cmd, "clone") == 0;
+      const char *target = args ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+                                      args, is_clone ? "cwd" : "path"))
+                                : NULL;
+      if (!target || !target[0])
+         target = args ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "cwd")) : NULL;
+      git_runner = cli_workspace_git_runner_start(target);
+      if (git_runner < 0)
+      {
+         cJSON *result = cJSON_CreateObject();
+         cJSON *content = cJSON_AddArrayToObject(result, "content");
+         cJSON *block = cJSON_CreateObject();
+         cJSON_AddStringToObject(block, "type", "text");
+         cJSON_AddStringToObject(
+             block, "text",
+             "could not start the detached workspace runner for this Git command; no request was "
+             "sent. Verify the Aimee server connection and retry.");
+         cJSON_AddItemToArray(content, block);
+         cJSON_AddBoolToObject(result, "isError", 1);
+         mcp_respond(id, result);
+         return;
+      }
+   }
+
    /* A remote bridge only needs the detached-workspace long poll once an
     * actual tool may touch its working tree. Starting it at process startup
     * consumed one TLS worker per short-lived discovery client; the abandoned
     * polls then filled the 64-worker cap and made an unrelated tools/list fail.
     * The helper is idempotent, so subsequent tool calls are cheap. */
-   if (!cli_native_bridge_enabled())
+   if (!cli_native_bridge_enabled() && !git_runner)
       cli_workspace_reverse_channel_start();
 
    /* A remote Git tool runs in the server's reconstructed mirror. Refresh its
@@ -717,7 +753,7 @@ static void handle_tools_call(cJSON *id, cJSON *req)
     * generation (preserving server-side commits/index state), while local
     * commits or edits select a fresh worktree. Fail closed if the refresh cannot
     * be acknowledged; forwarding would knowingly act on stale source. */
-   if (!cli_native_bridge_enabled() && strcmp(tool, "git") == 0 &&
+   if (!cli_native_bridge_enabled() && !git_runner && strcmp(tool, "git") == 0 &&
        cli_workspace_reverse_channel_sync() != 0)
    {
       cJSON *result = cJSON_CreateObject();
@@ -739,6 +775,8 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       timeout = DELEGATE_TIMEOUT_MS;
 
    cJSON *resp = forward_to_server(tool, args, timeout);
+   if (git_runner > 0)
+      cli_workspace_git_runner_stop();
    if (!resp)
    {
       mcp_error(id, -32000,

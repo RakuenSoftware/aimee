@@ -856,6 +856,11 @@ static void test_aimee_git_keeps_explicit_target(void)
    assert(!aimee_git_command("cd /a /b && aimee git push"));
    assert(!aimee_git_command("cd $HOME && aimee git push"));
    assert(aimee_git_command("aimee git commit message='a && b'"));
+   assert(aimee_git_command("aimee git push 2>&1"));
+   assert(aimee_git_command("cd /wt && aimee git push 2>&1"));
+   assert(!aimee_git_command("aimee git push 2>file"));
+   assert(!aimee_git_command("aimee git push 2>&1 >file"));
+   assert(!aimee_git_command("cd /wt 2>&1 && aimee git push"));
    cJSON *input = cJSON_Parse("{\"workdir\":\"/other\",\"cmd\":\"aimee git push repo=/other\"}");
    cJSON *updated = NULL;
    assert(attn_route_tool_input("s", "/blog", "exec_command", input, &updated) == 1);
