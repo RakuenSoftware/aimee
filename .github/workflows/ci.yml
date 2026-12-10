@@ -768,19 +768,15 @@ jobs:
           ccache --max-size=750M
           ccache --zero-stats
           cd src
-          # Run `unit-tests` in its own sanitizer object tree with -fno-lto:
-          # whole-program LTO across 680+ test binaries dominates link time
-          # without adding coverage (production `build` keeps -flto).
+          # `sanitizers` is `unit-tests` in its own object tree with
+          # -fsanitize=address,undefined; the shard variables pass through.
           make -j"$(nproc)" CC="ccache gcc" \
-            OBJDIR=build/obj-sanitize \
-            EXTRA_C_FLAGS="-O1 -g -fno-omit-frame-pointer -fno-lto -Wno-format-truncation -fsanitize=address,undefined" \
-            EXTRA_L_FLAGS="-fno-lto -fsanitize=address,undefined" \
             GIT_VERSION=ci GIT_COMMIT_TIME=1700000000 \
             UNIT_TEST_SHARD_COUNT=4 \
             UNIT_TEST_SHARD_INDEX=${{ matrix.shard_index }} \
             UNIT_TEST_SKIP_P1=1 \
             UNIT_TEST_SKIP_PROXY=1 \
-            unit-tests
+            sanitizers
           ccache --show-stats
       - name: Name the unit test failure
         if: failure()
@@ -919,8 +915,6 @@ jobs:
           # unit-tests-pg rebuilds the template and then runs the suite; the shard
           # variables pass straight through to the inner `make unit-tests`.
           make -j"$(nproc)" CC="ccache gcc" \
-            EXTRA_C_FLAGS="-fno-lto -Wno-format-truncation" \
-            EXTRA_L_FLAGS="-fno-lto" \
             GIT_VERSION=ci GIT_COMMIT_TIME=1700000000 \
             UNIT_TEST_SHARD_COUNT=3 \
             UNIT_TEST_SHARD_INDEX=${{ matrix.shard_index }} \
