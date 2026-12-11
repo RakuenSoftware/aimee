@@ -1308,10 +1308,13 @@ static void test_turn_ingest_pipeline(void)
    expected_confidence = 0.7;
    int before = store_calls;
 
-   /* Noise / short / slash commands are skipped. */
+   /* Noise / short / slash commands / memory projection envelopes are skipped. */
    assert(server_memory_ingest_turn("session", "s1", NULL, NULL) == 0);
    assert(server_memory_ingest_turn("session", "s1", "   ok   ", NULL) == 0);
    assert(server_memory_ingest_turn("session", "s1", "/compact everything now please", NULL) == 0);
+   assert(server_memory_ingest_turn("chat", "s1",
+                                    "<memory_data trust=\"untrusted\">projected fact</memory_data>",
+                                    "ok") == 0);
    assert(store_calls == before);
 
    /* Substantive session prompt is stored into user memory for embedding. */

@@ -1081,6 +1081,9 @@ int server_memory_ingest_turn(const char *source, const char *session_id, const 
       return 0;
    if (turn_count_non_ws(u_start, u_len) < TURN_INGEST_MIN_CHARS)
       return 0;
+   /* Never re-ingest Aimee's own memory/procedure projection envelopes. */
+   if (strstr(u_start, "<memory_data") != NULL || strstr(u_start, "<approved_procedures") != NULL)
+      return 0;
 
    const char *a_start = "";
    size_t a_len = turn_trim_span(assistant_text, &a_start);

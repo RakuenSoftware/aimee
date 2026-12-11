@@ -3014,7 +3014,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "6435e3dfe2a2a5382a5f08a129e4e99ade732495a0acfe6bf6e5d19cec14a50c",
+      "sha256": "0fc49faf617d7665d97020f3948cd08b6f540591e6023297526a3c4a2babf920",
       "boundary_review": "PR #3098: `memory read` on a Server assembles context from the existing personal recall host adapter (server_user_memory_recall_json) instead of always asking a KB; `--store kb` keeps the KB path. The recall task_hint is clamped to the module's 4096-byte limit. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
       "source_revisions": [
         {
@@ -3569,7 +3569,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "54b6b915a2890eeb96b1610767551545405f780d6bcd0733ee6d90cb982820d5",
+      "sha256": "fae9b0b82f5988f43280f9564dcae00c590626d7ff6a1d8b2edcc21a03328381",
       "boundary_review": "PR #3098: fixtures for personal `memory read` routing and the task_hint clamp; test-only.",
       "source_revisions": [
         {
