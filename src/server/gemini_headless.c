@@ -377,8 +377,8 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       return -1;
    memset(out, 0, sizeof(*out));
    char *owned_prompt = cfg ? gemini_prompt_from_request(cfg->canonical_request) : NULL;
-   const char *prompt = (owned_prompt && owned_prompt[0]) ? owned_prompt
-                                                          : (cfg ? cfg->user_prompt : NULL);
+   const char *prompt =
+       (owned_prompt && owned_prompt[0]) ? owned_prompt : (cfg ? cfg->user_prompt : NULL);
    if (!cfg || !cfg->agent || !prompt || !prompt[0])
    {
       free(owned_prompt);
@@ -408,9 +408,9 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    }
 
    int is_oauth = strcmp(cfg->agent->auth_type, "gemini-oauth") == 0;
-   if (is_oauth && gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), settings_path,
-                                            sizeof(settings_path), out->error,
-                                            sizeof(out->error)) != 0)
+   if (is_oauth &&
+       gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), settings_path,
+                                sizeof(settings_path), out->error, sizeof(out->error)) != 0)
    {
       free(owned_prompt);
       if (own_home)
