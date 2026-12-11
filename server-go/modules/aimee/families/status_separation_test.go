@@ -31,6 +31,7 @@ import (
 // module's 1 is MISSING, and its 4 is hop_limit where this module's 4 is FAILED.
 // Same integers, unrelated meanings.
 func TestNoFamilyNamesAStoreStatus(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read families package: %v", err)

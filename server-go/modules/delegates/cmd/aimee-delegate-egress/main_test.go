@@ -27,6 +27,7 @@ func verifiedRunner(_ context.Context, _ string, args ...string) (string, error)
 }
 
 func TestAcquireRequiresUnixSocketAndReturnsVerifiedContainer(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	socket := filepath.Join(tmp, delegates.ControlSocketBasename)
 	listener, err := net.Listen("unix", socket)
@@ -46,6 +47,7 @@ func TestAcquireRequiresUnixSocketAndReturnsVerifiedContainer(t *testing.T) {
 }
 
 func TestAcquireRejectsPlainFileAndMissingWorkspace(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), delegates.ControlSocketBasename)
 	if err := os.WriteFile(path, []byte("not a socket"), 0o600); err != nil {
 		t.Fatal(err)
@@ -57,6 +59,7 @@ func TestAcquireRejectsPlainFileAndMissingWorkspace(t *testing.T) {
 }
 
 func TestMachineRunnerSeparatesSuccessfulStdoutFromWarnings(t *testing.T) {
+	t.Parallel()
 	output, err := commandRunner(context.Background(), "/bin/sh", "-c", "printf machine-receipt; printf warning >&2")
 	if err != nil || output != "machine-receipt" {
 		t.Fatal("warnings corrupted the successful machine receipt", output, err)
@@ -68,6 +71,7 @@ func TestMachineRunnerSeparatesSuccessfulStdoutFromWarnings(t *testing.T) {
 }
 
 func TestVerifierRequiresLaunchingParentIdentity(t *testing.T) {
+	t.Parallel()
 	for _, expected := range []int{0, -1, os.Getpid()} {
 		if _, _, err := verifierParentContext(context.Background(), expected); err == nil {
 			t.Fatalf("unowned parent %d accepted", expected)

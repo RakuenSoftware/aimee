@@ -3,6 +3,7 @@ package families
 import "testing"
 
 func TestSessionIRCanonicalValidation(t *testing.T) {
+	t.Parallel()
 	for _, event := range []string{
 		`{"kind":"delta","message_id":"a","role":"assistant","payload":{"type":"BLOCK_START","kind":"text","block_id":0,"message_group":2}}`,
 		`{"kind":"delta","message_id":"a","role":"assistant","payload":{"type":"BLOCK_START","kind":"thinking","block_id":0,"thinking_id":"rs_1"}}`,

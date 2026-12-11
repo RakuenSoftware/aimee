@@ -26,6 +26,7 @@ func (q nativeRecoveryFault) Exec(ctx context.Context, sql string, args ...any) 
 	return q.Queryer.Exec(ctx, sql, args...)
 }
 func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -363,6 +364,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 // These SQL fixtures reproduce a real resumed Claude turn's 3 -> 12 lifecycle;
 // they establish store ordering, not that an SDK or configured tests executed.
 func TestSessionNativeLiveNumericSourceOrder(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

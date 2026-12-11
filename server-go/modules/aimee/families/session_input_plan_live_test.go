@@ -47,6 +47,7 @@ func probePlan(t *testing.T, db ownedInputDB, sid, actor string) string {
 	return p.Presence
 }
 func TestOwnedPlanLifecycle(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	for _, sid := range []string{"plan-a", "plan-old56", "plan-old58", "plan-terminal", "plan-owner-other", "plan-expired-pending", "plan-expired-terminal"} {
@@ -139,6 +140,7 @@ func TestOwnedPlanLifecycle(t *testing.T) {
 	t.Log("PASS owned probe vs missing/other/legacy; immutable reserve; unplanned56/58 fence; atomic64/replay/bindings; pending retention/terminal65/deletion; terminal legacy bypass denied. No Raw2/Native fence proof claimed.")
 }
 func TestOwnedPlanRaces(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	for _, sid := range []string{"plan-race-layout", "plan-race-same", "plan-64-first", "plan-65-first", "plan-first56", "plan-first58"} {
@@ -221,6 +223,7 @@ func TestOwnedPlanRaces(t *testing.T) {
 }
 
 func TestOwnedPlanLockOrders(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	text := "safe lock-ordered input"
@@ -362,6 +365,7 @@ func waitPlanBlocked(t *testing.T, p *pgxpool.Pool, blocker uint32) {
 }
 
 func TestOwnedPlanEncodingBounds(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	if _, e := p.Exec(context.Background(), `INSERT INTO server_sessions(id,principal) VALUES('plan-encoding','alice')`); e != nil {
 		t.Fatal(e)

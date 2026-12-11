@@ -21,6 +21,7 @@ func interruptionResult(id string) map[string]any {
 	return map[string]any{"type": "tool_result", "tool_id": id, "content": "actual result"}
 }
 func TestNativeInterruptionDerivesOnlyExactUnansweredCalls(t *testing.T) {
+	t.Parallel()
 	a := interruptionFixture(1, "a", "assistant", interruptionCall("first"), interruptionCall("second"))
 	b := interruptionFixture(2, "b", "tool", interruptionResult("second"))
 	sources, err := nativeUnansweredCalls([]interruptionObservation{a, b})
@@ -42,6 +43,7 @@ func TestNativeInterruptionDerivesOnlyExactUnansweredCalls(t *testing.T) {
 	}
 }
 func TestNativeInterruptionOrderingAndAmbiguityFailClosed(t *testing.T) {
+	t.Parallel()
 	delta := interruptionObservation{Order: 1, Event: json.RawMessage(`{"kind":"delta","message_id":"a","role":"assistant","payload":{"type":"TURN_START"}}`)}
 	result := interruptionFixture(2, "r", "tool", interruptionResult("one"))
 	assistant := interruptionFixture(3, "a", "assistant", interruptionCall("one"))
@@ -64,6 +66,7 @@ func TestNativeInterruptionOrderingAndAmbiguityFailClosed(t *testing.T) {
 }
 
 func TestNativeInterruptionProjectionPreservesCallAndRealTerminal(t *testing.T) {
+	t.Parallel()
 	source := canonical.ToolInterruptionSource{Session: "s", Turn: "old", Sequence: "2", EventID: "event-2", Actor: "owner", MessageID: "a", BlockIndex: 0, ToolID: "call", Name: "bash"}
 	receipt := canonical.ToolInterruption{Version: 1, Source: source, Owner: canonical.ToolInterruptionOwner{Owner: strings.Repeat("a", 32), Binding: strings.Repeat("b", 64), Epoch: "0", Containment: strings.Repeat("c", 64)}, Terminal: "3", Outcome: "unknown", Retry: "explicit_permission_required"}
 	raw, _ := json.Marshal(map[string]any{"kind": "tool_interruption", "payload": receipt})
@@ -108,6 +111,7 @@ func TestNativeInterruptionProjectionPreservesCallAndRealTerminal(t *testing.T) 
 }
 
 func TestNativeProtectedPrefixSourceAndImmutableBlocks(t *testing.T) {
+	t.Parallel()
 	owner := canonical.NativeExecutionOwner{Version: 1, Harness: "codex", ToolInterruptionOwner: canonical.ToolInterruptionOwner{Owner: strings.Repeat("a", 32), Binding: strings.Repeat("b", 64), Epoch: "0", Containment: strings.Repeat("c", 64)}}
 	protect := func(o interruptionObservation) interruptionObservation {
 		var event map[string]json.RawMessage

@@ -6,6 +6,7 @@ import (
 )
 
 func TestLegacyScoring(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name                string
 		retrieved, relevant []int64

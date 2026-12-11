@@ -33,6 +33,7 @@ func responseAllowed(t *testing.T, response []byte) bool {
 }
 
 func TestProxyRouteAuthorizationParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		target       uint32
@@ -79,6 +80,7 @@ func TestProxyRouteAuthorizationParity(t *testing.T) {
 }
 
 func TestProxyRouteAuthorizationRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	valid := func() []byte {
 		return authorizationWire(TargetConsoleAdmin, "GET", "/v1/enrollments")
 	}
@@ -121,6 +123,7 @@ func TestProxyRouteAuthorizationRejectsMalformedWire(t *testing.T) {
 }
 
 func TestProxyRouteAuthorizationWireBoundsAndCancellation(t *testing.T) {
+	t.Parallel()
 	maximum := authorizationWire(TargetConsoleAdmin, strings.Repeat("M", methodMax),
 		"/"+strings.Repeat("p", pathMax-1))
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageAuthorize}, maximum); status != ring.ModuleStatusOK {

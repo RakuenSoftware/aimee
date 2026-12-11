@@ -33,6 +33,7 @@ func (c *selectorConfig) Set(key string, value any) error {
 }
 
 func TestProviderSelectorRetainsInstalledModelNameBoundaries(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	cfg := &selectorConfig{recoveryConfig: recoveryConfig{limits: map[string]int{}}}
 	m.SetConfig(cfg)
@@ -54,6 +55,7 @@ func TestProviderSelectorRetainsInstalledModelNameBoundaries(t *testing.T) {
 }
 
 func TestProviderSelectorStillRefusesUnknownAndInvalidNamesWithoutMutation(t *testing.T) {
+	t.Parallel()
 	m, home, vault := manager(t)
 	cfg := &selectorConfig{recoveryConfig: recoveryConfig{limits: map[string]int{}}}
 	m.SetConfig(cfg)

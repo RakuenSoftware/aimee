@@ -78,6 +78,7 @@ func call(t *testing.T, m *Module, stage, op uint32, cells []string) (peerwire.S
 // every call returns CAPABILITY_ABSENT while the module runs normally, which
 // reads as "the module is down" when it plainly is not.
 func TestAdvertisedStagesMatchTheContract(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "src", "modules", "process-contracts.json"))
 	if err != nil {
 		t.Fatalf("read process-contracts.json: %v", err)
@@ -179,6 +180,7 @@ func TestAdvertisedStagesMatchTheContract(t *testing.T) {
 }
 
 func TestDeliveryStageSendAndInbox(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	status, cells := call(t, m, peerwire.StageDelivery, peerwire.OpSend, []string{"A", "B", "hello", "", "0", "0"})
@@ -226,6 +228,7 @@ func TestDeliveryStageSendAndInbox(t *testing.T) {
 // arrived as a transport error the governance tap could not tell "the module is
 // broken" from "the module said no".
 func TestRefusalsAreServedNotTransportErrors(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	for name, tc := range map[string]struct {
@@ -246,6 +249,7 @@ func TestRefusalsAreServedNotTransportErrors(t *testing.T) {
 // An expecting send records the wait-for edge server-side, so a peer asking back
 // is refused as a cycle — without any handler ever blocking.
 func TestExpectReplyRecordsTheEdgeWithoutBlocking(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	if status, _ := call(t, m, peerwire.StageDelivery, peerwire.OpSend,
@@ -273,6 +277,7 @@ func TestExpectReplyRecordsTheEdgeWithoutBlocking(t *testing.T) {
 }
 
 func TestGrantStage(t *testing.T) {
+	t.Parallel()
 	r := peer.New(peer.Options{})
 	if err := r.Register("A", "uid:1000", "cli"); err != nil {
 		t.Fatal(err)
@@ -308,6 +313,7 @@ func TestGrantStage(t *testing.T) {
 // Malformed input is a TRANSPORT-level invalid request, distinct from a domain
 // refusal: the module could not understand the question at all.
 func TestMalformedInputIsInvalidRequest(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	for name, req := range map[string][]byte{
@@ -344,6 +350,7 @@ func TestMalformedInputIsInvalidRequest(t *testing.T) {
 //	domain status non-OK      understood, and refuses
 //	peerwire.StatusOK + outcome value  understood, and the answer is no
 func TestThreeOutcomeLevelsStayDistinct(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	// "the answer is no" -- a grant that does not exist is not a refusal. Asking
@@ -383,6 +390,7 @@ func TestThreeOutcomeLevelsStayDistinct(t *testing.T) {
 // how a caller polling for a reply waits forever on a session that was torn
 // down -- reading zero and going round again instead of failing fast.
 func TestUnknownSessionIsNotAnEmptyInbox(t *testing.T) {
+	t.Parallel()
 	m := newModule(t, "A", "B")
 
 	for _, tc := range []struct {
@@ -430,6 +438,7 @@ func (f fakeCapability) Handle(ring.ModuleInvocation, []byte) ([]byte, ring.Modu
 // arrive and are served by the wrong owner, which returns plausible nonsense.
 // That is worse than CAPABILITY_ABSENT, which at least fails visibly.
 func TestStageConflictRefusedAtConstruction(t *testing.T) {
+	t.Parallel()
 	clash := fakeCapability{stages: []ring.ModuleStage{
 		{EventKind: peerwire.EventKind(PrincipalRef, peerwire.StageInbox), StageID: peerwire.StageInbox},
 	}}
@@ -444,6 +453,7 @@ func TestStageConflictRefusedAtConstruction(t *testing.T) {
 // with the formula is how a module advertises something the contract does not
 // declare.
 func TestStageWithOffFormulaKindRefused(t *testing.T) {
+	t.Parallel()
 	bad := fakeCapability{stages: []ring.ModuleStage{
 		{EventKind: 9999, StageID: 7},
 	}}
@@ -455,6 +465,7 @@ func TestStageWithOffFormulaKindRefused(t *testing.T) {
 // The module is a host for capabilities, not peer messaging in a wrapper. A
 // second capability is a New() argument.
 func TestModuleHostsMultipleCapabilities(t *testing.T) {
+	t.Parallel()
 	second := fakeCapability{stages: []ring.ModuleStage{
 		{EventKind: peerwire.EventKind(PrincipalRef, 9), StageID: 9},
 	}}
@@ -499,6 +510,7 @@ func TestModuleHostsMultipleCapabilities(t *testing.T) {
 // word. That is why this guard asserts what the module SAYS, rather than being
 // one more refusal check.
 func TestUnwiredModuleSaysSoRatherThanBlamingTheSession(t *testing.T) {
+	t.Parallel()
 	capability, err := NewPeer(peer.New(peer.Options{}), NoDirectory{})
 	if err != nil {
 		t.Fatal(err)
@@ -544,6 +556,7 @@ func TestUnwiredModuleSaysSoRatherThanBlamingTheSession(t *testing.T) {
 // (there is none), and they answer the SAME call oppositely -- so a nil that
 // picks one silently is the bug this change is about.
 func TestNewPeerRefusesAnUndeclaredDirectory(t *testing.T) {
+	t.Parallel()
 	if _, err := NewPeer(peer.New(peer.Options{}), nil); !errors.Is(err, ErrNoDirectorySource) {
 		t.Fatalf("NewPeer(nil) = %v; want ErrNoDirectorySource", err)
 	}

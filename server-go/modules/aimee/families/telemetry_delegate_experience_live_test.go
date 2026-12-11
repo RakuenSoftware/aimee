@@ -22,6 +22,7 @@ func delegateBindingFixture() canonical.ChildExecutionPayload {
 	return canonical.ChildExecutionPayload{Session: "delegate-78fd1d63652c1015a4c0273c7a7385f20d967b1cfdca0699cde6a010c820444c", Turn: "turn", Role: "engineer", Status: "running", LearningBinding: &canonical.DelegateLearningBinding{Version: 1, JobID: "1", ScopeKind: "project", ScopeID: "project-a", Agent: "fixture", Provider: "provider", Model: "model"}}
 }
 func TestDelegateExperienceHostCustodyAndCanonicalSchema(t *testing.T) {
+	t.Parallel()
 	child := delegateBindingFixture()
 	raw := mustJSON(map[string]any{"kind": "child_execution", "payload": child})
 	if !canonical.ValidSessionEvent([]byte(raw)) {
@@ -55,6 +56,7 @@ func TestDelegateExperienceHostCustodyAndCanonicalSchema(t *testing.T) {
 	}
 }
 func TestDelegateExperiencePostgresNextRunReplayAndSourceFences(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

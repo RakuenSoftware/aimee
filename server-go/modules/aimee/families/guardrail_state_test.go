@@ -19,6 +19,7 @@ import (
 // would agree with itself and disagree with the caller, and this is the only
 // thing that would catch that.
 func TestWireLayoutMatchesTheGeneratedStage(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		got  int
@@ -219,6 +220,7 @@ func ranStatement(db *guardDB, fragment string) bool {
 // table before refilling it. A save that only inserted would accumulate paths
 // from every previous turn of the session.
 func TestSaveClearsEveryChildTableBeforeRefilling(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	f := saveFrame("sess")
 	f[offSeenCount] = "2"
@@ -257,6 +259,7 @@ func TestSaveClearsEveryChildTableBeforeRefilling(t *testing.T) {
 // A count larger than the slots that exist must be clamped, not trusted: the
 // frame is fixed-width, and reading past it would panic.
 func TestSaveClampsAnOverstatedCount(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	f := saveFrame("sess")
 	f[offSeenCount] = "10000"
@@ -279,6 +282,7 @@ func TestSaveClampsAnOverstatedCount(t *testing.T) {
 }
 
 func TestCountInClampsAndRejects(t *testing.T) {
+	t.Parallel()
 	fields := []string{"5", "-1", "not-a-number", "", "999"}
 	for _, test := range []struct {
 		at, capacity, want int
@@ -301,6 +305,7 @@ func TestCountInClampsAndRejects(t *testing.T) {
 // because the module writes every column on every save, so a column default
 // would never fire.
 func TestSaveAppliesTheModeDefaults(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	status, _ := guardCall(t, db, opSessionStateSave, saveFrame("sess"))
 	if status != store.StatusOK {
@@ -322,6 +327,7 @@ func TestSaveAppliesTheModeDefaults(t *testing.T) {
 }
 
 func TestSaveRefusesABlankSessionOrBadScalar(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	if status, _ := guardCall(t, db, opSessionStateSave, saveFrame("")); status != store.StatusInvalid {
 		t.Fatalf("blank sid: status = %d, want invalid", status)
@@ -344,6 +350,7 @@ func TestSaveRefusesABlankSessionOrBadScalar(t *testing.T) {
 // directions must be exact, including above 2^63-1 where the stored value is
 // negative.
 func TestContentHashRoundTripsThroughSignedStorage(t *testing.T) {
+	t.Parallel()
 	for _, v := range []uint64{0, 1, 1 << 62, 1<<63 - 1, 1 << 63, 1<<64 - 1, 18446744073709551615} {
 		if got := hashFromStored(hashToStored(v)); got != v {
 			t.Fatalf("hash %d round-tripped to %d", v, got)
@@ -360,6 +367,7 @@ func TestContentHashRoundTripsThroughSignedStorage(t *testing.T) {
 }
 
 func TestSaveStoresTheHashAsItsBits(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	f := saveFrame("sess")
 	f[offFileHashCnt] = "1"
@@ -383,6 +391,7 @@ func TestSaveStoresTheHashAsItsBits(t *testing.T) {
 // --- load ---------------------------------------------------------------------
 
 func TestLoadReturnsMissingForAnUnknownSession(t *testing.T) {
+	t.Parallel()
 	status, cells := guardCall(t, newGuardDB(), opSessionStateLoad, []string{"nope"})
 	if status != store.StatusMissing {
 		t.Fatalf("status = %d, want %d (missing)", status, store.StatusMissing)
@@ -395,6 +404,7 @@ func TestLoadReturnsMissingForAnUnknownSession(t *testing.T) {
 // The reply is fixed-width whatever the session holds: an unfilled slot is
 // blank, not absent, or every offset after it would shift.
 func TestLoadReplyIsAlwaysFullWidth(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	db.scalars = &guardScalars{sessionMode: "review", guardrailMode: "auto",
 		tddMode: "on", activeTaskID: 42, hookCalls: 7}
@@ -423,6 +433,7 @@ func TestLoadReplyIsAlwaysFullWidth(t *testing.T) {
 }
 
 func TestLoadFillsCollectionsAndTheirCounts(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	db.scalars = &guardScalars{sessionMode: "implement", guardrailMode: "approve", tddMode: "off"}
 	db.children["session_state_seen_paths"] = [][]any{{"/a"}, {"/b"}, {"/c"}}
@@ -453,6 +464,7 @@ func TestLoadFillsCollectionsAndTheirCounts(t *testing.T) {
 // A store holding more rows than the frame has slots is truncated, not written
 // past the end of.
 func TestLoadTruncatesACollectionThatOverflowsTheFrame(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	db.scalars = &guardScalars{}
 	over := make([][]any, maxSeenPaths+10)
@@ -471,6 +483,7 @@ func TestLoadTruncatesACollectionThatOverflowsTheFrame(t *testing.T) {
 }
 
 func TestLoadReportsAStoreFailure(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	db.scalars = &guardScalars{}
 	db.scanErr = errors.New("store broke")
@@ -484,6 +497,7 @@ func TestLoadReportsAStoreFailure(t *testing.T) {
 // "Is there one" was answered, and the answer was no -- that is OK with a 0,
 // not MISSING.
 func TestExistsAnswersZeroRatherThanMissing(t *testing.T) {
+	t.Parallel()
 	status, cells := guardCall(t, newGuardDB(), opSessionStateExists, []string{"nope"})
 	if status != store.StatusOK || len(cells) != 1 || cells[0] != "0" {
 		t.Fatalf("status = %d, cells = %v", status, cells)
@@ -498,6 +512,7 @@ func TestExistsAnswersZeroRatherThanMissing(t *testing.T) {
 }
 
 func TestDeleteRunsOneStatementAndCascades(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	status, _ := guardCall(t, db, opSessionStateDelete, []string{"sess"})
 	if status != store.StatusOK {
@@ -510,6 +525,7 @@ func TestDeleteRunsOneStatementAndCascades(t *testing.T) {
 }
 
 func TestListsValidateTheirBounds(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -537,6 +553,7 @@ func TestListsValidateTheirBounds(t *testing.T) {
 // Expiry is measured against the DATABASE's clock: the caller supplies an age,
 // so a caller whose clock has drifted cannot expire sessions early.
 func TestExpiryUsesTheDatabaseClock(t *testing.T) {
+	t.Parallel()
 	db := newGuardDB()
 	guardCall(t, db, opSessionStateListExpired, []string{"3600", "10"})
 	if len(db.executed) != 1 {

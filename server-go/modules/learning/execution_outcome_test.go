@@ -11,6 +11,7 @@ func executionFixture() (ExecutionRecord, ring.CommandContext) {
 	return ExecutionRecord{Version: 1, Session: "private-session", Turn: "turn", Sequence: "9007199254740993", EventID: "turn:9", Actor: "alice", Event: json.RawMessage(`{"kind":"execution","payload":{"status":"completed"}}`)}, ring.CommandContext{Authenticated: true, Principal: "alice", TransportIdentity: "host:canonical-execution"}
 }
 func TestExecutionObservationUsesCanonicalTerminalWithoutInventingVerification(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"completed", "failed", "cancelled"} {
 		record, caller := executionFixture()
 		record.Event, _ = json.Marshal(map[string]any{"kind": "execution", "payload": map[string]string{"status": status, "error": "quoted \"error\"\n界"}})
@@ -21,6 +22,7 @@ func TestExecutionObservationUsesCanonicalTerminalWithoutInventingVerification(t
 	}
 }
 func TestExecutionObservationRejectsUntrustedOrNonCanonicalSources(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*ExecutionRecord, *ring.CommandContext){
 		"different owner":       func(r *ExecutionRecord, c *ring.CommandContext) { r.Actor = "bob" },
 		"model caller":          func(r *ExecutionRecord, c *ring.CommandContext) { c.TransportIdentity = "model" },
@@ -47,6 +49,7 @@ func TestExecutionObservationRejectsUntrustedOrNonCanonicalSources(t *testing.T)
 	}
 }
 func TestExecutionObservationProcessContract(t *testing.T) {
+	t.Parallel()
 	record, caller := executionFixture()
 	args, _ := json.Marshal(record)
 	wire, err := ring.EncodeCommandWithContext("observe", args, caller)

@@ -12,6 +12,7 @@ func writeRun() NoopWriteEvidence {
 // Only a delegate that could write and reported success can be a no-op.
 // Everything else has its own explanation already.
 func TestOnlyASuccessfulWriteRunCanBeANoop(t *testing.T) {
+	t.Parallel()
 	cases := map[string]NoopWriteEvidence{
 		"cannot write":   {WritesAllowed: false, Succeeded: true},
 		"already failed": {WritesAllowed: true, Succeeded: false},
@@ -24,6 +25,7 @@ func TestOnlyASuccessfulWriteRunCanBeANoop(t *testing.T) {
 }
 
 func TestNamedPathThatChangedIsWork(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.NamedPathCount = 2
 	e.AnyNamedChanged = true
@@ -36,6 +38,7 @@ func TestNamedPathThatChangedIsWork(t *testing.T) {
 // files a task merely REFERS to. Unchanged named paths are only damning when
 // nothing else moved either.
 func TestUnchangedNamedPathsAreForgivenWhenSomethingElseMoved(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.NamedPathCount = 2
 
@@ -59,6 +62,7 @@ func TestUnchangedNamedPathsAreForgivenWhenSomethingElseMoved(t *testing.T) {
 
 // The case this exists for.
 func TestNamedPathsUnchangedAndNothingElseIsANoop(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.NamedPathCount = 2
 	got := JudgeNoopWrite(e)
@@ -72,6 +76,7 @@ func TestNamedPathsUnchangedAndNothingElseIsANoop(t *testing.T) {
 
 // With no named paths the question is just "did anything change at all".
 func TestNoNamedPathsFallsBackToAnyChange(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 
 	if got := JudgeNoopWrite(e); !got.Noop {
@@ -94,6 +99,7 @@ func TestNoNamedPathsFallsBackToAnyChange(t *testing.T) {
 // A handoff carries its own structured result, so producing no diff is not
 // evidence that nothing happened.
 func TestHandoffIsNotJudgedByItsDiff(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.HandoffJSON = true
 	if got := JudgeNoopWrite(e); got.Noop {
@@ -104,6 +110,7 @@ func TestHandoffIsNotJudgedByItsDiff(t *testing.T) {
 // "HEAD did not advance" and "we never looked" are the same observation. Failing
 // a run on that would fail it for OUR missing measurement.
 func TestUnsnapshottedHeadIsNotJudged(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.HasWorktree = true
 	e.HeadSnapshotTaken = false
@@ -120,6 +127,7 @@ func TestUnsnapshottedHeadIsNotJudged(t *testing.T) {
 // ...but without a worktree there is nothing to snapshot, so the fallback still
 // applies and a genuinely empty run is still caught.
 func TestNoWorktreeStillJudgesTheFallback(t *testing.T) {
+	t.Parallel()
 	e := writeRun()
 	e.HasWorktree = false
 	e.HeadSnapshotTaken = false

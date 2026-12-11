@@ -38,6 +38,7 @@ func fixture(t *testing.T, role string) (string, string, string) {
 }
 
 func TestCompositionValidationBeforeActivation(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"server", "kb"} {
 		t.Run(role, func(t *testing.T) {
 			home, manifest, exe := fixture(t, role)
@@ -74,6 +75,7 @@ func TestCompositionValidationBeforeActivation(t *testing.T) {
 }
 
 func TestWaitForBusRestartAndBoundedStop(t *testing.T) {
+	t.Parallel()
 	home, manifest, _ := fixture(t, "server")
 	socket := filepath.Join(home, "bus")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -112,6 +114,7 @@ func TestWaitForBusRestartAndBoundedStop(t *testing.T) {
 }
 
 func TestCancellationKillsStalledProcessGroup(t *testing.T) {
+	t.Parallel()
 	home, _, executable := fixture(t, "server")
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\ntrap 'exit 0' TERM\nsleep 60 &\nwait\n"), 0700); err != nil {
 		t.Fatal(err)

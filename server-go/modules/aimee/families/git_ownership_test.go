@@ -86,6 +86,7 @@ func gitCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []s
 // wildcard matched more than it asked for -- and a bare "%" matched every
 // session in the table, resolving an abbreviation to an arbitrary session.
 func TestLikePrefixMatchesLiterallyNotAsAPattern(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ in, want string }{
 		{"abc", `abc%`},
 		{"50%", `50\%%`},
@@ -105,6 +106,7 @@ func TestLikePrefixMatchesLiterallyNotAsAPattern(t *testing.T) {
 // family. The same escaping rule applies, and the wrapping is the part that
 // makes it a substring match at all.
 func TestLikeContainsWrapsAndEscapes(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ in, want string }{
 		{"deploy", `%deploy%`},
 		{"50%", `%50\%%`},
@@ -127,6 +129,7 @@ func TestLikeContainsWrapsAndEscapes(t *testing.T) {
 // The backslash has to be escaped BEFORE the wildcards, or the escapes this
 // function just introduced get escaped again.
 func TestLikePrefixEscapesTheBackslashFirst(t *testing.T) {
+	t.Parallel()
 	// If the order were wrong this would come back as `100\\%%`: the backslash
 	// added for the % would itself have been doubled.
 	if got := likePrefix(`100\%`); got != `100\\\%%` {
@@ -135,6 +138,7 @@ func TestLikePrefixEscapesTheBackslashFirst(t *testing.T) {
 }
 
 func TestSessionByPrefixPassesAnEscapedPattern(t *testing.T) {
+	t.Parallel()
 	db := &gitDB{value: "session-abc123"}
 	status, cells := gitCall(t, db, opOwnershipSessionByPrefix, []string{"session-abc"})
 	if status != store.StatusOK || len(cells) != 1 || cells[0] != "session-abc123" {
@@ -156,6 +160,7 @@ func TestSessionByPrefixPassesAnEscapedPattern(t *testing.T) {
 // A lookup with no row is MISSING; a broken store is FAILED. A caller told
 // "missing" will go and claim the branch.
 func TestLookupsDistinguishMissingFromFailed(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -191,6 +196,7 @@ func TestLookupsDistinguishMissingFromFailed(t *testing.T) {
 // An empty stored value reads as MISSING, matching the C: its reply carried a
 // fixed buffer, so "" and "no row" reached callers as the same answer.
 func TestAnEmptyStoredValueIsMissing(t *testing.T) {
+	t.Parallel()
 	status, cells := gitCall(t, &gitDB{value: ""}, opOwnershipOwnerGet, []string{"/repo", "main"})
 	if status != store.StatusMissing {
 		t.Fatalf("status = %d, want %d (missing)", status, store.StatusMissing)
@@ -203,6 +209,7 @@ func TestAnEmptyStoredValueIsMissing(t *testing.T) {
 // A blank repo path or branch name is a key that collides with every other
 // blank one, so it is refused before it reaches the store.
 func TestBlankIdentifiersAreRefusedWithoutQuerying(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -235,6 +242,7 @@ func TestBlankIdentifiersAreRefusedWithoutQuerying(t *testing.T) {
 // Both upserts replace on conflict rather than failing, so re-claiming a branch
 // a session already owns is not an error.
 func TestUpsertsReplaceOnConflict(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		op       uint32
@@ -268,6 +276,7 @@ func TestUpsertsReplaceOnConflict(t *testing.T) {
 // Deleting an unowned branch succeeds: the postcondition -- this branch is
 // unowned -- holds either way.
 func TestDeleteOfAnUnownedBranchSucceeds(t *testing.T) {
+	t.Parallel()
 	db := &gitDB{}
 	status, _ := gitCall(t, db, opOwnershipDelete, []string{"/repo", "gone"})
 	if status != store.StatusOK {
@@ -276,6 +285,7 @@ func TestDeleteOfAnUnownedBranchSucceeds(t *testing.T) {
 }
 
 func TestWriteFailuresAreReported(t *testing.T) {
+	t.Parallel()
 	db := &gitDB{execErr: errors.New("disk full")}
 	status, _ := gitCall(t, db, opOwnershipUpsert, []string{"/repo", "main", "sess"})
 	if status != store.StatusFailed {
@@ -287,6 +297,7 @@ func TestWriteFailuresAreReported(t *testing.T) {
 // return whichever row the scan reached first -- a different answer on
 // successive calls with no write in between.
 func TestSingleRowReadsAreOrdered(t *testing.T) {
+	t.Parallel()
 	db := &gitDB{value: "x"}
 	gitCall(t, db, opOwnershipBranchForSession, []string{"/repo", "sess"})
 	gitCall(t, db, opOwnershipSessionByPrefix, []string{"sess"})

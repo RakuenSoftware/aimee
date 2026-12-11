@@ -14,6 +14,7 @@ func actionFixture() (ActionIntent, ActionFreshness, time.Time) {
 	return i, f, now
 }
 func TestGovernedActionBindingDispatchAndCrash(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	var state []byte
 	apply := func(op string, intent ActionIntent, lease ActionFreshness) ActionDecision {
@@ -61,6 +62,7 @@ func TestGovernedActionBindingDispatchAndCrash(t *testing.T) {
 	}
 }
 func TestGovernedActionFreshnessAndRegistry(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	state, d, e := GovernedAction("alice", "root", nil, "prepare", i, i.Class, f, nil, ActionCompositionPolicy{}, now)
 	if e != nil || !d.Allowed {
@@ -85,6 +87,7 @@ func TestGovernedActionFreshnessAndRegistry(t *testing.T) {
 	}
 }
 func TestGovernedActionUnknownAndExactVerification(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	var state []byte
 	for _, op := range []string{"prepare", "admit", "dispatch"} {
@@ -123,6 +126,7 @@ func TestGovernedActionUnknownAndExactVerification(t *testing.T) {
 	}
 }
 func TestGovernedActionSharedCompositionAndBudgets(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	var state []byte
 	calls, work := uint64(2), uint64(18)
@@ -181,6 +185,7 @@ func TestGovernedActionSharedCompositionAndBudgets(t *testing.T) {
 }
 
 func TestGovernedUnknownOutcomeCannotChangeAttemptToReplay(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	var state []byte
 	for _, op := range []string{"prepare", "admit", "dispatch"} {
@@ -206,6 +211,7 @@ func TestGovernedUnknownOutcomeCannotChangeAttemptToReplay(t *testing.T) {
 }
 
 func TestGovernedJournalCorruptionAndDuplicateID(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	state, d, e := GovernedAction("alice", "root", nil, "prepare", i, i.Class, f, nil, ActionCompositionPolicy{}, now)
 	if e != nil || !d.Allowed {
@@ -242,6 +248,7 @@ func TestGovernedJournalCorruptionAndDuplicateID(t *testing.T) {
 }
 
 func TestGovernedCancellationRetainsSpentBudget(t *testing.T) {
+	t.Parallel()
 	for _, admitted := range []bool{false, true} {
 		i, f, now := actionFixture()
 		state, d, e := GovernedAction("alice", "root", nil, "prepare", i, i.Class, f, nil, ActionCompositionPolicy{}, now)

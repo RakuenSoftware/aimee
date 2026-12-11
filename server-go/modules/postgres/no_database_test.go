@@ -27,6 +27,7 @@ func (h handlerCaller) Call(_ context.Context, _, stage uint32, _ uint64, _ time
 // available yet -- which the store module's startup waits out -- and must keep
 // the stage's reason.
 func TestNoDatabaseRefusalReadsAsUnavailable(t *testing.T) {
+	t.Parallel()
 	noDatabase := func(context.Context) (*pgxpool.Pool, error) {
 		return nil, errors.New("AIMEE_STORE_URL is unset")
 	}

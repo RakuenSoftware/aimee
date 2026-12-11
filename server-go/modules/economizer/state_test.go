@@ -9,6 +9,7 @@ import (
 // Ported from the state-persistence cases in src/tests/test_context_reduce.c.
 
 func TestStateSerializeRoundTrip(t *testing.T) {
+	t.Parallel()
 	st := &ReduceState{
 		Turn:   7,
 		Freeze: FoldFreeze{Active: true, FrozenSplit: 12, TailCapMsgs: 16, Epochs: 3, PrefixDigest: 0xdeadbeefcafe1234},
@@ -50,6 +51,7 @@ func TestStateSerializeRoundTrip(t *testing.T) {
 // `Reduced` is per-REQUEST provenance. Restoring it would make the next request
 // believe it had already been reduced and skip the work entirely.
 func TestStateNeverRestoresReduced(t *testing.T) {
+	t.Parallel()
 	st := &ReduceState{Turn: 1, Reduced: true, Recall: NewRecallIndex()}
 	blob, ok := SerializeState(st)
 	if !ok {
@@ -70,6 +72,7 @@ func TestStateNeverRestoresReduced(t *testing.T) {
 // A half-applied freeze is worse than none, so a malformed blob must leave the
 // caller's state untouched rather than partially written.
 func TestStateRestoreAllOrNothing(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"", "{", "not json", `{"freeze":`} {
 		st := ReduceState{Turn: 42, Freeze: FoldFreeze{Active: true, FrozenSplit: 9}}
 		if err := RestoreState(&st, bad); err == nil {
@@ -83,6 +86,7 @@ func TestStateRestoreAllOrNothing(t *testing.T) {
 
 // The blob is bounded, drops the COLDEST keys first, and says how many it lost.
 func TestStateSerializeBoundedAndReportsDrops(t *testing.T) {
+	t.Parallel()
 	st := &ReduceState{Turn: 100, Recall: NewRecallIndex()}
 	// Far more keys than can fit in 6 KB.
 	for i := 0; i < 400; i++ {
@@ -119,6 +123,7 @@ func TestStateSerializeBoundedAndReportsDrops(t *testing.T) {
 // checked against the case C actually exercises as well as the long-key case it
 // drops on the floor.
 func TestStateSerializeCFixture(t *testing.T) {
+	t.Parallel()
 	st := &ReduceState{Recall: NewRecallIndex()}
 	for i := 0; i < 400; i++ {
 		key := fmt.Sprintf("src/generated/module_%03d/file_%03d.c", i, i)
@@ -149,6 +154,7 @@ func TestStateSerializeCFixture(t *testing.T) {
 // The payoff: a coordinate evicted in an earlier RUN is still pageable in the
 // next one, which is the whole reason state is persisted.
 func TestStateRecallSurvivesAcrossRuns(t *testing.T) {
+	t.Parallel()
 	const coord = "src/modules/git/retry.c"
 
 	// Run 1: the coordinate is deep in the prefix and gets folded away.

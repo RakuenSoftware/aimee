@@ -30,6 +30,7 @@ func patchRequestBytes(tasks []PatchTask) []byte {
 }
 
 func TestPatchStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	tasks := []PatchTask{
 		{ID: 1, StepID: 7, Status: "done", Files: `["src/a.c"]`,
 			Result: packet(`"src/a.c"`, passedTest)},
@@ -69,6 +70,7 @@ func TestPatchStageRoundTrip(t *testing.T) {
 }
 
 func TestPatchStageRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	good := patchRequestBytes([]PatchTask{{ID: 1, Status: "pending"}})
 
 	if _, status := Handle(ring.ModuleInvocation{StageID: StagePatchCoord},

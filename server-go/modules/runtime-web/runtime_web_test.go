@@ -29,6 +29,7 @@ func responseStatus(t *testing.T, response []byte) uint32 {
 }
 
 func TestRPCFaultStatusParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		kind string
 		want uint32
@@ -65,6 +66,7 @@ func TestRPCFaultStatusParity(t *testing.T) {
 }
 
 func TestRPCFaultRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	valid := func() []byte { return classifyWire("not_found") }
 	tests := [][]byte{nil, valid()[:requestLen-1]}
 	badMagic := valid()
@@ -96,6 +98,7 @@ func TestRPCFaultRejectsMalformedWire(t *testing.T) {
 }
 
 func TestRPCFaultWireBoundAndCancellation(t *testing.T) {
+	t.Parallel()
 	maxKind := strings.Repeat("x", kindMax)
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageClassify}, classifyWire(maxKind)); status != ring.ModuleStatusOK {
 		t.Fatalf("maximum canonical wire status = %d", status)

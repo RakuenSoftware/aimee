@@ -8,6 +8,7 @@ import (
 // These cases exercise the canonical cycle contract. Native protocol parsing
 // and argument coercion are no longer responsibilities of the economizer.
 func TestCanonicalRepairCycles(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, raw      string
 		repairs, count int
@@ -41,6 +42,7 @@ func TestCanonicalRepairCycles(t *testing.T) {
 	}
 }
 func TestMissingResultIsDiagnosticNotCancellation(t *testing.T) {
+	t.Parallel()
 	messages := ParseJSON(`[{"role":"assistant","blocks":[{"type":"tool_use","tool_id":"write","name":"write_file","input":{"ratio":0.12345678901234567890123456789}}]}]`)
 	original := PrintJSONUnformatted(messages.At(0))
 	if MessageHistoryRepair(messages) != 1 {
@@ -64,6 +66,7 @@ func TestMissingResultIsDiagnosticNotCancellation(t *testing.T) {
 }
 
 func TestCanonicalRepairRefusalPreservesInput(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		`[{"role":"assistant","tool_calls":[]}]`,
 		`[{"type":"function_call","call_id":"a","name":"Read","arguments":"{}"}]`,
@@ -82,6 +85,7 @@ func TestCanonicalRepairRefusalPreservesInput(t *testing.T) {
 	}
 }
 func TestCanonicalRepairRetainsOpaqueBlocks(t *testing.T) {
+	t.Parallel()
 	messages := ParseJSON(`[{"role":"assistant","blocks":[{"type":"thinking","text":"private","signature":"opaque-signature"},{"type":"tool_use","tool_id":"a","name":"Read","input":{"id":9007199254740993,"ratio":0.12345678901234567890123456789}}]}]`)
 	before := PrintJSONUnformatted(messages.At(0))
 	if got := MessageHistoryRepair(messages); got != 1 {
@@ -93,6 +97,7 @@ func TestCanonicalRepairRetainsOpaqueBlocks(t *testing.T) {
 }
 
 func TestCanonicalRepairReusedIDs(t *testing.T) {
+	t.Parallel()
 	messages := ParseJSON(`[
 		{"role":"assistant","blocks":[{"type":"thinking","text":"reason","signature":"sig"},{"type":"tool_use","tool_id":"same","name":"read_file","input":{}}]},
 		{"role":"tool","blocks":[{"type":"tool_result","tool_id":"same","content":"ok","is_error":false}]},
@@ -115,6 +120,7 @@ func TestCanonicalRepairReusedIDs(t *testing.T) {
 }
 
 func TestCanonicalRepairHasNoLegacyCallOrNameTruncation(t *testing.T) {
+	t.Parallel()
 	blocks := NewArray()
 	for i := 0; i < 40; i++ {
 		id := strings.Repeat("opaque-", 90) + string(rune('A'+i))
@@ -141,6 +147,7 @@ func TestCanonicalRepairHasNoLegacyCallOrNameTruncation(t *testing.T) {
 }
 
 func TestCanonicalTransformsRefuseNativeShapes(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		`[{"role":"user","content":"native"}]`,
 		`[{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Read","input":{}}]}]`,

@@ -27,6 +27,7 @@ func decodeReviewVerdict(t *testing.T, b []byte) (uint32, string) {
 }
 
 func TestReviewEvidenceStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	request := reviewRequest("validate", "No uncommitted diff exists.", reviewFlagWorktreeDirty)
 	response, status := handleReviewEvidence(ring.ModuleInvocation{}, request)
 	if status != ring.ModuleStatusOK {
@@ -45,6 +46,7 @@ func TestReviewEvidenceStageRoundTrip(t *testing.T) {
 // A role that is guarded but not snippet-checked, with no contradiction: the
 // caller gets "guarded, nothing to do", which is different from "not guarded".
 func TestReviewEvidenceStageDistinguishesGuardedFromChecked(t *testing.T) {
+	t.Parallel()
 	response, status := handleReviewEvidence(ring.ModuleInvocation{},
 		reviewRequest("diagnose", "a quote from an old log", 0))
 	if status != ring.ModuleStatusOK {
@@ -63,6 +65,7 @@ func TestReviewEvidenceStageDistinguishesGuardedFromChecked(t *testing.T) {
 }
 
 func TestReviewEvidenceStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := reviewRequest("review", "a report", 0)
 
 	badMagic := append([]byte(nil), good...)
@@ -100,6 +103,7 @@ func TestReviewEvidenceStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestReviewEvidenceStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	request := reviewRequest("review", "a report", 0)
 	if _, status := handleReviewEvidence(ring.ModuleInvocation{DeadlineNS: 1}, request); status != ring.ModuleStatusCancelled {
 		t.Errorf("want Cancelled, got %v", status)
@@ -107,6 +111,7 @@ func TestReviewEvidenceStageHonoursCancellation(t *testing.T) {
 }
 
 func TestReviewEvidencePolicyOnly(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		role string
 		want uint32

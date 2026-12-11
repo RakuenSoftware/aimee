@@ -138,6 +138,7 @@ func completionCollect(rows *sessionIRHistoryRows) ([][]string, error) {
 	return values, nil
 }
 func TestHistoryCompletionBoundedPageContinuationAndBytes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                    string
 		after                   uint64
@@ -178,6 +179,7 @@ func TestHistoryCompletionBoundedPageContinuationAndBytes(t *testing.T) {
 	}
 }
 func TestHistoryCompletionMalformedMarkerAndFailuresAreWholeErrors(t *testing.T) {
+	t.Parallel()
 	good := []any{"1", "turn", "owner", "event", "payload", true}
 	for _, tc := range []struct {
 		name string

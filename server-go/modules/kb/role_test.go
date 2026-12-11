@@ -8,6 +8,7 @@ import (
 )
 
 func TestIdentityAndConflictingRole(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	original, err := identity.Ensure(home, "kb")
 	if err != nil {

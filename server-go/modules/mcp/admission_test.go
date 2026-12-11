@@ -13,6 +13,7 @@ import (
 // to run and waits; nothing is spawned before a verdict.
 
 func TestPendingPluginIsNotStartedAndIsReported(t *testing.T) {
+	t.Parallel()
 	m := New("github", PermDangerous)
 	// A command that would fail loudly if it were ever actually executed.
 	m.SetPending([]string{"/nonexistent/should-never-run", "--x"}, "", PermDangerous)
@@ -39,6 +40,7 @@ func TestPendingPluginIsNotStartedAndIsReported(t *testing.T) {
 }
 
 func TestRefusalStopsThePluginFromEverStarting(t *testing.T) {
+	t.Parallel()
 	argv := []string{"/nonexistent/should-never-run"}
 	m := New("github", PermDangerous)
 	m.SetPending(argv, "", PermDangerous)
@@ -68,6 +70,7 @@ func TestRefusalStopsThePluginFromEverStarting(t *testing.T) {
 }
 
 func TestAdmissionMustMatchTheArgvThatWasScanned(t *testing.T) {
+	t.Parallel()
 	// Without binding the verdict to a hash of the argv, a module could report a
 	// benign command, collect an admit, and then spawn something else -- the gate
 	// would have scanned a string that never ran.
@@ -85,6 +88,7 @@ func TestAdmissionMustMatchTheArgvThatWasScanned(t *testing.T) {
 }
 
 func TestAZeroedVerdictIsNotAnAdmit(t *testing.T) {
+	t.Parallel()
 	// A zeroed buffer must not read as "admitted".
 	argv := []string{"/nonexistent/should-never-run"}
 	m := New("github", PermDangerous)
@@ -102,6 +106,7 @@ func TestAZeroedVerdictIsNotAnAdmit(t *testing.T) {
 }
 
 func TestAModuleWithNoPendingPluginDeclaresNormally(t *testing.T) {
+	t.Parallel()
 	// The pending path must not change a module that was handed a live client
 	// directly (the ordinary attached case).
 	m := attached(t, "github", &fakePlugin{tools: []Tool{{Name: "ok"}}})
@@ -120,6 +125,7 @@ func TestAModuleWithNoPendingPluginDeclaresNormally(t *testing.T) {
 // --- permission ceiling ---
 
 func TestParsePermissionMirrorsTheCTaxonomy(t *testing.T) {
+	t.Parallel()
 	// plugin_permission_from_str() in src/plugin.c: anything unrecognised is
 	// READ, so a typo cannot widen what a plugin may do.
 	cases := map[string]Permission{
@@ -134,6 +140,7 @@ func TestParsePermissionMirrorsTheCTaxonomy(t *testing.T) {
 }
 
 func TestToolPermissionReadsMCPAnnotations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		ann  string
@@ -157,6 +164,7 @@ func TestToolPermissionReadsMCPAnnotations(t *testing.T) {
 }
 
 func TestCeilingKeepsOverPrivilegedToolsUndeclared(t *testing.T) {
+	t.Parallel()
 	tools := []Tool{
 		{Name: "safe_read", Annotations: []byte(`{"readOnlyHint":true}`)},
 		{Name: "ordinary"},
@@ -193,6 +201,7 @@ func TestCeilingKeepsOverPrivilegedToolsUndeclared(t *testing.T) {
 }
 
 func TestAnUndeclaredOverPrivilegedToolIsAlsoUncallable(t *testing.T) {
+	t.Parallel()
 	// Defence in depth: a tool held back by the ceiling must not be reachable
 	// through the invoke path either.
 	plugin := &fakePlugin{tools: []Tool{

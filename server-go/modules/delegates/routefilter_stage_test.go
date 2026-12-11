@@ -70,6 +70,7 @@ func callRouteFilter(t *testing.T, agents []RouteAgent, caps uint32, minContext 
 }
 
 func TestRouteFilterStageCarriesTheDecision(t *testing.T) {
+	t.Parallel()
 	vision := capableAgent()
 	textOnly := capableAgent()
 	textOnly.CapFlags = ModelCapTools
@@ -83,6 +84,7 @@ func TestRouteFilterStageCarriesTheDecision(t *testing.T) {
 // The fleet-wide part has to survive the wire, including the flag saying it
 // happened and the caps that were actually enforced.
 func TestRouteFilterStageReportsRelaxation(t *testing.T) {
+	t.Parallel()
 	textOnly := capableAgent()
 	textOnly.CapFlags = ModelCapTools
 
@@ -101,6 +103,7 @@ func TestRouteFilterStageReportsRelaxation(t *testing.T) {
 // Every context source has to arrive intact, or an agent is judged on a window
 // it does not have.
 func TestRouteFilterStageCarriesEveryContextSource(t *testing.T) {
+	t.Parallel()
 	cliOnly := RouteAgent{Enabled: true, HasRole: true, ToolsEnabled: true, CLIContext: 128000}
 	if got := callRouteFilter(t, []RouteAgent{cliOnly}, 0, 100000, false); got.Kept != 1 {
 		t.Errorf("the CLI-declared window did not reach the rule: %+v", got)
@@ -117,6 +120,7 @@ func TestRouteFilterStageCarriesEveryContextSource(t *testing.T) {
 }
 
 func TestRouteFilterStageCarriesDropDeprecated(t *testing.T) {
+	t.Parallel()
 	old := capableAgent()
 	old.Deprecated = true
 	if got := callRouteFilter(t, []RouteAgent{old}, 0, 0, true); got.Kept != 0 {
@@ -128,6 +132,7 @@ func TestRouteFilterStageCarriesDropDeprecated(t *testing.T) {
 }
 
 func TestRouteFilterStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := routeFilterRequest([]RouteAgent{capableAgent()}, ModelCapTools, 0, false)
 
 	cases := map[string][]byte{
@@ -162,6 +167,7 @@ func TestRouteFilterStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestRouteFilterStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageRouteFilter, DeadlineNS: 1}
 	request := routeFilterRequest([]RouteAgent{capableAgent()}, ModelCapTools, 0, false)
 	if _, status := Handle(invocation, request); status != ring.ModuleStatusCancelled {

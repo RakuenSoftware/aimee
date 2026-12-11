@@ -9,6 +9,7 @@ import (
 )
 
 func TestConfiguredForgeHandlesURLAndSocketIndependently(t *testing.T) {
+	t.Parallel()
 	if forge, err := configuredForge("", "/tmp/aimee-forge.sock"); err != nil || forge == nil {
 		t.Fatalf("socket-only forge = %T, %v", forge, err)
 	}
@@ -24,6 +25,7 @@ func TestConfiguredForgeHandlesURLAndSocketIndependently(t *testing.T) {
 // Workflow control is admitted by the host and carried only by the private
 // module stage. No caller-controlled HTTP identity headers may bypass it.
 func TestControlPlaneUsesOnlyAuthenticatedModuleIngress(t *testing.T) {
+	t.Parallel()
 	_, testFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("locate test source")

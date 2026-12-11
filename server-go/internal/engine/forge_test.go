@@ -13,6 +13,7 @@ import (
 )
 
 func TestHTTPForgeExecuteUsesUnixResourcePlane(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "forge.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -50,6 +51,7 @@ func TestHTTPForgeExecuteUsesUnixResourcePlane(t *testing.T) {
 }
 
 func TestHTTPForgeIdentityUsesSealedResourcePlaneResult(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "forge.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -82,6 +84,7 @@ func TestHTTPForgeIdentityUsesSealedResourcePlaneResult(t *testing.T) {
 }
 
 func TestHTTPForgeIdentityReportsMissingPair(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "forge.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -103,6 +106,7 @@ func TestHTTPForgeIdentityReportsMissingPair(t *testing.T) {
 }
 
 func TestHTTPForgePushRejectsUnmanagedBranchAndMismatchedOrigin(t *testing.T) {
+	t.Parallel()
 	forge := &HTTPForge{}
 	if err := forge.Push(t.Context(), t.TempDir(), t.TempDir(), "main"); err == nil ||
 		!strings.Contains(err.Error(), "unmanaged branch") {
@@ -128,6 +132,7 @@ func TestHTTPForgePushRejectsUnmanagedBranchAndMismatchedOrigin(t *testing.T) {
 }
 
 func TestHTTPForgeOpenCarriesCompleteDraftHandoff(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "forge.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -176,6 +181,7 @@ func TestHTTPForgeOpenCarriesCompleteDraftHandoff(t *testing.T) {
 }
 
 func TestPullNumber(t *testing.T) {
+	t.Parallel()
 	for _, input := range []string{"42", "https://github.com/acme/repo/pull/42"} {
 		number, err := pullNumber(input)
 		if err != nil || number != 42 {
@@ -188,6 +194,7 @@ func TestPullNumber(t *testing.T) {
 }
 
 func TestMergeErrIsConflict(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error

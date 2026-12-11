@@ -26,6 +26,7 @@ func (missingGitIdentityRunner) Run(context.Context, StepRequest) (StepResult, e
 }
 
 func TestRunnerCrashCannotAbandonOrCrashControlPlane(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	workflowDir := filepath.Join(root, "workflows")
 	if err := os.MkdirAll(workflowDir, 0o700); err != nil {
@@ -81,6 +82,7 @@ func TestRunnerCrashCannotAbandonOrCrashControlPlane(t *testing.T) {
 }
 
 func TestMissingGitIdentityParksWithoutTransientRetry(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	workflowDir := filepath.Join(root, "workflows")
 	if err := os.MkdirAll(workflowDir, 0o700); err != nil {

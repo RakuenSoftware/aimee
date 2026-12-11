@@ -100,6 +100,7 @@ func decodeLaunchResponse(t *testing.T, b []byte) launchResp {
 }
 
 func TestLaunchPlanStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	req := newLaunchReq(4, "delegate_plan_v1", "a plan").
 		missing().
 		packets(2).
@@ -132,6 +133,7 @@ func TestLaunchPlanStageRoundTrip(t *testing.T) {
 // A rejected plan still round-trips: the caller needs the reason, and must get
 // no steps or tasks to write.
 func TestLaunchPlanStageCarriesTheRefusal(t *testing.T) {
+	t.Parallel()
 	req := newLaunchReq(0, "delegate_plan_v2", "a plan").missing().packets(0)
 	response, status := handleLaunchPlan(ring.ModuleInvocation{}, req.bytes())
 	if status != ring.ModuleStatusOK {
@@ -147,6 +149,7 @@ func TestLaunchPlanStageCarriesTheRefusal(t *testing.T) {
 }
 
 func TestLaunchPlanStageReportsRepairsAndWarnings(t *testing.T) {
+	t.Parallel()
 	req := newLaunchReq(0, "delegate_plan_v1", "a plan").
 		missing().
 		packets(1).
@@ -174,6 +177,7 @@ func TestLaunchPlanStageReportsRepairsAndWarnings(t *testing.T) {
 // refused outright. Launching the part that parsed would create a job missing
 // packets nobody noticed were dropped.
 func TestLaunchPlanStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := newLaunchReq(1, "delegate_plan_v1", "a plan").
 		missing().
 		packets(1).
@@ -215,6 +219,7 @@ func TestLaunchPlanStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestLaunchPlanStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	req := newLaunchReq(1, "delegate_plan_v1", "a plan").missing().packets(0).bytes()
 	// An expired deadline is a cancellation: a plan decided after its caller
 	// stopped waiting would be written by nobody.

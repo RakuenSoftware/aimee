@@ -44,6 +44,7 @@ import (
 // still be wrong, because outside its directory the thing it checks against does
 // not exist. Zero hits is not a licence. The question is per guard.
 func TestEveryOperationChecksItsFieldCount(t *testing.T) {
+	t.Parallel()
 	// The arity table, made explicit. This is the same information as the
 	// scattered len(cells) checks, in one place where it can be compared
 	// against behaviour instead of read.
@@ -136,6 +137,7 @@ func TestEveryOperationChecksItsFieldCount(t *testing.T) {
 // dead, and a served operation missing from the table would have every width
 // treated as illegitimate and so never checked against its real shape.
 func TestTheArityTableDescribesRealOperations(t *testing.T) {
+	t.Parallel()
 	m := moduleOver(t, newRegistry(t, "A", "B"))
 	for _, tc := range []struct {
 		stage, op uint32

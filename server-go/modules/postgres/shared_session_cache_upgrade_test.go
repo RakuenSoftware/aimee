@@ -18,6 +18,7 @@ const historicalRuntime16SHA = "4acb2d3cde8a2c8416a47826e6b7e070b3e60d40a6324066
 const historicalRuntime16Checksum = "2fb3ca4622fc18a498d7b19b8cac8b5828493bfeff7c647f25f661e2fbf855f6"
 
 func TestSessionCacheMigrationHistoryAppendOnly(t *testing.T) {
+	t.Parallel()
 	history, err := families.Migrations()
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestSessionCacheMigrationHistoryAppendOnly(t *testing.T) {
 }
 
 func TestSharedSessionCacheUpgradeVerifiesHistoryAndRetainsLegacyRows(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

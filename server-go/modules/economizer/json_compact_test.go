@@ -12,6 +12,7 @@ import (
 // the successes: this compactor runs over authenticated tool output, so its
 // acceptance set is a security surface, not a convenience.
 func TestJSONCompactMatchesC(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   string
@@ -69,6 +70,7 @@ func TestJSONCompactMatchesC(t *testing.T) {
 }
 
 func TestJSONCompactLimits(t *testing.T) {
+	t.Parallel()
 	if _, res := JSONCompact(make([]byte, JSONMaxInput+1)); res != JSONTooLarge {
 		t.Errorf("over-size input = %v, want JSONTooLarge", res)
 	}
@@ -85,6 +87,7 @@ func TestJSONCompactLimits(t *testing.T) {
 }
 
 func TestJSONResultStrings(t *testing.T) {
+	t.Parallel()
 	cases := map[JSONResult]string{
 		JSONOK: "ok", JSONInvalidArgument: "invalid_argument", JSONTooLarge: "too_large",
 		JSONTooDeep: "too_deep", JSONInvalidUTF8: "invalid_utf8",
@@ -101,6 +104,7 @@ func TestJSONResultStrings(t *testing.T) {
 // Nothing is emitted for a document that fails validation — the copy pass runs
 // only after the whole document is proven well-formed.
 func TestJSONCompactEmitsNothingOnFailure(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{`{"a":1,"a":2}`, `{"a":1} x`, `{"a":`} {
 		out, res := JSONCompact([]byte(bad))
 		if res == JSONOK || out != nil {

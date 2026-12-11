@@ -29,6 +29,7 @@ func (c *recoveryConfig) RemoveModelConcurrency(id string) error {
 	return nil
 }
 func TestConcurrencyProjectionRecoversAndSnapshotRevisionRemainsUsable(t *testing.T) {
+	t.Parallel()
 	m, home, vault := manager(t)
 	cfg := &recoveryConfig{fail: true, limits: map[string]int{}}
 	m.SetConfig(cfg)

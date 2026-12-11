@@ -11,6 +11,7 @@ import (
 )
 
 func TestRequestBudgetAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, limits string
 		size         uint64
@@ -78,6 +79,7 @@ func policyBudgetFrame(route uint16, size uint64, limits, policy string) []byte 
 }
 
 func TestInheritedProviderRequestAdmission(t *testing.T) {
+	t.Parallel()
 	const policy = `{"schema_version":1,"max_request_bytes":3}`
 	for _, tc := range []struct {
 		name, limits, policy string
@@ -120,6 +122,7 @@ func TestInheritedProviderRequestAdmission(t *testing.T) {
 }
 
 func TestRequestBudgetPolicyFrameRefusals(t *testing.T) {
+	t.Parallel()
 	const policy = `{"schema_version":1,"max_request_bytes":3}`
 	valid := policyBudgetFrame(1, 3, "", policy)
 	frames := [][]byte{valid[:55], policyBudgetFrame(1, 3, "", ""), policyBudgetFrame(1, 3, strings.Repeat(" ", 1025), policy), policyBudgetFrame(1, 3, "", strings.Repeat(" ", 1025)), append(bytes.Clone(valid), 0)}
@@ -139,6 +142,7 @@ func TestRequestBudgetPolicyFrameRefusals(t *testing.T) {
 }
 
 func TestRequestBudgetStageCommitment(t *testing.T) {
+	t.Parallel()
 	handler := NewHandler()
 	for route := uint16(1); route <= 3; route++ {
 		for _, size := range []uint64{0, 3, 4} {
@@ -172,6 +176,7 @@ func TestRequestBudgetStageCommitment(t *testing.T) {
 }
 
 func TestRequestBudgetMalformedFrames(t *testing.T) {
+	t.Parallel()
 	valid := budgetFrame(1, 3, `{"schema_version":1,"max_request_bytes":3}`)
 	frames := [][]byte{nil, valid[:51], budgetFrame(0, 3, "{}"), budgetFrame(4, 3, "{}"), budgetFrame(1, 3, ""), budgetFrame(1, 3, strings.Repeat(" ", 1025)), append(bytes.Clone(valid), 0)}
 	for _, offset := range []int{0, 4, 48} {
@@ -188,6 +193,7 @@ func TestRequestBudgetMalformedFrames(t *testing.T) {
 }
 
 func TestRequestBudgetCancelled(t *testing.T) {
+	t.Parallel()
 	frame := budgetFrame(1, 3, `{"schema_version":1,"max_request_bytes":3}`)
 	out, status := NewHandler()(ring.ModuleInvocation{StageID: StageRequestBudget, DeadlineNS: 1}, frame)
 	if status != ring.ModuleStatusCancelled || out != nil {

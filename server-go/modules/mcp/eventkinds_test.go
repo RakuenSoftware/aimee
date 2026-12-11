@@ -20,6 +20,7 @@ import (
 func canonicalKind(ref, stage uint32) uint32 { return 4096 + ref*256 + stage }
 
 func TestEventKindsFollowTheCanonicalRule(t *testing.T) {
+	t.Parallel()
 	for _, ref := range []uint32{PluginRefFirst, PluginRefFirst + 1, PluginRefLimit - 1} {
 		invoke, declare, err := EventKinds(ref)
 		if err != nil {
@@ -76,6 +77,7 @@ func highestCanonicalRef(t *testing.T) uint32 {
 // The retired plugin range started at 11264 and squatted postgres, kb_store and the
 // store module.
 func TestPluginKindsCannotLandInACanonicalModuleBlock(t *testing.T) {
+	t.Parallel()
 	highestCanonicalRef := highestCanonicalRef(t)
 	firstPluginKind := canonicalKind(PluginRefFirst, 0)
 	lastCanonicalKind := canonicalKind(highestCanonicalRef, 255)
@@ -106,6 +108,7 @@ func TestPluginKindsCannotLandInACanonicalModuleBlock(t *testing.T) {
 }
 
 func TestEventKindsDoNotOverlapBetweenInstances(t *testing.T) {
+	t.Parallel()
 	seen := map[uint32]uint32{}
 	for ref := PluginRefFirst; ref < PluginRefLimit; ref++ {
 		invoke, declare, err := EventKinds(ref)
@@ -122,6 +125,7 @@ func TestEventKindsDoNotOverlapBetweenInstances(t *testing.T) {
 }
 
 func TestEventKindsRefusesRefsOutsideTheBand(t *testing.T) {
+	t.Parallel()
 	// 28, 29 and 30 are postgres, kb_store and aimee. A plugin instance must never be
 	// able to derive kinds from a canonical module's ref.
 	for _, ref := range []uint32{0, 1, 28, 29, 30, PluginRefFirst - 1, PluginRefLimit,

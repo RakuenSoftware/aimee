@@ -6,6 +6,7 @@ import (
 )
 
 func TestUnguardedRolesAreLeftAlone(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"code", "execute", "explain", "plan", ""} {
 		v := JudgeReviewEvidence(ReviewEvidenceFacts{
 			Role: role, Response: "the working tree is clean", WorktreeDirty: true,
@@ -20,6 +21,7 @@ func TestUnguardedRolesAreLeftAlone(t *testing.T) {
 // history, logs, and code that has since moved, and holding those citations to
 // the current checkout would fail correct work.
 func TestOnlySomeGuardedRolesGetTheSnippetCheck(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"review", "validate", "test", "check"} {
 		v := JudgeReviewEvidence(ReviewEvidenceFacts{Role: role, Response: "a report"})
 		if !v.Guarded || !v.CheckSnippets {
@@ -40,6 +42,7 @@ func TestOnlySomeGuardedRolesGetTheSnippetCheck(t *testing.T) {
 // A caller-supplied target IS the evidence, so there is no checkout to drift
 // against. Guarding here would penalise a correct review of the pasted diff.
 func TestACallerSuppliedTargetDisablesTheGuard(t *testing.T) {
+	t.Parallel()
 	v := JudgeReviewEvidence(ReviewEvidenceFacts{
 		Role:           "review",
 		Response:       "there is nothing to review",
@@ -52,6 +55,7 @@ func TestACallerSuppliedTargetDisablesTheGuard(t *testing.T) {
 }
 
 func TestAnEmptyResponseIsNotJudged(t *testing.T) {
+	t.Parallel()
 	v := JudgeReviewEvidence(ReviewEvidenceFacts{Role: "review", WorktreeDirty: true})
 	if v.Guarded {
 		t.Errorf("nothing to read, nothing to judge: %+v", v)
@@ -63,6 +67,7 @@ func TestAnEmptyResponseIsNotJudged(t *testing.T) {
 // contradiction against a dirty one. The claim is not wrong by itself -- it is
 // wrong only next to the fact.
 func TestPortedCleanClaimAgainstACleanThenDirtyWorktree(t *testing.T) {
+	t.Parallel()
 	const response = "No uncommitted diff exists. The working tree is clean."
 
 	clean := JudgeReviewEvidence(ReviewEvidenceFacts{Role: "review", Response: response})
@@ -84,6 +89,7 @@ func TestPortedCleanClaimAgainstACleanThenDirtyWorktree(t *testing.T) {
 // The claim is matched case-insensitively, and the C fixture's own wording
 // ("No uncommitted diff exists.") only matches because of that.
 func TestClaimMatchingIgnoresCase(t *testing.T) {
+	t.Parallel()
 	for _, response := range []string{
 		"NO UNCOMMITTED DIFF EXISTS",
 		"The Working Tree Is Clean",
@@ -103,6 +109,7 @@ func TestClaimMatchingIgnoresCase(t *testing.T) {
 // A dirty worktree alone is not drift: a report that says nothing about whether
 // there was a diff has not contradicted anything.
 func TestADirtyWorktreeAloneIsNotDrift(t *testing.T) {
+	t.Parallel()
 	v := JudgeReviewEvidence(ReviewEvidenceFacts{
 		Role:          "review",
 		Response:      "Finding: the parser drops a NUL. Location: src/a.c:12",

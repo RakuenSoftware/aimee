@@ -15,6 +15,7 @@ import (
 )
 
 func TestExecutionGradeRecallRequiresHost(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	frame, err := wire.EncodeFields(opExecutionTestGradeRecall, []string{"operator", "project", ""})
 	if err != nil {
@@ -33,6 +34,7 @@ func TestExecutionGradeRecallRequiresHost(t *testing.T) {
 }
 
 func TestExecutionGradeRecallPostgresNextRunScopeAndErasure(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

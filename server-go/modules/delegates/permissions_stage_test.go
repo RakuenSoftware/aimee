@@ -61,6 +61,7 @@ func decodePermissionsFull(t *testing.T, b []byte) (map[string]decodedGrant, []s
 }
 
 func TestPermissionsStageAnswersFromTheBuiltInTable(t *testing.T) {
+	t.Parallel()
 	response, status := handlePermissions(ring.ModuleInvocation{}, newPermReq("review", false).bytes())
 	if status != ring.ModuleStatusOK {
 		t.Fatalf("status %v", status)
@@ -80,6 +81,7 @@ func TestPermissionsStageAnswersFromTheBuiltInTable(t *testing.T) {
 
 // Scopes and the operator's enforcement point survive the trip.
 func TestPermissionsStageCarriesScopesAndPoints(t *testing.T) {
+	t.Parallel()
 	request := newPermReq("custom", true).definition(`---
 permissions:
   - name: repo_write
@@ -115,6 +117,7 @@ permissions:
 
 // The answer the caller must not have to ask twice for.
 func TestPermissionsStageReportsWhatNothingEnforces(t *testing.T) {
+	t.Parallel()
 	request := newPermReq("custom", true).definition("permissions:\n  - tools\n  - deploy\n").bytes()
 
 	response, status := handlePermissions(ring.ModuleInvocation{}, request)
@@ -134,6 +137,7 @@ func TestPermissionsStageReportsWhatNothingEnforces(t *testing.T) {
 // A definition granting nothing is a powerless role. No definition falls back to
 // the built-in. The wire has to keep those apart.
 func TestAnEmptyDefinitionIsNotTheSameAsNoDefinition(t *testing.T) {
+	t.Parallel()
 	empty, status := handlePermissions(ring.ModuleInvocation{},
 		newPermReq("code", true).definition("permissions:\n").bytes())
 	if status != ring.ModuleStatusOK {
@@ -150,6 +154,7 @@ func TestAnEmptyDefinitionIsNotTheSameAsNoDefinition(t *testing.T) {
 }
 
 func TestPermissionsStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := newPermReq("review", false).bytes()
 
 	badMagic := append([]byte(nil), good...)
@@ -190,6 +195,7 @@ func TestPermissionsStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestPermissionsStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	request := newPermReq("review", false).bytes()
 	if _, status := handlePermissions(ring.ModuleInvocation{DeadlineNS: 1}, request); status != ring.ModuleStatusCancelled {
 		t.Errorf("want Cancelled, got %v", status)

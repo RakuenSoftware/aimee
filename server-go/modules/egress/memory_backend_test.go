@@ -7,6 +7,7 @@ import (
 )
 
 func TestRetiredMemoryBackendHasNoNetworkOrCredentialAdmission(t *testing.T) {
+	t.Parallel()
 	target, _ := url.Parse("http://legacy-memory:8097/v1/rank")
 	for _, ref := range []uint32{MemoryClientRef, ProvidersClientRef, GitClientRef} {
 		for _, method := range []string{"GET", "POST", "DELETE"} {

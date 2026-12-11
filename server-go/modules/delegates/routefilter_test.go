@@ -13,6 +13,7 @@ func capableAgent() RouteAgent {
 // The agent's own tools setting overrides the catalog in BOTH directions: a
 // capable model on an agent with tools off cannot serve a packet needing tools.
 func TestToolsSettingOverridesTheCatalog(t *testing.T) {
+	t.Parallel()
 	a := capableAgent()
 	a.ToolsEnabled = false
 	if AgentMeetsFilter(a, ModelCapTools, 0, false) {
@@ -29,6 +30,7 @@ func TestToolsSettingOverridesTheCatalog(t *testing.T) {
 // Precedence, most specific first. The CLI window exists because a tmux-CLI
 // agent carries no model to resolve one from, and it must not shadow a real one.
 func TestEffectiveContextPrecedence(t *testing.T) {
+	t.Parallel()
 	a := RouteAgent{HaveCap: true, OverrideContext: 111, CatalogContext: 222, CLIContext: 333}
 	if got := EffectiveContext(a); got != 111 {
 		t.Errorf("override should win, got %d", got)
@@ -53,6 +55,7 @@ func TestEffectiveContextPrecedence(t *testing.T) {
 }
 
 func TestMinContextIsEnforced(t *testing.T) {
+	t.Parallel()
 	a := capableAgent()
 	a.CatalogContext = 8000
 	if AgentMeetsFilter(a, 0, 200000, false) {
@@ -69,6 +72,7 @@ func TestMinContextIsEnforced(t *testing.T) {
 }
 
 func TestDeprecatedIsDroppedOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	a := capableAgent()
 	a.Deprecated = true
 	if AgentMeetsFilter(a, 0, 0, true) {
@@ -88,6 +92,7 @@ func TestDeprecatedIsDroppedOnlyWhenAsked(t *testing.T) {
 // so requiring it can wipe out a fleet over a filename. If dropping it leaves
 // somebody, it is dropped.
 func TestModalityIsRelaxedRatherThanFailingTheFleet(t *testing.T) {
+	t.Parallel()
 	textOnly := RouteAgent{
 		Enabled: true, HasRole: true,
 		CapFlags: ModelCapTools, HaveCap: true, ToolsEnabled: true, CatalogContext: 200000,
@@ -108,6 +113,7 @@ func TestModalityIsRelaxedRatherThanFailingTheFleet(t *testing.T) {
 // Relaxation only fires when it CHANGES the outcome. With a capable agent
 // present, the modality requirement stands and the incapable one is dropped.
 func TestModalityStandsWhenSomethingSatisfiesIt(t *testing.T) {
+	t.Parallel()
 	vision := capableAgent()
 	textOnly := capableAgent()
 	textOnly.CapFlags = ModelCapTools
@@ -127,6 +133,7 @@ func TestModalityStandsWhenSomethingSatisfiesIt(t *testing.T) {
 // The HARD requirements are asserted by the caller, not inferred, so they are
 // never relaxed -- an empty fleet is the correct answer there.
 func TestHardRequirementsAreNeverRelaxed(t *testing.T) {
+	t.Parallel()
 	small := capableAgent()
 	small.CatalogContext = 8000
 
@@ -143,6 +150,7 @@ func TestHardRequirementsAreNeverRelaxed(t *testing.T) {
 // Agents that are disabled or lack the role were never candidates, and the
 // filter must not resurrect them.
 func TestNonCandidatesAreNeverKept(t *testing.T) {
+	t.Parallel()
 	disabled := capableAgent()
 	disabled.Enabled = false
 	wrongRole := capableAgent()
@@ -160,6 +168,7 @@ func TestNonCandidatesAreNeverKept(t *testing.T) {
 
 // Nothing to enforce: every candidate stands, and no work is done.
 func TestNoRequirementsKeepsEveryCandidate(t *testing.T) {
+	t.Parallel()
 	a, b := capableAgent(), capableAgent()
 	b.CapFlags = 0
 	b.HaveCap = false
@@ -173,6 +182,7 @@ func TestNoRequirementsKeepsEveryCandidate(t *testing.T) {
 // No candidate for the role is not this rule's refusal to phrase: the caller
 // has a better message for it.
 func TestNoCandidatesIsEmptyRatherThanRelaxed(t *testing.T) {
+	t.Parallel()
 	none := capableAgent()
 	none.HasRole = false
 
@@ -183,6 +193,7 @@ func TestNoCandidatesIsEmptyRatherThanRelaxed(t *testing.T) {
 }
 
 func TestEmptyFleet(t *testing.T) {
+	t.Parallel()
 	got := RouteFilter(nil, ModelCapTools, 1000, true)
 	if got.Kept != 0 || len(got.Keep) != 0 {
 		t.Errorf("%+v, want nothing", got)

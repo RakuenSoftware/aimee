@@ -26,6 +26,7 @@ func inputAttachmentEvent(t *testing.T) string {
 	return string(v)
 }
 func TestInputAttachmentHostOnlyAndOrdinaryDeny(t *testing.T) {
+	t.Parallel()
 	body := inputAttachmentEvent(t)
 	fields := []string{"session-1", "12345678-1234-4234-8234-123456789abc", "turn-1", "actor", body}
 	for _, id := range []uint32{56, 57} {
@@ -109,6 +110,7 @@ func batchInput(body string) string {
 	return `{"schema_version":1,"begin":{"kind":"execution","payload":{"status":"running"}},"input":` + body + `}`
 }
 func TestInputAttachmentStableOperationReconcileNoInsert(t *testing.T) {
+	t.Parallel()
 	body := inputAttachmentEvent(t)
 	fields := []string{"session-1", "12345678-1234-4234-8234-123456789abc", "new-turn-after-restart", "actor", batchInput(body)}
 	makeq := func() *inputBatchFixture {
@@ -250,6 +252,7 @@ func originalHistorySeed(t *testing.T) *originalHistoryFixture {
 	return d
 }
 func TestInputAttachmentOrdinaryCheckpointCannotDrop(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{"[]", `[{"role":"user","blocks":[{"type":"text","text":"safe original"}]}]`} {
 		d := originalHistorySeed(t)
 		status, _ := sessCall(t, d, 28, []string{"session-1", "terminal", "turn-1", "actor", `{"kind":"execution","payload":{"status":"completed"}}`})
@@ -277,6 +280,7 @@ func TestInputAttachmentOrdinaryCheckpointCannotDrop(t *testing.T) {
 }
 
 func TestInputAttachmentOtherWritersAndReducerCannotDrop(t *testing.T) {
+	t.Parallel()
 	d := originalHistorySeed(t)
 	before := len(d.events)
 	for _, phase := range []string{`{"scope":"primary","phase":"commit","count":0}`, `{"scope":"primary","phase":"message","index":0,"message":{"role":"user","blocks":[]}}`} {
@@ -322,6 +326,7 @@ func TestInputAttachmentOtherWritersAndReducerCannotDrop(t *testing.T) {
 	}
 }
 func TestInputAttachmentLegacySourceFreeCheckpointStillWorks(t *testing.T) {
+	t.Parallel()
 	d := &originalHistoryFixture{sessDB: &sessDB{execRows: 1}}
 	status, _ := sessCall(t, d, 32, []string{"session-1", "legacy-cp", "primary", "actor", `[{"role":"user","blocks":[{"type":"text","text":"legacy safe"}]}]`})
 	if status != store.StatusOK {
@@ -333,6 +338,7 @@ func TestInputAttachmentLegacySourceFreeCheckpointStillWorks(t *testing.T) {
 	}
 }
 func TestInputAttachmentOrdinaryMessageCannotReplaceOriginal(t *testing.T) {
+	t.Parallel()
 	d := originalHistorySeed(t)
 	before := len(d.events)
 	status, _ := sessCall(t, d, 28, []string{"session-1", "overwrite-user", "turn-1", "actor", `{"kind":"message","message_id":"user","payload":{"role":"user","blocks":[{"type":"text","text":"safe original"}]}}`})
@@ -347,6 +353,7 @@ func TestInputAttachmentOrdinaryMessageCannotReplaceOriginal(t *testing.T) {
 }
 
 func TestInputAttachmentNewUUIDCannotReopenExistingTurn(t *testing.T) {
+	t.Parallel()
 	d := originalHistorySeed(t)
 	before := len(d.events)
 	uuid := "22345678-1234-4234-8234-123456789abc"
@@ -444,6 +451,7 @@ func expectSelectedInputs(t *testing.T, d *originalHistoryFixture, opcode uint32
 	}
 }
 func TestInputAttachmentSelectedCompletedAndRunningViews(t *testing.T) {
+	t.Parallel()
 	d, inputs := selectedInputPair(t)
 	expectSelectedInputs(t, d, 33, []string{"session-1", "primary", "actor", "turn-2"}, inputs[:1])
 	expectSelectedInputs(t, d, 35, []string{"session-1", "actor", "turn-2"}, inputs)
@@ -460,6 +468,7 @@ func TestInputAttachmentSelectedCompletedAndRunningViews(t *testing.T) {
 	}
 }
 func TestInputAttachmentActiveCheckpointRemainsIncluded(t *testing.T) {
+	t.Parallel()
 	d, inputs := selectedInputPair(t)
 	body, _ := json.Marshal(inputs)
 	status, _ := sessCall(t, d, 57, []string{"session-1", "checkpoint-second", "primary", "actor", "turn-2", string(body)})
@@ -476,6 +485,7 @@ func TestInputAttachmentActiveCheckpointRemainsIncluded(t *testing.T) {
 	expectSelectedInputs(t, d, 33, []string{"session-1", "primary", "actor", ""}, inputs)
 }
 func TestInputAttachmentSelectedViewCannotDropIncludedInputs(t *testing.T) {
+	t.Parallel()
 	for _, which := range []int{0, 1} {
 		t.Run(strconv.Itoa(which), func(t *testing.T) {
 			d, inputs := selectedInputPair(t)

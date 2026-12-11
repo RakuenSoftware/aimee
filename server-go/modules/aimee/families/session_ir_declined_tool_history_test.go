@@ -19,6 +19,7 @@ const declinedWrite = `{"kind":"message","message_id":"host-write-denial","paylo
 // A provider decline is an immutable observation. Only actual host denial
 // observations close its non-dispatched calls; failed status is not a tool result.
 func TestDeclinedToolIntentsReplayWithExactHostDenials(t *testing.T) {
+	t.Parallel()
 	for _, running := range []bool{false, true} {
 		t.Run(map[bool]string{false: "completed-history", true: "running-history"}[running], func(t *testing.T) {
 			db := newSessDB()
@@ -82,6 +83,7 @@ func TestDeclinedToolIntentsReplayWithExactHostDenials(t *testing.T) {
 }
 
 func TestFailedToolIntentHistoryDoesNotInventDenialOrSuccess(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	db.rows = runningHistoryRows([2]string{"declined", runningStart}, [2]string{"declined", runningUser}, [2]string{"declined", declinedIntent}, [2]string{"declined", declinedStop}, [2]string{"declined", declinedFailed})
 	status, cells, err := sessionIRHistoryLoad(context.Background(), db, []string{"s", "primary", "owner", ""})

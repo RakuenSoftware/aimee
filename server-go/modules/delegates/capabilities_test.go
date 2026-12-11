@@ -37,6 +37,7 @@ func capCall(t *testing.T, prompt string, tools bool) (uint32, int) {
 // actual audio file may. The bare word "audio" appears in any prompt about
 // building speech features and means nothing about what the model must decode.
 func TestAudioComesFromFileExtensionsNotTheWord(t *testing.T) {
+	t.Parallel()
 	describes := []string{
 		"Implement an STT (speech-to-text) dispatcher and audio routing module.",
 		"Add audio support to the gateway — implement the audio platform adapter.",
@@ -60,6 +61,7 @@ func TestAudioComesFromFileExtensionsNotTheWord(t *testing.T) {
 }
 
 func TestModalitiesAndContextAreInferredTogether(t *testing.T) {
+	t.Parallel()
 	long := "Analyze image screenshot.png and report pdf coverage. " + strings.Repeat("a", 20031)
 	caps, minContext := capCall(t, long, true)
 	for _, want := range []struct {
@@ -78,6 +80,7 @@ func TestModalitiesAndContextAreInferredTogether(t *testing.T) {
 // A short prompt must not constrain the window at all: filtering on it would
 // rule out models that would have been perfectly adequate.
 func TestShortPromptLeavesTheWindowUnconstrained(t *testing.T) {
+	t.Parallel()
 	if _, minContext := capCall(t, "fix the typo", false); minContext != 0 {
 		t.Errorf("min context = %d, want 0", minContext)
 	}
@@ -90,6 +93,7 @@ func TestShortPromptLeavesTheWindowUnconstrained(t *testing.T) {
 // Tools is the one capability that is asserted rather than inferred, so it must
 // not depend on the prompt.
 func TestToolsIsAssertedByTheCallerNotReadFromThePrompt(t *testing.T) {
+	t.Parallel()
 	if caps, _ := capCall(t, "", true); caps != CapTools {
 		t.Errorf("empty prompt with tools = %#x, want exactly CapTools", caps)
 	}
@@ -101,12 +105,14 @@ func TestToolsIsAssertedByTheCallerNotReadFromThePrompt(t *testing.T) {
 // Markdown image syntax appears in any diff or doc under review and never means
 // the model must decode an image.
 func TestMarkdownImageSyntaxIsNotAVisionTrigger(t *testing.T) {
+	t.Parallel()
 	if caps, _ := capCall(t, "review this diff: ![alt](docs/diagram)", false); caps&CapVision != 0 {
 		t.Error("markdown image syntax required vision")
 	}
 }
 
 func TestCapabilitiesRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	short := capRequest("x", false)[:capHeaderLen-1]
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageCapabilities}, short); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("truncated-header status = %d", status)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestCoordQueueMessageCustodyAndLegacyStorageImport(t *testing.T) {
+	t.Parallel()
 	original := ` {"role":"user","blocks":[{"type":"text","text":"look here"},{"type":"image","media_type":"image/png","media_ref":"https://fixture.invalid/a.png"}]} `
 	if got, ok := coordTaskMessage(original, false); !ok || got != original {
 		t.Fatalf("canonical bytes were changed or refused: %q", got)
@@ -55,6 +56,7 @@ func (q coordIRQuery) QueryRow(_ context.Context, sql string, args ...any) store
 }
 
 func TestCoordDispatchUsesStorageMarker(t *testing.T) {
+	t.Parallel()
 	canonicalText := ` {"role":"user","blocks":[{"type":"text","text":"task"}]} `
 	for _, tc := range []struct {
 		name            string
@@ -110,6 +112,7 @@ func TestCoordDispatchUsesStorageMarker(t *testing.T) {
 }
 
 func TestCoordNewWritesUseOnlyCanonicalColumn(t *testing.T) {
+	t.Parallel()
 	message := `{"role":"user","blocks":[{"type":"text","text":"task"}]}`
 	for _, tc := range []struct {
 		name, step, message string

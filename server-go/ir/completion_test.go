@@ -59,6 +59,7 @@ func completionCases() []completionCase {
 	return cases
 }
 func TestGeneralCompletionAndBusinessTextAreDistinct(t *testing.T) {
+	t.Parallel()
 	for _, c := range completionCases() {
 		t.Run(c.name, func(t *testing.T) {
 			if c.response.Complete() != c.complete || c.response.CompleteText() != c.text {
@@ -74,6 +75,7 @@ func TestGeneralCompletionAndBusinessTextAreDistinct(t *testing.T) {
 }
 
 func TestGeneralAndTextCompletionMatchProductionC(t *testing.T) {
+	t.Parallel()
 	bridge := cResponseBridge(t)
 	for _, c := range completionCases() {
 		t.Run(c.name, func(t *testing.T) {

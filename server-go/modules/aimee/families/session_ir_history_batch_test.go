@@ -58,6 +58,7 @@ func batchHistoryMessages(t *testing.T, n int) string {
 	return string(out)
 }
 func TestInputHistoryBatchBoundsRoundTripsExactReplayAndConflict(t *testing.T) {
+	t.Parallel()
 	d := newMeasuredHistoryBatch()
 	fields := []string{"s", "checkpoint", "primary", "actor", batchHistoryMessages(t, 8)}
 	status, _, err := sessionIRHistorySaveInputAuthorized(context.Background(), d, fields, true, true)
@@ -79,6 +80,7 @@ func TestInputHistoryBatchBoundsRoundTripsExactReplayAndConflict(t *testing.T) {
 	}
 }
 func TestInputHistoryBatchValidatesWholePayloadOwnerAndRecoveryBeforeMutation(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"malformed", "owner", "fence", "insert"} {
 		t.Run(mode, func(t *testing.T) {
 			d := newMeasuredHistoryBatch()

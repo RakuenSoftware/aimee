@@ -20,6 +20,7 @@ import (
 )
 
 func TestModelTLSCannotFollowCallerSelectedOriginOrPurpose(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, test := range []struct {
 		target, purpose string
@@ -45,6 +46,7 @@ func TestModelTLSCannotFollowCallerSelectedOriginOrPurpose(t *testing.T) {
 }
 
 func TestModelTLSRealHandshakeRequiresOwnerIdentity(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

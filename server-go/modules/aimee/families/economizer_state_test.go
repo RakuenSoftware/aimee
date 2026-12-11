@@ -78,6 +78,7 @@ func clientAgainst(t *testing.T, s blobStore) *wire.Client {
 // bytes. Kind 11777 is bound to one serving slot, so the swap from the C module
 // to this one is invisible to callers only if the frames match exactly.
 func TestClientRoundTripAgainstNativeModule(t *testing.T) {
+	t.Parallel()
 	client := clientAgainst(t, newMemStore())
 	ctx := context.Background()
 
@@ -97,6 +98,7 @@ func TestClientRoundTripAgainstNativeModule(t *testing.T) {
 // does it and the write is a single upsert. What callers must observe is
 // unchanged: a second save replaces rather than accumulates.
 func TestSaveReplacesRatherThanAccumulates(t *testing.T) {
+	t.Parallel()
 	backing := newMemStore()
 	client := clientAgainst(t, backing)
 	ctx := context.Background()
@@ -122,6 +124,7 @@ func TestSaveReplacesRatherThanAccumulates(t *testing.T) {
 // JSON does not parse, and a caller treating a short read as "no state" would
 // silently lose the conversation's page table.
 func TestOverLongStoredStateIsRefusedNotTruncated(t *testing.T) {
+	t.Parallel()
 	backing := newMemStore()
 	backing.rows["conv-1"] = strings.Repeat("x", StateMax)
 	client := clientAgainst(t, backing)
@@ -137,6 +140,7 @@ func TestOverLongStoredStateIsRefusedNotTruncated(t *testing.T) {
 }
 
 func TestSaveRefusesOverLongPayload(t *testing.T) {
+	t.Parallel()
 	backing := newMemStore()
 	handler := newHandler(backing)
 	// Past the client, which caps first -- the module may not trust a frame just
@@ -155,6 +159,7 @@ func TestSaveRefusesOverLongPayload(t *testing.T) {
 }
 
 func TestStoreFailureIsReportedInBandNotAsTransportError(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		fail string
@@ -182,6 +187,7 @@ func TestStoreFailureIsReportedInBandNotAsTransportError(t *testing.T) {
 // A bad key is a well-formed question with an answer, so it is reported in-band.
 // A malformed FRAME is not a question at all, so it is a bus-level refusal.
 func TestBadKeyIsInBandButMalformedFrameIsInvalidRequest(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(newMemStore())
 
 	response, status := handler(ring.ModuleInvocation{StageID: StageState},
@@ -210,6 +216,7 @@ func TestBadKeyIsInBandButMalformedFrameIsInvalidRequest(t *testing.T) {
 }
 
 func TestUnknownOpAndWrongStageAreRefused(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(newMemStore())
 	if _, status := handler(ring.ModuleInvocation{StageID: StageState},
 		encodeFrame(99, "conv-1", "")); status != ring.ModuleStatusInvalidRequest {

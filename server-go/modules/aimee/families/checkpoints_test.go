@@ -140,6 +140,7 @@ func cpCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []st
 // SELECTed the row back -- a rowid that is only correct because nothing else
 // was writing on that connection.
 func TestInsertReturnsTheStoredRowInOneStatement(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	db.row = &checkpoint{id: 42, taskID: 7, session: "sess", label: "before-edit",
 		snapshot: `{"n":1}`, createdAt: "2026-08-22 09:00:00"}
@@ -167,6 +168,7 @@ func TestInsertReturnsTheStoredRowInOneStatement(t *testing.T) {
 }
 
 func TestInsertRefusesABlankLabelOrBadTaskID(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		fields []string
@@ -190,6 +192,7 @@ func TestInsertRefusesABlankLabelOrBadTaskID(t *testing.T) {
 // The wire carries created_at as the same 'YYYY-MM-DD HH:MM:SS' UTC spelling
 // SQLite's datetime('now') produced, formatted from a TIMESTAMPTZ column.
 func TestCreatedAtIsFormattedAtTheBoundary(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	db.row = &checkpoint{id: 1, createdAt: "2026-08-22 09:00:00", label: "l"}
 	cpCall(t, db, opCheckpointInsert, []string{"l", "", "0", "{}"})
@@ -201,6 +204,7 @@ func TestCreatedAtIsFormattedAtTheBoundary(t *testing.T) {
 // --- get ----------------------------------------------------------------------
 
 func TestGetDistinguishesMissingFromFailed(t *testing.T) {
+	t.Parallel()
 	status, cells := cpCall(t, newCPDB(), opCheckpointGet, []string{"5"})
 	if status != store.StatusMissing {
 		t.Fatalf("no row: status = %d, want %d (missing)", status, store.StatusMissing)
@@ -225,6 +229,7 @@ func TestGetDistinguishesMissingFromFailed(t *testing.T) {
 }
 
 func TestGetRefusesANonNumericID(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	status, _ := cpCall(t, db, opCheckpointGet, []string{"latest"})
 	if status != store.StatusInvalid {
@@ -240,6 +245,7 @@ func TestGetRefusesANonNumericID(t *testing.T) {
 // A list reply carries no row count -- the caller divides by the row width -- so
 // the cells must be a whole number of six-cell rows.
 func TestListEmitsWholeRows(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	db.list = []checkpoint{sample(3), sample(2), sample(1)}
 	status, cells := cpCall(t, db, opCheckpointList, []string{"10", "10"})
@@ -260,6 +266,7 @@ func TestListEmitsWholeRows(t *testing.T) {
 // An empty list is OK with no cells, not MISSING: the caller asked what was
 // there and the answer was nothing.
 func TestEmptyListIsOKNotMissing(t *testing.T) {
+	t.Parallel()
 	status, cells := cpCall(t, newCPDB(), opCheckpointList, []string{"10", "10"})
 	if status != store.StatusOK {
 		t.Fatalf("status = %d, want OK", status)
@@ -270,6 +277,7 @@ func TestEmptyListIsOKNotMissing(t *testing.T) {
 }
 
 func TestListValidatesItsBounds(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		fields []string
@@ -296,6 +304,7 @@ func TestListValidatesItsBounds(t *testing.T) {
 // A limit at or above max is capped rather than refused, matching the C, and a
 // non-positive limit means "as many as max allows".
 func TestListCapsTheLimitToMax(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		fields []string
@@ -323,6 +332,7 @@ func TestListCapsTheLimitToMax(t *testing.T) {
 // LIMIT over it could return either of two checkpoints taken in the same
 // instant, and a caller paging through them could see one twice.
 func TestListOrderingIsTotal(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	cpCall(t, db, opCheckpointList, []string{"10", "10"})
 	sql := db.executed[0]
@@ -334,6 +344,7 @@ func TestListOrderingIsTotal(t *testing.T) {
 // A failure part-way through the rows is reported, not silently returned as a
 // short list -- which on this wire is indistinguishable from a complete one.
 func TestListReportsAnIterationFailureRatherThanTruncating(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	db.list = []checkpoint{sample(3), sample(2)}
 	db.iterErr = errors.New("connection lost mid-scan")
@@ -357,6 +368,7 @@ func TestListReportsAnIterationFailureRatherThanTruncating(t *testing.T) {
 // Deleting a checkpoint that is not there is a failure: the caller named a
 // specific id, and nothing having happened is not what it asked for.
 func TestDeleteOfAMissingCheckpointFails(t *testing.T) {
+	t.Parallel()
 	db := newCPDB()
 	db.execRows = 0
 	status, _ := cpCall(t, db, opCheckpointDelete, []string{"5"})

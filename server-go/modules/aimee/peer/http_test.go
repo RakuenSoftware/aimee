@@ -43,6 +43,7 @@ func do(t *testing.T, h http.Handler, method, path string, body any) (int, map[s
 // Without an Authorize hook every session route fails closed. A peer surface
 // that authorizes by accident is worse than one that is switched off.
 func TestHandlerFailsClosedWithoutAuthorize(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	h := r.Handler(HTTPOptions{}) // no hooks at all
 
@@ -70,6 +71,7 @@ func TestHandlerFailsClosedWithoutAuthorize(t *testing.T) {
 
 // A caller refused by Authorize cannot act as that session.
 func TestHandlerRefusesUnauthorizedSession(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	h := r.Handler(HTTPOptions{
 		Authorize: func(_ *http.Request, id string) bool { return id == "B" },
@@ -85,6 +87,7 @@ func TestHandlerRefusesUnauthorizedSession(t *testing.T) {
 }
 
 func TestHandlerSendAndInbox(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	if err := r.SetLabel("B", "reviewer"); err != nil {
 		t.Fatal(err)
@@ -137,6 +140,7 @@ func TestHandlerSendAndInbox(t *testing.T) {
 // A timed-out ask is reported as a 200 with status "timeout" — it degraded to a
 // send, which is not an error the caller should treat as failure.
 func TestHandlerAskTimeoutIsNotAnError(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	h := testHandler(t, r)
 
@@ -157,6 +161,7 @@ func TestHandlerAskTimeoutIsNotAnError(t *testing.T) {
 }
 
 func TestHandlerAskAnswered(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	h := testHandler(t, r)
 
@@ -187,6 +192,7 @@ func TestHandlerAskAnswered(t *testing.T) {
 
 // The status codes carry the distinctions a caller acts on.
 func TestHandlerErrorStatuses(t *testing.T) {
+	t.Parallel()
 	r := New(Options{})
 	for _, s := range []struct{ id, owner string }{{"A", "uid:1000"}, {"B", "uid:1000"}, {"X", "uid:2000"}} {
 		if err := r.Register(s.id, s.owner, "cli"); err != nil {
@@ -236,6 +242,7 @@ func TestHandlerErrorStatuses(t *testing.T) {
 }
 
 func TestHandlerGrants(t *testing.T) {
+	t.Parallel()
 	r := New(Options{})
 	if err := r.Register("A", "uid:1000", "cli"); err != nil {
 		t.Fatal(err)

@@ -114,6 +114,7 @@ func argIndex(args []string, want string) int {
 // The isolation primitive. If this is ever absent the delegate has a network,
 // so it is asserted on the rendered argv rather than on the spec.
 func TestLaunchArgsAlwaysHasNoNetwork(t *testing.T) {
+	t.Parallel()
 	for _, writes := range []bool{true, false} {
 		req := writeRequest()
 		req.WritesAllowed = writes
@@ -135,6 +136,7 @@ func TestLaunchArgsAlwaysHasNoNetwork(t *testing.T) {
 // A write role gets its own worktree and git index, plus only the common Git
 // metadata read-only. The parent checkout's working files are not mounted.
 func TestLaunchArgsWriteRoleMountLayering(t *testing.T) {
+	t.Parallel()
 	args, status := callLaunchArgs(t, writeRequest())
 	if status != ring.ModuleStatusOK {
 		t.Fatalf("status = %v", status)
@@ -157,6 +159,7 @@ func TestLaunchArgsWriteRoleMountLayering(t *testing.T) {
 
 // A read-only role mounts its own worktree read-only.
 func TestLaunchArgsReadOnlyRoleGetsReadOnlyMount(t *testing.T) {
+	t.Parallel()
 	req := writeRequest()
 	req.WritesAllowed = false
 	req.GitDir = "/repo/.git/worktrees/d1"
@@ -184,6 +187,7 @@ func TestLaunchArgsReadOnlyRoleGetsReadOnlyMount(t *testing.T) {
 // The module refuses rather than answering partially: a caller that gets no
 // argv cannot accidentally run a half-specified container.
 func TestLaunchArgsRefusesUnsafeRequests(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*launchArgsRequest){
 		"not a git checkout":   func(r *launchArgsRequest) { r.IsGitCheckout = false },
 		"relative worktree":    func(r *launchArgsRequest) { r.Worktree = "relative/path" },
@@ -204,6 +208,7 @@ func TestLaunchArgsRefusesUnsafeRequests(t *testing.T) {
 // Binding the runtime's own socket hands the delegate root-equivalent control
 // of the host daemon, so it is refused at any path.
 func TestLaunchArgsRefusesTheRuntimeSocket(t *testing.T) {
+	t.Parallel()
 	for _, sock := range []string{
 		"/var/run/docker.sock", "/somewhere/else/docker.sock", "/run/podman.sock",
 	} {
@@ -219,6 +224,7 @@ func TestLaunchArgsRefusesTheRuntimeSocket(t *testing.T) {
 // makes docker silently create an EMPTY directory there, and the delegate gets
 // an empty mount instead of the workspace.
 func TestLaunchArgsTranslatesMountSources(t *testing.T) {
+	t.Parallel()
 	req := writeRequest()
 	req.MountTable = "/repo\t/host/checkout"
 
@@ -238,6 +244,7 @@ func TestLaunchArgsTranslatesMountSources(t *testing.T) {
 // The egress proxy is how a no-network delegate still installs software through
 // the narrow update whitelist.
 func TestLaunchArgsCarriesTheEgressProxy(t *testing.T) {
+	t.Parallel()
 	req := writeRequest()
 	req.EgressProxy = "http://127.0.0.1:3129"
 
@@ -254,6 +261,7 @@ func TestLaunchArgsCarriesTheEgressProxy(t *testing.T) {
 }
 
 func TestLaunchArgsCarriesTheCommand(t *testing.T) {
+	t.Parallel()
 	req := writeRequest()
 	req.Command = []string{"sleep", "infinity"}
 
@@ -271,6 +279,7 @@ func TestLaunchArgsCarriesTheCommand(t *testing.T) {
 }
 
 func TestLaunchArgsRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := encodeLaunchArgs(writeRequest())
 
 	cases := map[string][]byte{
@@ -304,6 +313,7 @@ func TestLaunchArgsRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestLaunchArgsHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageLaunchArgs, DeadlineNS: 1}
 	if _, status := Handle(invocation, encodeLaunchArgs(writeRequest())); status != ring.ModuleStatusCancelled {
 		t.Errorf("status = %v, want Cancelled", status)

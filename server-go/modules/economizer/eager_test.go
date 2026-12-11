@@ -18,12 +18,14 @@ func eagerCfg() EagerConfig {
 }
 
 func TestEagerEmptyRaw(t *testing.T) {
+	t.Parallel()
 	if got := CompressToolResult("", "", eagerCfg()); got.Body != "" || got.Compacted {
 		t.Errorf("empty raw must produce an empty, uncompacted result: %+v", got)
 	}
 }
 
 func TestEagerPassThroughWhenSmall(t *testing.T) {
+	t.Parallel()
 	raw := "small result"
 	got := CompressToolResult(raw, "", eagerCfg())
 	if got.Body != raw || got.Compacted {
@@ -34,6 +36,7 @@ func TestEagerPassThroughWhenSmall(t *testing.T) {
 // The closet nominates from the PRE-truncation raw, so an identifier that the
 // shrink discards still survives. This is the whole reason the seam exists.
 func TestEagerConservesIdentifiersDroppedByTheShrink(t *testing.T) {
+	t.Parallel()
 	// Put the identifier in the middle, where head+tail truncation will drop it.
 	raw := strings.Repeat("a", 200) +
 		" /home/u/src/buried.c handle:deadbeef " +
@@ -55,6 +58,7 @@ func TestEagerConservesIdentifiersDroppedByTheShrink(t *testing.T) {
 // No closet is rendered when nothing shrank: there is nothing to conserve
 // against, and appending one would only add bytes.
 func TestEagerNoClosetWhenNotCompacted(t *testing.T) {
+	t.Parallel()
 	raw := "short /home/u/src/x.c body"
 	got := CompressToolResult(raw, "", eagerCfg())
 	if got.Compacted {
@@ -66,6 +70,7 @@ func TestEagerNoClosetWhenNotCompacted(t *testing.T) {
 }
 
 func TestEagerClosetDisabled(t *testing.T) {
+	t.Parallel()
 	cfg := eagerCfg()
 	cfg.Closet.Enabled = false
 	raw := strings.Repeat("a", 200) + " /home/u/src/buried.c " + strings.Repeat("b", 200)
@@ -78,6 +83,7 @@ func TestEagerClosetDisabled(t *testing.T) {
 // The hard cap is per-seam policy and must hold regardless of what the shrink
 // produced, with the closet counted inside it.
 func TestEagerHardCapIncludesCloset(t *testing.T) {
+	t.Parallel()
 	cfg := eagerCfg()
 	cfg.ToolOutputCap = 300
 	raw := strings.Repeat("a", 200) +
@@ -92,6 +98,7 @@ func TestEagerHardCapIncludesCloset(t *testing.T) {
 // A cap so small there is no room for a closet must still produce a bounded
 // body rather than failing.
 func TestEagerTinyCapStillBounded(t *testing.T) {
+	t.Parallel()
 	cfg := eagerCfg()
 	cfg.ToolOutputCap = 100
 	raw := strings.Repeat("a", 100) + " /home/u/src/x.c " + strings.Repeat("b", 2000)
@@ -103,6 +110,7 @@ func TestEagerTinyCapStillBounded(t *testing.T) {
 
 // Per-tool overrides reach the shared core through this seam.
 func TestEagerPerToolDisable(t *testing.T) {
+	t.Parallel()
 	cfg := eagerCfg()
 	cfg.Compact.PerTool = []PerToolCompact{{Tool: "read_file", Threshold: -1}}
 	raw := strings.Repeat("a", 500)

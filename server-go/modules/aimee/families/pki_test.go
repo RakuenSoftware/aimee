@@ -212,6 +212,7 @@ func expectedHash(certs []cert, now int64) string {
 // needs to know whether a certificate was revoked, expired, never on the
 // roster, or whether the roster itself could not be read.
 func TestCertCheckFailsClosedAndKeepsItsReasons(t *testing.T) {
+	t.Parallel()
 	live := cert{serial: "AA", cn: "node", issued: 100, expires: 5000}
 	for _, test := range []struct {
 		name   string
@@ -254,6 +255,7 @@ func TestCertCheckFailsClosedAndKeepsItsReasons(t *testing.T) {
 // A certificate expiring exactly now is expired: the C used <= and the
 // boundary is what decides whether a renewal window has closed.
 func TestExpiryBoundaryIsInclusive(t *testing.T) {
+	t.Parallel()
 	db := newPKIDB()
 	db.certs = []cert{{serial: "AA", cn: "node", issued: 100, expires: 1000}}
 	_, cells := pkiCall(t, db, opPKICertCheck, []string{"AA", "1000"})
@@ -278,6 +280,7 @@ func TestExpiryBoundaryIsInclusive(t *testing.T) {
 // shape is load-bearing: sha256 over serial NUL cn NUL issued:expires NUL, live
 // certificates only, in (serial, cn) order.
 func TestRosterHashMatchesTheDigestShape(t *testing.T) {
+	t.Parallel()
 	certs := []cert{
 		{serial: "AA", cn: "a", issued: 10, expires: 5000, presented: 20},
 		{serial: "BB", cn: "b", issued: 30, expires: 0, presented: 40},
@@ -304,6 +307,7 @@ func TestRosterHashMatchesTheDigestShape(t *testing.T) {
 // A certificate nobody has presented since it was issued means the fleet has
 // not picked up its material, so enforcement is not safe.
 func TestRosterIsNotReadyUntilEveryCertificateHasBeenPresented(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name      string
 		presented int64
@@ -331,6 +335,7 @@ func TestRosterIsNotReadyUntilEveryCertificateHasBeenPresented(t *testing.T) {
 // An empty roster is never ready. Enforcing against nothing would lock every
 // client out with no certificate able to satisfy the check.
 func TestAnEmptyRosterIsNeverReady(t *testing.T) {
+	t.Parallel()
 	got, err := snapshotRoster(context.Background(), newPKIDB(), 1000)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
@@ -350,6 +355,7 @@ func readyDB() *pkiDB {
 }
 
 func TestRampAdvancesOnlyWhenTheRosterIsReadyAndUnchanged(t *testing.T) {
+	t.Parallel()
 	t.Run("ready and matching advances", func(t *testing.T) {
 		db := readyDB()
 		_, cells := pkiCall(t, db, opPKIRampAdvance, []string{"1000"})
@@ -423,6 +429,7 @@ func TestRampAdvancesOnlyWhenTheRosterIsReadyAndUnchanged(t *testing.T) {
 
 // ready must not advance anything. It answers a question.
 func TestRampReadyDoesNotAdvance(t *testing.T) {
+	t.Parallel()
 	db := readyDB()
 	_, cells := pkiCall(t, db, opPKIRampReady, []string{"1000"})
 	if cells[0] != "1" {
@@ -438,6 +445,7 @@ func TestRampReadyDoesNotAdvance(t *testing.T) {
 // Configuration moves the ramp forward only. Demoting an enforcing ramp back to
 // observe would silently reopen a door the operator had closed.
 func TestRampInitOnlyEverMovesForward(t *testing.T) {
+	t.Parallel()
 	t.Run("configured to enforce promotes an observing ramp", func(t *testing.T) {
 		db := readyDB()
 		db.now = 2000
@@ -476,6 +484,7 @@ func TestRampInitOnlyEverMovesForward(t *testing.T) {
 }
 
 func TestRampGetReportsMissingBeforeInit(t *testing.T) {
+	t.Parallel()
 	db := newPKIDB()
 	db.ramp.absent = true
 	status, _ := pkiCall(t, db, opPKIRampGet, nil)
@@ -500,6 +509,7 @@ func TestRampGetReportsMissingBeforeInit(t *testing.T) {
 // would tell the ramp a certificate had been picked up when it had not --
 // which is exactly the input the enforcement decision is made from.
 func TestNotePresentationMustChangeExactlyOneRow(t *testing.T) {
+	t.Parallel()
 	db := newPKIDB()
 	status, _ := pkiCall(t, db, opPKINotePresentation, []string{"AA", "1000"})
 	if status != store.StatusOK {
@@ -517,6 +527,7 @@ func TestNotePresentationMustChangeExactlyOneRow(t *testing.T) {
 // The statement must carry the guards, or presenting a revoked certificate
 // would refresh it and count towards readiness.
 func TestNotePresentationExcludesRevokedAndExpired(t *testing.T) {
+	t.Parallel()
 	db := newPKIDB()
 	pkiCall(t, db, opPKINotePresentation, []string{"AA", "1000"})
 	sql := db.executed[0]
@@ -534,6 +545,7 @@ func TestNotePresentationExcludesRevokedAndExpired(t *testing.T) {
 // --- lists ---------------------------------------------------------------------
 
 func TestListsValidateBoundsAndEmitWholeRows(t *testing.T) {
+	t.Parallel()
 	for _, fields := range [][]string{{"0"}, {"-1"}, {"99999"}, {"all"}} {
 		db := newPKIDB()
 		if status, _ := pkiCall(t, db, opPKICertList, fields); status != store.StatusInvalid {
@@ -562,6 +574,7 @@ func TestListsValidateBoundsAndEmitWholeRows(t *testing.T) {
 }
 
 func TestRevokedSerialsListsOnlyRevoked(t *testing.T) {
+	t.Parallel()
 	db := newPKIDB()
 	db.certs = []cert{
 		{serial: "AA", cn: "a"},
@@ -578,6 +591,7 @@ func TestRevokedSerialsListsOnlyRevoked(t *testing.T) {
 }
 
 func TestCertUpsertValidatesItsInput(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		fields []string
@@ -603,6 +617,7 @@ func TestCertUpsertValidatesItsInput(t *testing.T) {
 // be re-recorded -- otherwise the next readiness check compares against a hash
 // describing a fleet that has moved on.
 func TestRosterChangesRefreshTheStoredHash(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -630,6 +645,7 @@ func TestRosterChangesRefreshTheStoredHash(t *testing.T) {
 }
 
 func TestNativePKISnapshotBoundMatchesPublishedContract(t *testing.T) {
+	t.Parallel()
 	for _, op := range []uint32{opPKICertList, opPKIRevokedSerials} {
 		db := newPKIDB()
 		db.certs = []cert{{serial: "AA", cn: "a", revoked: true}}

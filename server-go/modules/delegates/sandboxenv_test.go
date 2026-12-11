@@ -33,6 +33,7 @@ func envSpec(t *testing.T) SandboxSpec {
 // The container's only outward channel is the parent socket. Without this the
 // in-container CLI does not know where it is, and every tool call goes nowhere.
 func TestSandboxEnvPointsTheCLIAtTheParentSocket(t *testing.T) {
+	t.Parallel()
 	got, ok := envValue(envSpec(t), "AIMEE_API_ENDPOINT")
 	if !ok {
 		t.Fatal("AIMEE_API_ENDPOINT is absent, so the delegate cannot reach its parent")
@@ -44,6 +45,7 @@ func TestSandboxEnvPointsTheCLIAtTheParentSocket(t *testing.T) {
 
 // A delegate without the bus has no permitted outward channel and is refused.
 func TestSandboxEnvRequiresTheBusSocket(t *testing.T) {
+	t.Parallel()
 	_, err := BuildSandboxSpec(SandboxRequest{
 		WritesAllowed: true, RepoRoot: "/repo", Worktree: "/repo", IsGitCheckout: true,
 	})
@@ -55,6 +57,7 @@ func TestSandboxEnvRequiresTheBusSocket(t *testing.T) {
 // Package managers disagree about which spelling they read. One honoured while
 // the other is not is a fetch that silently bypasses the proxy entirely.
 func TestSandboxEnvSetsBothProxySpellings(t *testing.T) {
+	t.Parallel()
 	spec := envSpec(t)
 	for _, name := range []string{"http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"} {
 		got, ok := envValue(spec, name)
@@ -75,6 +78,7 @@ func TestSandboxEnvSetsBothProxySpellings(t *testing.T) {
 }
 
 func TestSandboxEnvHasNoProxyWithoutOne(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(SandboxRequest{
 		WritesAllowed: true, RepoRoot: "/repo", Worktree: "/repo", IsGitCheckout: true,
 		ParentSocketHost: "/run/aimee/aimee-http.sock", ParentSocketTarget: ControlSocketTarget,
@@ -93,6 +97,7 @@ func TestSandboxEnvHasNoProxyWithoutOne(t *testing.T) {
 // ownership git checks independently, so `git status` trips "detected dubious
 // ownership" and refuses -- breaking the delegate's inspection of its own tree.
 func TestSandboxEnvTrustsTheMountedTreesForGit(t *testing.T) {
+	t.Parallel()
 	spec := envSpec(t)
 	want := map[string]string{
 		"GIT_CONFIG_COUNT":   "1",
@@ -110,6 +115,7 @@ func TestSandboxEnvTrustsTheMountedTreesForGit(t *testing.T) {
 // It must survive validation -- the spec builder validates its own output, so a
 // false positive here refuses every delegate.
 func TestSandboxGitConfigSurvivesTheCredentialScan(t *testing.T) {
+	t.Parallel()
 	if err := ValidateSandboxSpec(envSpec(t)); err != nil {
 		t.Fatalf("a valid spec was refused: %v", err)
 	}
@@ -117,6 +123,7 @@ func TestSandboxGitConfigSurvivesTheCredentialScan(t *testing.T) {
 
 // The allowlist must not have widened the scan. A real key still gets refused.
 func TestSandboxStillRefusesRealCredentials(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY",
 		"GIT_CONFIG_KEY_1", // not the allowlisted name
@@ -132,6 +139,7 @@ func TestSandboxStillRefusesRealCredentials(t *testing.T) {
 // caller's checkout would land root-owned: the user could not edit or delete
 // their own files afterwards, and git would refuse the tree outright.
 func TestDockerArgsRunAsTheTreeOwner(t *testing.T) {
+	t.Parallel()
 	args, err := DockerCreateArgs(DockerCreateRequest{
 		Spec: envSpec(t), ContainerName: "c1", Image: "ubuntu:22.04",
 	})
@@ -152,6 +160,7 @@ func TestDockerArgsRunAsTheTreeOwner(t *testing.T) {
 // The image's own user stands when none is given, rather than an empty --user
 // docker would reject.
 func TestDockerArgsOmitsUserWhenUnset(t *testing.T) {
+	t.Parallel()
 	spec := envSpec(t)
 	spec.User = ""
 	args, err := DockerCreateArgs(DockerCreateRequest{
@@ -173,6 +182,7 @@ func TestDockerArgsOmitsUserWhenUnset(t *testing.T) {
 // point the delegate's only outward channel at a directory docker would then
 // silently create -- an empty dir where the socket should be.
 func TestControlSocketIsNotTranslatedTwice(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(SandboxRequest{
 		WritesAllowed:      true,
 		RepoRoot:           "/repo",

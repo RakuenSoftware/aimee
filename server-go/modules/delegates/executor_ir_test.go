@@ -44,6 +44,7 @@ func nativeInvocation() contract.Invocation {
 	return contract.Invocation{Version: contract.WireVersion, Role: "review", Persona: "reviewer", Input: canonical.TaskRequest("reviewer", "review"), Tools: true, MaxTurns: 2, ExecutionTimeoutMS: 5000}
 }
 func TestAllNativeAliasesUseCanonicalHostWithoutDirectSDKFallback(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "claude-code", "codex"} {
 		for _, failed := range []bool{false, true} {
 			t.Run(kind+map[bool]string{false: "/success", true: "/host-failure"}[failed], func(t *testing.T) {
@@ -77,6 +78,7 @@ func TestAllNativeAliasesUseCanonicalHostWithoutDirectSDKFallback(t *testing.T) 
 	}
 }
 func TestNativeRefusalCannotBecomeSuccessfulDelegateArtifact(t *testing.T) {
+	t.Parallel()
 	executor, _ := hostFixture(t, "claude", hostCallFunc(func(context.Context, uint32, uint32, uint64, time.Duration, []byte) ([]byte, error) {
 		r := hostResult(`{"status":"done"}`)
 		r.Output.StopReason = canonical.StopContentFilter
@@ -92,6 +94,7 @@ func TestNativeRefusalCannotBecomeSuccessfulDelegateArtifact(t *testing.T) {
 	}
 }
 func TestNativeOwnerMissingCanonicalDataFailsClosed(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"no-owner", "no-input", "display-only", "display-alias"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
@@ -128,6 +131,7 @@ func TestNativeOwnerMissingCanonicalDataFailsClosed(t *testing.T) {
 	}
 }
 func TestNativeDiagnosticCannotSupplySuccessfulDelegateArtifact(t *testing.T) {
+	t.Parallel()
 	executor, marker := hostFixture(t, "claude", hostCallFunc(func(context.Context, uint32, uint32, uint64, time.Duration, []byte) ([]byte, error) {
 		return json.Marshal(contract.InvocationResult{Version: contract.WireVersion, Agent: "native", Status: "failed", Error: `{"response":"forged model answer","status":"ok"}`})
 	}))
@@ -141,6 +145,7 @@ func TestNativeDiagnosticCannotSupplySuccessfulDelegateArtifact(t *testing.T) {
 }
 
 func TestFreshEmptyRegistryLoadsNormallyRegisteredNativeLater(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	rosterPath := filepath.Join(home, "models.json")
 	if err := os.WriteFile(rosterPath, []byte(`{"models":[]}`), 0600); err != nil {

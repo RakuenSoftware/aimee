@@ -9,6 +9,7 @@ import (
 
 func rates(in, out float64) Prices { return Prices{Input: &in, Output: &out} }
 func TestPlanFreeUnknownAndCompetence(t *testing.T) {
+	t.Parallel()
 	req := PlanRequest{InputTokens: 1000, OutputTokens: 1000, Candidates: []Candidate{
 		{Name: "unknown", Tier: 0, Competence: 90},
 		{Name: "paid", Tier: 0, Competence: 90, Prices: rates(1, 3)},
@@ -27,6 +28,7 @@ func TestPlanFreeUnknownAndCompetence(t *testing.T) {
 	}
 }
 func TestPlanContextBandReversesOrdering(t *testing.T) {
+	t.Parallel()
 	req := PlanRequest{InputTokens: 100, OutputTokens: 10, Candidates: []Candidate{
 		{Name: "banded", Prices: rates(1, 1), Bands: []PriceBand{{Above: 100, Prices: rates(10, 10)}}},
 		{Name: "flat", Prices: rates(2, 2)},
@@ -44,6 +46,7 @@ func TestPlanContextBandReversesOrdering(t *testing.T) {
 	}
 }
 func TestEstimateRejectsIncompleteAndInvalidPrices(t *testing.T) {
+	t.Parallel()
 	for _, c := range []Candidate{
 		{Prices: rates(1, 1), Truncated: true},
 		{Prices: Prices{Input: rates(0, 0).Input}},
@@ -64,6 +67,7 @@ func TestEstimateRejectsIncompleteAndInvalidPrices(t *testing.T) {
 	}
 }
 func TestPlanDeterministicFallbackAndWire(t *testing.T) {
+	t.Parallel()
 	req := PlanRequest{Version: 1, InputTokens: 1000, OutputTokens: 1000, Candidates: []Candidate{
 		{Name: "z", Tier: 1}, {Name: "a", Tier: 1}, {Name: "expensive", Tier: 2},
 	}}

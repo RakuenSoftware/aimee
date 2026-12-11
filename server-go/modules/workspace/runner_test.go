@@ -43,6 +43,7 @@ func reset() {
 // A client serving a tree is what makes that tree reachable, so resolving must
 // answer from who is actually here — not from who was declared in advance.
 func TestRunnerResolvesTheServingClientAndItsDescendants(t *testing.T) {
+	t.Parallel()
 	reset()
 	call(t, RunnerOpRegister, "/srv/repo")
 
@@ -57,6 +58,7 @@ func TestRunnerResolvesTheServingClientAndItsDescendants(t *testing.T) {
 // Without a component boundary, a client serving /srv/repo would be handed
 // /srv/repo-backup and its writes would land in the wrong tree.
 func TestRunnerWillNotClaimASiblingSharingAPrefix(t *testing.T) {
+	t.Parallel()
 	reset()
 	call(t, RunnerOpRegister, "/srv/repo")
 
@@ -70,6 +72,7 @@ func TestRunnerWillNotClaimASiblingSharingAPrefix(t *testing.T) {
 // Nobody serving it is a real answer. Inventing one would strand the caller on a
 // rendezvous no client is draining.
 func TestRunnerReportsNobodyRatherThanGuessing(t *testing.T) {
+	t.Parallel()
 	reset()
 	if got := call(t, RunnerOpResolve, "/srv/never-served"); got != "" {
 		t.Errorf("resolved to %q, want nobody", got)
@@ -77,6 +80,7 @@ func TestRunnerReportsNobodyRatherThanGuessing(t *testing.T) {
 }
 
 func TestRunnerPrefersTheClosestServingClient(t *testing.T) {
+	t.Parallel()
 	reset()
 	call(t, RunnerOpRegister, "/srv/repo")
 	call(t, RunnerOpRegister, "/srv/repo/vendor")
@@ -93,6 +97,7 @@ func TestRunnerPrefersTheClosestServingClient(t *testing.T) {
 // When the client goes away so does the answer, so a turn falls back instead of
 // marshalling into a rendezvous nobody is draining.
 func TestRunnerForgetsAClientThatStoppedServing(t *testing.T) {
+	t.Parallel()
 	reset()
 	call(t, RunnerOpRegister, "/srv/repo")
 	call(t, RunnerOpUnregister, "/srv/repo")
@@ -104,6 +109,7 @@ func TestRunnerForgetsAClientThatStoppedServing(t *testing.T) {
 
 // Re-serving the same tree is normal (a reconnect), not an error.
 func TestRunnerRegistrationIsIdempotentAndBounded(t *testing.T) {
+	t.Parallel()
 	reset()
 	call(t, RunnerOpRegister, "/srv/repo")
 	call(t, RunnerOpRegister, "/srv/repo")
@@ -123,6 +129,7 @@ func TestRunnerRegistrationIsIdempotentAndBounded(t *testing.T) {
 }
 
 func TestRunnerRejectsInvalidEnvelopeAndHonorsCancellationPrecedence(t *testing.T) {
+	t.Parallel()
 	reset()
 	bad := runnerRequest(RunnerOpResolve, "/srv/repo")
 	binary.LittleEndian.PutUint32(bad[0:4], requestMagic) // the other stage's magic

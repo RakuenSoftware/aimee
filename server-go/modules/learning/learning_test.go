@@ -17,6 +17,7 @@ func learningRequest(signal string) []byte {
 }
 
 func TestLearningSignalParity(t *testing.T) {
+	t.Parallel()
 	tests := map[string]uint32{
 		"thumb_up":             SinkReranker,
 		"thumb_down":           SinkReranker,
@@ -37,6 +38,7 @@ func TestLearningSignalParity(t *testing.T) {
 }
 
 func TestLearningRejectsInvalidWire(t *testing.T) {
+	t.Parallel()
 	request := learningRequest("thumb_up")
 	request[5] = 1
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageObserve}, request); status != ring.ModuleStatusInvalidRequest {

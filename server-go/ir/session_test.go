@@ -7,6 +7,7 @@ import (
 )
 
 func TestHistoryImportReportIsMetadataAndExact(t *testing.T) {
+	t.Parallel()
 	r := HistoryImportReport{Version: 1, SourceFormat: "canonical", Outcome: "exact", SourceSHA256: strings.Repeat("a", 64), SourceSession: "source", SourceAgent: "agent", SourceProvider: "anthropic", SourceMessages: 1, ImportedMessages: 1, ToolStructure: "preserved"}
 	valid := func(h HistoryEvent) bool { body, _ := json.Marshal(h); return ValidHistoryEvent(body) }
 	if !ValidHistoryImportReport(&r) || !valid(HistoryEvent{Scope: "primary", Phase: "import_report", ImportReport: &r}) {
@@ -29,6 +30,7 @@ func TestHistoryImportReportIsMetadataAndExact(t *testing.T) {
 }
 
 func TestHistoryMessageFragmentStrictWire(t *testing.T) {
+	t.Parallel()
 	good := `{"scope":"primary","phase":"message_fragment","fragment":{"message_index":0,"part_index":0,"part_count":2,"message_sha256":"` + strings.Repeat("a", 64) + `","text":"canonical JSON prefix"}}`
 	if !ValidHistoryEvent([]byte(good)) {
 		t.Fatal("valid fragment refused")

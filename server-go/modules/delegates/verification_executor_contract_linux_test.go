@@ -80,6 +80,7 @@ func verifierAttest(_ context.Context, request DockerCreateRequest, id string) (
 	return PrivateTestContainerProfile{ContainerID: id, ImageID: "sha256:" + strings.Repeat("d", 64), Digest: strings.Repeat("e", 64)}, nil
 }
 func TestPrivateVerifierReceiptsRequireExecutedCommandsAndRemoval(t *testing.T) {
+	t.Parallel()
 	engine := &verifierEngineFixture{}
 	receipt := executePrivateTests(context.Background(), verifierRequest(), verifierFacts(t), engine, verifierAttest)
 	if !receipt.Complete || !receipt.Passed || !receipt.Quiescent || !receipt.RemovalAcknowledged || len(engine.commands) != 2 || engine.commands[0] != "trusted build" || engine.commands[1] != "trusted test" {
@@ -96,6 +97,7 @@ func TestPrivateVerifierReceiptsRequireExecutedCommandsAndRemoval(t *testing.T) 
 	}
 }
 func TestPrivateVerifierNoPositiveSkippedOrUnobservedEvidence(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		engine   verifierEngineFixture
@@ -116,6 +118,7 @@ func TestPrivateVerifierNoPositiveSkippedOrUnobservedEvidence(t *testing.T) {
 	}
 }
 func TestPrivateVerifierCancellationStillJoinsCleanup(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	engine := &verifierEngineFixture{}
 	attest := func(ctx context.Context, req DockerCreateRequest, id string) (PrivateTestContainerProfile, error) {
@@ -128,6 +131,7 @@ func TestPrivateVerifierCancellationStillJoinsCleanup(t *testing.T) {
 	}
 }
 func TestPrivateVerifierRejectsBadConfigurationAndSharedMetadata(t *testing.T) {
+	t.Parallel()
 	for _, mutate := range []func(*PrivateTestRequest){func(r *PrivateTestRequest) { r.Steps[1].After = "test" }, func(r *PrivateTestRequest) { r.Steps[0].After = "unknown" }, func(r *PrivateTestRequest) { r.Steps[0].Run = strings.Repeat("a", 512) }, func(r *PrivateTestRequest) { r.Steps = nil }} {
 		request := verifierRequest()
 		mutate(&request)
@@ -145,6 +149,7 @@ func TestPrivateVerifierRejectsBadConfigurationAndSharedMetadata(t *testing.T) {
 }
 
 func TestPrivateVerifierChecksActualWorkerPrerequisitesBeforeTests(t *testing.T) {
+	t.Parallel()
 	request := verifierRequest()
 	request.EnvChecks = []string{"bash", "git"}
 	engine := &verifierEngineFixture{}
@@ -173,6 +178,7 @@ func TestPrivateVerifierChecksActualWorkerPrerequisitesBeforeTests(t *testing.T)
 }
 
 func TestPrivateVerifierDeclinesOnlyJoinedPreflightBeforeConfiguredAttempts(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"missing prerequisite", "unknown prerequisite completion", "unknown configured completion", "unacknowledged cleanup", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			request := verifierRequest()
@@ -208,6 +214,7 @@ func TestPrivateVerifierDeclinesOnlyJoinedPreflightBeforeConfiguredAttempts(t *t
 }
 
 func TestPrivateVerifierRequiresActualRandomSnapshotMarker(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []*verifierEngineFixture{{markerMismatch: true}, {markerUnknown: true}} {
 		request := verifierRequest()
 		request.EnvChecks = []string{"bash"}

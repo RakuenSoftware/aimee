@@ -14,6 +14,7 @@ import (
 // its local provider. This is a generic canonical consumer, not a memory owner
 // or benchmark policy: incomplete/refused/tool output cannot become answer text.
 func TestCanonicalResponseLiveRegisteredCLI(t *testing.T) {
+	t.Parallel()
 	executable := os.Getenv("AIMEE_QA_LIVE_CLI")
 	if executable == "" {
 		t.Skip("requires the canonical primary local-provider integration")

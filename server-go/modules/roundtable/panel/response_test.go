@@ -8,6 +8,7 @@ import (
 )
 
 func TestRoundtableStageGuidanceCoversEverySupportedStage(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"intent":      "acceptance criteria faithfully capture",
 		"plan":        "goal-only restatement",
@@ -21,6 +22,7 @@ func TestRoundtableStageGuidanceCoversEverySupportedStage(t *testing.T) {
 }
 
 func TestRoundtableRepairPreservesNonBlockingApprovalFindings(t *testing.T) {
+	t.Parallel()
 	prompt := panelResponseRepairPrompt("run", "hash", "frozen_diff")
 	if !strings.Contains(prompt, "may carry suggestion or nit findings") || !strings.Contains(prompt, `"verdict":"approve|changes|blocked"`) || strings.Contains(prompt, "approve only with an empty findings array") {
 		t.Fatalf("repair prompt contradicts the panel verdict contract: %s", prompt)
@@ -28,6 +30,7 @@ func TestRoundtableRepairPreservesNonBlockingApprovalFindings(t *testing.T) {
 }
 
 func TestPanelSeatDurableSlotCannotAliasDelimitedIdentifiers(t *testing.T) {
+	t.Parallel()
 	left := Run{ID: "a:b", Stage: "c"}
 	right := Run{ID: "a", Stage: "b:c"}
 	if got, other := seatDurableSlot(left, 1, 0), seatDurableSlot(right, 1, 0); got == other {
@@ -39,6 +42,7 @@ func TestPanelSeatDurableSlotCannotAliasDelimitedIdentifiers(t *testing.T) {
 // exists to separate work that cannot ship from advisory polish. Gating on every
 // finding made any multi-seat gate unpassable.
 func TestBlockingFindingCountIgnoresAdvisorySeverities(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		findings []Finding
@@ -64,6 +68,7 @@ func TestBlockingFindingCountIgnoresAdvisorySeverities(t *testing.T) {
 // panel's context starved it to zero whenever they ran long, and it failed on
 // the POST that merely launches its job.
 func TestChairmanGetsItsOwnFullDeadline(t *testing.T) {
+	t.Parallel()
 	const deadlineMS = 600_000
 	budget := time.Duration(deadlineMS) * time.Millisecond
 	step := t.Context()
@@ -111,6 +116,7 @@ func TestChairmanGetsItsOwnFullDeadline(t *testing.T) {
 // it, until convergence_limit parked with no recorded reason. A reviewer must be
 // able to say the request itself is the problem.
 func TestBlockedIsAUsableVerdictAndDemandsFindings(t *testing.T) {
+	t.Parallel()
 	blocked := panelResponse{Verdict: "blocked"}
 	if panelVerdictError(blocked) == nil {
 		t.Fatal("blocked without findings must be rejected: it names no reason a human could act on")

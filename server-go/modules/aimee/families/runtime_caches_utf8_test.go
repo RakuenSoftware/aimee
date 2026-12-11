@@ -13,6 +13,7 @@ import (
 // encoding error nothing upstream would connect to the length of a URL.
 
 func TestTruncationNeverSplitsARune(t *testing.T) {
+	t.Parallel()
 	// Every rune width, at every offset the rune can straddle. A single width
 	// would pass by luck: with a one-byte prefix a 2- or 3-byte character lands
 	// evenly on 2047 and only the 4-byte one splits.
@@ -43,6 +44,7 @@ func TestTruncationNeverSplitsARune(t *testing.T) {
 // A value already within the bound is returned untouched -- the back-off must
 // not shorten something that never needed cutting.
 func TestTruncationLeavesAShortValueAlone(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{"", "/", "/path?q=1", "/😀", strings.Repeat("a", 2047)} {
 		if got := truncateBytesAtRune(in, 2047); got != in {
 			t.Errorf("truncateBytesAtRune(%.16q) = %.16q, want it unchanged", in, got)
@@ -53,6 +55,7 @@ func TestTruncationLeavesAShortValueAlone(t *testing.T) {
 // ASCII is unaffected: the bound is exact when nothing straddles it, so the fix
 // costs nothing for the ordinary case.
 func TestAnAsciiValueIsCutExactlyAtTheBound(t *testing.T) {
+	t.Parallel()
 	in := strings.Repeat("a", 3000)
 	if got := truncateBytesAtRune(in, 2047); len(got) != 2047 {
 		t.Errorf("ASCII truncated to %d bytes, want exactly 2047", len(got))

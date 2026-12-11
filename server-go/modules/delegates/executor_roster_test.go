@@ -27,6 +27,7 @@ const oneAgent = `{
 }`
 
 func TestRegistryReadsBothRosterSpellings(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		file string
 		body string
@@ -60,6 +61,7 @@ func TestRegistryReadsBothRosterSpellings(t *testing.T) {
 }
 
 func TestRegistryReadsLegacyNumericBooleans(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		enabled   string
@@ -93,6 +95,7 @@ func TestRegistryReadsLegacyNumericBooleans(t *testing.T) {
 }
 
 func TestRegistryRejectsInvalidLegacyBoolean(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	body := `{"agents":[{"name":"legacy","model":"default","roles":["explain"],"enabled":2}]}`
 	if err := os.WriteFile(filepath.Join(home, "agents.json"), []byte(body), 0o600); err != nil {
@@ -106,6 +109,7 @@ func TestRegistryRejectsInvalidLegacyBoolean(t *testing.T) {
 // models.json wins when both are present: it is the file the C side writes now,
 // so a stale agents.json left behind by an older install must not shadow it.
 func TestModelsJSONWinsOverALegacyAgentsFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "models.json"), []byte(oneModel), 0o600); err != nil {
 		t.Fatal(err)

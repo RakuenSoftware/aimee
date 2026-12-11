@@ -22,6 +22,7 @@ func (c providerKeyCaller) Call(_ context.Context, event, stage uint32, _ uint64
 	return reply, nil
 }
 func TestProviderCredentialBindsAccountOriginPortAndCaller(t *testing.T) {
+	t.Parallel()
 	broker, err := newCredentialBroker()
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestProviderCredentialBindsAccountOriginPortAndCaller(t *testing.T) {
 }
 
 func TestCodexProbeHeadersAndSealedTokenReachProvider(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/codex/responses" || r.Header.Get("Authorization") != "Bearer fixture-token" || r.Header.Get("ChatGPT-Account-ID") != "account-a" || r.Header.Get("originator") != "codex_cli_rs" {
 			t.Error("provider did not receive its OAuth request")

@@ -49,6 +49,7 @@ func call(t *testing.T, request VerifyStateRequest) (VerifyStateResponse, ring.M
 }
 
 func TestVerifyStateHashesAndDirtiness(t *testing.T) {
+	t.Parallel()
 	root := newRepo(t)
 
 	tree, status := call(t, VerifyStateRequest{Op: "tree-hash", ProjectRoot: root})
@@ -81,6 +82,7 @@ func TestVerifyStateHashesAndDirtiness(t *testing.T) {
 }
 
 func TestVerifyStateRoundTripAndWindow(t *testing.T) {
+	t.Parallel()
 	root := newRepo(t)
 
 	empty, _ := call(t, VerifyStateRequest{Op: "state-read", ProjectRoot: root})
@@ -125,6 +127,7 @@ func TestVerifyStateRoundTripAndWindow(t *testing.T) {
 }
 
 func TestVerifyStateReadsLegacyLayout(t *testing.T) {
+	t.Parallel()
 	root := newRepo(t)
 	path := statePath(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -154,6 +157,7 @@ func TestVerifyStateReadsLegacyLayout(t *testing.T) {
 }
 
 func TestVerifyStateSharesOneLedgerAcrossWorktrees(t *testing.T) {
+	t.Parallel()
 	root := newRepo(t)
 	linked := filepath.Join(t.TempDir(), "wt")
 	command := exec.Command("git", "-C", root, "worktree", "add", "-q", "-b", "side", linked)
@@ -174,6 +178,7 @@ func TestVerifyStateSharesOneLedgerAcrossWorktrees(t *testing.T) {
 }
 
 func TestVerifyStateRefusesBadRequests(t *testing.T) {
+	t.Parallel()
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageVerifyRun}, []byte("{")); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("malformed JSON accepted")
 	}
@@ -189,6 +194,7 @@ func TestVerifyStateRefusesBadRequests(t *testing.T) {
 // The native gate requires a real boolean. Omitting false makes a clean tree
 // indistinguishable from an incomplete reply and must never authorize reuse.
 func TestVerifyCleanStateIsExplicitOnWire(t *testing.T) {
+	t.Parallel()
 	body, status := Handle(ring.ModuleInvocation{StageID: StageVerifyRun}, []byte(`{"op":"worktree-dirty","project_root":`+strconv.Quote(newRepo(t))+`}`))
 	if status != ring.ModuleStatusOK {
 		t.Fatalf("status %d", status)

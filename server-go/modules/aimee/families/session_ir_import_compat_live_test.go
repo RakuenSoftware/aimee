@@ -16,6 +16,7 @@ import (
 )
 
 func TestSessionIRImportLiveCompatibilityBoundaries(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()

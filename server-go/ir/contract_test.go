@@ -7,6 +7,7 @@ import (
 )
 
 func TestNativeReplayProofContract(t *testing.T) {
+	t.Parallel()
 	digest := strings.Repeat("a", 64)
 	proof := map[string]any{"scope": digest, "block_digest": digest, "wire": "responses"}
 	valid := func() bool {
@@ -45,6 +46,7 @@ func TestNativeReplayProofContract(t *testing.T) {
 }
 
 func TestRequestContractPreservesTypedCatalogAndOpaqueValues(t *testing.T) {
+	t.Parallel()
 	raw := `{"version":1,"source_wire":"responses","cache_policy":"native","system":[],"messages":[{"role":"user","blocks":[{"type":"text","text":"question"}]}],"tools":[{"kind":"namespace","name":"functions","strict":"unset","children":[{"kind":"function","name":"Read","schema":{"type":"object"},"strict":"null","defer_loading":false}]},{"kind":"hosted","provider":"responses","native_type":"web_search","native_options":{"opaque":9007199254740993},"strict":"unset"}],"tool_choice":{"mode":"tool","name":"Read"},"parallel_tool_calls":false,"max_tokens":77,"temperature":0.2,"top_p":0.9,"stream":false,"stop_sequences":["END"],"reasoning_effort":"high","output_format":{"kind":"json_schema","name":"answer","schema":{"type":"object"},"strict":"true"}}`
 	request, err := DecodeRequest([]byte(raw))
 	if err != nil {
@@ -70,6 +72,7 @@ func TestRequestContractPreservesTypedCatalogAndOpaqueValues(t *testing.T) {
 	}
 }
 func TestPolicyViewIsExplicitAndStrict(t *testing.T) {
+	t.Parallel()
 	raw := `{"version":1,"view":"gateway_policy","messages":[{"role":"user"}],"tools":[{"kind":"namespace","name":"functions","children":[{"kind":"function","name":"exec_command"}]}],"last_user_text":"question"}`
 	view, err := DecodePolicyView([]byte(raw))
 	if err != nil || view.Tools[0].Children[0].Name != "exec_command" {
@@ -88,6 +91,7 @@ func TestPolicyViewIsExplicitAndStrict(t *testing.T) {
 }
 
 func TestThinkingReplayBindingContract(t *testing.T) {
+	t.Parallel()
 	binding := "ap1:" + strings.Repeat("a", 64) + ":" + strings.Repeat("b", 64) + ":" + strings.Repeat("c", 64)
 	encoded := []byte(`{"type":"thinking","text":"reason","thinking_binding":"` + binding + `"}`)
 	if !ValidBlock(encoded) {
@@ -105,6 +109,7 @@ func TestThinkingReplayBindingContract(t *testing.T) {
 }
 
 func TestDuplicateJSONMembersRefuse(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{`{"version":1,"version":2}`, `{"input":{"a":1,"a":2}}`, `{"a":1,"\u0061":2}`} {
 		var value any
 		if Decode([]byte(raw), &value) {
@@ -118,6 +123,7 @@ func TestDuplicateJSONMembersRefuse(t *testing.T) {
 }
 
 func TestCanonicalMessagesContract(t *testing.T) {
+	t.Parallel()
 	raw := `[{"role":"assistant","blocks":[{"type":"thinking","text":"private","signature":"sig"},{"type":"tool_use","tool_id":"opaque","name":"Read","input":{"id":9007199254740993}}]},{"role":"user","blocks":[{"type":"tool_result","tool_id":"opaque","content":{"value":0.12345678901234567890123456789}}]},{"role":"user","content_scalar":true,"_compaction_boundary":true,"blocks":[{"type":"text","text":"continue"}]}]`
 	messages, err := DecodeMessages([]byte(raw))
 	if err != nil || !messages[2].ContentScalar || !messages[2].Boundary || string(messages[0].Blocks[1].Input) != `{"id":9007199254740993}` {
@@ -131,6 +137,7 @@ func TestCanonicalMessagesContract(t *testing.T) {
 }
 
 func TestJSONStringsRetainUnicodeScalars(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{`{"x":"\ud83d\ude80"}`, `{"🚀":"rocket"}`, `{"x":"literal \\ud800"}`} {
 		if !ValidJSON([]byte(raw)) {
 			t.Fatal("valid Unicode refused", raw)
@@ -144,6 +151,7 @@ func TestJSONStringsRetainUnicodeScalars(t *testing.T) {
 }
 
 func TestNativeCheckpointContract(t *testing.T) {
+	t.Parallel()
 	proof := map[string]any{"scope": strings.Repeat("a", 64), "context_digest": strings.Repeat("b", 64),
 		"prefix_digest": strings.Repeat("c", 64), "harness": "codex", "native_id": "opaque:native", "claim": strings.Repeat("d", 32), "message_count": 2}
 	valid := func() bool {
@@ -187,6 +195,7 @@ func TestNativeCheckpointContract(t *testing.T) {
 }
 
 func TestNativeCompactionIsClosedHostMetadata(t *testing.T) {
+	t.Parallel()
 	for _, payload := range []string{`{"harness":"codex"}`, `{"harness":"claude"}`} {
 		if !ValidSessionEvent([]byte(`{"kind":"native_compaction","payload":` + payload + `}`)) {
 			t.Fatal(payload)
@@ -200,6 +209,7 @@ func TestNativeCompactionIsClosedHostMetadata(t *testing.T) {
 }
 
 func TestPromptCacheControlsRemainCanonical(t *testing.T) {
+	t.Parallel()
 	raw := `{"version":1,"source_wire":"responses","cache_policy":"native","system":[],"messages":[],"tools":[],"tool_choice":{"mode":"unset"},"stream":true,"stop_sequences":[],"prompt_cache_key":"","prompt_cache_retention":"24h","prompt_cache_options":{"mode":"explicit","ttl":"30m","opaque":0.123456789012345678901234567890}}`
 	request, err := DecodeRequest([]byte(raw))
 	if err != nil || request.PromptCacheKey == nil || *request.PromptCacheKey != "" || request.PromptCacheRetention == nil || *request.PromptCacheRetention != "24h" {
@@ -221,6 +231,7 @@ func TestPromptCacheControlsRemainCanonical(t *testing.T) {
 	}
 }
 func TestCacheOnlyProjectionRequiresARealOmission(t *testing.T) {
+	t.Parallel()
 	raw := `{"kind":"projection","payload":{"model":"model-b","boundary":"request","omitted_reasoning_blocks":0,"omitted_opaque_state_blocks":0,"omitted_cache_controls":3}}`
 	if !ValidSessionEvent([]byte(raw)) {
 		t.Fatal("cache projection refused")
@@ -233,6 +244,7 @@ func TestCacheOnlyProjectionRequiresARealOmission(t *testing.T) {
 }
 
 func TestRequestSystemScalarTransportProvenance(t *testing.T) {
+	t.Parallel()
 	raw := `{"version":1,"source_wire":"anthropic","cache_policy":"native","system_scalar":true,"system":[{"type":"text","text":"policy"}],"messages":[],"tools":[],"tool_choice":{"mode":"unset"},"stream":false,"stop_sequences":[]}`
 	request, err := DecodeRequest([]byte(raw))
 	if err != nil || !request.SystemScalar {

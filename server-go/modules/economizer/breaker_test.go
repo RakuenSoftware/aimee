@@ -9,6 +9,7 @@ import (
 )
 
 func TestBreakerTripsAndExpires(t *testing.T) {
+	t.Parallel()
 	b := NewSessionBreaker()
 	if b.IsDisabled("k") {
 		t.Fatal("a fresh breaker disables nothing")
@@ -33,6 +34,7 @@ func TestBreakerTripsAndExpires(t *testing.T) {
 }
 
 func TestBreakerRejectsWhatCannotBeATrip(t *testing.T) {
+	t.Parallel()
 	b := NewSessionBreaker()
 	// A non-positive TTL would otherwise mean "disabled forever" — a
 	// misconfigured zero must not silently switch the lever off permanently.
@@ -49,6 +51,7 @@ func TestBreakerRejectsWhatCannotBeATrip(t *testing.T) {
 }
 
 func TestBreakerRedisableRefreshesTheReason(t *testing.T) {
+	t.Parallel()
 	b := NewSessionBreaker()
 	b.Disable("k", 60_000, "4xx")
 	b.Disable("k", 60_000, "5xx")
@@ -59,6 +62,7 @@ func TestBreakerRedisableRefreshesTheReason(t *testing.T) {
 }
 
 func TestBreakerStaysBounded(t *testing.T) {
+	t.Parallel()
 	b := NewSessionBreaker()
 	for i := 0; i < breakerCap+500; i++ {
 		b.Disable(string(rune('a'+i%26))+string(rune(i)), 60_000, "4xx")
@@ -89,6 +93,7 @@ func postStatus(t *testing.T, h ring.ModuleHandler, req PostStatusRequest) PostS
 }
 
 func TestPostStatusStageDecides(t *testing.T) {
+	t.Parallel()
 	h := NewHandler()
 
 	// 4xx: our payload was rejected, so restore, trip and resend once.
@@ -121,6 +126,7 @@ func TestPostStatusStageDecides(t *testing.T) {
 }
 
 func TestPostStatusStageStreamPath(t *testing.T) {
+	t.Parallel()
 	h := NewHandler()
 	// Streaming: bytes are with the client, so trip but never resend.
 	got := postStatus(t, h, PostStatusRequest{
@@ -148,6 +154,7 @@ func TestPostStatusStageStreamPath(t *testing.T) {
 // pre-send read was permanently false. Both halves live here now, so one handler
 // can prove the loop closes.
 func TestTrippedBreakerBlocksTheNextReduction(t *testing.T) {
+	t.Parallel()
 	h := NewHandler()
 
 	reduce := func(key string) ReduceResponse {

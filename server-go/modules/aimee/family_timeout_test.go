@@ -8,6 +8,7 @@ import (
 )
 
 func TestOperationBudgetPreservesOrdinaryAndExpiredDeadlines(t *testing.T) {
+	t.Parallel()
 	for _, budget := range []time.Duration{0, CanonicalHistoryTimeout} {
 		called := false
 		f := Family{Name: "budget", Stage: 1, Ops: map[uint32]Op{1: {Name: "probe", Args: 0, Timeout: budget, Run: func(ctx context.Context, _ Queryer, _ []string) (uint32, []string, error) {

@@ -61,6 +61,7 @@ type stubDB struct{ stubQueryer }
 func (stubDB) Begin(context.Context) (store.Tx, error) { return nil, store.ErrNoRows }
 
 func TestVariadicOperationsSurviveAFrameNarrowerThanTheyRead(t *testing.T) {
+	t.Parallel()
 	narrow := [][]string{
 		{},
 		{""},

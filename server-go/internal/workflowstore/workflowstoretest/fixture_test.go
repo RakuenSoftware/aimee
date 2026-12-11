@@ -9,6 +9,7 @@ import (
 )
 
 func TestChildDSNOverridesIdentityAndSchema(t *testing.T) {
+	t.Parallel()
 	for _, base := range []string{
 		"postgresql://old:old-password@localhost/db?search_path=public&sslmode=disable",
 		"host=localhost dbname=db user=old password=old-password search_path=public sslmode=disable",
@@ -61,6 +62,7 @@ func TestCopyExecutableCreatesPrivateModuleAlias(t *testing.T) {
 }
 
 func TestStartupReconciledRequiresActualSuccessMarker(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "server.log")
 	if startupReconciled(path) {
 		t.Fatal("missing log admitted fixture seeds")

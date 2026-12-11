@@ -13,6 +13,7 @@ import (
 // already covers directly.
 
 func TestReduceStageDecidesOnTheGatewaySeam(t *testing.T) {
+	t.Parallel()
 	resp, status := invoke(t, ReduceRequest{
 		Messages:      rawMessages(t, 20),
 		SystemPrompt:  "sys",
@@ -35,6 +36,7 @@ func TestReduceStageDecidesOnTheGatewaySeam(t *testing.T) {
 // The delegate seam has no apply/bypass decision, so the field must stay empty
 // rather than carrying a verdict its caller would have no business reading.
 func TestReduceStageLeavesTheDelegateSeamUndecided(t *testing.T) {
+	t.Parallel()
 	resp, status := invoke(t, ReduceRequest{
 		Messages:      rawMessages(t, 20),
 		SystemPrompt:  "sys",
@@ -52,6 +54,7 @@ func TestReduceStageLeavesTheDelegateSeamUndecided(t *testing.T) {
 
 // A measure-only pass changes nothing, so there is nothing to apply.
 func TestReduceStageBypassesWhenNothingWasApplied(t *testing.T) {
+	t.Parallel()
 	resp, status := invoke(t, ReduceRequest{
 		Messages:     rawMessages(t, 20),
 		SystemPrompt: "sys",
@@ -77,6 +80,7 @@ func TestReduceStageBypassesWhenNothingWasApplied(t *testing.T) {
 // broken and asserts the stage catches it; it fails if the port is ever
 // unwired.
 func TestReduceStageRunsTheStructuralCheck(t *testing.T) {
+	t.Parallel()
 	// A tool result whose matching call is not in the array is an orphan: the
 	// exact shape the guard exists to keep away from a provider.
 	arr := canonicalModuleTurns(12, true)

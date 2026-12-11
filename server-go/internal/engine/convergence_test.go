@@ -9,6 +9,7 @@ import (
 )
 
 func TestBlockerFingerprintSetIgnoresOrderIDsAndPresentation(t *testing.T) {
+	t.Parallel()
 	a := &wfe.ReviewFeedback{Findings: []wfe.Finding{
 		{ID: "invented-a", Persona: " Security ", Severity: "BLOCKING", Location: "src/a.c:12", Summary: "Validate the target_digest."},
 		{ID: "invented-b", Persona: "architect", Severity: "foundational", Location: "src/b.c:7", Summary: "Keep ONE owner"},
@@ -23,6 +24,7 @@ func TestBlockerFingerprintSetIgnoresOrderIDsAndPresentation(t *testing.T) {
 }
 
 func TestBlockerFingerprintSetChangesForObligationLocationOrGate(t *testing.T) {
+	t.Parallel()
 	base := &wfe.ReviewFeedback{Findings: []wfe.Finding{{
 		Persona: "security", Severity: "blocking", Location: "src/a.c:12", Summary: "validate target",
 	}}}
@@ -38,6 +40,7 @@ func TestBlockerFingerprintSetChangesForObligationLocationOrGate(t *testing.T) {
 }
 
 func TestConvergencePayloadCarriesHumanSummaryAndBoundedSet(t *testing.T) {
+	t.Parallel()
 	feedback := &wfe.ReviewFeedback{Findings: []wfe.Finding{{
 		Persona: "security", Severity: "blocking", Summary: "bind authorization",
 	}}}

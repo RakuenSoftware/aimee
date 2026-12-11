@@ -42,6 +42,7 @@ func responseKey(t *testing.T, fields [fieldCount]string, stream bool) string {
 }
 
 func TestCompositionKeyVectorAndIsolation(t *testing.T) {
+	t.Parallel()
 	fields := [fieldCount]string{
 		"uid:1", "openai-ingress", "openai", "gpt-4o", "/v1/chat/completions",
 		"idem-a", "{\"x\":1}", "ctx", "cs0 rc0",
@@ -93,6 +94,7 @@ func TestCompositionKeyVectorAndIsolation(t *testing.T) {
 }
 
 func TestCompositionRejectsMalformedAndExpiredRequests(t *testing.T) {
+	t.Parallel()
 	fields := [fieldCount]string{"uid:1", "source", "provider", "model", "endpoint"}
 	request := compositionRequest(fields, false)
 	request[6]--

@@ -76,6 +76,7 @@ func profileEngineFixture(t *testing.T, request DockerCreateRequest, mutate func
 }
 
 func TestPrivateTestProfileUsesActualImageAndStablePolicyCohort(t *testing.T) {
+	t.Parallel()
 	runner := ContainerRunner{}
 	var digest string
 	for _, root := range []string{"/private/snapshot-a", "/private/snapshot-b"} {
@@ -93,6 +94,7 @@ func TestPrivateTestProfileUsesActualImageAndStablePolicyCohort(t *testing.T) {
 }
 
 func TestPrivateTestProfileRefusesUnobservedOrWiderResources(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(map[string]any){
 		"configured image label": func(m map[string]any) { m["Image"] = "configured-tag" },
 		"foreign container":      func(m map[string]any) { m["Id"] = strings.Repeat("c", 64) },

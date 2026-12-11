@@ -5,6 +5,7 @@ import "testing"
 // A write delegate needs somewhere of its own so the supervisor can inspect and
 // merge its edits deliberately.
 func TestPlanWorktreeWriteRoleIsIsolated(t *testing.T) {
+	t.Parallel()
 	// The caller composes this from the role AND its prompt rule; the module is
 	// told the answer. Roles named for readability.
 	for _, role := range []string{"code", "refactor", "implement"} {
@@ -27,6 +28,7 @@ func TestPlanWorktreeWriteRoleIsIsolated(t *testing.T) {
 // Read-only is enforced by the mount; it does not make sharing another
 // session's checkout safe.
 func TestPlanWorktreeReadOnlyRoleGetsDedicatedTree(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"review", "validate", "diagnose", "summarize"} {
 		plan, err := PlanWorktree(false, "deleg-7")
 		if err != nil {
@@ -48,6 +50,7 @@ func TestPlanWorktreeReadOnlyRoleGetsDedicatedTree(t *testing.T) {
 // namespace, a space or a quote would split an argument, and a leading dash
 // would read as a flag.
 func TestPlanWorktreeRejectsUnsafeDelegateIDs(t *testing.T) {
+	t.Parallel()
 	hostile := []string{
 		"", "  ", "-flag", "has space", "has/slash", "has'quote", `has"quote`,
 		"has;semi", "$(id)", "has..dots", "has\nnewline",
@@ -65,6 +68,7 @@ func TestPlanWorktreeRejectsUnsafeDelegateIDs(t *testing.T) {
 }
 
 func TestPlanWorktreeReadOnlyRejectsUnsafeDelegateID(t *testing.T) {
+	t.Parallel()
 	if _, err := PlanWorktree(false, "$(id); rm -rf /"); err == nil {
 		t.Fatal("a read-only worktree accepted an unsafe id")
 	}
@@ -73,6 +77,7 @@ func TestPlanWorktreeReadOnlyRejectsUnsafeDelegateID(t *testing.T) {
 // The plan's read-only decision and the sandbox's mount modes are the same
 // decision, and must not drift apart.
 func TestSandboxRequestForMatchesThePlan(t *testing.T) {
+	t.Parallel()
 	writePlan, _ := PlanWorktree(true, "deleg-7")
 	req := SandboxRequestFor(writePlan, "/srv/repo",
 		"/srv/repo/.aimee/worktrees/w1/main", "/srv/repo/.git/worktrees/w1", true,
@@ -112,6 +117,7 @@ func TestSandboxRequestForMatchesThePlan(t *testing.T) {
 // A read-only delegate retains the returned git dir so the sandbox can mount
 // its common object store without exposing the parent checkout.
 func TestSandboxRequestForReadOnlyRetainsTheGitDir(t *testing.T) {
+	t.Parallel()
 	readPlan, _ := PlanWorktree(false, "deleg-8")
 	req := SandboxRequestFor(readPlan, "/srv/repo", "/srv/repo",
 		"/srv/repo/.git", true, "", "", "")

@@ -15,6 +15,7 @@ import (
 // conflict read, so the second caller must observe the first's committed claim
 // and get a structured collision rather than a partial path set.
 func TestClaimFrozenCreatesSerializesTwoConnections(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "aimee.db")
 	first, err := workflowstoretest.Open(t, path)
 	if err != nil {

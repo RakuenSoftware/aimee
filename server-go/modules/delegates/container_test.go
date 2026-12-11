@@ -69,6 +69,7 @@ func fakeFor(req DockerCreateRequest) *fakeDocker {
 }
 
 func TestContainerStartRequiresConfirmedRuntimePosture(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	result, err := (ContainerRunner{Run: fake.run}).Start(context.Background(), req)
@@ -86,6 +87,7 @@ func TestContainerStartRequiresConfirmedRuntimePosture(t *testing.T) {
 }
 
 func TestContainerStartDestroysEveryUnconfirmedPosture(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*RuntimePostureReport){
 		"network breach":    func(r *RuntimePostureReport) { r.Network = "bridge=172.17.0.2;" },
 		"network probe":     func(r *RuntimePostureReport) { r.NetworkFailed = true },
@@ -107,6 +109,7 @@ func TestContainerStartDestroysEveryUnconfirmedPosture(t *testing.T) {
 }
 
 func TestContainerRefusalSurfacesCleanupFailure(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	fake.report.Network = "bridge=172.17.0.2;"
@@ -118,6 +121,7 @@ func TestContainerRefusalSurfacesCleanupFailure(t *testing.T) {
 }
 
 func TestContainerAcquireReverifiesResume(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	result, err := (ContainerRunner{Run: fake.run}).Acquire(context.Background(), req)
@@ -127,6 +131,7 @@ func TestContainerAcquireReverifiesResume(t *testing.T) {
 }
 
 func TestContainerStartCleansUpWhenStartFails(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	fake.failOn = "start"
@@ -136,6 +141,7 @@ func TestContainerStartCleansUpWhenStartFails(t *testing.T) {
 }
 
 func TestContainerStopAndRunnerValidation(t *testing.T) {
+	t.Parallel()
 	fake := &fakeDocker{}
 	if err := (ContainerRunner{Run: fake.run}).Stop(context.Background(), "aimee-delegate-1"); err != nil || !fake.ran("rm") {
 		t.Fatalf("stop failed: %v %v", err, fake.calls)
@@ -149,6 +155,7 @@ func TestContainerStopAndRunnerValidation(t *testing.T) {
 }
 
 func TestContainerRefusalExplainsNetworkBypass(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	fake.report.Network = "bridge=172.17.0.2;"
@@ -159,6 +166,7 @@ func TestContainerRefusalExplainsNetworkBypass(t *testing.T) {
 }
 
 func TestFreshContainerReceiptPinsStartAndPostureToCreatedID(t *testing.T) {
+	t.Parallel()
 	req := startReq(t)
 	fake := fakeFor(req)
 	id := strings.Repeat("a", 64)

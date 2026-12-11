@@ -49,6 +49,7 @@ func (c *historyWireCaller) Call(ctx context.Context, kind, stage uint32, id uin
 // Traverse the production Go SQL wire. A direct pgx fixture would miss both
 // reply ceilings even though the final model checkpoint is one small message.
 func TestSharedCanonicalHistoryPagesEscapedArchiveAndLongLog(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -186,6 +187,7 @@ func (c *historyImportWireCaller) Call(ctx context.Context, kind, stage uint32, 
 }
 
 func TestSharedCanonicalLargeImportUsesBoundedOperationBudget(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

@@ -5,6 +5,7 @@ import "testing"
 // The same fixtures the C parser is pinned on, so the ported rule is checked
 // against the behaviour it replaces rather than against my reading of it.
 func TestParseCreatedEpochMatchesTheKnownFixtures(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in   string
 		want int64
@@ -37,6 +38,7 @@ func TestParseCreatedEpochMatchesTheKnownFixtures(t *testing.T) {
 }
 
 func TestParseCreatedEpochRefusesGarbage(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{
 		"", "   ", "not a date", "2026-07-15", "2026-13-01 00:00:00 +0000 UTC",
 		"2026-07-32 00:00:00 +0000 UTC", "2026-07-15 25:00:00 +0000 UTC",
@@ -52,6 +54,7 @@ const day = int64(86400)
 
 // The four verdicts, in the order the policy applies them.
 func TestJudgeSandboxImagesAppliesThePolicyInOrder(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	stamp := func(offsetDays int64) string {
 		// Build a timestamp `offsetDays` before `now` by going through the
@@ -108,6 +111,7 @@ func TestJudgeSandboxImagesAppliesThePolicyInOrder(t *testing.T) {
 // the keep window: deleting an image a container references breaks that
 // container, and age is no reason to.
 func TestInUseAlwaysWins(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{
 		{Tag: "a", CreatedAt: "2020-01-01 00:00:00 +0000 UTC", InUse: true},
@@ -121,6 +125,7 @@ func TestInUseAlwaysWins(t *testing.T) {
 // Recency protection is POSITIONAL, so it has to follow the timestamps and not
 // the order the caller happened to collect them in.
 func TestKeepMinFollowsRecencyNotInputOrder(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{
 		{Tag: "oldest", CreatedAt: "2026-06-15 12:34:56 +0000 UTC"},
@@ -140,6 +145,7 @@ func TestKeepMinFollowsRecencyNotInputOrder(t *testing.T) {
 // it ages out. Stated as a test because it is a deletion, and a deletion driven
 // by unreadable input deserves to be deliberate rather than incidental.
 func TestUnreadableTimestampAgesOut(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{
 		{Tag: "unreadable", CreatedAt: "who knows"},
@@ -157,6 +163,7 @@ func TestUnreadableTimestampAgesOut(t *testing.T) {
 // A young image is kept even when keep_min is zero: max_age is the other half
 // of the policy, not a tiebreak.
 func TestWithinMaxAgeIsKept(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{{Tag: "young", CreatedAt: "2026-07-15 12:00:00 +0000 UTC"}}
 	got := JudgeSandboxImages(images, now, 0, 7*day)
@@ -166,6 +173,7 @@ func TestWithinMaxAgeIsKept(t *testing.T) {
 }
 
 func TestNegativeBoundsAreClamped(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{{Tag: "a", CreatedAt: "2020-01-01 00:00:00 +0000 UTC"}}
 	if got := JudgeSandboxImages(images, now, -5, -5); !got[0].Remove {
@@ -174,6 +182,7 @@ func TestNegativeBoundsAreClamped(t *testing.T) {
 }
 
 func TestNoImagesIsNoVerdicts(t *testing.T) {
+	t.Parallel()
 	if got := JudgeSandboxImages(nil, 0, 2, day); len(got) != 0 {
 		t.Errorf("got %d verdicts for no images", len(got))
 	}
@@ -183,6 +192,7 @@ func TestNoImagesIsNoVerdicts(t *testing.T) {
 // the keep test is strictly less-than. Stated so the edge cannot drift when
 // someone reads "older than max_age" and reaches for <=.
 func TestAgeExactlyAtMaxAgeIsRemoved(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	week := 7 * day
 	// created exactly one week before now

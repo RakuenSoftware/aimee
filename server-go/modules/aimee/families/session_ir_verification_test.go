@@ -31,6 +31,7 @@ func sessionIRVerificationEvent(t *testing.T, proof canonical.ExecutionTestProof
 	return string(encoded)
 }
 func TestSessionIRVerifiedAppendIsHostOnlyAndOrdinaryAppendCannotForgeProofs(t *testing.T) {
+	t.Parallel()
 	body := sessionIRVerificationEvent(t, sessionIRVerificationFixture())
 	fields := []string{"session-1", "terminal", "turn-1", "actor", body}
 	frame, err := wire.EncodeFields(opSessionIRAppendVerified, fields)
@@ -54,6 +55,7 @@ func TestSessionIRVerifiedAppendIsHostOnlyAndOrdinaryAppendCannotForgeProofs(t *
 	}
 }
 func TestSessionIRVerifiedAppendBindsEveryProofBeforeStorage(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*canonical.ExecutionTestProof){
 		"session": func(p *canonical.ExecutionTestProof) { p.Session = "foreign" }, "turn": func(p *canonical.ExecutionTestProof) { p.Turn = "foreign" }, "actor": func(p *canonical.ExecutionTestProof) { p.Actor = "foreign" },
 		"scope kind": func(p *canonical.ExecutionTestProof) { p.ScopeKind = "global" }, "malformed source": func(p *canonical.ExecutionTestProof) { p.SnapshotCommit = "not-an-object" },
@@ -91,6 +93,7 @@ func TestSessionIRVerifiedAppendBindsEveryProofBeforeStorage(t *testing.T) {
 }
 
 func TestExecutionGradeProofMustEqualDurableTerminalProof(t *testing.T) {
+	t.Parallel()
 	proof := sessionIRVerificationFixture()
 	payload := canonical.ExecutionPayload{Status: "completed", VerificationProofs: []canonical.ExecutionTestProof{proof}}
 	raw, _ := json.MarshalIndent(proof, "", "  ")

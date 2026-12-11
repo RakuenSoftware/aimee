@@ -20,6 +20,7 @@ func (unavailableConfigCaller) Call(context.Context, uint32, uint32, uint64, tim
 }
 
 func TestConfigTransportFailuresAreServiceUnavailable(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	client, err := appconfig.NewClient(unavailableConfigCaller{}, time.Second)
 	if err != nil {

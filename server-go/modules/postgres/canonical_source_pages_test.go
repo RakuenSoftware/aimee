@@ -156,6 +156,7 @@ func sourcePageRun(t *testing.T, s db.Store, family store.Family, op uint32, fie
 func sourcePageJSON(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 
 func TestCanonicalNativeInterruptionSourcePagesSQLWire(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	sourcePageSchema(t, pool)
 	s, wire := sourcePageStore(t, pool)
@@ -254,6 +255,7 @@ func TestCanonicalNativeInterruptionSourcePagesSQLWire(t *testing.T) {
 }
 
 func TestCanonicalDelegateExperienceSourcePagesSQLWire(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	sourcePageSchema(t, pool)
 	s, wire := sourcePageStore(t, pool)

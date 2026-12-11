@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionIRLiveSearchCanonicalOnlyAndOwnerScoped(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -466,6 +467,7 @@ func TestSessionIRLiveSearchCanonicalOnlyAndOwnerScoped(t *testing.T) {
 // Maximum-window pagination is an independent canonical-history journey, not
 // part of the deadline shared by ownership, revisions, privacy and corruption.
 func TestSessionIRLiveSearchLargeCanonicalWindowsPageWithoutSkipping(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
