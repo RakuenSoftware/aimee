@@ -1,11 +1,12 @@
-/* gemini_headless.c: `gemini -p` print-mode lifecycle and stream-json parser.
+/* gemini_headless.c: `agy -p` print-mode lifecycle and stream-json parser.
  *
- * Mirrors claude_headless.c for `@google/gemini-cli`: runs `gemini -p <prompt>
- * --output-format stream-json` argv-only (no shell), materializes Vault-sealed
- * OAuth credentials into a per-turn 0700 runtime HOME when auth_type is
- * "gemini-oauth", scrubs and removes the credentials on exit, and parses JSONL
- * events (`init`, `message`, `tool_use`, `tool_result`, `error`, `result`) into
- * `agent_result_t`. */
+ * Mirrors claude_headless.c for Google Antigravity CLI (`agy`): runs
+ * `agy -p <prompt> --output-format stream-json` argv-only (no shell),
+ * materializes Vault-sealed Google OAuth credentials into a per-turn 0700
+ * runtime HOME (`$HOME/.gemini/antigravity-cli/antigravity-oauth-token`) when
+ * auth_type is "gemini-oauth", disables D-Bus keyring lookups, scrubs and
+ * removes the credentials on exit, and parses JSONL events (`init`,
+ * `step_update`, `message`, `tool_use`, `error`, `result`) into `agent_result_t`. */
 #include "gemini_headless.h"
 
 #include "aimee.h"
@@ -27,6 +28,7 @@ extern vault_status_t vault_service_get_server_principal(const char *agent, cons
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -85,6 +87,37 @@ static int json_int_field(const cJSON *obj, const char *key)
    return cJSON_IsNumber(v) ? (int)v->valuedouble : 0;
 }
 
+static int gemini_status_is_ok(const char *status)
+{
+   if (!status || !status[0])
+      return 1;
+   return strcasecmp(status, "success") == 0 || strcasecmp(status, "ok") == 0 ||
+          strcasecmp(status, "completed") == 0;
+}
+
+static void gemini_extract_usage(const cJSON *obj, gemini_headless_state_t *st)
+{
+   if (!cJSON_IsObject(obj) || !st)
+      return;
+   int in_tok = json_int_field(obj, "input_tokens");
+   if (in_tok <= 0)
+      in_tok = json_int_field(obj, "prompt_tokens");
+   int out_tok = json_int_field(obj, "output_tokens");
+   if (out_tok <= 0)
+      out_tok = json_int_field(obj, "completion_tokens");
+   int cached = json_int_field(obj, "cached_tokens");
+   if (cached <= 0)
+      cached = json_int_field(obj, "cached");
+   if (cached <= 0)
+      cached = json_int_field(obj, "cache_read_input_tokens");
+   if (in_tok > 0)
+      st->prompt_tokens = in_tok;
+   if (out_tok > 0)
+      st->completion_tokens = out_tok;
+   if (cached > 0)
+      st->cached_tokens = cached;
+}
+
 int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
 {
    if (!line || !st)
@@ -99,27 +132,55 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
       cJSON_Delete(ev);
       return -1;
    }
-   const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "type"));
-   if (!type)
+   /* `agy -p --output-format stream-json` uses "event" ("init", "step_update",
+    * "result", "error"); also accept "type" for compatibility. */
+   const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "event"));
+   if (!kind)
+      kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "type"));
+   if (!kind)
    {
       cJSON_Delete(ev);
       return 0;
    }
-   if (strcmp(type, "init") == 0)
+   if (strcmp(kind, "init") == 0)
    {
       st->saw_init = 1;
-      const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "session_id"));
+      const char *sid =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "conversation_id"));
+      if (!sid || !sid[0])
+         sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "session_id"));
       const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "model"));
       if (sid && sid[0])
          snprintf(st->session_id, sizeof(st->session_id), "%s", sid);
       if (model && model[0])
          snprintf(st->model, sizeof(st->model), "%s", model);
    }
-   else if (strcmp(type, "message") == 0)
+   else if (strcmp(kind, "step_update") == 0)
+   {
+      const cJSON *su = cJSON_GetObjectItemCaseSensitive(ev, "step_update");
+      if (!cJSON_IsObject(su))
+         su = ev;
+      const char *delta = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "text_delta"));
+      if (delta && delta[0])
+      {
+         if (gemini_append_text(st, delta) != 0)
+         {
+            cJSON_Delete(ev);
+            return -1;
+         }
+      }
+      const char *step_type =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "step_type"));
+      if (cJSON_GetObjectItemCaseSensitive(su, "tool_call") != NULL ||
+          (step_type &&
+           (strstr(step_type, "tool") || strstr(step_type, "command") || strstr(step_type, "mcp"))))
+         st->tool_calls++;
+   }
+   else if (strcmp(kind, "message") == 0 || strcmp(kind, "assistant") == 0)
    {
       const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "role"));
       const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "content"));
-      if (role && strcmp(role, "assistant") == 0 && content && content[0])
+      if ((!role || strcmp(role, "assistant") == 0) && content && content[0])
       {
          if (gemini_append_text(st, content) != 0)
          {
@@ -127,45 +188,96 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             return -1;
          }
       }
+      else
+      {
+         const cJSON *msg = cJSON_GetObjectItemCaseSensitive(ev, "message");
+         const cJSON *blocks =
+             cJSON_IsObject(msg) ? cJSON_GetObjectItemCaseSensitive(msg, "content") : NULL;
+         if (cJSON_IsArray(blocks))
+         {
+            const cJSON *blk = NULL;
+            cJSON_ArrayForEach(blk, blocks)
+            {
+               const char *btype =
+                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(blk, "type"));
+               const char *btext =
+                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(blk, "text"));
+               if (btype && strcmp(btype, "text") == 0 && btext && btext[0])
+               {
+                  if (gemini_append_text(st, btext) != 0)
+                  {
+                     cJSON_Delete(ev);
+                     return -1;
+                  }
+               }
+            }
+         }
+      }
    }
-   else if (strcmp(type, "tool_use") == 0)
+   else if (strcmp(kind, "tool_use") == 0)
       st->tool_calls++;
-   else if (strcmp(type, "error") == 0)
+   else if (strcmp(kind, "error") == 0)
    {
       const char *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "message"));
       if (!msg)
       {
          const cJSON *eo = cJSON_GetObjectItemCaseSensitive(ev, "error");
-         msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(eo, "message"));
+         msg = cJSON_IsString(eo)
+                   ? eo->valuestring
+                   : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(eo, "message"));
       }
       if (msg && msg[0])
          snprintf(st->error, sizeof(st->error), "%s", msg);
    }
-   else if (strcmp(type, "result") == 0)
+   else if (strcmp(kind, "result") == 0)
    {
       st->saw_result = 1;
+      if (!st->session_id[0])
+      {
+         const char *sid =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "conversation_id"));
+         if (!sid || !sid[0])
+            sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "session_id"));
+         if (sid && sid[0])
+            snprintf(st->session_id, sizeof(st->session_id), "%s", sid);
+      }
+      if (!st->model[0])
+      {
+         const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "model"));
+         if (model && model[0])
+            snprintf(st->model, sizeof(st->model), "%s", model);
+      }
+      const cJSON *is_err = cJSON_GetObjectItemCaseSensitive(ev, "is_error");
       const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "status"));
-      st->result_ok = (!status || strcmp(status, "success") == 0) ? 1 : 0;
+      st->result_ok = (!cJSON_IsTrue(is_err) && gemini_status_is_ok(status)) ? 1 : 0;
       if (!st->result_ok)
       {
          const cJSON *eo = cJSON_GetObjectItemCaseSensitive(ev, "error");
-         const char *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(eo, "message"));
+         const char *msg =
+             cJSON_IsString(eo)
+                 ? eo->valuestring
+                 : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(eo, "message"));
+         if (!msg || !msg[0])
+            msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "message"));
          if (msg && msg[0])
             snprintf(st->error, sizeof(st->error), "%s", msg);
       }
-      const cJSON *stats = cJSON_GetObjectItemCaseSensitive(ev, "stats");
-      if (cJSON_IsObject(stats))
+      else if (!st->response || !st->response[0])
       {
-         int in_tok = json_int_field(stats, "input_tokens");
-         int out_tok = json_int_field(stats, "output_tokens");
-         int cached = json_int_field(stats, "cached");
-         if (in_tok > 0)
-            st->prompt_tokens = in_tok;
-         if (out_tok > 0)
-            st->completion_tokens = out_tok;
-         if (cached > 0)
-            st->cached_tokens = cached;
+         const char *final_text =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "response"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "result"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "text"));
+         if (final_text && final_text[0] && gemini_append_text(st, final_text) != 0)
+         {
+            cJSON_Delete(ev);
+            return -1;
+         }
       }
+      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "usage"), st);
+      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "stats"), st);
    }
    cJSON_Delete(ev);
    return 0;
@@ -199,16 +311,14 @@ static void gemini_scrub_file(const char *path)
 }
 
 static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_t cred_cap,
-                                    char *settings_path, size_t settings_cap, char *err,
-                                    size_t errlen)
+                                    char *err, size_t errlen)
 {
    cred_path[0] = '\0';
-   settings_path[0] = '\0';
    char dir[512];
-   snprintf(dir, sizeof(dir), "%s/.gemini", home_dir);
+   snprintf(dir, sizeof(dir), "%s/.gemini/antigravity-cli", home_dir);
    if (platform_mkdir_p(dir, 0700) != 0 && access(dir, F_OK) != 0)
    {
-      snprintf(err, errlen, "could not create ephemeral .gemini directory");
+      snprintf(err, errlen, "could not create ephemeral .gemini/antigravity-cli directory");
       return -1;
    }
    chmod(dir, 0700);
@@ -223,12 +333,12 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
                "gemini-oauth credential not found in Vault (run `aimee agent setup gemini-oauth`)");
       return -1;
    }
-   snprintf(cred_path, cred_cap, "%s/oauth_creds.json", dir);
+   snprintf(cred_path, cred_cap, "%s/antigravity-oauth-token", dir);
    int fd = open(cred_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
    if (fd < 0)
    {
       memset(secret, 0, sizeof(secret));
-      snprintf(err, errlen, "could not write ephemeral gemini OAuth credentials");
+      snprintf(err, errlen, "could not write ephemeral agy OAuth credentials");
       return -1;
    }
    size_t n = strlen(secret), off = 0;
@@ -249,42 +359,7 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
    {
       gemini_scrub_file(cred_path);
       cred_path[0] = '\0';
-      snprintf(err, errlen, "short write materializing gemini OAuth credentials");
-      return -1;
-   }
-   /* @google/gemini-cli >=0.73 requires selectedType="oauth-personal" in
-    * $HOME/.gemini/settings.json for headless (-p) mode to use oauth_creds.json. */
-   static const char settings_json[] =
-       "{\"security\":{\"auth\":{\"selectedType\":\"oauth-personal\"}}}\n";
-   snprintf(settings_path, settings_cap, "%s/settings.json", dir);
-   int sfd = open(settings_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
-   if (sfd < 0)
-   {
-      gemini_scrub_file(cred_path);
-      cred_path[0] = '\0';
-      settings_path[0] = '\0';
-      snprintf(err, errlen, "could not write ephemeral gemini settings.json");
-      return -1;
-   }
-   size_t sn = sizeof(settings_json) - 1, soff = 0;
-   while (soff < sn)
-   {
-      ssize_t w = write(sfd, settings_json + soff, sn - soff);
-      if (w <= 0)
-      {
-         ok = 0;
-         break;
-      }
-      soff += (size_t)w;
-   }
-   close(sfd);
-   if (!ok)
-   {
-      unlink(settings_path);
-      settings_path[0] = '\0';
-      gemini_scrub_file(cred_path);
-      cred_path[0] = '\0';
-      snprintf(err, errlen, "short write materializing gemini settings.json");
+      snprintf(err, errlen, "short write materializing agy OAuth credentials");
       return -1;
    }
    return 0;
@@ -292,16 +367,35 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
 
 static void gemini_resolve_exe(const agent_t *ag, char *out, size_t cap)
 {
-   const char *cmd = (ag && ag->cli_cmd[0]) ? ag->cli_cmd : "gemini";
+   const char *cmd = (ag && ag->cli_cmd[0]) ? ag->cli_cmd : "agy";
+   /* Migrate legacy saved `gemini` cli_cmd to `agy` transparently. */
+   if (strcmp(cmd, "gemini") == 0)
+      cmd = "agy";
    if (strchr(cmd, '/'))
    {
       snprintf(out, cap, "%s", cmd);
       return;
    }
-   const char *home = getenv("AIMEE_HOME");
-   if (home && home[0])
+   const char *aimee_home = getenv("AIMEE_HOME");
+   if (aimee_home && aimee_home[0])
    {
-      snprintf(out, cap, "%s/.npm-global/bin/%s", home, cmd);
+      snprintf(out, cap, "%s/.local/bin/%s", aimee_home, cmd);
+      if (access(out, X_OK) == 0)
+         return;
+   }
+   const char *proc_home = getenv("HOME");
+   if (proc_home && proc_home[0])
+   {
+      snprintf(out, cap, "%s/.local/bin/%s", proc_home, cmd);
+      if (access(out, X_OK) == 0)
+         return;
+   }
+   snprintf(out, cap, "/usr/local/bin/%s", cmd);
+   if (access(out, X_OK) == 0)
+      return;
+   if (aimee_home && aimee_home[0])
+   {
+      snprintf(out, cap, "%s/.npm-global/bin/%s", aimee_home, cmd);
       if (access(out, X_OK) == 0)
          return;
    }
@@ -388,7 +482,6 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 
    char tmp_home[256] = "";
    char cred_path[512] = "";
-   char settings_path[512] = "";
    int own_home = 0;
    if (cfg->home && cfg->home[0])
       snprintf(tmp_home, sizeof(tmp_home), "%s", cfg->home);
@@ -400,7 +493,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       if (!mkdtemp(tmp_home))
       {
          free(owned_prompt);
-         snprintf(out->error, sizeof(out->error), "could not create ephemeral gemini home");
+         snprintf(out->error, sizeof(out->error), "could not create ephemeral agy home");
          return -1;
       }
       chmod(tmp_home, 0700);
@@ -408,9 +501,8 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    }
 
    int is_oauth = strcmp(cfg->agent->auth_type, "gemini-oauth") == 0;
-   if (is_oauth &&
-       gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), settings_path,
-                                sizeof(settings_path), out->error, sizeof(out->error)) != 0)
+   if (is_oauth && gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), out->error,
+                                            sizeof(out->error)) != 0)
    {
       free(owned_prompt);
       if (own_home)
@@ -428,6 +520,8 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    argv[ai++] = prompt;
    argv[ai++] = "--output-format";
    argv[ai++] = "stream-json";
+   argv[ai++] = "--dangerously-skip-permissions";
+   argv[ai++] = "--disable-slash-commands";
    if (cfg->agent->model[0] && strcmp(cfg->agent->model, "default") != 0)
    {
       argv[ai++] = "--model";
@@ -444,8 +538,6 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    if (pipe(pipefd) != 0)
    {
       free(owned_prompt);
-      if (settings_path[0])
-         unlink(settings_path);
       gemini_scrub_file(cred_path);
       if (own_home)
          rmdir(tmp_home);
@@ -459,8 +551,6 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       free(owned_prompt);
       close(pipefd[0]);
       close(pipefd[1]);
-      if (settings_path[0])
-         unlink(settings_path);
       gemini_scrub_file(cred_path);
       if (own_home)
          rmdir(tmp_home);
@@ -483,8 +573,8 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       if (cfg->cwd && cfg->cwd[0])
          (void)chdir(cfg->cwd);
       setenv("HOME", tmp_home, 1);
+      setenv("DBUS_SESSION_BUS_ADDRESS", "", 1);
       setenv("NO_BROWSER", "true", 1);
-      setenv("GEMINI_CLI_TRUST_WORKSPACE", "true", 1);
       setenv("NO_COLOR", "1", 1);
       setenv("CI", "1", 1);
       if (!is_oauth && cfg->agent->api_key[0])
@@ -597,12 +687,12 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR)
       ;
 
-   if (settings_path[0])
-      unlink(settings_path);
    gemini_scrub_file(cred_path);
    if (own_home)
    {
-      char gdir[512];
+      char adir[512], gdir[512];
+      snprintf(adir, sizeof(adir), "%s/.gemini/antigravity-cli", tmp_home);
+      rmdir(adir);
       snprintf(gdir, sizeof(gdir), "%s/.gemini", tmp_home);
       rmdir(gdir);
       rmdir(tmp_home);
@@ -615,7 +705,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 
    if (timed_out)
    {
-      snprintf(out->error, sizeof(out->error), "gemini CLI timed out after %ds", timeout_ms / 1000);
+      snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds", timeout_ms / 1000);
       gemini_headless_state_free(&st);
       return -1;
    }
@@ -625,13 +715,13 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       if (st.error[0])
          snprintf(out->error, sizeof(out->error), "%s", st.error);
       else if (WIFEXITED(wstatus) && err_hint[0])
-         snprintf(out->error, sizeof(out->error), "gemini CLI exited with status %d: %s",
+         snprintf(out->error, sizeof(out->error), "agy CLI exited with status %d: %s",
                   WEXITSTATUS(wstatus), err_hint);
       else if (WIFEXITED(wstatus))
-         snprintf(out->error, sizeof(out->error), "gemini CLI exited with status %d",
+         snprintf(out->error, sizeof(out->error), "agy CLI exited with status %d",
                   WEXITSTATUS(wstatus));
       else
-         snprintf(out->error, sizeof(out->error), "gemini CLI exited with error");
+         snprintf(out->error, sizeof(out->error), "agy CLI exited with error");
       gemini_headless_state_free(&st);
       return -1;
    }

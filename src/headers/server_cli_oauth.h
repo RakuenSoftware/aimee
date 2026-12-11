@@ -92,8 +92,9 @@ int cli_oauth_code_is_safe(const char *code);
  * instantly against a stale file. */
 int cli_oauth_claude_token_is_fresh(const char *path);
 
-/* 1 iff Gemini's ~/.gemini/oauth_creds.json exists and carries a future
- * "expiry_date" (epoch-ms) or a non-empty "refresh_token". 0 otherwise. */
+/* 1 iff Gemini/agy's saved OAuth token file exists and carries a valid token
+ * (future "expiry_date" epoch-ms, non-empty "expiry", or non-empty
+ * "refresh_token"/"access_token"). 0 otherwise. */
 int cli_oauth_gemini_token_is_fresh(const char *path);
 
 #endif /* DEC_SERVER_CLI_OAUTH_H */

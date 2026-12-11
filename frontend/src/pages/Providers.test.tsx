@@ -263,7 +263,7 @@ it.each([
 });
 
 it("edits an existing Gemini OAuth provider without showing an API key field", async () => {
-  const gemini = { ...work, name: "gemini", provider: "gemini", endpoint: "", auth_type: "gemini-oauth", backend: "provider-cli", cli_kind: "gemini", cli_cmd: "gemini", session_reuse: true };
+  const gemini = { ...work, name: "gemini", provider: "gemini", endpoint: "", auth_type: "gemini-oauth", backend: "provider-cli", cli_kind: "gemini", cli_cmd: "agy", session_reuse: true };
   const fetcher = vi.fn().mockResolvedValue(reply({ providers: [gemini] }));
   vi.stubGlobal("fetch", fetcher);
   render(<Providers />);
