@@ -896,7 +896,8 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
       emit_text_chunk(emit, ctx, id, model, created, "", 1);
    }
    goto cleanup;
-failure: {
+failure:
+{
    char failure[1024];
    openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
    emit(ctx, failure);
