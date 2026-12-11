@@ -321,6 +321,22 @@ void agent_request_creds_snapshot(agent_request_creds_t *out)
    snprintf(out->session_id, sizeof out->session_id, "transport");
    snprintf(out->vault_principal, sizeof out->vault_principal, "actor");
 }
+server_session_capture_t *server_session_capture_current(void)
+{
+   return &capture;
+}
+int server_session_capture_append(server_session_capture_t *held,
+                                  const aimee_session_event_t *event, char **envelope,
+                                  char sequence[32])
+{
+   (void)held;
+   (void)event;
+   if (envelope)
+      *envelope = NULL;
+   if (sequence)
+      sequence[0] = '\0';
+   return 0;
+}
 int server_session_capture_retain_current(const char *session, const char *actor,
                                           server_session_capture_t **out)
 {
