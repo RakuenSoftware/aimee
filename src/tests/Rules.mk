@@ -280,14 +280,14 @@ TEST_MEMORY_TRANSPORT_OBJS = $(OBJDIR)/server/osv_check.o $(OBJDIR)/command_regi
 
 $(TESTPREFIX)/unit-test-guardrails \
 $(TESTPREFIX)/unit-test-agent-apikey $(TESTPREFIX)/unit-test-mcp-native-dispatch \
-$(TESTPREFIX)/ $(TESTPREFIX)/unit-test-mcp-native-surface \
+$(TESTPREFIX)/unit-test-mcp-native-surface \
 $(TESTPREFIX)/unit-test-notes \
 $(TESTPREFIX)/unit-test-delegate-driver $(TESTPREFIX)/unit-test-agent-http: $(TEST_MEMORY_TRANSPORT_OBJS) $(OBJDIR)/modules/translation/aimee_frontend_openai.o
 
 $(TESTPREFIX)/unit-test-guardrails: $(OBJDIR)/db1_client/runtime.o $(OBJDIR)/db1_client/transport.o \
                                       $(OBJDIR)/tests/support/interaction_events_stub.o
 
-$(TESTPREFIX)/ $(TESTPREFIX)/unit-test-mcp-native-surface \
+$(TESTPREFIX)/unit-test-mcp-native-surface \
 $(TESTPREFIX)/unit-test-notes \
 $(TESTPREFIX)/unit-test-delegate-driver $(TESTPREFIX)/unit-test-agent-http: \
     $(OBJDIR)/db1_client/runtime.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/telemetry.o $(OBJDIR)/db1_client/transport.o
@@ -399,7 +399,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-cross-repo-review \
                $(TESTPREFIX)/unit-test-turn-integrity \
                $(TESTPREFIX)/unit-test-turn-registry \
- $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-git-pr-ci-grade $(TESTPREFIX)/unit-test-sweep-logic $(TESTPREFIX)/unit-test-sweep-scope $(TESTPREFIX)/unit-test-sweep-parse \
                $(TESTPREFIX)/unit-test-css-analyze $(TESTPREFIX)/unit-test-css-graph $(TESTPREFIX)/unit-test-css-insights $(TESTPREFIX)/unit-test-css-render-oracle $(TESTPREFIX)/unit-test-css-migration $(TESTPREFIX)/unit-test-css-render $(TESTPREFIX)/unit-test-css-render-cmd \
                $(TESTPREFIX)/unit-test-server-session-pools \
@@ -409,9 +408,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-log $(TESTPREFIX)/unit-test-server-error-kind \
                $(TESTPREFIX)/unit-test-aimee-home \
                $(TESTPREFIX)/unit-test-workflow \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-wfe-failure-taxonomy \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-wfe-manager-blocks \
                $(TESTPREFIX)/unit-test-wfe-externalization \
                $(TESTPREFIX)/unit-test-tool-egress \
@@ -420,7 +417,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-web-search-fusion \
                $(TESTPREFIX)/unit-test-web-search-breaker \
                $(TESTPREFIX)/unit-test-dependency-breaker \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-wfe-router \
                $(TESTPREFIX)/unit-test-wfe-router-catalog \
                $(TESTPREFIX)/unit-test-wfe-autonomous-route \
@@ -454,7 +450,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-aimee-frontend \
                $(TESTPREFIX)/unit-test-aimee-backend \
                $(TESTPREFIX)/unit-test-aimee-backend-bedrock \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-kb-bedrock-dispatch \
                $(TESTPREFIX)/unit-test-kb-http-client \
                $(TESTPREFIX)/unit-test-vault-kms \
@@ -474,7 +469,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-client-search \
                $(TESTPREFIX)/unit-test-mcp-memory-answer \
                $(TESTPREFIX)/unit-test-agent-memory-transport \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-session-memory-transport \
                $(TESTPREFIX)/unit-test-mcp-directive-transport \
                $(TESTPREFIX)/unit-test-kb-client-memory \
@@ -501,7 +495,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-cmd-core \
                $(TESTPREFIX)/unit-test-client-integrations \
                $(TESTPREFIX)/unit-test-git-verify-select \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-cli-mcp-serve \
                $(TESTPREFIX)/unit-test-cli-index-bootstrap \
                $(TESTPREFIX)/unit-test-server-mcp-roundtable \
@@ -567,10 +560,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-gw-orch-workflows \
                $(TESTPREFIX)/unit-test-gateway-p4-delegate \
                $(TESTPREFIX)/unit-test-deploy-apply \
-               $(TESTPREFIX)/ \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-events \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-role-templates \
                $(TESTPREFIX)/unit-test-skill \
                $(TESTPREFIX)/unit-test-web-search \
@@ -597,7 +587,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-mcp-memory-gate \
                $(TESTPREFIX)/unit-test-embedding-dim \
                $(TESTPREFIX)/unit-test-ontology-evolution \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-http-retry \
                $(TESTPREFIX)/unit-test-sandbox \
                $(TESTPREFIX)/unit-test-slop-detect \
@@ -613,8 +602,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-vault-witness-signer \
                $(TESTPREFIX)/unit-test-vault-witness-proof \
                $(TESTPREFIX)/unit-test-vault-witness-offline \
-               $(TESTPREFIX)/ \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-witness-gate-race \
                $(TESTPREFIX)/unit-test-vault-mutation-budget \
                $(TESTPREFIX)/unit-test-vault-reseal-orchestrator \
@@ -622,16 +609,13 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-vault-kek-cache \
                $(TESTPREFIX)/unit-test-vault-store \
                $(TESTPREFIX)/unit-test-vault-seam \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-vault-operator-status-runtime \
                $(TESTPREFIX)/unit-test-kb-vault-operator-status \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-kb-vault-operator-choreography \
                $(TESTPREFIX)/unit-test-kb-vault-operator-runtime \
                $(TESTPREFIX)/unit-test-kb-vault-protected-secret \
                $(TESTPREFIX)/unit-test-kb-vault-activation-latch \
                $(TESTPREFIX)/unit-test-kb-vault-tpm-runtime-lock \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-vault-d3b-custody \
                $(TESTPREFIX)/unit-test-vault-provider-credential \
                $(TESTPREFIX)/unit-test-kb-vault-key-use \
@@ -651,7 +635,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-vault-local-use \
                $(TESTPREFIX)/unit-test-vault-master-rotate \
                $(TESTPREFIX)/unit-test-vault-seal \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-git-forge-vault \
                $(TESTPREFIX)/unit-test-git-host-resolve \
                $(TESTPREFIX)/unit-test-git-pr-stage \
@@ -674,7 +657,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-server-cert-grant \
                $(TESTPREFIX)/unit-test-cmd-session \
                $(TESTPREFIX)/unit-test-model-registry \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-p3b-spend \
                $(TESTPREFIX)/unit-test-model-provider \
                $(TESTPREFIX)/unit-test-delegate-driver \
@@ -689,7 +671,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-agent-max-turns \
                $(TESTPREFIX)/unit-test-json-fluent \
                $(TESTPREFIX)/unit-test-server-memory-setup \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-agent-runtime-messages \
                $(TESTPREFIX)/unit-test-runtime-hint-summary \
                $(TESTPREFIX)/unit-test-minimax-tool-call-args \
@@ -710,9 +691,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-embedder-catalog \
                $(TESTPREFIX)/unit-test-agent-list-handler \
                $(TESTPREFIX)/unit-test-rounds-to-resume \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-otel \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-oauth-pkce \
                $(TESTPREFIX)/unit-test-subject-grammar \
                $(TESTPREFIX)/unit-test-kb-http-grants \
@@ -724,7 +703,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-oauth-reauth \
                $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics \
                $(TESTPREFIX)/unit-test-mcp-client \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-mcp-client-integration \
                $(TESTPREFIX)/unit-test-mcp-client-registry \
                $(TESTPREFIX)/unit-test-osv-check \
@@ -780,7 +758,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-mcp-git-args-contract \
                $(TESTPREFIX)/unit-test-server-mcp-delegate \
                $(TESTPREFIX)/unit-test-server-mcp-git-scope \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-workspace-add-idempotent \
                $(TESTPREFIX)/unit-test-kb-doc-pdf \
                $(TESTPREFIX)/unit-test-kb-http-ingest \
@@ -808,9 +785,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-mining \
                $(TESTPREFIX)/unit-test-corpus-structural \
                $(TESTPREFIX)/unit-test-corpus-jobs \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-kb-maintenance \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-curator-code-unit \
                $(TESTPREFIX)/unit-test-curator-resolve-entities \
                $(TESTPREFIX)/unit-test-curator-index-narrative \
@@ -840,9 +815,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client \
                $(TESTPREFIX)/unit-test-server-write-tier-db1 \
                $(TESTPREFIX)/unit-test-bus-shutdown-race \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-bus-audit-replay-tool \
-               $(TESTPREFIX)/ \
                $(TESTPREFIX)/unit-test-bus-capture-gaps \
                $(TESTPREFIX)/unit-test-instance-identity \
                $(TESTPREFIX)/unit-test-execution-policy-bus \
@@ -6791,8 +6764,6 @@ $(TESTPREFIX)/unit-test-cli-http-transport \
 $(TESTPREFIX)/unit-test-cli-index-worktree \
 $(TESTPREFIX)/unit-test-cli-native-bridge \
 $(TESTPREFIX)/unit-test-cli-v1-delegate \
-$(TESTPREFIX)/ \
-$(TESTPREFIX)/ \
 $(TESTPREFIX)/unit-test-dashboard \
 $(TESTPREFIX)/unit-test-kb-client-memory \
 $(TESTPREFIX)/unit-test-kb-client-search \

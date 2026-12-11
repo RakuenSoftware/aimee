@@ -56,7 +56,7 @@ def make_sources(root: Path) -> set[str]:
     text = _read(root, MAKE_RULES)
     return {
         _test_relative(f"{stem}.c")
-        for stem in re.findall(r"\$\(OBJDIR\)/tests/([A-Za-z0-9_]+)\.o", text)
+        for stem in re.findall(r"\$\(OBJDIR\)/tests/(?:subtests/)?([A-Za-z0-9_]+)\.o", text)
     }
 
 
