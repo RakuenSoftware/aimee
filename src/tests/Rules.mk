@@ -861,8 +861,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-aws-eventstream
 TEST_TARGETS += $(TESTPREFIX)/unit-test-command-registry
 TEST_TARGETS += $(TESTPREFIX)/unit-test-module-commands $(TESTPREFIX)/unit-test-trajectory-screen
-TEST_TARGETS += $(TESTPREFIX)/unit-test-memory-source-ref-provenance \
-                $(TESTPREFIX)/
+TEST_TARGETS += $(TESTPREFIX)/unit-test-memory-source-ref-provenance
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-ready
 TEST_TARGETS += $(TESTPREFIX)/unit-test-db1-store-probe
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-dispatch
