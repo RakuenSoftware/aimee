@@ -21,7 +21,6 @@ func fixtureVolume(t *testing.T) *Volume {
 	return &Volume{Root: filepath.Join(root, "ciphertext"), Mount: filepath.Join(root, "mounted"), Socket: filepath.Join(root, "control", "storage.sock"), Size: 256 << 20}
 }
 func TestPreparePersistsIdentityAndExcludesConcurrentOwner(t *testing.T) {
-	t.Parallel()
 	v := fixtureVolume(t)
 	if err := v.Prepare(); err != nil {
 		t.Fatal(err)
@@ -47,7 +46,6 @@ func TestPreparePersistsIdentityAndExcludesConcurrentOwner(t *testing.T) {
 	}
 }
 func TestPrepareNeverAdoptsPlaintextOrUnrecognizedData(t *testing.T) {
-	t.Parallel()
 	for _, name := range []string{"PG_VERSION", "postgres.luks", ".manifest-interrupted"} {
 		t.Run(name, func(t *testing.T) {
 			v := fixtureVolume(t)
@@ -71,7 +69,6 @@ func TestPrepareNeverAdoptsPlaintextOrUnrecognizedData(t *testing.T) {
 	}
 }
 func TestMissingCommittedVolumeCannotBecomeFresh(t *testing.T) {
-	t.Parallel()
 	v := fixtureVolume(t)
 	if err := v.Prepare(); err != nil {
 		t.Fatal(err)
@@ -87,7 +84,6 @@ func TestMissingCommittedVolumeCannotBecomeFresh(t *testing.T) {
 	v.Close()
 }
 func TestManifestCorruptionAndResizeFailClosed(t *testing.T) {
-	t.Parallel()
 	for _, variant := range []string{"truncated", "trailing", "wrong-version", "unknown-field", "resize"} {
 		t.Run(variant, func(t *testing.T) {
 			v := fixtureVolume(t)
@@ -128,7 +124,6 @@ func TestManifestCorruptionAndResizeFailClosed(t *testing.T) {
 	}
 }
 func TestVolumeRefusesSymlinkImage(t *testing.T) {
-	t.Parallel()
 	v := fixtureVolume(t)
 	if err := v.Prepare(); err != nil {
 		t.Fatal(err)
@@ -151,7 +146,6 @@ func TestVolumeRefusesSymlinkImage(t *testing.T) {
 	}
 }
 func TestSecretMappingIsLockedAndNonDumpable(t *testing.T) {
-	t.Parallel()
 	s, err := newSecret()
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +190,6 @@ func TestSecretMappingIsLockedAndNonDumpable(t *testing.T) {
 	}
 }
 func TestUnlockRefusesUnavailableService(t *testing.T) {
-	t.Parallel()
 	if err := UnlockOnce(context.Background(), filepath.Join(t.TempDir(), "missing.sock"), t.TempDir()); err == nil {
 		t.Fatal("missing unlock service accepted")
 	}

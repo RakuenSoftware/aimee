@@ -10,7 +10,6 @@ import (
 )
 
 func TestPlainStorePersistsAndRefusesImplicitEncryption(t *testing.T) {
-	t.Parallel()
 	root := t.TempDir()
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
@@ -36,7 +35,6 @@ func TestPlainStorePersistsAndRefusesImplicitEncryption(t *testing.T) {
 }
 
 func TestPlainStoreRefusesEncryptedAndUnknownData(t *testing.T) {
-	t.Parallel()
 	for _, name := range []string{"volume.json", "postgres.luks", "PG_VERSION"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -60,7 +58,6 @@ func TestPlainStoreRefusesEncryptedAndUnknownData(t *testing.T) {
 }
 
 func TestPlainLegacyMigrationPersistsCompletionAcrossRestart(t *testing.T) {
-	t.Parallel()
 	legacy := migrationFixture(t)
 	root := t.TempDir()
 	newVolume := func() *Volume {
