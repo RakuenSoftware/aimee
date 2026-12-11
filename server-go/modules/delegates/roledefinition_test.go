@@ -20,6 +20,7 @@ You are a deploy delegate.
 `
 
 func TestARoleAnOperatorWroteIsReadWhole(t *testing.T) {
+	t.Parallel()
 	definition, err := ParseRoleDefinition(definedRole)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -45,6 +46,7 @@ func TestARoleAnOperatorWroteIsReadWhole(t *testing.T) {
 // No permissions block means the role was not defined, and the built-in table
 // answers. That is not the same as a definition granting nothing.
 func TestNoPermissionsBlockIsNotAnEmptyDefinition(t *testing.T) {
+	t.Parallel()
 	definition, err := ParseRoleDefinition("---\nmax_turns: 40\n---\n\nbody\n")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -65,6 +67,7 @@ func TestNoPermissionsBlockIsNotAnEmptyDefinition(t *testing.T) {
 // A line this cannot read fails the parse. Dropping it would leave an operator
 // believing they granted a power they did not.
 func TestAnUnreadableLineIsAnErrorNotAnOmission(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"unknown field":    "permissions:\n  - name: tools\n    scoped_to: /srv\n",
 		"nameless":         "permissions:\n  - enforced_at: mount\n",
@@ -80,6 +83,7 @@ func TestAnUnreadableLineIsAnErrorNotAnOmission(t *testing.T) {
 }
 
 func TestTheBlockEndsWhereTheNextKeyBegins(t *testing.T) {
+	t.Parallel()
 	definition, err := ParseRoleDefinition("permissions:\n  - tools\nmax_turns: 40\n")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -93,6 +97,7 @@ func TestTheBlockEndsWhereTheNextKeyBegins(t *testing.T) {
 // what the wire would turn it into: the difference between "scoped to nothing"
 // and "scoped to everything" is every object in the system.
 func TestAnEmptyScopeListIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := ParseRoleDefinition("permissions:\n  - name: repo_write\n    scopes: []\n")
 	if err == nil {
 		t.Fatal("an empty scope list parsed")
@@ -109,6 +114,7 @@ func TestAnEmptyScopeListIsRefused(t *testing.T) {
 // silently granted every repository. A contradiction in a permission block is
 // the operator's to resolve, and they cannot resolve one nobody told them about.
 func TestAPermissionListedTwiceIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := ParseRoleDefinition(
 		"permissions:\n  - name: repo_write\n    scopes: [/srv/repo-a]\n  - repo_write\n")
 	if err == nil {

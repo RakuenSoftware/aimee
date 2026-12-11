@@ -46,6 +46,7 @@ func newClient(t *testing.T) *contract.Client {
 }
 
 func TestClientRoundTripAndVersionConflict(t *testing.T) {
+	t.Parallel()
 	client := newClient(t)
 	if got := client.Int("autonomy.concurrency", -1); got != 5 {
 		t.Fatalf("default concurrency = %d", got)
@@ -66,6 +67,7 @@ func TestClientRoundTripAndVersionConflict(t *testing.T) {
 }
 
 func TestClientPreservesTypedErrors(t *testing.T) {
+	t.Parallel()
 	client := newClient(t)
 	err := client.Set("not.editable", true)
 	var moduleError *contract.ModuleError
@@ -75,6 +77,7 @@ func TestClientPreservesTypedErrors(t *testing.T) {
 }
 
 func TestClientClassifiesTransportFailuresAsUnavailable(t *testing.T) {
+	t.Parallel()
 	transport := errors.New("capacity exhausted")
 	client, err := contract.NewClient(failureCaller{err: transport}, time.Second)
 	if err != nil {
@@ -105,6 +108,7 @@ func (c lateCaller) Call(ctx context.Context, eventKind, stageID uint32, trace u
 }
 
 func TestSnapshotWhenServedWaitsOnlyForAbsence(t *testing.T) {
+	t.Parallel()
 	store, err := moduleconfig.NewStore(filepath.Join(t.TempDir(), "aimee.yaml"))
 	if err != nil {
 		t.Fatal(err)

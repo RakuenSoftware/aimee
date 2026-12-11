@@ -8,6 +8,7 @@ import (
 )
 
 func TestNativeProbeNeverExecutesOrClaimsInference(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "codex", "generic"} {
 		for _, noRun := range []bool{false, true} {
 			t.Run(kind+map[bool]string{false: "/requested", true: "/metadata"}[noRun], func(t *testing.T) {

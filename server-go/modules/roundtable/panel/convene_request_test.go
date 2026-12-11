@@ -24,6 +24,7 @@ import (
 // Refusing beats approving. An approval a review could not have earned is worse
 // than no review, because the caller records it as one.
 func TestConveneRefusesAReviewWithNoOriginalRequest(t *testing.T) {
+	t.Parallel()
 	for _, missing := range []string{"", "   ", "\n\t "} {
 		run := Run{
 			ID:       "run-1",

@@ -26,6 +26,7 @@ func compactCfg() *CompactConfig {
 }
 
 func TestCompactPreservesParsedDecimalTokens(t *testing.T) {
+	t.Parallel()
 	raw := `{"a":3.0,"b":0.000001234567,"c":1234567.0,"d":0.5,"e":100000000.0,` +
 		`"f":1e300,"g":-0.0000001,"pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}`
 	want := "[compacted JSON summary]\n" +
@@ -38,6 +39,7 @@ func TestCompactPreservesParsedDecimalTokens(t *testing.T) {
 
 // C's "%.60s" is a BYTE precision, so the cut lands at 60 bytes.
 func TestCompactMatchesCLongString(t *testing.T) {
+	t.Parallel()
 	raw := `{"s":"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghij"}`
 	want := "[compacted JSON summary]\n" +
 		`{"s": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234567..."}` +
@@ -49,6 +51,7 @@ func TestCompactMatchesCLongString(t *testing.T) {
 
 // Depth limit, the >5-keys annotation, and array rendering together.
 func TestCompactMatchesCNested(t *testing.T) {
+	t.Parallel()
 	raw := `{"k1":{"k2":{"k3":{"k4":1}}},"a":[1,2,3],"b":[],"c":true,` +
 		`"d":null,"e":"s","f":2,"g":3}`
 	want := "[compacted JSON summary]\n" +
@@ -60,6 +63,7 @@ func TestCompactMatchesCNested(t *testing.T) {
 }
 
 func TestCompactMatchesCPlaintext(t *testing.T) {
+	t.Parallel()
 	raw := "0123456789012345678901234567890123456789012345678901234567890123456789" +
 		"0123456789012345678901234567890123456789"
 	want := "01234567890123456789\n[... 70 bytes omitted ...]\n01234567890123456789"
@@ -69,6 +73,7 @@ func TestCompactMatchesCPlaintext(t *testing.T) {
 }
 
 func TestCompactPassThroughBelowThreshold(t *testing.T) {
+	t.Parallel()
 	raw := "tiny body"
 	if got := CompactBody(raw, "", compactCfg()); got != raw {
 		t.Errorf("below threshold must pass through: %q", got)
@@ -76,6 +81,7 @@ func TestCompactPassThroughBelowThreshold(t *testing.T) {
 }
 
 func TestCompactDisabledPassesThrough(t *testing.T) {
+	t.Parallel()
 	raw := "0123456789012345678901234567890123456789012345678901234567890123456789" +
 		"0123456789"
 	if got := CompactBody(raw, "", &CompactConfig{Enabled: false}); got != raw {
@@ -86,12 +92,14 @@ func TestCompactDisabledPassesThrough(t *testing.T) {
 // Behaviours carried from the C contract that the golden fixtures do not reach.
 
 func TestCompactEmptyBody(t *testing.T) {
+	t.Parallel()
 	if got := CompactBody("", "", compactCfg()); got != "" {
 		t.Errorf("empty body must stay empty, got %q", got)
 	}
 }
 
 func TestCompactThresholdFloor(t *testing.T) {
+	t.Parallel()
 	// A threshold below 64 is floored at 64: never compact below 64 bytes.
 	raw := strings.Repeat("x", 50)
 	if got := CompactBody(raw, "", &CompactConfig{Enabled: true, Threshold: 1}); got != raw {
@@ -100,6 +108,7 @@ func TestCompactThresholdFloor(t *testing.T) {
 }
 
 func TestCompactPerToolDisable(t *testing.T) {
+	t.Parallel()
 	raw := strings.Repeat("y", 500)
 	// Head/tail must be set small: with the 512/1024 defaults, head+tail exceeds
 	// a 500-byte body and the plaintext strategy passes it through unchanged, so
@@ -126,6 +135,7 @@ func TestCompactPerToolDisable(t *testing.T) {
 
 // Invalid JSON falls back to head+tail rather than failing.
 func TestCompactInvalidJSONFallsBack(t *testing.T) {
+	t.Parallel()
 	raw := "{not valid json at all " + strings.Repeat("z", 200)
 	got := CompactBody(raw, "", compactCfg())
 	if !strings.Contains(got, "bytes omitted") {
@@ -134,6 +144,7 @@ func TestCompactInvalidJSONFallsBack(t *testing.T) {
 }
 
 func TestCompactRetainsOpaqueNumericIdentifiers(t *testing.T) {
+	t.Parallel()
 	raw := `{"id":9007199254740993,"ratio":0.12345678901234567890123456789,"n":1e9000}`
 	out := CompactBody(raw, "", compactCfg())
 	for _, token := range []string{"9007199254740993", "0.12345678901234567890123456789", "1e9000"} {

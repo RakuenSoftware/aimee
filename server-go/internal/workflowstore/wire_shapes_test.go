@@ -25,6 +25,7 @@ import (
 )
 
 func TestSeveralLooseScalarsAllComeBack(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "aimee.db")
 	store, err := workflowstoretest.Open(t, path)
 	if err != nil {

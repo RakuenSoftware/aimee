@@ -52,6 +52,7 @@ func sameStrings(got, want []string) bool {
 
 // Ported one-for-one from test_delegate_context_shed.c.
 func TestExtractNamedPathsPortedCases(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, prompt string
 		want         []string
@@ -82,6 +83,7 @@ func TestExtractNamedPathsPortedCases(t *testing.T) {
 // successful run reports "named file was not created" for work it was told to
 // leave alone.
 func TestNegatedPathsAreNotTargets(t *testing.T) {
+	t.Parallel()
 	prompt := "Implement src/db1/agent_jobs.c with the new schema\n" +
 		"Do NOT touch src/cmd_cron.c — follow-up task\n" +
 		"Skip src/scheduler.c — owned by another delegate\n" +
@@ -93,6 +95,7 @@ func TestNegatedPathsAreNotTargets(t *testing.T) {
 
 // Negation binds to its own line. A path on a later line is a fresh instruction.
 func TestNegationDoesNotLeakAcrossLines(t *testing.T) {
+	t.Parallel()
 	prompt := "Do not touch src/a.c\nEdit src/b.c instead\n"
 	if got := pathsCall(t, prompt); !sameStrings(got, []string{"src/b.c"}) {
 		t.Errorf("got %v, want only src/b.c", got)
@@ -102,6 +105,7 @@ func TestNegationDoesNotLeakAcrossLines(t *testing.T) {
 // An illustrative schema shows the delegate the SHAPE of its output; the paths
 // inside it are documentation, not targets.
 func TestJSONExampleValuesAreNotTargets(t *testing.T) {
+	t.Parallel()
 	prompt := `Return a packet like {"owned_files":["src/example.c"],"status":"ok"}` +
 		"\nThen edit src/real.c.\n"
 	if got := pathsCall(t, prompt); !sameStrings(got, []string{"src/real.c"}) {
@@ -112,6 +116,7 @@ func TestJSONExampleValuesAreNotTargets(t *testing.T) {
 // Prose that happens to quote a path is still an instruction, so the quote
 // alone must not disqualify it -- only a JSON value position does.
 func TestQuotedPathInProseIsStillATarget(t *testing.T) {
+	t.Parallel()
 	if got := pathsCall(t, `Create "src/foo.c" with the new helper.`); !sameStrings(got,
 		[]string{"src/foo.c"}) {
 		t.Errorf("got %v, want src/foo.c", got)
@@ -120,6 +125,7 @@ func TestQuotedPathInProseIsStillATarget(t *testing.T) {
 
 // A system include names a header the delegate does not own.
 func TestSystemIncludesAreNotTargets(t *testing.T) {
+	t.Parallel()
 	if got := pathsCall(t, "Add #include <sys/stat.h> to src/real.c"); !sameStrings(got,
 		[]string{"src/real.c"}) {
 		t.Errorf("got %v, want only src/real.c", got)
@@ -129,6 +135,7 @@ func TestSystemIncludesAreNotTargets(t *testing.T) {
 // Everything after an evidence marker is appended context, not the brief: a
 // path mentioned only in a diff was never something the delegate was asked for.
 func TestEvidenceSectionsAreNotScanned(t *testing.T) {
+	t.Parallel()
 	prompt := "Edit src/brief.c\n\n---\n## Parent Worktree Diff Evidence\n" +
 		"--- a/src/evidence.c\n+++ b/src/evidence.c\n"
 	if got := pathsCall(t, prompt); !sameStrings(got, []string{"src/brief.c"}) {
@@ -138,6 +145,7 @@ func TestEvidenceSectionsAreNotScanned(t *testing.T) {
 
 // A diff's a/ and b/ prefixes are transport, not part of the path.
 func TestDiffPrefixesAreStripped(t *testing.T) {
+	t.Parallel()
 	if got := pathsCall(t, "apply to a/src/x.c and b/src/y.c"); !sameStrings(got,
 		[]string{"src/x.c", "src/y.c"}) {
 		t.Errorf("got %v, want the stripped paths", got)
@@ -146,6 +154,7 @@ func TestDiffPrefixesAreStripped(t *testing.T) {
 
 // An unknown extension is not source the delegate would edit.
 func TestOnlyKnownSourceExtensions(t *testing.T) {
+	t.Parallel()
 	if got := pathsCall(t, "see docs/img/diagram.png and src/real.go"); !sameStrings(got,
 		[]string{"src/real.go"}) {
 		t.Errorf("got %v, want only src/real.go", got)
@@ -153,6 +162,7 @@ func TestOnlyKnownSourceExtensions(t *testing.T) {
 }
 
 func TestExtractRespectsTheCap(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := 0; i < 20; i++ {
 		b.WriteString("edit src/f")
@@ -170,6 +180,7 @@ func TestExtractRespectsTheCap(t *testing.T) {
 }
 
 func TestPathsRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	short := pathsRequest("x", pathsMax)[:pathsHeaderLen-1]
 	if _, status := Handle(ring.ModuleInvocation{StageID: StagePaths}, short); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("truncated status = %d", status)
@@ -194,6 +205,7 @@ func TestPathsRejectsInvalidEnvelope(t *testing.T) {
 // prefix is not path characters, so the token starts after the colon. Pinned
 // here because the C preflight test depends on exactly this result.
 func TestRemoteScpTargetYieldsTheHostPath(t *testing.T) {
+	t.Parallel()
 	prompt := "Update aimee-server on the host. The server config lives at " +
 		"admin@192.168.1.254:/mnt/media/.plugins/aimee-server/server/home/aimee.yaml; " +
 		"read it over SSH and confirm the bearer token."
@@ -205,6 +217,7 @@ func TestRemoteScpTargetYieldsTheHostPath(t *testing.T) {
 
 // The other two evidence markers bound the scan exactly as the diff one does.
 func TestPromptFileAndValidationBundleAreNotScanned(t *testing.T) {
+	t.Parallel()
 	for _, marker := range []string{"\n\n# Prompt File\n", "\n\n---\n## Validation Evidence Bundle\n"} {
 		prompt := "Edit src/brief.c" + marker + "see src/appended.c\n"
 		if got := pathsCall(t, prompt); !sameStrings(got, []string{"src/brief.c"}) {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestOwnedPlanServer(t *testing.T) {
+	t.Parallel()
 	db, _ := deliveryFixture(t)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
@@ -32,6 +33,7 @@ func TestOwnedPlanServer(t *testing.T) {
 	}
 }
 func TestOwnedPlanBrokerSetup(t *testing.T) {
+	t.Parallel()
 	_, p := deliveryFixture(t)
 	_, e := p.Exec(context.Background(), `INSERT INTO server_sessions(id,principal) VALUES('broker-plan','alice'),('broker-plan-lost','alice'),('broker-terminal','alice')`)
 	if e != nil {

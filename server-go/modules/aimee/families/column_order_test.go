@@ -52,6 +52,7 @@ func columnAlias() map[string]map[int]string {
 }
 
 func TestReplyColumnsAreInTheCatalogsOrder(t *testing.T) {
+	t.Parallel()
 	c := loadCatalog(t)
 
 	byName := map[string]catalogOp{}
@@ -98,6 +99,7 @@ func TestReplyColumnsAreInTheCatalogsOrder(t *testing.T) {
 // so it pins the count instead: adding a list without adding it to
 // columnOrder() above fails here and says so.
 func TestEveryColumnListIsOrderChecked(t *testing.T) {
+	t.Parallel()
 	// Every []col in the package, whether or not it maps to one operation.
 	all := [][]col{
 		workItemCols, lifecycleEventCols, agentJobCols, agentLogCols,

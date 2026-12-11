@@ -7,6 +7,7 @@ import (
 )
 
 func TestOperatorInterruptionOwnerIsExclusiveAndActorBounded(t *testing.T) {
+	t.Parallel()
 	r := ToolInterruption{Version: 1, Source: ToolInterruptionSource{Session: "s", Turn: "turn", Sequence: "9007199254740993", EventID: "call", Actor: strings.Repeat("a", 159), MessageID: "assistant", BlockIndex: 0, ToolID: "call-id", Name: "request_input"}, Owner: ToolInterruptionOwner{OperatorCancel: "operator-cancel:turn"}, Terminal: "9007199254740994", Outcome: "unknown", Retry: "explicit_permission_required"}
 	raw, _ := json.Marshal(r)
 	if !ValidToolInterruption(raw) {

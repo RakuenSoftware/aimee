@@ -20,6 +20,7 @@ func chairmanResponse(body string) string {
 }
 
 func TestChairmanSubmitsFinalApprovalAfterDeterministicSynthesis(t *testing.T) {
+	t.Parallel()
 	wantHash := chairmanRun().Reviewed.Hash
 	agents := &discussionTestAgents{respond: func(request SeatRequest) (string, error) {
 		if request.Selector != "codex" || request.Persona != "chairman" || request.MaxTurnsCap != delegateMaxTurnsCap || !strings.Contains(request.DurableSlot, ":chairman") || !strings.Contains(fixtureInputText(request.Input), "BEGIN_CHAIRMAN_DATA") || !strings.Contains(fixtureInputText(request.Input), "plurality, format, or existence is never original-request drift") || !strings.Contains(fixtureInputText(request.Input), `"artifact_hash":"`+wantHash+`"`) {
@@ -35,6 +36,7 @@ func TestChairmanSubmitsFinalApprovalAfterDeterministicSynthesis(t *testing.T) {
 }
 
 func TestChairmanReceivesFrozenDiffEvidenceContract(t *testing.T) {
+	t.Parallel()
 	run := chairmanRun()
 	run.Reviewed.Stage = "frozen_diff"
 	artifact := run.Reviewed
@@ -52,6 +54,7 @@ func TestChairmanReceivesFrozenDiffEvidenceContract(t *testing.T) {
 }
 
 func TestChairmanChangesReceiveStableFinalIDs(t *testing.T) {
+	t.Parallel()
 	agents := &discussionTestAgents{respond: func(SeatRequest) (string, error) {
 		return chairmanResponse(`"artifact_stage":"plan","original_request_alignment":{"status":"aligned","summary":"direction is right"},"verdict":"changes","findings":[{"id":"raw","severity":"foundational","location":"design","summary":"architecture cannot work","recommendation":"replace it"}]}`), nil
 	}}
@@ -63,6 +66,7 @@ func TestChairmanChangesReceiveStableFinalIDs(t *testing.T) {
 }
 
 func TestChairmanDriftedChangesBecomeActionableFeedback(t *testing.T) {
+	t.Parallel()
 	agents := &discussionTestAgents{respond: func(SeatRequest) (string, error) {
 		return chairmanResponse(`"artifact_stage":"plan","original_request_alignment":{"status":"drifted","summary":"the plan substitutes a different outcome"},"verdict":"changes","findings":[{"id":"scope","severity":"blocking","location":"objective","summary":"wrong outcome","recommendation":"restore the requested outcome"}]}`), nil
 	}}
@@ -77,6 +81,7 @@ func TestChairmanDriftedChangesBecomeActionableFeedback(t *testing.T) {
 }
 
 func TestChairmanFailsClosedOnMalformedFinalVerdict(t *testing.T) {
+	t.Parallel()
 	for _, response := range []string{
 		chairmanResponse(`"artifact_stage":"plan","original_request_alignment":{"status":"aligned"},"verdict":"approve","findings":[{"id":"x"}]}`),
 		chairmanResponse(`"artifact_stage":"plan","original_request_alignment":{"status":"drifted"},"verdict":"approve","findings":[]}`),
@@ -91,6 +96,7 @@ func TestChairmanFailsClosedOnMalformedFinalVerdict(t *testing.T) {
 }
 
 func TestChairmanRejectsAnotherRunsArtifactIdentity(t *testing.T) {
+	t.Parallel()
 	run := chairmanRun()
 	agents := &discussionTestAgents{respond: func(SeatRequest) (string, error) {
 		return fmt.Sprintf(`{"run_id":"another-run","artifact_hash":%q,"artifact_stage":"plan","original_request_alignment":{"status":"aligned"},"verdict":"approve","findings":[]}`, run.Reviewed.Hash), nil

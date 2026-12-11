@@ -109,6 +109,7 @@ func newStore(t *testing.T, f *fakeCaller) DB {
 // --- the basics ---------------------------------------------------------------
 
 func TestExecReportsTheRowsTheStoreChanged(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(3).b}
 	db := newStore(t, f)
 	tag, err := db.Exec(t.Context(), "DELETE FROM x WHERE id = $1", int64(7))
@@ -125,6 +126,7 @@ func TestExecReportsTheRowsTheStoreChanged(t *testing.T) {
 }
 
 func TestQueryReadsTypedCellsIntoTypedDestinations(t *testing.T) {
+	t.Parallel()
 	// One row of every type the wire carries.
 	f := &fakeCaller{reply: ok().shape(4, 1).
 		text("alice").num(7).real(1.5).boolean(true).b}
@@ -152,6 +154,7 @@ func TestQueryReadsTypedCellsIntoTypedDestinations(t *testing.T) {
 }
 
 func TestQueryRowReportsNoRowsRatherThanAnEmptyAnswer(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().shape(1, 0).b}
 	db := newStore(t, f)
 	var v string
@@ -165,6 +168,7 @@ func TestQueryRowReportsNoRowsRatherThanAnEmptyAnswer(t *testing.T) {
 }
 
 func TestScanRefusesAWidthItWasNotGiven(t *testing.T) {
+	t.Parallel()
 	// Dropping the second column would hand back a row that is quietly wrong.
 	f := &fakeCaller{reply: ok().shape(2, 1).text("a").text("b").b}
 	db := newStore(t, f)
@@ -177,6 +181,7 @@ func TestScanRefusesAWidthItWasNotGiven(t *testing.T) {
 // --- the reason values carry their type ---------------------------------------
 
 func TestABooleanIsNotSilentlyReadAsANumber(t *testing.T) {
+	t.Parallel()
 	// This is the bug the type byte exists for. Read as text and parsed, a
 	// BOOLEAN gives atoi("t") == 0 and every row reads false -- including the
 	// rows whose default is true. Refusing it names the column instead.
@@ -193,6 +198,7 @@ func TestABooleanIsNotSilentlyReadAsANumber(t *testing.T) {
 }
 
 func TestNullIsNotAnEmptyString(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().shape(1, 1).null().b}
 	db := newStore(t, f)
 
@@ -216,6 +222,7 @@ func TestNullIsNotAnEmptyString(t *testing.T) {
 }
 
 func TestAPresentValueScansThroughAPointerToo(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().shape(1, 1).text("2026-08-23").b}
 	db := newStore(t, f)
 	var maybe *string
@@ -231,6 +238,7 @@ func TestAPresentValueScansThroughAPointerToo(t *testing.T) {
 // --- refusals carry their reason ----------------------------------------------
 
 func TestARefusalCarriesItsSQLSTATE(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: refusal("23505", `duplicate key value violates "jti_pkey"`)}
 	db := newStore(t, f)
 	_, err := db.Exec(t.Context(), "INSERT INTO jti VALUES ($1)", "abc")
@@ -251,6 +259,7 @@ func TestARefusalCarriesItsSQLSTATE(t *testing.T) {
 }
 
 func TestAnUnreachableStoreIsNotARefusal(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{err: errors.New("bus: capability absent")}
 	db := newStore(t, f)
 	_, err := db.Exec(t.Context(), "SELECT 1")
@@ -265,6 +274,7 @@ func TestAnUnreachableStoreIsNotARefusal(t *testing.T) {
 // --- what travels with a statement ---------------------------------------------
 
 func TestArgumentsCarryTheirType(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(0).b}
 	db := newStore(t, f)
 	_, err := db.Exec(t.Context(), "UPDATE x SET a = $1 WHERE s = ANY($2)",
@@ -290,6 +300,7 @@ func TestArgumentsCarryTheirType(t *testing.T) {
 }
 
 func TestTheOperationNameTravelsWithEveryStatement(t *testing.T) {
+	t.Parallel()
 	// The store does not parse SQL, so this is the only thing that lets it
 	// attribute work to an operation rather than to a connection.
 	f := &fakeCaller{reply: ok().u64(0).b}
@@ -305,6 +316,7 @@ func TestTheOperationNameTravelsWithEveryStatement(t *testing.T) {
 }
 
 func TestADeadlineDoesNotOutliveTheCaller(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(0).b}
 	db := newStore(t, f)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -320,6 +332,7 @@ func TestADeadlineDoesNotOutliveTheCaller(t *testing.T) {
 // --- transactions ---------------------------------------------------------------
 
 func TestATransactionCarriesItsHandleOnEveryStatement(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(42).b}
 	db := newStore(t, f)
 	tx, err := db.Begin(t.Context())
@@ -339,6 +352,7 @@ func TestATransactionCarriesItsHandleOnEveryStatement(t *testing.T) {
 }
 
 func TestATransactionEndsOnlyOnce(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(1).b}
 	db := newStore(t, f)
 	tx, _ := db.Begin(t.Context())
@@ -358,6 +372,7 @@ func TestATransactionEndsOnlyOnce(t *testing.T) {
 // --- migration -------------------------------------------------------------------
 
 func TestCurrentVersionAsksForOneOwner(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(19).str("abc123").b}
 	db := newStore(t, f).(*storeDB)
 	version, sum, err := db.CurrentSchemaVersion(t.Context(), "db1")
@@ -377,6 +392,7 @@ func TestCurrentVersionAsksForOneOwner(t *testing.T) {
 }
 
 func TestMigrateSendsTheVersionAndItsChecksum(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().b}
 	db := newStore(t, f).(*storeDB)
 	err := db.Migrate(t.Context(), MigrationRequest{
@@ -405,6 +421,7 @@ func TestMigrateSendsTheVersionAndItsChecksum(t *testing.T) {
 }
 
 func TestAnEditedMigrationIsRefusedByTheStore(t *testing.T) {
+	t.Parallel()
 	// The store compares the checksum against what it recorded. aimee's job is to
 	// surface that refusal with its reason rather than as a bare failure.
 	f := &fakeCaller{reply: refusal("", "db1 version 7 was applied with a different checksum")}
@@ -420,6 +437,7 @@ func TestAnEditedMigrationIsRefusedByTheStore(t *testing.T) {
 }
 
 func TestNewStoreRefusesWithoutACaller(t *testing.T) {
+	t.Parallel()
 	// aimee without a store serves nothing, and saying so at construction is what
 	// lets the module decline its stages rather than fail every call.
 	if _, err := NewStore(nil); err == nil {
@@ -430,6 +448,7 @@ func TestNewStoreRefusesWithoutACaller(t *testing.T) {
 // --- limits ------------------------------------------------------------------------
 
 func TestAnOversizedStatementIsRefusedBeforeItIsSent(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(0).b}
 	db := newStore(t, f)
 	huge := make([]byte, MaxStatementBytes+1)
@@ -445,6 +464,7 @@ func TestAnOversizedStatementIsRefusedBeforeItIsSent(t *testing.T) {
 }
 
 func TestTooManyArgumentsAreRefusedBeforeTheyAreSent(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: ok().u64(0).b}
 	db := newStore(t, f)
 	args := make([]any, MaxArgs+1)
@@ -537,6 +557,7 @@ func (c *cleanupCaller) Call(ctx context.Context, kind, stage uint32, _ uint64,
 }
 
 func TestRollbackAfterCancellationRetainsBoundedOwnerContext(t *testing.T) {
+	t.Parallel()
 	type ownerKey struct{}
 	key := ownerKey{}
 	caller := &cleanupCaller{t: t, ownerKey: key, ownerValue: "original actor"}
@@ -562,6 +583,7 @@ func TestRollbackAfterCancellationRetainsBoundedOwnerContext(t *testing.T) {
 }
 
 func TestRollbackLostAcknowledgmentIsFailureWithoutAutomaticRetry(t *testing.T) {
+	t.Parallel()
 	type ownerKey struct{}
 	key := ownerKey{}
 	caller := &cleanupCaller{t: t, ownerKey: key, ownerValue: "original actor", err: context.DeadlineExceeded}
@@ -642,6 +664,7 @@ func (c *commitOutcomeCaller) Call(ctx context.Context, kind, stage uint32, _ ui
 }
 
 func TestFirstFailedCommitCleansSameHandleWithoutRetryOrOutcomeClaim(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"cancel-before-dispatch", "commit-lost-ack", "rollback-lost-ack", "known-closed"} {
 		t.Run(scenario, func(t *testing.T) {
 			type ownerKey struct{}
@@ -691,6 +714,7 @@ func TestFirstFailedCommitCleansSameHandleWithoutRetryOrOutcomeClaim(t *testing.
 // callers that wait for the store must see it as unavailable. Any other
 // refusal is a verdict and must not be.
 func TestConnectionClassRefusalIsUnavailable(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		sqlstate    string
 		unavailable bool

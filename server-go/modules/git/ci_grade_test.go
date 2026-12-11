@@ -14,6 +14,7 @@ func run(status, conclusion string) string {
 const emptyRuns = `{"total_count":0,"check_runs":[]}`
 
 func TestGradeCICheckRuns(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -50,6 +51,7 @@ func TestGradeCICheckRuns(t *testing.T) {
 }
 
 func TestGradeCIFallsBackToCombinedStatus(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		combined string
@@ -85,6 +87,7 @@ func TestGradeCIFallsBackToCombinedStatus(t *testing.T) {
 // The fail-open this grader exists to close: NONE permits merge, so a payload we
 // could not read must never reach NONE.
 func TestGradeCIUnreadablePayloadIsErrorNotNone(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name           string
 		checkRuns      string

@@ -59,6 +59,7 @@ func tenCells(principal string) []string {
 // db1 actually declares. Transcribing 11782 here would pass while pointing at
 // nothing if db1's ref or stage ever moved.
 func TestSessionDirectoryAddressesTheDeclaredStage(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "src", "modules", "process-contracts.json"))
 	if err != nil {
 		t.Fatalf("read contracts: %v", err)
@@ -115,6 +116,7 @@ func TestSessionDirectoryAddressesTheDeclaredStage(t *testing.T) {
 // Each db1 outcome maps to the response a caller can act on, and the four are
 // kept apart because the right action differs: use it, stop, fix the call, retry.
 func TestSessionDirectoryMapsEveryOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		status  uint32
@@ -181,6 +183,7 @@ func TestSessionDirectoryMapsEveryOutcome(t *testing.T) {
 
 // The request db1 receives is the one its catalog describes: op 2, one field.
 func TestSessionDirectorySendsTheCatalogedRequest(t *testing.T) {
+	t.Parallel()
 	f := &fakeDirectoryCaller{reply: sessionReply(t, sessionStatusOK, tenCells("uid:1000"))}
 	d, err := NewSessionDirectory(f, time.Second)
 	if err != nil {
@@ -204,6 +207,7 @@ func TestSessionDirectorySendsTheCatalogedRequest(t *testing.T) {
 // asking spends a round trip to be told what is already known -- and the refusal
 // must not read as absence.
 func TestSessionDirectoryRefusesAnEmptyIDWithoutCalling(t *testing.T) {
+	t.Parallel()
 	f := &fakeDirectoryCaller{reply: sessionReply(t, sessionStatusMissing, nil)}
 	d, err := NewSessionDirectory(f, time.Second)
 	if err != nil {
@@ -252,6 +256,7 @@ func TestSessionDirectoryRefusesAnEmptyIDWithoutCalling(t *testing.T) {
 // about every hit is the same object as a guard that passes having checked
 // nothing; it just fails loudly instead of quietly.
 func TestSessionDirectoryNeverReadsDB1StatusAsOurOwn(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("session_directory.go")
 	if err != nil {
 		t.Fatalf("read: %v", err)
@@ -293,6 +298,7 @@ func TestSessionDirectoryNeverReadsDB1StatusAsOurOwn(t *testing.T) {
 // isolated mapping says it is fine and reading the registry says it is fine, and
 // only running the two together shows what a caller gets.
 func TestARefusalSurvivesTheRegistryAsARefusal(t *testing.T) {
+	t.Parallel()
 	r := peer.New(peer.Options{})
 	d, err := NewSessionDirectory(&fakeDirectoryCaller{reply: sessionReply(t, sessionStatusInvalid, nil)}, time.Second)
 	if err != nil {
@@ -317,6 +323,7 @@ func TestARefusalSurvivesTheRegistryAsARefusal(t *testing.T) {
 // A directory with no caller reports that there is none, rather than reporting
 // about a session.
 func TestSessionDirectoryWithoutACallerSaysSo(t *testing.T) {
+	t.Parallel()
 	if _, err := NewSessionDirectory(nil, time.Second); err == nil {
 		t.Fatal("nil caller accepted")
 	}

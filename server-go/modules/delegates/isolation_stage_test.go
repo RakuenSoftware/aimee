@@ -19,6 +19,7 @@ func isolationRequest(report string, probeFailed bool) []byte {
 }
 
 func TestIsolationStageIsUnconditionallyFailClosed(t *testing.T) {
+	t.Parallel()
 	for _, request := range [][]byte{isolationRequest("bridge=172.17.0.2;", false), isolationRequest("", true)} {
 		response, status := Handle(ring.ModuleInvocation{StageID: StageIsolation}, request)
 		if status != ring.ModuleStatusOK || len(response) < 16 || binary.LittleEndian.Uint32(response[4:8]) != 1 {

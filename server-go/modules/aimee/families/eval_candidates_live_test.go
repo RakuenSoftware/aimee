@@ -152,6 +152,7 @@ func run(t *testing.T, q store.Queryer, op uint32, fields ...string) (uint32, []
 }
 
 func TestEvalCandidateObserveCountsDistinctReporters(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -203,6 +204,7 @@ func TestEvalCandidateObserveCountsDistinctReporters(t *testing.T) {
 }
 
 func TestEvalCandidateSessionSetStopsAtTheCap(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -225,6 +227,7 @@ func TestEvalCandidateSessionSetStopsAtTheCap(t *testing.T) {
 }
 
 func TestEvalCandidateTransitionsRefuseIllegalMoves(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -297,6 +300,7 @@ func TestEvalCandidateTransitionsRefuseIllegalMoves(t *testing.T) {
 }
 
 func TestEvalCandidateGetReportsMissing(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -307,6 +311,7 @@ func TestEvalCandidateGetReportsMissing(t *testing.T) {
 }
 
 func TestEvalCandidateListFiltersAndBounds(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -341,6 +346,7 @@ func TestEvalCandidateListFiltersAndBounds(t *testing.T) {
 }
 
 func TestApproachFailureRecordAccumulatesOnThePair(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -387,6 +393,7 @@ func TestApproachFailureRecordAccumulatesOnThePair(t *testing.T) {
 // matched any character in that position and returned rows the caller never
 // asked about.
 func TestApproachFailureSearchTreatsWildcardsAsText(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -414,6 +421,7 @@ func TestApproachFailureSearchTreatsWildcardsAsText(t *testing.T) {
 }
 
 func TestAblationGridAggregatesResults(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -462,6 +470,7 @@ func TestAblationGridAggregatesResults(t *testing.T) {
 }
 
 func TestEvalCandidateSetPassingWindows(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	q := liveQueryer{pool}
@@ -487,6 +496,7 @@ func TestEvalCandidateSetPassingWindows(t *testing.T) {
 // the values back. A multi-byte value inside the character count but over the
 // byte count is the case that separates the two.
 func TestEvalCandidateColumnCapsCountBytes(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	freshSchema(t, pool)
 	ctx := context.Background()

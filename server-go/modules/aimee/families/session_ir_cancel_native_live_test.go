@@ -65,6 +65,7 @@ func cancelNativeSeed(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ses
 }
 
 func TestSessionIRCancelNativeLiveExactClassification(t *testing.T) {
+	t.Parallel()
 	pool, ctx := cancelNativeLivePool(t)
 	cases := []struct {
 		name, reservationActor, reservationTurn, cacheActor, cacheTurn, requestActor, requestTurn string
@@ -161,6 +162,7 @@ func TestSessionIRCancelNativeLiveExactClassification(t *testing.T) {
 }
 
 func TestSessionIRCancelNativeLiveReserveOrdering(t *testing.T) {
+	t.Parallel()
 	pool, ctx := cancelNativeLivePool(t)
 	for _, reserveFirst := range []bool{true, false} {
 		t.Run(fmt.Sprint("reserve-first=", reserveFirst), func(t *testing.T) {

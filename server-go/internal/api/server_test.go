@@ -69,6 +69,7 @@ func setWorkflowIdentity(req *http.Request, user string, operator bool) {
 }
 
 func TestProposalEndpointImportsLegacySourceWithoutTruncation(t *testing.T) {
+	t.Parallel()
 	server, store, _ := newTestServer(t)
 	tail := "ACCEPTANCE_CRITERION_AFTER_ALL_PRIOR_BYTE_LIMITS"
 	proposal := strings.Repeat("complete proposal paragraph λ\n", 200_000) + tail
@@ -116,6 +117,7 @@ func TestProposalEndpointImportsLegacySourceWithoutTruncation(t *testing.T) {
 }
 
 func TestHealthIdentifiesGoImplementation(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	rec := httptest.NewRecorder()
 	server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/health", nil))
@@ -125,6 +127,7 @@ func TestHealthIdentifiesGoImplementation(t *testing.T) {
 }
 
 func TestWorkflowStopCancelsAndStopsEveryDescendant(t *testing.T) {
+	t.Parallel()
 	server, store, _ := newTestServer(t)
 	ctx := context.Background()
 	for _, in := range []workflowstore.CreateWorkItem{
@@ -156,6 +159,7 @@ func TestWorkflowStopCancelsAndStopsEveryDescendant(t *testing.T) {
 }
 
 func TestWorkflowItemsAreScopedToRootSubmitterAndOperator(t *testing.T) {
+	t.Parallel()
 	server, store, _ := newTestServer(t)
 	ctx := context.Background()
 	for _, in := range []workflowstore.CreateWorkItem{
@@ -253,6 +257,7 @@ func TestWorkflowItemsAreScopedToRootSubmitterAndOperator(t *testing.T) {
 }
 
 func TestWorkflowDefinitionWritesRequireAdministrator(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	server.workflowDir = t.TempDir()
 
@@ -293,6 +298,7 @@ func TestWorkflowDefinitionWritesRequireAdministrator(t *testing.T) {
 }
 
 func TestWorkflowMutationBodiesAndDirectTriggersAreStrict(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	server.workflowDir = t.TempDir()
 
@@ -324,6 +330,7 @@ func TestWorkflowMutationBodiesAndDirectTriggersAreStrict(t *testing.T) {
 }
 
 func TestManualSubmissionIdempotencyIsScopedToSubmitter(t *testing.T) {
+	t.Parallel()
 	alice := manualSubmissionIdentity("alice", "client-request-1", "build")
 	if alice != manualSubmissionIdentity("alice", "client-request-1", "build") {
 		t.Fatal("same submitter and key did not produce a stable identity")
@@ -337,6 +344,7 @@ func TestManualSubmissionIdempotencyIsScopedToSubmitter(t *testing.T) {
 }
 
 func TestBearerAuthentication(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	handler := RequireBearer(server, "secret-token")
 	request := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
@@ -355,6 +363,7 @@ func TestBearerAuthentication(t *testing.T) {
 }
 
 func TestWorkflowTriggerRegistryRoundTripFromBrowserContract(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	configPath := filepath.Join(t.TempDir(), "aimee.yaml")
 	if err := os.WriteFile(configPath, []byte("provider: codex\n"), 0o600); err != nil {
@@ -428,6 +437,7 @@ func TestWorkflowTriggerRegistryRoundTripFromBrowserContract(t *testing.T) {
 }
 
 func TestWorkflowOperatorCapabilityIsIndependentOfTriggerRegistryAvailability(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/v1/workflow/triggers", nil)
 	setWorkflowIdentity(req, "renamed-owner", true)
@@ -449,6 +459,7 @@ func TestWorkflowOperatorCapabilityIsIndependentOfTriggerRegistryAvailability(t 
 }
 
 func TestWorkflowTriggerRegistryRejectsUnsafeWrites(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	configStore, _ := appconfig.NewStore(filepath.Join(t.TempDir(), "aimee.yaml"))
 	setExternalConfig(server, configStore)
@@ -480,6 +491,7 @@ func TestWorkflowTriggerRegistryRejectsUnsafeWrites(t *testing.T) {
 }
 
 func TestWorkflowTriggerRegistryReportsMalformedConfigWithoutHidingIt(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	configPath := filepath.Join(t.TempDir(), "aimee.yaml")
 	bad := "trigger_rules:\n  - source: watch-dir\n    event: ../outside\n    pipeline:\n      template: build\n      workspace: /repo\n"
@@ -503,6 +515,7 @@ func TestWorkflowTriggerRegistryReportsMalformedConfigWithoutHidingIt(t *testing
 }
 
 func TestProposalTriggerFilesCompleteGitBlobAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	server, store, artifacts := newTestServer(t)
 	root := t.TempDir()
 	workflowDir := filepath.Join(root, "workflows")
@@ -605,6 +618,7 @@ nodes:
 }
 
 func TestConfiguredTriggerScannerFilesPendingProposalWithoutManualFire(t *testing.T) {
+	t.Parallel()
 	server, store, artifacts := newTestServer(t)
 	root := t.TempDir()
 	workflowDir := filepath.Join(root, "workflows")
@@ -662,6 +676,7 @@ func TestConfiguredTriggerScannerFilesPendingProposalWithoutManualFire(t *testin
 }
 
 func TestRefreshScanRefUsesNewRemoteBranchTip(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	workspace := filepath.Join(root, "workspace")
@@ -729,6 +744,7 @@ func TestRefreshScanRefUsesNewRemoteBranchTip(t *testing.T) {
 }
 
 func TestVisibleMarkdownProposal(t *testing.T) {
+	t.Parallel()
 	const root = "docs/proposals/pending"
 	cases := map[string]struct {
 		candidate string
@@ -757,6 +773,7 @@ func TestVisibleMarkdownProposal(t *testing.T) {
 }
 
 func TestRegularTreePathRejectsSymlinks(t *testing.T) {
+	t.Parallel()
 	if got, ok := regularTreePath("100644 blob deadbeef\tdocs/proposals/pending/ok.md"); !ok || got != "docs/proposals/pending/ok.md" {
 		t.Fatalf("regular path=%q ok=%v", got, ok)
 	}
@@ -778,6 +795,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 // admission paths must refuse a configured 0 explicitly — otherwise "pause
 // admission" silently removes the limit instead of applying it.
 func TestConfiguredZeroConcurrencyPausesAdmission(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	configPath := filepath.Join(t.TempDir(), "aimee.yaml")
 	if err := os.WriteFile(configPath, []byte("trigger:\n  max_concurrent: 0\n"), 0o600); err != nil {
@@ -801,6 +819,7 @@ func TestConfiguredZeroConcurrencyPausesAdmission(t *testing.T) {
 }
 
 func TestManualFileSubmissionPreservesValidatedProposalSource(t *testing.T) {
+	t.Parallel()
 	server, store, _ := newTestServer(t)
 	root := t.TempDir()
 	runGit(t, root, "init")
@@ -878,6 +897,7 @@ func TestManualFileSubmissionPreservesValidatedProposalSource(t *testing.T) {
 // filled line and two empty ones -- on every run, for every user, and no test
 // noticed because every test asserted only the id it needed next.
 func TestSubmitAnswersWithTheFieldsTheCLIPrints(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	workflowDir := t.TempDir()
 	definition := `name: build

@@ -45,6 +45,7 @@ func delayedHistory(t *testing.T, events [][2]string, active string) ([]canonica
 	return result, cells[0], nil
 }
 func TestDelayedTerminalRetainsOriginalInputOrderAndCurrentTurnGuard(t *testing.T) {
+	t.Parallel()
 	a, am := delayedAttachment(t, 1)
 	b, bm := delayedAttachment(t, 2)
 	current, _ := delayedAttachment(t, 3)
@@ -65,6 +66,7 @@ func TestDelayedTerminalRetainsOriginalInputOrderAndCurrentTurnGuard(t *testing.
 	}
 }
 func TestDelayedTerminalRemapsNativeInterruptionToExactCall(t *testing.T) {
+	t.Parallel()
 	a, am := delayedAttachment(t, 1)
 	b, bm := delayedAttachment(t, 2)
 	owner := canonical.ToolInterruptionOwner{Owner: strings.Repeat("a", 32), Binding: strings.Repeat("b", 64), Epoch: "0", Containment: strings.Repeat("c", 64)}
@@ -92,6 +94,7 @@ func TestDelayedTerminalRemapsNativeInterruptionToExactCall(t *testing.T) {
 	}
 }
 func TestDelayedTerminalPreservesCheckpointAndImportedPrefix(t *testing.T) {
+	t.Parallel()
 	for _, imported := range []bool{false, true} {
 		t.Run(fmt.Sprint(imported), func(t *testing.T) {
 			a, am := delayedAttachment(t, 1)
@@ -116,6 +119,7 @@ func TestDelayedTerminalPreservesCheckpointAndImportedPrefix(t *testing.T) {
 }
 
 func TestDelayedTerminalOrderingValidatesBeforeRemappingSources(t *testing.T) {
+	t.Parallel()
 	history := []json.RawMessage{json.RawMessage(`"fixed-prefix"`), json.RawMessage(`"later"`), json.RawMessage(`"early-call"`), json.RawMessage(`"early-result"`)}
 	original := append([]json.RawMessage(nil), history...)
 	refs := map[string]nativeHistorySource{"prefix": {Index: 0}, "later": {Index: 1}, "call": {Index: 2}, "unselected": {Index: -1}, "other-negative": {Index: -7}}

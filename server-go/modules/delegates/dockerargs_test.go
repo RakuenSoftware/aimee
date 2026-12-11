@@ -35,6 +35,7 @@ func hasFlagValue(args []string, flag, value string) bool {
 // The one flag the whole design rests on. Never conditional, never
 // configurable.
 func TestDockerArgsAlwaysDisablesNetwork(t *testing.T) {
+	t.Parallel()
 	for _, req := range []SandboxRequest{writeReq(), readReq()} {
 		args := argsFor(t, req)
 		if !hasFlagValue(args, "--network", "none") {
@@ -46,6 +47,7 @@ func TestDockerArgsAlwaysDisablesNetwork(t *testing.T) {
 // A read-only role's workspace must carry :ro all the way to the command, or
 // the enforcement was only ever a comment.
 func TestDockerArgsReadOnlyRoleGetsReadOnlyBind(t *testing.T) {
+	t.Parallel()
 	args := argsFor(t, readReq())
 	wt := "/srv/repo/.aimee/worktrees/r1/main"
 	if !hasFlagValue(args, "-v", wt+":"+wt+":ro") {
@@ -71,6 +73,7 @@ func TestDockerArgsReadOnlyRoleGetsReadOnlyBind(t *testing.T) {
 
 // A write role gets only common Git metadata readable and its worktree writable.
 func TestDockerArgsWriteRoleMountModes(t *testing.T) {
+	t.Parallel()
 	args := argsFor(t, writeReq())
 	if !hasFlagValue(args, "-v", "/srv/repo/.git:/srv/repo/.git:ro") {
 		t.Errorf("common Git metadata not bound read-only: %v", args)
@@ -88,6 +91,7 @@ func TestDockerArgsWriteRoleMountModes(t *testing.T) {
 // The image is the last thing before the command, or docker parses a flag as
 // the image.
 func TestDockerArgsImageAndCommandOrdering(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(writeReq())
 	if err != nil {
 		t.Fatalf("build spec: %v", err)
@@ -113,6 +117,7 @@ func TestDockerArgsImageAndCommandOrdering(t *testing.T) {
 // The spec may have travelled by the time it gets here, and a spec that lost
 // its guarantees produces a delegate with a network.
 func TestDockerArgsRevalidatesTheSpec(t *testing.T) {
+	t.Parallel()
 	broken := SandboxSpec{
 		ReadOnly: true,
 		Mounts:   []SandboxMount{{Source: "/srv/repo", Target: "/srv/repo"}},
@@ -135,6 +140,7 @@ func TestDockerArgsRevalidatesTheSpec(t *testing.T) {
 }
 
 func TestDockerArgsRejectsHostileImageReference(t *testing.T) {
+	t.Parallel()
 	spec, _ := BuildSandboxSpec(writeReq())
 	for _, image := range []string{"", "ubuntu; rm -rf /", "$(id)", "ubuntu\nRUN evil"} {
 		if _, err := DockerCreateArgs(DockerCreateRequest{
@@ -149,6 +155,7 @@ func TestDockerArgsRejectsHostileImageReference(t *testing.T) {
 // makes a real directory look absent, and docker then creates an empty one --
 // the delegate gets an empty mount and simply appears to find nothing.
 func TestTranslateMountPath(t *testing.T) {
+	t.Parallel()
 	table := "/srv/repo\t/host/data/repo\n/run/aimee\t/host/run/aimee\n"
 	cases := []struct{ in, want string }{
 		{"/srv/repo", "/host/data/repo"},
@@ -166,6 +173,7 @@ func TestTranslateMountPath(t *testing.T) {
 
 // Whole components only: /data must not match /database.
 func TestTranslateMountPathMatchesWholeComponents(t *testing.T) {
+	t.Parallel()
 	table := "/data\t/host/data\n"
 	if got := TranslateMountPath("/database/file", table); got != "/database/file" {
 		t.Errorf("/database/file was rewritten by a /data mount: %q", got)
@@ -177,6 +185,7 @@ func TestTranslateMountPathMatchesWholeComponents(t *testing.T) {
 
 // The longest destination wins, so a nested mount beats its parent.
 func TestTranslateMountPathLongestMatchWins(t *testing.T) {
+	t.Parallel()
 	table := "/srv\t/host/srv\n/srv/repo\t/host/elsewhere/repo\n"
 	if got := TranslateMountPath("/srv/repo/x", table); got != "/host/elsewhere/repo/x" {
 		t.Errorf("nested mount lost to its parent: %q", got)
@@ -185,6 +194,7 @@ func TestTranslateMountPathLongestMatchWins(t *testing.T) {
 
 // A root mount is the degenerate case and must not double the separator.
 func TestTranslateMountPathRootMount(t *testing.T) {
+	t.Parallel()
 	if got := TranslateMountPath("/srv/repo", "/\t/host\n"); got != "/host/srv/repo" {
 		t.Errorf("root mount -> %q, want /host/srv/repo", got)
 	}
@@ -192,6 +202,7 @@ func TestTranslateMountPathRootMount(t *testing.T) {
 
 // Garbage in the table must not corrupt a path.
 func TestTranslateMountPathIgnoresMalformedRows(t *testing.T) {
+	t.Parallel()
 	table := "no-tab-here\n\trelative\tsource\n/srv/repo\t/host/repo\n"
 	if got := TranslateMountPath("/srv/repo/x", table); got != "/host/repo/x" {
 		t.Errorf("malformed rows disturbed the match: %q", got)

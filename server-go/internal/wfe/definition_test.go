@@ -10,6 +10,7 @@ import (
 )
 
 func TestWatchDirectoryTriggerParamsAreValidatedWhenWorkflowIsSaved(t *testing.T) {
+	t.Parallel()
 	definition := func(params string) []byte {
 		return []byte(fmt.Sprintf(`
 name: watcher
@@ -56,6 +57,7 @@ nodes:
 }
 
 func TestCurrentBuildWorkflowParses(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", "..", "..", "config", "workflows", "build.yaml")
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -75,6 +77,7 @@ func TestCurrentBuildWorkflowParses(t *testing.T) {
 }
 
 func TestDefinitionRejectsMissingProducer(t *testing.T) {
+	t.Parallel()
 	_, err := ParseDefinition([]byte(`
 name: broken
 start: gate
@@ -93,6 +96,7 @@ nodes:
 // panel nobody configured. The name is part of the block contract now, so a
 // workflow that omits it must not parse at all.
 func TestRoundtableGateWithoutANamedRoundtableIsRejected(t *testing.T) {
+	t.Parallel()
 	definition := []byte(`
 name: unnamed
 start: plan
@@ -124,6 +128,7 @@ nodes:
 // Every workflow the image ships must name a roundtable that the image also
 // ships, or the gate parks on a preset that does not exist.
 func TestShippedWorkflowsNameAShippedRoundtable(t *testing.T) {
+	t.Parallel()
 	workflowDir := filepath.Join("..", "..", "..", "config", "workflows")
 	entries, err := os.ReadDir(workflowDir)
 	if err != nil {

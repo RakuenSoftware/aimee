@@ -51,6 +51,7 @@ func appendAutonomousToolTurn(m *JSONValue, k int) {
 }
 
 func TestReduceAutonomousToolLoopFoldsAndReusesBoundary(t *testing.T) {
+	t.Parallel()
 	m := NewArray()
 	m.Append(mkUser("diagnose, patch, and test the repository"))
 	for k := 0; k < 8; k++ {
@@ -103,6 +104,7 @@ func TestReduceAutonomousToolLoopFoldsAndReusesBoundary(t *testing.T) {
 // RecallInject is deliberately ON: tail placement is claimed to be cache-safe. If
 // the hint ever landed in the prefix instead, this fails.
 func TestReducePrefixStableAcrossTurns(t *testing.T) {
+	t.Parallel()
 	m := NewArray()
 	for k := 0; k < 8; k++ {
 		appendTurn(m, k)
@@ -166,6 +168,7 @@ func TestReducePrefixStableAcrossTurns(t *testing.T) {
 
 // The freeze cost guardrail, ported from test_freeze_guard's rate arithmetic.
 func TestReduceFreezeFavorableRates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name               string
 		input, write, read float64
@@ -190,6 +193,7 @@ func TestReduceFreezeFavorableRates(t *testing.T) {
 // The guard fails OPEN: an unpriced model or a zero-size prefix must not disable
 // a freeze that would otherwise run.
 func TestReduceFreezeGuardFailsOpen(t *testing.T) {
+	t.Parallel()
 	if !freezeCostFavorable(PriceRates{Priced: false}, 100000, 1) {
 		t.Error("unpriced model must fail open")
 	}
@@ -200,6 +204,7 @@ func TestReduceFreezeGuardFailsOpen(t *testing.T) {
 
 // A seam that is not enabled is a true no-op: no measurement, no mutation.
 func TestReduceSeamGating(t *testing.T) {
+	t.Parallel()
 	m := makeMessages(20)
 	cfg := &ReduceConfig{DelegateSeam: true, HistoryFold: true}
 	out := Reduce(m, "sys", SeamGateway, cfg, nil)
@@ -213,6 +218,7 @@ func TestReduceSeamGating(t *testing.T) {
 
 // measure_only computes the ledger without touching the transcript.
 func TestReduceMeasureOnly(t *testing.T) {
+	t.Parallel()
 	m := makeMessages(20)
 	before := PrintJSONUnformatted(m)
 	cfg := &ReduceConfig{DelegateSeam: true, MeasureOnly: true, HistoryFold: true}
@@ -233,6 +239,7 @@ func TestReduceMeasureOnly(t *testing.T) {
 
 // Provenance: a second seam re-measures but does not re-reduce.
 func TestReduceProvenanceAlready(t *testing.T) {
+	t.Parallel()
 	m := makeMessages(20)
 	cfg := &ReduceConfig{DelegateSeam: true, HistoryFold: true}
 	st := &ReduceState{Reduced: true}
@@ -250,6 +257,7 @@ func TestReduceProvenanceAlready(t *testing.T) {
 
 // Below the net-gain threshold, the fold skips without mutating.
 func TestReduceSkipNoGain(t *testing.T) {
+	t.Parallel()
 	m := makeMessages(20)
 	cfg := &ReduceConfig{DelegateSeam: true, HistoryFold: true, MinGainTokens: 1000000}
 	out := Reduce(m, "sys", SeamDelegate, cfg, nil)
@@ -260,6 +268,7 @@ func TestReduceSkipNoGain(t *testing.T) {
 
 // The fold actually reduces, and the ledger reports a real saving.
 func TestReduceHistoryFoldReduces(t *testing.T) {
+	t.Parallel()
 	m := makeMessages(20)
 	cfg := &ReduceConfig{DelegateSeam: true, HistoryFold: true,
 		Fold: FoldConfig{Closet: ClosetConfig{Enabled: true}}}
@@ -278,6 +287,7 @@ func TestReduceHistoryFoldReduces(t *testing.T) {
 // A coordinate evicted by the fold and re-touched by the newest turn surfaces as
 // a pageable hint; with recall disabled the lever is inert.
 func TestReduceRecallHintOnRetouch(t *testing.T) {
+	t.Parallel()
 	const coord = "src/modules/git/retry.c"
 	build := func() *JSONValue {
 		m := makeMessages(20)
@@ -309,6 +319,7 @@ func TestReduceRecallHintOnRetouch(t *testing.T) {
 // The injected notice goes at the TAIL and is labelled as not coming from the
 // user — an unlabelled line after the user's turn reads as something they said.
 func TestReduceRecallInjectAppendsNotice(t *testing.T) {
+	t.Parallel()
 	const coord = "src/modules/git/retry.c"
 	m := makeMessages(20)
 	m.At(1).Get("blocks").At(0).Set("text", NewString("the retry backoff lives in "+coord+" and needs care"))
@@ -345,6 +356,7 @@ func TestReduceRecallInjectAppendsNotice(t *testing.T) {
 // assistant call as a safe cycle boundary, while CompressView independently
 // shrinks oversized result bodies.
 func TestReduceFoldAndCompressEngageAutonomousLoop(t *testing.T) {
+	t.Parallel()
 	foldOnly := &ReduceConfig{DelegateSeam: true, HistoryFold: true,
 		Fold: FoldConfig{Closet: ClosetConfig{Enabled: true}}}
 	if out := Reduce(compressFixture(), "sys", SeamDelegate, foldOnly, &ReduceState{}); !out.Mutated || out.RetainedMsgs == 0 {

@@ -26,6 +26,7 @@ func cronIRFixture(t *testing.T) string {
 	return string(raw)
 }
 func TestCronSnapshotWritesPreserveIndependentLegacyDiscriminator(t *testing.T) {
+	t.Parallel()
 	snapshot := cronIRFixture(t)
 	for _, tc := range []struct {
 		name, snapshot string
@@ -64,6 +65,7 @@ func TestCronSnapshotWritesPreserveIndependentLegacyDiscriminator(t *testing.T) 
 	}
 }
 func TestCronLatestSnapshotNeverInfersCodecFromOutput(t *testing.T) {
+	t.Parallel()
 	snapshot := cronIRFixture(t)
 	for _, tc := range []struct {
 		name, display, snapshot string
@@ -100,6 +102,7 @@ func TestCronLatestSnapshotNeverInfersCodecFromOutput(t *testing.T) {
 }
 
 func TestCronSnapshotPreservesWhitespaceAuthoredAnswer(t *testing.T) {
+	t.Parallel()
 	raw, err := json.Marshal(map[string]any{"schema": "aimee.cron-output.v1", "kind": "response", "value": canonical.TextResponse(" \n\t")})
 	if err != nil {
 		t.Fatal(err)

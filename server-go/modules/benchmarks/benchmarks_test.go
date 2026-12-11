@@ -70,6 +70,7 @@ func closeEnough(left, right float64) bool {
 }
 
 func TestIRScoringParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name                string
 		retrieved, relevant []int64
@@ -104,6 +105,7 @@ func TestIRScoringParity(t *testing.T) {
 }
 
 func TestLatencySummaryParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		input  []float64
@@ -129,6 +131,7 @@ func TestLatencySummaryParity(t *testing.T) {
 }
 
 func TestBenchmarksRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	tests := [][]byte{nil, scoreRequest(nil, nil, 0), scoreRequest(nil, nil, maxResults+1)}
 	badMagic := scoreRequest(nil, nil, 1)
 	badMagic[0] = 0
@@ -157,6 +160,7 @@ func TestBenchmarksRejectsMalformedWire(t *testing.T) {
 }
 
 func TestBenchmarksRejectsMalformedLatencyWire(t *testing.T) {
+	t.Parallel()
 	tests := [][]byte{nil, latencyRequest(nil), latencyRequest([]float64{-1}),
 		latencyRequest([]float64{math.NaN()}), latencyRequest([]float64{math.Inf(1)})}
 	badMagic := latencyRequest([]float64{1})
@@ -182,6 +186,7 @@ func TestBenchmarksRejectsMalformedLatencyWire(t *testing.T) {
 }
 
 func TestBenchmarksHonorsCancellationAfterValidation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageRun, DeadlineNS: 1}
 	if _, status := Handle(invocation, scoreRequest([]int64{1}, []int64{1}, 1)); status != ring.ModuleStatusCancelled {
 		t.Fatalf("expired invocation status = %d", status)

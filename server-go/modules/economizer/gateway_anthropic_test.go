@@ -36,6 +36,7 @@ func anthropicFixture(turns int) *JSONValue {
 // wrong, because the pairing lives inside the content array rather than in
 // separate messages.
 func TestGatewayFoldKeepsAnthropicToolPairsIntact(t *testing.T) {
+	t.Parallel()
 	cfg := &ReduceConfig{
 		GatewaySeam: true,
 		HistoryFold: true,
@@ -76,6 +77,7 @@ func TestGatewayFoldKeepsAnthropicToolPairsIntact(t *testing.T) {
 // about later has to come back verbatim, or the reduction traded tokens for the
 // answer being wrong -- which is the one trade this module may never make.
 func TestGatewayFoldConservesAnthropicIdentifiers(t *testing.T) {
+	t.Parallel()
 	cfg := &ReduceConfig{
 		GatewaySeam: true,
 		HistoryFold: true,
@@ -105,6 +107,7 @@ func TestGatewayFoldConservesAnthropicIdentifiers(t *testing.T) {
 // at most once and then hold byte-identical, because a prefix that moves every turn
 // costs a cache read every turn and folding would be worse than doing nothing.
 func TestGatewayFreezeHoldsAcrossAnthropicTurns(t *testing.T) {
+	t.Parallel()
 	cfg := &ReduceConfig{
 		GatewaySeam: true,
 		HistoryFold: true,
@@ -151,6 +154,7 @@ func TestGatewayFreezeHoldsAcrossAnthropicTurns(t *testing.T) {
 // reload. If the freeze boundary does not survive it, every gateway turn starts cold
 // and the freeze is decorative.
 func TestGatewayFreezeSurvivesStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	cfg := &ReduceConfig{
 		GatewaySeam: true,
 		HistoryFold: true,

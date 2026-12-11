@@ -13,6 +13,7 @@ const linuxMaxSignalStatus int32 = 192
 
 // Ported from test_delegate_verify.c.
 func TestClassifyVerify(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		rc   int32
@@ -43,6 +44,7 @@ func TestClassifyVerify(t *testing.T) {
 // The ceiling is the caller's, not a constant: the same status is a signal
 // death on a platform with realtime signals and a deliberate exit without them.
 func TestClassifyVerifyRespectsThePlatformCeiling(t *testing.T) {
+	t.Parallel()
 	const noRealtimeSignals int32 = 159 // 128 + 31
 
 	if got := ClassifyVerify(160, linuxMaxSignalStatus); got != VerifyInfraError {
@@ -70,6 +72,7 @@ func TestClassifyVerifyRespectsThePlatformCeiling(t *testing.T) {
 }
 
 func TestVerifyEscalationWarranted(t *testing.T) {
+	t.Parallel()
 	if !VerifyEscalationWarranted(0, VerifyFailed) {
 		t.Error("a completed run with a genuine verifier failure should be reported")
 	}
@@ -99,6 +102,7 @@ func verifyRequestBytes(execRC, delegateRC, maxSignal int32) []byte {
 }
 
 func TestVerifyStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	response, status := Handle(ring.ModuleInvocation{StageID: StageVerify},
 		verifyRequestBytes(1, 0, linuxMaxSignalStatus))
 	if status != ring.ModuleStatusOK || len(response) != verifyResponseLen ||
@@ -122,6 +126,7 @@ func TestVerifyStageRoundTrip(t *testing.T) {
 }
 
 func TestVerifyStageRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	short := verifyRequestBytes(0, 0, linuxMaxSignalStatus)[:verifyRequestLen-1]
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageVerify}, short); status != ring.ModuleStatusInvalidRequest {
 		t.Errorf("truncated status = %d", status)

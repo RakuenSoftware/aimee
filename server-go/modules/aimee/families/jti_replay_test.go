@@ -172,6 +172,7 @@ func call(t *testing.T, db store.DB, op uint32, fields []string) int {
 // must KEEP the garbage-collection pass that just ran; a replay must discard
 // everything about the attempt.
 func TestConsumeCommitsOrRollsBackPerOutcome(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		db       *scriptedDB
@@ -249,6 +250,7 @@ func TestConsumeCommitsOrRollsBackPerOutcome(t *testing.T) {
 // Saturation is checked BEFORE the insert. Checking after would mean the row
 // that tips the store over its limit is the one that gets written.
 func TestSaturationIsCheckedBeforeInserting(t *testing.T) {
+	t.Parallel()
 	db := &scriptedDB{liveCount: jtiLiveLimit}
 	if got := call(t, db, opIdentityJTIConsume, identityFields()); got != jtiSaturated {
 		t.Fatalf("result = %d, want saturated", got)
@@ -263,6 +265,7 @@ func TestSaturationIsCheckedBeforeInserting(t *testing.T) {
 // The sweep must run before the count, or the count includes rows the sweep was
 // about to remove and a store that is merely stale reads as saturated.
 func TestSweepRunsBeforeTheCount(t *testing.T) {
+	t.Parallel()
 	db := &scriptedDB{liveCount: 10}
 	call(t, db, opIdentityJTIConsume, identityFields())
 	if len(db.executed) < 2 {
@@ -281,6 +284,7 @@ func TestSweepRunsBeforeTheCount(t *testing.T) {
 // A record that fails validation is INVALID and must never reach the database:
 // the C refused before opening its transaction and so does this.
 func TestInvalidRecordsAreRefusedWithoutTouchingTheStore(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		index int
@@ -323,6 +327,7 @@ func TestInvalidRecordsAreRefusedWithoutTouchingTheStore(t *testing.T) {
 // The management token's rules differ from the identity token's in more than
 // its length floor, and each difference is load-bearing.
 func TestManagementValidationDiffersFromIdentity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		index int
@@ -364,6 +369,7 @@ func TestManagementValidationDiffersFromIdentity(t *testing.T) {
 // boundaries are checked because an off-by-one either way changes which tokens
 // the server will accept.
 func TestJTILengthFloorsAreExact(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		op   uint32
@@ -391,6 +397,7 @@ func TestJTILengthFloorsAreExact(t *testing.T) {
 // Arity is enforced by the postgres module's shared layer from the catalog, and a frame with the wrong
 // field count must not reach an operation that would index past its end.
 func TestWrongFieldCountIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		op   uint32

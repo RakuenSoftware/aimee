@@ -60,6 +60,7 @@ func handoffCall(t *testing.T, text, owned string, requireVerification bool) Han
 
 // Ported from test_delegate_handoff.c.
 func TestValidHandoffParses(t *testing.T) {
+	t.Parallel()
 	v := handoffCall(t, validHandoff, `["src/foo.c"]`, true)
 	if !v.Valid || v.Status != "done" || v.RawStatus != "done" {
 		t.Fatalf("verdict = %+v", v)
@@ -73,6 +74,7 @@ func TestValidHandoffParses(t *testing.T) {
 }
 
 func TestMalformedHandoffsAreRejectedWithAReason(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, text, wantErr string
 	}{
@@ -106,6 +108,7 @@ func TestMalformedHandoffsAreRejectedWithAReason(t *testing.T) {
 
 // supervisor_actions is optional, but a non-array is malformed rather than absent.
 func TestSupervisorActionsOptionalButTyped(t *testing.T) {
+	t.Parallel()
 	without := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/foo.c"],"tests":[{"status":"passed"}],"summary":"ok"}`
 	if v := handoffCall(t, without, "", true); !v.Valid {
@@ -120,6 +123,7 @@ func TestSupervisorActionsOptionalButTyped(t *testing.T) {
 
 // A delegate does not get to call its own work done with nothing green.
 func TestDoneWithoutVerificationDowngrades(t *testing.T) {
+	t.Parallel()
 	unverified := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/foo.c"],"tests":[],"supervisor_actions":[],"summary":"ok"}`
 
@@ -137,6 +141,7 @@ func TestDoneWithoutVerificationDowngrades(t *testing.T) {
 // Both spellings are written by delegates; rejecting one would read a verified
 // run as unverified and downgrade it wrongly.
 func TestBothPassSpellingsCount(t *testing.T) {
+	t.Parallel()
 	for _, spelling := range []string{"pass", "passed"} {
 		text := `{"schema_version":"delegate_result_v1","status":"done",` +
 			`"changed_files":[],"tests":[{"status":"` + spelling + `"}],"summary":"ok"}`
@@ -148,6 +153,7 @@ func TestBothPassSpellingsCount(t *testing.T) {
 }
 
 func TestOutsideOwnershipNeedsReview(t *testing.T) {
+	t.Parallel()
 	text := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/foo.c","src/bar.c"],"outside_ownership_touches":[],` +
 		`"tests":[{"name":"unit-test-foo","status":"passed"}],"supervisor_actions":[],` +
@@ -164,6 +170,7 @@ func TestOutsideOwnershipNeedsReview(t *testing.T) {
 // A file the delegate ADMITTED touching counts once, not twice for also being
 // in changed_files.
 func TestAdmittedTouchCountsOnce(t *testing.T) {
+	t.Parallel()
 	text := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/foo.c","src/bar.c"],"outside_ownership_touches":["src/bar.c"],` +
 		`"tests":[{"status":"passed"}],"summary":"ok"}`
@@ -175,6 +182,7 @@ func TestAdmittedTouchCountsOnce(t *testing.T) {
 // With no ownership list, ownership was never scoped: inferring violations from
 // an absent list would flag every ordinary run.
 func TestUnscopedOwnershipCountsOnlyAdmittedTouches(t *testing.T) {
+	t.Parallel()
 	text := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/a.c","src/b.c"],"outside_ownership_touches":[],` +
 		`"tests":[{"status":"passed"}],"summary":"ok"}`
@@ -190,6 +198,7 @@ func TestUnscopedOwnershipCountsOnlyAdmittedTouches(t *testing.T) {
 // Ownership outranks the verification downgrade: both apply, and the operator
 // needs the more serious one.
 func TestOwnershipOutranksTheVerificationDowngrade(t *testing.T) {
+	t.Parallel()
 	text := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/bar.c"],"outside_ownership_touches":[],"tests":[],` +
 		`"summary":"ok"}`
@@ -200,6 +209,7 @@ func TestOwnershipOutranksTheVerificationDowngrade(t *testing.T) {
 }
 
 func TestHandoffRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	short := handoffRequest(validHandoff, "", true)[:handoffHeaderLen-1]
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageHandoff}, short); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("truncated status = %d", status)

@@ -18,6 +18,7 @@ import (
 // DB1 path, with no KB process or fabricated rows. The optional fault injection
 // removes one disposable derived row before real HTTP replay reconstructs it.
 func TestExecutionObservationLiveCanonicalCapture(t *testing.T) {
+	t.Parallel()
 	session := os.Getenv("AIMEE_LEARNING_LIVE_SESSION")
 	if session == "" {
 		t.Skip("disposable native integration session is not configured")
@@ -96,6 +97,7 @@ func TestExecutionObservationLiveCanonicalCapture(t *testing.T) {
 // Two real sandboxed delegates must retain canonical child observations. Legacy
 // record compatibility is tested separately; it is not a second live publisher.
 func TestDelegateExitLiveUngradedRetention(t *testing.T) {
+	t.Parallel()
 	session := os.Getenv("AIMEE_LEARNING_LIVE_SESSION")
 	if session == "" {
 		t.Skip("disposable delegate integration session is not configured")

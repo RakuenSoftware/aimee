@@ -16,6 +16,7 @@ func (reply embedReply) Call(context.Context, uint32, uint32, uint64, time.Durat
 }
 
 func TestClientEmbedOperationShapes(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, operation, body string
 		invalid               bool
@@ -71,6 +72,7 @@ func TestClientEmbedOperationShapes(t *testing.T) {
 }
 
 func TestClientEmbedPreservesBatchAndDimensionOutcomes(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"batch", "dimension"} {
 		for _, body := range []string{
 			`{"dim":0,"unavailable":true,"retry_after_ms":123}`,
@@ -91,6 +93,7 @@ func TestClientEmbedPreservesBatchAndDimensionOutcomes(t *testing.T) {
 }
 
 func TestEmbeddingMetadataRequestOmitsInferenceFields(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"dimension", "serving-id"} {
 		raw, err := json.Marshal(EmbedRequest{Operation: operation, BaseURL: "https://fixed.example", MaxDim: 8})
 		if err != nil {

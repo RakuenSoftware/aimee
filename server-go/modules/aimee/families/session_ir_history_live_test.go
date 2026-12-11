@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionIRLiveHistoryCheckpointOwnershipIsolationAndAtomicReload(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -188,6 +189,7 @@ func TestSessionIRLiveHistoryCheckpointOwnershipIsolationAndAtomicReload(t *test
 // Large history atomicity has its own deadline; smaller ownership and lifecycle
 // checks cannot consume the reader/writer and exact-retry budget.
 func TestSessionIRLiveLargeHistoryCheckpointAtomicReloadAndRetry(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	started := time.Now()
 	phase := func(name string) { t.Logf("large checkpoint phase=%s elapsed=%s", name, time.Since(started)) }

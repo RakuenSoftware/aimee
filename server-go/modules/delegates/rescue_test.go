@@ -54,6 +54,7 @@ func loadGolden(t *testing.T) goldenFile {
 }
 
 func TestRescueMatchesGoldenCorpus(t *testing.T) {
+	t.Parallel()
 	g := loadGolden(t)
 	for _, c := range g.Cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -92,6 +93,7 @@ func TestRescueMatchesGoldenCorpus(t *testing.T) {
 // A nameless <invoke> is not a call, and must not stop a real one that follows
 // it from being found.
 func TestRescueSkipsMalformedInvokeAndKeepsTheValidOne(t *testing.T) {
+	t.Parallel()
 	text := "<invoke>\n<parameter name=\"command\">echo ignored</parameter>\n</invoke>\n" +
 		"<invoke name=\"bash\">\n<parameter name=\"command\">echo parsed</parameter>\n</invoke>"
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
@@ -107,6 +109,7 @@ func TestRescueSkipsMalformedInvokeAndKeepsTheValidOne(t *testing.T) {
 // key:value path -- and the brace inside the quoted value must not end the
 // arguments early.
 func TestRescueChannelBalancesBracesInsideAString(t *testing.T) {
+	t.Parallel()
 	text := `<|channel>call: bash {command: "echo } ok"}<tool_call|>`
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
 	if rc != 1 || len(got.Calls) != 1 {
@@ -122,6 +125,7 @@ func TestRescueChannelBalancesBracesInsideAString(t *testing.T) {
 // "respond" is the synthetic tool a delegate answers through, so it is always
 // dispatchable whether or not it appears in the caller's inventory.
 func TestRescueAlwaysAcceptsRespond(t *testing.T) {
+	t.Parallel()
 	text := `{"name":"respond","arguments":{"message":"done"}}`
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
 	if rc != 1 || len(got.Calls) != 1 {
@@ -134,6 +138,7 @@ func TestRescueAlwaysAcceptsRespond(t *testing.T) {
 
 // The tool/args spelling, announced in prose: the prose stays as content.
 func TestRescueReadsToolArgsSpellingAfterProse(t *testing.T) {
+	t.Parallel()
 	text := `Next I will run {"tool":"bash","args":{"command":"pwd"}}`
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
 	if rc != 1 || len(got.Calls) != 1 {
@@ -150,6 +155,7 @@ func TestRescueReadsToolArgsSpellingAfterProse(t *testing.T) {
 // A block written across lines with indented tags: the name and arguments are
 // trimmed, and the prose before it survives as content.
 func TestRescueReadsAMultilineBlock(t *testing.T) {
+	t.Parallel()
 	text := "I will run the command now.\n<tool_call>\n  <name>bash</name>\n" +
 		"  <arguments>{\"command\": \"ls -la\"}</arguments>\n</tool_call>\n"
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
@@ -167,6 +173,7 @@ func TestRescueReadsAMultilineBlock(t *testing.T) {
 // harmony encodes quotes as <|"|>. Decoding them is what makes the payload an
 // object at all, and the decoded quotes must not end the arguments early.
 func TestRescueChannelDecodesQuoteMarkers(t *testing.T) {
+	t.Parallel()
 	text := `<|channel>call:bash{command:<|"|>git show 0409c38e<|"|>}<tool_call|>`
 	got, rc := RescueParseToolCalls(text, []string{"bash"}, true)
 	if rc != 1 || len(got.Calls) != 1 {
@@ -180,6 +187,7 @@ func TestRescueChannelDecodesQuoteMarkers(t *testing.T) {
 // A Qwen parameter that looks like a number becomes one, so the executor gets
 // offset 0 rather than the string "0".
 func TestRescueQwenParameterTypesSurvive(t *testing.T) {
+	t.Parallel()
 	text := "I need to read the file.\n<tool_call>\n<function=read_file>\n" +
 		"<parameter=path>/tmp/probe.txt</parameter>\n<parameter=offset>0</parameter>\n" +
 		"</function>\n</tool_call>"
@@ -198,6 +206,7 @@ func TestRescueQwenParameterTypesSurvive(t *testing.T) {
 // Reasoning is stripped before the bracket dialect is read, so the think block
 // neither hides the call nor leaks into the content.
 func TestRescueMistralAfterAThinkBlock(t *testing.T) {
+	t.Parallel()
 	text := "<think>I should inspect the file first.</think>\n" +
 		`[TOOL_CALLS]read_file{"path":"src/main.c","limit":20,"meta":{"nested":true}}`
 	got, rc := RescueParseToolCalls(text, []string{"read_file"}, true)
@@ -218,6 +227,7 @@ func TestRescueMistralAfterAThinkBlock(t *testing.T) {
 // the local-name fallback pass exists for -- and "Bash" folds to the registered
 // spelling on the way out.
 func TestRescueReadsANamespacedInvokeBlock(t *testing.T) {
+	t.Parallel()
 	text := "<minimax:tool_call>\n<invoke name=\"Bash\">\n" +
 		"<parameter name=\"description\">Check current branch</parameter>\n" +
 		"<parameter name=\"command\">git branch --show-current</parameter>\n" +
@@ -236,6 +246,7 @@ func TestRescueReadsANamespacedInvokeBlock(t *testing.T) {
 }
 
 func TestRescueDetectionMatchesGoldenCorpus(t *testing.T) {
+	t.Parallel()
 	g := loadGolden(t)
 	for _, c := range g.Cases {
 		t.Run(c.Name, func(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestStatsPublishesEveryCounterEvenAtZero(t *testing.T) {
+	t.Parallel()
 	// A panel that vanishes when the lever is idle reads as "the metric broke",
 	// so every known counter is published whether or not it has fired.
 	snap := NewGatewayStatsStore().Snapshot()
@@ -25,6 +26,7 @@ func TestStatsPublishesEveryCounterEvenAtZero(t *testing.T) {
 }
 
 func TestStatsReasonRegistryOverflowsRatherThanDrops(t *testing.T) {
+	t.Parallel()
 	s := NewGatewayStatsStore()
 	for i := 0; i < statReasonMax+50; i++ {
 		s.IncReason("hard_bypass", string(rune('a'+i%26))+string(rune(i)))
@@ -49,6 +51,7 @@ func TestStatsReasonRegistryOverflowsRatherThanDrops(t *testing.T) {
 // not — get that off by one and the sums describe different turns than the
 // count claims.
 func TestStatsTokenDeltaSamples(t *testing.T) {
+	t.Parallel()
 	s := NewGatewayStatsStore()
 
 	s.RecordTokenDelta(1000, 500) // n=0 is sampled
@@ -107,6 +110,7 @@ func statsSnapshot(t *testing.T, h ring.ModuleHandler, req StatsRequest) StatsSn
 // this drives real work through the handler and reads the published snapshot
 // back out — the same way the HTTP surface will.
 func TestStatsStageCountsWhatTheModuleDecided(t *testing.T) {
+	t.Parallel()
 	h := NewHandler()
 
 	body, err := json.Marshal(ReduceRequest{
@@ -158,6 +162,7 @@ func TestStatsStageCountsWhatTheModuleDecided(t *testing.T) {
 // operation that can write one. Anything but a snapshot is refused rather than
 // quietly treated as a read.
 func TestStatsStageIsReadOnly(t *testing.T) {
+	t.Parallel()
 	h := NewHandler()
 	before := statsSnapshot(t, h, StatsRequest{Op: "snapshot"})
 	// A bare request is a read, not a silent write.

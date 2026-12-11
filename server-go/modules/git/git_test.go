@@ -26,6 +26,7 @@ func gitRefRequest(ref string) []byte {
 }
 
 func TestGitOperationParity(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		operation   uint32
 		credentials uint32
@@ -49,6 +50,7 @@ func TestGitOperationParity(t *testing.T) {
 }
 
 func TestGitRefValidation(t *testing.T) {
+	t.Parallel()
 	tests := map[string]bool{
 		"main": true, "feature/topic-1": true, "release_1.2": true,
 		"aimee/wi/wi_57186250728b511961573e5afb37cc93.s4263a4834d.g0.0": true,
@@ -66,6 +68,7 @@ func TestGitRefValidation(t *testing.T) {
 }
 
 func TestGitRejectsInvalidAndExpiredWire(t *testing.T) {
+	t.Parallel()
 	request := gitRequest("push")
 	request[7] = 1
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageOperation}, request); status != ring.ModuleStatusInvalidRequest {
@@ -100,6 +103,7 @@ func TestGitRejectsInvalidAndExpiredWire(t *testing.T) {
 // time against fixed numbering; until a handler serves them they must be
 // refused, not silently accepted.
 func TestGitStageTableMatchesContract(t *testing.T) {
+	t.Parallel()
 	const principalRef = 13
 	stages := map[uint32]uint32{
 		StageOperation:    EventKind,

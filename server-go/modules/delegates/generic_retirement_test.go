@@ -34,6 +34,7 @@ func retiredModelFixture(t *testing.T, kind string) (*RegistryExecutor, string, 
 	return executor, marker, work
 }
 func TestUnstructuredModelCannotBePlanned(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"generic", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			executor, marker, _ := retiredModelFixture(t, kind)
@@ -49,6 +50,7 @@ func TestUnstructuredModelCannotBePlanned(t *testing.T) {
 	}
 }
 func TestUnstructuredModelRefusesBeforeProcessOrWorkspace(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"generic", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			executor, marker, work := retiredModelFixture(t, kind)
@@ -72,6 +74,7 @@ func TestUnstructuredModelRefusesBeforeProcessOrWorkspace(t *testing.T) {
 }
 
 func TestRetiredDefaultNeverRunsAndCanonicalFallbackStillNeedsHost(t *testing.T) {
+	t.Parallel()
 	executor, marker, _ := retiredModelFixture(t, "generic")
 	roster, err := executor.load()
 	if err != nil {

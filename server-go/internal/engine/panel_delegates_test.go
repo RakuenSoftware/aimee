@@ -39,6 +39,7 @@ func testSeatRun() roundtablecfg.Run {
 // compete with it. The panel cannot assert this itself: which evidence a
 // delegate receives is this adapter's decision.
 func TestPanelDelegatesAlwaysDeclareTheInlineArtifact(t *testing.T) {
+	t.Parallel()
 	agents := &recordingPlaneAgents{}
 	plane := panelDelegates{runner: &NativeRunner{agents: agents}}
 	seat := roundtablecfg.SeatRequest{Role: "review", Persona: "qa", Input: canonical.TaskRequest("qa", "review"), Tools: true}
@@ -61,6 +62,7 @@ func TestPanelDelegatesAlwaysDeclareTheInlineArtifact(t *testing.T) {
 // to no more than it. Giving each the whole limit would let a three-seat panel
 // spend three times what the caller reserved.
 func TestPanelDelegatesDivideTheReservationAcrossConcurrentSeats(t *testing.T) {
+	t.Parallel()
 	agents := &recordingPlaneAgents{}
 	plane := panelDelegates{runner: &NativeRunner{agents: agents}}
 	seats := []roundtablecfg.SeatRequest{{Persona: "a"}, {Persona: "b"}, {Persona: "c"}}
@@ -78,6 +80,7 @@ func TestPanelDelegatesDivideTheReservationAcrossConcurrentSeats(t *testing.T) {
 // reach it as an anonymous one and be reported as "malformed_after_repair" --
 // blaming the reviewer for the plane's outage.
 func TestPanelDelegatesClassifyAndRedactTheirFailures(t *testing.T) {
+	t.Parallel()
 	agents := &recordingPlaneAgents{err: ErrDelegateReplayUnavailable}
 	plane := panelDelegates{runner: &NativeRunner{agents: agents}}
 	result := plane.Group(context.Background(), testSeatRun(), []roundtablecfg.SeatRequest{{Persona: "qa"}})[0]
@@ -90,6 +93,7 @@ func TestPanelDelegatesClassifyAndRedactTheirFailures(t *testing.T) {
 }
 
 func TestPanelDelegatesRedactCredentialsFromSeatFailures(t *testing.T) {
+	t.Parallel()
 	agents := &recordingPlaneAgents{err: errors.New(`launch failed: authorization: bearer sk-live-secret-value`)}
 	plane := panelDelegates{runner: &NativeRunner{agents: agents}}
 	result := plane.Group(context.Background(), testSeatRun(), []roundtablecfg.SeatRequest{{Persona: "qa"}})[0]
@@ -107,6 +111,7 @@ func (ungroupedAgents) Delegate(context.Context, DelegateRequest) (DelegateResul
 }
 
 func TestPanelDelegatesFailEverySeatWithoutGroupedDelegation(t *testing.T) {
+	t.Parallel()
 	plane := panelDelegates{runner: &NativeRunner{agents: ungroupedAgents{}}}
 	results := plane.Group(context.Background(), testSeatRun(),
 		[]roundtablecfg.SeatRequest{{Persona: "a"}, {Persona: "b"}})

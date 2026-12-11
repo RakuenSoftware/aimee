@@ -25,6 +25,7 @@ func (c *recordingReviewCaller) Call(_ context.Context, kind, stage uint32, _ ui
 }
 
 func TestBusReviewerReusesExistingCaller(t *testing.T) {
+	t.Parallel()
 	caller := &recordingReviewCaller{}
 	reviewer, err := NewBusReviewerFromCaller(caller, 3*time.Second)
 	if err != nil {
@@ -50,6 +51,7 @@ func TestBusReviewerReusesExistingCaller(t *testing.T) {
 }
 
 func TestBusReviewerRejectsMissingCaller(t *testing.T) {
+	t.Parallel()
 	if _, err := NewBusReviewerFromCaller(nil, time.Second); err == nil {
 		t.Fatal("expected a missing caller error")
 	}

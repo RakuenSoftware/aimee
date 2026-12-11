@@ -168,6 +168,7 @@ func nonceOutcome(t *testing.T, db store.DB, op uint32, fields []string) int {
 // must not be reported as expired, and neither may reach the high-water mark
 // check -- each rung is what stops the next one from being asked.
 func TestConsumeVerdictLadder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*nonceDB, []string) []string
@@ -258,6 +259,7 @@ func TestConsumeVerdictLadder(t *testing.T) {
 // A challenge that was looked at is spent, whatever the verdict. Leaving a
 // mismatched one in place would make a wrong answer a free retry.
 func TestConsumeSpendsTheChallengeOnEveryVerdict(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func([]string) []string
@@ -290,6 +292,7 @@ func TestConsumeSpendsTheChallengeOnEveryVerdict(t *testing.T) {
 // Only an accepted consume touches the high-water mark. A mismatched or expired
 // challenge advancing it would let a rejected peer move the revocation state.
 func TestOnlyAnAcceptedConsumeAdvancesTheMark(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func([]string) []string
@@ -318,6 +321,7 @@ func TestOnlyAnAcceptedConsumeAdvancesTheMark(t *testing.T) {
 }
 
 func TestConsumeRefusesAMalformedNonce(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, nonce string }{
 		{"too short", strings.Repeat("ab", 31)},
 		{"too long", strings.Repeat("ab", 33)},
@@ -343,6 +347,7 @@ func TestConsumeRefusesAMalformedNonce(t *testing.T) {
 // A delete that does not remove exactly one row means something else is writing
 // this table, and the verdict is not safe to report.
 func TestConsumeRefusesWhenTheSpendIsNotExactlyOneRow(t *testing.T) {
+	t.Parallel()
 	for _, rows := range []int{0, 2} {
 		db := newNonceDB()
 		db.challenge = storedChallenge()
@@ -364,6 +369,7 @@ func issueFields() []string {
 }
 
 func TestIssueSweepsThenCountsThenInserts(t *testing.T) {
+	t.Parallel()
 	db := newNonceDB()
 	if got := nonceOutcome(t, db, opMgmtNonceIssue, issueFields()); got != nonceOK {
 		t.Fatalf("outcome = %d, want ok", got)
@@ -385,6 +391,7 @@ func TestIssueSweepsThenCountsThenInserts(t *testing.T) {
 // Saturation commits the sweep, for the same reason the jti stores do: a
 // saturated store that discarded its own sweep could never drain.
 func TestIssueSaturationCommitsTheSweepAndSkipsTheInsert(t *testing.T) {
+	t.Parallel()
 	db := newNonceDB()
 	db.liveCount = nonceCap
 	if got := nonceOutcome(t, db, opMgmtNonceIssue, issueFields()); got != nonceSaturated {
@@ -405,6 +412,7 @@ func TestIssueSaturationCommitsTheSweepAndSkipsTheInsert(t *testing.T) {
 // The mark only moves forward. A lower generation matches no row, and that is
 // reported rather than quietly succeeding.
 func TestHWMSetIsMonotonic(t *testing.T) {
+	t.Parallel()
 	t.Run("forward succeeds", func(t *testing.T) {
 		db := newNonceDB()
 		status, _ := nonceCall(t, db, opMgmtStatusHWMSet, []string{"10"})
@@ -444,6 +452,7 @@ func TestHWMSetIsMonotonic(t *testing.T) {
 // than a cold one -- reporting MISSING would invite a caller to treat an
 // unknown revocation state as generation zero.
 func TestHWMReadTreatsAMissingRowAsAFailure(t *testing.T) {
+	t.Parallel()
 	db := newNonceDB()
 	db.hwmMissing = true
 	status, _ := nonceCall(t, db, opMgmtStatusHWMRead, nil)
@@ -460,6 +469,7 @@ func TestHWMReadTreatsAMissingRowAsAFailure(t *testing.T) {
 }
 
 func TestClearRemovesEverything(t *testing.T) {
+	t.Parallel()
 	db := newNonceDB()
 	status, cells := nonceCall(t, db, opMgmtNonceClear, nil)
 	if status != store.StatusOK {
@@ -477,6 +487,7 @@ func TestClearRemovesEverything(t *testing.T) {
 }
 
 func TestNonceStorageErrorsAreReportedAsStorage(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		db   func() *nonceDB

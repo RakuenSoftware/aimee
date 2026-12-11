@@ -9,6 +9,7 @@ import (
 // stay on the C side, since the hash deliberately did not move.
 
 func TestPlanWholeArtifactFits(t *testing.T) {
+	t.Parallel()
 	for _, budget := range []int{100, 0, -1} {
 		plan := PlanChunks("hello world", budget)
 		if plan.Count != 1 || len(plan.Chunks) != 1 {
@@ -47,6 +48,7 @@ func assertTiles(t *testing.T, origin string, plan ChunkPlan) {
 }
 
 func TestPlanBreaksOnLineBoundaries(t *testing.T) {
+	t.Parallel()
 	origin := "aaaa\nbbbb\ncccc\ndddd\n"
 	plan := PlanChunks(origin, 10)
 	assertTiles(t, origin, plan)
@@ -62,6 +64,7 @@ func TestPlanBreaksOnLineBoundaries(t *testing.T) {
 }
 
 func TestPlanIndivisibleLineTakesHardCut(t *testing.T) {
+	t.Parallel()
 	origin := strings.Repeat("x", 50) // no newline anywhere
 	plan := PlanChunks(origin, 10)
 	assertTiles(t, origin, plan)
@@ -76,6 +79,7 @@ func TestPlanIndivisibleLineTakesHardCut(t *testing.T) {
 }
 
 func TestPlanTruncatesRatherThanOverrun(t *testing.T) {
+	t.Parallel()
 	// Far more content than MaxChunks spans of one byte each.
 	origin := strings.Repeat("x", MaxChunks*4)
 	plan := PlanChunks(origin, 1)
@@ -88,6 +92,7 @@ func TestPlanTruncatesRatherThanOverrun(t *testing.T) {
 }
 
 func TestAssemblySelectsWithinBudget(t *testing.T) {
+	t.Parallel()
 	origin := "aaaa\nbbbb\ncccc\ndddd\n"
 	plan := PlanChunks(origin, 5)
 	// A budget big enough for everything selects everything and omits nothing.
@@ -110,6 +115,7 @@ func TestAssemblySelectsWithinBudget(t *testing.T) {
 }
 
 func TestAssemblyFirstSpanOverBudget(t *testing.T) {
+	t.Parallel()
 	plan := PlanChunks(strings.Repeat("x", 40), 0) // one span of 40
 	a := BuildAssembly(plan, 10)
 	if !a.OverBudget {
@@ -118,6 +124,7 @@ func TestAssemblyFirstSpanOverBudget(t *testing.T) {
 }
 
 func TestAssemblyNoBudgetTakesEverything(t *testing.T) {
+	t.Parallel()
 	origin := "aaaa\nbbbb\ncccc\n"
 	plan := PlanChunks(origin, 5)
 	a := BuildAssembly(plan, 0)

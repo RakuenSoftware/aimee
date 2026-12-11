@@ -53,6 +53,7 @@ func ok(context.Context, Queryer, []string) (uint32, []string, error) {
 }
 
 func TestACommittedWriteIsAnnounced(t *testing.T) {
+	t.Parallel()
 	tx := &writeTx{wrote: true}
 	if got := changedAfter(t, Op{Tx: true, Run: ok}, tx); len(got) != 1 || got[0] != "work_item_set_pause" {
 		t.Fatalf("announced %v, want the operation once", got)
@@ -63,6 +64,7 @@ func TestACommittedWriteIsAnnounced(t *testing.T) {
 }
 
 func TestATransactionThatWroteNothingIsNotAnnounced(t *testing.T) {
+	t.Parallel()
 	// A sweep that matched no row: announcing it would wake its consumer, whose
 	// next sweep would announce again, forever.
 	tx := &writeTx{wrote: false}
@@ -75,6 +77,7 @@ func TestATransactionThatWroteNothingIsNotAnnounced(t *testing.T) {
 }
 
 func TestARefusedOrFailedOperationIsNotAnnounced(t *testing.T) {
+	t.Parallel()
 	refused := func(context.Context, Queryer, []string) (uint32, []string, error) {
 		return StatusInvalid, nil, nil
 	}
@@ -89,6 +92,7 @@ func TestARefusedOrFailedOperationIsNotAnnounced(t *testing.T) {
 }
 
 func TestAnOperationOwningItsTransactionIsAnnouncedToo(t *testing.T) {
+	t.Parallel()
 	owned := Op{RunDB: func(ctx context.Context, db DB, fields []string) (uint32, []string, error) {
 		tx, err := db.Begin(ctx)
 		if err != nil {
@@ -102,6 +106,7 @@ func TestAnOperationOwningItsTransactionIsAnnouncedToo(t *testing.T) {
 }
 
 func TestAReadOpensNoTransactionAndIsNotAnnounced(t *testing.T) {
+	t.Parallel()
 	tx := &writeTx{wrote: true}
 	if got := changedAfter(t, Op{Run: ok}, tx); len(got) != 0 || tx.asked {
 		t.Fatalf("a read announced %v (asked=%v)", got, tx.asked)
@@ -118,6 +123,7 @@ func notedAfter(t *testing.T, body OpFunc) []string {
 }
 
 func TestANoteIsDeliveredOnceAfterTheCommit(t *testing.T) {
+	t.Parallel()
 	queued := func(ctx context.Context, _ Queryer, _ []string) (uint32, []string, error) {
 		Note(ctx, "learning_projection_queued")
 		Note(ctx, "learning_projection_queued")
@@ -129,6 +135,7 @@ func TestANoteIsDeliveredOnceAfterTheCommit(t *testing.T) {
 }
 
 func TestARolledBackNoteIsNotDelivered(t *testing.T) {
+	t.Parallel()
 	refused := func(ctx context.Context, _ Queryer, _ []string) (uint32, []string, error) {
 		Note(ctx, "learning_projection_queued")
 		return StatusInvalid, nil, nil

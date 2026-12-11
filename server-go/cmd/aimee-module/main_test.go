@@ -14,6 +14,7 @@ import (
 )
 
 func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		principal uint32
@@ -92,6 +93,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 // So compare against the CONTRACT FILE itself. A stage added to the contract and
 // not advertised — or advertised and not declared — now fails here.
 func TestAdvertisedStagesMatchTheContractFile(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "src", "modules", "process-contracts.json"))
 	if err != nil {
 		t.Fatalf("read process-contracts.json: %v", err)
@@ -195,6 +197,7 @@ func TestAdvertisedStagesMatchTheContractFile(t *testing.T) {
 }
 
 func TestModuleRegistryRejectsUnknownAndBadArguments(t *testing.T) {
+	t.Parallel()
 	if _, ok := moduleConfig("aimee-module-unknown"); ok {
 		t.Fatal("unknown module appeared in Go registry")
 	}
@@ -231,6 +234,7 @@ func implementedHere(id string) bool {
 // Exercise the pinned config owner's persistence and flattened snapshot contract,
 // rather than assuming a wizard object can reach memory and egress at startup.
 func TestMemoryBackendSetupPersistsAcrossConfigOwnerRestart(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "aimee.yaml")
 	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -272,6 +276,7 @@ func TestMemoryBackendSetupPersistsAcrossConfigOwnerRestart(t *testing.T) {
 }
 
 func TestBundledMemoryIsUnavailableBeforeBusAttachment(t *testing.T) {
+	t.Parallel()
 	config, ok := moduleConfigRuntime(context.Background(), "aimee-module-memory", "/nonexistent/memory-retirement-test.sock")
 	if ok || config.ModuleName != "memory" || config.Handler != nil || len(config.Stages) != 0 {
 		t.Fatalf("bundled memory falsely advertises readiness: %#v %v", config, ok)

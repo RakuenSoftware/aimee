@@ -68,6 +68,7 @@ func loadStoreComponent(t *testing.T) contractComponent {
 }
 
 func TestServedFamiliesMatchTheProcessContract(t *testing.T) {
+	t.Parallel()
 	component := loadStoreComponent(t)
 	if len(component.Stages) == 0 {
 		t.Fatalf("%s declares no stages; this test would pass vacuously", store.ModuleID)
@@ -131,6 +132,7 @@ func TestServedFamiliesMatchTheProcessContract(t *testing.T) {
 // route what the contract promises. Checked against the formula rather than
 // against the module, so this fails if either drifts.
 func TestContractStagesFollowTheKindFormula(t *testing.T) {
+	t.Parallel()
 	component := loadStoreComponent(t)
 	base := uint32(4096 + store.PrincipalRef*256)
 	for _, s := range component.Stages {

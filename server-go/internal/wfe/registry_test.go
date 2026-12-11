@@ -9,6 +9,7 @@ import (
 )
 
 func TestRegistrySaveIsLiveAndOptimisticallyLocked(t *testing.T) {
+	t.Parallel()
 	registry, err := NewRegistry(filepath.Join(t.TempDir(), "workflows"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestRegistrySaveIsLiveAndOptimisticallyLocked(t *testing.T) {
 }
 
 func TestRegistryConcurrentSaveHasSingleWinnerAndKeepsPinnedVersion(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "workflows")
 	r1, _ := NewRegistry(dir)
 	r2, _ := NewRegistry(dir)
@@ -109,6 +111,7 @@ func TestRegistryConcurrentSaveHasSingleWinnerAndKeepsPinnedVersion(t *testing.T
 }
 
 func TestPinnedWorkflowKeepsResolvedCustomBlock(t *testing.T) {
+	t.Parallel()
 	registry, err := NewRegistry(filepath.Join(t.TempDir(), "workflows"))
 	if err != nil {
 		t.Fatal(err)

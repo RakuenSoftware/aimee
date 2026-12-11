@@ -38,6 +38,7 @@ func economicsRequestBytes(tasks []EconomicsTask, agents []AgentTier) []byte {
 }
 
 func TestEconomicsStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	tasks := []EconomicsTask{
 		{Status: "done", ClaimedBy: "cheap", Files: `["src/a.c"]`,
 			Result: doneHandoff(1, `"src/a.c"`, "")},
@@ -66,6 +67,7 @@ func TestEconomicsStageRoundTrip(t *testing.T) {
 }
 
 func TestEconomicsStageRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	good := economicsRequestBytes([]EconomicsTask{{Status: "done", ClaimedBy: "a"}}, nil)
 
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageEconomics},
@@ -95,6 +97,7 @@ func TestEconomicsStageRejectsInvalidEnvelope(t *testing.T) {
 // An empty run is answerable, not an error: no delegates ran, so nothing is
 // established either way.
 func TestEconomicsStageEmptyRun(t *testing.T) {
+	t.Parallel()
 	response, status := Handle(ring.ModuleInvocation{StageID: StageEconomics},
 		economicsRequestBytes(nil, nil))
 	if status != ring.ModuleStatusOK {

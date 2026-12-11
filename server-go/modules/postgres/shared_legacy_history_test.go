@@ -36,6 +36,7 @@ func (c *legacySourceLockCaller) Call(ctx context.Context, kind, stage uint32, i
 }
 
 func TestSharedLargeLegacySourceReadsAndImport(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -148,6 +149,7 @@ func TestSharedLargeLegacySourceReadsAndImport(t *testing.T) {
 }
 
 func TestSharedLegacySourceMigrationPlansKeepExactChecksums(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"fresh", "installed-original20", "unknown20"} {
 		t.Run(scenario, func(t *testing.T) {
 			pool := sharedTestDatabase(t)
@@ -210,6 +212,7 @@ func TestSharedLegacySourceMigrationPlansKeepExactChecksums(t *testing.T) {
 }
 
 func TestSharedLegacyGetterExactReplyEnvelopeBoundary(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

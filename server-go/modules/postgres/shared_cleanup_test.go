@@ -16,6 +16,7 @@ import (
 // Cancellation between statements does not cancel a PostgreSQL statement, so
 // only an acknowledged rollback can release this real transaction and lock.
 func TestCancelledFamilyReleasesStoreTransactionBeforeIdleTTL(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	handler := &sqlHandler{txs: newTxRegistry(), poolFn: func(context.Context) (*pgxpool.Pool, error) { return pool, nil }}
 	store, err := db.NewStore(sharedStoreCaller{handler.handle})
@@ -98,6 +99,7 @@ func (c *commitCleanupCaller) Call(ctx context.Context, kind, stage uint32, id u
 // A successful body can cross its deadline after its last query. Commit must
 // retain the error, while bounded same-handle rollback releases the real owner.
 func TestCancelledBeforeCommitReleasesExactStoreTransaction(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	if _, err := pool.Exec(context.Background(), `CREATE TABLE commit_cleanup_owner(id integer PRIMARY KEY);INSERT INTO commit_cleanup_owner VALUES(1)`); err != nil {
 		t.Fatal(err)
@@ -165,6 +167,7 @@ func TestCancelledBeforeCommitReleasesExactStoreTransaction(t *testing.T) {
 }
 
 func TestLostCommitAcknowledgmentNeverRetriesOrClaimsRollback(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	if _, err := pool.Exec(context.Background(), `CREATE TABLE unknown_commit_effect(value integer);INSERT INTO unknown_commit_effect VALUES(0)`); err != nil {
 		t.Fatal(err)
@@ -235,6 +238,7 @@ func (c *restartedCommitCaller) Call(ctx context.Context, kind, stage uint32, id
 }
 
 func TestOldCommitCleanupCannotFinishReplacementProviderTransaction(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -36,6 +36,7 @@ func fieldsReply(status uint32, fields ...string) []byte {
 }
 
 func TestEvalCandidateListUsesTelemetryFamilyAndDecodesRows(t *testing.T) {
+	t.Parallel()
 	caller := &evalCandidateCaller{response: fieldsReply(statusOK,
 		"7", "abc", "admitted", "regressions", "task", `{"name":"task"}`,
 		"agent_job", "agent_job:9", "3", "3", "auto", "/tmp/task.json", "", "2",

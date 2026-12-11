@@ -103,6 +103,7 @@ func newClient(t *testing.T, module StageCaller) *Client {
 }
 
 func TestSaveThenLoadRoundTripsThroughTheWire(t *testing.T) {
+	t.Parallel()
 	module := &fakeModule{}
 	client := newClient(t, module)
 	const key, blob = "gw:abc123", `{"turn":4,"frozen":true}`
@@ -120,6 +121,7 @@ func TestSaveThenLoadRoundTripsThroughTheWire(t *testing.T) {
 }
 
 func TestLoadTreatsAMissAsAbsenceNotFailure(t *testing.T) {
+	t.Parallel()
 	client := newClient(t, &fakeModule{})
 	blob, ok, err := client.LoadState(context.Background(), "gw:cold")
 	if err != nil {
@@ -131,6 +133,7 @@ func TestLoadTreatsAMissAsAbsenceNotFailure(t *testing.T) {
 }
 
 func TestInvalidKeysAreRefusedWithoutCallingTheModule(t *testing.T) {
+	t.Parallel()
 	for name, key := range map[string]string{
 		"empty":     "",
 		"embedded":  "gw:\x00truncated",
@@ -153,6 +156,7 @@ func TestInvalidKeysAreRefusedWithoutCallingTheModule(t *testing.T) {
 }
 
 func TestKeyAtTheLimitIsAcceptedAndOneOverIsNot(t *testing.T) {
+	t.Parallel()
 	module := &fakeModule{}
 	client := newClient(t, module)
 	if err := client.SaveState(context.Background(), strings.Repeat("k", KeyMax), "v"); err != nil {
@@ -164,6 +168,7 @@ func TestKeyAtTheLimitIsAcceptedAndOneOverIsNot(t *testing.T) {
 }
 
 func TestOverLongStateIsRefusedBeforeTheRoundTrip(t *testing.T) {
+	t.Parallel()
 	module := &fakeModule{}
 	client := newClient(t, module)
 	err := client.SaveState(context.Background(), "gw:k", strings.Repeat("s", StateMax))
@@ -180,6 +185,7 @@ func TestOverLongStateIsRefusedBeforeTheRoundTrip(t *testing.T) {
 }
 
 func TestMalformedResponsesAreRefusedRatherThanRead(t *testing.T) {
+	t.Parallel()
 	shortHeader := []byte{0, 0, 0}
 	lying := make([]byte, 8+2)
 	binary.LittleEndian.PutUint32(lying[4:], 99) // declares 99 bytes, carries 2
@@ -197,6 +203,7 @@ func TestMalformedResponsesAreRefusedRatherThanRead(t *testing.T) {
 }
 
 func TestUnexpectedStatusSurfacesAsAnError(t *testing.T) {
+	t.Parallel()
 	response := make([]byte, 8)
 	binary.LittleEndian.PutUint32(response, statusFailed)
 	client := newClient(t, &fakeModule{response: response})
@@ -212,6 +219,7 @@ func TestUnexpectedStatusSurfacesAsAnError(t *testing.T) {
 }
 
 func TestTransportFailuresPropagate(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("bus is down")
 	client := newClient(t, &fakeModule{err: boom})
 	if _, _, err := client.LoadState(context.Background(), "gw:k"); !errors.Is(err, boom) {
@@ -223,6 +231,7 @@ func TestTransportFailuresPropagate(t *testing.T) {
 }
 
 func TestAnUnconfiguredClientRefuses(t *testing.T) {
+	t.Parallel()
 	if _, err := NewClient(nil, time.Second); !errors.Is(err, ErrConfig) {
 		t.Fatalf("NewClient(nil) err = %v, want ErrConfig", err)
 	}
@@ -236,6 +245,7 @@ func TestAnUnconfiguredClientRefuses(t *testing.T) {
 }
 
 func TestEventAndStageMatchTheCarvedContract(t *testing.T) {
+	t.Parallel()
 	// 4096 + ref*256 + stage, with DB1 at ref 30. If this changes, the C header
 	// and the process contract have to change with it.
 	if want := uint32(4096 + 30*256 + 1); EventState != want {

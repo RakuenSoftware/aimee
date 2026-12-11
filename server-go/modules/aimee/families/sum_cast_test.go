@@ -19,6 +19,7 @@ import (
 // (SUM(x)::bigint, ::double precision) or sum a money column, which every
 // consumer reads as a float.
 func TestEverySumReturnsAWireType(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

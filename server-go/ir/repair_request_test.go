@@ -6,6 +6,7 @@ import (
 )
 
 func TestRepairRequestRetainsCanonicalTaskAndAssistantBlocks(t *testing.T) {
+	t.Parallel()
 	input := TaskRequest("reviewer", "Review the original task")
 	temperature := 0.17
 	input.Temperature = &temperature
@@ -39,6 +40,7 @@ func TestRepairRequestRetainsCanonicalTaskAndAssistantBlocks(t *testing.T) {
 }
 
 func TestRepairRequestRefusesIncompleteResponse(t *testing.T) {
+	t.Parallel()
 	output := TextResponse("partial")
 	output.StopReason = StopMaxTokens
 	if _, err := RepairRequest(TaskRequest("", "task"), output, "repair"); err == nil {

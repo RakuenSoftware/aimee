@@ -13,6 +13,7 @@ import "testing"
 // than assumed.
 
 func TestTCStripNoiseMatchesC(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, in, want string }{
 		{
 			"basic",

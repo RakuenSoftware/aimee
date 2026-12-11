@@ -8,6 +8,7 @@ import (
 func fingerprint(ch byte) string { return strings.Repeat(string(ch), 64) }
 
 func TestConvergenceFieldsPreservesLegacyAndRejectsMalformedSets(t *testing.T) {
+	t.Parallel()
 	if summary, set, mode := convergenceFields("legacy summary"); summary != "legacy summary" || set != "" || mode != "legacy" {
 		t.Fatalf("legacy=(%q,%q,%q)", summary, set, mode)
 	}
@@ -22,6 +23,7 @@ func TestConvergenceFieldsPreservesLegacyAndRejectsMalformedSets(t *testing.T) {
 }
 
 func TestBlockerSetRelationship(t *testing.T) {
+	t.Parallel()
 	a, b, c := fingerprint('a'), fingerprint('b'), fingerprint('c')
 	tests := []struct {
 		name, previous, current, want string
@@ -41,6 +43,7 @@ func TestBlockerSetRelationship(t *testing.T) {
 }
 
 func TestCanonicalBlockerSetRequiresSortedUniqueLowerHex(t *testing.T) {
+	t.Parallel()
 	a, b := fingerprint('a'), fingerprint('b')
 	for _, good := range []string{a, a + "," + b} {
 		if !canonicalBlockerSet(good) {

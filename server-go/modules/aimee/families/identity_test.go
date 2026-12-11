@@ -147,6 +147,7 @@ func wrote(db *identDB, fragment string) bool {
 // server, and a different one afterwards gets told so rather than being handed
 // a credential.
 func TestFirstClaimTakesOwnershipAndASecondPrincipalIsRefused(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	cells := claimCells(t, db, "webuser:alice", testBearer, "1000")
 	if cells[0] != store.Itoa(claimNew) {
@@ -186,6 +187,7 @@ func TestFirstClaimTakesOwnershipAndASecondPrincipalIsRefused(t *testing.T) {
 // Re-claiming as the owner recovers the SAME grant rather than minting another:
 // re-running Deploy must not leave a second standing credential behind.
 func TestReclaimingRecoversTheExistingGrant(t *testing.T) {
+	t.Parallel()
 	t.Run("unbound", func(t *testing.T) {
 		db := newIdentDB()
 		db.owner = "webuser:alice"
@@ -217,6 +219,7 @@ func TestReclaimingRecoversTheExistingGrant(t *testing.T) {
 }
 
 func TestClaimRefusesMalformedInputWithoutTouchingTheStore(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name                   string
 		principal, bearer, now string
@@ -248,6 +251,7 @@ func TestClaimRefusesMalformedInputWithoutTouchingTheStore(t *testing.T) {
 // one would transfer the principal's authority to another key, so it is
 // refused and nothing is written.
 func TestBindAcceptsARetryButRefusesATransfer(t *testing.T) {
+	t.Parallel()
 	t.Run("fresh bind writes", func(t *testing.T) {
 		db := newIdentDB()
 		db.grant = &grant{bearer: testBearer, serial: ""}
@@ -309,6 +313,7 @@ func TestBindAcceptsARetryButRefusesATransfer(t *testing.T) {
 }
 
 func TestBindRefusesMalformedInput(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, bearer, serial, now string }{
 		{"bearer not hex", "zz", "ABCD", "1000"},
 		{"serial empty", testBearer, "", "1000"},
@@ -335,6 +340,7 @@ func TestBindRefusesMalformedInput(t *testing.T) {
 // An unknown certificate answers with an empty principal, which IS the "no such
 // grant" answer -- so it must never come back with someone else's principal.
 func TestTierAnswersEmptyForAnUnknownCertificate(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	status, cells := identCall(t, db, opRemoteClientTier, []string{"ABCD"})
 	if status != store.StatusOK || len(cells) != 2 {
@@ -360,6 +366,7 @@ func TestTierAnswersEmptyForAnUnknownCertificate(t *testing.T) {
 }
 
 func TestTierRefusesAMalformedSerialWithoutQuerying(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	_, cells := identCall(t, db, opRemoteClientTier, []string{"not-hex"})
 	if cells[0] != "" || cells[1] != "-1" {
@@ -373,6 +380,7 @@ func TestTierRefusesAMalformedSerialWithoutQuerying(t *testing.T) {
 // Abandon only removes an enrollment that was never completed; the WHERE clause
 // is what protects a bound grant, so the statement must carry it.
 func TestAbandonOnlyTargetsUnboundGrants(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	status, _ := identCall(t, db, opRemoteClientAbandon, []string{testBearer})
 	if status != store.StatusOK {
@@ -390,6 +398,7 @@ func TestAbandonOnlyTargetsUnboundGrants(t *testing.T) {
 }
 
 func TestAbandonRefusesAMalformedBearer(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	status, _ := identCall(t, db, opRemoteClientAbandon, []string{"abcd"})
 	if status != store.StatusInvalid {

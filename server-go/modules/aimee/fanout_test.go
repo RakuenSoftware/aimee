@@ -26,6 +26,7 @@ import (
 // into one word. That property is the whole reason the rows exist, and it was
 // asserted nowhere.
 func TestChannelFanOutDeliversAndReportsEachRecipient(t *testing.T) {
+	t.Parallel()
 	m := moduleOver(t, newRegistry(t, "A", "B", "C"))
 
 	for _, id := range []string{"A", "B", "C"} {

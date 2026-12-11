@@ -141,6 +141,7 @@ func deliveryRecord(t *testing.T, db ownedInputDB, sid, op string) inputDelivery
 	return r
 }
 func TestOwnedDeliveryTransactions(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	for _, sid := range []string{"delivery", "legacy-delivery", "delivery-race", "delivery-unknown"} {
@@ -208,6 +209,7 @@ func TestOwnedDeliveryTransactions(t *testing.T) {
 	t.Log("PASS atomic pair+delivery, first-intent replay, changed intent/text refusal, owner/receiver authorization, no legacy retrofit, pending recovery, ack loss/idempotency, wide result bytes, occupied-turn rollback")
 }
 func TestOwnedDeliveryReopen(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	r := deliveryRecord(t, db, "delivery", ownedInputUUID)
 	if r.Outcome != "delivered" || r.Intent != "signed-first" || r.Result != `{"receipt":9007199254740993}` || ownedInputCount(t, p, "session_ir_events", "delivery") != 2 {
@@ -217,6 +219,7 @@ func TestOwnedDeliveryReopen(t *testing.T) {
 }
 
 func TestOwnedDeliveryKillAfterCommit(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	if _, e := p.Exec(context.Background(), `INSERT INTO server_sessions(id,principal) VALUES('delivery-kill','alice')`); e != nil {
 		t.Fatal(e)
@@ -228,6 +231,7 @@ func TestOwnedDeliveryKillAfterCommit(t *testing.T) {
 	}
 }
 func TestOwnedDeliveryKillRecovery(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	r := deliveryRecord(t, db, "delivery-kill", ownedInputUUID)
 	if r.Outcome != "pending" || r.Intent != "prepared-before-commit" || ownedInputCount(t, p, "session_ir_events", "delivery-kill") != 2 {
@@ -241,6 +245,7 @@ func TestOwnedDeliveryKillRecovery(t *testing.T) {
 }
 
 func TestOwnedDeliveryServer(t *testing.T) {
+	t.Parallel()
 	db, _ := deliveryFixture(t)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
@@ -261,6 +266,7 @@ func TestOwnedDeliveryServer(t *testing.T) {
 	}
 }
 func TestOwnedDeliveryBrokerSetup(t *testing.T) {
+	t.Parallel()
 	_, p := deliveryFixture(t)
 	_, e := p.Exec(context.Background(), `INSERT INTO server_sessions(id,principal) VALUES('broker-delivery','alice'),('broker-delivery-lost','alice')`)
 	if e != nil {
@@ -269,6 +275,7 @@ func TestOwnedDeliveryBrokerSetup(t *testing.T) {
 }
 
 func TestOwnedDeliveryRetention(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	key := deliveryHash("retention intent")
@@ -318,6 +325,7 @@ func TestOwnedDeliveryRetention(t *testing.T) {
 }
 
 func TestOwnedDeliveryRaces(t *testing.T) {
+	t.Parallel()
 	db, p := deliveryFixture(t)
 	ctx := context.Background()
 	key := deliveryHash("race intent")

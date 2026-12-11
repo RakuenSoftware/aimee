@@ -9,6 +9,7 @@ import (
 )
 
 func TestCanonicalReviewInputPreservesSourceAndSeparatesProvenance(t *testing.T) {
+	t.Parallel()
 	source := canonical.TaskRequest("", "EXACT_ORIGINAL_TASK")
 	hidden := "signed hidden source"
 	signature := "opaque"
@@ -63,6 +64,7 @@ func TestCanonicalReviewInputPreservesSourceAndSeparatesProvenance(t *testing.T)
 }
 
 func TestDiscussionPartsKeepParticipantDataOutOfHostProcedure(t *testing.T) {
+	t.Parallel()
 	reports := []discussionTranscriptReport{{Persona: "UNTRUSTED_REPORT_MARKER"}}
 	procedure, data := buildDiscussionParts("run", "hash", 1, reports, nil)
 	if strings.Contains(procedure, "UNTRUSTED_REPORT_MARKER") || !strings.Contains(data, "UNTRUSTED_REPORT_MARKER") {

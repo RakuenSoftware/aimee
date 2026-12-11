@@ -19,6 +19,7 @@ func writePreset(t *testing.T, dir string, p preset) {
 }
 
 func TestConfiguredRoundtablePreservesExactSeatSpecifications(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writePreset(t, dir, preset{Name: "large", MinSuccessful: 2, Discussion: true, DeadlineMS: 12345, Chairman: "$random", ChairmanEnabled: true, Seats: []presetSeat{
 		{Selector: "$random", Persona: "security"},
@@ -39,6 +40,7 @@ func TestConfiguredRoundtablePreservesExactSeatSpecifications(t *testing.T) {
 }
 
 func TestEnabledChairmanRequiresSpecification(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writePreset(t, dir, preset{Name: "missing", ChairmanEnabled: true, Seats: []presetSeat{{Selector: "$random"}}})
 	store, _ := NewStore(dir)
@@ -48,6 +50,7 @@ func TestEnabledChairmanRequiresSpecification(t *testing.T) {
 }
 
 func TestConfiguredRoundtableAlwaysRequestsEverySeat(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writePreset(t, dir, preset{Name: "five", Seats: []presetSeat{
 		{Selector: "$random"}, {Selector: "$random"}, {Selector: "$random"}, {Selector: "$random"}, {Selector: "$random"},
@@ -66,6 +69,7 @@ func TestConfiguredRoundtableAlwaysRequestsEverySeat(t *testing.T) {
 // operator had configured — unanimous, chairman-less, and invisible in the
 // result. Convening review authority nobody specified must be an error.
 func TestUnnamedRoundtableFailsClosedInsteadOfImprovisingAPanel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writePreset(t, dir, preset{Name: "default", Seats: []presetSeat{{Selector: "$random"}}})
 	store, _ := NewStore(dir)
@@ -77,6 +81,7 @@ func TestUnnamedRoundtableFailsClosedInsteadOfImprovisingAPanel(t *testing.T) {
 }
 
 func TestConfiguredRoundtableDefaultsToTenMinuteSafetyBound(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writePreset(t, dir, preset{Name: "default", Seats: []presetSeat{{Selector: "$random"}}})
 	store, _ := NewStore(dir)
@@ -90,6 +95,7 @@ func TestConfiguredRoundtableDefaultsToTenMinuteSafetyBound(t *testing.T) {
 }
 
 func TestNamedButAbsentRoundtableFailsClosed(t *testing.T) {
+	t.Parallel()
 	store, _ := NewStore(t.TempDir())
 	if _, err := store.Resolve("missing", nil, nil); err == nil {
 		t.Fatal("named roundtable that does not exist silently fell back")

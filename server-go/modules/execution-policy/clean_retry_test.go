@@ -11,6 +11,7 @@ func retryFixture() (RetryPolicy, time.Time) {
 	return RetryPolicy{Enabled: true, MaxAttempts: 3, MaxRepeatedFailures: 2, MaxWallSeconds: 600, MaxProviderBytes: 1000, NanodollarsPerByte: 2, MaxNanodollars: 2000, RetainInputSeconds: 60}, time.Date(2026, 9, 27, 0, 0, 0, 0, time.UTC)
 }
 func TestCleanRetryIsolationAndSharedLimits(t *testing.T) {
+	t.Parallel()
 	p, now := retryFixture()
 	var raw []byte
 	call := func(r RetryRequest) RetryDecision {
@@ -67,6 +68,7 @@ func TestCleanRetryIsolationAndSharedLimits(t *testing.T) {
 	}
 }
 func TestCleanRetryBaselineAndBudgetGaps(t *testing.T) {
+	t.Parallel()
 	p, now := retryFixture()
 	raw, d, e := CleanRetry("alice", "root", nil, nil, RetryRequest{Operation: "begin", Request: "one", Input: "baseline"}, p, "policy", now)
 	if e != nil || !d.Allowed {
@@ -117,6 +119,7 @@ func TestCleanRetryBaselineAndBudgetGaps(t *testing.T) {
 	}
 }
 func TestCleanRetryPreservesUnknownAndVerifiedEffects(t *testing.T) {
+	t.Parallel()
 	i, f, now := actionFixture()
 	var actions []byte
 	for _, op := range []string{"prepare", "admit", "dispatch"} {
@@ -148,6 +151,7 @@ func TestCleanRetryPreservesUnknownAndVerifiedEffects(t *testing.T) {
 }
 
 func TestCleanRetryDisablePreservesInFlightOutcome(t *testing.T) {
+	t.Parallel()
 	p, now := retryFixture()
 	raw, d, e := CleanRetry("alice", "root", nil, nil, RetryRequest{Operation: "begin", Request: "one", Input: "current"}, p, "policy", now)
 	if e != nil || !d.Allowed {

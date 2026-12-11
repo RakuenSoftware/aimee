@@ -18,6 +18,7 @@ func taskCostPairFixture() TaskCostPairRequest {
 	return TaskCostPairRequest{SchemaVersion: 1, CorpusDigest: hex.EncodeToString(digest[:]), Corpus: corpus, Baseline: []TaskCostArm{arm}, Candidate: []TaskCostArm{arm}}
 }
 func TestTaskCostPairsPreserveCoverageAndRefuseCherryPicking(t *testing.T) {
+	t.Parallel()
 	r := taskCostPairFixture()
 	out, err := PairTaskCosts(r)
 	if err != nil || out.Pairs != 1 || out.IncompleteCosts != 1 || out.KnownDifference != "0" || !strings.HasPrefix(out.Gate, "unqualified") {

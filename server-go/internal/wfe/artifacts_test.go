@@ -7,6 +7,7 @@ import (
 )
 
 func TestArtifactsAreLosslessAndProposalIsImmutable(t *testing.T) {
+	t.Parallel()
 	store, err := NewArtifactStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +56,7 @@ func TestArtifactsAreLosslessAndProposalIsImmutable(t *testing.T) {
 }
 
 func TestFeedbackRoundTripsWithoutFieldLimits(t *testing.T) {
+	t.Parallel()
 	store, err := NewArtifactStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +90,7 @@ func TestFeedbackRoundTripsWithoutFieldLimits(t *testing.T) {
 }
 
 func TestArtifactPathsRejectTraversal(t *testing.T) {
+	t.Parallel()
 	store, err := NewArtifactStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

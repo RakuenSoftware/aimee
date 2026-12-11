@@ -18,6 +18,7 @@ func (r *replyBuilder) blob(b []byte) *replyBuilder {
 }
 
 func TestRawBytesSurviveTheRoundTrip(t *testing.T) {
+	t.Parallel()
 	// Deliberately not valid UTF-8: carrying these as text would mean choosing
 	// an encoding on one side and guessing it on the other.
 	digest := []byte{0x00, 0xff, 0x80, 0x0a, 0x0d, 0x1a, 0xc3, 0x28}
@@ -43,6 +44,7 @@ func TestRawBytesSurviveTheRoundTrip(t *testing.T) {
 // values, and []byte holds both without the pointer-to-pointer the other types
 // need -- a nil slice is distinct from an empty one, so nothing is flattened.
 func TestNullBytesAndEmptyBytesStayApart(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		build func(*replyBuilder) *replyBuilder
@@ -87,6 +89,7 @@ func TestNullBytesAndEmptyBytesStayApart(t *testing.T) {
 // two is how a digest becomes mojibake in a column that then compares unequal
 // to itself.
 func TestBytesAndTextDoNotSubstituteForEachOther(t *testing.T) {
+	t.Parallel()
 	r := &replyBuilder{}
 	f := &fakeCaller{reply: r.u32(StoreStatusOK).str("").str("").shape(1, 1).blob([]byte{1, 2}).b}
 	var s string
@@ -105,6 +108,7 @@ func TestBytesAndTextDoNotSubstituteForEachOther(t *testing.T) {
 // TestABlobIsCopiedNotAliased: the frame buffer is reused, so a caller keeping
 // the slice would otherwise watch its value change underneath it.
 func TestABlobIsCopiedNotAliased(t *testing.T) {
+	t.Parallel()
 	r := &replyBuilder{}
 	f := &fakeCaller{reply: r.u32(StoreStatusOK).str("").str("").shape(1, 1).blob([]byte{7, 8, 9}).b}
 
@@ -121,6 +125,7 @@ func TestABlobIsCopiedNotAliased(t *testing.T) {
 }
 
 func TestAnOverLargeBlobArgumentIsRefused(t *testing.T) {
+	t.Parallel()
 	var w frameWriter
 	if err := w.value(make([]byte, MaxCellBytes+1)); err == nil {
 		t.Error("a blob over the cell limit was encoded")

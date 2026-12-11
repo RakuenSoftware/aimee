@@ -60,6 +60,7 @@ func sealCredentialForTest(t *testing.T, broker *credentialBroker, plaintext str
 }
 
 func TestCredentialEnvelopeIsCallerScopeAndExpiryBound(t *testing.T) {
+	t.Parallel()
 	broker, err := newCredentialBroker()
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +103,7 @@ func TestCredentialEnvelopeIsCallerScopeAndExpiryBound(t *testing.T) {
 }
 
 func TestDecryptsEnvelopeProducedByTheCCore(t *testing.T) {
+	t.Parallel()
 	// Produced by src/egress_credential_envelope.c with the RFC 7748
 	// Alice private/public pair below. This fixture pins the cross-language byte
 	// grammar (KDF order, AAD terminators, integer endian and GCM tag layout).
@@ -130,6 +132,7 @@ func TestDecryptsEnvelopeProducedByTheCCore(t *testing.T) {
 }
 
 func TestCredentialPublicKeyStageContainsNoPrivateMaterial(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(fixedResolver{})
 	body, status := handler(ring.ModuleInvocation{PrincipalClass: 1, StageID: StageCredentialKey}, nil)
 	if status != ring.ModuleStatusOK {
@@ -150,6 +153,7 @@ func TestCredentialPublicKeyStageContainsNoPrivateMaterial(t *testing.T) {
 }
 
 func TestHTTPExecutorAddsDecryptedBearerOnlyAtNetworkBoundary(t *testing.T) {
+	t.Parallel()
 	seen := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		seen = request.Header.Get("Authorization")
@@ -165,6 +169,7 @@ func TestHTTPExecutorAddsDecryptedBearerOnlyAtNetworkBoundary(t *testing.T) {
 }
 
 func TestForgeCredentialScopeMatchesOnlyItsExactOperationAndRepository(t *testing.T) {
+	t.Parallel()
 	if !forgeCredentialTargetAllowed("pr_info", "acme/widgets", "GET", "/repos/acme/widgets/pulls/7") {
 		t.Fatal("valid scoped request was rejected")
 	}
@@ -181,6 +186,7 @@ func TestForgeCredentialScopeMatchesOnlyItsExactOperationAndRepository(t *testin
 }
 
 func TestMergeCredentialCanReadOnlyRepositoryAttributionEvidence(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	for _, path := range []string{"issues", "issues/3", "pulls/3", "commits/" + sha + "/pulls", "commits/" + sha + "/check-runs", "compare/" + sha + "..." + sha} {
 		if !forgeCredentialTargetAllowed("pr_merge", "acme/widgets", "GET", "/repos/acme/widgets/"+path) {

@@ -22,6 +22,7 @@ func stateOf(t *testing.T, r PatchReport, taskID int) PatchTaskReport {
 
 // A packet that cleared every check is the only kind a human should look at.
 func TestPatchCleanPacketIsReviewable(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport([]PatchTask{
 		{ID: 1, StepID: 1, Status: "done", Files: `["src/a.c"]`,
 			Result: packet(`"src/a.c"`, passedTest)},
@@ -37,6 +38,7 @@ func TestPatchCleanPacketIsReviewable(t *testing.T) {
 
 // Packets touching different files do not contend, so both are reviewable.
 func TestPatchDisjointPacketsAreBothReviewable(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport([]PatchTask{
 		{ID: 1, Status: "done", Files: `["src/a.c"]`, Result: packet(`"src/a.c"`, passedTest)},
 		{ID: 2, Status: "done", Files: `["src/b.c"]`, Result: packet(`"src/b.c"`, passedTest)},
@@ -53,6 +55,7 @@ func TestPatchDisjointPacketsAreBothReviewable(t *testing.T) {
 // the second packet and not the first. Stalling both would make a single shared
 // file block the whole run.
 func TestPatchOverlapStopsOnlyTheSecondPacket(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport([]PatchTask{
 		{ID: 1, Status: "done", Files: `["src/shared.c"]`,
 			Result: packet(`"src/shared.c"`, passedTest)},
@@ -73,6 +76,7 @@ func TestPatchOverlapStopsOnlyTheSecondPacket(t *testing.T) {
 
 // Packets that never ran, or are still running, are not integration decisions.
 func TestPatchLifecycleStatesBeforeAHandoff(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport([]PatchTask{
 		{ID: 1, Status: "pending"},
 		{ID: 2, Status: "claimed"},
@@ -92,6 +96,7 @@ func TestPatchLifecycleStatesBeforeAHandoff(t *testing.T) {
 
 // Each of these is a reason a human must look before anything is integrated.
 func TestPatchReasonsAPacketNeedsASupervisor(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		task   PatchTask
@@ -156,6 +161,7 @@ func TestPatchReasonsAPacketNeedsASupervisor(t *testing.T) {
 // Work that came back unverified is "returned", not reviewable: nothing is
 // wrong with it, but nobody has shown it works.
 func TestPatchUnverifiedWorkIsReturned(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport([]PatchTask{
 		{ID: 1, Status: "done", Files: `["src/a.c"]`, Result: packet(`"src/a.c"`, `[]`)},
 	})
@@ -167,6 +173,7 @@ func TestPatchUnverifiedWorkIsReturned(t *testing.T) {
 // A reviewer packet is read-only: it is not an implementation packet and does
 // not take an integration state.
 func TestPatchReviewerPacketIsCountedSeparately(t *testing.T) {
+	t.Parallel()
 	review := `{"schema_version":"delegate_review_v1","status":"block","findings":[` +
 		`{"severity":"high","owner_packet":"p1"},{"severity":"note"},{"owner_packet":"p2"}]}`
 	r := BuildPatchReport([]PatchTask{{ID: 9, Status: "done", Result: review}})
@@ -193,6 +200,7 @@ func TestPatchReviewerPacketIsCountedSeparately(t *testing.T) {
 // An unknown base is not evidence of staleness; only two KNOWN, differing
 // commits are.
 func TestPatchStaleBaseNeedsBothCommits(t *testing.T) {
+	t.Parallel()
 	onlyBase := `{"schema_version":"delegate_result_v1","status":"done",` +
 		`"changed_files":["src/a.c"],"tests":` + passedTest + `,"summary":"x","base_commit":"aaa"}`
 	r := BuildPatchReport([]PatchTask{
@@ -205,6 +213,7 @@ func TestPatchStaleBaseNeedsBothCommits(t *testing.T) {
 
 // An empty run still answers, and says nothing has been reviewed.
 func TestPatchEmptyRun(t *testing.T) {
+	t.Parallel()
 	r := BuildPatchReport(nil)
 	if r.ReviewerStatus != "not_run" || r.RecommendedNextCommand != patchDefaultNext {
 		t.Errorf("report = %+v", r)

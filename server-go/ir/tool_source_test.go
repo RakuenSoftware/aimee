@@ -15,6 +15,7 @@ func toolSourceBlock(t *testing.T) map[string]any {
 	return map[string]any{"type": "tool_result", "tool_id": "call", "content": visible, "is_error": false, "tool_source": map[string]any{"schema_version": 1, "owner": "70000000-0000-4000-8000-000000000007", "visible_sha256": hex.EncodeToString(hash[:]), "receipt": "{\"signed\":\"opaque\"}"}}
 }
 func TestToolSourceExactVisibleContract(t *testing.T) {
+	t.Parallel()
 	block := toolSourceBlock(t)
 	raw, _ := json.Marshal(block)
 	if !ValidBlock(raw) {
@@ -41,6 +42,7 @@ func TestToolSourceExactVisibleContract(t *testing.T) {
 }
 
 func TestToolSourceExplicitNullCannotNormalizeAwayAtHistoryOrRequestDecode(t *testing.T) {
+	t.Parallel()
 	block := toolSourceBlock(t)
 	message := map[string]any{"role": "tool", "blocks": []any{block}}
 	request := map[string]any{"version": 1, "source_wire": "unspecified", "model": "model", "system": []any{}, "messages": []any{message}, "tools": []any{}, "stop_sequences": []any{}, "cache_policy": "native", "tool_choice": map[string]any{"mode": "unset"}}

@@ -126,6 +126,7 @@ func sharedParallel(t *testing.T, count int, run func(int) error) {
 }
 
 func TestSharedDatabaseConcurrentFirstMigration(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx := context.Background()
 	// Separate provider instances model independent KB/server process starts.
@@ -153,6 +154,7 @@ func TestSharedDatabaseConcurrentFirstMigration(t *testing.T) {
 }
 
 func TestSharedDatabaseConcurrentLedgerBootstrap(t *testing.T) {
+	t.Parallel()
 	pool := sharedTestDatabase(t)
 	stores := make([]db.Store, 12)
 	for i := range stores {
@@ -168,6 +170,7 @@ func TestSharedDatabaseConcurrentLedgerBootstrap(t *testing.T) {
 }
 
 func TestSharedDatabaseBothDomainSchemas(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"knowledge-first", "runtime-first", "concurrent"} {
 		t.Run(order, func(t *testing.T) {
 			pool := sharedTestDatabase(t)

@@ -33,6 +33,7 @@ func migrationFixture(t *testing.T) *Volume {
 	return v
 }
 func TestLegacyCopyVerifiedBeforeAdoptionAndNotReplayed(t *testing.T) {
+	t.Parallel()
 	for _, direct := range []bool{false, true} {
 		t.Run(map[bool]string{false: "parent", true: "embedded"}[direct], func(t *testing.T) {
 			v := migrationFixture(t)
@@ -68,6 +69,7 @@ func TestLegacyCopyVerifiedBeforeAdoptionAndNotReplayed(t *testing.T) {
 	}
 }
 func TestLegacyMigrationRefusesUnsafeSources(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"running", "symlink", "old-major", "missing-version", "canceled", "ambiguous", "root-link"} {
 		t.Run(variant, func(t *testing.T) {
 			v := migrationFixture(t)
@@ -117,6 +119,7 @@ func TestLegacyMigrationRefusesUnsafeSources(t *testing.T) {
 	}
 }
 func TestInterruptedLegacyStagingRebuiltWithoutChangingSource(t *testing.T) {
+	t.Parallel()
 	v := migrationFixture(t)
 	staging := filepath.Join(v.Mount, ".legacy-migration")
 	if err := os.Mkdir(staging, 0700); err != nil {
@@ -136,6 +139,7 @@ func TestInterruptedLegacyStagingRebuiltWithoutChangingSource(t *testing.T) {
 	}
 }
 func TestExistingDifferentDatabaseNeverOverwritten(t *testing.T) {
+	t.Parallel()
 	v := migrationFixture(t)
 	target := filepath.Join(v.Mount, "pgdata")
 	if err := os.Mkdir(target, 0700); err != nil {

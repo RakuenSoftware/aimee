@@ -44,6 +44,7 @@ func findMount(spec SandboxSpec, target string) (SandboxMount, bool) {
 // readable for object lookup, but the parent checkout's working files are not
 // exposed at all.
 func TestSandboxWriteDelegateMountLayering(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(writeReq())
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -73,6 +74,7 @@ func TestSandboxWriteDelegateMountLayering(t *testing.T) {
 // A read delegate gets its own checkout and the minimum Git metadata it needs;
 // it never receives the supervisor's live working files.
 func TestSandboxReadOnlyDelegateCannotGetAWritableWorkspace(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(readReq())
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -104,6 +106,7 @@ func TestSandboxReadOnlyDelegateCannotGetAWritableWorkspace(t *testing.T) {
 // The socket must stay writable or the delegate cannot connect to its parent at
 // all -- and it is the ONLY thing exempt from the read-only rule.
 func TestSandboxControlSocketStaysWritableForAReadOnlyRole(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(readReq())
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -123,6 +126,7 @@ func TestSandboxControlSocketStaysWritableForAReadOnlyRole(t *testing.T) {
 // One flag removes lateral movement and data exfiltration. It is a method, not
 // a field, so no caller can set it to anything else.
 func TestSandboxHasNoNetwork(t *testing.T) {
+	t.Parallel()
 	for _, req := range []SandboxRequest{writeReq(), readReq()} {
 		spec, err := BuildSandboxSpec(req)
 		if err != nil {
@@ -137,6 +141,7 @@ func TestSandboxHasNoNetwork(t *testing.T) {
 // Binding a container runtime socket hands the delegate root-equivalent control
 // of the host daemon. Refused by base name, so it is caught at any path.
 func TestSandboxRefusesContainerRuntimeSockets(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{
 		"/var/run/docker.sock",
 		"/some/other/place/docker.sock",
@@ -153,6 +158,7 @@ func TestSandboxRefusesContainerRuntimeSockets(t *testing.T) {
 
 // Without this, any host directory could be mounted into a delegate.
 func TestSandboxRequiresAGitCheckout(t *testing.T) {
+	t.Parallel()
 	req := writeReq()
 	req.IsGitCheckout = false
 	_, err := BuildSandboxSpec(req)
@@ -164,6 +170,7 @@ func TestSandboxRequiresAGitCheckout(t *testing.T) {
 // The container performs no authenticated work, so a credential in its
 // environment is a leak with no upside.
 func TestSandboxRefusesCredentialsInTheEnvironment(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY",
 		"DB_PASSWORD", "VAULT_CREDENTIAL", "SESSION_ID", "AUTH_HEADER",
@@ -194,6 +201,7 @@ func TestSandboxRefusesCredentialsInTheEnvironment(t *testing.T) {
 
 // Relative paths would resolve against whatever the daemon's cwd happens to be.
 func TestSandboxRequiresAbsolutePaths(t *testing.T) {
+	t.Parallel()
 	req := writeReq()
 	req.Worktree = "relative/worktree"
 	if _, err := BuildSandboxSpec(req); err == nil {
@@ -211,6 +219,7 @@ func TestSandboxRequiresAbsolutePaths(t *testing.T) {
 // violates an invariant, so the guarantees do not depend on BuildSandboxSpec
 // staying correct.
 func TestValidateRejectsHandBuiltViolations(t *testing.T) {
+	t.Parallel()
 	writableWorkspaceForReadRole := SandboxSpec{
 		ReadOnly: true,
 		Mounts:   []SandboxMount{{Source: "/srv/repo", Target: "/srv/repo"}},
@@ -240,6 +249,7 @@ func TestValidateRejectsHandBuiltViolations(t *testing.T) {
 // copy and only find out when a write failed. The backend has always mounted a
 // plain checkout exactly once.
 func TestPlainCheckoutGetsOneWritableMount(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(SandboxRequest{
 		WritesAllowed: true, RepoRoot: "/repo", Worktree: "/repo", IsGitCheckout: true,
 		ParentSocketHost: "/run/aimee/aimee-http.sock", ParentSocketTarget: ControlSocketTarget,
@@ -267,6 +277,7 @@ func TestPlainCheckoutGetsOneWritableMount(t *testing.T) {
 // A linked worktree gets common Git metadata without exposing the parent
 // checkout's working files.
 func TestLinkedWorktreeKeepsParentCheckoutHidden(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(SandboxRequest{
 		WritesAllowed: true, RepoRoot: "/repo", Worktree: "/repo/.aimee/worktrees/d1",
 		GitDir: "/repo/.git/worktrees/d1", IsGitCheckout: true,

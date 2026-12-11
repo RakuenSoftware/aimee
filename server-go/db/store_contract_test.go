@@ -8,6 +8,7 @@ import (
 // The parts of the contract that were agreed after the first implementation.
 
 func TestAnOverLargeResultIsRefusedNotTruncated(t *testing.T) {
+	t.Parallel()
 	// The store answers StoreStatusLimitExceeded rather than framing a capped set: a caller
 	// handed the ceiling could not tell it from a complete answer, and would
 	// record the cap as fact. That is NULL-versus-empty in another costume.
@@ -28,6 +29,7 @@ func TestAnOverLargeResultIsRefusedNotTruncated(t *testing.T) {
 }
 
 func TestAnOverLargeResultIsNotAConstraintRefusal(t *testing.T) {
+	t.Parallel()
 	// StoreStatusLimitExceeded carries no SQLSTATE, so it must not fall through to the
 	// classifier and read as a violation of something.
 	r := &replyBuilder{}
@@ -53,6 +55,7 @@ func TestAnOverLargeResultIsNotAConstraintRefusal(t *testing.T) {
 // NUL, per statement, in order. If the postgres module produces these digests
 // for these inputs, the two agree.
 func TestTheChecksumConstructionIsPinned(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		statements []string
@@ -108,6 +111,7 @@ func TestTheChecksumConstructionIsPinned(t *testing.T) {
 // than a result too large to send. The caller retries, gets the same answer,
 // and nothing ever says why.
 func TestTheStoreStatusValuesArePinned(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		got  uint32

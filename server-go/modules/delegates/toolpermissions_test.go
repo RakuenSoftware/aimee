@@ -19,6 +19,7 @@ func denies(t *testing.T, role string, definition *RoleDefinition, tool string) 
 // hold. `review` resolves to a toolset with no bash in it either, but the
 // permission is what makes that true rather than a coincidence of two lists.
 func TestAPermissionWithheldWithholdsItsTools(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"bash", "execute_script", "run_background_process"} {
 		if !denies(t, "review", nil, tool) {
 			t.Errorf("review holds no shell, so %q must be withheld", tool)
@@ -37,6 +38,7 @@ func TestAPermissionWithheldWithholdsItsTools(t *testing.T) {
 // The case the clamp exists for: a role whose NAME resolves to a toolset
 // carrying write_file, defined by an operator without repo_write.
 func TestADefinedRoleDoesNotKeepToolsItsNameImplies(t *testing.T) {
+	t.Parallel()
 	definition, err := ParseRoleDefinition("permissions:\n  - tools\n  - shell\n")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -55,6 +57,7 @@ func TestADefinedRoleDoesNotKeepToolsItsNameImplies(t *testing.T) {
 // Reading is implicit, so an unclassified tool is not privileged. If this ever
 // flips, every delegate loses every tool nobody thought to classify.
 func TestAnUnclassifiedToolNeedsNoPermission(t *testing.T) {
+	t.Parallel()
 	if ToolRequiresPermission("read_file") != "" {
 		t.Error("read_file needs no permission beyond tools")
 	}
@@ -69,6 +72,7 @@ func TestAnUnclassifiedToolNeedsNoPermission(t *testing.T) {
 // A scope on a permission nothing narrows by object is refused where the
 // operator can see it, rather than carried to no effect.
 func TestAScopeOnAnUnevaluatedPermissionIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := ParseRoleDefinition("permissions:\n  - name: knowledge_write\n    scopes: [notes]\n")
 	if err == nil {
 		t.Fatal("a knowledge_write scope parsed")

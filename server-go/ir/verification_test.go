@@ -11,6 +11,7 @@ func verificationFixture() ExecutionTestProof {
 	return ExecutionTestProof{Version: 1, Session: "session", Turn: "turn", Actor: "actor", ScopeKind: "project", ScopeID: "project", Isolation: "private_source_snapshot", SnapshotID: strings.Repeat("a", 32), SnapshotCommit: strings.Repeat("b", 40), FinalCommit: strings.Repeat("b", 40), SnapshotTree: strings.Repeat("c", 40), FinalTree: strings.Repeat("c", 40), ConfigurationDigest: strings.Repeat("d", 64), FinalConfigurationDigest: strings.Repeat("d", 64), ProfileDigest: strings.Repeat("e", 64), Completed: true, ObservedAt: "2026-10-20T12:00:00Z", Steps: []ExecutionTestStep{{Name: "unit", CommandDigest: strings.Repeat("f", 64), Ran: true, Skipped: &skipped, Termination: "exited", ExitCode: "0"}}}
 }
 func TestVerificationProofExactBoundedMetadata(t *testing.T) {
+	t.Parallel()
 	proof := verificationFixture()
 	raw, _ := json.Marshal(proof)
 	if !ValidVerificationProof(raw) {
@@ -63,6 +64,7 @@ func TestVerificationProofExactBoundedMetadata(t *testing.T) {
 	}
 }
 func TestExecutionProofsOnlyOnCompletedTerminal(t *testing.T) {
+	t.Parallel()
 	proof := verificationFixture()
 	valid := func(status string, proofs any) bool {
 		raw, _ := json.Marshal(map[string]any{"kind": "execution", "payload": map[string]any{"status": status, "verification_proofs": proofs}})

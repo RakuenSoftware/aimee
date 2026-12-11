@@ -11,6 +11,7 @@ import (
 // Normal Models saves resend tools even when only the model ID was edited.
 // An unchanged tools value must not change the independent respond-tool policy.
 func TestModelSetToolsPreservesPolicyUnlessToggled(t *testing.T) {
+	t.Parallel()
 	profiles := []struct{ name, provider, endpoint, auth string }{
 		{"remote-http", "openai", "https://example.test/v1", "bearer"},
 		{"native-claude", "claude", "", "claude-oauth"},
@@ -81,6 +82,7 @@ func TestModelSetToolsPreservesPolicyUnlessToggled(t *testing.T) {
 }
 
 func TestModelSetExplicitRespondPolicyPreservesRegisteredModel(t *testing.T) {
+	t.Parallel()
 	for _, tools := range []string{"on", "off"} {
 		for _, inject := range []string{"on", "off"} {
 			t.Run(tools+"/"+inject, func(t *testing.T) {
@@ -127,6 +129,7 @@ func TestModelSetExplicitRespondPolicyPreservesRegisteredModel(t *testing.T) {
 }
 
 func TestModelSetRespondPolicyRejectsMalformedWithoutSaving(t *testing.T) {
+	t.Parallel()
 	m, home, _ := manager(t)
 	call(t, m, "model.add", object{"args": []string{"model", "https://example.test/v1", "old-model"}})
 	path := filepath.Join(home, "models.json")

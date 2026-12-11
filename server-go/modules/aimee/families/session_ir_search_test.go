@@ -12,6 +12,7 @@ import (
 )
 
 func TestSessionIRSearchRequiresHostBoundActorBeforeDatabase(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	for _, fields := range [][]string{{"", `{"_principal":""}`}, {"alice", `{"_principal":"bob"}`}, {"alice", `{"_principal":"alice","limit":1e30}`}, {"alice", `{"_principal":"alice","offset":-1}`}} {
 		status, _, err := sessionIRSearch(context.Background(), db, fields)
@@ -29,6 +30,7 @@ func TestSessionIRSearchRequiresHostBoundActorBeforeDatabase(t *testing.T) {
 	}
 }
 func TestSessionIRSearchBoundedSnippetRetainsMatch(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("界", 6000) + "needle"
 	clipped, truncated := searchClip(text, "needle")
 	if !truncated || !strings.Contains(clipped, "needle") || len([]rune(clipped)) != 4096 {
@@ -40,6 +42,7 @@ func TestSessionIRSearchBoundedSnippetRetainsMatch(t *testing.T) {
 }
 
 func TestSessionIRSearchCanonicalDisplayRespectsContext(t *testing.T) {
+	t.Parallel()
 	var message canonical.Message
 	encoded := `{"role":"tool","blocks":[{"type":"text","text":"visible"},{"type":"tool_result","tool_id":"x","content":"tool output"},{"type":"tool_result","tool_id":"y","content":{"text":"opaque structured"}},{"type":"text","text":"hidden","context":{"origin":0,"authority":0,"trust":0,"sensitivity":0,"model_visible":false,"revision_domain":"","revision_scope":"","revision_epoch":"0"}},{"type":"text","text":"private","context":{"origin":0,"authority":0,"trust":0,"sensitivity":2,"model_visible":true,"revision_domain":"","revision_scope":"","revision_epoch":"0"}},{"type":"thinking","text":"reasoning"}]}`
 	if err := json.Unmarshal([]byte(encoded), &message); err != nil {

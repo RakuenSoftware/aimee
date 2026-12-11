@@ -18,6 +18,7 @@ import (
 )
 
 func TestAgentJobCanonicalObservationLiveOwnerBinding(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -242,6 +243,7 @@ func TestAgentJobCanonicalObservationLiveOwnerBinding(t *testing.T) {
 }
 
 func TestAgentJobCanonicalObservationPrivateAdmission(t *testing.T) {
+	t.Parallel()
 	frame, _ := wire.EncodeFields(opAgentJobCanonicalObservation, []string{"91", "owner"})
 	db := newSessDB()
 	_, status := Delegation.Handler(db)(ring.ModuleInvocation{StageID: StageDelegation, PrincipalRef: 7}, frame)

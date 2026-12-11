@@ -9,6 +9,7 @@ import (
 )
 
 func TestCatalogCacheIncrementalWalkAndRejection(t *testing.T) {
+	t.Parallel()
 	baseSHA := strings.Repeat("a", 40)
 	badSHA := strings.Repeat("b", 40)
 	goodSHA := strings.Repeat("c", 40)
@@ -125,6 +126,7 @@ func TestCatalogCacheIncrementalWalkAndRejection(t *testing.T) {
 }
 
 func TestCatalogCacheResumesAfterPartialWalkError(t *testing.T) {
+	t.Parallel()
 	goodSHA := strings.Repeat("e", 40)
 	cache := NewCatalogCache()
 	attempt := 1

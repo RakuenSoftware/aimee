@@ -9,6 +9,7 @@ import (
 
 // Ported from test_delegate_role.c.
 func TestRoleIsWrite(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"code", "refactor", "implement", "build"} {
 		if !RoleIsWrite(role) {
 			t.Errorf("%q should be a write role", role)
@@ -26,6 +27,7 @@ func TestRoleIsWrite(t *testing.T) {
 // IS the `tools` permission now, so this pins the permission and the aliases
 // that resolve onto it.
 func TestTheRolesThatHoldToolsByDefault(t *testing.T) {
+	t.Parallel()
 	on := []string{"code", "refactor", "review", "search", "execute", "diagnose",
 		"validate", "continuity", "beat-check"}
 	for _, role := range on {
@@ -51,6 +53,7 @@ func TestTheRolesThatHoldToolsByDefault(t *testing.T) {
 // Caching is opt-in and only for pure text transforms: the same prompt against
 // a changed working tree must never be answered from cache.
 func TestRoleResultCacheEnabled(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"summarize", "format", "draft", "synthesize"} {
 		if !RoleResultCacheEnabled(role) {
 			t.Errorf("%q should be cacheable", role)
@@ -68,6 +71,7 @@ func TestRoleResultCacheEnabled(t *testing.T) {
 // resolved set, and asking about the role here would answer from the built-in
 // table and hand tools to a role defined without them.
 func TestAutoToolsForInvocation(t *testing.T) {
+	t.Parallel()
 	const holdsTools, holdsNone = true, false
 
 	// An explicit request always wins, even for a one-turn probe.
@@ -98,6 +102,7 @@ func TestAutoToolsForInvocation(t *testing.T) {
 }
 
 func TestRoleFinalAfterTurns(t *testing.T) {
+	t.Parallel()
 	for role, want := range map[string]int{
 		"validate": 8, "search": 10, "diagnose": 24,
 		"code": -1, "review": -1, "": -1,
@@ -115,6 +120,7 @@ func TestRoleFinalAfterTurns(t *testing.T) {
 // restatements of who the delegate is. They inspect the world bible by default,
 // but a one-turn probe still gets no tools.
 func TestRoleNovelInspectionRoles(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"continuity", "beat-check"} {
 		if RoleIsWrite(role) {
 			t.Errorf("%q must not be a write role", role)
@@ -154,6 +160,7 @@ func rolePolicyRequestBytesHolding(role string, maxTurns int, explicitTools, hol
 }
 
 func TestRolePolicyStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRolePolicy},
 		rolePolicyRequestBytes("implement", 8, false))
 	if status != ring.ModuleStatusOK || len(response) != rolePolicyResponseLen ||
@@ -188,6 +195,7 @@ func TestRolePolicyStageRoundTrip(t *testing.T) {
 // so a stage that asked about the role would say yes here no matter what the
 // caller resolved.
 func TestTheStageAnswersAutoToolsFromTheCarriedPermission(t *testing.T) {
+	t.Parallel()
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRolePolicy},
 		rolePolicyRequestBytesHolding("code", 8, false, false))
 	if status != ring.ModuleStatusOK {
@@ -210,6 +218,7 @@ func TestTheStageAnswersAutoToolsFromTheCarriedPermission(t *testing.T) {
 }
 
 func TestRolePolicyStageRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	good := rolePolicyRequestBytes("code", 4, false)
 
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageRolePolicy},
@@ -232,6 +241,7 @@ func TestRolePolicyStageRejectsInvalidEnvelope(t *testing.T) {
 // The parent-diff evidence roles are the read-only INSPECTION ones: they run
 // against an isolated checkout whose diff is not the one they were asked about.
 func TestRoleNeedsParentDiffEvidence(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"validate", "review", "diagnose", "test"} {
 		if !RoleNeedsParentDiffEvidence(role) {
 			t.Errorf("%q inspects; it needs the parent diff", role)
@@ -252,6 +262,7 @@ func TestRoleNeedsParentDiffEvidence(t *testing.T) {
 }
 
 func TestRolePolicyStageCarriesParentDiffEvidence(t *testing.T) {
+	t.Parallel()
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRolePolicy},
 		rolePolicyRequestBytes("review", -1, false))
 	if status != ring.ModuleStatusOK || len(response) != rolePolicyResponseLen {
@@ -278,6 +289,7 @@ func TestRolePolicyStageCarriesParentDiffEvidence(t *testing.T) {
 // same answers: the equivalence was proved role by role against the predicate
 // in the commit that introduced the permission, before it was deleted.
 func TestWhichRolesMayMutateWhatAimeeKnows(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"review", "diagnose", "inspect"} {
 		if RoleHasPermission(role, PermKnowledgeWrite) {
 			t.Errorf("%q answers about the code as it is now", role)
@@ -297,6 +309,7 @@ func TestWhichRolesMayMutateWhatAimeeKnows(t *testing.T) {
 // that `--role review` was denied: the same delegate, doing the same job, with a
 // different tool surface depending on which spelling the caller typed.
 func TestAnAliasIsConfinedLikeTheRoleItResolvesTo(t *testing.T) {
+	t.Parallel()
 	for _, pair := range [][2]string{
 		{"reviewer", "review"},
 		{"inspect", "diagnose"},

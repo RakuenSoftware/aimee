@@ -15,6 +15,7 @@ import (
 // has to start over. Collapsing the two would let a family log "insert failed,
 // carrying on" and commit a transaction that no longer exists.
 func TestAReclaimedTransactionIsNotAFailedStatement(t *testing.T) {
+	t.Parallel()
 	for _, sqlstate := range []string{
 		sqlStateNoActiveTransaction,
 		sqlStateInFailedTransaction,
@@ -32,6 +33,7 @@ func TestAReclaimedTransactionIsNotAFailedStatement(t *testing.T) {
 // The converse: an ordinary refusal must NOT read as a lost transaction, or a
 // caller would abandon and retry work that is still perfectly live.
 func TestAnOrdinaryRefusalIsNotAReclaimedTransaction(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: refusal("23505", "duplicate key value")}
 	_, err := newStore(t, f).Exec(t.Context(), "INSERT INTO t VALUES (1)")
 	if errors.Is(err, ErrTxClosed) {
@@ -45,6 +47,7 @@ func TestAnOrdinaryRefusalIsNotAReclaimedTransaction(t *testing.T) {
 // The SQLSTATE and message still reach a human reading the log: ErrTxClosed
 // says what to do, the wrapped StoreError says what happened.
 func TestAReclaimedTransactionKeepsItsDetail(t *testing.T) {
+	t.Parallel()
 	f := &fakeCaller{reply: refusal(sqlStateNoActiveTransaction, "handle 0x9f expired after 30s idle")}
 	_, err := newStore(t, f).Exec(t.Context(), "INSERT INTO t VALUES (1)")
 

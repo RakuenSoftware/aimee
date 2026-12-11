@@ -18,6 +18,7 @@ func toolRequest(name string) []byte {
 }
 
 func TestToolClassificationParity(t *testing.T) {
+	t.Parallel()
 	tests := map[string]uint32{
 		"bash":                    ClassExec,
 		"execute_script":          ClassExec,
@@ -50,6 +51,7 @@ func TestToolClassificationParity(t *testing.T) {
 }
 
 func TestToolsRejectInvalidWire(t *testing.T) {
+	t.Parallel()
 	request := toolRequest("bash")
 	request[7] = 1
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageDispatch}, request); status != ring.ModuleStatusInvalidRequest {
@@ -71,6 +73,7 @@ func metadataRequest(name string) []byte {
 }
 
 func TestCompleteCatalogMetadataWire(t *testing.T) {
+	t.Parallel()
 	if catalogError != nil {
 		t.Fatal(catalogError)
 	}
@@ -102,6 +105,7 @@ func TestCompleteCatalogMetadataWire(t *testing.T) {
 }
 
 func TestMetadataRefusesMalformedWire(t *testing.T) {
+	t.Parallel()
 	for _, mutate := range []func([]byte){
 		func(r []byte) { r[8] = 0 },
 		func(r []byte) { r[6]++ },
@@ -119,6 +123,7 @@ func TestMetadataRefusesMalformedWire(t *testing.T) {
 }
 
 func TestMetadataPreservesLongQualifiedNamesAndRefusesBounds(t *testing.T) {
+	t.Parallel()
 	name := "remote:" + strings.Repeat("x", 300)
 	wire, status := Handle(ring.ModuleInvocation{StageID: StageDispatch}, metadataRequest(name))
 	if status != ring.ModuleStatusOK || binary.LittleEndian.Uint32(wire[4:8]) != ClassRemote {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestVaultCredentialResolverBindsOpaqueHandleToCaller(t *testing.T) {
+	t.Parallel()
 	seen := ""
 	resolver := &vaultCredentialResolver{
 		run: func(_ context.Context, name string) ([]byte, error) {
@@ -32,6 +33,7 @@ func TestVaultCredentialResolverBindsOpaqueHandleToCaller(t *testing.T) {
 }
 
 func TestVaultCredentialResolverRejectsUnsafeBindingAndSecret(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"MCP_TOKEN", "AIMEE_DB2_URL", "AIMEE_MCP_TOKEN\nOTHER", "AIMEE_MCP_lower_TOKEN"} {
 		if validMCPVaultName(name) {
 			t.Fatalf("unsafe MCP vault name accepted: %q", name)

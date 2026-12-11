@@ -37,6 +37,7 @@ const noopWriteRun = noopFlagWritesAllowed | noopFlagSucceeded |
 	noopFlagHeadSnapshot
 
 func TestNoopWriteStageCatchesTheEmptyRun(t *testing.T) {
+	t.Parallel()
 	got := callNoopWrite(t, noopWriteRun, 0)
 	if !got.Noop {
 		t.Fatalf("%+v, want a no-op", got)
@@ -47,6 +48,7 @@ func TestNoopWriteStageCatchesTheEmptyRun(t *testing.T) {
 }
 
 func TestNoopWriteStagePassesRealWork(t *testing.T) {
+	t.Parallel()
 	if got := callNoopWrite(t, noopWriteRun|noopFlagWorktreeDirty, 0); got.Noop {
 		t.Errorf("%+v, want a pass", got)
 	}
@@ -57,6 +59,7 @@ func TestNoopWriteStagePassesRealWork(t *testing.T) {
 
 // The benign cases carry the wording that is the only evidence the guard ran.
 func TestNoopWriteStageCarriesTheBenignMessage(t *testing.T) {
+	t.Parallel()
 	got := callNoopWrite(t, noopWriteRun|noopFlagHeadAdvanced, 2)
 	if got.Noop || !got.Benign {
 		t.Fatalf("%+v, want benign", got)
@@ -69,6 +72,7 @@ func TestNoopWriteStageCarriesTheBenignMessage(t *testing.T) {
 // An unknown flag means the caller thinks it is sending evidence this module
 // does not read. Judging on a partial view is worse than not judging.
 func TestNoopWriteStageRefusesUnknownFlags(t *testing.T) {
+	t.Parallel()
 	request := noopWriteRequest(noopWriteRun|(1<<20), 0)
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageNoopWrite}, request); status != ring.ModuleStatusInvalidRequest {
 		t.Errorf("status = %v, want InvalidRequest", status)
@@ -76,6 +80,7 @@ func TestNoopWriteStageRefusesUnknownFlags(t *testing.T) {
 }
 
 func TestNoopWriteStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := noopWriteRequest(noopWriteRun, 0)
 
 	cases := map[string][]byte{
@@ -104,6 +109,7 @@ func TestNoopWriteStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestNoopWriteStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageNoopWrite, DeadlineNS: 1}
 	if _, status := Handle(invocation, noopWriteRequest(noopWriteRun, 0)); status != ring.ModuleStatusCancelled {
 		t.Errorf("status = %v, want Cancelled", status)

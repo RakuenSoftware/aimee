@@ -25,6 +25,7 @@ import (
 // would be worse. So the check has to live here, next to the constant, and it
 // has to read the contract rather than transcribe it.
 func TestProbeRefDoesNotCollideWithDeclaredPrincipals(t *testing.T) {
+	t.Parallel()
 	// peerprobe -> cmd -> aimee -> modules -> server-go -> repo root
 	path := filepath.Join("..", "..", "..", "..", "..", "src", "modules", "process-contracts.json")
 	raw, err := os.ReadFile(path)

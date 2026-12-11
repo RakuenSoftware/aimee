@@ -7,6 +7,7 @@ import "testing"
 // assertion there.
 
 func TestAutonomousFloorIsFullSpine(t *testing.T) {
+	t.Parallel()
 	// The floor is a full-spine enforced workflow, not the weaker "build".
 	if AutonomousFloor != "managed-change" {
 		t.Fatalf("floor = %q, want managed-change", AutonomousFloor)
@@ -23,6 +24,7 @@ func TestAutonomousFloorIsFullSpine(t *testing.T) {
 }
 
 func TestAutonomousSelectable(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		id       string
@@ -51,6 +53,7 @@ func TestAutonomousSelectable(t *testing.T) {
 }
 
 func TestAutonomousClamp(t *testing.T) {
+	t.Parallel()
 	// A selectable id passes through unchanged and is not reported clamped.
 	got := AutonomousClamp("hotfix", true)
 	if got.Workflow != "hotfix" || got.Clamped || !got.Selectable {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestParentUsesFeatureWorktreeAndChildBranchesFromIt(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	run := func(args ...string) {
@@ -65,6 +66,7 @@ func TestParentUsesFeatureWorktreeAndChildBranchesFromIt(t *testing.T) {
 }
 
 func TestCleanupIsIdempotentAfterManagedPathWasRemoved(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := workflowstoretest.Open(t, filepath.Join(root, "db.sqlite"))
 	if err != nil {
@@ -88,6 +90,7 @@ func TestCleanupIsIdempotentAfterManagedPathWasRemoved(t *testing.T) {
 }
 
 func TestCleanupRemovesOrphanedWorktreeWhenTheRepoIsGone(t *testing.T) {
+	t.Parallel()
 	// A deleted workspace leaves its worktrees behind. Every `git -C <repo>` then
 	// fails with "cannot change to <repo>", so Cleanup used to return an error
 	// forever and the work item never reached a terminal state -- observed on a
@@ -137,6 +140,7 @@ func TestCleanupRemovesOrphanedWorktreeWhenTheRepoIsGone(t *testing.T) {
 }
 
 func TestEnsureMigratesLegacySliceWorktreeAfterReplayLosesDBPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	run := func(args ...string) {
@@ -213,6 +217,7 @@ func TestEnsureMigratesLegacySliceWorktreeAfterReplayLosesDBPath(t *testing.T) {
 }
 
 func TestEnsureMigratesLegacySliceWhenIdenticalTargetRefAlreadyExists(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	run := func(args ...string) {
@@ -275,6 +280,7 @@ func TestEnsureMigratesLegacySliceWhenIdenticalTargetRefAlreadyExists(t *testing
 }
 
 func TestEnsureRestoresDurableBranchFromIdenticalDelegateAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	run := func(args ...string) {
@@ -350,6 +356,7 @@ func TestEnsureRestoresDurableBranchFromIdenticalDelegateAlias(t *testing.T) {
 }
 
 func TestRepoIntegrationBranchUsesAdmittedCheckoutNotOriginHEAD(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
@@ -383,6 +390,7 @@ func TestRepoIntegrationBranchUsesAdmittedCheckoutNotOriginHEAD(t *testing.T) {
 // remote sat at da80f8e7, and slices g0.1/g0.2 both re-created a file g0.0 had
 // already merged.
 func TestSliceWorktreeBranchesFromMergedRemoteFeatureTip(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
 	repo := filepath.Join(root, "repo")

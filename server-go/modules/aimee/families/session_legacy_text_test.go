@@ -12,6 +12,7 @@ import (
 )
 
 func TestLegacyPrimaryTextChecksCompleteOrderedUTF8Source(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name             string
 		size, characters int64
@@ -47,6 +48,7 @@ func TestLegacyPrimaryTextChecksCompleteOrderedUTF8Source(t *testing.T) {
 }
 
 func TestDeferredPrimaryConstraintIsOneExactHistoricalPlan(t *testing.T) {
+	t.Parallel()
 	history, err := Migrations()
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func TestDeferredPrimaryConstraintIsOneExactHistoricalPlan(t *testing.T) {
 }
 
 func TestLegacyPrimaryGetLatestMatchesDeclaredCRowOrder(t *testing.T) {
+	t.Parallel()
 	const transcript = `[{"role":"user","content":"retained literal 火 transcript"}]`
 	fields := map[string]string{"session_id": "session", "agent_name": "agent", "provider": "anthropic",
 		"created_at": "2026-10-01 00:00:00", "updated_at": "2026-10-02 00:00:00", "messages_json": transcript}

@@ -10,6 +10,7 @@ import (
 )
 
 func TestProcedureLedgerPostgresImmutableScopedVersionsAndErasure(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("AIMEE_KB_STORE_REPLAY_URL")
 	if dsn == "" {
 		t.Skip("PostgreSQL fixture unavailable")

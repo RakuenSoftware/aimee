@@ -10,6 +10,7 @@ import (
 )
 
 func TestFoldPreservesProtectedMessages(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"user", "system", "developer"} {
 		t.Run(role, func(t *testing.T) {
 			messages := NewArray()
@@ -47,6 +48,7 @@ func foldPrefix(messages *JSONValue, retained int) string {
 }
 
 func TestProtectedContextRejectsChangedCommitments(t *testing.T) {
+	t.Parallel()
 	original := NewArray()
 	original.Append(mkUser("Do not delete. Limit 7. By 2030-01-02. PREFIX_REQUIRED."))
 	for _, value := range []string{"Do delete. Limit 7. By 2030-01-02. PREFIX_REQUIRED.", "Do not delete. Limit 8. By 2030-01-02. PREFIX_REQUIRED.", "Do not delete. Limit 7. By 2030-01-03. PREFIX_REQUIRED.", "Do not delete. Limit 7. By 2030-01-02."} {
@@ -75,6 +77,7 @@ func TestProtectedContextRejectsChangedCommitments(t *testing.T) {
 }
 
 func TestMixedUserToolContentRemainsWhole(t *testing.T) {
+	t.Parallel()
 	messages := NewArray()
 	messages.Append(mkToolUse("call_a", "read", "file"))
 	mixed := mkToolResult("call_a", strings.Repeat("optional result ", 100))
@@ -100,6 +103,7 @@ func TestMixedUserToolContentRemainsWhole(t *testing.T) {
 }
 
 func TestDelegateReductionAdmission(t *testing.T) {
+	t.Parallel()
 	for _, orphan := range []bool{false, true} {
 		messages := NewArray()
 		if orphan {
@@ -117,6 +121,7 @@ func TestDelegateReductionAdmission(t *testing.T) {
 }
 
 func TestEvidenceNoticePreservesProviderTail(t *testing.T) {
+	t.Parallel()
 	for _, toolTail := range []bool{false, true} {
 		messages := NewArray()
 		messages.Append(mkUser("Do not exceed 7."))
@@ -146,6 +151,7 @@ func TestEvidenceNoticePreservesProviderTail(t *testing.T) {
 // A canonical source dependency cannot become an unfenced excerpt, coordinate
 // hint or tool body. This does not authenticate the sidecar's opaque receipt.
 func TestToolSourceSurvivesLossyTransforms(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"tool", "user"} {
 		t.Run(role, func(t *testing.T) {
 			messages := NewArray()
@@ -190,6 +196,7 @@ func TestToolSourceSurvivesLossyTransforms(t *testing.T) {
 }
 
 func TestRecordBuildRefusesSourceDependentRange(t *testing.T) {
+	t.Parallel()
 	content := "native claim in src/private.c"
 	hash := sha256.Sum256([]byte(content))
 	raw := fmt.Sprintf(`[{"role":"assistant","blocks":[{"type":"tool_use","tool_id":"source_call","name":"memory_serve","input":{}}]},{"role":"tool","blocks":[{"type":"tool_result","tool_id":"source_call","content":%q,"tool_source":{"schema_version":1,"owner":"10000000-0000-4000-8000-000000000001","visible_sha256":"%x","receipt":"{}"}}]},{"role":"assistant","blocks":[{"type":"text","text":"[done] unrelated src/ordinary.c"}]}]`, content, hash)

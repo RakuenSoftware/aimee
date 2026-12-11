@@ -33,6 +33,7 @@ func jsonValue(t *testing.T, raw []byte) any {
 	return value
 }
 func TestResponseCCodecConformance(t *testing.T) {
+	t.Parallel()
 	bridge := cResponseBridge(t)
 	raw, err := exec.Command(bridge).Output()
 	if err != nil {
@@ -90,6 +91,7 @@ func TestResponseCCodecConformance(t *testing.T) {
 	}
 }
 func TestResponseDomainProjectionRequiresSuccessfulCanonicalTerminal(t *testing.T) {
+	t.Parallel()
 	r := TextResponse(`{"verdict":"approve"}`)
 	for _, stop := range []StopReason{StopUnknown, StopMaxTokens, StopToolUse, StopContentFilter, StopError} {
 		r.StopReason = stop
@@ -109,6 +111,7 @@ func TestResponseDomainProjectionRequiresSuccessfulCanonicalTerminal(t *testing.
 }
 
 func TestRequestCCodecConformance(t *testing.T) {
+	t.Parallel()
 	bridge := cResponseBridge(t)
 	fromC, err := exec.Command(bridge, "request-fixture").Output()
 	if err != nil {

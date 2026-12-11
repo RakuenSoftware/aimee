@@ -27,6 +27,7 @@ func (s *stubReviewer) Review(_ context.Context, request panel.ReviewRequest) (p
 // The body on the wire is the SAME JSON the HTTP route carried, so moving the
 // transport must not change the contract a caller sees.
 func TestReviewHandlerRoundTripsTheJSONContract(t *testing.T) {
+	t.Parallel()
 	stub := &stubReviewer{result: panel.RunResult{RunID: "run-1", Approved: true, Artifact: "reviewed"}}
 	handler := NewReviewHandler(stub)
 	request, err := json.Marshal(panel.ReviewRequest{
@@ -54,6 +55,7 @@ func TestReviewHandlerRoundTripsTheJSONContract(t *testing.T) {
 // A stage id belonging to the deliberate rubric must not reach the reviewer:
 // the two stages share a module and only the id distinguishes them.
 func TestReviewHandlerRejectsAnotherStage(t *testing.T) {
+	t.Parallel()
 	stub := &stubReviewer{}
 	handler := NewReviewHandler(stub)
 	if _, status := handler(ring.ModuleInvocation{StageID: StageDeliberate}, []byte(`{}`)); status != ring.ModuleStatusInvalidRequest {
@@ -65,6 +67,7 @@ func TestReviewHandlerRejectsAnotherStage(t *testing.T) {
 }
 
 func TestReviewHandlerRejectsMalformedBody(t *testing.T) {
+	t.Parallel()
 	stub := &stubReviewer{}
 	handler := NewReviewHandler(stub)
 	if _, status := handler(ring.ModuleInvocation{StageID: StageReview}, []byte("not json")); status != ring.ModuleStatusInvalidRequest {
@@ -84,6 +87,7 @@ func TestReviewHandlerRejectsMalformedBody(t *testing.T) {
 // past, and without that every distinct failure here is the same bare number to
 // whoever has to work out why reviews stopped.
 func TestReviewHandlerReportsReviewerFailure(t *testing.T) {
+	t.Parallel()
 	handler := NewReviewHandler(&stubReviewer{err: errors.New("panel unavailable")})
 	body, status := handler(ring.ModuleInvocation{StageID: StageReview}, []byte(`{}`))
 	if status != ring.ModuleStatusInternal {
@@ -95,6 +99,7 @@ func TestReviewHandlerReportsReviewerFailure(t *testing.T) {
 }
 
 func TestReviewHandlerWithoutReviewerFailsClosed(t *testing.T) {
+	t.Parallel()
 	handler := NewReviewHandler(nil)
 	if _, status := handler(ring.ModuleInvocation{StageID: StageReview}, []byte(`{}`)); status != ring.ModuleStatusInternal {
 		t.Fatalf("status = %v, want Internal", status)
@@ -106,6 +111,7 @@ func TestReviewHandlerWithoutReviewerFailsClosed(t *testing.T) {
 // to a module that does not serve it. Pinning it here catches a drift between
 // the contract and this constant at build time rather than at attach time.
 func TestReviewEventKindMatchesTheProcessContract(t *testing.T) {
+	t.Parallel()
 	const roundtableOrdinal = 21
 	if want := uint32(4096 + roundtableOrdinal*256 + StageReview); EventReview != want {
 		t.Fatalf("EventReview = %d, want %d", EventReview, want)
@@ -124,6 +130,7 @@ func TestReviewEventKindMatchesTheProcessContract(t *testing.T) {
 // alone. A review body reaching the deliberate rubric, or the reverse, would be
 // rejected as malformed and look like a broken caller.
 func TestHandlerRoutesEachStageToItsOwnContract(t *testing.T) {
+	t.Parallel()
 	stub := &stubReviewer{result: panel.RunResult{RunID: "run-1", Approved: true}}
 	handler := NewHandler(stub)
 
@@ -155,6 +162,7 @@ func TestHandlerRoutesEachStageToItsOwnContract(t *testing.T) {
 // uses that distinction to stop, and reporting it as internal made a workflow
 // park and resubmit the same rejected review every few seconds forever.
 func TestReviewHandlerReportsAPermanentlyBadRequestAsInvalid(t *testing.T) {
+	t.Parallel()
 	handler := NewReviewHandler(&stubReviewer{
 		err: panel.ValidationError{Message: `roundtable unsupported artifact stage "proposal"`}})
 	body, status := handler(ring.ModuleInvocation{StageID: StageReview}, []byte(`{}`))

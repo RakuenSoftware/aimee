@@ -10,6 +10,7 @@ import (
 // refused migration on a running deployment rather than as a test.
 
 func TestTheHistoryCoversEverySchemaFile(t *testing.T) {
+	t.Parallel()
 	// A schema file that is embedded but not in the history never gets applied,
 	// and the tables it declares are missing at runtime with nothing to say why.
 	entries, err := schemaFS.ReadDir(".")
@@ -39,6 +40,7 @@ func TestTheHistoryCoversEverySchemaFile(t *testing.T) {
 }
 
 func TestMigrationsAreOrderedAndComplete(t *testing.T) {
+	t.Parallel()
 	all, err := Migrations()
 	if err != nil {
 		t.Fatalf("Migrations: %v", err)
@@ -60,6 +62,7 @@ func TestMigrationsAreOrderedAndComplete(t *testing.T) {
 }
 
 func TestEveryMigrationHasItsOwnChecksum(t *testing.T) {
+	t.Parallel()
 	// The store refuses a version whose checksum has changed. Two migrations
 	// sharing one would let an edit to either go unnoticed against the other's
 	// recorded row.
@@ -81,6 +84,7 @@ func TestEveryMigrationHasItsOwnChecksum(t *testing.T) {
 }
 
 func TestTheChecksumFollowsTheContent(t *testing.T) {
+	t.Parallel()
 	// This is the whole point of recording one: an edited migration must not
 	// hash the same as the version the store already applied.
 	base := checksum([]string{"CREATE TABLE t (a int);"})
@@ -96,6 +100,7 @@ func TestTheChecksumFollowsTheContent(t *testing.T) {
 }
 
 func TestPendingSkipsWhatTheStoreHasApplied(t *testing.T) {
+	t.Parallel()
 	all, err := Migrations()
 	if err != nil {
 		t.Fatalf("Migrations: %v", err)
