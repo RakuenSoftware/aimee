@@ -21,7 +21,7 @@ What does not exist yet is an optional, first-party **`module-loader`** capable 
 - `server-go/modules/mcp/` hosts external MCP and pluggy tool servers over JSON-RPC/SSE (with outbound HTTP via `egress` and OSV admission via `mcp_osv_gate`) without granting the external code direct bus attachment.
 - `module-loader` hosts **bus-native external modules** (native OS-sandboxed binaries or WASM modules) that attach directly to their authorized bus queues under core admission. Neither replaces the other.
 
-## What `module-loader` owns (Go module under `server-go/modules/module-loader/`)
+## What `module-loader` owns (proposed new Go module)
 
 - **Module package format:** A versioned, language-neutral artifact bundling the module program (native binary or WASM module), its descriptor (identity, declared event contract, dependencies, and sandbox kind), and a signed manifest.
 - **Artifact verification:** Fail-closed verification before launch. When `governance` is selected, verification uses `governance` executable-artifact trust over the bus; when `governance` is absent, `module-loader` enforces a trust-on-first-use (TOFU) SHA-256 hash-pin baseline. Unverified or tampered artifacts are refused and audited via `audit`; unverified code never executes.

@@ -41,7 +41,7 @@ What is still missing:
 
 Under the Module Doctrine, `server-go/modules/memory/` is the sole authority for category mapping, write classification, least-trust inheritance, anchor eligibility, Tier-3 rendering, and promotion authorization. External C host/HTTP/MCP adapters only forward verified actor/transport identity and return Go-rendered envelopes; they never map tiers, promote trust, or render untrusted text.
 
-### 1. Canonical types and fail-closed mapping (`server-go/modules/memory/provenance.go`)
+### 1. Canonical types and fail-closed mapping (`provenance.go`)
 
 ```go
 type ProvenanceTier uint8 // 1 = direct human, 2 = indirect human, 3 = untrusted
