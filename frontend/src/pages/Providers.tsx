@@ -5,14 +5,14 @@ import { providerRequest, type ProviderConnection } from "../providers/api";
 import OAuthFlow, { type OAuthVendor } from "../providers/OAuthFlow";
 
 const inputStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "6px 8px", marginTop: 4 };
-const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude", "chatgpt", "gemini-oauth"];
+const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude-oauth", "chatgpt-oauth", "gemini-oauth"];
 const CODEX_DEFAULT_ENDPOINT = "https://chatgpt.com/backend-api/codex";
 
 function oauthVendorFor(provider: string, auth: string): { vendor: OAuthVendor; label: string; defaultName: string } | null {
-  if (auth === "claude-oauth" || provider === "claude" || provider === "claude-code") {
+  if (auth === "claude-oauth" || provider === "claude-oauth" || provider === "claude" || provider === "claude-code") {
     return { vendor: "claude", label: "Claude", defaultName: "claude" };
   }
-  if (auth === "codex-oauth" || provider === "chatgpt") {
+  if (auth === "codex-oauth" || provider === "chatgpt-oauth" || provider === "chatgpt") {
     return { vendor: "codex", label: "Codex", defaultName: "codex" };
   }
   if (auth === "gemini-oauth" || provider === "gemini-oauth") {
@@ -23,6 +23,8 @@ function oauthVendorFor(provider: string, auth: string): { vendor: OAuthVendor; 
 
 function initialProviderType(connection: ProviderConnection | null): string {
   if (!connection) return "openai";
+  if (connection.provider === "claude" || connection.provider === "claude-code" || connection.auth_type === "claude-oauth") return "claude-oauth";
+  if (connection.provider === "chatgpt" || connection.auth_type === "codex-oauth") return "chatgpt-oauth";
   if (connection.provider === "gemini" && connection.auth_type === "gemini-oauth") return "gemini-oauth";
   return connection.provider;
 }
@@ -44,7 +46,11 @@ function ProviderEditor({ connection, onClose, onSaved }: {
 
   const oauthInfo = oauthVendorFor(provider, auth);
   const isOAuth = oauthInfo !== null;
-  const effectiveProvider = provider === "gemini-oauth" ? "gemini" : provider;
+  const effectiveProvider =
+    provider === "claude-oauth" ? "claude"
+      : provider === "chatgpt-oauth" ? "chatgpt"
+        : provider === "gemini-oauth" ? "gemini"
+          : provider;
   const modalBusy = busy || oauthBusy;
 
   const selectProviderType = (next: string) => {
@@ -54,10 +60,10 @@ function ProviderEditor({ connection, onClose, onSaved }: {
     setError("");
     if (next === "anthropic") {
       setAuth("x-api-key");
-    } else if (next === "claude") {
+    } else if (next === "claude-oauth") {
       setAuth("claude-oauth");
       if (!connection) { setEndpoint(""); if (!name.trim()) setName("claude"); }
-    } else if (next === "chatgpt") {
+    } else if (next === "chatgpt-oauth") {
       setAuth("codex-oauth");
       if (!connection) { setEndpoint(CODEX_DEFAULT_ENDPOINT); if (!name.trim()) setName("codex"); }
     } else if (next === "gemini-oauth") {
