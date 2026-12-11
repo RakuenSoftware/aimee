@@ -152,7 +152,7 @@
       "placements": [
         "server"
       ],
-      "source_sha256": "b05e95a2d5ae9c75a27533e15d259f338c349104e448e1564b1a620e47c996c8",
+      "source_sha256": "f849a046b49c14ef72c054968c7fe2127e21c942fcea55622a5da8f23f2b60c0",
       "runtime": "go",
       "principal_class": 1,
       "principal_ref": 10,
