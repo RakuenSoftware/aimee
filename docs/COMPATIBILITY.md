@@ -38,7 +38,7 @@ See [Native memory](NATIVE_MEMORY_PLUGIN.md) and
 | VS Code | no native hook contract | yes | ACP and OpenAI-compatible model endpoint |
 | GitHub Copilot | supported hook subset | yes | none |
 | Claude Desktop | none | yes | none |
-| OpenCode and similar front ends | none | optional | OpenAI Chat Completions ingress |
+| OpenCode and similar front ends | session and pre-tool worktree plugin | optional | `aimee launch --gateway -- opencode` and OpenAI Chat Completions ingress |
 
 Client setup updates detected registrations without duplicating them. Set
 `AIMEE_NO_CLIENT_INTEGRATIONS=1` to opt out.
