@@ -396,21 +396,14 @@ COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed
 # gateway; the server reads the same file the gateway and supervisor read.
 COPY scripts/embedders.json /opt/aimee/embedders.json
 
-# Pre-install Antigravity CLI (`agy`) for server-hosted Google OAuth (`gemini-oauth`).
-# `install.sh` places `agy` under $HOME/.local/bin/agy; install into /usr/local/bin/agy
-# so it is on PATH for the unprivileged `aimee` user and survives /var/lib/aimee volume mounts.
-RUN mkdir -p /tmp/agy-install \
-    && HOME=/tmp/agy-install bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash' \
-    && install -m 0755 /tmp/agy-install/.local/bin/agy /usr/local/bin/agy \
-    && rm -rf /tmp/agy-install
-
 ENV AIMEE_HOME=/var/lib/aimee
 # On-demand-installed OAuth CLI agents (claude-code / codex / agy) install under
 # the persistent home volume so non-secret CLI binaries survive container
 # recreate. OAuth credentials live only in Vault; per-session compatibility files
 # are materialized beneath /run and removed with the session.
 ENV NPM_CONFIG_PREFIX=/var/lib/aimee/.npm-global
-ENV PATH=/var/lib/aimee/.local/bin:/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
+ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
+ENV PATH=/var/lib/aimee/.local/bin:$PATH
 # A host can verify several workflow branches simultaneously. Bound each
 # verifier's native build and test fan-out so five workflows do not multiply the
 # visible CPU count into hundreds of competing compiler/test processes.
