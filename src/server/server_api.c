@@ -11,6 +11,9 @@
 #include "server_native_primitive.h"
 #include "server_http_internal.h" /* request capability context */
 #include "server.h"               /* server_active_project_from_cwd */
+#pragma weak server_memory_ingest_turn
+#pragma weak server_http_identity_session_hdr
+extern const char *server_http_identity_session_hdr(void);
 #include "kb_client.h"
 #include "server_internal.h"
 #include "config.h"
@@ -295,24 +298,153 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
    {
       if (config_identity_working_profile_injection_enabled())
          (void)working_profile_autoobserve_from_feedback(hint);
+      if (server_memory_ingest_turn)
+      {
+         const char *sid =
+             server_http_identity_session_hdr ? server_http_identity_session_hdr() : NULL;
+         (void)server_memory_ingest_turn("session", sid, hint, NULL);
+      }
    }
 
-   int store_selection = server_memory_store_selection(req);
-   if (store_selection < 0)
+   /* For /v1/native/primitive, accept store="user" (default), "kb", or "all".
+    * "all" merges personal memory with general/peer memory when attached,
+    * degrading cleanly to personal-only on an independent Aimee instance. */
+   int primitive_store = 0; /* 0=user, 1=kb, 2=all */
+   if (primitive)
+   {
+      const cJSON *jstore = cJSON_GetObjectItemCaseSensitive(req, "store");
+      if (!jstore)
+         primitive_store = 0;
+      else if (cJSON_IsString(jstore) && strcmp(jstore->valuestring, "user") == 0)
+         primitive_store = 0;
+      else if (cJSON_IsString(jstore) && strcmp(jstore->valuestring, "kb") == 0)
+         primitive_store = 1;
+      else if (cJSON_IsString(jstore) && strcmp(jstore->valuestring, "all") == 0)
+         primitive_store = 2;
+      else
+      {
+         cJSON_Delete(req);
+         snprintf(resp, (size_t)cap,
+                  "{\"error\":{\"message\":\"native primitive store must be user, kb, or "
+                  "all\",\"type\":\"invalid_request_error\"}}");
+         return 400;
+      }
+   }
+
+   int store_selection = primitive ? primitive_store : server_memory_store_selection(req);
+   if (!primitive && store_selection < 0)
    {
       cJSON_Delete(req);
       snprintf(resp, (size_t)cap,
                "{\"status\":\"error\",\"message\":\"memory store must be user or kb\"}");
       return 400;
    }
-   if (primitive && store_selection != 0)
+
+   if (primitive && (primitive_store == 0 || primitive_store == 2))
    {
+      char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
+      if (!local)
+      {
+         cJSON_Delete(req);
+         snprintf(resp, (size_t)cap,
+                  "{\"status\":\"error\",\"message\":\"user memory module unavailable\"}");
+         return 502;
+      }
+      int status = server_http_declared_status(local);
+      if (status != 200)
+      {
+         cJSON_Delete(req);
+         snprintf(resp, (size_t)cap, "%s", local);
+         free(local);
+         return status ? status : 502;
+      }
+      cJSON *envelope = cJSON_Parse(local);
+      cJSON *recall = envelope ? cJSON_GetObjectItemCaseSensitive(envelope, "recall") : NULL;
+      cJSON *user_rows = server_native_primitive_rows(recall);
+      cJSON_Delete(envelope);
+      free(local);
+      if (!user_rows)
+      {
+         cJSON_Delete(req);
+         snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
+         return 502;
+      }
+
+      cJSON *kb_rows = NULL;
+      if (primitive_store == 2)
+      {
+         char project[MAX_PATH_LEN] = "";
+         char workspace[MAX_PATH_LEN] = "";
+         const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "project");
+         const cJSON *jw = cJSON_GetObjectItemCaseSensitive(req, "workspace");
+         const cJSON *jc = cJSON_GetObjectItemCaseSensitive(req, "cwd");
+         if (cJSON_IsString(jp))
+            snprintf(project, sizeof(project), "%s", jp->valuestring);
+         if (cJSON_IsString(jw))
+            snprintf(workspace, sizeof(workspace), "%s", jw->valuestring);
+         if ((!project[0] || !workspace[0]) && cJSON_IsString(jc) && jc->valuestring[0])
+         {
+            char resolved_project[MAX_PATH_LEN] = "";
+            char resolved_workspace[MAX_PATH_LEN] = "";
+            if (workspace_repo_identity(jc->valuestring, resolved_project, sizeof(resolved_project),
+                                        resolved_workspace, sizeof(resolved_workspace)) == 0)
+            {
+               if (!project[0])
+                  snprintf(project, sizeof(project), "%s", resolved_project);
+               if (!workspace[0])
+                  snprintf(workspace, sizeof(workspace), "%s", resolved_workspace);
+            }
+         }
+         int include_all =
+             (!project[0] && !workspace[0] && (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) != 0);
+         if (include_all || project[0] || workspace[0])
+         {
+            kb_client_memory_scope_context_set(workspace, project, include_all);
+            char *kj = kb_client_memory_recall_shared_json(hint, limit_tokens, session_start);
+            kb_client_memory_scope_context_clear();
+            if (kj && server_http_declared_status(kj) == 200)
+            {
+               cJSON *kenv = cJSON_Parse(kj);
+               kb_rows = server_native_primitive_rows_from_envelope(kenv);
+               cJSON_Delete(kenv);
+            }
+            free(kj);
+         }
+      }
       cJSON_Delete(req);
-      snprintf(resp, (size_t)cap,
-               "{\"error\":{\"message\":\"native primitive requires personal "
-               "memory\",\"type\":\"invalid_request_error\"}}");
-      return 400;
+
+      cJSON *rows = kb_rows ? server_native_primitive_merge_rows(user_rows, kb_rows) : user_rows;
+      if (kb_rows)
+      {
+         cJSON_Delete(user_rows);
+         cJSON_Delete(kb_rows);
+      }
+      int valid = rows != NULL;
+      cJSON *out = valid ? cJSON_CreateObject() : NULL;
+      if (!out)
+         valid = 0;
+      if (out)
+      {
+         cJSON_AddNumberToObject(out, "schema", 1);
+         cJSON_AddItemToObject(out, "records", rows);
+         rows = NULL;
+         char *wire = cJSON_PrintUnformatted(out);
+         if (wire && strlen(wire) < (size_t)cap)
+            snprintf(resp, (size_t)cap, "%s", wire);
+         else
+            valid = 0;
+         free(wire);
+      }
+      cJSON_Delete(rows);
+      cJSON_Delete(out);
+      if (!valid)
+      {
+         snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
+         return 502;
+      }
+      return 200;
    }
+
    if (!store_selection)
    {
       char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
@@ -324,38 +456,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          return 502;
       }
       int status = server_http_declared_status(local);
-      if (primitive && status == 200)
-      {
-         cJSON *envelope = cJSON_Parse(local);
-         cJSON *recall = envelope ? cJSON_GetObjectItemCaseSensitive(envelope, "recall") : NULL;
-         cJSON *rows = server_native_primitive_rows(recall);
-         int valid = rows != NULL;
-         cJSON *out = valid ? cJSON_CreateObject() : NULL;
-         if (!out)
-            valid = 0;
-         if (out)
-         {
-            cJSON_AddNumberToObject(out, "schema", 1);
-            cJSON_AddItemToObject(out, "records", rows);
-            rows = NULL;
-            char *wire = cJSON_PrintUnformatted(out);
-            if (wire && strlen(wire) < (size_t)cap)
-               snprintf(resp, (size_t)cap, "%s", wire);
-            else
-               valid = 0;
-            free(wire);
-         }
-         cJSON_Delete(rows);
-         cJSON_Delete(out);
-         cJSON_Delete(envelope);
-         free(local);
-         if (!valid)
-         {
-            snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
-            return 502;
-         }
-         return 200;
-      }
       snprintf(resp, (size_t)cap, "%s", local);
       free(local);
       return status ? status : 502;
@@ -369,6 +469,9 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(req, "cwd");
    const cJSON *jscope = cJSON_GetObjectItemCaseSensitive(req, "scope");
    int include_all = cJSON_IsString(jscope) && strcmp(jscope->valuestring, "all") == 0;
+   if (primitive && !include_all && !cJSON_IsString(jp) && !cJSON_IsString(jw) &&
+       !cJSON_IsString(jc) && (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) != 0)
+      include_all = 1;
    if (include_all && (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) == 0)
    {
       cJSON_Delete(req);
@@ -413,8 +516,39 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                "error\"}}");
       return 502;
    }
-   snprintf(resp, (size_t)cap, "%s", j);
    int status = server_http_declared_status(j);
+   if (primitive && status == 200)
+   {
+      cJSON *envelope = cJSON_Parse(j);
+      cJSON *rows = server_native_primitive_rows_from_envelope(envelope);
+      cJSON_Delete(envelope);
+      free(j);
+      int valid = rows != NULL;
+      cJSON *out = valid ? cJSON_CreateObject() : NULL;
+      if (!out)
+         valid = 0;
+      if (out)
+      {
+         cJSON_AddNumberToObject(out, "schema", 1);
+         cJSON_AddItemToObject(out, "records", rows);
+         rows = NULL;
+         char *wire = cJSON_PrintUnformatted(out);
+         if (wire && strlen(wire) < (size_t)cap)
+            snprintf(resp, (size_t)cap, "%s", wire);
+         else
+            valid = 0;
+         free(wire);
+      }
+      cJSON_Delete(rows);
+      cJSON_Delete(out);
+      if (!valid)
+      {
+         snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
+         return 502;
+      }
+      return 200;
+   }
+   snprintf(resp, (size_t)cap, "%s", j);
    free(j);
    return status ? status : 502;
 }

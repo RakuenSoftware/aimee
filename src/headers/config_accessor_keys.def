@@ -254,6 +254,7 @@ CONFIG_NUMBER(memory_prospective_max_matches, int, "memory_prospective_max_match
 CONFIG_NUMBER(memory_recall_enabled, int, "memory_recall_enabled", 0)
 CONFIG_NUMBER(memory_recall_limit_tokens_session, int, "memory_recall_limit_tokens_session", 0)
 CONFIG_NUMBER(memory_recall_limit_tokens_turn, int, "memory_recall_limit_tokens_turn", 0)
+CONFIG_NUMBER(memory_turn_ingest_enabled, int, "memory_turn_ingest_enabled", 1)
 CONFIG_NUMBER(model_meta_capability_routing, int, "model_meta_capability_routing", 0)
 CONFIG_NUMBER(module_delegates, int, "module_delegates", 0)
 CONFIG_NUMBER(module_economizer, int, "module_economizer", 0)

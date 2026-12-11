@@ -73,6 +73,47 @@ int main(void)
    assert(server_native_primitive_rows(recall) == NULL);
    cJSON_Delete(recall);
    assert(server_native_primitive_rows(NULL) == NULL);
-   puts("native primitive projection: overlap, exact IDs, conflicts, cap and malformed views pass");
+
+   /* Envelope extraction: recall, flat records, flat facts, and merge. */
+   cJSON *env_recall = cJSON_CreateObject();
+   cJSON *r1 = view();
+   add(r1, "identity", "owner-a", "1", "1", "user fact");
+   cJSON_AddItemToObject(env_recall, "recall", r1);
+   cJSON *p_rows = server_native_primitive_rows_from_envelope(env_recall);
+   assert(p_rows && cJSON_GetArraySize(p_rows) == 1);
+   cJSON_Delete(env_recall);
+
+   cJSON *env_kb = cJSON_Parse("{\"facts\":["
+                               "{\"id\":1,\"content\":\"user "
+                               "fact\",\"version\":{\"schema_version\":1,\"owner_id\":\"owner-a\","
+                               "\"record_id\":\"1\",\"record_revision\":\"1\"}},"
+                               "{\"id\":2,\"content\":\"kb "
+                               "fact\",\"version\":{\"schema_version\":1,\"owner_id\":\"owner-b\","
+                               "\"record_id\":\"2\",\"record_revision\":\"4\"}}"
+                               "]}");
+   cJSON *k_rows = server_native_primitive_rows_from_envelope(env_kb);
+   assert(k_rows && cJSON_GetArraySize(k_rows) == 2);
+   cJSON_Delete(env_kb);
+
+   cJSON *merged = server_native_primitive_merge_rows(p_rows, k_rows);
+   assert(merged && cJSON_GetArraySize(merged) == 2);
+   cJSON_Delete(merged);
+
+   /* Graceful degrade when secondary (peer/KB) is NULL. */
+   merged = server_native_primitive_merge_rows(p_rows, NULL);
+   assert(merged && cJSON_GetArraySize(merged) == 1);
+   cJSON_Delete(merged);
+
+   /* Conflict between primary and secondary must fail closed. */
+   cJSON *conflict =
+       cJSON_Parse("[{\"id\":1,\"content\":\"tampered\",\"version\":{\"schema_version\":1,\"owner_"
+                   "id\":\"owner-a\",\"record_id\":\"1\",\"record_revision\":\"1\"}}]");
+   assert(server_native_primitive_merge_rows(p_rows, conflict) == NULL);
+   cJSON_Delete(conflict);
+   cJSON_Delete(p_rows);
+   cJSON_Delete(k_rows);
+
+   puts("native primitive projection: overlap, exact IDs, conflicts, cap, envelope, merge and "
+        "malformed views pass");
    return 0;
 }

@@ -2753,7 +2753,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "755c9ff46e1f8e18efb79b7f88ffedc7f3ea3115c64915071a6766687e8cd03c",
+      "sha256": "c6fca6352c1bb7b7b4ceab6219c28cec1bb336d363993fb784c854ec550496f2",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2765,7 +2765,7 @@
           "sha256": "1c4cba0637c22fafacd2d79f9b7919b49e7b3203e7711ea8867ba13a0fbde2b7"
         }
       ],
-      "boundary_review": "PR #3098: a KB-less Server answers the KB-only memory dashboard with a typed kb_required error instead of an outage; personal memory routing, policy and symbols are unchanged."
+      "boundary_review": "PR #3192: extends /v1/native/primitive with store=user|kb|all (graceful personal-only degrade when no peer KB is attached) and wires non-primitive recall turns into server_memory_ingest_turn; memory ownership and KB transport symbols are unchanged."
     },
     "src/server/server_dispatch_defs_data.h": {
       "disposition": "protocol-catalog",
@@ -3014,7 +3014,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "e5ce6e546adedf7b9d967500b671905b6e56b4a46e96df603b9239397aa7c3dd",
+      "sha256": "0fc49faf617d7665d97020f3948cd08b6f540591e6023297526a3c4a2babf920",
       "boundary_review": "PR #3098: `memory read` on a Server assembles context from the existing personal recall host adapter (server_user_memory_recall_json) instead of always asking a KB; `--store kb` keeps the KB path. The recall task_hint is clamped to the module's 4096-byte limit. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
       "source_revisions": [
         {
@@ -3569,7 +3569,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "57ea18d0676b622fefdfd4b91f8537a547f47403a0850d340608b7fbf83c4353",
+      "sha256": "fae9b0b82f5988f43280f9564dcae00c590626d7ff6a1d8b2edcc21a03328381",
       "boundary_review": "PR #3098: fixtures for personal `memory read` routing and the task_hint clamp; test-only.",
       "source_revisions": [
         {
