@@ -2446,8 +2446,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "b5c76628b04ce73e29d860369109e149788eb192f4288eac8b7fae95da12d343",
-      "boundary_review": "Allows gemini cli_kind in agent_run_native_request_for_role alongside claude, codex, and acp. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
+      "sha256": "8aa4834f6fc106b92118a19b9aeb27c36f76a96d7ad34601cf7771b8201b1762",
+      "boundary_review": "Routes provider-cli agents through agent_execute_with_tools_for_role/agent_execute_request_with_tools even when use_tools is 0, and allows gemini cli_kind in agent_run_native_request_for_role. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
       "source_revisions": [
         {
           "disposition": "host-context",

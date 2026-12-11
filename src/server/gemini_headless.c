@@ -472,11 +472,11 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    {
       close(pipefd[0]);
       dup2(pipefd[1], STDOUT_FILENO);
+      dup2(pipefd[1], STDERR_FILENO);
       int devnull = open("/dev/null", O_RDWR);
       if (devnull >= 0)
       {
          dup2(devnull, STDIN_FILENO);
-         dup2(devnull, STDERR_FILENO);
          close(devnull);
       }
       close(pipefd[1]);
@@ -501,6 +501,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    uint64_t deadline = gemini_mono_ms() + (uint64_t)timeout_ms;
 
    gemini_headless_state_t st = {0};
+   char err_hint[512] = "";
    char *lbuf = NULL;
    size_t llen = 0, lcap = 0;
    int timed_out = 0;
@@ -554,7 +555,14 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       while ((nl = strchr(start, '\n')) != NULL)
       {
          *nl = '\0';
-         (void)gemini_headless_parse_line(start, &st);
+         if (gemini_headless_parse_line(start, &st) != 0)
+         {
+            const char *s = start;
+            while (*s == ' ' || *s == '\t' || *s == '\r')
+               s++;
+            if (*s)
+               snprintf(err_hint, sizeof(err_hint), "%s", s);
+         }
          if (!bound && st.session_id[0] && cfg->bind_session)
          {
             bound = 1;
@@ -570,7 +578,16 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
          lbuf[llen] = '\0';
    }
    if (llen > 0 && lbuf)
-      (void)gemini_headless_parse_line(lbuf, &st);
+   {
+      if (gemini_headless_parse_line(lbuf, &st) != 0)
+      {
+         const char *s = lbuf;
+         while (*s == ' ' || *s == '\t' || *s == '\r')
+            s++;
+         if (*s)
+            snprintf(err_hint, sizeof(err_hint), "%s", s);
+      }
+   }
    free(lbuf);
    close(pipefd[0]);
 
@@ -604,8 +621,16 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    int exit_ok = WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0;
    if ((!exit_ok || (st.saw_result && !st.result_ok)) && (!st.response || !st.response[0]))
    {
-      snprintf(out->error, sizeof(out->error), "%s",
-               st.error[0] ? st.error : "gemini CLI exited with error");
+      if (st.error[0])
+         snprintf(out->error, sizeof(out->error), "%s", st.error);
+      else if (WIFEXITED(wstatus) && err_hint[0])
+         snprintf(out->error, sizeof(out->error), "gemini CLI exited with status %d: %s",
+                  WEXITSTATUS(wstatus), err_hint);
+      else if (WIFEXITED(wstatus))
+         snprintf(out->error, sizeof(out->error), "gemini CLI exited with status %d",
+                  WEXITSTATUS(wstatus));
+      else
+         snprintf(out->error, sizeof(out->error), "gemini CLI exited with error");
       gemini_headless_state_free(&st);
       return -1;
    }
