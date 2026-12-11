@@ -1,23 +1,28 @@
 # Synthesis sidecar throughput validation
 
-- **State:** PENDING. Residual scope only.
-- **Archived parent:**
-  [`synthesis-sidecar-and-embedder-axis.md`](../done/synthesis-sidecar-and-embedder-axis.md).
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Archived parent:** [`synthesis-sidecar-and-embedder-axis.md`](../done/synthesis-sidecar-and-embedder-axis.md)
 
 ## Delivered foundation
 
-Synthesis is an independently published, baked-model, mTLS-protected sidecar. The managed wizard and
-compose path deploy it without rebuilding or recreating the data-bearing KB image.
+Synthesis is now an independently published, baked-model, mTLS-protected sidecar (`Dockerfile.llm`) in two shipped variants (`aimee-llm-e2b` at `qat-UD-Q4_K_XL` and `aimee-llm-e4b` at `UD-Q6_K_XL`), deployed via `compose.yaml` / `compose.kb.yaml` (`profiles: [synthesis]`) with stunnel mTLS termination and `SYNTHESIS_ENDPOINT` routing. The old in-container KB synthesis image has been retired; `Dockerfile.server` carries no llama.cpp or weights.
 
 ## Remaining work
 
-Measure the cost of the container-network plus mTLS hop against the former in-container loopback path
-for E2B and E4B after model warm-up. Separate handshake, transport, prompt evaluation, and generation
-time, and report steady-state throughput rather than wall-clock startup.
+Measure the steady-state overhead of the container-network + stunnel mTLS hop against direct in-sidecar loopback (`127.0.0.1` inside `aimee-llm`) for both shipped variants (`aimee-llm-e2b` at `qat-UD-Q4_K_XL` and `aimee-llm-e4b` at `UD-Q6_K_XL`) after model warm-up. Separate:
 
-## Acceptance
+- TLS/mTLS handshake time (new connection vs keep-alive);
+- container-network + stunnel transport overhead;
+- prompt evaluation throughput (prompt tok/s); and
+- generation throughput (gen tok/s) at the shipped quants (closing the gap noted in [`docs/SYNTHESIS_MODELS.md`](../../SYNTHESIS_MODELS.md), where CPU throughput figures are currently carried over from Q8_0 `llama-bench`).
 
-A reproducible benchmark records hardware, images/digests, prompt corpus, concurrency, warm-up,
-latency percentiles, and tokens/second for both paths. The result states an explicit acceptable
-regression budget or creates a focused performance follow-up when it is exceeded.
+## Ownership and Module Doctrine alignment
 
+- Benchmark harness, corpus fixtures, and result reporting belong to the `benchmarks` domain (`benchmarks/` and `docs/BENCHMARKS.md`).
+- Measurement must follow [`docs/BENCHMARKS.md`](../../BENCHMARKS.md) reporting rules (commit, dirty state, hardware, image digests, quant, slots, warmup, concurrency, latency percentiles, and raw machine artifacts).
+
+## Acceptance criteria
+
+- A reproducible benchmark script and committed result artifact record host CPU/GPU/RAM, exact `aimee-llm-e2b` and `aimee-llm-e4b` image digests and shipped quants, prompt corpus, concurrency, warm-up, p50/p95/p99 latency breakdown (handshake, transport, prompt eval, generation), and steady-state tok/s for both loopback and stunnel mTLS paths.
+- The report updates or cross-links [`docs/SYNTHESIS_MODELS.md`](../../SYNTHESIS_MODELS.md) with measured shipped-quant throughput figures and states an explicit acceptable mTLS-hop regression budget (or opens a focused performance follow-up if exceeded).

@@ -1,189 +1,81 @@
-# Proposal: One governance policy surface: posture profiles, gate completion, and oversight defaults
+# Proposal: One governance policy surface — posture profiles, gate completion, and oversight controls
 
-- **State:** PENDING. Part 2 of the three-part governance arc
-  ([attestable enforcement](governance-attestable-enforcement.md) + this +
-  [agent identity & artifact trust](governance-agent-identity-and-artifact-trust.md)).
-- **Origin:** autonomous overnight governance deep-dive commissioned by JBailes,
-  2026-07-13.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Origin:** Governance arc Part 2 (commissioned 2026-07-13; refreshed 2026-12-11 for shipped defaults and Go-module ownership).
+- **Arc companions:** [`governance-attestable-enforcement.md`](governance-attestable-enforcement.md) (Part 1), [`governance-agent-identity-and-artifact-trust.md`](governance-agent-identity-and-artifact-trust.md) (Part 3).
+- **Builds on:** [`governance-decision-records-and-action-audit.md`](../done/governance-decision-records-and-action-audit.md), `docs/ORG_GOVERNANCE.md`.
 - **Charter roles:** Enforce / Gate-Promote / Classify-Score.
-- **Relation to prior work:** the done
-  [governance-decision-records-and-action-audit](../done/governance-decision-records-and-action-audit.md)
-  proposal declared policy consolidation a non-goal *"until a concrete need
-  appears."* The need has appeared: autonomous execution is now default-on
-  (`wfe_live_forge_enabled = 1`, operator ruling 2026-07-13, `src/modules/config/config.c:811`;
-  triggers default `mode: "autonomous"`, `src/modules/config/config_trigger.c:13`) while the
-  defensive gates that should envelop it are default-off, shadow-mode, or wired
-  into a single call site.
 
-## Thesis
+## Current codebase baseline (what already shipped)
 
-aimee's individual controls are strong; its *posture* is incoherent. Verified
-defaults as of today (`src/modules/config/config.c` initializer unless noted):
+Several hazards from the 2026-07-13 draft have already been fixed in the current checkout:
 
-| Control | Default | The problem |
-| --- | --- | --- |
-| `wfe_live_forge_enabled` | **ON** | autonomous PR/merge ops on by default (bounded by the merge-target rail) |
-| trigger `mode` | **`autonomous`** | watch-dir content starts hands-off runs with no default human gate |
-| `integrity_enabled` (injection/poison gate) | **OFF** (`:698`) | the one deterministic anti-injection control is inert |
-| `integrity_dry_run` | **ON** (`:699`) | even when enabled it only shadows |
-| integrity gate wiring | **one call site** (`src/modules/learning/learning_router.c:419`) | KB ingest, memory writes, webchat, and (critically) watch-dir trigger content are unscreened |
-| `guardrails_blast_radius_advisory_enabled` | **OFF** (`:756`) | blast-radius advisory never fires |
-| `audit_worm_enabled` | **OFF** | tamper-evident audit idles (Part 1, A1) |
-| TCP rate limit | 0 = **unlimited** (`src/server/server_http.c:1000`) | no default backpressure on a bearer |
+- **`wfe_live_forge_enabled` is now default-OFF** (`docs/gen/configuration.md`, `src/headers/wfe_live_forge.h:4`, `src/server/wfe_live_delegate.c:547`). Live forge requires explicit operator opt-in and re-checks the merge-target rail on every operation.
+- **Centralized integrity ingress (`src/integrity_ingress.c`) is wired** across learning (`src/modules/learning/learning_router.c`), KB PDF and document ingest (`src/kb/kb_doc_pdf.c`, `src/kb/kb_ingest_workers.c`), memory recall (`src/modules/kb_client/kb_client_memory.c`, `src/server/server_memory.c`), and ingress preinjection (`src/server/ingress_preinject.c`).
+- **Proposal-trigger kill switch exists** (`test_scan_proposals_honors_autonomy_kill_switch` in `src/tests/test_trigger.c`).
+- **Org-level budgets, rate limits, and spend reporting exist on KB** (`docs/ORG_GOVERNANCE.md`: `aimee-kb budget set/show`, `aimee-kb rate set/show`, `aimee-kb spend`).
 
-Each flag is individually defensible; the combination, *autonomy on, defenses
-off*, is not a posture anyone would choose on purpose. An operator cannot
-reasonably be asked to know twelve flags and their interactions. The unit an
-operator reasons about is a **profile**; the unit a reviewer audits is the
-**mapping table from profile to flags**; the unit the chain records (Part 1, A3)
-is the **policy revision** that mapping produces.
+## Remaining gaps
 
-This is also the industry's converged shape: declarative policy with
-`allow / deny / require_approval` verdicts, fail-closed evaluation, a default
-action, and staged rollout, evaluated *outside the agent's reasoning loop*.
-aimee has every mechanism (verdict choke points, HMAC human gates, staged
-enforcement dials, park/resume); it lacks the single surface that composes them.
+Operators still configure individual defensive flags piecemeal rather than through one auditable posture surface, and key runtime oversight controls remain incomplete:
 
-## Deltas
+1. **No unified posture profile (`governance.profile`) (B1).** There is no single `observe | standard | hardened` defaults layer expanding to a pinned, golden-tested table of flags and feeding Part 1's `policy_rev` / `policy.snapshot`.
+2. **Integrity-gate coverage and staging remain incomplete on remaining ingresses (B2).** Watch-dir trigger materialization (with QUARANTINE → forced `interactive` mode), webchat inbound attachments/pastes, and Server personal memory writes (`server-go/modules/memory`) need consistent `integrity_ingress_decide` / Go policy staging with a fenced-code/quotation carve-out for documentation/proposals.
+3. **No first-class `require_approval` action verdict wired end-to-end (B3).** Go `execution-policy` (`docs/modules/execution-policy.md`, principal `17`, event `8449`) supports typed `allow | deny | approval` verdicts in its contract, but legacy `pre_tool_check` callers and workflow/hook paths do not uniformly route `approval_required` into `aimee-wfe` human-gate parking or synchronous hook retry guidance.
+4. **No fleet-wide operator autonomy kill switch or server-side rolling spend gate (B4).** There is no single `aimee autonomy stop / resume` command that parks all running autonomous workflows, disarms triggers, revokes active delegate job leases, and writes a chained `autonomy.stop` WORM row; nor a Server-side rolling spend ledger that transitions to `require_approval` / park across runs (complementing KB org budgets).
 
-### B1: Governance profiles: `observe | standard | hardened`
+## Module Doctrine ownership
 
-One config key, `governance.profile`, expanding to a **pinned, published table**
-of the flags above (plus Part 1's audit flags). Explicit per-flag settings always
-win (profile = defaults layer, not a lock). Sketch:
+- **Go `governance`** (`server-go/modules/governance`) and **Go `config`** (`server-go/modules/config`) own the `governance.profile` expansion table, override resolution, and `policy_rev` / `policy.snapshot` emission.
+- **Go `execution-policy`** (`server-go/modules/execution-policy`, principal `17`, event `8449`) owns `allow | deny | require_approval` action verdicts, blast-radius enforcement thresholds, and externalization gating.
+- **Go `workflows` (`aimee-wfe`)** owns parking `approval_required` work items behind `gate.human` and enforcing `autonomy stop / resume` across active runs.
+- **C resource plane and hooks** (`src/server/`, `src/cmd_hooks.c`) mechanically apply the Go verdict and surface synchronous approval instructions without owning policy decisions.
 
-| Flag | observe | standard | hardened |
+## Remaining deliverables
+
+### B1: Governance profiles (`observe | standard | hardened`)
+
+Add `governance.profile` as a defaults layer (explicit per-flag overrides always win) expanding to a pinned, golden-tested table:
+
+| Control | `observe` (default) | `standard` | `hardened` |
 | --- | --- | --- | --- |
 | `audit_worm_enabled` | on (dual-write) | on (authoritative) | on (authoritative, fail-closed) |
-| `integrity_enabled` / `dry_run` | on / shadow | on / enforce for block-severity non-user content | on / enforce |
-| trigger `mode` default | autonomous | interactive unless the workflow declares a human/roundtable gate before externalization | interactive |
-| `wfe_live_forge_enabled` | on | on (rail-bounded) | on, but every forge op behind `gate.human` |
-| blast radius | advisory | advisory | enforce (block over threshold, operator override) |
-| native-gate stage (`AIMEE_WORKFLOW_ENFORCE_STAGE`) | advisory | soft | hard |
-| TCP rate limit | unlimited | sane non-zero default | sane non-zero default |
+| Integrity ingress mode | on / shadow | on / enforce block-severity non-user content | on / enforce |
+| Trigger `mode` default | interactive (or explicit rule) | interactive unless workflow declares pre-externalization gate | interactive |
+| `wfe_live_forge_enabled` | off (explicit opt-in) | off (rail-bounded when enabled) | off (every forge op behind `gate.human` when enabled) |
+| Blast-radius check | advisory | advisory | enforce (block over threshold; `require_approval`) |
+| Native-gate stage | advisory | soft | hard |
+| Remote bearer rate limit | configurable | non-zero default | strict non-zero default |
 
-The active profile + resolved flag set becomes Part 1's `policy_rev` /
-`policy.snapshot`, so every chained verdict names the posture that produced it.
-Default ships `observe` (today's behavior, made honest), with `standard` the
-documented recommendation; flipping the *default* to `standard` is a later,
-separately-decided operator ruling recorded as a `decision_log` entry.
+Profile + effective flags hash to Part 1's `policy_rev` and emit a `policy.snapshot` WORM row on load/reload.
 
-### B2: Integrity-gate completion (wire the gate where content actually enters)
+### B2: Integrity-gate completion
 
-`integrity_gate_check()` already classifies MEMORY_RESET / IDENTITY_OVERRIDE /
-AUTHORITY_CLAIM / INSTRUCTION_INJECTION / ENCODED_PAYLOAD with source-sensitive
-ACCEPT/QUARANTINE/REJECT (`src/integrity_gate.c:247-315`) and is obfuscation-
-normalizing. It guards one path. Wire it, staged shadow→enforce per source, into:
+- Wire watch-dir trigger materialization so `REJECT` parks the item with verdict metadata and `QUARANTINE` forces `mode: interactive`.
+- Screen Server/KB memory writes at the Go `memory` mutation boundary (complementing [`proposal-evidence-provenance-tiers.md`](proposal-evidence-provenance-tiers.md)) and webchat inbound attachments (`web` source class).
+- Add an allowlisted fenced-code/quotation carve-out before enforcing on documentation/proposal watch-dirs, and emit `ingest.integrity` WORM rows for every verdict.
 
-1. **Trigger content materialization** (`trigger_scheduler` watch-dir/proposals
-   sources). The highest-value site: a `.md` dropped in a watched dir is today
-   an unscreened instruction channel into a default-on autonomous forge pipeline.
-   Source class `document`; REJECT parks the work item with the verdict attached
-   (human sees *why* in webchat), QUARANTINE forces `mode: interactive` for that
-   item regardless of rule mode.
-2. **Memory/KB write path**: at the `memory_fact_gate` seam so agent- and
-   delegate-sourced memory is screened before persistence (complements, does not
-   replace, the pending
-   [evidence provenance tiers](proposal-evidence-provenance-tiers.md). That
-   proposal decides *how much a stored memory is trusted*; this one decides
-   *whether hostile content is stored at all*).
-3. **KB document ingest** ahead of the Normalize stage (the pending
-   [org-data connectors](org-data-connectors-and-source-ingestion.md) intake
-   inherits the same seam when it lands).
-4. **Webchat inbound attachments/pastes** as source class `web` (user-typed chat
-   stays `user_stated`, the gate's source model already distinguishes this).
-5. **Retrieved-content assembly (recall injection)**: shadow-only in v1:
-   annotate, never block, so a poisoned stored memory is at least *flagged* at
-   the point it re-enters a context window.
+### B3: First-class `require_approval` verdict
 
-Every verdict emits an `ingest.integrity` chain row (Part 1, A2). The gate stays
-deterministic and fail-open in `observe`, fail-closed for REJECT in
-`standard`/`hardened`.
+- Wire Go `execution-policy`'s `approval_required` verdict across all delegate, workflow, and hook callers.
+- **Workflow/delegate paths:** park in `aimee-wfe` (`pending_human`), resume only upon a verified human approval decision (`gate.approve` WORM row).
+- **Interactive primary hooks:** return structured deny-with-instruction JSON referencing the pending approval item in `runtime-web`; retry succeeds once approved.
 
-### B3: `require_approval` as a first-class verdict
+### B4: Operator autonomy kill switch and rolling spend ceiling
 
-Today's `pre_tool_check` contract is `0=allow / 1=rewrite / 2=block`
-(`src/modules/guardrails/guardrails.h:134`); human approval exists only as a workflow-graph
-node (`gate.human`, HMAC-signed, `src/modules/workflows/wfe_approval.c:217-237`). The
-missing verdict is **park-for-approval on a rule match**, the triad every
-surveyed policy layer converged on (`allow / deny / require_approval`), and
-OWASP ASI09's control shape.
-
-- New outcome `3=approval_required` from `pre_tool_check_inner`, produced by
-  rules (initially: the native-gate externalization classes under `standard`
-  where `hardened` would hard-deny; blast-radius over-threshold; forge ops under
-  `hardened` per B1).
-- **Workflow/delegate paths get true parking**: the engine already parks
-  `pending_human`, route the verdict there; resume re-runs the check with the
-  approval token attached, satisfied only by the existing HMAC gate. Approvals
-  land in the chain (`gate.approve` rows exist in the WORM action registry).
-- **Interactive primary paths get deny-with-instruction**: hooks are synchronous
-  and cannot park a foreign harness, so the PreToolUse deny JSON carries "this
-  action needs operator approval, approve in webchat (item N), then retry": the retry finds the approval recorded and allows; no new UI: the webchat gate
-  endpoint (`webchat/workflow.go:132`) is the approval surface.
-
-### B4: Autonomy oversight: containment, not just configuration
-
-- **Kill switch.** `aimee autonomy stop [--scope trigger|run|all]`: parks every
-  running autonomous work item at its next step boundary, disarms trigger rules,
-  and revokes outstanding delegate job leases (`db1_agent_job_take_lease` seam)
-  so parked work cannot be re-taken. Today's opt-outs are config flags and
-  per-op re-checks (`forge_allowed()`, `src/modules/workflows/wfe_live_forge.c:35-47`),
-good bounding rails, but there is no single operator action that *stops the
-  fleet now* and leaves a chain row (`autonomy.stop`) saying who stopped it and
-  what was parked. Restart is deliberate (`aimee autonomy resume`, distinct row).
-- **Cumulative spend ledger.** Caps exist per trigger (`max_spend_usd`), per
-  ensemble, per autonomy intake, but nothing accumulates spend per agent/scope
-  across runs. Add a rolling ledger (existing cost-accounting rows, summed per
-  principal/scope/day) with a soft ceiling → `require_approval` (B3) and a hard
-  ceiling → park. This converts cost from a per-run parameter into governance.
-- **Externalization always gated in `hardened`.** The union of the native gate's
-  externalization classes (`src/modules/workflows/wfe_native_gate.c:158-208`) and forge
-  ops is the "leaves the machine" set; `hardened` routes all of it through B3.
+- Add `aimee autonomy stop [--scope trigger|run|all]` and `aimee autonomy resume`: atomically disarms trigger rules, parks active autonomous `aimee-wfe` runs at the next step boundary, revokes active delegate job leases, and writes an `autonomy.stop` / `autonomy.resume` WORM row.
+- Add a rolling Server-side spend check (summing existing cost-accounting rows per principal/scope/day) with a soft ceiling → `require_approval` (B3) and a hard ceiling → park.
 
 ## Non-goals
 
-- **Policing un-mediated actors.** Deployment precondition (operator ruling
-  2026-07-13): properly configured clients route LLM traffic through aimee's
-  gateway and install the hooks. This proposal governs the mediated population;
-  discovering the unmediated one is Part 3's registry.
-- **A policy DSL / external policy engine (OPA/Cedar).** The decision cores stay
-  the existing C code; the profile is a defaults layer over flags that already
-  exist. A declarative rule language is a possible later surface, not v1.
-- **Replacing the merge-target rail or HMAC gates**: B1/B3/B4 compose them.
-- **LLM-based injection scoring.** The integrity gate stays deterministic;
-  semantic guardrails remain their own (existing, default-off) surface.
+- Replacing KB org-level team/project budgets and rate limits (`docs/ORG_GOVERNANCE.md`).
+- Introducing an external policy DSL (OPA/Cedar).
+- Policing unmediated direct-LLM clients (visibility belongs to Part 3's fleet registry).
 
-## Risks / honest limits
+## Acceptance criteria
 
-- **Profile ≠ security boundary.** A profile is configuration; an operator (or
-  anyone with config write access) can lower it. Part 1's `policy_rev` chain rows
-  make that *visible and provable*, which is the design: posture changes are
-  governed events, not silent drift.
-- **B2-1 false positives** on watch-dir proposals (a proposal *about* injection
-  patterns will trip the gate, this very document contains the category names).
-  QUARANTINE→interactive (not REJECT) is the default verdict for block-severity
-  `document` content precisely so a human adjudicates; patterns get an
-  allowlisted fenced-code/quotation carve-out before enforce mode.
-- **Approval fatigue.** `standard` gates only externalization + over-threshold
-  blast radius; if operators rubber-stamp, the answer is narrowing rules, not
-  removing the verdict. Approval latency parks work items, bounded by the
-  existing park/resume machinery, and `observe` keeps today's flow.
-- **Kill-switch scope.** `autonomy stop` stops aimee-managed work; it cannot
-  stop an external harness mid-Bash. That tier is OS isolation (Part 3 non-goal
-  discussion), stated, not implied away.
-
-## Tests
-
-- B1: profile expansion table golden-tested; explicit flag overrides win;
-  profile change → new `policy_rev` + `policy.snapshot` row.
-- B2: seeded hostile `.md` in a watch-dir → QUARANTINE → item parked interactive
-  with verdict attached + `ingest.integrity` row; same content as `user_stated`
-  chat → ACCEPT; fenced-code carve-out passes a proposal that *quotes* patterns.
-- B3: matching rule under `standard` → `approval_required` → parked item →
-  HMAC-approved resume → allow row referencing the approval; forged approval
-  fails; interactive primary gets the deny-with-instruction JSON and succeeds
-  after webchat approval.
-- B4: `autonomy stop` parks running items, disarms rules, revokes leases, writes
-  `autonomy.stop`; spend ledger crossing soft ceiling flips to
-  `approval_required`; hard ceiling parks.
+- **B1:** Golden tests verify `observe | standard | hardened` expansion; explicit overrides win; profile changes rotate `policy_rev` and emit `policy.snapshot`.
+- **B2:** Seeded hostile `.md` in a watch-dir triggers `QUARANTINE` → interactive park + `ingest.integrity` row; identical text from `user_stated` chat passes; fenced-code carve-out passes quoted patterns.
+- **B3:** Matching rule under `standard` returns `approval_required`, parks workflow/delegate execution, resumes only on verified human approval, rejects forged approval tokens, and returns retry instructions on synchronous hooks.
+- **B4:** `aimee autonomy stop` parks running autonomous items, disarms triggers, revokes leases, and writes `autonomy.stop`; crossing soft/hard spend ceilings triggers `require_approval` and park respectively.
