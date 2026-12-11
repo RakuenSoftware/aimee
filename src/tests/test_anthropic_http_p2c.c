@@ -24,12 +24,6 @@
 
 /* anthropic_http.c's write_error now logs aimee-internal error codes; this
  * minimal link stubs the logger like the other production deps below. */
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
 
 /* write_error's route-unresolved branch reads the per-turn auth-error channel;
  * stub returns "no explicit reason" for this minimal link. */

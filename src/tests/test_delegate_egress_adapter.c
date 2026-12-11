@@ -15,13 +15,6 @@
 #include "platform_test_util.h"
 #include "server/delegate_egress_adapter.h"
 
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
-
 static void test_rejects_non_unix_listener(void)
 {
    static const char head[] = "GET http://deb.debian.org/ HTTP/1.1\r\n\r\n";

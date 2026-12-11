@@ -55,13 +55,6 @@ static size_t g_reply_frame_len;
 static uint32_t g_event, g_stage, g_request_len;
 static ouro_module_call_result_t g_result = OURO_MODULE_CALL_OK;
 
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
-
 int obs_bus_module_available(uint32_t event_kind)
 {
    (void)event_kind;

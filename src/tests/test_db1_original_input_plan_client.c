@@ -12,12 +12,6 @@
 #include <string.h>
 #include <stdio.h>
 #include "log.h"
-void aimee_log(log_level_t l, const char *m, const char *fmt, ...)
-{
-   (void)l;
-   (void)m;
-   (void)fmt;
-}
 static unsigned char frame[8192];
 static uint32_t length, override_length;
 static int calls;

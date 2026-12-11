@@ -121,12 +121,6 @@ int server_module_memory_ready(void)
 {
    return 1;
 }
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
 int code_collect_discover_repos(const char *root, code_collect_repo_cb cb, void *ctx)
 {
    (void)root;
