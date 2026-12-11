@@ -2,6 +2,7 @@
 #include "server_state_internal.h"
 #include "aimee.h"
 #include "server.h"
+#include "server_native_primitive.h"
 #include "server_internal.h"
 #include "server_error_kind.h"
 #include "headers/module_commands.h"
@@ -972,11 +973,11 @@ char *server_user_memory_recall_native_json(const char *hint, int limit_tokens, 
    return user_memory_recall_json(hint, limit_tokens, session_start, &native_bytes);
 }
 
-#define TURN_INGEST_MIN_CHARS 24
-#define TURN_INGEST_MAX_TOTAL 1500
-#define TURN_INGEST_MAX_USER 750
+#define TURN_INGEST_MIN_CHARS     24
+#define TURN_INGEST_MAX_TOTAL     1500
+#define TURN_INGEST_MAX_USER      750
 #define TURN_INGEST_MAX_ASSISTANT 700
-#define TURN_INGEST_DEDUP_RING 256
+#define TURN_INGEST_DEDUP_RING    256
 
 static pthread_mutex_t g_turn_ingest_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_turn_ingest_ring[TURN_INGEST_DEDUP_RING];
@@ -1067,10 +1068,9 @@ static int turn_dedup_seen_or_insert(uint64_t hash)
 int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
                               const char *assistant_text)
 {
-   int enabled = g_turn_ingest_enabled_override >= 0
-                     ? (g_turn_ingest_enabled_override != 0)
-                     : (!config_memory_turn_ingest_enabled ||
-                        config_memory_turn_ingest_enabled() != 0);
+   int enabled = g_turn_ingest_enabled_override >= 0 ? (g_turn_ingest_enabled_override != 0)
+                                                     : (!config_memory_turn_ingest_enabled ||
+                                                        config_memory_turn_ingest_enabled() != 0);
    if (!enabled)
       return 0;
 

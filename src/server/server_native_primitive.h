@@ -20,4 +20,13 @@ cJSON *server_native_primitive_rows_from_envelope(const cJSON *envelope);
  * `secondary_rows` may be NULL (graceful degrade to primary-only). */
 cJSON *server_native_primitive_merge_rows(const cJSON *primary_rows, const cJSON *secondary_rows);
 
+/* Automatically ingest a completed user/chat turn into local memory (embedded
+ * via the configured embedder, e.g. bekko-a25m; no LLM required). Returns 1
+ * when stored, 0 when skipped (disabled, noise/short, slash command, or
+ * duplicate in the recent dedup ring). Non-fatal. */
+int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
+                              const char *assistant_text);
+void server_memory_ingest_set_enabled_override(int override_state);
+void server_memory_ingest_reset_dedup_for_test(void);
+
 #endif

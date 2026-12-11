@@ -2753,7 +2753,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "755c9ff46e1f8e18efb79b7f88ffedc7f3ea3115c64915071a6766687e8cd03c",
+      "sha256": "c6fca6352c1bb7b7b4ceab6219c28cec1bb336d363993fb784c854ec550496f2",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2765,7 +2765,7 @@
           "sha256": "1c4cba0637c22fafacd2d79f9b7919b49e7b3203e7711ea8867ba13a0fbde2b7"
         }
       ],
-      "boundary_review": "PR #3098: a KB-less Server answers the KB-only memory dashboard with a typed kb_required error instead of an outage; personal memory routing, policy and symbols are unchanged."
+      "boundary_review": "PR #3192: extends /v1/native/primitive with store=user|kb|all (graceful personal-only degrade when no peer KB is attached) and wires non-primitive recall turns into server_memory_ingest_turn; memory ownership and KB transport symbols are unchanged."
     },
     "src/server/server_dispatch_defs_data.h": {
       "disposition": "protocol-catalog",

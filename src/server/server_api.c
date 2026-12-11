@@ -386,9 +386,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          {
             char resolved_project[MAX_PATH_LEN] = "";
             char resolved_workspace[MAX_PATH_LEN] = "";
-            if (workspace_repo_identity(jc->valuestring, resolved_project,
-                                        sizeof(resolved_project), resolved_workspace,
-                                        sizeof(resolved_workspace)) == 0)
+            if (workspace_repo_identity(jc->valuestring, resolved_project, sizeof(resolved_project),
+                                        resolved_workspace, sizeof(resolved_workspace)) == 0)
             {
                if (!project[0])
                   snprintf(project, sizeof(project), "%s", resolved_project);
@@ -396,8 +395,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                   snprintf(workspace, sizeof(workspace), "%s", resolved_workspace);
             }
          }
-         int include_all = (!project[0] && !workspace[0] &&
-                            (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) != 0);
+         int include_all =
+             (!project[0] && !workspace[0] && (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) != 0);
          if (include_all || project[0] || workspace[0])
          {
             kb_client_memory_scope_context_set(workspace, project, include_all);

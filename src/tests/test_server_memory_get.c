@@ -1,4 +1,5 @@
 #include "aimee.h"
+#include "server/server_native_primitive.h"
 #include "cJSON.h"
 #include "kb_client.h"
 #include "server.h"
@@ -1333,10 +1334,9 @@ static void test_turn_ingest_pipeline(void)
    assert(store_calls == before + 1);
 
    /* Chat turn formats both user and assistant sides cleanly. */
-   assert(server_memory_ingest_turn("chat", "chat-7",
-                                    "What is the best Radiance quant for Qwen4-35B-A3B?",
-                                    "IQ6R with BF16 n-grams in host RAM hits 196 tok/s at c=1.") ==
-          1);
+   assert(server_memory_ingest_turn(
+              "chat", "chat-7", "What is the best Radiance quant for Qwen4-35B-A3B?",
+              "IQ6R with BF16 n-grams in host RAM hits 196 tok/s at c=1.") == 1);
    assert(store_calls == before + 2);
    content =
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
