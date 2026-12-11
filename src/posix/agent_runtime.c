@@ -747,8 +747,9 @@ static int agent_execute_with_tools_impl(const agent_t *agent, const agent_netwo
       }
       if (adapter)
       {
-         int owned_native =
-             !strcmp(adapter->cli_kind, "codex") || !strcmp(adapter->cli_kind, "claude");
+         int owned_native = !strcmp(adapter->cli_kind, "codex") ||
+                            !strcmp(adapter->cli_kind, "claude") ||
+                            !strcmp(adapter->cli_kind, "gemini");
          /* The server-owned SDK pipeline sends model traffic only through its
           * attested canonical gateway, where Go admits the actual rendered
           * bytes. It is not an unobservable external transport. Launch/source

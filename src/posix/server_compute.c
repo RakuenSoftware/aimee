@@ -823,6 +823,7 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
    int native = selected_agent && (!strcmp(selected_agent->cli_kind, "claude") ||
                                    !strcmp(selected_agent->cli_kind, "claude-code") ||
                                    !strcmp(selected_agent->cli_kind, "codex") ||
+                                   !strcmp(selected_agent->cli_kind, "gemini") ||
                                    !strcmp(selected_agent->cli_kind, "acp"));
    int rc;
    if (native && !cctx->ir_enabled)

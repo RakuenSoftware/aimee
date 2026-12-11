@@ -2250,7 +2250,7 @@ int agent_run_native_request_for_role(agent_config_t *config, const agent_t *sel
        (tools != 0 && tools != 1) || !request || !response || !out ||
        strcmp(selected->backend, "provider-cli") ||
        (strcmp(selected->cli_kind, "claude") && strcmp(selected->cli_kind, "codex") &&
-        strcmp(selected->cli_kind, "acp")) ||
+        strcmp(selected->cli_kind, "gemini") && strcmp(selected->cli_kind, "acp")) ||
        aimee_ir_request_admit(request))
       return -1;
    int previous = tl_force_no_tools, previous_limit = tl_native_turn_limit;

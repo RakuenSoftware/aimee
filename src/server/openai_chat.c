@@ -1554,7 +1554,9 @@ static int runs_handler(const char *body, char *resp, int cap)
       return 503;
    }
    const provider_cli_adapter_t *native = provider_cli_adapter_get(job->selected.cli_kind);
-   if (native && (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude")) &&
+   if (native &&
+       (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude") ||
+        !strcmp(native->cli_kind, "gemini")) &&
        (strcmp(job->selected.backend, AGENT_BACKEND_PROVIDER_CLI) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_CLI_STDIO) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_TMUX_CLI) == 0))

@@ -199,9 +199,11 @@ static void gemini_scrub_file(const char *path)
 }
 
 static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_t cred_cap,
-                                    char *err, size_t errlen)
+                                    char *settings_path, size_t settings_cap, char *err,
+                                    size_t errlen)
 {
    cred_path[0] = '\0';
+   settings_path[0] = '\0';
    char dir[512];
    snprintf(dir, sizeof(dir), "%s/.gemini", home_dir);
    if (platform_mkdir_p(dir, 0700) != 0 && access(dir, F_OK) != 0)
@@ -250,24 +252,123 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
       snprintf(err, errlen, "short write materializing gemini OAuth credentials");
       return -1;
    }
+   /* @google/gemini-cli >=0.73 requires selectedType="oauth-personal" in
+    * $HOME/.gemini/settings.json for headless (-p) mode to use oauth_creds.json. */
+   static const char settings_json[] =
+       "{\"security\":{\"auth\":{\"selectedType\":\"oauth-personal\"}}}\n";
+   snprintf(settings_path, settings_cap, "%s/settings.json", dir);
+   int sfd = open(settings_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+   if (sfd < 0)
+   {
+      gemini_scrub_file(cred_path);
+      cred_path[0] = '\0';
+      settings_path[0] = '\0';
+      snprintf(err, errlen, "could not write ephemeral gemini settings.json");
+      return -1;
+   }
+   size_t sn = sizeof(settings_json) - 1, soff = 0;
+   while (soff < sn)
+   {
+      ssize_t w = write(sfd, settings_json + soff, sn - soff);
+      if (w <= 0)
+      {
+         ok = 0;
+         break;
+      }
+      soff += (size_t)w;
+   }
+   close(sfd);
+   if (!ok)
+   {
+      unlink(settings_path);
+      settings_path[0] = '\0';
+      gemini_scrub_file(cred_path);
+      cred_path[0] = '\0';
+      snprintf(err, errlen, "short write materializing gemini settings.json");
+      return -1;
+   }
    return 0;
 }
 
 static void gemini_resolve_exe(const agent_t *ag, char *out, size_t cap)
 {
-   if (ag && ag->cli_cmd[0])
+   const char *cmd = (ag && ag->cli_cmd[0]) ? ag->cli_cmd : "gemini";
+   if (strchr(cmd, '/'))
    {
-      snprintf(out, cap, "%s", ag->cli_cmd);
+      snprintf(out, cap, "%s", cmd);
       return;
    }
    const char *home = getenv("AIMEE_HOME");
    if (home && home[0])
    {
-      snprintf(out, cap, "%s/.npm-global/bin/gemini", home);
+      snprintf(out, cap, "%s/.npm-global/bin/%s", home, cmd);
       if (access(out, X_OK) == 0)
          return;
    }
-   snprintf(out, cap, "gemini");
+   snprintf(out, cap, "%s", cmd);
+}
+
+static int gemini_buf_append(char **buf, size_t *len, size_t *cap, const char *text)
+{
+   if (!text || !text[0])
+      return 0;
+   size_t tlen = strlen(text);
+   size_t sep = (*len > 0) ? 2 : 0;
+   if (*len + sep + tlen + 1 > *cap)
+   {
+      size_t ncap = *cap ? *cap * 2 : 4096;
+      while (ncap < *len + sep + tlen + 1)
+         ncap *= 2;
+      char *tmp = realloc(*buf, ncap);
+      if (!tmp)
+         return -1;
+      *buf = tmp;
+      *cap = ncap;
+   }
+   if (sep)
+   {
+      (*buf)[(*len)++] = '\n';
+      (*buf)[(*len)++] = '\n';
+   }
+   memcpy(*buf + *len, text, tlen);
+   *len += tlen;
+   (*buf)[*len] = '\0';
+   return 0;
+}
+
+static char *gemini_prompt_from_request(const aimee_request_t *req)
+{
+   if (!req)
+      return NULL;
+   char *buf = NULL;
+   size_t len = 0, cap = 0;
+   for (int i = 0; i < req->n_system; i++)
+   {
+      if (req->system[i].type == AIMEE_BLK_TEXT && req->system[i].text && req->system[i].text[0])
+      {
+         if (gemini_buf_append(&buf, &len, &cap, req->system[i].text) != 0)
+         {
+            free(buf);
+            return NULL;
+         }
+      }
+   }
+   for (int i = 0; i < req->n_messages; i++)
+   {
+      const aimee_message_t *m = &req->messages[i];
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         if (m->blocks[j].type == AIMEE_BLK_TEXT && m->blocks[j].text && m->blocks[j].text[0])
+         {
+            if (gemini_buf_append(&buf, &len, &cap, m->blocks[j].text) != 0)
+            {
+               free(buf);
+               return NULL;
+            }
+         }
+      }
+   }
+   return buf;
 }
 
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
@@ -275,14 +376,19 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   if (!cfg || !cfg->agent || !cfg->user_prompt || !cfg->user_prompt[0])
+   char *owned_prompt = cfg ? gemini_prompt_from_request(cfg->canonical_request) : NULL;
+   const char *prompt =
+       (owned_prompt && owned_prompt[0]) ? owned_prompt : (cfg ? cfg->user_prompt : NULL);
+   if (!cfg || !cfg->agent || !prompt || !prompt[0])
    {
+      free(owned_prompt);
       snprintf(out->error, sizeof(out->error), "gemini headless call missing agent or prompt");
       return -1;
    }
 
    char tmp_home[256] = "";
    char cred_path[512] = "";
+   char settings_path[512] = "";
    int own_home = 0;
    if (cfg->home && cfg->home[0])
       snprintf(tmp_home, sizeof(tmp_home), "%s", cfg->home);
@@ -293,6 +399,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
                (rt && rt[0] == '/') ? rt : "/tmp");
       if (!mkdtemp(tmp_home))
       {
+         free(owned_prompt);
          snprintf(out->error, sizeof(out->error), "could not create ephemeral gemini home");
          return -1;
       }
@@ -301,9 +408,11 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    }
 
    int is_oauth = strcmp(cfg->agent->auth_type, "gemini-oauth") == 0;
-   if (is_oauth && gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), out->error,
-                                            sizeof(out->error)) != 0)
+   if (is_oauth &&
+       gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), settings_path,
+                                sizeof(settings_path), out->error, sizeof(out->error)) != 0)
    {
+      free(owned_prompt);
       if (own_home)
          rmdir(tmp_home);
       return -1;
@@ -316,7 +425,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    int ai = 0;
    argv[ai++] = exe;
    argv[ai++] = "-p";
-   argv[ai++] = cfg->user_prompt;
+   argv[ai++] = prompt;
    argv[ai++] = "--output-format";
    argv[ai++] = "stream-json";
    if (cfg->agent->model[0] && strcmp(cfg->agent->model, "default") != 0)
@@ -334,6 +443,9 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    int pipefd[2];
    if (pipe(pipefd) != 0)
    {
+      free(owned_prompt);
+      if (settings_path[0])
+         unlink(settings_path);
       gemini_scrub_file(cred_path);
       if (own_home)
          rmdir(tmp_home);
@@ -344,8 +456,11 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    pid_t pid = fork();
    if (pid < 0)
    {
+      free(owned_prompt);
       close(pipefd[0]);
       close(pipefd[1]);
+      if (settings_path[0])
+         unlink(settings_path);
       gemini_scrub_file(cred_path);
       if (own_home)
          rmdir(tmp_home);
@@ -459,10 +574,13 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    free(lbuf);
    close(pipefd[0]);
 
+   free(owned_prompt);
    int wstatus = 0;
    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR)
       ;
 
+   if (settings_path[0])
+      unlink(settings_path);
    gemini_scrub_file(cred_path);
    if (own_home)
    {

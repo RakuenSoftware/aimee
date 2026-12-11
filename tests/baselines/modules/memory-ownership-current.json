@@ -2446,8 +2446,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "74cd4ca2182bfdb307b8fb5a2523c56c6e55448c39750e33de5a3b208dcc06b3",
-      "boundary_review": "Native projection import refusal now reports the owner's first refusal kind already recorded in the request context (for example stale_context) instead of the generic source-release failure. Host-side error text only: no memory policy, recall, fallback or new memory symbol is introduced.",
+      "sha256": "b5c76628b04ce73e29d860369109e149788eb192f4288eac8b7fae95da12d343",
+      "boundary_review": "Allows gemini cli_kind in agent_run_native_request_for_role alongside claude, codex, and acp. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
       "source_revisions": [
         {
           "disposition": "host-context",
