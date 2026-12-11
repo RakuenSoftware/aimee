@@ -457,6 +457,14 @@ char *server_user_memory_recall_json(const char *hint, int limit_tokens, int ses
 char *server_user_memory_recall_native_json(const char *hint, int limit_tokens, int session_start,
                                             size_t native_bytes);
 cJSON *memory_store_command(const cJSON *req, memory_authority_t authority);
+/* Automatically ingest a completed user/chat turn into local memory (embedded
+ * via the configured embedder, e.g. bekko-a25m; no LLM required). Returns 1
+ * when stored, 0 when skipped (disabled, noise/short, slash command, or
+ * duplicate in the recent dedup ring). Non-fatal. */
+int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
+                              const char *assistant_text);
+void server_memory_ingest_set_enabled_override(int override_state);
+void server_memory_ingest_reset_dedup_for_test(void);
 cJSON *memory_user_mcp_supersede_command(const cJSON *req);
 cJSON *memory_list_command(const cJSON *req);
 cJSON *memory_get_command(cJSON *req);
