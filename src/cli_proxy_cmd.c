@@ -1,6 +1,7 @@
 /* CLI configuration and process lifetime for the shared model listener. */
 #include "cli_proxy.h"
 #include "aimee_client.h"
+#include "cJSON.h"
 #include "platform_path.h"
 #include "platform_process.h"
 #include <errno.h>
@@ -65,7 +66,8 @@ int cli_proxy_cmd(int argc, char **argv)
    if (!token || !*token)
    {
       fprintf(stderr, "aimee: set AIMEE_PROXY_TOKEN to a local-only credential, or use "
-                      "`aimee launch --gateway -- codex` for automatic setup\n");
+                      "`aimee launch --gateway -- <client>` (e.g. codex or opencode) for "
+                      "automatic setup\n");
       return 1;
    }
    cli_proxy_t *proxy = cli_proxy_start(port, token, NULL, &port);
@@ -130,6 +132,189 @@ static int codex_proxy_profile(char *profile, size_t profile_size, char *path, s
    return ok ? 0 : -1;
 }
 
+static int json_set_string(cJSON *object, const char *key, const char *value)
+{
+   cJSON_DeleteItemFromObjectCaseSensitive(object, key);
+   return cJSON_AddStringToObject(object, key, value) ? 0 : -1;
+}
+
+static int opencode_register_model(cJSON *models, const char *model_id)
+{
+   if (!model_id || !*model_id || cJSON_GetObjectItemCaseSensitive(models, model_id))
+      return 0;
+   cJSON *entry = cJSON_CreateObject();
+   if (!entry)
+      return -1;
+   if (!cJSON_AddStringToObject(entry, "name", model_id))
+   {
+      cJSON_Delete(entry);
+      return -1;
+   }
+   cJSON_AddItemToObject(models, model_id, entry);
+   return 0;
+}
+
+/* OpenCode merges OPENCODE_CONFIG_CONTENT at the highest config precedence
+ * without modifying global or project opencode.json files. Register Aimee's
+ * local OpenAI-compatible proxy provider and default to the primary `aimee`
+ * agent binding unless the caller selects another model. */
+static int opencode_proxy_config(const char *base, char *const argv[])
+{
+   int explicit_model = 0;
+   const char *requested_model = NULL;
+   for (size_t i = 1; argv[i] && strcmp(argv[i], "--") != 0; i++)
+   {
+      const char *spec = NULL;
+      if ((strcmp(argv[i], "-m") == 0 || strcmp(argv[i], "--model") == 0) && argv[i + 1])
+      {
+         explicit_model = 1;
+         spec = argv[++i];
+      }
+      else if (strncmp(argv[i], "--model=", 8) == 0)
+      {
+         explicit_model = 1;
+         spec = argv[i] + 8;
+      }
+      else if (strncmp(argv[i], "-m", 2) == 0 && argv[i][2])
+      {
+         explicit_model = 1;
+         spec = argv[i] + 2;
+      }
+      if (spec && strncmp(spec, "aimee/", 6) == 0 && spec[6])
+         requested_model = spec + 6;
+   }
+
+   const char *existing = getenv("OPENCODE_CONFIG_CONTENT");
+   cJSON *root = NULL;
+   if (existing && *existing)
+   {
+      root = cJSON_Parse(existing);
+      if (!root || !cJSON_IsObject(root))
+      {
+         cJSON_Delete(root);
+         fprintf(stderr, "aimee: OPENCODE_CONFIG_CONTENT must be a JSON object\n");
+         return -1;
+      }
+   }
+   else
+   {
+      root = cJSON_CreateObject();
+      if (!root)
+         return -1;
+   }
+
+   cJSON *providers = cJSON_GetObjectItemCaseSensitive(root, "provider");
+   if (providers && !cJSON_IsObject(providers))
+   {
+      fprintf(stderr, "aimee: OPENCODE_CONFIG_CONTENT provider must be a JSON object\n");
+      cJSON_Delete(root);
+      return -1;
+   }
+   if (!providers)
+   {
+      providers = cJSON_AddObjectToObject(root, "provider");
+      if (!providers)
+      {
+         cJSON_Delete(root);
+         return -1;
+      }
+   }
+
+   cJSON *aimee = cJSON_GetObjectItemCaseSensitive(providers, "aimee");
+   if (aimee && !cJSON_IsObject(aimee))
+   {
+      fprintf(stderr, "aimee: OPENCODE_CONFIG_CONTENT provider.aimee must be a JSON object\n");
+      cJSON_Delete(root);
+      return -1;
+   }
+   if (!aimee)
+   {
+      aimee = cJSON_AddObjectToObject(providers, "aimee");
+      if (!aimee)
+      {
+         cJSON_Delete(root);
+         return -1;
+      }
+   }
+
+   if (json_set_string(aimee, "npm", "@ai-sdk/openai-compatible") != 0 ||
+       json_set_string(aimee, "name", "Aimee local proxy") != 0)
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
+
+   cJSON *options = cJSON_GetObjectItemCaseSensitive(aimee, "options");
+   if (options && !cJSON_IsObject(options))
+   {
+      fprintf(stderr,
+              "aimee: OPENCODE_CONFIG_CONTENT provider.aimee.options must be a JSON object\n");
+      cJSON_Delete(root);
+      return -1;
+   }
+   if (!options)
+   {
+      options = cJSON_AddObjectToObject(aimee, "options");
+      if (!options)
+      {
+         cJSON_Delete(root);
+         return -1;
+      }
+   }
+   if (json_set_string(options, "baseURL", base) != 0 ||
+       json_set_string(options, "apiKey", "{env:OPENAI_API_KEY}") != 0)
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
+
+   cJSON *models = cJSON_GetObjectItemCaseSensitive(aimee, "models");
+   if (models && !cJSON_IsObject(models))
+   {
+      fprintf(stderr,
+              "aimee: OPENCODE_CONFIG_CONTENT provider.aimee.models must be a JSON object\n");
+      cJSON_Delete(root);
+      return -1;
+   }
+   if (!models)
+   {
+      models = cJSON_AddObjectToObject(aimee, "models");
+      if (!models)
+      {
+         cJSON_Delete(root);
+         return -1;
+      }
+   }
+
+   cJSON *existing_model = cJSON_GetObjectItemCaseSensitive(root, "model");
+   const char *config_model = NULL;
+   if (cJSON_IsString(existing_model) && existing_model->valuestring &&
+       strncmp(existing_model->valuestring, "aimee/", 6) == 0 && existing_model->valuestring[6])
+      config_model = existing_model->valuestring + 6;
+
+   if (opencode_register_model(models, "aimee") != 0 ||
+       opencode_register_model(models, requested_model) != 0 ||
+       opencode_register_model(models, config_model) != 0)
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
+
+   if (!explicit_model && !existing_model && json_set_string(root, "model", "aimee/aimee") != 0)
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
+
+   char *json = cJSON_PrintUnformatted(root);
+   cJSON_Delete(root);
+   if (!json)
+      return -1;
+   int rc = platform_setenv("OPENCODE_CONFIG_CONTENT", json);
+   free(json);
+   return rc;
+}
+
 int cli_proxy_launch(char *const argv[], const char *session_id)
 {
    unsigned char random[32];
@@ -164,7 +349,10 @@ int cli_proxy_launch(char *const argv[], const char *session_id)
    const char *backslash = strrchr(name, '\\');
    name = backslash ? backslash + 1 : name;
    int codex = strcmp(name, "codex") == 0 || strcmp(name, "codex.exe") == 0;
+   int opencode = strcmp(name, "opencode") == 0 || strcmp(name, "opencode.exe") == 0;
    int custom_profile = 0;
+   if (opencode && opencode_proxy_config(base, argv) != 0)
+      goto done;
    if (codex)
    {
       for (size_t i = 1; argv[i] && strcmp(argv[i], "--") != 0; i++)
