@@ -484,6 +484,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
          (void)chdir(cfg->cwd);
       setenv("HOME", tmp_home, 1);
       setenv("NO_BROWSER", "true", 1);
+      setenv("GEMINI_CLI_TRUST_WORKSPACE", "true", 1);
       setenv("NO_COLOR", "1", 1);
       setenv("CI", "1", 1);
       if (!is_oauth && cfg->agent->api_key[0])
