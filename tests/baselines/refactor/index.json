@@ -15,7 +15,7 @@
         },
         {
           "path": "src/server/server_main.c",
-          "sha256": "4f227de6f8b40a02e52f8ab52265679200dd37e80e2431b6c0e79960497278af"
+          "sha256": "3a1880e222b81bf55f2b1dd4fe20ce8f30b4ac3932f5fa99a99e4b4b59cfd125"
         }
       ]
     },
@@ -299,15 +299,15 @@
       "files": [
         {
           "path": "Dockerfile",
-          "sha256": "bf88186e84861ae3e709aee6929ee73c4e15c178e4c96d21f9fd95a87861a57b"
+          "sha256": "67b6af359ce51fba8593e54e4bf1bc5cc3cedd0eeb51ff62a13fcaf7a5db7946"
         },
         {
           "path": "Dockerfile.authority-bootstrap",
-          "sha256": "5b195f5984a1dc4bfc65e9a7cb25dce3ce882dfdb7aa4f663455b354967ec62e"
+          "sha256": "8cf7497c586577b6f86c0f8ce89267342f5301c499f066c58559fb77dae33a32"
         },
         {
           "path": "Dockerfile.control-web",
-          "sha256": "d5a5dd981bbacf8ba92b4602d62743fe39324830733918c16cd4481fcc8df5a0"
+          "sha256": "297d3e6aa09dae0f3b72e00ed5e3de7db8c7023b9a338a2d5e1c142ba3d33fe7"
         },
         {
           "path": "Dockerfile.embedder",
@@ -323,7 +323,7 @@
         },
         {
           "path": "Dockerfile.postgres",
-          "sha256": "91ea491aae05074c04da5240b5cf658f594469c00a12255d5c25e8c2eef189f4"
+          "sha256": "78c8bd19e1d84e314a2eb1f98501fb14227c0a427d043999b4ce6bceb919d3ed"
         },
         {
           "path": "Dockerfile.proxy",
@@ -331,11 +331,11 @@
         },
         {
           "path": "Dockerfile.server",
-          "sha256": "bf88186e84861ae3e709aee6929ee73c4e15c178e4c96d21f9fd95a87861a57b"
+          "sha256": "67b6af359ce51fba8593e54e4bf1bc5cc3cedd0eeb51ff62a13fcaf7a5db7946"
         },
         {
           "path": "Dockerfile.status-authority",
-          "sha256": "74d7b7b4fa72caff45f617fd4378d947fecdf58ba33163a949f9dcf75ff64cb9"
+          "sha256": "9303cf480108a3af275ee1fba6982f43dd05f5560d5850aa23ef5baca5de4cd8"
         },
         {
           "path": "editors/vscode/package-lock.json",
@@ -467,7 +467,7 @@
         },
         {
           "path": "src/headers/aimee_git_command.h",
-          "sha256": "af26e4647feae19d4c4b07f5b151e5f2c9615e1365ffb3b33aa75392d628c610"
+          "sha256": "41d9aed757d9511b042845122be3c1dac5587911251565b9f8426678edbd9da4"
         },
         {
           "path": "src/headers/aimee_home.h",
@@ -647,7 +647,7 @@
         },
         {
           "path": "src/headers/cli_v1_routes_internal.h",
-          "sha256": "33aa8686e0c32db6860674b3a5ce1ab33b7b3a47d092c05a406365c23bc3b39e"
+          "sha256": "01a81126e9019b81075f88fcb0921dd5e7b4693224bdc333a1e2bf64241e39a2"
         },
         {
           "path": "src/headers/client_config.h",
@@ -663,7 +663,7 @@
         },
         {
           "path": "src/headers/client_session_worktree.h",
-          "sha256": "fd9de587a55743d4b7e80c6c3b3513c1bd13e07130c84d979056c4d0bfef4f30"
+          "sha256": "c98000fc2573c7e5200478fe59224f28bcb95d9623dc68f00391187b6126c8a8"
         },
         {
           "path": "src/headers/cmd_agent_delegate_impl.h",
@@ -872,6 +872,10 @@
         {
           "path": "src/headers/forge_app_token.h",
           "sha256": "fad6a14b7bd1e1e119108cc2d726ac3902930a783f2fae2e3669c8e9a04dfdea"
+        },
+        {
+          "path": "src/headers/gemini_headless.h",
+          "sha256": "461b0719aec0b213711e83b1c810723dd39038cf1ccc585c9161a2de1a4bc216"
         },
         {
           "path": "src/headers/gw_stage_completion.h",
@@ -1395,7 +1399,7 @@
         },
         {
           "path": "src/headers/provider_cli_adapter.h",
-          "sha256": "e78ddd7008b6d7afbdd999c430a155fc331812ff2edf9ba15a918b21519ec439"
+          "sha256": "42d4a6362050de69e41058998589921b85febfc390eee9d12a0973f6fb622a69"
         },
         {
           "path": "src/headers/provider_client.h",
@@ -1479,7 +1483,7 @@
         },
         {
           "path": "src/headers/server_cli_oauth.h",
-          "sha256": "a2d72660a7dbf06216f7c7b81a6fa69b2371bc48a22c4decb5d9f388acf238a8"
+          "sha256": "f6a5b0bf9d9e9d0732297d898faa9270ccab37adaa94f87d8d423e397ec095c3"
         },
         {
           "path": "src/headers/server_compute_impl.h",
@@ -1527,7 +1531,7 @@
         },
         {
           "path": "src/headers/server_http_internal.h",
-          "sha256": "3e7877529f50f1e8621d6b1714e392b661a032ef37b987718d6c4eac036b3173"
+          "sha256": "fb35f90320f2d56e59511f84f2aaa12a82c1984ea6a63b8db8745e84baa2d96a"
         },
         {
           "path": "src/headers/server_identity_token.h",
@@ -1595,7 +1599,7 @@
         },
         {
           "path": "src/headers/server_model_execution.h",
-          "sha256": "a1fc2b8a2b04574b370d500f0c30c60a3fe84066751c49db21d016a660deeab9"
+          "sha256": "55a9ccd9de19fd895fa33e2032010b508651152fb3eab1a621c7b3261411ec4f"
         },
         {
           "path": "src/headers/server_native_cache.h",
@@ -1687,7 +1691,7 @@
         },
         {
           "path": "src/headers/server_state_internal.h",
-          "sha256": "70f3ab978b7968cddb2450d37f467af951e1039e8b5c979e639951ae352cd27d"
+          "sha256": "a0946155e8154ce1fd1e3ac8ca444790ec073ae32bbfc0d1626501b98557d1f6"
         },
         {
           "path": "src/headers/server_tls.h",
@@ -2176,7 +2180,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "0a2e7de1fd5ff5865c2cd68a0ba8a8ff5fc187bc3d536abf9ccc99d46fa66fdb",
+      "sha256": "839c36e8df2926bd9e2a071c9ddb7aa4fc0d92189d8e0a9315a9911318d934c3",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
