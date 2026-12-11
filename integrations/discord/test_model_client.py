@@ -307,6 +307,21 @@ class ThinClientTests(unittest.IsolatedAsyncioTestCase):
             await self.client.chat(MESSAGE, "discord-channel", "registered-bot")
         await asyncio.wait_for(self.closed.wait(), 2)
 
+    async def test_local_unix_socket_works_without_home_or_profile(self):
+        with patch.dict(os.environ, {}, clear=True):
+            value = await self.client.request("POST", "/v1/memory/search",
+                                              {"store": "user", "keywords": ["hi"], "limit": 4})
+            self.assertEqual(value["facts"][0]["content"], "domain data 雪")
+            # Explicit profile or remote endpoint still fails closed without HOME.
+            remote = ThinClient(SimpleNamespace(aimee_library=LIBRARY, aimee_profile=None,
+                                                aimee_socket=None))
+            with self.assertRaisesRegex(RuntimeError, "profile unavailable"):
+                await remote.request("POST", "/v1/memory/search", {})
+            named = ThinClient(SimpleNamespace(aimee_library=LIBRARY, aimee_profile="custom",
+                                               aimee_socket=self.socket))
+            with self.assertRaisesRegex(RuntimeError, "profile unavailable"):
+                await named.request("POST", "/v1/memory/search", {})
+
 
 class InputTests(unittest.IsolatedAsyncioTestCase):
     def test_container_ships_shared_thinclient_without_server_or_cli_command(self):
