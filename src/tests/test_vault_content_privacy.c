@@ -141,6 +141,27 @@ int main(void)
               "FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6f\n",
               &safe) &&
           !safe);
+   assert(!vault_content_protect_text(
+              "That's the signature of a GitHub Actions-side or runner-availability problem "
+              "(e.g. actions minutes exhausted, or a GitHub incident), not a code problem. "
+              "My code builds for all 5 targets locally with 0 errors.",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "GitHub-Side MacBook Pro JavaScript Engine Foo BarBaz foo_Bar Baz Foo Bar_baz "
+              "pre-Bar Baz Pull Request-side",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text("GitHub Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "GitHub [[vault:v1:", 18) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Foo Bar-side Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "Foo Bar-side [[vault:v1:", 24) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
    assert(!vault_content_protect_text("call+12025550198ext42", &safe));
    assert(safe);
    check_custody("+12025550198", safe);

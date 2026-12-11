@@ -143,6 +143,39 @@ static int valid_email(const char *s, size_t n)
    }
    return 1;
 }
+/* Pattern 9 matches capitalized word sequences as a bounded person-name
+ * heuristic. Require whole-word boundaries on both ends so CamelCase terms
+ * (e.g. GitHub Actions-side -> Git[[vault:v1:...]]-side), underscore
+ * identifiers, and hyphenated compounds (e.g. Pull Request-side) are not
+ * sliced mid-word into vault placeholders. */
+static int valid_name_bounds(const char *text, size_t n, size_t a, size_t b)
+{
+   if (a > 0)
+   {
+      unsigned char prev = (unsigned char)text[a - 1];
+      if (isalnum(prev) || prev == '_')
+         return 0;
+      if (prev == '-' && a >= 2)
+      {
+         unsigned char before = (unsigned char)text[a - 2];
+         if (isalnum(before) || before == '_')
+            return 0;
+      }
+   }
+   if (b < n)
+   {
+      unsigned char next = (unsigned char)text[b];
+      if (isalnum(next) || next == '_')
+         return 0;
+      if (next == '-' && b + 1 < n)
+      {
+         unsigned char after = (unsigned char)text[b + 1];
+         if (isalnum(after) || after == '_')
+            return 0;
+      }
+   }
+   return 1;
+}
 static int intake_principal(char out[VAULT_PRINCIPAL_MAX])
 {
    /* The KB owns verifier/scope resolution independently of the Server TLS
@@ -339,6 +372,8 @@ int vault_content_protect_text(const char *text, char **safe)
                valid = valid && digits >= 9 && digits <= 15 && !numbers[a] &&
                        (text[a] == '+' || separated);
             }
+            if (i == 9)
+               valid = valid && valid_name_bounds(text, n, a, b);
             if (valid && (a < first || (a == first && b > end)))
             {
                first = a;
@@ -346,6 +381,14 @@ int vault_content_protect_text(const char *text, char **safe)
             }
             if (valid || b <= offset)
                break;
+            if (i == 9)
+            {
+               size_t next = a + 1;
+               while (next < n && (isalnum((unsigned char)text[next]) || text[next] == '_'))
+                  ++next;
+               offset = next;
+               continue;
+            }
             offset = b;
          }
       }
