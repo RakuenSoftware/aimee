@@ -59,6 +59,12 @@ cJSON *mcp_client_registry_build_namespaced_tools(int timeout)
    (void)timeout;
    return NULL;
 }
+void aimee_log(log_level_t level, const char *module, const char *format, ...)
+{
+   (void)level;
+   (void)module;
+   (void)format;
+}
 static const cJSON *named(const cJSON *tools, const char *name)
 {
    const cJSON *tool;

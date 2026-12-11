@@ -1764,7 +1764,7 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/server/request_context.o $(OB
 $(TESTPREFIX)/unit-test-server-http $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/server/turn_registry.o $(OBJDIR)/server/server_learning_approaches.o $(OBJDIR)/server/server_learning_outcome.o $(OBJDIR)/server/server_learning_recovery.o $(OBJDIR)/module_commands.o
 $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/server_session_capture.o $(OBJDIR)/server/server_learning_outcome.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/server/server_compute_owner.o $(OBJDIR)/server/host_original_submission.o
 
-$(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_server_dispatch.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/tests/support/module_bus_stub.o $(filter-out $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/conversation.o,$(DB1_CLIENT_OBJS)) $(OBJDIR)/server/server.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/server/server_seed_config.o $(OBJDIR)/server/server_api_status.o $(OBJDIR)/server_provider.o $(OBJDIR)/server/agent_adapter.o $(OBJDIR)/server_insights.o $(OBJDIR)/server_eval.o \
+$(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_server_dispatch.o $(OBJDIR)/tests/support/module_bus_stub.o $(filter-out $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/conversation.o,$(DB1_CLIENT_OBJS)) $(OBJDIR)/server/server.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/server/server_seed_config.o $(OBJDIR)/server/server_api_status.o $(OBJDIR)/server_provider.o $(OBJDIR)/server/agent_adapter.o $(OBJDIR)/server_insights.o $(OBJDIR)/server_eval.o \
 	$(OBJDIR)/server/s2_native_gate_hook.o $(OBJDIR)/modules/workflows/wfe_native_gate.o $(OBJDIR)/modules/workflows/wfe_externalization.o $(OBJDIR)/modules/workflows/tool_egress.o \
  $(OBJDIR)/modules/workflows/wfe_enforce.o \
 	$(OBJDIR)/wfe_store_lists.o \
@@ -1802,7 +1802,7 @@ $(TESTPREFIX)/unit-test-server-error-kind: $(OBJDIR)/tests/test_server_error_kin
                      $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-server-code-index-batch: $(OBJDIR)/tests/test_server_code_index_batch.o $(OBJDIR)/tests/support/log_stub.o \
+$(TESTPREFIX)/unit-test-server-code-index-batch: $(OBJDIR)/tests/test_server_code_index_batch.o \
 	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -2550,7 +2550,7 @@ $(TESTPREFIX)/unit-test-module-runtime: $(OBJDIR)/tests/test_module_runtime.o \
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_RING_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
 $(OBJDIR)/tests/test_sandbox_learned_observe.o: C_FLAGS += -Imodules/sandbox/include
-$(TESTPREFIX)/unit-test-module-json-call: $(OBJDIR)/tests/test_module_json_call.o $(OBJDIR)/tests/support/log_stub.o \
+$(TESTPREFIX)/unit-test-module-json-call: $(OBJDIR)/tests/test_module_json_call.o \
                                         $(OBJDIR)/config_client_contract.o \
                                         $(OBJDIR)/server/module_stage_adapters.o \
                                         $(OBJDIR)/module_commands.o \
@@ -5547,7 +5547,7 @@ $(OBJDIR)/aimee-providers-fixture: $(wildcard ../server-go/modules/providers/*.g
 	@mkdir -p $(dir $@)
 	cd ../server-go && $(GO) build -o "$(abspath $@)" ./modules/providers/testdata/nativefixture
 
-$(TESTPREFIX)/unit-test-module-commands: $(OBJDIR)/tests/test_module_commands.o $(OBJDIR)/tests/support/log_stub.o \
+$(TESTPREFIX)/unit-test-module-commands: $(OBJDIR)/tests/test_module_commands.o \
     $(OBJDIR)/module_commands.o $(OBJDIR)/command_registry.o $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -5854,7 +5854,7 @@ $(TESTPREFIX)/unit-test-tool-source-scope: $(OBJDIR)/tests/test_tool_source_scop
 unit-test-tool-source-scope: $(TESTPREFIX)/unit-test-tool-source-scope
 	$<
 
-$(TESTPREFIX)/unit-test-mcp-source-discovery: $(OBJDIR)/tests/test_mcp_source_discovery.o $(OBJDIR)/tests/support/log_stub.o \
+$(TESTPREFIX)/unit-test-mcp-source-discovery: $(OBJDIR)/tests/test_mcp_source_discovery.o \
     $(OBJDIR)/modules/protocols/mcp/mcp_tools.o $(OBJDIR)/modules/protocols/mcp/mcp_tools_extended.o \
     $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
@@ -5863,7 +5863,7 @@ unit-test-mcp-source-discovery: $(TESTPREFIX)/unit-test-mcp-source-discovery
 	$<
 
 # Generic original-input protocol: no DB/service/provider in these boundary tests.
-$(TESTPREFIX)/unit-test-db1-original-input-client: $(OBJDIR)/tests/test_db1_original_input_client.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/transport.o
+$(TESTPREFIX)/unit-test-db1-original-input-client: $(OBJDIR)/tests/test_db1_original_input_client.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/transport.o
 	$(TESTLINK_MIN) $(CFLAGS) -Wl,--gc-sections $^ -o $@ $(EXTRA_L_FLAGS) $(LDFLAGS)
 $(TESTPREFIX)/unit-test-host-original-text: $(OBJDIR)/tests/test_host_original_text.o $(OBJDIR)/server/host_original_text.o
 	$(TESTLINK_MIN) $(CFLAGS) -Wl,--gc-sections $^ -o $@ $(EXTRA_L_FLAGS) $(LDFLAGS) -lpthread
@@ -5939,7 +5939,7 @@ $(TESTPREFIX)/unit-test-module-native-tools: $(OBJDIR)/tests/test_module_native_
 
 $(OBJDIR)/server/server_session_capture.o: server/original_input_delivery.h
 
-$(TESTPREFIX)/unit-test-server-session-delivery-conflict: $(OBJDIR)/tests/test_server_session_delivery_conflict.o $(OBJDIR)/tests/support/log_stub.o \
+$(TESTPREFIX)/unit-test-server-session-delivery-conflict: $(OBJDIR)/tests/test_server_session_delivery_conflict.o \
     $(OBJDIR)/server/server_session.o $(OBJDIR)/server/server_http_response.o \
     $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)

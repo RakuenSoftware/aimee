@@ -605,6 +605,13 @@ int server_load_token(server_ctx_t *ctx)
    return 0;
 }
 
+void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
+{
+   (void)level;
+   (void)module;
+   (void)fmt;
+}
+
 void audit_log(const char *event_type, const char *fmt, ...)
 {
    (void)event_type;

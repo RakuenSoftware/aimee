@@ -212,6 +212,12 @@ const char *ouro_module_call_result_name(ouro_module_call_result_t result)
    (void)result;
    return "test";
 }
+void aimee_log(log_level_t level, const char *module, const char *format, ...)
+{
+   (void)level;
+   (void)module;
+   (void)format;
+}
 int mcp_osv_gate_blocks_argv(const char *name, int argc, const char *const argv[])
 {
    (void)name;

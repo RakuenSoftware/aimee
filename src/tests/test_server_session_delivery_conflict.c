@@ -10,6 +10,12 @@
 #include <stdio.h>
 static int delete_result, cancellations, pool_closes, presence_closes;
 static char *last_reply;
+void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
+{
+   (void)level;
+   (void)module;
+   (void)fmt;
+}
 void kb_client_memory_scope_context_apply(cJSON *request)
 {
    (void)request;
