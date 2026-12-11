@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Require the installed Vault helper to work under egress process hardening."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -123,12 +124,9 @@ def main():
                         help='explicit frozen external owner for full application readiness; not shipped')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    checks, stacks = [], []
+    checks, diagnostics = [], []
     if not shutil.which('docker'):
         raise RuntimeError('local Docker engine required for the installed Vault handoff gate')
-    state = dict(token=secrets.token_hex(32), accepted=0, rejected=0)
-    issued_tokens = [state['token']]
-    expected_rejections = 0
     fixture = args.output.resolve() / 'probe'
     fixture.mkdir(exist_ok=True)
     fixture.chmod(0o755)
@@ -160,20 +158,6 @@ def main():
     if subnet is None:
         raise RuntimeError('could not create owned internal MCP fixture network')
     gateway = subnet.split('/')[0].rsplit('.', 1)[0] + '.1'
-    try:
-        provider = ThreadingHTTPServer((gateway, 0), provider_handler(state))
-    except Exception:
-        matrix.command('docker', 'network', 'rm', network)
-        raise
-    provider.daemon_threads = True
-    threading.Thread(target=provider.serve_forever, daemon=True).start()
-    endpoint = 'http://' + gateway + ':' + str(provider.server_port) + '/sse'
-
-    def check(name, passed):
-        checks.append(dict(name=name, passed=bool(passed)))
-        print(('PASS ' if passed else 'FAIL ') + name, flush=True)
-        if not passed:
-            raise RuntimeError(name)
 
     def children(stack):
         code = '''import json
@@ -203,13 +187,30 @@ print(json.dumps(rows))
             time.sleep(.2)
         raise RuntimeError('supervisor did not establish a new credential owner')
 
-    try:
-        env = dict(os.environ, AIMEE_RUNTIME_WEB_ENABLED='0', COMPOSE_PROFILES='',
-                   EMBEDDER_MODEL='bekko-a25m', EMBEDDER_DIMS='384',
-                   EMBEDDER_URL='https://aimee-embedder:8762')
-        for role in ('kb', 'server'):
+    env = dict(os.environ, AIMEE_RUNTIME_WEB_ENABLED='0', COMPOSE_PROFILES='',
+               EMBEDDER_MODEL='bekko-a25m', EMBEDDER_DIMS='384',
+               EMBEDDER_URL='https://aimee-embedder:8762')
+
+    def run_role(role):
+        role_checks = []
+        state = dict(token=secrets.token_hex(32), accepted=0, rejected=0)
+        issued_tokens = [state['token']]
+        expected_rejections = 0
+        provider = ThreadingHTTPServer((gateway, 0), provider_handler(state))
+        provider.daemon_threads = True
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        endpoint = 'http://' + gateway + ':' + str(provider.server_port) + '/sse'
+        stack = None
+        diag = None
+
+        def check(name, passed):
+            role_checks.append(dict(name=name, passed=bool(passed)))
+            print(('PASS ' if passed else 'FAIL ') + name, flush=True)
+            if not passed:
+                raise RuntimeError(name)
+
+        try:
             stack = matrix.Stack(role, env, args.output, args.reference_memory_owner)
-            stacks.append(stack)
             configure_probe_overlay(stack, fixture, network)
             matrix.command('python3', str(ROOT / 'scripts/compose-vault-init.py'),
                            *stack.compose_args(), 'up', env=stack.env)
@@ -299,18 +300,29 @@ p.write_text(sys.stdin.read());p.chmod(0o600);os.chown(p,1000,1000)
             captured = logs.stdout + logs.stderr
             check(role + ' application output excludes all issued bearers',
                   logs.returncode == 0 and all(token.encode() not in captured for token in issued_tokens))
-    except Exception as error:
-        checks.append(dict(name='installed credential handoff gate completed', passed=False,
-                           error=type(error).__name__))
-        print('FAIL installed credential handoff: ' + str(error), flush=True)
+        except Exception as error:
+            role_checks.append(dict(name=role + ' installed credential handoff gate completed', passed=False,
+                                    error=type(error).__name__))
+            print('FAIL installed credential handoff (' + role + '): ' + str(error), flush=True)
+        finally:
+            if stack is not None:
+                diag = startup_diagnostics(stack)
+                stack.compose('down', '--volumes', '--remove-orphans')
+            provider.shutdown()
+            provider.server_close()
+        return role_checks, diag
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(run_role, role) for role in ('kb', 'server')]
+            for fut in futures:
+                role_checks, diag = fut.result()
+                checks.extend(role_checks)
+                if diag is not None:
+                    diagnostics.append(diag)
     finally:
         (args.output / 'egress-vault.json').write_text(json.dumps(checks, indent=2) + '\n')
-        (args.output / 'egress-vault-startup.json').write_text(json.dumps(
-            [startup_diagnostics(stack) for stack in stacks], indent=2) + '\n')
-        for stack in reversed(stacks):
-            stack.compose('down', '--volumes', '--remove-orphans')
-        provider.shutdown()
-        provider.server_close()
+        (args.output / 'egress-vault-startup.json').write_text(json.dumps(diagnostics, indent=2) + '\n')
         matrix.command('docker', 'network', 'rm', network)
     return 0 if checks and all(row['passed'] for row in checks) else 1
 
