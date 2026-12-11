@@ -240,12 +240,6 @@ int model_capability_get(const char *provider, const char *model_id, model_capab
 
 /* delegate_routing.c logs a warning when it relaxes an unmet inferred modality
  * cap; stub it (this test doesn't link log.o). */
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
 
 /* delegate_routing.c falls back to the CLI adapter's declared window for tmux-CLI
  * agents; stub the lookup so this test doesn't link the adapter machinery. Only

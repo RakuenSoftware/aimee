@@ -147,13 +147,6 @@ int kb_store_embedder_serving_record_or_check(void *pg_conn, const char *serving
    return 0;
 }
 
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
-
 int aimee_pg_exec(void *pg_conn, const char *sql, char *errbuf, size_t errlen)
 {
    g_exec_calls++;

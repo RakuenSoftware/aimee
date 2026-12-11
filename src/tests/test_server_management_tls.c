@@ -67,12 +67,6 @@ int pki_server_tls_key_load(char *out, size_t cap)
       out[0] = '\0';
    return -1;
 }
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
 void server_conn_io_set_ssl(int fd, SSL *ssl)
 {
    (void)fd;
