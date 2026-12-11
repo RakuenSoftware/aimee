@@ -16,7 +16,6 @@ import (
 )
 
 func TestSharedDatabaseRuntimeCannotRewriteMigrationHistory(t *testing.T) {
-	t.Parallel()
 	admin := sharedTestDatabase(t)
 	ctx := context.Background()
 	// Unique cluster roles, used by actual authenticated connections (not SET
@@ -141,7 +140,6 @@ func TestSharedDatabaseRuntimeCannotRewriteMigrationHistory(t *testing.T) {
 }
 
 func TestSharedDatabaseMigrationFailureAndReplay(t *testing.T) {
-	t.Parallel()
 	pool := sharedTestDatabase(t)
 	store := sharedTestStore(t, pool)
 	ctx := context.Background()
@@ -207,7 +205,6 @@ func TestSharedDatabaseMigrationFailureAndReplay(t *testing.T) {
 }
 
 func TestSharedDatabaseStartupRejectsHistoryDrift(t *testing.T) {
-	t.Parallel()
 	for _, corruption := range []string{"checksum", "missing-version", "newer-binary"} {
 		t.Run(corruption, func(t *testing.T) {
 			pool := sharedTestDatabase(t)
@@ -243,7 +240,6 @@ func TestSharedDatabaseStartupRejectsHistoryDrift(t *testing.T) {
 }
 
 func TestSharedDatabaseSchemaLockCancellation(t *testing.T) {
-	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx := context.Background()
 	blocker, err := pool.Begin(ctx)
@@ -282,7 +278,6 @@ func TestSharedDatabaseSchemaLockCancellation(t *testing.T) {
 }
 
 func TestSharedDatabaseNativeAndGoBootstrapShareLock(t *testing.T) {
-	t.Parallel()
 	pool := sharedTestDatabase(t)
 	ctx := context.Background()
 	body, err := os.ReadFile("../../../src/modules/kb/c/schema.sql")

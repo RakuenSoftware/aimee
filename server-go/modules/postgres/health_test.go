@@ -17,7 +17,6 @@ func healthRequest() []byte {
 }
 
 func TestHealthReportsSchemaAndExtensionEvidence(t *testing.T) {
-	t.Parallel()
 	tests := []struct {
 		name      string
 		evidence  healthEvidence
@@ -52,7 +51,6 @@ func TestHealthReportsSchemaAndExtensionEvidence(t *testing.T) {
 }
 
 func TestHealthRejectsMalformedOrWrongStageRequests(t *testing.T) {
-	t.Parallel()
 	handler := newHandler(func(context.Context) (healthEvidence, error) {
 		return healthEvidence{true, true, true}, nil
 	})
@@ -78,7 +76,6 @@ func TestHealthRejectsMalformedOrWrongStageRequests(t *testing.T) {
 }
 
 func TestHealthMapsProbeFailureAndCancellation(t *testing.T) {
-	t.Parallel()
 	failing := newHandler(func(context.Context) (healthEvidence, error) {
 		return healthEvidence{}, errors.New("unavailable")
 	})

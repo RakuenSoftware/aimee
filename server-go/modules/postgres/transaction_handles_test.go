@@ -13,7 +13,6 @@ func transactionSeed(seed uint64) *bytes.Reader {
 	return bytes.NewReader(raw[:])
 }
 func TestTransactionRegistryRandomSeedNoWrapAndEntropyRefusal(t *testing.T) {
-	t.Parallel()
 	registry := newTxRegistryWithEntropy(transactionSeed(^uint64(0) - 1))
 	registry.ttl = 0
 	last, err := registry.add(nil, nil)

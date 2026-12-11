@@ -99,7 +99,6 @@ func sessionTextRows(t *testing.T, r *reader) [][]*string {
 	return out
 }
 func TestSessionAdmissionBeforeDatabase(t *testing.T) {
-	t.Parallel()
 	h := &sessionHandler{ctx: context.Background(), poolFn: func(context.Context) (*pgxpool.Pool, error) { t.Fatal("invalid caller reached pool"); return nil, nil }}
 	for _, inv := range []ring.ModuleInvocation{{StageID: StageSession, PrincipalRef: 7}, {StageID: StageSQL}} {
 		if _, status := h.handle(inv, sessionFrame(sessionAcquire, 0, "")); status != ring.ModuleStatusInvalidRequest {
@@ -113,7 +112,6 @@ func TestSessionAdmissionBeforeDatabase(t *testing.T) {
 	}
 }
 func TestSessionRejectsOversizedSchemaBeforeDatabase(t *testing.T) {
-	t.Parallel()
 	h := &sessionHandler{ctx: context.Background(), poolFn: func(context.Context) (*pgxpool.Pool, error) { t.Fatal("oversized SQL reached pool"); return nil, nil }}
 	body := sessionFrame(sessionExec, 1, strings.Repeat(" ", maxSessionStatementBytes+1))
 	if _, status := h.handle(ring.ModuleInvocation{StageID: StageSession}, body); status != ring.ModuleStatusInvalidRequest {
@@ -145,7 +143,6 @@ func sessionTestHandler(t *testing.T) *sessionHandler {
 	return h
 }
 func TestPostgresSessionScopeAndTransactionReset(t *testing.T) {
-	t.Parallel()
 	h := sessionTestHandler(t)
 	id := sessionID(t, h)
 	sessionReply(t, h, sessionExec, id, "SET aimee.session_test_scope='private'")
@@ -179,7 +176,6 @@ func TestPostgresSessionScopeAndTransactionReset(t *testing.T) {
 	}
 }
 func TestPostgresSessionCapacityReapingAndRefusals(t *testing.T) {
-	t.Parallel()
 	h := sessionTestHandler(t)
 	first, second := sessionID(t, h), sessionID(t, h)
 	body, status := h.handle(ring.ModuleInvocation{StageID: StageSession}, sessionFrame(sessionAcquire, 0, ""))
@@ -219,7 +215,6 @@ func TestPostgresSessionCapacityReapingAndRefusals(t *testing.T) {
 // Abandoning a paged result must release locks and capacity, even while a
 // transaction is open. A replacement client must not inherit the old lease.
 func TestPostgresSessionAbandonedPageAndDiscard(t *testing.T) {
-	t.Parallel()
 	for _, operation := range []uint32{sessionRelease, sessionDiscard} {
 		t.Run(map[uint32]string{sessionRelease: "release", sessionDiscard: "discard"}[operation], func(t *testing.T) {
 			h := sessionTestHandler(t)

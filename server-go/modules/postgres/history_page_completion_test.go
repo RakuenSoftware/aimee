@@ -134,7 +134,6 @@ func completionSQLHistory(t *testing.T, s db.Store, session, actor string) (uint
 	return status, cells, err
 }
 func TestCanonicalHistoryCompletionActualSQLWire(t *testing.T) {
-	t.Parallel()
 	pool := sharedTestDatabase(t)
 	sourcePageSchema(t, pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

@@ -9,7 +9,6 @@ import "testing"
 // Checking the two implementations against each other would agree the day both
 // were wrong the same way. These are the stated values.
 func TestChecksumMatchesTheContractVectors(t *testing.T) {
-	t.Parallel()
 	cases := []struct {
 		name       string
 		statements []string
