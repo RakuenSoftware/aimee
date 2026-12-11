@@ -664,20 +664,30 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    argv[ai++] = "50";
    argv[ai++] = "-s";
    argv[ai++] = sess;
-   argv[ai++] = exe;
    if (v == CLI_OAUTH_CLAUDE)
    {
+      argv[ai++] = exe;
       argv[ai++] = "auth";
       argv[ai++] = "login";
       argv[ai++] = "--claudeai";
    }
    else if (v == CLI_OAUTH_CODEX)
    {
+      argv[ai++] = exe;
       argv[ai++] = "login";
       argv[ai++] = "--device-auth";
    }
-   /* CLI_OAUTH_GEMINI launches `gemini` with NO_BROWSER=true; it prompts for
-    * Google OAuth and prints the https://accounts.google.com/... URL. */
+   else
+   {
+      /* tmux new-session treats a single trailing command arg as a shell string
+       * and executes `<default-shell> -c <arg>`. Container service accounts use
+       * /usr/sbin/nologin as their login shell, so a 1-arg gemini launch exited
+       * immediately. Passing >=2 args (env NO_BROWSER=true <exe>) makes tmux
+       * execvp() directly, bypassing the login shell. */
+      argv[ai++] = "/usr/bin/env";
+      argv[ai++] = "NO_BROWSER=true";
+      argv[ai++] = exe;
+   }
    argv[ai] = NULL;
 
    char *cap = NULL;
