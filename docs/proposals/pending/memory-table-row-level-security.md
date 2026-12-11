@@ -1,167 +1,46 @@
 # Proposal: Row-level security for the memory data plane
 
-- **State:** proposed (pending; Not started)
+- **State:** pending
+- **Updated for current system:** 2026-12-11
 - **Author:** JBailes
 - **Charter roles:** Constrain-Verify / Enforce, Gate-Promote
 
-## Thesis
+## Current state (verified against `src/modules/kb/c/schema.sql` and `server-go/modules/memory/`)
 
-No `CREATE POLICY` covers any memory table. RLS today protects the **tenancy
-control plane** and nothing else: `ENABLE` + `FORCE ROW LEVEL SECURITY` is
-applied to exactly five tables — `kb_team`, `kb_project`, `kb_team_membership`,
-`kb_project_membership`, `kb_admin_grant` (`src/db2/schema.sql`) — and all 60
-policies target those plus the `org_*` billing and vault tables.
+The memory data plane has moved substantially beyond the original draft (which described zero RLS and retired C `db2_*` callers):
 
-`memories`, `docs`, `memory_scopes`, `memory_episodes` and the ~20 other
-`memory_*` tables have **no policy and no RLS enabled**. Every isolation
-guarantee on memory rows is enforced by application SQL alone. A mis-written
-JOIN or an injected predicate on a memory path has no database-layer backstop,
-which is precisely the failure class RLS exists to catch — and the one the
-control-plane tables are already defended against.
+- **Pure-Go ownership:** The native DB2 process and C memory engine are retired. Both Server (`store=user`, `user_memories`) and KB (`store=kb`, `memories`) run the pure-Go `memory` module (`server-go/modules/memory/`), which reaches PostgreSQL exclusively through the Go `postgres` module (`server-go/modules/postgres/`) over the event bus. Restricted-role replay is exercised by `server-go/modules/memory/runtime_role_test.go` and the `postgres-knowledge-replay` CI job.
+- **Partial RLS is now enabled on 12 memory tables:** `src/modules/kb/c/schema.sql` already defines `memory_row_scope_visible(scope_type, scope_value)` and enables `ROW LEVEL SECURITY` with policies on `memories`, `memory_scopes`, `memory_rejection_tombstones`, `memory_embedding_versions`, `memory_assertion_embedding_versions`, `memory_collection_generations`, `memory_invalidation_outbox`, `memory_projection_generations`, `memory_mutation_receipts`, `memory_correction_proposals`, `memory_evidence_recovery`, and `memory_hygiene_runs`.
 
-## Why this is not a policy-writing exercise
+However, **three real security gaps remain** before the memory data plane matches the control-plane RLS standard (`kb_team`, `kb_project`, `kb_team_membership`, `kb_project_membership`, `kb_admin_grant`):
 
-The obvious shape of the fix — write a predicate per table, enable FORCE, done —
-**cannot be implemented as stated**, for two independent reasons.
+1. **No `FORCE ROW LEVEL SECURITY` on memory tables:** The 12 memory tables use `ENABLE ROW LEVEL SECURITY` without `FORCE ROW LEVEL SECURITY`, unlike the five `kb_*` control-plane tables.
+2. **20+ content-bearing `memory_*` tables still have no RLS at all:** Including `memory_episodes`, `memory_chunks`, `memory_units`, `memory_unit_edges`, `memory_entities`, `memory_aliases`, `memory_relations`, `memory_summaries`, `memory_links`, `memory_provenance`, `memory_lineage`, `memory_conflicts`, `memory_fact_actors`, `memory_event_frames`, `memory_temporal_refs`, `memory_scene_members`, and `memory_workspaces`. Any bug or mis-written JOIN touching these tables has no database-layer isolation backstop.
+3. **Scope GUCs vs. authenticated tenancy identity:** `memory_row_scope_visible` predicates on `aimee.memory_scope_type`, `aimee.memory_workspace`, `aimee.memory_project`, and `aimee.memory_scope_all` (content organization), rather than binding workspaces/projects to authenticated principals/teams (`aimee.principal`, `aimee.team`, `kb_project_membership`). `workspace` and `project` labels in memory tables are not yet structurally bound to the tenancy control plane.
 
-### 1. There is no tenant key on a memory row
+## Design and ownership
 
-`memories` has no `principal`, `tenant`, `team`, or `owner` column. Scope lives
-in a side table:
+Under the Module Doctrine, **Go `execution-policy` / `workspace`** own authorization and verified principal/team/workspace resolution, **Go `memory`** sets the admitted scope and tenancy context per request, and **Go `postgres`** applies session GUCs (`SET LOCAL`) inside each transaction. PostgreSQL RLS is a mechanical fail-closed backstop, never the primary authorization owner (see `REJECTION_AUDIT_2026-08-15.md` and `per-user-content-scope-visibility.md`).
 
-```sql
-CREATE TABLE memory_scopes (
-  memory_id BIGINT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-  scope_type TEXT NOT NULL,
-  scope_value TEXT NOT NULL,
-  PRIMARY KEY (memory_id, scope_type, scope_value));
-```
+### Tenancy binding recommendation
 
-`scope_type` is drawn from `MEMORY_SCOPE_NONE | GLOBAL | WORKSPACE | PROJECT`
-(`src/headers/memory.h:570`). That vocabulary describes **content organisation**
-— which workspace or project a memory belongs to — not **tenancy**: who is
-permitted to read it. Nothing in it maps to `aimee.principal` or `aimee.team`.
+Bind `workspace` / `project` memory scopes to the existing tenancy control plane (`kb_project` / `kb_team` / `kb_project_membership`) via an explicit mapping table (preferred over backfilling an invented `owner` column onto historical rows):
 
-There is therefore no column for a predicate to reference. Writing one requires
-first deciding what owns a memory (a principal? a team? a workspace?), adding
-that column, and backfilling every existing row with the answer. That is a
-product decision about the data model, not a schema patch.
+- Workspace/project-scoped memory rows are visible only when the session's authenticated `aimee.principal` / `aimee.team` holds membership in the mapped project/team (or explicitly admitted global `_global` / shared `_shared` rules apply).
+- Define an explicit fail-closed rule for unmapped/workspace-less rows (deny by default for non-global rows; never silently promote to `_global`).
+- Server's personal `user_memories` remains physically isolated in Server PostgreSQL (separate database and deployment role) and never shares tables with KB `memories`.
 
-### 2. No memory code path opens a tenant scope
+### Sequenced implementation
 
-The GUCs that RLS predicates read are set exclusively by `set_tenant_context()`,
-reached from C through `db2_tenant_scope_begin()`. Every caller of it today is
-control plane — `kb_http_*`, the vault paths, the management journals, and their
-tests. **Zero files under `src/modules/memory/` open a tenant scope.**
+1. **Finalize and record the tenancy binding:** Decide team vs. principal ownership for `workspace`/`project` scopes and the fail-closed rule for unmapped rows, aligned with `per-user-content-scope-visibility.md`.
+2. **Add the mapping schema and thread tenant GUCs through Go `postgres` / `memory`:** Ensure every `server-go/modules/memory/` transaction executed through `server-go/modules/postgres/` sets both scope and authenticated tenant GUCs (`aimee.principal`, `aimee.team`, `aimee.memory_*`) with zero unscoped runtime paths.
+3. **Cover all remaining content-bearing `memory_*` tables:** Add FK-derived or direct RLS policies to every content-bearing `memory_*` table (including `memory_episodes`, `memory_chunks`, `memory_units`, `memory_unit_edges`, `memory_entities`, `memory_relations`, `memory_summaries`, `memory_links`, `memory_provenance`, `memory_lineage`, `memory_conflicts`, `memory_fact_actors`, `memory_event_frames`, `memory_temporal_refs`), explicitly documenting true singleton/metadata exemptions (`memory_active_embedder`, `memory_embedder_versions`, `memory_relation_schema`, `memory_health`, `memory_reembed_progress`).
+4. **Upgrade all covered memory tables to `FORCE ROW LEVEL SECURITY`:** Verify zero regressions across `runtime_role_test.go`, `postgres-knowledge-replay`, and maintenance/curator jobs (which use explicit maintenance context GUCs).
+5. **Extend the hard CI RLS gate:** Add memory-table cross-tenant isolation and unset-GUC fail-closed assertions to `scripts/run-p1-rls-gate.sh` and `scripts/p1_rls_isolation_test.sql` (plus an automated schema check that fails if any newly added `memory_*` table lacks either `FORCE ROW LEVEL SECURITY` or an explicit allowlisted metadata exemption).
 
-Because the existing policies are `FORCE`d and `current_setting(..., true)`
-yields NULL on an unset GUC, the design is deliberately fail-closed: no GUC means
-no rows. Enabling FORCE RLS on `memories` before the memory paths set the context
-would return **zero rows on every memory read** — the entire memory layer goes
-dark, silently and by design.
+## Acceptance criteria
 
-## The surface, measured
-
-Counted from `src/db2/schema.sql` (205 tables) and `src/modules/memory/`.
-
-### Tables
-
-| Class | Count | Policy strategy |
-| --- | --- | --- |
-| FK-reachable from `memories` | 21 | Derive ownership by joining the FK chain; one predicate shape reused |
-| `memory_*` with no FK path | 8 | Each needs its own answer — see below |
-
-The 21 reachable tables are 20 with a direct `REFERENCES memories(id)` plus
-`memory_unit_edges` transitively. These are the easy ones: a policy can reach
-`memories` and inherit whatever key lands there.
-
-The 8 unreachable ones split three ways:
-
-- **A parallel content surface — `memory_embeddings`.** This is the pgvector
-  store: `point_id` (no FK to `memories`), `primary_scope`, `workspace`,
-  `project`, `kind`, and `payload_json`. Memory content and metadata are
-  **denormalised into it**, so a recall path that searches embeddings and reads
-  `payload_json` returns content **without ever touching `memories`**. An
-  FK-derived policy would not cover it. This table must be predicated
-  independently or the isolation is illusory.
-- **Polymorphic per-object — `memory_lineage`.** `(object_type, object_id)`
-  with no FK, so it cannot be joined generically.
-- **Global / singleton, no tenancy needed — `memory_active_embedder`,
-  `memory_reembed_progress`, `memory_relation_schema`, `memory_health`,
-  `memory_recall_shadow_deltas`, `memory_scenes`.** Config singletons, ontology
-  metadata, and aggregate counters.
-
-### Code paths
-
-24 files under `src/modules/memory/` call db2 directly: **267 distinct `db2_*`
-entry points across 365 call sites**, none of which open a tenant scope. That
-is the conversion surface for step 3.
-
-## What key is actually available
-
-There is no identity binding anywhere in the memory data plane:
-
-- `memories` has no `principal` / `tenant` / `team` / `owner` column.
-- `workspace` and `project` are **free-form TEXT labels with no owning table**.
-  There is no `workspaces` table at all; `projects.workspace` is itself just a
-  label. Nothing binds either to an authenticated identity.
-
-So both candidate models require introducing that binding from scratch:
-
-**(a) Workspace as the tenancy axis.** Add a `workspace -> team/principal`
-mapping table and predicate on it. Least invasive, because `workspace` already
-exists as a column on **both** content surfaces — `memory_embeddings.workspace`
-and `memory_scopes` — so one vocabulary covers the row store and the vector
-store, and `memories` needs no backfill. Open sub-decision: memories with no
-`memory_workspaces` row are workspace-less; the policy needs a defined answer
-for them (deny, or treat as a global scope).
-
-**(b) An owner column on `memories`.** Direct, but requires a backfill of every
-existing row with an owner that the data does not currently record, and it still
-leaves `memory_embeddings` uncovered because that table has no FK to join back
-through — it would need the same column denormalised into it.
-
-**Recommendation: (a).** It predicates both content surfaces on columns that
-already exist, avoids inventing an owner for historical rows, and matches the
-scope vocabulary the code already uses. The decision that remains is what a
-workspace belongs to — a team, or a principal — and what happens to
-workspace-less rows.
-
-## Sequenced path
-
-Each step is independently shippable and observable; none of them is "add
-policies".
-
-1. **Decide the ownership model.** Recommendation above is (a), workspace as the
-   tenancy axis. What remains is what a workspace belongs to — a team or a
-   principal — and what a workspace-less memory resolves to. Blocks everything
-   below; record the decision here.
-2. **Add the binding.** Under (a): a `workspace -> team/principal` mapping table
-   and a stated rule for workspace-less rows. No `memories` backfill, and no
-   behaviour change yet. Under (b) this is instead an `ALTER TABLE` plus a
-   backfill of every existing row, and the same column denormalised onto
-   `memory_embeddings`.
-3. **Thread `db2_tenant_scope_begin()` through the memory paths.** Convert reads
-   and writes to run inside a tenant scope. Still no RLS — verify by asserting
-   the GUC is set, so a missed path is caught before it can fail closed.
-4. **Add policies in report-only form.** Create the policies and verify their
-   predicates against live traffic *without* `FORCE`, so a wrong predicate is
-   visible as a diff rather than as an outage.
-5. **Enable + FORCE.** Only once step 3 shows no unscoped memory path remains,
-   and only with `memory_embeddings` covered by its own predicate — leaving the
-   vector store open would make the whole exercise cosmetic.
-6. **Extend the CI gate.** `scripts/run-p1-rls-gate.sh` is already a hard,
-   non-skipping gate that provisions a real Postgres with the three-role split
-   and runs `scripts/p1_rls_isolation_test.sql`. Memory-table isolation
-   assertions belong there, added in the same change as step 5 so the guarantee
-   cannot regress silently.
-
-## Scope note
-
-Until step 1 is decided, memory-row isolation remains an application-layer
-property. That is worth stating plainly in any security review rather than
-leaving the absence of policies to be read as an oversight: the control-plane
-RLS is real and tested; the memory plane is deliberately not covered by it yet,
-and copying the control-plane pattern does not transfer when what you need is
-scope separation on the memory rows themselves rather than on the documents and
-membership graph beside them.
+- Every content-bearing `memories` and `memory_*` table in `src/modules/kb/c/schema.sql` has `ENABLE` + `FORCE ROW LEVEL SECURITY` and a fail-closed policy verified against the restricted runtime role (`NOBYPASSRLS`).
+- An unset tenant/scope GUC returns zero non-global rows across all covered memory tables.
+- Cross-tenant reads and writes across `memories`, `memory_episodes`, `memory_units`, `memory_embedding_versions`, `memory_relations`, `memory_lineage`, and `memory_provenance` are blocked at the PostgreSQL layer in `scripts/run-p1-rls-gate.sh` and `server-go/modules/memory/runtime_role_test.go`.
+- A schema guard in `make lint` / CI fails if a new `memory_*` table is added without `FORCE ROW LEVEL SECURITY` or an explicit non-content exemption.

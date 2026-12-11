@@ -1,114 +1,54 @@
 # Proposal: `module-loader`: load and host external and user-authored modules
 
-- **State:** DRAFT. 2026-07-23; awaiting roundtable review. Later-drafted consuming child; it does
-  not inherit any prior approval.
-- **Parent:** [`core process separation residual`](core-process-separation-residual.md)
-- **Owns:** the optional `module-loader` module. The module package format, artifact verification,
-  the sandbox host runtimes (OS-sandboxed process and WebAssembly), and the loaded-module lifecycle
-  by which an external or user-authored module is started, health-checked, upgraded, and stopped.
-- **Consumes (does not own):** the shared-memory bus, admission authority, capability state, and
-  routing (`module-runtime`/core); `execution-policy` authorization; `audit`; the bus-client spec and
-  its C/Go reference clients; and, when selected, `governance` executable-artifact signing/trust
-  ([`governance-agent-identity-and-artifact-trust.md`](governance-agent-identity-and-artifact-trust.md)).
-- **Renames:** the taxonomy's former `plugin-loader` optional ID (suite 2026-07-23 amendment).
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Parent:** [`core-process-separation-residual.md`](core-process-separation-residual.md)
+- **Owns:** the optional Go `module-loader` module (`server-go/modules/module-loader/`). The versioned module package format, fail-closed artifact verification, OS-sandboxed process and WebAssembly host runtimes, and the loaded-module lifecycle (start, health-check, restart, drain-and-upgrade, stop) for external or user-authored bus modules.
+- **Consumes (does not own):** the C shared-memory event bus (`src/core/event_bus/`), admission authority, capability state, and routing (`module-runtime`/core); `server-go/modules/execution-policy`; `server-go/modules/audit`; `server-go/modules/sandbox`; `server-go/modules/egress`; and, when selected, `server-go/modules/governance` executable-artifact signing/trust ([`governance-agent-identity-and-artifact-trust.md`](governance-agent-identity-and-artifact-trust.md)).
+- **Renames:** the taxonomy's former `plugin-loader` optional ID.
 - **Date:** 2026-07-23
 
 ## Thesis
 
-Under the modularization suite, core and every module are separate programs meeting only on the
-shared-memory event bus, and a module may be written in any conforming language (suite invariants
-11–12, 19). First-party modules are started as their own processes by ordinary orchestration. What is
-still missing is the piece that takes an **external or user-authored** module, an artifact from
-outside the build, verifies it, runs it under an enforced sandbox, and presents it to core for
-admission. That piece is `module-loader`. It is renamed from the former `plugin-loader`: it loads
-*modules* (native or sandboxed, any language), not in-process C plugins, and it supersedes the legacy
-in-tree plugin loader.
+First-party Go modules under `server-go/modules/` are built into `aimee-module` and started by deployment orchestration (`module-supervisor.sh`), and external MCP/pluggy tool servers are already hosted by the first-party `server-go/modules/mcp/` plugin host (one MCP server per Go module process, using `plugin_principal_ref_band` `200..456`).
 
-`module-loader` is **optional**. A deployment that runs only built-in modules omits it entirely and
-leaves no residue; omitting it simply means no external or user module can be loaded, and the
-built-ins are unaffected.
+What does not exist yet is an optional, first-party **`module-loader`** capable of taking an **external or user-authored bus module artifact** (a native binary in any bus-conforming language or a WebAssembly module built outside the Aimee tree), verifying its signature/hash fail-closed, running it under an enforced sandbox, and presenting it to core for bus admission.
 
-## What it owns
+`module-loader` is **optional** (registered in `tests/baselines/modules/canonical-inventory.yaml` under `optional` with its own permanent principal ref). A deployment that runs only built-in modules and/or MCP plugins omits `module-loader` entirely and leaves zero residue.
 
-- **Module package format.** A loadable module artifact bundles the module program (a native binary
-  or a WebAssembly module), its descriptor (identity, declared event contract, dependencies, and
-  sandbox kind), and a signed manifest. The format is versioned and language-neutral.
-- **Artifact verification.** Before a module is started, its artifact is verified fail-closed. When
-  `governance` is selected, verification uses its executable-artifact signing/trust; when governance
-  is absent, `module-loader` enforces a trust-on-first-use hash-pin baseline. An unverified or
-  tampered artifact is refused and the refusal is audited; `module-loader` never runs unverified code.
-- **Sandbox host runtimes.** `module-loader` provides the two sandbox backends the suite permits for
-  untrusted modules: an **OS-sandboxed process** (seccomp/namespaces/container) for a native binary in
-  any language, and a **WebAssembly host** for a WASM-targeting module. The sandbox backend is a
-  deployment choice; either way the module is reachable only through its authorized bus queues and
-  cannot read core, `vault`, or another module's memory.
-- **Loaded-module lifecycle.** Start, health-check, restart-on-crash, drain-and-upgrade, and stop.
-  Because a loaded module is a separate program in its own sandbox, its crash is an isolated fault
-  domain (it does not take down core or its peers) and it can be upgraded independently.
+## Scope boundary vs. `server-go/modules/mcp/`
 
-## What it does not own (the safety boundary)
+- `server-go/modules/mcp/` hosts external MCP and pluggy tool servers over JSON-RPC/SSE (with outbound HTTP via `egress` and OSV admission via `mcp_osv_gate`) without granting the external code direct bus attachment.
+- `module-loader` hosts **bus-native external modules** (native OS-sandboxed binaries or WASM modules) that attach directly to their authorized bus queues under core admission. Neither replaces the other.
 
-`module-loader` starts and hosts modules; it does **not** admit them to the bus, authorize their
-events, route their traffic, or hold the trust kernel. It presents a verified, started module and its
-attested identity to core; **core** (`module-runtime`) is the sole admission authority and grants the
-bus handle and queue mappings only after its own installation, identity, and `execution-policy`
-checks (suite invariants 16–18). So `module-loader` cannot grant a module any access core has not
-authorized: a compromised loader could start processes, but those processes still cannot map the bus
-or exceed policy without core's admission. Artifact **signing authority** stays with `governance`;
-`module-loader` verifies against it, it does not mint trust. Installation and dependency-completeness
-stay with `module-runtime`; `module-loader` refuses to load a module whose install/dependency
-preconditions are unmet, naming the missing dependency.
+## What `module-loader` owns (Go module under `server-go/modules/module-loader/`)
 
-## Trust of the loader itself (optional, but not untrusted)
+- **Module package format:** A versioned, language-neutral artifact bundling the module program (native binary or WASM module), its descriptor (identity, declared event contract, dependencies, and sandbox kind), and a signed manifest.
+- **Artifact verification:** Fail-closed verification before launch. When `governance` is selected, verification uses `governance` executable-artifact trust over the bus; when `governance` is absent, `module-loader` enforces a trust-on-first-use (TOFU) SHA-256 hash-pin baseline. Unverified or tampered artifacts are refused and audited via `audit`; unverified code never executes.
+- **Sandbox host runtimes:** Two confinement backends coordinated with `server-go/modules/sandbox`:
+  - an **OS-sandboxed process** (seccomp/namespaces/container) for a native binary; and
+  - a **WebAssembly host** for a WASM-targeting module.
+  Either way, the loaded module can reach only its authorized bus queues, cannot bypass `egress` for outbound network access, and cannot read core, `vault`, or peer module memory.
+- **Loaded-module lifecycle:** Start, health-check, restart-on-crash, drain-and-upgrade, and stop. Each loaded module is an isolated fault domain whose crash cannot take down core or sibling modules.
 
-`module-loader` is optional (a deployment without external modules omits it) yet it hosts the
-sandbox that confines *untrusted* code, which makes its own integrity trust-critical. Optional does
-not mean untrusted: `module-loader` is **first-party code**, built and signed like the core, and its
-artifact is attested before it runs; it is never itself a user-authored or externally supplied
-module. Three properties keep a bug in the loader from becoming a sandbox escape:
+## Safety boundary and trust model
 
-- **Confinement rests on a hardened runtime, not loader-authored logic.** Isolation is enforced by
-  the OS kernel (seccomp/namespaces/container) or a mature WebAssembly engine, not by
-  `module-loader`'s own code. The loader configures and launches confinement; it does not implement
-  the memory boundary itself.
-- **Core admission is independent and still gates the bus.** Even a compromised loader cannot grant a
-  hosted module bus access: `module-runtime` (core) is the sole admission authority and independently
-  applies identity, installation, `execution-policy`, and per-queue routing. A module the loader
-  starts reaches nothing until core admits it, and only its authorized queues thereafter. The loader
-  cannot exceed policy on a module's behalf.
-- **The loader is in scope for attestation.** Its integrity is measured and audited on the same
-  footing as the core trust kernel; a deployment that requires signed modules also requires an
-  attested loader, so a substituted or tampered loader is detectable.
-
-This is defense in depth, not a claim that the loader is unimportant: it narrows a loader compromise
-to "can start and stop sandboxes it is entitled to," not "can read `vault` or inject onto the bus."
-Hardening and formal ownership of the confinement contract are `module-loader`'s to specify; the
-core-side admission and policy gates are owned by `module-runtime` and hold regardless of the loader.
+- **Core remains sole admission authority:** `module-loader` starts and confines external modules, but never admits them to the bus, mints grants, or authorizes events. Core (`src/core/event_bus/` + `module-runtime` + `execution-policy`) independently verifies identity, grants, and dependency preconditions before issuing bus queue handles.
+- **Governance owns signing authority:** `module-loader` verifies signatures against `governance` trust roots; it does not mint trust.
+- **First-party attested loader:** `module-loader` is first-party Go code built and attested with core (never user-supplied). Confinement rests on the OS kernel or WASM runtime rather than loader-authored isolation logic, so a loader bug cannot grant bus access or read `vault`.
+- **Module Doctrine compliance:** `module-loader` binds no HTTP listener and makes no direct module-to-module calls; all control/audit/governance/execution-policy exchanges cross the event bus.
 
 ## Non-goals
 
-- Owning the bus, admission, routing, capability state, or the trust kernel (all `module-runtime`/core).
-- Owning artifact signing or organizational trust policy (optional `governance`).
-- Owning the module taxonomy, descriptor schema, or the bus wire spec (the suite and `module-runtime`).
-- Loading first-party built-in modules, which are started as their own processes by orchestration and
-  need no loader.
-- Reintroducing in-process native plugins or any cross-language linking; loaded modules are separate
-  programs (suite invariant 19).
+- Owning the event bus, admission, grants, routing, or capability state (core / `module-runtime`).
+- Replacing `server-go/modules/mcp/` for MCP/pluggy tool hosting.
+- Loading first-party built-in modules (started by `module-supervisor.sh`).
+- Reintroducing in-process native plugins (`dlopen`) or cross-language linking.
 
-## Binding checks
+## Acceptance criteria
 
-```yaml acceptance
-- {id: 1, tier: mechanical, check: "scripts/check_optional_module.sh --module module-loader --omit-leaves-no-residue --omit-blocks-external-user-modules-only --builtins-unaffected --renamed-from plugin-loader"}
-- {id: 2, tier: integration, check: "scripts/test_module_artifact_verification.sh --package-format-versioned --fail-closed-on-unverified-or-tampered --use-governance-artifact-trust-when-selected --tofu-hash-pin-baseline-when-governance-absent --refusal-audited --never-run-unverified"}
-- {id: 3, tier: integration, check: "scripts/test_module_sandbox_hosts.sh --backend os-sandboxed-process --backend wasm --reaches-only-authorized-bus-queues --cannot-read-core-vault-or-peer-memory --crash-is-isolated-fault-domain --deployment-selectable-backend"}
-- {id: 4, tier: integration, check: "scripts/test_module_lifecycle.sh --start --health --restart-on-crash --drain-and-upgrade --stop --independent-per-module --crash-does-not-take-down-core-or-peers"}
-- {id: 5, tier: integration, check: "scripts/test_loader_safety_boundary.sh --loader-not-admission-authority --core-grants-bus-handle-after-admission --loader-cannot-exceed-execution-policy --refuse-load-with-unmet-install-or-dependency --signing-authority-stays-governance"}
-- {id: 6, tier: integration, check: "scripts/test_loader_trust.sh --loader-is-first-party-attested --confinement-by-os-kernel-or-wasm-engine-not-loader-code --core-admission-independent-of-loader --compromised-loader-cannot-grant-bus-access-or-read-vault --loader-in-attestation-scope --signed-module-deployment-requires-attested-loader"}
-```
-
-## Review status
-
-Freshly drafted 2026-07-23. Not reviewed. It adds an optional module consuming core and (optionally)
-governance contracts and modifies no parent or in-flight contract; the `plugin-loader`→`module-loader`
-rename is recorded in the suite index amendment. If review finds this needs a change to a core or
-governance contract, it must be re-scoped rather than amending those here.
+- `module-loader` is registered as an optional module in `tests/baselines/modules/canonical-inventory.yaml` with `src/modules/module-loader/module.yaml` and `server-go/modules/module-loader/`; omitting it leaves zero residue and leaves built-ins and MCP plugins unaffected.
+- Artifact verification tests prove fail-closed refusal (with `audit` event emission and zero process execution) on tampered, unsigned, or hash-mismatched packages under both `governance`-backed trust and TOFU hash-pin modes.
+- Sandbox host tests exercise both the OS-sandboxed process backend and the WebAssembly backend, proving loaded modules reach only authorized bus queues, cannot bypass `egress`, cannot read core/`vault`/peer memory, and crash in an isolated fault domain.
+- Lifecycle tests cover start, health-check, restart-on-crash, drain-and-upgrade, and stop independently per loaded module.
+- Safety-boundary tests prove a started-but-unadmitted module cannot map the bus, unmet install/dependency preconditions refuse load with a named dependency error, and `module-loader` never exceeds `execution-policy`.

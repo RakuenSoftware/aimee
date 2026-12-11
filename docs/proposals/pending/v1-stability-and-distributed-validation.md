@@ -1,76 +1,54 @@
-# Proposal: Close out platform phase 7: v1 API stability tag + distributed-mode validation
+# Proposal: v1 API stability contract and distributed-mode validation
 
-- **State:** proposed (pending; Not started)
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Related:** [`mtls-transport-rollout-evidence.md`](mtls-transport-rollout-evidence.md), [`per-user-remote-writes-deployment-validation.md`](per-user-remote-writes-deployment-validation.md), [`per-user-content-scope-visibility.md`](per-user-content-scope-visibility.md).
+- **Charter roles:** Constrain-Verify / Gate-Promote.
 
-## Thesis
+## Problem and current codebase baseline
 
-The aimee-kb platform arc (roadmap "aimee-kb service + public API") landed phases
-1–6: the service split, OpenAPI + SDKs, ingest, corpus staging, the retrieval
-surface, and reflection HTTP all exist and are conformance-checked. **Phase 7 ("distributed-mode validation + v1 API stability tag") is the one piece with no
-evidence it happened.** The `/v1` surface is exercised piecemeal by a dozen
-conformance/coverage checks, and distributed mode *works in the field* (aimee-kb
-runs remotely with thin clients today), but there is no single test that stands up
-the split topology end-to-end, and no declared, enforced "v1 is stable, breaking
-it is a versioned event" contract; Until that exists, v1 is *de facto* stable and
-*de jure* undefined.
+The `/v1` HTTP surface is documented in `api/openapi-v1.yaml` and `docs/gen/api-v1.md`, and individual conformance checks exist (`api-conformance-check`, `server-api-conformance-check`, `v1-method-coverage-check`, `cli-v1-routes-check`, `kb-v1-coverage-check`, `sdk-parity-check`). Meanwhile, Server and KB now run from the unified application image (`server-go/modules/server`, `server-go/modules/kb`, `server-go/modules/postgres`), and `tests/e2e/deployment-matrix.py` exercises deployment topologies.
 
-## Goal
+However, two closeout gates remain absent from the repository (verified against `src/Makefile`, `CMakeLists.txt`, `.github/workflows/`, and `docs/gen/`):
 
-1. A **v1 stability contract**: a machine-checkable declaration of the frozen v1
-   surface, with a CI gate that fails a PR that changes it without an explicit
-   version bump.
-2. A **distributed-mode integration test**: one harness that runs aimee-kb as a
-   remote service with ≥2 concurrent thin clients against it, exercising the real
-   `/v1` paths (ingest → curate → retrieve, auth, per-operator scoping), the
-   topology we actually ship, tested as a unit.
+1. **No frozen v1 surface lock or breaking-change CI gate.** Neither `docs/gen/v1-surface.lock` nor a `v1-stability-check` target/CI job exists. Breaking changes to `/v1` routes, methods, or request/response schemas are not mechanically blocked or forced through a versioned compatibility policy.
+2. **No multi-client distributed-mode concurrency and isolation harness (`v1-distributed-test`).** There is no committed CI test that stands up a remote `aimee-kb` composition (with its own PostgreSQL and Vault) and drives ≥2 concurrent thin clients over authenticated mTLS `/v1` to assert end-to-end ingest → curate → retrieve, concurrent provenance integrity, and per-operator/per-project scope isolation.
 
-## §0 What already exists
+## Deliverables
 
-- **Broad but piecemeal conformance.** `api-conformance-check`,
-  `server-api-conformance-check`, `v1-method-coverage-check`,
-  `cli-v1-routes-check`, `kb-v1-coverage-check`, `sdk-parity-check`,
-  `v1-third-party-test`, `v1-sdk-smoke`, `v1-ws-test`, plus OpenAPI at
-  `docs/gen/api-v1.md` and `gen-sdks`.
-- **Distributed mode runs in production.** aimee-kb as a remote plugin, thin
-  clients over `/v1` (the `.254` deployment), but validated only by usage, not
-  a committed test.
-- **No frozen-surface gate + no topology test.** Nothing declares "this is v1,
-  frozen" or stands up server+clients together in CI.
+### 1. Canonical v1 surface snapshot and CI stability gate
 
-Phase 7 is the *closeout*, not new construction.
+- Generate a canonical, sorted machine-checkable snapshot of the `/v1` contract (routes, HTTP methods, auth/capability metadata, and request/response schemas derived from `api/openapi-v1.yaml`) into `docs/gen/v1-surface.lock`.
+- Add `v1-stability-check` (Make target + required CI job) that regenerates the snapshot and classifies diffs:
+  - **Additive-only changes** (new route, new optional request/response field) pass with a required `v1.<n>` changelog/compatibility entry.
+  - **Breaking changes** (route removal/rename, required field addition, field removal/type narrowing, status-code contract change) fail CI unless explicitly declared as a versioned breaking event.
 
-## §1 v1 surface snapshot + stability gate
+### 2. Distributed-mode multi-client integration harness (`tests/e2e/`)
 
-Generate a canonical, sorted snapshot of the v1 contract (routes + methods +
-request/response schema, derived from the same source the conformance checks read)
-into `docs/gen/v1-surface.lock`. Add a `v1-stability-check` make target + CI job
-that regenerates and diffs it: any change fails unless the PR also bumps the
-declared `API_VERSION` / adds a `v1.<n>` compatibility note. Additive-only changes
-(new optional field, new route) pass with a changelog line; removals/renames
-require the version event. This turns "don't break v1" from a norm into a gate.
+- Add a CI-invocable `v1-distributed-test` harness (aligned with `tests/e2e/deployment-matrix.py`) that stands up an isolated `aimee-kb` service with its own PostgreSQL store and Vault, enrolls ≥2 distinct thin clients over mTLS, and runs concurrently:
+  - Client A: authenticated `POST /v1/docs` + code-index scan + curation;
+  - Client B: authenticated `POST /v1/search` + `/v1/code/*` + concurrent writes;
+  - Server-to-KB typed `/v1` calls alongside direct thin-client calls.
 
-## §2 Distributed-mode integration harness
+### 3. Concurrency and isolation assertions
 
-Add `make v1-distributed-test`: bring up aimee-kb (its own DB2) as a detached
-service, point ≥2 thin clients at it, and run a scripted end-to-end,
-enroll/auth, `POST /v1/docs` + code scan from client A, curate, `POST /v1/search`
-+ `/v1/code/*` from client B, and assert per-operator scoping isolates A's and B's
-writes. Run it in CI (the same runner that already builds the split images).
+Encode explicit assertions inside `v1-distributed-test`:
 
-## §3 Concurrency + isolation assertions
+- Two clients writing to the same project concurrently do not corrupt provenance, memory revisions, or WORM audit chain continuity.
+- A client authorized for scope X receives zero rows from scope Y across search, document get/list, code-index lookup, and memory recall.
+- The KB PostgreSQL connection pool (`server-go/modules/postgres`) does not wedge or leak transaction-local scope across pooled connections under concurrent ingest and query load.
 
-The harness is also where the boundary claims get teeth: two clients writing the
-same project concurrently must not corrupt provenance; a client with scope X must
-not read scope Y; the KB pool must not wedge under concurrent ingest (see the
-curator-drain lease work). Encode these as explicit assertions, not incidental.
+### 4. Versioning policy and stability tag
 
-## §4 Tag + document
-
-Once §1–§3 are green, tag the v1 surface stable in `docs/gen/api-v1.md` and record
-the versioning policy (additive vs. breaking, deprecation window) next to it, so
-downstream SDK/thin-client authors have a contract, not folklore.
+Once Deliverables 1–3 pass in CI, publish the formal `/v1` stability and deprecation policy alongside `docs/gen/api-v1.md` (defining additive vs breaking rules, deprecation windows, and SDK compatibility guarantees).
 
 ## Non-goals
 
-Not redesigning auth (that is its own deferred multi-tenant item) and not adding
-API surface, this freezes and validates what phases 1–6 already shipped.
+- Redesigning authentication, mTLS enrollment, or tenancy authorization (tracked in their own delivered/pending proposals).
+- Adding new `/v1` product routes; this proposal freezes and validates the shipped `/v1` contract.
+
+## Acceptance criteria
+
+- `docs/gen/v1-surface.lock` is generated deterministically from `api/openapi-v1.yaml`; CI runs `v1-stability-check` and rejects a planted breaking change (e.g., removing a field or renaming a route) while permitting an additive optional field with a changelog entry.
+- `v1-distributed-test` runs in CI against a live isolated `aimee-kb` + PostgreSQL stack with ≥2 concurrent mTLS thin clients, passes all provenance, pool-reuse, and cross-scope isolation assertions, and tears down cleanly without state leakage.
+- `docs/gen/api-v1.md` (and adjacent versioning doc) documents the frozen v1 stability contract and deprecation window.
