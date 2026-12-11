@@ -101,9 +101,13 @@ static void test_code_is_safe(void)
 {
    assert(cli_oauth_code_is_safe("sk-ant-oat01_AbC-123.xyz/Q+w=="));
    assert(cli_oauth_code_is_safe("OHLP-GPWP9"));
+   assert(cli_oauth_code_is_safe(
+       "https://antigravity.google/oauth-callback?state=cB-WLnK6&code=4/0AfJoh-X_1&scope=openid"));
    assert(!cli_oauth_code_is_safe("code; rm -rf /")); /* space + ; rejected */
    assert(!cli_oauth_code_is_safe("with space"));
    assert(!cli_oauth_code_is_safe("back`tick`"));
+   assert(!cli_oauth_code_is_safe("pipe|cmd"));
+   assert(!cli_oauth_code_is_safe("dollar$var"));
    assert(!cli_oauth_code_is_safe("new\nline"));
    assert(!cli_oauth_code_is_safe(""));
    assert(!cli_oauth_code_is_safe(NULL));
@@ -167,12 +171,61 @@ static void test_gemini_token_and_stream_json(void)
    remove(path);
 
    char url[1024];
-   const char *gemini_pane =
-       "Please visit the following URL to authorize:\n"
-       "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&response_type=code\n";
-   assert(cli_oauth_scrape_url(gemini_pane, "https://accounts.google.com/", url, sizeof(url)) == 0);
-   assert(strncmp(url, "https://accounts.google.com/o/oauth2/v2/auth?", 45) == 0);
+   const char *agy_pane =
+       "Open this URL in a browser to sign in with Google:\n\n"
+       "  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=abc\n\n"
+       "Paste the authorization code (or full callback URL) and press Enter:\n";
+   assert(cli_oauth_scrape_url(agy_pane, "https://accounts.google.com/", url, sizeof(url)) == 0);
+   assert(strncmp(url, "https://accounts.google.com/o/oauth2/auth?", 42) == 0);
 
+   /* agy -p --output-format stream-json event stream */
+   gemini_headless_state_t agy_st = {0};
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"init\",\"conversation_id\":\"conv-agy-1\",\"model\":\"gemini-3-flash\"}",
+           &agy_st) == 0);
+   assert(agy_st.saw_init && strcmp(agy_st.session_id, "conv-agy-1") == 0);
+   assert(strcmp(agy_st.model, "gemini-3-flash") == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"planner\","
+              "\"text_delta\":\"Hello \"}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"tool_call\","
+              "\"tool_call\":{\"name\":\"read_file\"}}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"planner\","
+              "\"text_delta\":\"agy!\"}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"result\",\"status\":\"SUCCESS\",\"conversation_id\":\"conv-agy-1\","
+              "\"usage\":{\"input_tokens\":100,\"output_tokens\":25,\"cached_tokens\":40}}",
+              &agy_st) == 0);
+   assert(agy_st.saw_result && agy_st.result_ok && agy_st.tool_calls == 1);
+   assert(agy_st.prompt_tokens == 100 && agy_st.completion_tokens == 25 &&
+          agy_st.cached_tokens == 40);
+   assert(agy_st.response && strcmp(agy_st.response, "Hello agy!") == 0);
+   gemini_headless_state_free(&agy_st);
+
+   /* agy result with final response fallback and error handling */
+   gemini_headless_state_t fb_st = {0};
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"result\",\"status\":\"SUCCESS\",\"response\":\"Final answer\"}",
+              &fb_st) == 0);
+   assert(fb_st.saw_result && fb_st.result_ok && fb_st.response &&
+          strcmp(fb_st.response, "Final answer") == 0);
+   gemini_headless_state_free(&fb_st);
+
+   gemini_headless_state_t err_st = {0};
+   assert(
+       gemini_headless_parse_line("{\"event\":\"result\",\"status\":\"FAILED\",\"is_error\":true,"
+                                  "\"error\":\"quota exceeded\"}",
+                                  &err_st) == 0);
+   assert(err_st.saw_result && !err_st.result_ok && strcmp(err_st.error, "quota exceeded") == 0);
+   gemini_headless_state_free(&err_st);
+
+   /* Legacy type-discriminated stream-json remains supported */
    gemini_headless_state_t st = {0};
    assert(gemini_headless_parse_line(
               "{\"type\":\"init\",\"session_id\":\"gem-sess-1\",\"model\":\"gemini-2.5-flash\"}",

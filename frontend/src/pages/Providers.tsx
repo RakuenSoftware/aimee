@@ -93,7 +93,7 @@ function ProviderEditor({ connection, onClose, onSaved }: {
       } : isGeminiOAuth ? {
         backend: "provider-cli",
         cli_kind: "gemini",
-        cli_cmd: connection?.cli_cmd || "gemini",
+        cli_cmd: connection?.cli_cmd && connection.cli_cmd !== "gemini" ? connection.cli_cmd : "agy",
         session_reuse: connection?.session_reuse ?? true,
       } : connection?.provider === "chatgpt" && effectiveProvider !== connection.provider ? { backend: "http" } : {}),
     };

@@ -397,12 +397,13 @@ COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed
 COPY scripts/embedders.json /opt/aimee/embedders.json
 
 ENV AIMEE_HOME=/var/lib/aimee
-# On-demand-installed OAuth CLI agents (claude-code / codex) global-install here,
-# on the persistent home volume, so the non-secret CLI binaries survive container
+# On-demand-installed OAuth CLI agents (claude-code / codex / agy) install under
+# the persistent home volume so non-secret CLI binaries survive container
 # recreate. OAuth credentials live only in Vault; per-session compatibility files
 # are materialized beneath /run and removed with the session.
 ENV NPM_CONFIG_PREFIX=/var/lib/aimee/.npm-global
 ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
+ENV PATH=/var/lib/aimee/.local/bin:$PATH
 # A host can verify several workflow branches simultaneously. Bound each
 # verifier's native build and test fan-out so five workflows do not multiply the
 # visible CPU count into hundreds of competing compiler/test processes.

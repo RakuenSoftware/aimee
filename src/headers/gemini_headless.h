@@ -24,11 +24,12 @@ typedef struct
 
 void gemini_headless_state_free(gemini_headless_state_t *st);
 
-/* Parse one JSONL line emitted by `gemini -p ... --output-format stream-json`.
+/* Parse one JSONL line emitted by `agy -p ... --output-format stream-json`
+ * (also accepts legacy gemini-cli `type`-discriminated frames).
  * Returns 0 on recognized/ignored JSON event, -1 on malformed JSON. */
 int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st);
 
-/* Execute one turn via `gemini -p <prompt> --output-format stream-json`.
+/* Execute one turn via `agy -p <prompt> --output-format stream-json`.
  * Materializes Vault-sealed OAuth credentials into an ephemeral 0700 HOME
  * (scrubbed on exit) when auth_type is "gemini-oauth". Returns 0 on success. */
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out);

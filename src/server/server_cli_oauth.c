@@ -59,9 +59,10 @@ static const vendor_info_t g_vendors[] = {
     /* codex ships a plain-JS entrypoint (bin/codex.js) with no postinstall. */
     [CLI_OAUTH_CODEX] = {"codex", "codex", "@openai/codex", AIMEE_CODEX_CLIENT_VERSION, "codex",
                          "https://auth.openai.com/codex/device", NULL},
-    /* gemini-cli ships a plain-JS entrypoint with NO_BROWSER=true headless OAuth. */
-    [CLI_OAUTH_GEMINI] = {"gemini", "gemini", "@google/gemini-cli", "0.73.0", "gemini",
-                          "https://accounts.google.com/", NULL},
+    /* Antigravity CLI (`agy`) is a standalone native binary with headless
+     * `agy login --no-browser` Google OAuth. */
+    [CLI_OAUTH_GEMINI] = {"gemini", "gemini", NULL, NULL, "agy", "https://accounts.google.com/",
+                          NULL},
 };
 
 static int cli_oauth_vendor_valid(cli_oauth_vendor_t v)
@@ -152,7 +153,7 @@ static const char *oauth_token_relpath(cli_oauth_vendor_t v)
    if (v == CLI_OAUTH_CODEX)
       return ".codex/auth.json";
    if (v == CLI_OAUTH_GEMINI)
-      return ".gemini/oauth_creds.json";
+      return ".gemini/antigravity-cli/antigravity-oauth-token";
    return ".claude/.credentials.json";
 }
 
@@ -161,7 +162,7 @@ static const char *oauth_config_subdir(cli_oauth_vendor_t v)
    if (v == CLI_OAUTH_CODEX)
       return ".codex";
    if (v == CLI_OAUTH_GEMINI)
-      return ".gemini";
+      return ".gemini/antigravity-cli";
    return ".claude";
 }
 
@@ -283,6 +284,8 @@ int cli_oauth_gemini_token_is_fresh(const char *path)
    }
    else if (strstr(buf, "\"refresh_token\"") && strstr(buf, "\"access_token\""))
       fresh = 1;
+   else if (strstr(buf, "\"refresh_token\"") || strstr(buf, "\"oauth_token\""))
+      fresh = 1;
    memset(buf, 0, strlen(buf));
    free(buf);
    return fresh;
@@ -332,13 +335,14 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
  * the persistent volume. Fills `buf`
  * (>= 7 slots) with "KEY=VALUE" strings stored in `store` (a flat char buffer)
  * and NUL-terminates `buf`. */
-static void build_env(cli_oauth_vendor_t v, char store[9][512], char *buf[10])
+static void build_env(cli_oauth_vendor_t v, char store[10][512], char *buf[11])
 {
    char h[512];
    oauth_runtime_home(v, h, sizeof(h));
    snprintf(store[0], 512, "HOME=%s", h);
    snprintf(store[1], 512, "NPM_CONFIG_PREFIX=%s/.npm-global", home_dir());
-   snprintf(store[2], 512, "PATH=%s/.npm-global/bin:/usr/local/bin:/usr/bin:/bin", home_dir());
+   snprintf(store[2], 512, "PATH=%s/.local/bin:%s/.npm-global/bin:/usr/local/bin:/usr/bin:/bin",
+            home_dir(), home_dir());
    snprintf(store[3], 512, "XDG_CONFIG_HOME=%s/.config", h);
    snprintf(store[4], 512, "CODEX_HOME=%s/.codex", h);
    /* A login that wants no pager/editor must not block; keep it headless. */
@@ -349,17 +353,39 @@ static void build_env(cli_oauth_vendor_t v, char store[9][512], char *buf[10])
     * owns the pinned install, so forbid the vendor auto-updater. This env array
     * does not inherit the process env, so set it explicitly for install/login. */
    snprintf(store[7], 512, "DISABLE_AUTOUPDATER=1");
-   /* gemini-cli attempts to open a local browser unless NO_BROWSER=true is set. */
+   /* Keep Google OAuth headless and disable desktop D-Bus keyring lookups so
+    * `agy` writes/reads its file-backed token under $HOME/.gemini/antigravity-cli/. */
    snprintf(store[8], 512, "NO_BROWSER=true");
+   snprintf(store[9], 512, "DBUS_SESSION_BUS_ADDRESS=");
    (void)v;
-   for (int i = 0; i < 9; i++)
+   for (int i = 0; i < 10; i++)
       buf[i] = store[i];
-   buf[9] = NULL;
+   buf[10] = NULL;
 }
 
-/* Absolute path to the installed executable in the npm prefix. */
+/* Absolute path to the installed executable. For `agy` (native binary), check
+ * $AIMEE_HOME/.local/bin/agy, $HOME/.local/bin/agy, /usr/local/bin/agy, and
+ * fall back to "agy" on PATH; for npm-installed CLIs, resolve from the npm prefix. */
 static void exe_path(cli_oauth_vendor_t v, char *out, size_t n)
 {
+   if (v == CLI_OAUTH_GEMINI)
+   {
+      snprintf(out, n, "%s/.local/bin/%s", home_dir(), g_vendors[v].exe);
+      if (access(out, X_OK) == 0)
+         return;
+      const char *proc_home = getenv("HOME");
+      if (proc_home && proc_home[0])
+      {
+         snprintf(out, n, "%s/.local/bin/%s", proc_home, g_vendors[v].exe);
+         if (access(out, X_OK) == 0)
+            return;
+      }
+      snprintf(out, n, "/usr/local/bin/%s", g_vendors[v].exe);
+      if (access(out, X_OK) == 0)
+         return;
+      snprintf(out, n, "%s", g_vendors[v].exe);
+      return;
+   }
    snprintf(out, n, "%s/.npm-global/bin/%s", home_dir(), g_vendors[v].exe);
 }
 
@@ -407,8 +433,8 @@ int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
       snprintf(err, errn, "could not prepare the ephemeral %s login directory", g_vendors[v].name);
       return -1;
    }
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
 
    char exe[600];
@@ -424,6 +450,71 @@ int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
       return 0; /* already installed and runnable */
    }
    free(out);
+
+   if (v == CLI_OAUTH_GEMINI)
+   {
+      /* Antigravity CLI (`agy`) is distributed as a standalone native binary via
+       * https://antigravity.google/cli/install.sh (installs to $HOME/.local/bin/agy).
+       * Download to a private temp file and run with HOME=$AIMEE_HOME (argv-only). */
+      char login_home[512], script_path[600];
+      oauth_runtime_home(v, login_home, sizeof(login_home));
+      snprintf(script_path, sizeof(script_path), "%s/agy-install.sh", login_home);
+      const char *dl[] = {"curl", "-fsSL",     "https://antigravity.google/cli/install.sh",
+                          "-o",   script_path, NULL};
+      out = NULL;
+      int rc = safe_exec_capture_cwd_env_timeout(dl, NULL, env, &out, 16 * 1024,
+                                                 OAUTH_NPM_INSTALL_TIMEOUT_MS);
+      free(out);
+      if (rc == SAFE_EXEC_TIMEOUT)
+      {
+         unlink(script_path);
+         snprintf(err, errn, "download of agy installer timed out after %ds",
+                  OAUTH_NPM_INSTALL_TIMEOUT_MS / 1000);
+         return -1;
+      }
+      if (rc != 0)
+      {
+         unlink(script_path);
+         snprintf(err, errn, "download of agy installer failed (exit %d)", rc);
+         return -1;
+      }
+      char istore[10][512];
+      char *ienv[11];
+      build_env(v, istore, ienv);
+      snprintf(istore[0], 512, "HOME=%s", home_dir());
+      const char *run[] = {"bash", script_path, NULL};
+      out = NULL;
+      rc = safe_exec_capture_cwd_env_timeout(run, NULL, ienv, &out, 64 * 1024,
+                                             OAUTH_NPM_INSTALL_TIMEOUT_MS);
+      free(out);
+      unlink(script_path);
+      if (rc == SAFE_EXEC_TIMEOUT)
+      {
+         snprintf(err, errn, "agy install timed out after %ds",
+                  OAUTH_NPM_INSTALL_TIMEOUT_MS / 1000);
+         return -1;
+      }
+      if (rc != 0)
+      {
+         snprintf(err, errn, "agy install failed (exit %d)", rc);
+         return -1;
+      }
+      exe_path(v, exe, sizeof(exe));
+      const char *reprobe[] = {exe, "--version", NULL};
+      out = NULL;
+      rc = safe_exec_capture_cwd_env_timeout(reprobe, NULL, env, &out, 256, OAUTH_PROBE_TIMEOUT_MS);
+      if (rc != 0)
+      {
+         char snip[200] = "";
+         diag_snippet(out, snip, sizeof(snip));
+         free(out);
+         snprintf(err, errn, "%s installed but not runnable (exit %d)%s%s", g_vendors[v].exe, rc,
+                  snip[0] ? ": " : "", snip);
+         return -1;
+      }
+      free(out);
+      return 0;
+   }
 
    char pkgspec[256];
    snprintf(pkgspec, sizeof(pkgspec), "%s@%s", g_vendors[v].npm_pkg, g_vendors[v].npm_ver);
@@ -494,8 +585,8 @@ static void tmux_paths(cli_oauth_vendor_t v, char *sock, size_t sockn, char *ses
 
 static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess, char **out)
 {
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
    /* -J joins wrapped lines so a verification URL wider than the pane is captured
     * as one logical line (paired with the wide pane in cli_oauth_start) — without
@@ -507,8 +598,8 @@ static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess
 
 static void tmux_kill(cli_oauth_vendor_t v, const char *sock, const char *sess)
 {
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
    const char *argv[] = {"tmux", "-S", sock, "kill-session", "-t", sess, NULL};
    char *out = NULL;
@@ -636,15 +727,16 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    tmux_paths(v, sock, sizeof(sock), sess, sizeof(sess));
    tmux_kill(v, sock, sess); /* clear any stale session before starting */
 
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
 
    /* Launch the login in a detached tmux session, argv-only. The vendor matrix:
     * claude -> `claude auth login --claudeai` (browser URL + paste-back code; this
     * establishes the interactive CLI sign-in that the server-hosted tmux `claude`
     * session uses — NOT `setup-token`, which only mints an SDK/CI token and does
-    * not log the CLI in); codex -> `codex login --device-auth` (device URL+code).
+    * not log the CLI in); codex -> `codex login --device-auth` (device URL+code);
+    * gemini -> `agy login --no-browser` (Google OAuth URL + paste-back code/URL).
     *   tmux -S sock new-session -d -x WIDTH -y HEIGHT -s sess <exe> <loginargs...>
     * The pane is made very wide so the verification URL prints on a single line;
     * otherwise tmux wraps it and the scrape captures only a truncated link. tmux
@@ -679,14 +771,10 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    }
    else
    {
-      /* tmux new-session treats a single trailing command arg as a shell string
-       * and executes `<default-shell> -c <arg>`. Container service accounts use
-       * /usr/sbin/nologin as their login shell, so a 1-arg gemini launch exited
-       * immediately. Passing >=2 args (env NO_BROWSER=true <exe>) makes tmux
-       * execvp() directly, bypassing the login shell. */
-      argv[ai++] = "/usr/bin/env";
-      argv[ai++] = "NO_BROWSER=true";
+      /* Multi-arg argv makes tmux execvp() directly, bypassing /usr/sbin/nologin. */
       argv[ai++] = exe;
+      argv[ai++] = "login";
+      argv[ai++] = "--no-browser";
    }
    argv[ai] = NULL;
 
@@ -700,14 +788,9 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    }
    free(cap);
 
-   /* The CLI takes a moment to print the URL/code; poll the pane a few times.
-    * gemini-cli also shows interactive first-run TUI prompts (folder trust, then
-    * auth method selection where "Login with Google" is default #1) before
-    * printing the accounts.google.com URL, so auto-confirm each prompt once. */
+   /* The CLI takes a moment to print the URL/code; poll the pane a few times. */
    int got = -1;
-   int sent_trust = 0;
-   int sent_auth = 0;
-   int max_attempts = (v == CLI_OAUTH_GEMINI) ? 24 : 12;
+   int max_attempts = (v == CLI_OAUTH_GEMINI) ? 20 : 12;
    for (int attempt = 0; attempt < max_attempts && got != 0; attempt++)
    {
       struct timespec ts = {1, 0};
@@ -723,28 +806,7 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
          if (v == CLI_OAUTH_CODEX)
             got = cli_oauth_scrape_codex_code(pane, out->code, sizeof(out->code));
          else
-            got = 0; /* claude / gemini: URL is enough; code is pasted back later */
-      }
-      else if (v == CLI_OAUTH_GEMINI)
-      {
-         int send_enter = 0;
-         if (!sent_trust && strstr(pane, "Do you trust the files in this folder?"))
-         {
-            sent_trust = 1;
-            send_enter = 1;
-         }
-         else if (!sent_auth && strstr(pane, "How would you like to authenticate"))
-         {
-            sent_auth = 1;
-            send_enter = 1;
-         }
-         if (send_enter)
-         {
-            const char *enter[] = {"tmux", "-S", sock, "send-keys", "-t", sess, "Enter", NULL};
-            char *kout = NULL;
-            safe_exec_capture_cwd_env_timeout(enter, NULL, env, &kout, 256, OAUTH_TMUX_TIMEOUT_MS);
-            free(kout);
-         }
+            got = 0; /* claude / gemini (agy): URL is enough; code is pasted back later */
       }
       free(pane); /* raw pane discarded — never logged or persisted */
    }
@@ -766,21 +828,21 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    return 0;
 }
 
-/* code charset: the claude paste-back is an opaque token — allow url-safe base64
- * + a few separators, bounded length; reject anything else (no control chars,
- * never interpreted by a shell since send-keys is argv). */
+/* code charset: the paste-back is an opaque authorization code or (for agy)
+ * the full OAuth callback URL — allow URL-safe characters, bounded length;
+ * reject control chars, whitespace, quotes, and shell separators. */
 int cli_oauth_code_is_safe(const char *code)
 {
    if (!code || !code[0])
       return 0;
    size_t n = strlen(code);
-   if (n > 512)
+   if (n > 2048)
       return 0;
    for (size_t i = 0; i < n; i++)
    {
       char c = code[i];
       if (!(isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.' || c == '/' || c == '+' ||
-            c == '=' || c == '#'))
+            c == '=' || c == '#' || c == ':' || c == '?' || c == '&' || c == '%'))
          return 0;
    }
    return 1;
@@ -806,13 +868,23 @@ int cli_oauth_submit_code(cli_oauth_vendor_t v, const char *session, const char 
       snprintf(err, errn, "unknown session");
       return -1;
    }
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
-   /* send-keys is argv: the code is a literal key string, never shell-parsed. */
-   const char *keys[] = {"tmux", "-S", sock, "send-keys", "-t", sess, code, "Enter", NULL};
+   /* send-keys -l is argv + literal: the code/URL is never shell-parsed or
+    * interpreted as tmux key names. */
+   const char *keys[] = {"tmux", "-S", sock, "send-keys", "-l", "-t", sess, code, NULL};
    char *out = NULL;
    int rc = safe_exec_capture_cwd_env_timeout(keys, NULL, env, &out, 256, OAUTH_TMUX_TIMEOUT_MS);
+   free(out);
+   if (rc != 0)
+   {
+      snprintf(err, errn, "failed to submit the code");
+      return -1;
+   }
+   const char *enter[] = {"tmux", "-S", sock, "send-keys", "-t", sess, "Enter", NULL};
+   out = NULL;
+   rc = safe_exec_capture_cwd_env_timeout(enter, NULL, env, &out, 256, OAUTH_TMUX_TIMEOUT_MS);
    free(out);
    if (rc != 0)
    {
@@ -840,8 +912,8 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
    *state = CLI_OAUTH_PENDING;
 
    /* Authoritative check: does the vendor now report a valid login? */
-   char store[9][512];
-   char *env[10];
+   char store[10][512];
+   char *env[11];
    build_env(v, store, env);
    char exe[600];
    exe_path(v, exe, sizeof(exe));
@@ -858,8 +930,16 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
    {
       char login_home[512], tok[600];
       oauth_runtime_home(v, login_home, sizeof(login_home));
-      snprintf(tok, sizeof(tok), "%s/.gemini/oauth_creds.json", login_home);
-      authed = cli_oauth_gemini_token_is_fresh(tok);
+      snprintf(tok, sizeof(tok), "%s/%s", login_home, oauth_token_relpath(v));
+      const char *st[] = {exe, "login", "--status", NULL};
+      char *o = NULL;
+      int status_ok =
+          (safe_exec_capture_cwd_env_timeout(st, NULL, env, &o, 4096, OAUTH_PROBE_TIMEOUT_MS) == 0);
+      free(o);
+      if (status_ok && access(tok, R_OK) == 0)
+         authed = 1;
+      else if (cli_oauth_gemini_token_is_fresh(tok))
+         authed = 1;
    }
    else
    {
