@@ -13,6 +13,7 @@ func (r replyCaller) Call(context.Context, uint32, uint32, uint64, time.Duration
 	return []byte(r), nil
 }
 func TestStorePreservesRefusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		body string
 		want error

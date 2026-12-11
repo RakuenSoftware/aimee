@@ -13,6 +13,7 @@ func procedureFixture() (ProcedureEvent, ProcedureExposure, ring.CommandContext)
 	return e, x, ring.CommandContext{Authenticated: true, Principal: "alice", UserAuthority: true}
 }
 func TestProcedureAdmissionRejectsOmittedUnusedAndModelSuccess(t *testing.T) {
+	t.Parallel()
 	e, x, c := procedureFixture()
 	if err := ValidateProcedureEvent(e, x, c); err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestProcedureAdmissionRejectsOmittedUnusedAndModelSuccess(t *testing.T) {
 	}
 }
 func TestProcedureProjectionTrialsVersionsConflictAndRepair(t *testing.T) {
+	t.Parallel()
 	success, _, _ := procedureFixture()
 	failure := success
 	failure.ID = "failure"
@@ -89,6 +91,7 @@ func TestProcedureProjectionTrialsVersionsConflictAndRepair(t *testing.T) {
 	}
 }
 func TestProcedureExperienceRequiresAuthenticatedHostStage(t *testing.T) {
+	t.Parallel()
 	e, x, c := procedureFixture()
 	args, _ := json.Marshal(map[string]any{"event": e, "exposure": x})
 	wire, _ := ring.EncodeCommandWithContext("admit", args, c)
@@ -105,6 +108,7 @@ func TestProcedureExperienceRequiresAuthenticatedHostStage(t *testing.T) {
 }
 
 func TestProcedureLatencyDoesNotDoubleCountRepeatedOrConflictingReports(t *testing.T) {
+	t.Parallel()
 	e, _, _ := procedureFixture()
 	e.ReportedLatencyMS = "120"
 	out, err := ProjectProcedureExperience([]ProcedureEvent{e, e})

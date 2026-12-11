@@ -7,6 +7,7 @@ import (
 )
 
 func TestChannelMembership(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B", "C")
 
 	if err := r.ChannelJoin("review", "A"); err != nil {
@@ -54,6 +55,7 @@ func TestChannelMembership(t *testing.T) {
 }
 
 func TestChannelSendFansOut(t *testing.T) {
+	t.Parallel()
 	r, notes := newTestRegistry(t, "A", "B", "C")
 	for _, id := range []string{"A", "B", "C"} {
 		if err := r.ChannelJoin("review", id); err != nil {
@@ -106,6 +108,7 @@ func TestChannelSendFansOut(t *testing.T) {
 // The sender must be a member. A non-member writing to a channel would reach
 // sessions that never agreed to hear from it.
 func TestChannelSendRequiresMembership(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	if err := r.ChannelJoin("review", "B"); err != nil {
 		t.Fatal(err)
@@ -128,6 +131,7 @@ func TestChannelSendRequiresMembership(t *testing.T) {
 // PARTIAL delivery is the case the per-recipient result exists for: a single
 // "sent" would hide that some members never got it.
 func TestChannelSendReportsPartialDelivery(t *testing.T) {
+	t.Parallel()
 	r := New(Options{})
 	for _, s := range []struct{ id, owner string }{
 		{"A", "uid:1000"}, {"B", "uid:1000"}, {"X", "uid:2000"},
@@ -182,6 +186,7 @@ func TestChannelSendReportsPartialDelivery(t *testing.T) {
 // A channel obeys the hop ceiling and the inbox bound like any direct send: it
 // is addressing sugar, not an escape from the budgets.
 func TestChannelObeysTheSameBounds(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B")
 	for _, id := range []string{"A", "B"} {
 		if err := r.ChannelJoin("c", id); err != nil {
@@ -218,6 +223,7 @@ func TestChannelObeysTheSameBounds(t *testing.T) {
 // A member whose session goes away must not linger as a recipient that can
 // never receive -- the in-memory form of the orphan-row problem.
 func TestChannelDropsDepartedSessions(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A", "B", "C")
 	for _, id := range []string{"A", "B", "C"} {
 		if err := r.ChannelJoin("c", id); err != nil {
@@ -241,6 +247,7 @@ func TestChannelDropsDepartedSessions(t *testing.T) {
 }
 
 func TestChannelBounds(t *testing.T) {
+	t.Parallel()
 	r, _ := newTestRegistry(t, "A")
 	for i := 0; i < ChannelsMax; i++ {
 		if err := r.ChannelJoin("chan"+string(rune('a'+i%26))+string(rune('a'+i/26)), "A"); err != nil {

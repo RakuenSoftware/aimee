@@ -292,6 +292,12 @@ static void test_script_rpc_toolset(void)
    assert(has_tool(tools, n, "read_file"));
    assert(has_tool(tools, n, "request_input"));
    assert(!has_tool(tools, n, "write_file"));
+   n = toolset_resolve(&reg, "discord", tools, TOOLSET_MAX_TOOLS, err, sizeof(err));
+   assert(n == 2);
+   assert(has_tool(tools, n, "search_memory"));
+   assert(has_tool(tools, n, "search_graph"));
+   assert(!has_tool(tools, n, "bash") && !has_tool(tools, n, "write_file") &&
+          !has_tool(tools, n, "git_push") && !has_tool(tools, n, "search_notes"));
    printf("  script_rpc_toolset: ok\n");
 }
 

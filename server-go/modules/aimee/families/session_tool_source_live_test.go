@@ -15,6 +15,7 @@ import (
 )
 
 func TestSessionToolSourceLiveAtomicCustodyReplayAndReload(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

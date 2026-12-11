@@ -522,6 +522,17 @@ static void chat_agent_add_builtin_provider_cli(agent_config_t *acfg, const char
          snprintf(ag->registration, sizeof ag->registration, "%s", "codex");
       }
    }
+   else if (!strcmp(cli_kind, "gemini"))
+   {
+      const agent_adapter_t *adapter = agent_adapter_for_name("gemini");
+      if (adapter)
+      {
+         snprintf(ag->provider, sizeof ag->provider, "%s", adapter->provider);
+         snprintf(ag->endpoint, sizeof ag->endpoint, "%s", adapter->default_endpoint);
+         snprintf(ag->auth_type, sizeof ag->auth_type, "%s", "gemini-oauth");
+         snprintf(ag->registration, sizeof ag->registration, "%s", "gemini");
+      }
+   }
    snprintf(ag->backend, sizeof(ag->backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
    snprintf(ag->cli_kind, sizeof(ag->cli_kind), "%s", cli_kind);
    snprintf(ag->cli_cmd, sizeof(ag->cli_cmd), "%s", cli_cmd);
@@ -555,6 +566,8 @@ static void chat_agent_add_builtin_provider(agent_config_t *acfg, const char *pr
       chat_agent_add_builtin_provider_cli(acfg, provider, "claude", "claude", claude_model);
    else if (strcmp(provider, "codex-oauth") == 0)
       chat_agent_add_builtin_provider_cli(acfg, "codex-oauth", "codex", "codex", codex_model);
+   else if (strcmp(provider, "gemini-oauth") == 0 || strcmp(provider, "gemini-cli") == 0)
+      chat_agent_add_builtin_provider_cli(acfg, provider, "gemini", "gemini", "gemini-2.5-flash");
 }
 
 static int chat_agent_select_provider(agent_config_t *acfg, const char *provider, char *selected,
@@ -823,11 +836,18 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
                              system_prompt ? system_prompt : "", message, &result);
    else
    {
+      const char *client_type =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cctx->req, "client_type"));
+      int is_discord = client_type && strcmp(client_type, "discord") == 0;
+      if (is_discord)
+         agent_tools_set_active_toolset("discord");
       aimee_request_t request = {0};
       rc = aimee_ir_request_from_message(&request, system_prompt, message, AGENT_DEFAULT_MAX_TOKENS,
                                          0.3)
                ? AGENT_RC_CONTEXT_REFUSED
                : agent_run_with_tools(&acfg, "code", &request, &result);
+      if (is_discord)
+         agent_tools_set_active_toolset(NULL);
       aimee_request_free(&request);
    }
    agent_routing_set_primary_turn(0);

@@ -27,6 +27,7 @@ func (t *fakeTx) Exec(_ context.Context, sql string, _ ...any) (Tag, error) {
 }
 
 func TestDomainTransactionLockCoversAutomaticAndOwnedTransactions(t *testing.T) {
+	t.Parallel()
 	for _, owned := range []bool{false, true} {
 		t.Run(fmt.Sprint(owned), func(t *testing.T) {
 			tx := &fakeTx{}
@@ -63,6 +64,7 @@ func TestDomainTransactionLockCoversAutomaticAndOwnedTransactions(t *testing.T) 
 }
 
 func TestDomainTransactionLockFailureRollsBackBeforeBody(t *testing.T) {
+	t.Parallel()
 	want := errors.New("lock unavailable")
 	tx := &fakeTx{execErr: want}
 	family := Family{TransactionLockSQL: "domain-lock"}
@@ -119,6 +121,7 @@ func invoke(t *testing.T, f Family, db DB, frame []byte) ([]byte, ring.ModuleSta
 // against each other is the only check that actually matters: each is correct
 // exactly insofar as the other can read it.
 func TestCodecMirrorsTheCallerSide(t *testing.T) {
+	t.Parallel()
 	cases := [][]string{
 		nil,
 		{""},
@@ -157,6 +160,7 @@ func TestCodecMirrorsTheCallerSide(t *testing.T) {
 }
 
 func TestDecodeRequestRefusesMalformedFrames(t *testing.T) {
+	t.Parallel()
 	good, err := wire.EncodeFields(1, []string{"a", "bb"})
 	if err != nil {
 		t.Fatalf("encode: %v", err)
@@ -196,6 +200,7 @@ func okRun(_ context.Context, _ Queryer, fields []string) (uint32, []string, err
 }
 
 func TestArityMismatchIsInvalidNotAPanic(t *testing.T) {
+	t.Parallel()
 	f := echoFamily(okRun, 2, false)
 	frame, _ := wire.EncodeFields(1, []string{"only-one"})
 	response, status := invoke(t, f, &fakeDB{}, frame)
@@ -208,6 +213,7 @@ func TestArityMismatchIsInvalidNotAPanic(t *testing.T) {
 }
 
 func TestVariadicOpAcceptsAnyFieldCount(t *testing.T) {
+	t.Parallel()
 	f := echoFamily(okRun, -1, false)
 	for _, n := range []int{0, 1, 5} {
 		fields := make([]string, n)
@@ -223,6 +229,7 @@ func TestVariadicOpAcceptsAnyFieldCount(t *testing.T) {
 }
 
 func TestUnknownOpAndWrongStageAreRefusedAtTheBus(t *testing.T) {
+	t.Parallel()
 	f := echoFamily(okRun, -1, false)
 	frame, _ := wire.EncodeFields(99, nil)
 	if _, status := invoke(t, f, &fakeDB{}, frame); status != ring.ModuleStatusInvalidRequest {
@@ -239,6 +246,7 @@ func TestUnknownOpAndWrongStageAreRefusedAtTheBus(t *testing.T) {
 // storing a value they cannot round-trip would be silent truncation on the way
 // back out.
 func TestFieldWithNulIsRefused(t *testing.T) {
+	t.Parallel()
 	f := echoFamily(okRun, -1, false)
 	// The caller-side encoder refuses this, so the frame is built directly --
 	// the module may not assume every peer is the shipped client.
@@ -253,6 +261,7 @@ func TestFieldWithNulIsRefused(t *testing.T) {
 }
 
 func TestOpErrorBecomesFailedAndIsNotLeakedToTheWire(t *testing.T) {
+	t.Parallel()
 	f := echoFamily(func(context.Context, Queryer, []string) (uint32, []string, error) {
 		return 0, nil, errors.New("connection reset by peer: host=secret-db user=admin")
 	}, -1, false)
@@ -276,6 +285,7 @@ func TestOpErrorBecomesFailedAndIsNotLeakedToTheWire(t *testing.T) {
 // --- transactions ------------------------------------------------------------
 
 func TestTransactionCommitsOnlyOnOK(t *testing.T) {
+	t.Parallel()
 	t.Run("ok commits", func(t *testing.T) {
 		db := &fakeDB{}
 		f := echoFamily(okRun, -1, true)
@@ -357,6 +367,7 @@ func TestTransactionCommitsOnlyOnOK(t *testing.T) {
 // --- scalars -----------------------------------------------------------------
 
 func TestScalarsRoundTripThroughTheWireSpelling(t *testing.T) {
+	t.Parallel()
 	if v, ok := Atoi(Itoa(-42)); !ok || v != -42 {
 		t.Fatalf("int round trip = %d, %v", v, ok)
 	}

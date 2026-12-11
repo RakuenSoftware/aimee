@@ -23,6 +23,7 @@ func (q traceReplayQueryer) QueryRow(ctx context.Context, sql string, args ...an
 }
 
 func TestTracePaginationPostgres(t *testing.T) {
+	t.Parallel()
 	url := os.Getenv("AIMEE_DB1_REPLAY_URL")
 	if url == "" {
 		t.Skip("set AIMEE_DB1_REPLAY_URL to a disposable PostgreSQL database")

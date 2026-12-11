@@ -9,6 +9,7 @@ import (
 )
 
 func TestProxyIPv4Policy(t *testing.T) {
+	t.Parallel()
 	blocked := []string{
 		"127.0.0.1", "127.255.255.255", "0.0.0.0", "10.0.0.1", "10.255.255.255",
 		"172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.1.1",
@@ -33,6 +34,7 @@ func TestProxyIPv4Policy(t *testing.T) {
 }
 
 func TestProxyIPv6Policy(t *testing.T) {
+	t.Parallel()
 	blocked := []string{
 		"::1", "::", "fe80::1", "fc00::1", "fd12:3456::1", "ff02::1",
 		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1",
@@ -64,6 +66,7 @@ func TestProxyIPv6Policy(t *testing.T) {
 }
 
 func TestProxyPortsAndAllowlist(t *testing.T) {
+	t.Parallel()
 	for _, port := range []int{80, 443} {
 		if !proxyPortAllowed(port) {
 			t.Errorf("port %d must be allowed", port)
@@ -99,6 +102,7 @@ func TestProxyPortsAndAllowlist(t *testing.T) {
 }
 
 func TestProxyRequestClassification(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		line string
 		kind int
@@ -134,6 +138,7 @@ func TestProxyRequestClassification(t *testing.T) {
 }
 
 func TestRewriteProxyHead(t *testing.T) {
+	t.Parallel()
 	head := "GET http://deb.debian.org/pool/pkg.deb HTTP/1.1\r\n" +
 		"Host: deb.debian.org\r\nAuthorization: secret\r\nCookie: token\r\n" +
 		"X-Hop: remove-even-before-connection\r\nConnection: X-Hop, X-Second\r\n" +
@@ -170,6 +175,7 @@ func invokeProxy(t *testing.T, handler ring.ModuleHandler, stage uint32, request
 }
 
 func TestProxyPolicyStages(t *testing.T) {
+	t.Parallel()
 	handler := NewHandler(nil)
 	allowed := invokeProxy(t, handler, StageProxyRequest, ProxyRequestPolicyRequest{
 		Line: "CONNECT registry.npmjs.org:443 HTTP/1.1",
@@ -205,6 +211,7 @@ func TestProxyPolicyStages(t *testing.T) {
 }
 
 func TestProxyPolicyStageContractAllocation(t *testing.T) {
+	t.Parallel()
 	const ordinal = 26
 	if want := uint32(4096 + ordinal*256 + int(StageProxyRequest)); EventProxyRequest != want {
 		t.Fatalf("EventProxyRequest must be %d, got %d", want, EventProxyRequest)

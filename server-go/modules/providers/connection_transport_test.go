@@ -8,6 +8,7 @@ import (
 )
 
 func TestCodexConnectionTransportSurvivesStoreReloadAndEdits(t *testing.T) {
+	t.Parallel()
 	m, home, vault := manager(t)
 	p := object{"name": "native", "provider": "chatgpt", "endpoint": "https://chatgpt.com/backend-api/codex", "auth_type": "codex-oauth", "create": true, "backend": "provider-cli", "cli_kind": "codex"}
 	call(t, m, "provider.save_connection", p)
@@ -53,6 +54,7 @@ func TestCodexConnectionTransportSurvivesStoreReloadAndEdits(t *testing.T) {
 }
 
 func TestInvalidConnectionTransportIsAtomicBeforeCredentialWrite(t *testing.T) {
+	t.Parallel()
 	for _, fields := range []object{{"backend": "provider-cli"}, {"backend": "typo"}, {"backend": "provider-cli", "cli_kind": "codex", "session_reuse": "yes"}, {"backend": "http", "cli_kind": "codex"}} {
 		m, home, vault := manager(t)
 		p := connection("work", "")
@@ -71,6 +73,7 @@ func TestInvalidConnectionTransportIsAtomicBeforeCredentialWrite(t *testing.T) {
 }
 
 func TestExplicitNativeConnectionPreservesCustomAliasCommands(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "codex"} {
 		t.Run(kind, func(t *testing.T) {
 			m, home, _ := manager(t)

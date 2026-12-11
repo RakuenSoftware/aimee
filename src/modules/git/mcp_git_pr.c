@@ -20,7 +20,8 @@
 /* How much of a failed job's log to bring back. Enough for a compiler error list
  * or a failed assertion with context; small enough that several failures in one
  * response stay readable. */
-#define PR_LOG_TAIL_BYTES 6000
+#define PR_LOG_TAIL_BYTES    6000
+#define PR_JOB_LOG_MAX_BYTES 262144L
 
 /* --- Helpers --- */
 
@@ -744,7 +745,7 @@ cJSON *handle_git_pr(cJSON *args)
    cJSON *jaction = cJSON_GetObjectItemCaseSensitive(args, "action");
    if (!cJSON_IsString(jaction))
       return mcp_text("error: 'action' parameter is required "
-                      "(create/view/list/edit/checks/failures/merge_status/merge)");
+                      "(create/view/list/edit/checks/failures/job_logs/merge_status/merge)");
 
    const char *action = jaction->valuestring;
    int watch_checks = 0;
@@ -868,6 +869,57 @@ cJSON *handle_git_pr(cJSON *args)
       git_pr_failures_free(rows, n);
       char *text = dstr_steal(&res);
       cJSON *r = mcp_text(text ? text : "error: out of memory rendering failures");
+      free(text);
+      return r;
+   }
+
+   if (strcmp(action, "job_logs") == 0 || strcmp(action, "logs") == 0)
+   {
+      cJSON *jjid = cJSON_GetObjectItemCaseSensitive(args, "job_id");
+      long long job_id = 0;
+      if (cJSON_IsNumber(jjid) && jjid->valuedouble > 0 && jjid->valuedouble < 9007199254740992.0)
+         job_id = (long long)jjid->valuedouble;
+      else if (cJSON_IsString(jjid) && jjid->valuestring && jjid->valuestring[0])
+      {
+         char *end = NULL;
+         long long parsed = strtoll(jjid->valuestring, &end, 10);
+         if (end && *end == '\0' && parsed > 0)
+            job_id = parsed;
+      }
+      if (job_id <= 0)
+         return mcp_text("error: positive 'job_id' parameter is required for job_logs");
+
+      char slug[264];
+      if (get_origin_repo_slug(slug, sizeof(slug)) != 0)
+         return mcp_text("error: cannot resolve a github.com origin for this checkout");
+
+      cJSON *jcount = cJSON_GetObjectItemCaseSensitive(args, "count");
+      long tail_bytes = PR_LOG_TAIL_BYTES;
+      if (cJSON_IsNumber(jcount) && jcount->valueint > 0)
+         tail_bytes = (long)jcount->valueint;
+      if (tail_bytes > PR_JOB_LOG_MAX_BYTES)
+         tail_bytes = PR_JOB_LOG_MAX_BYTES;
+
+      char *log = NULL;
+      char err[512] = "";
+      if (git_pr_job_logs_via_api_slug(agent_get_request_vault_principal(), slug, job_id,
+                                       tail_bytes, &log, err, sizeof(err)) != 0)
+         return mcp_error("error: pr job_logs failed: %s", err[0] ? err : "unknown");
+
+      const char *tail = log;
+      if ((long)strlen(log) >= tail_bytes)
+      {
+         const char *nl = strchr(tail, '\n');
+         if (nl && nl[1])
+            tail = nl + 1;
+      }
+
+      dstr_t res;
+      dstr_init(&res);
+      dstr_appendf(&res, "=== job %lld (last %ld bytes) ===\n%s\n", job_id, tail_bytes, tail);
+      free(log);
+      char *text = dstr_steal(&res);
+      cJSON *r = mcp_text(text ? text : "error: out of memory rendering job logs");
       free(text);
       return r;
    }
@@ -1427,6 +1479,167 @@ cJSON *handle_git_pr(cJSON *args)
    if (strcmp(action, "ready") == 0)
       return pr_ready(args);
 
-   return mcp_text("error: unknown action. Use "
-                   "create/view/list/edit/checks/failures/watch/merge_status/merge/wait/ready");
+   return mcp_text(
+       "error: unknown action. Use "
+       "create/view/list/edit/checks/failures/job_logs/watch/merge_status/merge/wait/ready");
+}
+
+/* --- git_actions --- */
+
+static long long actions_opt_ll(cJSON *args, const char *key)
+{
+   cJSON *j = cJSON_GetObjectItemCaseSensitive(args, key);
+   if (cJSON_IsNumber(j) && j->valuedouble > 0)
+      return (long long)j->valuedouble;
+   if (cJSON_IsString(j) && j->valuestring && j->valuestring[0])
+   {
+      char *end = NULL;
+      long long v = strtoll(j->valuestring, &end, 10);
+      if (end && *end == '\0' && v > 0)
+         return v;
+   }
+   return 0;
+}
+
+cJSON *handle_git_actions(cJSON *args)
+{
+   cJSON *jaction = cJSON_GetObjectItemCaseSensitive(args, "action");
+   if (!cJSON_IsString(jaction) || !jaction->valuestring[0])
+      return mcp_text("error: 'action' parameter is required (runs/jobs/logs/rerun/dispatch)");
+   const char *action = jaction->valuestring;
+
+   char slug[256] = "";
+   long long url_run_id = 0, url_job_id = 0;
+   cJSON *jurl = cJSON_GetObjectItemCaseSensitive(args, "url");
+   if (cJSON_IsString(jurl) && jurl->valuestring[0])
+   {
+      if (git_actions_parse_url(jurl->valuestring, slug, sizeof(slug), &url_run_id, &url_job_id) !=
+          0)
+         return mcp_text("error: invalid GitHub Actions URL (expected "
+                         "https://github.com/<owner>/<repo>/actions/runs/<run_id>[/job/<job_id>])");
+   }
+   cJSON *jrepo = cJSON_GetObjectItemCaseSensitive(args, "repo");
+   if (cJSON_IsString(jrepo) && jrepo->valuestring[0])
+      snprintf(slug, sizeof(slug), "%s", jrepo->valuestring);
+   if (!slug[0])
+   {
+      if (get_origin_repo_slug(slug, sizeof(slug)) != 0 || !slug[0])
+         return mcp_text("error: specify repo=owner/repo, url=<actions URL>, or run inside a "
+                         "github.com checkout");
+   }
+
+   long long run_id = actions_opt_ll(args, "run_id");
+   if (run_id <= 0)
+      run_id = url_run_id;
+   long long job_id = actions_opt_ll(args, "job_id");
+   if (job_id <= 0)
+      job_id = url_job_id;
+
+   const char *principal = agent_get_request_vault_principal();
+   char err[512] = "";
+
+   if (strcmp(action, "runs") == 0 || strcmp(action, "list") == 0)
+   {
+      const char *workflow =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "workflow"));
+      const char *branch = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "branch"));
+      const char *event = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "event"));
+      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "status"));
+      cJSON *jcount = cJSON_GetObjectItemCaseSensitive(args, "count");
+      int count = cJSON_IsNumber(jcount) ? (int)jcount->valuedouble : 10;
+      char *out = NULL;
+      if (git_actions_list_runs_via_api_slug(principal, slug, workflow, branch, event, status,
+                                             count, &out, err, sizeof(err)) != 0)
+         return mcp_error("error: actions runs failed: %s", err[0] ? err : "unknown");
+      cJSON *res = mcp_text(out);
+      free(out);
+      return res;
+   }
+
+   if (strcmp(action, "jobs") == 0 || strcmp(action, "view") == 0)
+   {
+      if (run_id <= 0)
+         return mcp_text("error: positive 'run_id' (or run URL) is required for actions jobs");
+      char *out = NULL;
+      if (git_actions_list_jobs_via_api_slug(principal, slug, run_id, &out, err, sizeof(err)) != 0)
+         return mcp_error("error: actions jobs failed: %s", err[0] ? err : "unknown");
+      cJSON *res = mcp_text(out);
+      free(out);
+      return res;
+   }
+
+   if (strcmp(action, "logs") == 0 || strcmp(action, "job_logs") == 0)
+   {
+      if (job_id <= 0)
+         return mcp_text("error: positive 'job_id' (or job URL) is required for actions logs");
+      long tail_bytes = 16000;
+      cJSON *jtail = cJSON_GetObjectItemCaseSensitive(args, "tail");
+      if (cJSON_IsNumber(jtail) && jtail->valuedouble > 0)
+         tail_bytes = (long)jtail->valuedouble;
+      if (tail_bytes > PR_JOB_LOG_MAX_BYTES)
+         tail_bytes = PR_JOB_LOG_MAX_BYTES;
+      char *log = NULL;
+      if (git_pr_job_logs_via_api_slug(principal, slug, job_id, tail_bytes, &log, err,
+                                       sizeof(err)) != 0)
+         return mcp_error("error: actions logs failed: %s", err[0] ? err : "unknown");
+      size_t log_len = strlen(log);
+      size_t cap = log_len + 128;
+      char *buf = malloc(cap);
+      if (!buf)
+      {
+         free(log);
+         return mcp_text("error: out of memory");
+      }
+      snprintf(buf, cap, "=== %s job %lld (last %ld bytes) ===\n%s", slug, job_id, tail_bytes, log);
+      free(log);
+      cJSON *res = mcp_text(buf);
+      free(buf);
+      return res;
+   }
+
+   if (strcmp(action, "rerun") == 0)
+   {
+      if (run_id <= 0)
+         return mcp_text("error: positive 'run_id' (or run URL) is required for actions rerun");
+      cJSON *jfo = cJSON_GetObjectItemCaseSensitive(args, "failed_only");
+      int failed_only = cJSON_IsTrue(jfo);
+      if (git_actions_rerun_via_api_slug(principal, slug, run_id, failed_only, err, sizeof(err)) !=
+          0)
+         return mcp_error("error: actions rerun failed: %s", err[0] ? err : "unknown");
+      char msg[256];
+      snprintf(msg, sizeof(msg), "rerun queued: %s run %lld (%s)", slug, run_id,
+               failed_only ? "failed jobs only" : "all jobs");
+      return mcp_text(msg);
+   }
+
+   if (strcmp(action, "dispatch") == 0)
+   {
+      const char *workflow =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "workflow"));
+      const char *ref = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "ref"));
+      if (!workflow || !workflow[0])
+         return mcp_text("error: 'workflow' (filename or id) is required for actions dispatch");
+      if (!ref || !ref[0])
+         return mcp_text("error: 'ref' (branch or tag) is required for actions dispatch");
+      char *inputs_alloc = NULL;
+      const char *inputs_json = NULL;
+      cJSON *jinputs = cJSON_GetObjectItemCaseSensitive(args, "inputs");
+      if (cJSON_IsString(jinputs) && jinputs->valuestring[0])
+         inputs_json = jinputs->valuestring;
+      else if (cJSON_IsObject(jinputs))
+      {
+         inputs_alloc = cJSON_PrintUnformatted(jinputs);
+         inputs_json = inputs_alloc;
+      }
+      int rc = git_actions_dispatch_via_api_slug(principal, slug, workflow, ref, inputs_json, err,
+                                                 sizeof(err));
+      free(inputs_alloc);
+      if (rc != 0)
+         return mcp_error("error: actions dispatch failed: %s", err[0] ? err : "unknown");
+      char msg[320];
+      snprintf(msg, sizeof(msg), "dispatched: %s workflow %s on ref %s", slug, workflow, ref);
+      return mcp_text(msg);
+   }
+
+   return mcp_text("error: unknown action. Use runs/jobs/logs/rerun/dispatch");
 }

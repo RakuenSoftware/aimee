@@ -43,6 +43,7 @@ Update only ` + "`docs/wfe-autonomy-runbook.md`" + `. Add a concise section that
 4. Existing documentation checks pass.`
 
 func TestPullRequestTitleUsesProposalMeaningInsteadOfWorkItemID(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name    string
 		request string
@@ -62,6 +63,7 @@ func TestPullRequestTitleUsesProposalMeaningInsteadOfWorkItemID(t *testing.T) {
 }
 
 func TestPullRequestTitleRejectsBookkeepingAndBoundsProse(t *testing.T) {
+	t.Parallel()
 	if _, err := pullRequestTitle("wi_42ca22355e8a97e3ab6bbe9f8de7702c"); err == nil {
 		t.Fatal("work-item identifier was accepted as a PR title")
 	}
@@ -75,6 +77,7 @@ func TestPullRequestTitleRejectsBookkeepingAndBoundsProse(t *testing.T) {
 }
 
 func TestPullRequestTitlePrefersConcreteGoalOverProposalLabel(t *testing.T) {
+	t.Parallel()
 	got, err := pullRequestTitle(deduplicationProposal)
 	want := "Document the production behavior of the autonomous pending-proposal watcher"
 	if err != nil || got != want {
@@ -83,6 +86,7 @@ func TestPullRequestTitlePrefersConcreteGoalOverProposalLabel(t *testing.T) {
 }
 
 func TestPullRequestHandoffRedactsCredentialMaterial(t *testing.T) {
+	t.Parallel()
 	secret := "sk-live-0123456789abcdefghijklmnop"
 	input := strings.Join([]string{
 		"Keep this reviewer-facing context.",
@@ -113,6 +117,7 @@ func TestPullRequestHandoffRedactsCredentialMaterial(t *testing.T) {
 }
 
 func TestPullRequestProposalDetailsFallsBackToProblemAndAcceptance(t *testing.T) {
+	t.Parallel()
 	request := `# Proposal: run checks for slices
 
 ## Problem
@@ -132,6 +137,7 @@ Slice pull requests currently merge without any CI check runs.
 }
 
 func TestDiffHighlightsLeadWithSubstantiveMultilineEdit(t *testing.T) {
+	t.Parallel()
 	diff := strings.Join([]string{
 		"diff --git a/docs/proposals/done/example.md b/docs/proposals/done/example.md",
 		"+++ b/docs/proposals/done/example.md",
@@ -161,6 +167,7 @@ func TestDiffHighlightsLeadWithSubstantiveMultilineEdit(t *testing.T) {
 }
 
 func TestFinalPullRequestHandoffExplainsProposalAndActualDiff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	runGit := func(args ...string) {
@@ -266,6 +273,7 @@ func TestFinalPullRequestHandoffExplainsProposalAndActualDiff(t *testing.T) {
 }
 
 func TestRefreshPullRequestBaseUsesCurrentRemoteTipBeforeHandoff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	bare := filepath.Join(root, "origin.git")
 	repo := filepath.Join(root, "repo")

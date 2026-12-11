@@ -20,6 +20,7 @@ func nativeRecoveryFields(r nativeOwnerRequest) []string {
 	return []string{"actor", string(encoded)}
 }
 func TestSessionNativeRecoveryRequiresHostAndExactInput(t *testing.T) {
+	t.Parallel()
 	for _, op := range []uint32{opSessionNativeOwnerClaim, opSessionNativeReconcile, opSessionNativeReserve, opSessionNativeReservationReconcile, opSessionNativeEpoch, opSessionNativeReservationLookup, opSessionNativeReservationFinish} {
 		db := newSessDB()
 		if !Sessions.Ops[op].HostOnly {
@@ -76,6 +77,7 @@ func TestSessionNativeRecoveryRequiresHostAndExactInput(t *testing.T) {
 }
 
 func TestSessionNativeActiveOwnedRequiresHostAndExactSession(t *testing.T) {
+	t.Parallel()
 	if !Sessions.Ops[opSessionNativeActiveOwned].HostOnly {
 		t.Fatal("active source discovery lost host gate")
 	}

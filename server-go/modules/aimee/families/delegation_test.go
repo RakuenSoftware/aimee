@@ -140,6 +140,7 @@ func delCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []s
 // teeth is in scripts/test-family-delegation.sql, which builds an actual cycle
 // and requires the query to return.
 func TestRecursiveWalksAreDepthBounded(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -184,6 +185,7 @@ func TestRecursiveWalksAreDepthBounded(t *testing.T) {
 // The descendant walks use UNION rather than UNION ALL: on a tree they are
 // identical, and on a cycle only one of them stops.
 func TestDescendantWalksDedupe(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		op     uint32
 		fields []string
@@ -212,6 +214,7 @@ func TestDescendantWalksDedupe(t *testing.T) {
 // the count between the step and the read -- making a successful claim report
 // failure, or a cancellation that happened report that it had not.
 func TestLeaseAndCancelUseReturningNotARowCount(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.row = []any{int64(7)}
 	status, _ := delCall(t, db, opAgentJobTakeLease, []string{"7", "worker-1"})
@@ -251,6 +254,7 @@ func TestLeaseAndCancelUseReturningNotARowCount(t *testing.T) {
 // The unassigned cancel must only touch a job nobody has picked up: pending, or
 // running with no agent named.
 func TestCancelUnassignedOnlyTouchesUnclaimedJobs(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.row = []any{int64(7)}
 	delCall(t, db, opAgentJobCancelUnassigned, []string{"7", "", "60"})
@@ -272,6 +276,7 @@ func TestCancelUnassignedOnlyTouchesUnclaimedJobs(t *testing.T) {
 // Every one of these was snprintf'd in the C because a TEXT timestamp column
 // gave it no interval arithmetic to do.
 func TestAgeThresholdsAreBoundParametersNotSplicedText(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -315,6 +320,7 @@ func TestAgeThresholdsAreBoundParametersNotSplicedText(t *testing.T) {
 // A job that has never beaten has not gone quiet -- it has not started. Calling
 // it stale would race the worker about to take its lease.
 func TestAnAbsentHeartbeatIsNotStale(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	status, cells := delCall(t, db, opAgentJobHeartbeatIsStale, []string{"", "30"})
 	if status != store.StatusOK || cells[0] != "0" {
@@ -338,6 +344,7 @@ func TestAnAbsentHeartbeatIsNotStale(t *testing.T) {
 // Reporting a miss keeps that degradation quiet and safe rather than failing
 // every delegate launch.
 func TestReservationDegradesWhenTheTableIsAbsent(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -360,6 +367,7 @@ func TestReservationDegradesWhenTheTableIsAbsent(t *testing.T) {
 // A row whose job id is unusable is worse than no row: it would replay a launch
 // that can never be polled.
 func TestReservationTreatsAnUnusableJobIDAsAMiss(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.row = []any{int64(0), "token"}
 	status, _ := delCall(t, db, opDelegateReservationGet, []string{"key:hash"})
@@ -378,6 +386,7 @@ func TestReservationTreatsAnUnusableJobIDAsAMiss(t *testing.T) {
 // The prefix is the key up to and including its last ':' -- the key without its
 // content hash. Adoption only happens when that matches exactly one seat.
 func TestAdoptComputesThePrefixAndRequiresExactlyOneSeat(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.row = []any{int64(9), "token"}
 	status, cells := delCall(t, db, opDelegateReservationAdopt, []string{"repo:stage:abc123", "work-1"})
@@ -407,6 +416,7 @@ func TestAdoptComputesThePrefixAndRequiresExactlyOneSeat(t *testing.T) {
 }
 
 func TestAdoptRefusesAKeyWithNoHashSeparator(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"nocolon", ":leading", "trailing:"} {
 		db := newDelDB()
 		status, _ := delCall(t, db, opDelegateReservationAdopt, []string{key, "work-1"})
@@ -424,6 +434,7 @@ func TestAdoptRefusesAKeyWithNoHashSeparator(t *testing.T) {
 // Entries that have been acted on go first; only if the store is still over cap
 // does a pending one -- which nobody has looked at yet -- get dropped.
 func TestLearningEvictionPrefersActedOnEntries(t *testing.T) {
+	t.Parallel()
 	t.Run("under cap evicts nothing", func(t *testing.T) {
 		db := newDelDB()
 		db.counts = []int64{10}
@@ -480,6 +491,7 @@ func TestLearningEvictionPrefersActedOnEntries(t *testing.T) {
 }
 
 func TestLearningRecordValidatesConfidence(t *testing.T) {
+	t.Parallel()
 	for _, confidence := range []string{"-0.1", "1.1", "high"} {
 		db := newDelDB()
 		status, _ := delCall(t, db, opDelegateLearningRecord,
@@ -495,6 +507,7 @@ func TestLearningRecordValidatesConfidence(t *testing.T) {
 
 // An empty evidence document is stored as {} rather than as nothing.
 func TestLearningRecordDefaultsItsEvidence(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.counts = []int64{0}
 	delCall(t, db, opDelegateLearningRecord, []string{"s", "role", "mode", "lesson", "", "0.5"})
@@ -513,6 +526,7 @@ func TestLearningRecordDefaultsItsEvidence(t *testing.T) {
 
 // A spawn that does not exist is not stopped, not cancelled and not active.
 func TestSpawnFlagsAnswerZeroForAnUnknownSpawn(t *testing.T) {
+	t.Parallel()
 	for _, op := range []uint32{
 		opDelegationSpawnIsStopped, opDelegationSpawnIsCancelled, opDelegationSpawnIsActive,
 	} {
@@ -525,6 +539,7 @@ func TestSpawnFlagsAnswerZeroForAnUnknownSpawn(t *testing.T) {
 }
 
 func TestSpawnFlagsClassifyStatusesCorrectly(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		status                       string
 		stopped, cancelled, isActive string
@@ -558,6 +573,7 @@ func TestSpawnFlagsClassifyStatusesCorrectly(t *testing.T) {
 
 // A spawn that is still running has no stop to give a reason for.
 func TestStopReasonIsMissingWhileRunning(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	db.row = []any{"running"}
 	if status, _ := delCall(t, db, opDelegationSpawnStopReason, []string{"d-1"}); status != store.StatusMissing {
@@ -575,6 +591,7 @@ func TestStopReasonIsMissingWhileRunning(t *testing.T) {
 // Completion and cancellation only act on a live spawn, so a finished one is
 // not re-finished with a new timestamp.
 func TestSpawnTransitionsOnlyActOnLiveSpawns(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -611,6 +628,7 @@ func TestSpawnTransitionsOnlyActOnLiveSpawns(t *testing.T) {
 // --- validation -------------------------------------------------------------------------------
 
 func TestDelegationValidatesItsArguments(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -646,6 +664,7 @@ func TestDelegationValidatesItsArguments(t *testing.T) {
 
 // The agent-job row is sixteen cells wide.
 func TestAgentJobRowWidth(t *testing.T) {
+	t.Parallel()
 	if len(agentJobCols) != 16 {
 		t.Fatalf("the agent job row has %d columns, want 16", len(agentJobCols))
 	}
@@ -674,6 +693,7 @@ func TestAgentJobRowWidth(t *testing.T) {
 // Real /v1 delegate jobs used to remain running: completion parsed result text
 // as an API-call count instead of accepting the native client field order.
 func TestJobCompletionMatchesNativeWireContract(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ state, cursor, result, known, cost string }{
 		{"failed", "0", "no eligible model meets the competence contract", "0", "0"},
 		{"done", "3", "A useful answer", "1", "0.0025"},
@@ -690,6 +710,7 @@ func TestJobCompletionMatchesNativeWireContract(t *testing.T) {
 }
 
 func TestJobCompletionPostgres(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	ctx := context.Background()
 	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS agent_jobs`); err != nil {
@@ -737,6 +758,7 @@ func TestJobCompletionPostgres(t *testing.T) {
 }
 
 func TestDelegateExitObservationIsNotAutomaticallyApplied(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	status, _ := delCall(t, db, opDelegateLearningRecord, []string{"session", "reviewer", "success", "process completed", `{"verification":"ungraded","had_writes":null}`, "0.6"})
 	if status != store.StatusOK {
@@ -759,6 +781,7 @@ func TestDelegateExitObservationIsNotAutomaticallyApplied(t *testing.T) {
 // Compatibility for explicitly stored historical observations is independent
 // of live delegate execution, whose sole publisher is canonical projection.
 func TestDelegateLegacyObservationPostgresRetention(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	ctx := context.Background()
 	tx, err := pool.Begin(ctx)

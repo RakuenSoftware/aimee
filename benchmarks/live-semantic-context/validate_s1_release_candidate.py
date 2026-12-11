@@ -302,8 +302,18 @@ REVIEWED_TYPED_GRAPH_INTEGRATIONS = json.loads(
     Path(__file__).with_name("s1-typed-graph-integration.json").read_text()
 )["paths"]
 
+# Cross-repo git actions command adds schema parameters and golden-registry keys
+# without changing any LSP surface or provider probe input.
+REVIEWED_GIT_ACTIONS_INTEGRATIONS = json.loads(
+    Path(__file__).with_name("s1-git-actions-integration.json").read_text()
+)["paths"]
+
 
 def source_custody_integration_base(path: str, current: str) -> str:
+    actions_blocks = REVIEWED_GIT_ACTIONS_INTEGRATIONS.get(path, [])
+    if actions_blocks and all(current.count(block["release_text"]) == 1 for block in actions_blocks):
+        for block in actions_blocks:
+            current = current.replace(block["release_text"], block["frozen_text"], 1)
     graph_blocks = REVIEWED_TYPED_GRAPH_INTEGRATIONS.get(path, [])
     if graph_blocks and all(current.count(block["release_text"]) == 1 for block in graph_blocks):
         for block in graph_blocks:

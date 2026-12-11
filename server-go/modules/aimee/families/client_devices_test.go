@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeviceManagementRejectsInvalidAuthorityAndInputsBeforeWriting(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		principal, action, id, name string
 		code                        int
@@ -41,6 +42,7 @@ func TestDeviceManagementRejectsInvalidAuthorityAndInputsBeforeWriting(t *testin
 }
 
 func TestDeviceManagementCannotReplaceAnotherOwner(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"list", "revoke"} {
 		db := newIdentDB()
 		db.owner = "webuser:alice"
@@ -60,6 +62,7 @@ func TestDeviceManagementCannotReplaceAnotherOwner(t *testing.T) {
 }
 
 func TestExpiredOrRevokedInvitationCannotBecomeAnOperatorCertificate(t *testing.T) {
+	t.Parallel()
 	db := newIdentDB()
 	db.grant = &grant{principal: "webuser:alice", bearer: testBearer, serial: "!unavailable", tier: "full"}
 	_, cells := identCall(t, db, opRemoteClientBind, []string{testBearer, "AABB", "1000"})

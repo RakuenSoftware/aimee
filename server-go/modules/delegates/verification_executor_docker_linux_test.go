@@ -16,6 +16,7 @@ import (
 // The deployment integration job opts in with an already-pulled test image.
 // REQUIRE_DOCKER prevents a broken CI fixture from being reported as a skip.
 func TestPrivateVerifierRealDocker(t *testing.T) {
+	t.Parallel()
 	socket := os.Getenv("AIMEE_PRIVATE_TEST_DOCKER_SOCKET")
 	required := os.Getenv("AIMEE_PRIVATE_TEST_REQUIRE_DOCKER") == "1"
 	if socket == "" {

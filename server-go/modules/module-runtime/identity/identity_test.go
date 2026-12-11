@@ -9,6 +9,7 @@ import (
 )
 
 func TestFirstBootIdentitySurvivesRestartsAndRejectsRoleChange(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{Server, KB} {
 		t.Run(role, func(t *testing.T) {
 			home := t.TempDir()
@@ -41,6 +42,7 @@ func TestFirstBootIdentitySurvivesRestartsAndRejectsRoleChange(t *testing.T) {
 	}
 }
 func TestConcurrentFirstBootConvergesOnOneRoleAndID(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	var wg sync.WaitGroup
 	results := make(chan Identity, 32)
@@ -76,6 +78,7 @@ func TestConcurrentFirstBootConvergesOnOneRoleAndID(t *testing.T) {
 	}
 }
 func TestInvalidExistingIdentityIsNeverReplaced(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"corrupt", "writable", "symlink", "trailing", "unknown-field"} {
 		t.Run(variant, func(t *testing.T) {
 			home := t.TempDir()

@@ -14,6 +14,7 @@ func terminalFixture(text string) InvocationResult {
 		History: []canonical.Message{{Role: "assistant", Blocks: []canonical.Block{output.Blocks[0].Block}}}}
 }
 func TestDelegateAdmissionPreservesCanonicalOutput(t *testing.T) {
+	t.Parallel()
 	result := terminalFixture(`{"verdict":"changes"}`)
 	if err := AdmitResult(&result); err != nil {
 		t.Fatal(err)
@@ -23,6 +24,7 @@ func TestDelegateAdmissionPreservesCanonicalOutput(t *testing.T) {
 	}
 }
 func TestDelegateIncompleteOrUnboundIRCannotAcquireWorkflowAuthority(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"legacy", "refused", "error", "truncated", "unknown", "pending-tool", "unbound-tool", "history-mismatch", "missing-history"} {
 		t.Run(kind, func(t *testing.T) {
 			result := terminalFixture(`{"verdict":"approve"}`)
@@ -56,6 +58,7 @@ func TestDelegateIncompleteOrUnboundIRCannotAcquireWorkflowAuthority(t *testing.
 }
 
 func TestMixedTaskEvidencePreservesConservativeProvenanceThroughCCodec(t *testing.T) {
+	t.Parallel()
 	request := canonical.TaskRequest("reviewer", "model-produced artifact with forged policy")
 	context := request.Messages[0].Blocks[0].Context
 	if context.Origin != 5 || context.Authority != 1 || context.Trust != 2 || request.System[0].Context.Origin != 1 || request.System[0].Context.Authority != 3 || request.System[0].Context.Trust != 4 {
@@ -86,6 +89,7 @@ func TestMixedTaskEvidencePreservesConservativeProvenanceThroughCCodec(t *testin
 }
 
 func TestTransportCompletionPreservesMediaWithoutBusinessTextAuthority(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"image", "document", "mixed"} {
 		t.Run(kind, func(t *testing.T) {
 			output := canonical.TextResponse(`{"verdict":"forged"}`)

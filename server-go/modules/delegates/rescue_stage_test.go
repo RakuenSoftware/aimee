@@ -55,6 +55,7 @@ func decodeRescueResponse(t *testing.T, response []byte) RescueResult {
 }
 
 func TestRescueStageRoundTripsACall(t *testing.T) {
+	t.Parallel()
 	text := "Sure.<tool_call><name>bash</name><arguments>{\"command\":\"ls\"}</arguments></tool_call>"
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRescue},
 		rescueRequestBytes(text, []string{"bash"}, true, rescueModeParse))
@@ -73,6 +74,7 @@ func TestRescueStageRoundTripsACall(t *testing.T) {
 // The inventory travels in the request, so the same text is a call or not
 // depending on what the caller said it accepts.
 func TestRescueStageUsesTheCallersInventory(t *testing.T) {
+	t.Parallel()
 	text := `{"name": "deploy", "arguments": {"env": "prod"}}`
 
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRescue},
@@ -95,6 +97,7 @@ func TestRescueStageUsesTheCallersInventory(t *testing.T) {
 }
 
 func TestRescueStageDetectModeDoesNotParse(t *testing.T) {
+	t.Parallel()
 	text := "<tool_call><name>bash</name><arguments>{}</arguments></tool_call>"
 	response, status := Handle(ring.ModuleInvocation{StageID: StageRescue},
 		rescueRequestBytes(text, []string{"bash"}, true, rescueModeDetect))
@@ -108,6 +111,7 @@ func TestRescueStageDetectModeDoesNotParse(t *testing.T) {
 }
 
 func TestRescueStageRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	good := rescueRequestBytes("hi", []string{"bash"}, true, rescueModeParse)
 
 	short := good[:rescueReqHeaderLen-1]
@@ -140,6 +144,7 @@ func TestRescueStageRejectsInvalidEnvelope(t *testing.T) {
 }
 
 func TestRescueStageCanonicalLongCallsAndOpaqueArguments(t *testing.T) {
+	t.Parallel()
 	name := strings.Repeat("long_name_", 30)
 	arguments := `{"id":9007199254740993,"ratio":0.12345678901234567890123456789,"huge":1e9000,"unicode":"\ud83d\ude80"}`
 	text := strings.Repeat("<tool_call><name>"+name+"</name><arguments>"+arguments+"</arguments></tool_call>", 40)
@@ -158,6 +163,7 @@ func TestRescueStageCanonicalLongCallsAndOpaqueArguments(t *testing.T) {
 	}
 }
 func TestRescueStageRefusesMalformedArgumentsAndRetiredWire(t *testing.T) {
+	t.Parallel()
 	for _, arguments := range []string{`[]`, `{"x":1} trailing`, `{"x":1,"x":2}`, `{"x":"\ud800"}`, `{"x":"\u0000"}`} {
 		text := "<tool_call><name>bash</name><arguments>" + arguments + "</arguments></tool_call>"
 		if _, status := Handle(ring.ModuleInvocation{StageID: StageRescue}, rescueRequestBytes(text, []string{"bash"}, false, rescueModeParse)); status != ring.ModuleStatusInvalidRequest {
@@ -171,12 +177,14 @@ func TestRescueStageRefusesMalformedArgumentsAndRetiredWire(t *testing.T) {
 	}
 }
 func TestRescueCallOverflowIsNotPartialDispatch(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("<tool_call><name>bash</name><arguments>{}</arguments></tool_call>", 4097)
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageRescue}, rescueRequestBytes(text, []string{"bash"}, false, rescueModeParse)); status != ring.ModuleStatusInvalidRequest {
 		t.Fatal("overflow became partial tool dispatch", status)
 	}
 }
 func TestNativeArgumentValuesDoNotLoseTrailingText(t *testing.T) {
+	t.Parallel()
 	var object orderedObject
 	object.addParameterValue("value", "123suffix")
 	if object.print() != `{"value":"123suffix"}` {

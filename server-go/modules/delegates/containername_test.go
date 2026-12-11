@@ -14,6 +14,7 @@ func specWithWorkspace(source string) SandboxSpec {
 // Docker container names allow [a-zA-Z0-9_.-]. Anything else becomes '_', and
 // the prefix guarantees the leading character is alphanumeric.
 func TestContainerNameSanitizesTheTaskID(t *testing.T) {
+	t.Parallel()
 	name, err := ContainerName("foo bar:baz/qux.v1-2", SandboxSpec{}, "")
 	if err != nil {
 		t.Fatalf("err = %v", err)
@@ -33,6 +34,7 @@ func TestContainerNameSanitizesTheTaskID(t *testing.T) {
 }
 
 func TestContainerNameRequiresATaskID(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"", "   "} {
 		if _, err := ContainerName(id, SandboxSpec{}, ""); err == nil {
 			t.Errorf("task id %q should be refused", id)
@@ -44,6 +46,7 @@ func TestContainerNameRequiresATaskID(t *testing.T) {
 // reused against a DIFFERENT workspace must not resume the old container. It
 // would run in the previous tree with nothing to say so.
 func TestContainerNameChangesWithTheMounts(t *testing.T) {
+	t.Parallel()
 	a, err := ContainerName("task-1", specWithWorkspace("/repo-a"), "")
 	if err != nil {
 		t.Fatalf("err = %v", err)
@@ -59,6 +62,7 @@ func TestContainerNameChangesWithTheMounts(t *testing.T) {
 
 // Same task, same mounts: the name must be stable, or resume never works at all.
 func TestContainerNameIsStableForTheSameMounts(t *testing.T) {
+	t.Parallel()
 	a, _ := ContainerName("task-1", specWithWorkspace("/repo"), "")
 	b, _ := ContainerName("task-1", specWithWorkspace("/repo"), "")
 	if a != b {
@@ -69,6 +73,7 @@ func TestContainerNameIsStableForTheSameMounts(t *testing.T) {
 // The mount mode is part of the mount. A tree mounted read-only is not the same
 // container as the same tree mounted writable.
 func TestContainerNameChangesWithTheMountMode(t *testing.T) {
+	t.Parallel()
 	rw := SandboxSpec{Mounts: []SandboxMount{
 		{Source: "/repo", Target: "/repo", Kind: SandboxWorkspace},
 	}}
@@ -86,6 +91,7 @@ func TestContainerNameChangesWithTheMountMode(t *testing.T) {
 // actually bound. Fingerprinting the untranslated path would let two different
 // host trees share a name.
 func TestContainerNameFollowsTheTranslatedSource(t *testing.T) {
+	t.Parallel()
 	spec := specWithWorkspace("/repo")
 	plain, _ := ContainerName("task-1", spec, "")
 	translated, _ := ContainerName("task-1", spec, "/repo\t/host/checkout")
@@ -97,6 +103,7 @@ func TestContainerNameFollowsTheTranslatedSource(t *testing.T) {
 // The pure name helper remains deterministic for a partial spec, even though
 // runtime validation refuses any live sandbox without a workspace.
 func TestContainerNameHasNoFingerprintWithoutAWorkspace(t *testing.T) {
+	t.Parallel()
 	name, err := ContainerName("task-1", SandboxSpec{}, "")
 	if err != nil {
 		t.Fatalf("err = %v", err)
@@ -110,6 +117,7 @@ func TestContainerNameHasNoFingerprintWithoutAWorkspace(t *testing.T) {
 // distinguishes nothing and is excluded. Including it would churn every name
 // the moment the socket moved.
 func TestContainerNameIgnoresTheControlSocket(t *testing.T) {
+	t.Parallel()
 	base := specWithWorkspace("/repo")
 	withSocket := SandboxSpec{Mounts: append(append([]SandboxMount{}, base.Mounts...),
 		SandboxMount{Source: "/run/a.sock", Target: "/run/b.sock", Kind: SandboxControlSocket})}
@@ -125,6 +133,7 @@ func TestContainerNameIgnoresTheControlSocket(t *testing.T) {
 // which is the exact failure the fingerprint exists to prevent. The body gives
 // way instead.
 func TestContainerNameKeepsTheFingerprintWhenTruncating(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 400)
 	a, err := ContainerName(long, specWithWorkspace("/repo-a"), "")
 	if err != nil {

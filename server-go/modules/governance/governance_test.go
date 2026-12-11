@@ -35,6 +35,7 @@ func decision(t *testing.T, response []byte) (uint32, uint32, string) {
 }
 
 func TestGovernanceDecisionParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, stopReason, wantReason string
 		active                       bool
@@ -69,6 +70,7 @@ func TestGovernanceDecisionParity(t *testing.T) {
 }
 
 func TestGovernanceRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	valid := string(policyWire(true, []string{"Task"}, "tool_use"))
 	tests := []string{
 		"", "null", strings.Repeat("\x00", 632),
@@ -98,6 +100,7 @@ func TestGovernanceRejectsMalformedWire(t *testing.T) {
 }
 
 func TestGovernanceCompleteCanonicalIdentity(t *testing.T) {
+	t.Parallel()
 	active := true
 	name := "mcp__aimee__" + strings.Repeat("long_", 200) + "工具"
 	namespace := "tenant/" + strings.Repeat("scope/", 100) + "😀"
@@ -120,6 +123,7 @@ func TestGovernanceCompleteCanonicalIdentity(t *testing.T) {
 }
 
 func TestGovernanceHonorsCancellationAfterValidation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageEvaluate, DeadlineNS: 1}
 	if _, status := Handle(invocation, policyWire(true, []string{"Task"}, "tool_use")); status != ring.ModuleStatusCancelled {
 		t.Fatalf("expired invocation status = %d", status)

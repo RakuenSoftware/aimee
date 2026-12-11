@@ -31,6 +31,7 @@ func taskCostFixture() TaskCostRequest {
 	return TaskCostRequest{SchemaVersion: 1, Task: "task", Stages: stages, Entries: []TaskCostEntry{entry, retry, verifier, entry}}
 }
 func TestTaskCostIncludesRetriesUnknownAndExactIntegerAmounts(t *testing.T) {
+	t.Parallel()
 	req := taskCostFixture()
 	out, err := ReportTaskCost(req)
 	if err != nil {
@@ -46,6 +47,7 @@ func TestTaskCostIncludesRetriesUnknownAndExactIntegerAmounts(t *testing.T) {
 	}
 }
 func TestTaskCostRejectsOmissionConflictAndOverflow(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*TaskCostRequest){
 		"omitted stage":               func(r *TaskCostRequest) { delete(r.Stages, "tools") },
 		"invented stage":              func(r *TaskCostRequest) { r.Entries[0].Stage = "hidden" },
@@ -70,6 +72,7 @@ func TestTaskCostRejectsOmissionConflictAndOverflow(t *testing.T) {
 	}
 }
 func TestTaskCostDoesNotPromoteDeclaredCompleteLedger(t *testing.T) {
+	t.Parallel()
 	r := taskCostFixture()
 	r.Stages["indexing_embedding"] = "not_applicable:external corpus"
 	r.Entries = r.Entries[:2]
@@ -90,6 +93,7 @@ func TestTaskCostDoesNotPromoteDeclaredCompleteLedger(t *testing.T) {
 }
 
 func TestTaskCostIntegerRateModelRetainsCacheAndRounding(t *testing.T) {
+	t.Parallel()
 	r := taskCostFixture()
 	r.Entries = r.Entries[:3]
 	r.Entries[1].Nanodollars = ""

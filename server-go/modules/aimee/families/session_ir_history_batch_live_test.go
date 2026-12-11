@@ -31,6 +31,7 @@ func (q *historyBatchInsertFault) Query(ctx context.Context, sql string, args ..
 }
 
 func TestInputHistoryBatchLiveAtomicReplayWideSequencesAndConcurrency(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

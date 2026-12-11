@@ -15,6 +15,7 @@ import (
 // This fixture proves atomic storage/reload and actor binding of host metadata.
 // It does not establish independent execution from a crafted schema fixture.
 func TestSessionIRVerifiedTerminalProofPostgresAtomicReload(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -17,6 +17,7 @@ import (
 // declaring another; deriving them makes that impossible in this file, and this
 // test pins the derivation itself.
 func TestEventKindsFollowTheBusFormula(t *testing.T) {
+	t.Parallel()
 	// The ref is supplied by the module, not held here. These are the values at
 	// ref 30, which is the store's -- the module has one principal and the db1
 	// absorption made it that one. At ref 31, where peer messaging started, the
@@ -50,6 +51,7 @@ func TestEventKindsFollowTheBusFormula(t *testing.T) {
 }
 
 func TestRequestRoundTrip(t *testing.T) {
+	t.Parallel()
 	cells := []string{"A", "B", "hello", "", "0", "1"}
 	frame, err := EncodeRequest(OpSend, cells)
 	if err != nil {
@@ -68,6 +70,7 @@ func TestRequestRoundTrip(t *testing.T) {
 }
 
 func TestResponseRoundTripCarriesDomainStatus(t *testing.T) {
+	t.Parallel()
 	frame, err := EncodeResponse(StatusCycle, nil)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
@@ -87,6 +90,7 @@ func TestResponseRoundTripCarriesDomainStatus(t *testing.T) {
 // Empty strings must survive: "no label" and "" are different facts and the
 // framing must not collapse them into a missing cell.
 func TestEmptyCellsSurvive(t *testing.T) {
+	t.Parallel()
 	cells := []string{"", "x", ""}
 	frame, err := EncodeRequest(OpInboxLen, cells)
 	if err != nil {
@@ -104,6 +108,7 @@ func TestEmptyCellsSurvive(t *testing.T) {
 // A NUL in a field is refused rather than encoded: values cross into C readers
 // that treat them as NUL-terminated, where an embedded NUL truncates silently.
 func TestNulInFieldRefused(t *testing.T) {
+	t.Parallel()
 	if _, err := EncodeRequest(OpSend, []string{"a\x00b"}); !errors.Is(err, ErrNulInField) {
 		t.Fatalf("err = %v; want ErrNulInField", err)
 	}
@@ -116,6 +121,7 @@ func TestNulInFieldRefused(t *testing.T) {
 // matter specifically: accepting them would let a sender believe it passed a
 // field this version never read.
 func TestMalformedFramesRejected(t *testing.T) {
+	t.Parallel()
 	good, err := EncodeRequest(OpSend, []string{"A", "B"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +157,7 @@ func TestMalformedFramesRejected(t *testing.T) {
 }
 
 func TestMessageRowRoundTrip(t *testing.T) {
+	t.Parallel()
 	sent := time.Unix(0, 1700000000123456789).UTC()
 	m := peer.Message{
 		ID: "pmsg-1", CorrelationID: "pmsg-1", ConversationID: "conv-1",
@@ -174,6 +181,7 @@ func TestMessageRowRoundTrip(t *testing.T) {
 // A list reply carries no row count, so the caller divides — and must refuse a
 // remainder rather than hand back a short final row.
 func TestMessageRowsRefusesRemainder(t *testing.T) {
+	t.Parallel()
 	cells := MessageCells(peer.Message{ID: "x"})
 	if _, err := MessageRows(cells[:MessageWidth-1]); !errors.Is(err, ErrRowCount) {
 		t.Fatalf("short row: err = %v; want ErrRowCount", err)
@@ -188,6 +196,7 @@ func TestMessageRowsRefusesRemainder(t *testing.T) {
 // Every registry error must map to a distinct, non-default status: a refusal
 // that arrives as bad_request tells an operator nothing about why.
 func TestStatusForCoversEveryRefusal(t *testing.T) {
+	t.Parallel()
 	for err, want := range map[error]Status{
 		nil:                   StatusOK,
 		peer.ErrNoPeer:        StatusNoPeer,
@@ -223,6 +232,7 @@ func TestStatusForCoversEveryRefusal(t *testing.T) {
 // append-do-not-insert rule the message cells follow, applied to the enum that
 // was still using iota.
 func TestStatusIntegersArePinned(t *testing.T) {
+	t.Parallel()
 	pinned := map[int]Status{
 		0:  StatusOK,
 		1:  StatusNoPeer,
@@ -295,6 +305,7 @@ func TestStatusIntegersArePinned(t *testing.T) {
 // asserted too: an error added without being mapped fails here rather than
 // passing while being reported as something it is not.
 func TestEverySentinelErrorHasItsOwnStatus(t *testing.T) {
+	t.Parallel()
 	sentinels := map[string]error{
 		"ErrNoPeer": peer.ErrNoPeer, "ErrUnknownSender": peer.ErrUnknownSender,
 		"ErrDenied": peer.ErrDenied, "ErrInboxFull": peer.ErrInboxFull,
@@ -341,6 +352,7 @@ func TestEverySentinelErrorHasItsOwnStatus(t *testing.T) {
 // wrote, so a field added and not set in that literal is zero on both sides and
 // passes.
 func TestMessageEncoderCarriesEveryField(t *testing.T) {
+	t.Parallel()
 	fields := reflect.TypeOf(peer.Message{}).NumField()
 	if fields != MessageWidth {
 		t.Fatalf("peer.Message has %d fields, MessageWidth is %d. A field the encoder "+
@@ -360,6 +372,7 @@ func TestMessageEncoderCarriesEveryField(t *testing.T) {
 // the next field a decision too -- adding one fails here until somebody says
 // which side of the line it falls on.
 func TestSendOptionsWireCoverageIsDeliberate(t *testing.T) {
+	t.Parallel()
 	const (
 		carried  = 3 // ConversationID, Hop, ExpectReply
 		excluded = 1 // WaitExpiry: bus callers take DefaultWaitExpiry
@@ -400,6 +413,7 @@ func TestSendOptionsWireCoverageIsDeliberate(t *testing.T) {
 // failure, silently dropping work that would have succeeded. The guard is that a
 // new status must be named here as well as there.
 func TestEveryStatusIsClassifiedForRetry(t *testing.T) {
+	t.Parallel()
 	// Written out rather than derived, for the reason the pinned list is: this is
 	// the transcription that can go stale, so the count is asserted against
 	// StatusCount and a status added without a decision fails.
@@ -446,6 +460,7 @@ func TestEveryStatusIsClassifiedForRetry(t *testing.T) {
 // zero time, so "" and the zero time agree by construction. What must not agree
 // is EMPTY and GARBAGE.
 func TestCorruptCellsAreRefusedNotZeroed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		cell    string
@@ -501,6 +516,7 @@ func TestCorruptCellsAreRefusedNotZeroed(t *testing.T) {
 }
 
 func TestEncoderRefusesLengthsTheFrameCannotHold(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		n    int

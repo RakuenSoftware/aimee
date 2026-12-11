@@ -133,6 +133,7 @@ func jwksCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []
 // a caller "nothing cached" about a store that never answered, and it would go
 // and fetch on the strength of an absence that was never established.
 func TestReadDistinguishesColdCacheFromBrokenStore(t *testing.T) {
+	t.Parallel()
 	status, cells := jwksCall(t, &jwksDB{row: nil}, opMgmtJWKSRead, nil)
 	if status != store.StatusMissing {
 		t.Fatalf("cold cache status = %d, want %d (missing)", status, store.StatusMissing)
@@ -148,6 +149,7 @@ func TestReadDistinguishesColdCacheFromBrokenStore(t *testing.T) {
 }
 
 func TestReadReturnsTheRowWithHexDigests(t *testing.T) {
+	t.Parallel()
 	status, cells := jwksCall(t, &jwksDB{row: fullRow()}, opMgmtJWKSRead, nil)
 	if status != store.StatusOK {
 		t.Fatalf("status = %d, want OK", status)
@@ -174,6 +176,7 @@ func TestReadReturnsTheRowWithHexDigests(t *testing.T) {
 }
 
 func TestReadRefusesACorruptRow(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		row  *cachedRow
@@ -198,6 +201,7 @@ func TestReadRefusesACorruptRow(t *testing.T) {
 }
 
 func TestGenerationMissingAndPresent(t *testing.T) {
+	t.Parallel()
 	if status, _ := jwksCall(t, &jwksDB{}, opMgmtJWKSGeneration, nil); status != store.StatusMissing {
 		t.Fatalf("cold generation status = %d, want missing", status)
 	}
@@ -223,6 +227,7 @@ func installFields() []string {
 }
 
 func TestInstallIntoAColdCacheWrites(t *testing.T) {
+	t.Parallel()
 	db := &jwksDB{}
 	status, cells := jwksCall(t, db, opMgmtJWKSInstall, installFields())
 	if status != store.StatusOK || len(cells) != 1 || cells[0] != store.Itoa(jwksInstalled) {
@@ -246,6 +251,7 @@ func TestInstallIntoAColdCacheWrites(t *testing.T) {
 // changed nothing; installing a DIFFERENT one is refused rather than silently
 // replacing a signed key set with another signed key set.
 func TestInstallIsOnceNotUpsert(t *testing.T) {
+	t.Parallel()
 	t.Run("same envelope succeeds and writes nothing", func(t *testing.T) {
 		db := &jwksDB{row: fullRow()}
 		status, cells := jwksCall(t, db, opMgmtJWKSInstall, installFields())
@@ -298,6 +304,7 @@ func TestInstallIsOnceNotUpsert(t *testing.T) {
 }
 
 func TestInstallRefusesMalformedInput(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name  string
 		index int
@@ -331,6 +338,7 @@ func TestInstallRefusesMalformedInput(t *testing.T) {
 }
 
 func TestInstallArityIsEnforced(t *testing.T) {
+	t.Parallel()
 	frame, _ := wire.EncodeFields(opMgmtJWKSInstall, make([]string, 7))
 	response, status := MgmtJWKS.Handler(&jwksDB{})(
 		ring.ModuleInvocation{StageID: StageMgmtJWKS}, frame)
@@ -345,6 +353,7 @@ func TestInstallArityIsEnforced(t *testing.T) {
 // Read and generation take no arguments, so a frame carrying some is a caller
 // speaking a different contract.
 func TestReadAndGenerationTakeNoArguments(t *testing.T) {
+	t.Parallel()
 	for _, op := range []uint32{opMgmtJWKSRead, opMgmtJWKSGeneration} {
 		frame, _ := wire.EncodeFields(op, []string{"unexpected"})
 		response, status := MgmtJWKS.Handler(&jwksDB{row: fullRow()})(

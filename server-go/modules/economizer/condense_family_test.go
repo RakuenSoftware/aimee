@@ -16,6 +16,7 @@ import (
 // getting this wrong shifts every elided count and makes tail=N keep an empty
 // last line instead of the last real one.
 func TestTCLineModelsDifferOnTrailingNewline(t *testing.T) {
+	t.Parallel()
 	// C: tc_truncate_with_signal("1\n2\n3\n4\n", 1, 1, NULL) -> "1\n... 3 lines elided ...\n"
 	if got := TCTruncateWithSignal("1\n2\n3\n4\n", 1, 1, ""); got != "1\n... 3 lines elided ...\n" {
 		t.Errorf("truncate with trailing newline:\n got: %q\nwant: %q",
@@ -48,6 +49,7 @@ const cleanTranscript = "ok  \tpkg/a\t0.01s\nok  \tpkg/b\t0.01s\nok  \tpkg/c\t0.
 // before-context is what keeps "x_test.go:63: expected 5 got 4" alive while
 // "--- FAIL:" survives. Losing it would leave a marker with no explanation.
 func TestTCFamilyTestRunnerMatchesC(t *testing.T) {
+	t.Parallel()
 	want := "=== RUN   TestA\n--- PASS: TestA (0.00s)\n... 3 lines elided ...\n" +
 		"noise line 3\nnoise line 4\n    x_test.go:63: expected 5 got 4\n" +
 		"--- FAIL: TestB (0.01s)\nafter1\nafter2\nafter3\n=== RUN   TestC\n" +
@@ -66,6 +68,7 @@ func TestTCFamilyTestRunnerMatchesC(t *testing.T) {
 // through verbatim. The one thing worse than long output is condensed output
 // that hid why the command failed.
 func TestTCFamilyTestRunnerPassesThroughUnexplainedFailure(t *testing.T) {
+	t.Parallel()
 	if _, ok := TCFamilyTestRunner(1, cleanTranscript); ok {
 		t.Error("a non-zero exit with no failure signal must pass through verbatim")
 	}
@@ -85,6 +88,7 @@ const diagTranscript = "Compiling foo v0.1.0\nCompiling bar v0.2.0\nDownloading 
 	"Compiling quux\nwarning: unused variable `x`\nFinished dev target\n"
 
 func TestTCFamilyDiagnosticsMatchesC(t *testing.T) {
+	t.Parallel()
 	want := "Compiling foo v0.1.0\nCompiling bar v0.2.0\n... 2 lines elided ...\n" +
 		"src/main.rs:10:5: error[E0308]: mismatched types\n   --> src/main.rs:10:5\n" +
 		"help: try this\n... 2 lines elided ...\nCompiling quux\n" +
@@ -101,6 +105,7 @@ func TestTCFamilyDiagnosticsMatchesC(t *testing.T) {
 // ---- apply / spill / recall ----
 
 func TestTCApplyRoundTripAndRecall(t *testing.T) {
+	t.Parallel()
 	TCStatsReset()
 	dir := t.TempDir()
 
@@ -154,6 +159,7 @@ func TestTCApplyRoundTripAndRecall(t *testing.T) {
 // No spill directory means no recoverable backstop, so nothing is condensed —
 // the lossless invariant, not an optimisation.
 func TestTCApplyRefusesWithoutSpillDir(t *testing.T) {
+	t.Parallel()
 	raw := strings.Repeat("--- PASS: T (0.00s)\n", 200) + "--- FAIL: X\nFAIL\n"
 	if _, _, err := TCApply("go test ./...", 1, raw, ""); err == nil {
 		t.Error("condensing without a spill directory must be refused")
@@ -162,6 +168,7 @@ func TestTCApplyRefusesWithoutSpillDir(t *testing.T) {
 
 // An unrecognized or opaque command is never condensed.
 func TestTCApplyPassthroughForUnrecognized(t *testing.T) {
+	t.Parallel()
 	raw := strings.Repeat("noise\n", 500)
 	for _, cmd := range []string{"unknowncmd", "make -j8", "./git test", "git status | grep x"} {
 		if _, _, err := TCApply(cmd, 0, raw, t.TempDir()); err == nil {
@@ -173,6 +180,7 @@ func TestTCApplyPassthroughForUnrecognized(t *testing.T) {
 // The material-gain gate: a body that barely shrinks is not worth a spill
 // round-trip.
 func TestTCApplyMaterialGainGate(t *testing.T) {
+	t.Parallel()
 	raw := "--- FAIL: X (0.01s)\nFAIL\n"
 	if _, _, err := TCApply("go test ./...", 1, raw, t.TempDir()); err == nil {
 		t.Error("a tiny transcript should not be condensed")
@@ -180,6 +188,7 @@ func TestTCApplyMaterialGainGate(t *testing.T) {
 }
 
 func TestTCRefValidRejectsPaths(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{
 		"", "tc-", "tc-xyz", "tc-0123456789abcde", "tc-0123456789abcdef0",
 		"tc-../../etc/passwd", "../tc-0123456789abcdef", "tc-0123456789ABCDEF",
@@ -194,6 +203,7 @@ func TestTCRefValidRejectsPaths(t *testing.T) {
 }
 
 func TestTCRecallRejectsBadRef(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := TCRecall(dir, "tc-../../etc/passwd"); err == nil {
 		t.Error("a traversal ref must be refused")
@@ -207,6 +217,7 @@ func TestTCRecallRejectsBadRef(t *testing.T) {
 }
 
 func TestTCRecallRefusesSymlink(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "secret")
 	if err := os.WriteFile(target, []byte("must not escape"), 0o600); err != nil {
@@ -222,6 +233,7 @@ func TestTCRecallRefusesSymlink(t *testing.T) {
 }
 
 func TestTCRecallRefusesOversizedSpill(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ref := "tc-0123456789abcdef"
 	if err := os.WriteFile(filepath.Join(dir, ref+".out"), make([]byte, TCCeiling+1), 0o600); err != nil {

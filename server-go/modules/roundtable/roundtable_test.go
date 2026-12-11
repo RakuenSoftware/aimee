@@ -35,6 +35,7 @@ func decodeRubricResponse(t *testing.T, response []byte) (uint32, string) {
 }
 
 func TestVerificationRubricParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		status       uint32
@@ -71,6 +72,7 @@ func TestVerificationRubricParity(t *testing.T) {
 }
 
 func TestRoundtableRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	tests := [][]byte{
 		nil,
 		rubricRequest(ReplayIndexUnavailable+1, true, "blocking"),
@@ -94,6 +96,7 @@ func TestRoundtableRejectsMalformedWire(t *testing.T) {
 }
 
 func TestRoundtableHonorsCancellationAfterValidation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageDeliberate, DeadlineNS: 1}
 	if _, status := Handle(invocation, rubricRequest(ReplayMatch, true, "blocking")); status != ring.ModuleStatusCancelled {
 		t.Fatalf("expired invocation status = %d", status)

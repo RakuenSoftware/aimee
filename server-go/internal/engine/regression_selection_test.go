@@ -23,6 +23,7 @@ func regressionCandidate(signature, state, suite, originRef, task string) workfl
 }
 
 func TestSelectAdmittedRegressionsUsesOnlyExactDeterministicEvidence(t *testing.T) {
+	t.Parallel()
 	changed := []string{"src/zeta.c", "src/alpha.c"}
 	candidates := []workflowstore.EvalCandidate{
 		regressionCandidate(strings.Repeat("d", 32), "admitted", "suite", "", `{"prompt":"inspect src/alpha.cxx"}`),
@@ -60,6 +61,7 @@ func TestSelectAdmittedRegressionsUsesOnlyExactDeterministicEvidence(t *testing.
 }
 
 func TestCommandVerifierRunsOnlyLedgerIdenticalAdmittedTask(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	taskJSON := `{"prompt":"exercise src/alpha.c","assertions":[{"type":"contains","value":"ok"}]}`
 	admittedPath := filepath.Join(root, "admitted.json")
@@ -85,6 +87,7 @@ func TestCommandVerifierRunsOnlyLedgerIdenticalAdmittedTask(t *testing.T) {
 }
 
 func TestCommandVerifierRejectsNonAdmittedAndUnsafeCandidates(t *testing.T) {
+	t.Parallel()
 	verifier := CommandVerifier{LockFile: filepath.Join(t.TempDir(), "verify.lock")}
 	for _, candidate := range []workflowstore.EvalCandidate{
 		regressionCandidate(strings.Repeat("a", 32), "rejected", "suite", "", `{}`),

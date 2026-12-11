@@ -64,11 +64,12 @@ static void test_registry_and_caps(void)
    assert(codex->caps.max_context_tokens == 272000);
    assert(claude->execute == NULL); /* Metadata only; the owned factory executes Claude. */
    assert(claude->caps.proto_stability == PROVIDER_CLI_PROTO_STABLE);
-   /* The gemini CLI adapter is gone: it pinned the NATIVE Google endpoint
-    * (generativelanguage.googleapis.com/v1beta, GEMINI_API_KEY), which is exactly
-    * the bespoke path being retired. Pinned as unregistered so it cannot come
-    * back by accident. */
-   assert(provider_cli_adapter_get("gemini") == NULL);
+   const provider_cli_adapter_t *gemini = provider_cli_adapter_get("gemini");
+   assert(gemini != NULL);
+   assert(gemini->execute != NULL);
+   assert(gemini->caps.supports_tool_use == 1);
+   assert(gemini->caps.max_context_tokens == 1000000);
+   assert(gemini->caps.proto_stability == PROVIDER_CLI_PROTO_STABLE);
    assert(mistral->caps.supports_tool_use == 1);
    assert(mistral->caps.proto_stability == PROVIDER_CLI_PROTO_NATIVE);
    assert(mistral->execute == NULL); /* Native HTTP bridge metadata, not a second executor. */

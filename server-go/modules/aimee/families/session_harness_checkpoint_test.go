@@ -15,6 +15,7 @@ import (
 )
 
 func TestSessionHarnessCompareSwapAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		owner, expected string
 		rows            int
@@ -57,6 +58,7 @@ func TestSessionHarnessCompareSwapAdmission(t *testing.T) {
 }
 
 func TestSessionHarnessCompareSwapLiveConcurrentClaims(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -154,6 +156,7 @@ func TestSessionHarnessCompareSwapLiveConcurrentClaims(t *testing.T) {
 }
 
 func TestNativeCheckpointIsNeverModelHistory(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	checkpoint := fmt.Sprintf(`{"kind":"native_checkpoint","payload":{"scope":"%s","context_digest":"%s","prefix_digest":"%s","claim":"%s","harness":"codex","native_id":"private-native-handle","message_count":1}}`, strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 32))
 	if !validSessionIREvent([]byte(checkpoint)) {

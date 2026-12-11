@@ -28,6 +28,7 @@ type testPKI struct {
 }
 
 func TestMetricsServerMutualTLS(t *testing.T) {
+	t.Parallel()
 	pki := makeTestPKI(t)
 	server, err := StartMetricsServer(MetricsServerConfig{
 		Endpoint:           "tcp://0.0.0.0:0",
@@ -70,6 +71,7 @@ func TestMetricsServerMutualTLS(t *testing.T) {
 }
 
 func TestMetricsServerRequiresBearerInAdditionToMutualTLS(t *testing.T) {
+	t.Parallel()
 	pki := makeTestPKI(t)
 	const token = "0123456789abcdef0123456789abcdef"
 	tokenFile := filepath.Join(t.TempDir(), "metrics.token")

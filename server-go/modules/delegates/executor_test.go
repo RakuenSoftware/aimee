@@ -57,6 +57,7 @@ func (e *fixedExecutor) Execute(_ context.Context, request delegatecontract.Invo
 }
 
 func TestExecutionStageCanonicalizesRoleAndReturnsTerminalStatus(t *testing.T) {
+	t.Parallel()
 	executor := &fixedExecutor{result: delegatecontract.InvocationResult{Version: delegatecontract.WireVersion, Status: "done", Output: canonical.TextResponse("complete")}}
 	request, _ := json.Marshal(delegatecontract.Invocation{Version: delegatecontract.WireVersion, Role: "implement", Persona: "engineer", Input: canonical.TaskRequest("fixture", "do it")})
 	reply, status := NewHandler(executor)(ring.ModuleInvocation{StageID: StageInvoke}, request)
@@ -73,6 +74,7 @@ func TestExecutionStageCanonicalizesRoleAndReturnsTerminalStatus(t *testing.T) {
 }
 
 func TestExecutionStageAppliesProducerDeadline(t *testing.T) {
+	t.Parallel()
 	request, _ := json.Marshal(delegatecontract.Invocation{Version: delegatecontract.WireVersion, Role: "review",
 		Persona: "reviewer", Input: canonical.TaskRequest("fixture", "inspect"), ExecutionTimeoutMS: 20})
 	started := time.Now()
@@ -88,6 +90,7 @@ func TestExecutionStageAppliesProducerDeadline(t *testing.T) {
 }
 
 func TestExecutionStageRejectsMalformedTermination(t *testing.T) {
+	t.Parallel()
 	executor := &fixedExecutor{result: delegatecontract.InvocationResult{
 		Version: delegatecontract.WireVersion, Status: "failed", Error: "bad termination",
 		Termination: &delegatecontract.TerminationDiagnostic{
@@ -102,6 +105,7 @@ func TestExecutionStageRejectsMalformedTermination(t *testing.T) {
 }
 
 func TestExecutionStageRejectsTerminationWithMismatchedExecutionCap(t *testing.T) {
+	t.Parallel()
 	executor := &fixedExecutor{result: delegatecontract.InvocationResult{
 		Version: delegatecontract.WireVersion, Status: "failed", Error: "bad termination",
 		Termination: &delegatecontract.TerminationDiagnostic{
@@ -116,6 +120,7 @@ func TestExecutionStageRejectsTerminationWithMismatchedExecutionCap(t *testing.T
 }
 
 func TestGroupPlanStageCanonicalizesAndReturnsAssignments(t *testing.T) {
+	t.Parallel()
 	executor := &planningExecutor{models: []string{"security-agent", "qa-agent"}}
 	request, _ := json.Marshal(delegatecontract.GroupPlan{Version: delegatecontract.WireVersion,
 		Seats: []delegatecontract.GroupPlanSeat{
@@ -137,6 +142,7 @@ func TestGroupPlanStageCanonicalizesAndReturnsAssignments(t *testing.T) {
 }
 
 func TestGroupPlanStagePreservesTypedCapacityFailure(t *testing.T) {
+	t.Parallel()
 	executor := &planningExecutor{err: fmt.Errorf("%w: saturated", delegatecontract.ErrDelegateCapacity)}
 	request, _ := json.Marshal(delegatecontract.GroupPlan{Version: delegatecontract.WireVersion,
 		Seats: []delegatecontract.GroupPlanSeat{{Role: "review", Persona: "qa"}}})
@@ -149,6 +155,7 @@ func TestGroupPlanStagePreservesTypedCapacityFailure(t *testing.T) {
 }
 
 func TestGroupPlanStageKeepsNonCapacityFailureAsTransportError(t *testing.T) {
+	t.Parallel()
 	executor := &planningExecutor{err: errors.New("registry unavailable")}
 	request, _ := json.Marshal(delegatecontract.GroupPlan{Version: delegatecontract.WireVersion,
 		Seats: []delegatecontract.GroupPlanSeat{{Role: "review", Persona: "qa"}}})
@@ -159,6 +166,7 @@ func TestGroupPlanStageKeepsNonCapacityFailureAsTransportError(t *testing.T) {
 }
 
 func TestRegistryExecutorEnforcesMaxParallelWithoutPoisoningAgentHealth(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
 	executor, _ := hostFixture(t, "claude", hostCallFunc(func(ctx context.Context, _, _ uint32, _ uint64, _ time.Duration, _ []byte) ([]byte, error) {
@@ -218,6 +226,7 @@ func TestRegistryExecutorEnforcesMaxParallelWithoutPoisoningAgentHealth(t *testi
 }
 
 func TestRegistryExecutorTypesCallerDeadlineAsExecutionDeadline(t *testing.T) {
+	t.Parallel()
 	executor, _ := hostFixture(t, "claude", hostCallFunc(func(ctx context.Context, _, _ uint32, _ uint64, _ time.Duration, _ []byte) ([]byte, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -231,6 +240,7 @@ func TestRegistryExecutorTypesCallerDeadlineAsExecutionDeadline(t *testing.T) {
 }
 
 func TestPlanGroupPreservesDiversityEligibilityAndCapacity(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	registry := map[string]any{"agents": []map[string]any{
 		{"name": "a", "provider": "p1", "model": "m1", "cli_kind": "codex", "cli_cmd": "codex",
@@ -271,6 +281,7 @@ func TestPlanGroupPreservesDiversityEligibilityAndCapacity(t *testing.T) {
 }
 
 func TestPlanGroupExcludesUnavailableLocalBackendAndKeepsHealthyFallback(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	registry := map[string]any{"agents": []map[string]any{
 		{"name": "local-gemma4", "provider": "local", "model": "aimee-synth", "cli_kind": "generic",
@@ -298,6 +309,7 @@ func TestPlanGroupExcludesUnavailableLocalBackendAndKeepsHealthyFallback(t *test
 }
 
 func TestPlanGroupDoesNotCallMissingEligibilityCapacity(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	registry := map[string]any{"agents": []map[string]any{
 		{"name": "unavailable", "cli_kind": "codex", "cli_cmd": "codex", "delegate_available": false,
@@ -321,6 +333,7 @@ func TestPlanGroupDoesNotCallMissingEligibilityCapacity(t *testing.T) {
 }
 
 func TestAgentLimiterTypesDeadlineReachedWhileWaitingForCapacity(t *testing.T) {
+	t.Parallel()
 	limiter := &agentLimiter{max: 1, changed: make(chan struct{})}
 	release, err := limiter.acquire(t.Context())
 	if err != nil {
@@ -337,6 +350,7 @@ func TestAgentLimiterTypesDeadlineReachedWhileWaitingForCapacity(t *testing.T) {
 }
 
 func TestAgentLimiterPreservesCancellationWhileWaitingForCapacity(t *testing.T) {
+	t.Parallel()
 	limiter := &agentLimiter{max: 1, changed: make(chan struct{})}
 	release, err := limiter.acquire(t.Context())
 	if err != nil {
@@ -353,6 +367,7 @@ func TestAgentLimiterPreservesCancellationWhileWaitingForCapacity(t *testing.T) 
 }
 
 func TestSelectAgentFallsBackFromHTTPDefaultButHonoursExplicitModel(t *testing.T) {
+	t.Parallel()
 	registry := agentRegistry{DefaultAgent: "remote", Agents: []agentEntry{
 		{Name: "remote", Model: "remote-model", Backend: "openai", Roles: []string{"review"}},
 		{Name: "local", Model: "local-model", CLIKind: "codex", CLICmd: "codex", Roles: []string{"review"}},
@@ -367,6 +382,7 @@ func TestSelectAgentFallsBackFromHTTPDefaultButHonoursExplicitModel(t *testing.T
 }
 
 func TestSelectAgentExcludesUnavailableAgents(t *testing.T) {
+	t.Parallel()
 	unavailable, available := compatibleBool(false), compatibleBool(true)
 	registry := agentRegistry{DefaultAgent: "offline", Agents: []agentEntry{
 		{Name: "offline", Model: "offline-model", CLIKind: "codex", CLICmd: "codex",
@@ -384,6 +400,7 @@ func TestSelectAgentExcludesUnavailableAgents(t *testing.T) {
 }
 
 func TestSelectAgentEnforcesRoleAndPersona(t *testing.T) {
+	t.Parallel()
 	registry := agentRegistry{Agents: []agentEntry{{Name: "reviewer", CLIKind: "claude",
 		CLICmd: "claude", Roles: []string{"review"}, Personas: []string{"security"}}}}
 	if _, err := selectAgent(registry, "reviewer", "code", "security"); err == nil {
@@ -398,6 +415,7 @@ func TestSelectAgentEnforcesRoleAndPersona(t *testing.T) {
 }
 
 func TestSelectAgentAlwaysRejectsPrimaryOnly(t *testing.T) {
+	t.Parallel()
 	registry := agentRegistry{DefaultAgent: "primary", Agents: []agentEntry{{Name: "primary",
 		CLIKind: "codex", CLICmd: "codex", Roles: []string{"review"}, PrimaryOnly: true}}}
 	if _, err := selectAgent(registry, "", "review", "security"); err == nil {
@@ -409,6 +427,7 @@ func TestSelectAgentAlwaysRejectsPrimaryOnly(t *testing.T) {
 }
 
 func TestRegistryRejectsNegativeMaxParallel(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "models.json"), []byte(
 		`{"agents":[{"name":"bad","cli_cmd":"codex","roles":["code"],"max_parallel":-1}]}`),
@@ -421,6 +440,7 @@ func TestRegistryRejectsNegativeMaxParallel(t *testing.T) {
 }
 
 func TestNativeModelsRequireCanonicalHost(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "claude-code", "codex"} {
 		executor, marker := hostFixture(t, kind, nil)
 		result := executor.Execute(t.Context(), nativeInvocation())
@@ -467,6 +487,7 @@ func assertTurnCapResult(t *testing.T, result delegatecontract.InvocationResult)
 }
 
 func TestRegistryExecutorPreservesHostTurnCap(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "codex"} {
 		t.Run(kind, func(t *testing.T) {
 			executor, pidFile := turnCapExecutorFixture(t, kind)
@@ -483,6 +504,7 @@ func TestRegistryExecutorPreservesHostTurnCap(t *testing.T) {
 }
 
 func TestExecutionStagePreservesHostTurnCapWire(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"claude", "codex"} {
 		t.Run(kind, func(t *testing.T) {
 			executor, pidFile := turnCapExecutorFixture(t, kind)
@@ -507,6 +529,7 @@ func TestExecutionStagePreservesHostTurnCapWire(t *testing.T) {
 }
 
 func TestExecutorCancellationReachesCanonicalHost(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	executor, marker := hostFixture(t, "codex", hostCallFunc(func(ctx context.Context, _, _ uint32, _ uint64, _ time.Duration, _ []byte) ([]byte, error) {
 		close(started)
@@ -537,6 +560,7 @@ func TestExecutorCancellationReachesCanonicalHost(t *testing.T) {
 }
 
 func TestRegistryExecutorExecutionDeadlineDiagnostic(t *testing.T) {
+	t.Parallel()
 	executor, marker := hostFixture(t, "codex", hostCallFunc(func(ctx context.Context, _, _ uint32, _ uint64, _ time.Duration, _ []byte) ([]byte, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -555,6 +579,7 @@ func TestRegistryExecutorExecutionDeadlineDiagnostic(t *testing.T) {
 }
 
 func TestRegistryExecutorFirstBootFindsNormalModelRegistration(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	calls := 0
 	executor, err := NewRegistryExecutorWithHost(home, hostCallFunc(func(_ context.Context, _, _ uint32, _ uint64, _ time.Duration, body []byte) ([]byte, error) {
@@ -587,6 +612,7 @@ func TestRegistryExecutorFirstBootFindsNormalModelRegistration(t *testing.T) {
 	}
 }
 func TestRegistryExecutorCanonicalReplacesLegacyAtSameTimestamp(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	legacy := filepath.Join(home, "agents.json")
 	if err := os.WriteFile(legacy, []byte(`{"agents":[{"name":"legacy","cli_kind":"generic"}]}`), 0600); err != nil {
@@ -641,6 +667,7 @@ func TestRegistryExecutorCanonicalReplacesLegacyAtSameTimestamp(t *testing.T) {
 	}
 }
 func TestRegistryExecutorCanonicalErrorsNeverUseLegacy(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"malformed", "directory", "dangling"} {
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()

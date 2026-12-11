@@ -24,6 +24,7 @@ import (
 // numbering and ownership without touching a database, so the stub never has a
 // query run against it.
 func TestModuleAssemblesStoreAndPeerUnderOnePrincipal(t *testing.T) {
+	t.Parallel()
 	mux, err := store.NewMux(bindOnlyDB{}, All()...)
 	if err != nil {
 		t.Fatalf("the store's families do not assemble: %v", err)

@@ -12,6 +12,7 @@ import (
 // src/db1_client/db1_module_api.h describes: op, count, then each field
 // length-prefixed.
 func TestEncodeFieldsMatchesTheDocumentedFrame(t *testing.T) {
+	t.Parallel()
 	got, err := EncodeFields(7, []string{"wi-1", "", "42"})
 	if err != nil {
 		t.Fatalf("encode: %v", err)
@@ -38,12 +39,14 @@ func TestEncodeFieldsMatchesTheDocumentedFrame(t *testing.T) {
 // side, and a request that silently means something else is worse than one that
 // fails.
 func TestEncodeFieldsRefusesNul(t *testing.T) {
+	t.Parallel()
 	if _, err := EncodeFields(1, []string{"ok", "bad\x00tail"}); !errors.Is(err, ErrNulInField) {
 		t.Fatalf("want ErrNulInField, got %v", err)
 	}
 }
 
 func TestDecodeFieldsRoundTrip(t *testing.T) {
+	t.Parallel()
 	var frame bytes.Buffer
 	put := func(v uint32) {
 		var b [4]byte
@@ -70,6 +73,7 @@ func TestDecodeFieldsRoundTrip(t *testing.T) {
 // A truncated reply and a short list are the same bytes unless the framing is
 // checked, and one of those is data loss the caller would not notice.
 func TestDecodeFieldsRefusesTruncation(t *testing.T) {
+	t.Parallel()
 	var frame bytes.Buffer
 	put := func(v uint32) {
 		var b [4]byte
@@ -89,6 +93,7 @@ func TestDecodeFieldsRefusesTruncation(t *testing.T) {
 // Trailing bytes mean the sender and the reader disagree about the shape, which
 // is exactly the case where guessing is worst.
 func TestDecodeFieldsRefusesTrailingBytes(t *testing.T) {
+	t.Parallel()
 	var frame bytes.Buffer
 	put := func(v uint32) {
 		var b [4]byte
@@ -106,6 +111,7 @@ func TestDecodeFieldsRefusesTrailingBytes(t *testing.T) {
 }
 
 func TestDecodeFieldsRefusesAbsurdCount(t *testing.T) {
+	t.Parallel()
 	var frame bytes.Buffer
 	var b [4]byte
 	binary.LittleEndian.PutUint32(b[:], 0)
@@ -121,6 +127,7 @@ func TestDecodeFieldsRefusesAbsurdCount(t *testing.T) {
 // caller divides. A remainder means the two sides disagree about N, and
 // returning a short final row would hand the caller a half-built record.
 func TestRowsRefusesARemainder(t *testing.T) {
+	t.Parallel()
 	if _, err := Rows([]string{"a", "b", "c"}, 2); !errors.Is(err, ErrFieldCount) {
 		t.Fatalf("want ErrFieldCount, got %v", err)
 	}
@@ -140,6 +147,7 @@ func TestRowsRefusesARemainder(t *testing.T) {
 // An unset cell arrives empty and means zero; a malformed one must not be
 // rounded into a number, because these carry costs that are compared to caps.
 func TestScalarParsing(t *testing.T) {
+	t.Parallel()
 	if v, err := Atoi(""); err != nil || v != 0 {
 		t.Fatalf("empty int cell: %v %v", v, err)
 	}

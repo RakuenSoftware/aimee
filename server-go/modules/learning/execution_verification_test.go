@@ -25,6 +25,7 @@ func executionTestFixture() (ExecutionRecord, ExecutionTestProof, ring.CommandCo
 }
 
 func TestExecutionTestGradeBindsExactTerminalAndLimitedQualification(t *testing.T) {
+	t.Parallel()
 	record, proof, caller := executionTestFixture()
 	grade, ok := executionTestGrade(record, proof, caller)
 	if !ok || grade.Source.Sequence != record.Sequence || grade.Source.Actor != record.Actor ||
@@ -45,6 +46,7 @@ func TestExecutionTestGradeBindsExactTerminalAndLimitedQualification(t *testing.
 }
 
 func TestExecutionTestGradeRefusesUnownedIncompleteOrChangedEvidence(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*ExecutionRecord, *ExecutionTestProof, *ring.CommandContext){
 		"model assertion": func(_ *ExecutionRecord, _ *ExecutionTestProof, c *ring.CommandContext) { c.TransportIdentity = "model" },
 		"ordinary completion": func(_ *ExecutionRecord, _ *ExecutionTestProof, c *ring.CommandContext) {
@@ -112,6 +114,7 @@ func TestExecutionTestGradeRefusesUnownedIncompleteOrChangedEvidence(t *testing.
 }
 
 func TestExecutionTestGradeHostProcessContract(t *testing.T) {
+	t.Parallel()
 	record, proof, caller := executionTestFixture()
 	args, _ := json.Marshal(ExecutionTestGradeRequest{Record: record, Proof: proof})
 	wire, err := ring.EncodeCommandWithContext("grade", args, caller)

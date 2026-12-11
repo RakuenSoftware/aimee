@@ -5,6 +5,7 @@ import "testing"
 // Ported from src/tests/test_episode_seal.c.
 
 func TestEpisodeSerializeParseRoundTrip(t *testing.T) {
+	t.Parallel()
 	var s EpisodeSeal
 	s.SetConclusion("concluded: cache stays warm with freeze")
 	s.AddFile("src/context_fold.c")
@@ -35,6 +36,7 @@ func TestEpisodeSerializeParseRoundTrip(t *testing.T) {
 // A malformed blob must leave the caller's existing seal UNCHANGED — a seal is a
 // checkpoint, and half a checkpoint is worse than none.
 func TestEpisodeParseAllOrNothing(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"{bad", "", "[1,2]", `{"files":"not-an-array"}`} {
 		s := EpisodeSeal{Conclusion: "original", Files: []string{"keep.c"}}
 		if err := ParseEpisodeSeal(&s, bad); err == nil {
@@ -49,6 +51,7 @@ func TestEpisodeParseAllOrNothing(t *testing.T) {
 // A non-string entry is skipped rather than failing the whole parse: one bad
 // element should not cost the checkpoint.
 func TestEpisodeParseSkipsNonStringFiles(t *testing.T) {
+	t.Parallel()
 	var s EpisodeSeal
 	if err := ParseEpisodeSeal(&s, `{"conclusion":"c","files":["a.c",7,null,"b.c"]}`); err != nil {
 		t.Fatalf("parse: %v", err)
@@ -59,6 +62,7 @@ func TestEpisodeParseSkipsNonStringFiles(t *testing.T) {
 }
 
 func TestEpisodeNilSafety(t *testing.T) {
+	t.Parallel()
 	var nilSeal *EpisodeSeal
 	if nilSeal.Touches("x") {
 		t.Error("nil seal must not match")
@@ -73,6 +77,7 @@ func TestEpisodeNilSafety(t *testing.T) {
 // Insertion order is preserved, which is what makes serialization deterministic
 // and keeps the record readable as a narrative of the work.
 func TestEpisodePreservesInsertionOrder(t *testing.T) {
+	t.Parallel()
 	var s EpisodeSeal
 	for _, f := range []string{"z.c", "a.c", "m.c"} {
 		s.AddFile(f)

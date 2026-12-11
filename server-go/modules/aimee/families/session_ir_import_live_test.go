@@ -19,6 +19,7 @@ import (
 )
 
 func TestSessionIRImportHostAuthority(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	f, _ := wire.EncodeFields(50, []string{"session", "primary", "actor", "session", "agent", strings.Repeat("a", 64), "[]", "{}", "model"})
 	_, status := Sessions.Handler(db)(ring.ModuleInvocation{StageID: StageSessions, PrincipalRef: 7}, f)
@@ -27,6 +28,7 @@ func TestSessionIRImportHostAuthority(t *testing.T) {
 	}
 }
 func TestSessionIRImportLiveBoundDurableFidelity(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

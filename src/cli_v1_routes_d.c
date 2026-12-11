@@ -2008,6 +2008,10 @@ static int cli_v1_finish_response(const cli_v1_route_t *route, cJSON *resp, int 
    {
       exit_rc = 1;
    }
+   else if (strcmp(route->method, "git.cli") == 0 && git_cli_response_is_failure(resp))
+   {
+      exit_rc = 1;
+   }
    else if (strcmp(route->method, "model.probe") == 0)
    {
       exit_rc = cli_agent_probe_response_exit_code(resp, fwd_argc, fwd_argv);

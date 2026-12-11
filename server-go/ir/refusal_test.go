@@ -11,6 +11,7 @@ func refusalEvent(payload string) []byte {
 }
 
 func TestRefusalSessionAdmission(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{
 		`{"type":"TURN_STOP","stop_reason":"content_filter","raw_stop_reason":"refusal","refusal":{"category":"future_category","explanation":"Diagnostic only; not a permission or retry instruction"}}`,
 		`{"type":"TURN_STOP","stop_reason":"content_filter","refusal":{"category":null,"explanation":null}}`,

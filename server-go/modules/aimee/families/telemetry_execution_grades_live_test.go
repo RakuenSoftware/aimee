@@ -17,6 +17,7 @@ import (
 )
 
 func TestExecutionGradePublisherRequiresHostPrincipal(t *testing.T) {
+	t.Parallel()
 	db := newDelDB()
 	frame, err := wire.EncodeFields(opExecutionTestGradeRecord, []string{"operator", "{}"})
 	if err != nil {
@@ -29,6 +30,7 @@ func TestExecutionGradePublisherRequiresHostPrincipal(t *testing.T) {
 }
 
 func TestExecutionGradesPostgresImmutableSourceAndReplay(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

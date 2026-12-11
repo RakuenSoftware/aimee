@@ -214,3 +214,53 @@ const delegate_driver_t delegate_driver_minimax = {
     .build_url = openai_build_url,
     .get_caps = minimax_get_caps,
 };
+
+/* --- Gemini driver (OpenAI-compatible chat/completions) --- */
+
+static int gemini_build_url(const agent_t *agent, char *url, size_t url_len)
+{
+   if (!agent || !url || url_len == 0)
+      return -1;
+   const char *ep = agent->endpoint;
+   if (!ep[0])
+   {
+      snprintf(url, url_len,
+               "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+      return 0;
+   }
+   size_t len = strlen(ep);
+   while (len > 0 && ep[len - 1] == '/')
+      len--;
+   if (len >= 17 && strcmp(ep + len - 17, "/chat/completions") == 0)
+   {
+      snprintf(url, url_len, "%.*s", (int)len, ep);
+      return 0;
+   }
+   if (strstr(ep, "generativelanguage.googleapis.com") != NULL)
+   {
+      if (len >= 7 && strncmp(ep + len - 7, "/openai", 7) == 0)
+         snprintf(url, url_len, "%.*s/chat/completions", (int)len, ep);
+      else if ((len >= 7 && strncmp(ep + len - 7, "/v1beta", 7) == 0) ||
+               (len >= 3 && strncmp(ep + len - 3, "/v1", 3) == 0))
+         snprintf(url, url_len, "%.*s/openai/chat/completions", (int)len, ep);
+      else
+         snprintf(url, url_len, "%.*s/v1beta/openai/chat/completions", (int)len, ep);
+      return 0;
+   }
+   snprintf(url, url_len, "%.*s/chat/completions", (int)len, ep);
+   return 0;
+}
+
+static void gemini_get_caps(const agent_t *agent, driver_caps_t *caps)
+{
+   (void)agent;
+   caps->capability_flags = DRIVER_CAP_TOOL_CALLS | DRIVER_CAP_STREAMING | DRIVER_CAP_VISION;
+   caps->context_limit = DRIVER_CTX_HUGE;
+   caps->max_output_tokens = 0;
+}
+
+const delegate_driver_t delegate_driver_gemini = {
+    .name = "gemini",
+    .build_url = gemini_build_url,
+    .get_caps = gemini_get_caps,
+};

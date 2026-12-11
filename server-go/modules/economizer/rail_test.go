@@ -5,6 +5,7 @@ import "testing"
 // Ported from src/tests/test_task_rail.c.
 
 func TestRailSerializeRestoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	var r TaskRail
 	_ = r.Start("obj/with:coords #1", []string{"s0", "s1", "s2"})
 	_ = r.Ack(0, "ev0")
@@ -40,6 +41,7 @@ func TestRailSerializeRestoreRoundTrip(t *testing.T) {
 
 // A malformed blob leaves the caller's LIVE plan untouched.
 func TestRailRestoreAllOrNothing(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"{not json", "", "[1]", `{"steps":5}`} {
 		r := TaskRail{Objective: "keep", Locked: true, Steps: []RailStep{{Title: "t"}}}
 		if err := RestoreRail(&r, bad); err == nil {
@@ -54,6 +56,7 @@ func TestRailRestoreAllOrNothing(t *testing.T) {
 // An out-of-range state normalizes to PENDING — the safe direction, since
 // treating an unreadable state as DONE would silently drop work.
 func TestRailRestoreNormalizesBadState(t *testing.T) {
+	t.Parallel()
 	var r TaskRail
 	if err := RestoreRail(&r, `{"objective":"o","locked":true,"steps":[{"title":"a","state":99}]}`); err != nil {
 		t.Fatal(err)
@@ -66,6 +69,7 @@ func TestRailRestoreNormalizesBadState(t *testing.T) {
 // Evidence is omitted when absent, so a pending step carries no field implying a
 // result.
 func TestRailSerializeOmitsEmptyEvidence(t *testing.T) {
+	t.Parallel()
 	var r TaskRail
 	_ = r.Start("o", []string{"a"})
 	blob, err := r.Serialize()
@@ -78,6 +82,7 @@ func TestRailSerializeOmitsEmptyEvidence(t *testing.T) {
 }
 
 func TestRailNilSafety(t *testing.T) {
+	t.Parallel()
 	var nilRail *TaskRail
 	if nilRail.Next() != -1 || nilRail.DoneCount() != 0 {
 		t.Error("nil rail accessors must be safe")

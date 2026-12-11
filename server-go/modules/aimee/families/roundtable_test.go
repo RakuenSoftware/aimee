@@ -51,6 +51,7 @@ func colNames(cols []col) []string {
 }
 
 func TestColumnListsMatchTheWireContract(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name  string
 		cols  []col
@@ -83,6 +84,7 @@ func TestColumnListsMatchTheWireContract(t *testing.T) {
 // The set columns are exactly the ones the C's UPDATE wrote, in order. Getting
 // this wrong would write the right values to the wrong columns.
 func TestUpdateWritesExactlyTheColumnsTheCDid(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		cols []col
@@ -130,6 +132,7 @@ func TestUpdateWritesExactlyTheColumnsTheCDid(t *testing.T) {
 // The placeholders must be numbered in the order the arguments are built, and
 // the id must be the last one.
 func TestUpdateSQLNumbersItsPlaceholdersInArgumentOrder(t *testing.T) {
+	t.Parallel()
 	sql := updateSQL("t", gateCols, false)
 	for i, name := range []string{"verdict", "reason", "actor", "pr_number"} {
 		want := name + " = $" + store.Itoa(i+1)
@@ -158,6 +161,7 @@ func TestUpdateSQLNumbersItsPlaceholdersInArgumentOrder(t *testing.T) {
 // updateArgs reads field i for column i, so a row read back and sent unchanged
 // round-trips.
 func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
+	t.Parallel()
 	fields := make([]string, len(gateCols))
 	fields[0] = "7"          // id, not written
 	fields[3] = "approved"   // verdict
@@ -192,6 +196,7 @@ func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
 }
 
 func TestUpdateArgsRefusesAMalformedNumber(t *testing.T) {
+	t.Parallel()
 	fields := make([]string, len(gateCols))
 	fields[6] = "forty-two"
 	if _, ok := updateArgs(gateCols, fields); ok {
@@ -202,6 +207,7 @@ func TestUpdateArgsRefusesAMalformedNumber(t *testing.T) {
 // A nullable timestamp reads back as ” rather than as the string "NULL" or a
 // zero time.
 func TestSelectListRendersTimestampsForTheWire(t *testing.T) {
+	t.Parallel()
 	list := selectList(attemptCols)
 	if !strings.Contains(list, "to_char(submitted_at AT TIME ZONE 'UTC'") {
 		t.Fatalf("submitted_at is not rendered: %s", list)
@@ -323,6 +329,7 @@ func rtCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []st
 // The expected state is in the WHERE clause. A read then a write would let two
 // concurrent callers both pass the read and both transition.
 func TestCASStateIsAtomicAndReportsALostRace(t *testing.T) {
+	t.Parallel()
 	db := newRTDB()
 	status, _ := rtCall(t, db, opRTRunCASState, []string{"1", "drafting", "reviewing"})
 	if status != store.StatusOK {
@@ -348,6 +355,7 @@ func TestCASStateIsAtomicAndReportsALostRace(t *testing.T) {
 // zero is the SYNTHESIS member -- a whole-artifact check, not a chunk -- so it
 // is not part of the chunk total.
 func TestGroupAggregateCountingRules(t *testing.T) {
+	t.Parallel()
 	// columns: chunk_index, status, envelope_valid, blocking, suggestions,
 	//          chunk_omitted, chunk_over_budget
 	row := func(idx int64, status string, valid, blocking, sugg, omitted, over int64) []any {
@@ -457,6 +465,7 @@ func TestGroupAggregateCountingRules(t *testing.T) {
 // --- terminal states are excluded consistently ---------------------------------------
 
 func TestLiveQueriesExcludeTerminalRuns(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -499,6 +508,7 @@ func TestLiveQueriesExcludeTerminalRuns(t *testing.T) {
 // 0 means nobody owns the branch, which is an answer rather than an absence:
 // the caller asks this as a guard before claiming one.
 func TestBranchOwnerAnswersZeroForNobody(t *testing.T) {
+	t.Parallel()
 	db := newRTDB()
 	status, cells := rtCall(t, db, opRTRunBranchOwner, []string{"/repo", "feature", "0"})
 	if status != store.StatusOK || cells[0] != "0" {
@@ -516,6 +526,7 @@ func TestBranchOwnerAnswersZeroForNobody(t *testing.T) {
 // coalesce so a pipeline with no passes answers 0: the caller adds one to get
 // the next number, and nothing would give it no number at all.
 func TestMaxNumbersCoalesceToZero(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		op     uint32
 		fields []string
@@ -538,6 +549,7 @@ func TestMaxNumbersCoalesceToZero(t *testing.T) {
 
 // An empty phase leaves the phase alone rather than blanking it.
 func TestSetStateLeavesAnEmptyPhaseAlone(t *testing.T) {
+	t.Parallel()
 	db := newRTDB()
 	rtCall(t, db, opRTRunSetState, []string{"1", "reviewing", ""})
 	if strings.Contains(db.executed[0], "phase") {
@@ -554,6 +566,7 @@ func TestSetStateLeavesAnEmptyPhaseAlone(t *testing.T) {
 // schema_version 0 means unset and becomes 1: a row written with no version is
 // version 1, not version 0.
 func TestRunUpdateNormalisesAnUnsetSchemaVersion(t *testing.T) {
+	t.Parallel()
 	fields := make([]string, len(runCols))
 	for i, c := range runCols {
 		if c.kind == kInt || c.kind == kFloat {
@@ -580,6 +593,7 @@ func TestRunUpdateNormalisesAnUnsetSchemaVersion(t *testing.T) {
 
 // A missing gate is not an overdue gate.
 func TestGateAgeAnswersZeroWhenThereIsNoGate(t *testing.T) {
+	t.Parallel()
 	db := newRTDB()
 	status, cells := rtCall(t, db, opRTGateAgeExceedsHours, []string{"1", "1", "24"})
 	if status != store.StatusOK || cells[0] != "0" {
@@ -599,6 +613,7 @@ func TestGateAgeAnswersZeroWhenThereIsNoGate(t *testing.T) {
 }
 
 func TestRoundtableValidatesItsArguments(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -629,6 +644,7 @@ func TestRoundtableValidatesItsArguments(t *testing.T) {
 
 // Every LIMIT read is totally ordered.
 func TestRoundtableListReadsAreTotallyOrdered(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		op     uint32
 		fields []string

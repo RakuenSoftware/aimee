@@ -824,6 +824,26 @@ static void test_session_isolation_session_branch_checkout_is_its_own_tree(void)
    assert(worktree_sibling_path(repo, sid, NULL, path, sizeof(path)) == 0);
    assert(strcmp(path, nested) == 0);
 
+   /* The session's own worktree is a LINKED worktree: its .git is a file, not
+    * a directory. From inside it, its root is itself, never a worktree nested
+    * in it (CT 100: a push from the session worktree was refused against
+    * "<worktree>/.aimee/worktrees/<key>/main"). */
+   snprintf(cmd, sizeof(cmd), "git -C '%s' worktree add -q '%s' '%s' 2>/dev/null", repo, nested,
+            branch);
+   assert(system(cmd) == 0);
+   snprintf(path, sizeof(path), "%s/.git", nested);
+   assert(stat(path, &st) == 0 && S_ISREG(st.st_mode));
+   assert(worktree_sibling_path(nested, sid, NULL, path, sizeof(path)) == 0);
+   assert(strcmp(path, nested) == 0);
+   /* Still itself after the session switches it to another branch. */
+   snprintf(cmd, sizeof(cmd), "git -C '%s' checkout -qb fix/other 2>/dev/null", nested);
+   assert(system(cmd) == 0);
+   assert(worktree_sibling_path(nested, sid, NULL, path, sizeof(path)) == 0);
+   assert(strcmp(path, nested) == 0);
+   /* Another session's worktree is not this session's. */
+   assert(worktree_sibling_path(nested, "0b7c2f1e-other-session", NULL, path, sizeof(path)) == 0);
+   assert(strcmp(path, nested) != 0);
+
    session_isolation_cleanup(tmpdir);
 }
 

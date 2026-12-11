@@ -9,6 +9,7 @@ import (
 // `docker build`, and that build runs WITH network access -- so anything that
 // escapes the name is arbitrary code execution during image construction.
 func TestSandboxDockerfileRefusesShellInPackageNames(t *testing.T) {
+	t.Parallel()
 	hostile := []string{
 		"curl; rm -rf /",
 		"curl && wget evil",
@@ -33,6 +34,7 @@ func TestSandboxDockerfileRefusesShellInPackageNames(t *testing.T) {
 
 // Real package names must still work, including the punctuation Debian uses.
 func TestSandboxDockerfileAcceptsRealPackageNames(t *testing.T) {
+	t.Parallel()
 	packages := []string{"gcc", "make", "g++", "libssl-dev", "python3.11", "gcc:amd64", "ca_certs"}
 	df, err := SandboxDockerfile("ubuntu:22.04", packages)
 	if err != nil {
@@ -55,6 +57,7 @@ func TestSandboxDockerfileAcceptsRealPackageNames(t *testing.T) {
 // A base reference is the same injection boundary, and legitimately contains
 // registry and repository separators.
 func TestSandboxDockerfileBaseValidation(t *testing.T) {
+	t.Parallel()
 	for _, base := range []string{
 		"ubuntu:22.04",
 		"ghcr.io/org/image:tag",
@@ -76,6 +79,7 @@ func TestSandboxDockerfileBaseValidation(t *testing.T) {
 // A project that names a base and installs nothing should not get an apt
 // invocation it never asked for.
 func TestSandboxDockerfileWithNoPackagesIsJustTheBase(t *testing.T) {
+	t.Parallel()
 	df, err := SandboxDockerfile("ubuntu:22.04", nil)
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -88,6 +92,7 @@ func TestSandboxDockerfileWithNoPackagesIsJustTheBase(t *testing.T) {
 // Identical content must resolve to the same tag, or every turn rebuilds an
 // image that already exists.
 func TestSandboxContentTagIsStableAndContentAddressed(t *testing.T) {
+	t.Parallel()
 	a, _ := SandboxDockerfile("ubuntu:22.04", []string{"gcc", "make"})
 	again, _ := SandboxDockerfile("ubuntu:22.04", []string{"gcc", "make"})
 	different, _ := SandboxDockerfile("ubuntu:22.04", []string{"gcc"})
@@ -112,6 +117,7 @@ func TestSandboxContentTagIsStableAndContentAddressed(t *testing.T) {
 // The repo's own declaration wins: a project that says it needs a Rust
 // toolchain is right about that, whatever the workspace or installation prefers.
 func TestResolveSandboxImagePrecedence(t *testing.T) {
+	t.Parallel()
 	all := SandboxImageCandidates{
 		Project: "proj:1", Workspace: "ws:1", Global: "glob:1",
 	}
@@ -140,6 +146,7 @@ func TestResolveSandboxImagePrecedence(t *testing.T) {
 // Falling through to a less specific image would run the delegate with a
 // toolchain nobody chose, so an invalid reference is refused instead.
 func TestResolveSandboxImageRefusesRatherThanFallingThrough(t *testing.T) {
+	t.Parallel()
 	_, _, err := ResolveSandboxImage(SandboxImageCandidates{
 		Project: "evil;rm -rf /", Global: "ubuntu:22.04",
 	})

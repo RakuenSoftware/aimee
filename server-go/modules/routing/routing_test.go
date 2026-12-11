@@ -27,6 +27,7 @@ func selectedIndex(t *testing.T, response []byte, status ring.ModuleStatus) uint
 }
 
 func TestBalancedAndRandomizedSelection(t *testing.T) {
+	t.Parallel()
 	selector := &Selector{}
 	invocation := ring.ModuleInvocation{StageID: StageSelect, TraceID: 0x12345678}
 	response, status := selector.Handle(invocation, routingRequest(selectBalanced, 3))
@@ -45,6 +46,7 @@ func TestBalancedAndRandomizedSelection(t *testing.T) {
 }
 
 func TestBalancedSelectionIsConcurrent(t *testing.T) {
+	t.Parallel()
 	selector := &Selector{}
 	type result struct {
 		response []byte
@@ -73,6 +75,7 @@ func TestBalancedSelectionIsConcurrent(t *testing.T) {
 }
 
 func TestRoutingRejectsInvalidAndExpiredRequests(t *testing.T) {
+	t.Parallel()
 	selector := &Selector{}
 	if _, status := selector.Handle(ring.ModuleInvocation{StageID: StageSelect},
 		routingRequest(99, 2)); status != ring.ModuleStatusInvalidRequest {

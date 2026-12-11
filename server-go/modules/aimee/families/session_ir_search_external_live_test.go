@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionIRLiveExternalSDKArchiveView(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

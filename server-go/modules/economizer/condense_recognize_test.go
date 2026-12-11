@@ -8,6 +8,7 @@ import "testing"
 // implementation before removal. Outcome codes retain the old C enum values:
 // 0 unrecognized, 1 opaque, 2 recognized.
 func TestTCRecognizeMatchesC(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		line    string
 		outcome TCOutcome

@@ -11,6 +11,7 @@ import (
 // around an existing owner and certificate. A transaction-local schema keeps
 // this fixture separate even when other integration tests share the database.
 func TestClientDeviceMigrationPreservesExistingPairingLive(t *testing.T) {
+	t.Parallel()
 	pool := livePool(t)
 	ctx := context.Background()
 	tx, err := pool.Begin(ctx)

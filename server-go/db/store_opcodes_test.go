@@ -18,6 +18,7 @@ import "testing"
 // any renumbering, and renumbering a live wire silently reinterprets every
 // frame the other module has already learned to decode.
 func TestStoreOpcodesAreTheContractNumbers(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		got  uint32
@@ -41,6 +42,7 @@ func TestStoreOpcodesAreTheContractNumbers(t *testing.T) {
 // block, and they carry the same hazard. wireNull starts at iota so they are
 // correct today; this pins them so a hand-edit cannot quietly flatten them.
 func TestWireValueKindsAreTheContractNumbers(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		got  uint8

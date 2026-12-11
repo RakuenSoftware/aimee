@@ -18,6 +18,7 @@ func doneHandoff(passed int, changed, owned string) string {
 // A cheap run whose delegates verified their own work is the shape the cost
 // model is built for.
 func TestEconomicsTier0HeavyIsALikelyWin(t *testing.T) {
+	t.Parallel()
 	tasks := []EconomicsTask{
 		{Status: "done", ClaimedBy: "cheap", Files: `["src/a.c"]`,
 			Result: doneHandoff(1, `"src/a.c"`, "")},
@@ -47,6 +48,7 @@ func TestEconomicsTier0HeavyIsALikelyWin(t *testing.T) {
 // Expensive seats plus supervisor cleanup is the case the model exists to warn
 // about.
 func TestEconomicsExpensiveWithCleanupIsALikelyLoss(t *testing.T) {
+	t.Parallel()
 	tasks := []EconomicsTask{
 		{Status: "failed", ClaimedBy: "dear", Result: `{"agent":"dear"}`},
 		{Status: "done", ClaimedBy: "dear", Files: `["src/a.c"]`, Result: `not a handoff at all`},
@@ -72,6 +74,7 @@ func TestEconomicsExpensiveWithCleanupIsALikelyLoss(t *testing.T) {
 // An unknown tier is its own bucket. Counting it as cheap would flatter the run
 // into a win it did not earn.
 func TestEconomicsUnknownTierIsNotCheap(t *testing.T) {
+	t.Parallel()
 	tasks := []EconomicsTask{
 		{Status: "done", ClaimedBy: "mystery", Files: `[]`, Result: doneHandoff(1, "", "")},
 	}
@@ -86,6 +89,7 @@ func TestEconomicsUnknownTierIsNotCheap(t *testing.T) {
 
 // The tier comes from the result first, then the claimer, then the named agent.
 func TestEconomicsTierPrecedence(t *testing.T) {
+	t.Parallel()
 	reported := EconomicsTask{Status: "done", ClaimedBy: "dear", Files: `[]`,
 		Result: `{"agent_cost_tier":0,"schema_version":"delegate_result_v1","status":"done",` +
 			`"changed_files":[],"tests":[{"status":"passed"}],"summary":"x"}`}
@@ -104,6 +108,7 @@ func TestEconomicsTierPrecedence(t *testing.T) {
 
 // A handoff carried as a `response` field is still the handoff.
 func TestEconomicsFindsHandoffInResponseField(t *testing.T) {
+	t.Parallel()
 	inner := doneHandoff(1, `"src/a.c"`, "")
 	asObject := EconomicsTask{Status: "done", ClaimedBy: "cheap", Files: `["src/a.c"]`,
 		Result: `{"response":` + inner + `}`}
@@ -115,6 +120,7 @@ func TestEconomicsFindsHandoffInResponseField(t *testing.T) {
 // Supervisor actions a delegate asked for are attention it spent, and make the
 // run an integration event even when the handoff was believable.
 func TestEconomicsCountsRequestedSupervisorActions(t *testing.T) {
+	t.Parallel()
 	result := `{"schema_version":"delegate_result_v1","status":"done","changed_files":[],` +
 		`"tests":[{"status":"passed"}],"supervisor_actions":["review the migration","rerun ci"],` +
 		`"summary":"needs a look"}`
@@ -132,6 +138,7 @@ func TestEconomicsCountsRequestedSupervisorActions(t *testing.T) {
 
 // Queued work is not a delegate run and must not dilute the counts.
 func TestEconomicsIgnoresUnclaimedPendingTasks(t *testing.T) {
+	t.Parallel()
 	r := BuildEconomicsReport([]EconomicsTask{{Status: "pending"}}, nil)
 	if r.DelegateCount != 0 || r.Verdict != "unclear" {
 		t.Errorf("report = %+v", r)
@@ -140,6 +147,7 @@ func TestEconomicsIgnoresUnclaimedPendingTasks(t *testing.T) {
 
 // Token totals only accumulate from results that reported any.
 func TestEconomicsTokenTotals(t *testing.T) {
+	t.Parallel()
 	tasks := []EconomicsTask{
 		{Status: "done", ClaimedBy: "cheap", Files: `[]`,
 			Result: `{"prompt_tokens":100,"completion_tokens":50,"schema_version":"delegate_result_v1",` +
@@ -163,6 +171,7 @@ func TestEconomicsTokenTotals(t *testing.T) {
 // to the tier-0 shape, because that is what the run was -- the verdict and the
 // advice answer different questions.
 func TestEconomicsTier0HeavyWithHighManualIsUnclear(t *testing.T) {
+	t.Parallel()
 	withAction := func(file, action string) string {
 		return `{"schema_version":"delegate_result_v1","status":"done","changed_files":["` +
 			file + `"],"tests":[{"name":"unit","status":"passed"}],` +
@@ -193,6 +202,7 @@ func TestEconomicsTier0HeavyWithHighManualIsUnclear(t *testing.T) {
 
 // A job with no delegates estimates no supervisor cost at all.
 func TestEconomicsZeroDelegateJob(t *testing.T) {
+	t.Parallel()
 	r := BuildEconomicsReport(nil, nil)
 	if r.DelegateCount != 0 || r.Verdict != "unclear" ||
 		r.SupervisorPromptTokensEstimated != 0 {
@@ -201,6 +211,7 @@ func TestEconomicsZeroDelegateJob(t *testing.T) {
 }
 
 func TestEconomicsVerdictText(t *testing.T) {
+	t.Parallel()
 	for verdict, want := range map[string]string{
 		"likely_net_win":  "likely net supervisor-token win",
 		"likely_net_loss": "likely net supervisor-token loss",

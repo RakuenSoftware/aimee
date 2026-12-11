@@ -13,6 +13,7 @@ import (
 )
 
 func TestSessionCachePostgresConcurrentNonceCASIsolationDeletion(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("AIMEE_TEST_PG_URL")
 	if dsn == "" {
 		t.Skip("requires owned AIMEE_TEST_PG_URL")
@@ -107,6 +108,7 @@ func TestSessionCachePostgresConcurrentNonceCASIsolationDeletion(t *testing.T) {
 	check(sessionCacheReceipt, store.StatusMissing, "session-a", "opaque-key", "nonce-a")
 }
 func TestSessionCacheRejectsMalformedBeforeDatabase(t *testing.T) {
+	t.Parallel()
 	for _, f := range [][]string{{"", "key", "0", "nonce", "v"}, {"s", "k", "01", "n", "v"}, {"s", "k", "-1", "n", "v"}, {"s", "k", "0", "", "v"}} {
 		s, _, e := sessionCacheCAS(t.Context(), nil, f)
 		if s != store.StatusInvalid || e != nil {

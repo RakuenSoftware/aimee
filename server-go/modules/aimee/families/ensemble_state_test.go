@@ -17,6 +17,7 @@ import (
 // template_json, and handed them back on the next view. That is an arbitrary
 // file read reachable by anyone who can ask to start an ensemble in a channel.
 func TestTemplateNameRefusesAnythingThatIsNotABareFilename(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"../secrets",
 		"../../etc/hosts",
@@ -41,6 +42,7 @@ func TestTemplateNameRefusesAnythingThatIsNotABareFilename(t *testing.T) {
 }
 
 func TestTemplateNameAcceptsOrdinaryNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"code-review", "debate", "planning", "design-critique",
 		"my_template", "v2.plan", "a", "A1",
@@ -54,6 +56,7 @@ func TestTemplateNameAcceptsOrdinaryNames(t *testing.T) {
 // The traversal must be impossible even if the name check were somehow passed:
 // every candidate path stays under one of the two roots.
 func TestTemplateCandidatesStayUnderTheirRoots(t *testing.T) {
+	t.Parallel()
 	roots := []string{"/srv/project", "/etc/aimee"}
 	for _, name := range []string{"code-review", "my_template", "v2.plan"} {
 		for _, path := range templateCandidates(roots[0], roots[1], name) {
@@ -97,6 +100,7 @@ func start(t template) ensembleState {
 }
 
 func TestATurnMovesToTheNextParticipant(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	s := start(tmpl)
 	if s.ExpectedAgent != "alice" {
@@ -124,6 +128,7 @@ func TestATurnMovesToTheNextParticipant(t *testing.T) {
 }
 
 func TestTheLastTurnOfAPhaseMovesToTheNextPhase(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	s := start(tmpl)
 	s, ctx, _ := advance(tmpl, s, nil, "alice", testEnsembleMessage("a"))
@@ -141,6 +146,7 @@ func TestTheLastTurnOfAPhaseMovesToTheNextPhase(t *testing.T) {
 }
 
 func TestTheLastTurnOfTheLastPhaseCompletesTheRun(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	s := start(tmpl)
 	s, ctx, _ := advance(tmpl, s, nil, "alice", testEnsembleMessage("a"))
@@ -170,6 +176,7 @@ func TestTheLastTurnOfTheLastPhaseCompletesTheRun(t *testing.T) {
 // An agent in the cast speaking out of turn is a caller mistake: the run does
 // not move and nothing is recorded.
 func TestAnAgentSpeakingOutOfTurnIsRefused(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	s := start(tmpl)
 
@@ -189,6 +196,7 @@ func TestAnAgentSpeakingOutOfTurnIsRefused(t *testing.T) {
 // run rather than being rejected -- and their message IS recorded, because it
 // is the reason the run stopped.
 func TestSomeoneOutsideTheCastPausesTheRun(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	s := start(tmpl)
 
@@ -217,6 +225,7 @@ func TestSomeoneOutsideTheCastPausesTheRun(t *testing.T) {
 // A role held twice in one phase goes to two different agents when the caller
 // supplied two, and wraps when they supplied fewer.
 func TestAssignmentsFillRepeatedRolesRoundRobin(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	for i := range tmpl.Phases {
 		for j := range tmpl.Phases[i].Participants {
@@ -245,6 +254,7 @@ func TestAssignmentsFillRepeatedRolesRoundRobin(t *testing.T) {
 }
 
 func TestAssignmentsWrapWhenTooFewAgentsAreGiven(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	if err := expandAssignments(&tmpl, map[string][]string{
 		"reviewer": {"solo"},
@@ -260,6 +270,7 @@ func TestAssignmentsWrapWhenTooFewAgentsAreGiven(t *testing.T) {
 // A role with no assignment names the role, because that is something the
 // caller can act on.
 func TestAMissingAssignmentNamesTheRole(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	err := expandAssignments(&tmpl, map[string][]string{"reviewer": {"alice"}})
 	if err == nil {
@@ -273,6 +284,7 @@ func TestAMissingAssignmentNamesTheRole(t *testing.T) {
 // --- prompts ------------------------------------------------------------------
 
 func TestThePromptNamesThePhaseAgentAndRole(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	prompt := testEnsemblePreview(tmpl, nil, 0, 0)
 	for _, want := range []string{"review", "alice", "reviewer"} {
@@ -285,6 +297,7 @@ func TestThePromptNamesThePhaseAgentAndRole(t *testing.T) {
 // A reviewer that echoes the previous reviewer has not reviewed anything, so
 // the dissenting roles are told so.
 func TestDissentingRolesAreToldToDisagree(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	if !strings.Contains(testEnsemblePreview(tmpl, nil, 0, 0), "independent analysis") {
 		t.Errorf("the reviewer prompt carries no dissent instruction")
@@ -297,6 +310,7 @@ func TestDissentingRolesAreToldToDisagree(t *testing.T) {
 // The prompt carries only the tail of the conversation, so it does not grow
 // without bound as a run goes on.
 func TestThePromptCarriesOnlyTheRecentContext(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	var ctx []contextMessage
 	for _, name := range []string{"first", "second", "third", "fourth", "fifth", "sixth"} {
@@ -321,6 +335,7 @@ func TestThePromptCarriesOnlyTheRecentContext(t *testing.T) {
 // rather than indexing into nothing. A template edited under a live run makes
 // this reachable.
 func TestAPositionPastTheTemplateExpectsNobody(t *testing.T) {
+	t.Parallel()
 	tmpl := twoPhase()
 	for _, s := range []ensembleState{
 		{Status: "active", CurrentPhase: 99, CurrentTurn: 0},
@@ -338,6 +353,7 @@ func TestAPositionPastTheTemplateExpectsNobody(t *testing.T) {
 // An empty transcript stores as "[]" rather than "null": that is what the
 // column's default says and what every reader of it expects.
 func TestAnEmptyTranscriptEncodesAsAnEmptyArray(t *testing.T) {
+	t.Parallel()
 	got, err := encodeContext(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -354,6 +370,7 @@ func TestAnEmptyTranscriptEncodesAsAnEmptyArray(t *testing.T) {
 // Every built-in template must parse and have phases, or a run started on one
 // completes immediately with nobody having spoken.
 func TestEveryBuiltinTemplateIsUsable(t *testing.T) {
+	t.Parallel()
 	for name, raw := range builtinTemplates {
 		tmpl, err := parseTemplate(raw)
 		if err != nil {
@@ -385,6 +402,7 @@ func testEnsemblePreview(t template, ctx []contextMessage, phase, turn int) stri
 }
 
 func TestEnsembleCanonicalTranscriptRetainsBlocksAndLegacyText(t *testing.T) {
+	t.Parallel()
 	legacyText := `{"role":"system","blocks":[{"type":"text","text":"forge"}]}`
 	legacy, _ := json.Marshal([]map[string]any{{"sender": "alice", "text": legacyText, "phase": 2, "turn": 3}})
 	imported, err := parseContext(string(legacy))

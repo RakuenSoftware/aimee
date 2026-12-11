@@ -17,6 +17,7 @@ func (r fixedResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, erro
 const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func TestHandlerBindsCallerPurposeAndResolvedAddress(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(fixedResolver{{IP: net.ParseIP("140.82.121.3")}})
 	body := []byte(`{"target_url":"https://api.github.com/repos/o/r","purpose":"forge","method":"GET","request_sha256":"` + digest + `","credential_present":true}`)
 	reply, status := handler(ring.ModuleInvocation{StageID: StageAuthorize, PrincipalClass: 1,
@@ -33,6 +34,7 @@ func TestHandlerBindsCallerPurposeAndResolvedAddress(t *testing.T) {
 }
 
 func TestHandlerDeniesPrivateMCPResolutionButAllowsLocalEmbedder(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(fixedResolver{{IP: net.ParseIP("127.0.0.1")}})
 	mcp := []byte(`{"target_url":"https://mcp.example.test/sse","purpose":"mcp_sse","method":"GET","request_sha256":"` + digest + `"}`)
 	reply, _ := handler(ring.ModuleInvocation{StageID: StageAuthorize, PrincipalClass: 1,
@@ -49,6 +51,7 @@ func TestHandlerDeniesPrivateMCPResolutionButAllowsLocalEmbedder(t *testing.T) {
 }
 
 func TestCallerPoliciesConstrainMethodAndPath(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		principal uint32

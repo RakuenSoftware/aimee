@@ -14,6 +14,7 @@ func detect(ix *RecallIndex, turnText string, turn, ttl int) (int, string) {
 }
 
 func TestRecallAddDedup(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	ix.Add("/src/foo.c")
 	ix.Add("/src/foo.c") // dup
@@ -25,6 +26,7 @@ func TestRecallAddDedup(t *testing.T) {
 }
 
 func TestRecallDetectAndTTL(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	ix.Add("/src/foo.c")
 	ix.Add("handle:xyz")
@@ -58,6 +60,7 @@ func TestRecallDetectAndTTL(t *testing.T) {
 }
 
 func TestRecallEmptyAndNil(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	ix.Add("/x")
 	if got := ix.Detect("", 1, 4, nil); got != 0 {
@@ -74,6 +77,7 @@ func TestRecallEmptyAndNil(t *testing.T) {
 
 // Substring collisions must NOT trigger recall — but exact tokens do match.
 func TestRecallWholeTokenMatch(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	ix.Add("/x")
 	ix.Add("memory:42")
@@ -95,6 +99,7 @@ func TestRecallWholeTokenMatch(t *testing.T) {
 // conserves verbatim, but there is nothing to page back in, so a recall hint for
 // one would be noise the agent cannot act on.
 func TestRecallHarvestAddressesOnly(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	evicted := "Edited src/modules/git/retry.c and /var/lib/aimee/state, see " +
 		"memory:8817 and handle:abc12. Commit " +
@@ -131,6 +136,7 @@ func TestRecallHarvestAddressesOnly(t *testing.T) {
 // Harvesting is idempotent: folding turn after turn must not grow the table with
 // duplicates of coordinates already evicted.
 func TestRecallHarvestDedupsAcrossCalls(t *testing.T) {
+	t.Parallel()
 	ix := NewRecallIndex()
 	text := "src/a/b.c and memory:7"
 	first := ix.AddFromText(text)

@@ -57,6 +57,7 @@ func callImageGC(t *testing.T, images []SandboxImage, now int64, keepMin int,
 }
 
 func TestImageGCStageReturnsAVerdictPerImageInOrder(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{
 		{Tag: "newest", CreatedAt: "2026-07-15 12:34:56 +0000 UTC"},
@@ -81,6 +82,7 @@ func TestImageGCStageReturnsAVerdictPerImageInOrder(t *testing.T) {
 // The ordering happens module-side, so the caller may send images in any order
 // and still get the right ones protected.
 func TestImageGCStageOrdersForTheCaller(t *testing.T) {
+	t.Parallel()
 	now := int64(1784118896)
 	images := []SandboxImage{
 		{Tag: "old", CreatedAt: "2026-06-15 12:34:56 +0000 UTC"},
@@ -96,12 +98,14 @@ func TestImageGCStageOrdersForTheCaller(t *testing.T) {
 }
 
 func TestImageGCStageHandlesAnEmptyInventory(t *testing.T) {
+	t.Parallel()
 	if got := callImageGC(t, nil, 0, 2, 86400); len(got) != 0 {
 		t.Errorf("got %d verdicts for no images", len(got))
 	}
 }
 
 func TestImageGCStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := imageGCRequest([]SandboxImage{{Tag: "a", CreatedAt: "2026-07-15 12:34:56 +0000 UTC"}},
 		1784118896, 1, 86400)
 
@@ -135,6 +139,7 @@ func TestImageGCStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestImageGCStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageImageGC, DeadlineNS: 1}
 	request := imageGCRequest([]SandboxImage{{Tag: "a", CreatedAt: "2026-07-15 12:34:56 +0000 UTC"}},
 		1784118896, 1, 86400)

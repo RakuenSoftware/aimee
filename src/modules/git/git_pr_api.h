@@ -149,6 +149,45 @@ int git_pr_failures_via_api_slug(const char *principal, const char *slug, int nu
                                  char *err, size_t errlen);
 void git_pr_failures_free(git_pr_failure_t *rows, int count);
 
+/* Fetch the tail (up to `tail_bytes`) of a specific GitHub Actions job's log by
+ * numeric `job_id`. Returns 0 with a malloc'd NUL-terminated buffer in `*out_log`
+ * (caller frees), or -1 with `err` set. */
+int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long long job_id,
+                                 long tail_bytes, char **out_log, char *err, size_t errlen);
+
+/* Parse a GitHub Actions run/job URL of the form
+ * https://github.com/<owner>/<repo>/actions/runs/<run_id>[/job/<job_id>] into
+ * an "owner/repo" slug and optional numeric run_id / job_id. Returns 0 on
+ * success, -1 if the URL is not a valid github.com Actions URL. */
+int git_actions_parse_url(const char *url, char *slug, size_t slug_cap, long long *run_id_out,
+                          long long *job_id_out);
+
+/* List recent GitHub Actions workflow runs for `slug` (optionally filtered by
+ * workflow filename/id, branch, event, status; capped to `limit`). Returns 0
+ * with a malloc'd NUL-terminated formatted summary in `*out_text` (caller
+ * frees), or -1 with `err` set. */
+int git_actions_list_runs_via_api_slug(const char *principal, const char *slug,
+                                       const char *workflow, const char *branch, const char *event,
+                                       const char *status_filter, int limit, char **out_text,
+                                       char *err, size_t errlen);
+
+/* List all jobs and steps (succeeded, failed, skipped, in-progress, queued)
+ * for workflow run `run_id` in `slug`. Returns 0 with a malloc'd NUL-terminated
+ * formatted summary in `*out_text` (caller frees), or -1 with `err` set. */
+int git_actions_list_jobs_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                       char **out_text, char *err, size_t errlen);
+
+/* Re-run a GitHub Actions workflow run (`failed_only` != 0 triggers
+ * rerun-failed-jobs). Returns 0 on success (HTTP 201/204), or -1 with `err`. */
+int git_actions_rerun_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                   int failed_only, char *err, size_t errlen);
+
+/* Trigger a workflow_dispatch event for `workflow` on `ref` with optional
+ * JSON object `inputs_json` (may be NULL). Returns 0 on success, or -1. */
+int git_actions_dispatch_via_api_slug(const char *principal, const char *slug, const char *workflow,
+                                      const char *ref, const char *inputs_json, char *err,
+                                      size_t errlen);
+
 /* One row of an open-PR listing. */
 typedef struct
 {

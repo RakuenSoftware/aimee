@@ -6,6 +6,7 @@ import (
 )
 
 func TestJudgeIsolationFailsClosed(t *testing.T) {
+	t.Parallel()
 	for _, probe := range []IsolationProbe{IsolationBreached, IsolationUnknown} {
 		verdict := JudgeIsolation(probe)
 		if !verdict.Refuse || verdict.Reason == "" {
@@ -21,6 +22,7 @@ func TestJudgeIsolationFailsClosed(t *testing.T) {
 }
 
 func TestParseIsolationProbe(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		report string
 		failed bool

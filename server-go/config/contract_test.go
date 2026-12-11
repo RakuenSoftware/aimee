@@ -56,6 +56,7 @@ func (c contractCaller) Call(_ context.Context, eventKind, stageID uint32, _ uin
 }
 
 func TestCallerConformsToOwnedEventContract(t *testing.T) {
+	t.Parallel()
 	for _, vector := range loadContractVectors(t) {
 		t.Run(vector.Name, func(t *testing.T) {
 			caller := contractCaller{t: t, request: vector.RequestJSON, response: vector.ResponseJSON}
@@ -82,6 +83,7 @@ func TestCallerConformsToOwnedEventContract(t *testing.T) {
 }
 
 func TestCallerRejectsTrailingResponseData(t *testing.T) {
+	t.Parallel()
 	client, err := NewClient(contractCaller{t: t, request: "{\"operation\":\"values\"}",
 		response: "{\"ok\":true,\"values\":{}}{}"}, time.Second)
 	if err != nil {

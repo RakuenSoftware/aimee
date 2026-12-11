@@ -10,6 +10,7 @@ import (
 )
 
 func TestProbePartialRefusedUnknownCannotBeHealthy(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"partial"}}]}`,
 		`{"choices":[{"finish_reason":"content_filter","message":{"role":"assistant","content":"refused"}}]}`,
@@ -28,6 +29,7 @@ func TestProbePartialRefusedUnknownCannotBeHealthy(t *testing.T) {
 	}
 }
 func TestProbeRequestIsOwnedBeforeWireProjection(t *testing.T) {
+	t.Parallel()
 	for _, wire := range []string{"openai_chat", "anthropic", "responses"} {
 		r := probeRequest("fixture-model", wire)
 		if !r.Valid() {
@@ -55,6 +57,7 @@ func TestProbeRequestIsOwnedBeforeWireProjection(t *testing.T) {
 	}
 }
 func TestProbeCanonicalResponseRetainsFullRawAndUsage(t *testing.T) {
+	t.Parallel()
 	body := []byte(`{"id":"r1","model":"served","unknown":{"future":true},"choices":[{"finish_reason":"stop","message":{"role":"assistant","reasoning_content":"private","content":"ok","tool_calls":[]}}],"usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}`)
 	r, e := probeHTTPResponse(body, "openai_chat")
 	if e != nil || !r.CompleteText() {
@@ -75,6 +78,7 @@ func TestProbeCanonicalResponseRetainsFullRawAndUsage(t *testing.T) {
 	}
 }
 func TestProbeRejectsAmbiguousAndMalformedModelObservations(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ wire, body string }{
 		{"openai_chat", `{"id":17,"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`},
 		{"anthropic", `{"model":{},"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`},
@@ -115,6 +119,7 @@ func TestProbeRejectsAmbiguousAndMalformedModelObservations(t *testing.T) {
 }
 
 func TestProbeRejectsMalformedKnownUsage(t *testing.T) {
+	t.Parallel()
 	for _, usage := range []string{`[]`, `"bad"`, `3`, `{"input_tokens":1.5}`, `{"input_tokens":-1}`, `{"input_tokens":9223372036854775808}`, `{"prompt_tokens_details":[]}`, `{"input_tokens_details":1}`, `{"completion_tokens_details":"bad"}`, `{"output_tokens_details":{"reasoning_tokens":-1}}`} {
 		for _, wire := range []string{"openai_chat", "anthropic", "responses"} {
 			var body string
@@ -138,6 +143,7 @@ func TestProbeRejectsMalformedKnownUsage(t *testing.T) {
 }
 
 func TestExplicitResponsesRefusalCannotBeOverwrittenByCompletion(t *testing.T) {
+	t.Parallel()
 	for _, event := range []string{"response.refusal.delta", "response.refusal.done"} {
 		for _, id := range []string{"owned", "foreign"} {
 			for _, output := range []string{`[]`, `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]`} {
@@ -172,6 +178,7 @@ func TestExplicitResponsesRefusalCannotBeOverwrittenByCompletion(t *testing.T) {
 }
 
 func TestResponsesClosedAliasesProjectOnceAndRejectConflicts(t *testing.T) {
+	t.Parallel()
 	event := func(value string) string { return "data: " + value + "\n\n" }
 	complete := event(`{"type":"response.completed","response":{"status":"completed","output":[]}}`)
 	item := func(id, text string) string {
@@ -211,6 +218,7 @@ func TestResponsesClosedAliasesProjectOnceAndRejectConflicts(t *testing.T) {
 }
 
 func TestResponsesNestedCreatedIdentityMustMatchTerminal(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"response.created", "response.in_progress"} {
 		for _, terminal := range []string{"owned", "foreign"} {
 			body := "data: " + `{"type":"` + kind + `","response":{"id":"owned","status":"in_progress"}}` + "\n\n" +
@@ -229,6 +237,7 @@ func TestResponsesNestedCreatedIdentityMustMatchTerminal(t *testing.T) {
 }
 
 func TestProbeUnobservedUsageIsNotObservedZero(t *testing.T) {
+	t.Parallel()
 	for _, wire := range []string{"openai_chat", "anthropic", "responses"} {
 		for variant := 0; variant < 6; variant++ {
 			input, output := "input_tokens", "output_tokens"
@@ -266,6 +275,7 @@ func TestProbeUnobservedUsageIsNotObservedZero(t *testing.T) {
 // A malformed terminal cannot erase an observed refusal, nor supply tool or
 // completion authority. This exercises actual stdio -> shared SSE -> IR admission.
 func TestProbeRefusalSurvivesUnadmittedTerminalSidecar(t *testing.T) {
+	t.Parallel()
 	body := []byte(`data: {"type":"response.refusal.delta","response_id":"owned","delta":"declined"}` + "\n\n" + `data: {"type":"response.completed","response":{"id":"owned","status":"completed","output":[{"type":"function_call","id":"bad","call_id":"bad","name":"write_file","arguments":"not JSON"}]}}` + "\n\n")
 	response, err := probeHTTPResponse(body, "responses")
 	if err == nil || response.StopReason != canonical.StopContentFilter || response.RawStopReason == nil || *response.RawStopReason != "refusal" || response.CompleteText() || len(response.Blocks) != 0 || !response.Usage.Unobserved {

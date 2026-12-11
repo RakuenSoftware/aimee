@@ -37,6 +37,7 @@ func codexCatalogManager(t *testing.T) (*Manager, *testVault) {
 	return m, v
 }
 func TestCodexAccountCatalogUsesDeclaredVersionAndSelectedOAuth(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	network := &fixtureNetwork{replies: []egress.HTTPResponse{response(200, accountCatalog)}}
 	m.SetEgress(network)
@@ -61,6 +62,7 @@ func TestCodexAccountCatalogUsesDeclaredVersionAndSelectedOAuth(t *testing.T) {
 	}
 }
 func TestCodexCatalogMissingVersionAndMalformedRepliesFailClosed(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{}`, `{"models":[{"visibility":"list"}]}`, `{"models":[{"slug":"bad\nslug","visibility":"list"}]}`, `not json`} {
 		m, _ := codexCatalogManager(t)
 		m.SetEgress(&fixtureNetwork{replies: []egress.HTTPResponse{response(200, body)}})
@@ -77,6 +79,7 @@ func TestCodexCatalogMissingVersionAndMalformedRepliesFailClosed(t *testing.T) {
 	}
 }
 func TestCodexReadOnlyProbeListsCatalogWithoutInference(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	call(t, m, "model.add", object{"args": []string{"seat", "ignored", "dynamic-first", "--registration", "codex"}})
 	n := &fixtureNetwork{replies: []egress.HTTPResponse{response(200, accountCatalog)}}
@@ -87,6 +90,7 @@ func TestCodexReadOnlyProbeListsCatalogWithoutInference(t *testing.T) {
 	}
 }
 func TestCodexSubscriptionSelectsAccountOrderAndPreservesOperatorModel(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	n := &fixtureNetwork{replies: []egress.HTTPResponse{response(200, accountCatalog)}}
 	m.SetEgress(n)
@@ -120,6 +124,7 @@ func (n *catalogHookNetwork) Do(ctx context.Context, id uint64, r egress.HTTPReq
 	return n.fixtureNetwork.Do(ctx, id, r)
 }
 func TestCodexSubscriptionFencesConcurrentRosterAndAccountChange(t *testing.T) {
+	t.Parallel()
 	for _, changeAccount := range []bool{false, true} {
 		m, v := codexCatalogManager(t)
 		network := &catalogHookNetwork{fixtureNetwork: fixtureNetwork{replies: []egress.HTTPResponse{response(200, accountCatalog)}}}
@@ -160,6 +165,7 @@ func TestCodexSubscriptionFencesConcurrentRosterAndAccountChange(t *testing.T) {
 	}
 }
 func TestCodexSubscriptionNoCatalogDoesNotPublishGuessedDefault(t *testing.T) {
+	t.Parallel()
 	for _, reply := range []egress.HTTPResponse{response(503, `{"error":"PRIVATE_UPSTREAM"}`), response(200, `{"models":[]}`)} {
 		m, _ := codexCatalogManager(t)
 		m.SetEgress(&fixtureNetwork{replies: []egress.HTTPResponse{reply}})
@@ -172,6 +178,7 @@ func TestCodexSubscriptionNoCatalogDoesNotPublishGuessedDefault(t *testing.T) {
 	}
 }
 func TestCodexCatalogPreservesConfiguredOriginAndQuery(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	_, err := m.store.transaction(true, func(root object) (object, error) {
 		rows(root, "providers")[0]["models_url"] = "https://selected.example.invalid/account/models?region=one"
@@ -189,6 +196,7 @@ func TestCodexCatalogPreservesConfiguredOriginAndQuery(t *testing.T) {
 }
 
 func TestCodexEmptyCatalogHasTypedSafeAggregate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body                      string
 		raw, list, hide, missing, other int
@@ -217,6 +225,7 @@ func TestCodexEmptyCatalogHasTypedSafeAggregate(t *testing.T) {
 	}
 }
 func TestCodexDeclaredCompatibilityMatchesQualifiedInstallerAndCI(t *testing.T) {
+	t.Parallel()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("test source unavailable")
@@ -255,6 +264,7 @@ func TestCodexDeclaredCompatibilityMatchesQualifiedInstallerAndCI(t *testing.T) 
 }
 
 func TestCodexEmptyCatalogAggregatesAllPages(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	m.SetEgress(&fixtureNetwork{replies: []egress.HTTPResponse{
 		response(200, `{"models":[{"slug":"PRIVATE_FIRST","visibility":"hide"}],"has_more":true,"last_id":"PRIVATE_CURSOR"}`),
@@ -267,6 +277,7 @@ func TestCodexEmptyCatalogAggregatesAllPages(t *testing.T) {
 	}
 }
 func TestNonCodexEmptyCatalogContractIsUnchanged(t *testing.T) {
+	t.Parallel()
 	m, _ := codexCatalogManager(t)
 	m.SetEgress(&fixtureNetwork{replies: []egress.HTTPResponse{response(200, `{"data":[]}`)}})
 	out, err := m.discover(context.Background(), object{"name": "public", "provider": "openai", "auth_type": "none", "endpoint": "https://selected.example.invalid/v1"})

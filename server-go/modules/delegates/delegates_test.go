@@ -17,6 +17,7 @@ func delegateRequest(role string) []byte {
 }
 
 func TestRoleCanonicalizationParity(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"implement": "code", "build": "code", "reviewer": "review",
 		"verifier": "validate", "test": "validate", "check": "validate",
@@ -37,6 +38,7 @@ func TestRoleCanonicalizationParity(t *testing.T) {
 }
 
 func TestDelegatesRejectInvalidAndExpiredWire(t *testing.T) {
+	t.Parallel()
 	request := delegateRequest("code")
 	request[5] = 1
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageInvoke}, request); status != ring.ModuleStatusInvalidRequest {

@@ -22,6 +22,7 @@ import (
 // and the agents are deterministic stubs, so this exercises every graph without
 // opening external pull requests or invoking a model provider.
 func TestShippedWorkflowDefinitionsRunWithNativeEngine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		wantState string
@@ -41,6 +42,7 @@ func TestShippedWorkflowDefinitionsRunWithNativeEngine(t *testing.T) {
 }
 
 func TestShippedAutonomousWorkflowRetriesAreBounded(t *testing.T) {
+	t.Parallel()
 	registry, err := wfe.NewRegistry(copyShippedWorkflowDefinitions(t))
 	if err != nil {
 		t.Fatal(err)

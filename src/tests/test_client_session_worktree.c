@@ -510,6 +510,27 @@ static void test_routes_reads_writes_shell_and_patch_per_session(void)
    char from_foreign[4200];
    assert(client_session_worktree_ensure_at(a, wt_b, from_foreign, sizeof from_foreign) == 0);
    assert(strcmp(from_foreign, wt_a) == 0);
+
+   /* Standing in B's checkout (A's cwd wandered there) routes A's cwd, relative
+    * paths and plain commands into A's own tree. Refusing them left A unable to
+    * run anything, `cd` out included. Naming B's tree is still refused, and the
+    * refusal says why. */
+   assert(client_session_worktree_route_path(a, wt_b, NULL, routed, sizeof routed) == 0);
+   assert(strcmp(routed, wt_a) == 0);
+   assert(client_session_worktree_route_path(a, wt_b, "seed.txt", routed, sizeof routed) == 0);
+   snprintf(expect, sizeof expect, "%s/seed.txt", wt_a);
+   assert(strcmp(routed, expect) == 0);
+   assert(client_session_worktree_route_command(a, wt_b, "pwd", routed, sizeof routed) == 0);
+   assert(strstr(routed, wt_a) != NULL && strstr(routed, wt_b) == NULL);
+   assert(client_session_worktree_route_command(a, wt_b, "cd /tmp", routed, sizeof routed) == 0);
+   snprintf(expect, sizeof expect, "%s/seed.txt", wt_b);
+   assert(client_session_worktree_route_path(a, wt_b, expect, routed, sizeof routed) == -3);
+   const char *why = client_session_worktree_refusal();
+   assert(why && strstr(why, "another session's workspace") && strstr(why, wt_b));
+   snprintf(source_cmd, sizeof source_cmd, "cat '%s/seed.txt'", wt_b);
+   assert(client_session_worktree_route_command(a, wt_b, source_cmd, routed, sizeof routed) == -3);
+   why = client_session_worktree_refusal();
+   assert(why && strstr(why, "names another session's workspace"));
    printf("  route: reads/writes/shell/patch isolated and cross-session access blocked: ok\n");
 }
 

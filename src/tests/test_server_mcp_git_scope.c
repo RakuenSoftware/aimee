@@ -219,6 +219,27 @@ int main(void)
    assert(!strcmp(run_cmd_get_cwd(), "/outer/source") && !strcmp(session_id(), "outer-session"));
    cJSON_Delete(verified);
    cJSON_Delete(verify_args);
+   /* An argument the tool does not take stops the call before any state
+    * changes or handler runs: `aimee git push --dry-run` once pushed for real
+    * because git_push ignored {"dry-run": true}. */
+   calls = resolutions = 0;
+   cJSON *push_args = cJSON_CreateObject();
+   cJSON_AddBoolToObject(push_args, "dry-run", 1);
+   cJSON_AddStringToObject(push_args, "path", "/client/source");
+   cJSON *pushed = mcp_git_run_tool("git_push", push_args, "push-session");
+   const char *refusal = cJSON_GetStringValue(
+       cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(pushed, 0), "text"));
+   assert(refusal && strstr(refusal, "does not take 'dry-run'") && strstr(refusal, "force"));
+   assert(calls == 0 && resolutions == 0 && !live_workspace_scopes);
+   assert(!strcmp(run_cmd_get_cwd(), "/outer/source") && !strcmp(session_id(), "outer-session"));
+   cJSON_Delete(pushed);
+   cJSON_DeleteItemFromObjectCaseSensitive(push_args, "dry-run");
+   cJSON_AddBoolToObject(push_args, "force", 1);
+   snprintf(operation_sid, sizeof operation_sid, "%s", "push-session");
+   pushed = mcp_git_run_tool("git_push", push_args, "push-session");
+   assert(pushed && calls == 1);
+   cJSON_Delete(pushed);
+   cJSON_Delete(push_args);
    puts("shared Git dispatcher: caller cwd, session and worktree restored on success and refusals");
    return 0;
 }
@@ -236,6 +257,7 @@ GIT_HANDLER(branch)
 GIT_HANDLER(log)
 GIT_HANDLER(diff_summary)
 GIT_HANDLER(pr)
+GIT_HANDLER(actions)
 GIT_HANDLER(pull)
 GIT_HANDLER(clone)
 GIT_HANDLER(stash)

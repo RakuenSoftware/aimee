@@ -11,6 +11,7 @@ import (
 )
 
 func TestHTTPRunnerTransfersCompleteArtifactsAndFeedback(t *testing.T) {
+	t.Parallel()
 	proposal := strings.Repeat("proposal;", 700_000) + "PROPOSAL_END"
 	plan := strings.Repeat("plan;", 700_000) + "PLAN_END"
 	recommendation := strings.Repeat("recommend;", 700_000) + "RECOMMENDATION_END"

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionPrimaryRequiresHostOwnerAndValidMetadata(t *testing.T) {
+	t.Parallel()
 	for _, op := range []uint32{opServerSessionPrimaryGet, opServerSessionPrimarySet} {
 		f := []string{"actor", "session"}
 		if op == opServerSessionPrimarySet {

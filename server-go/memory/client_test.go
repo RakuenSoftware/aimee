@@ -16,6 +16,7 @@ func (f sdkCallFunc) Call(ctx context.Context, event, stage uint32, trace uint64
 }
 
 func TestOpaqueDataJSONKeepsVersionedFieldsAndWideIntegerTokens(t *testing.T) {
+	t.Parallel()
 	request := []byte(`{ "operation":"future-v2", "metadata":{"future":true,"belief":18446744073709551615,"clock":1792929600000000001} }`)
 	reply := []byte(`{ "records":[{"id":9007199254740993}], "future":{"receipt":18446744073709551615} }`)
 	calls := 0
@@ -35,6 +36,7 @@ func TestOpaqueDataJSONKeepsVersionedFieldsAndWideIntegerTokens(t *testing.T) {
 	}
 }
 func TestOpaqueDataJSONEnvelopeErrorsDoNotReachAuthority(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	client, _ := NewClient(sdkCallFunc(func(context.Context, uint32, uint32, uint64, time.Duration, []byte) ([]byte, error) {
 		calls++
@@ -50,6 +52,7 @@ func TestOpaqueDataJSONEnvelopeErrorsDoNotReachAuthority(t *testing.T) {
 	}
 }
 func TestOpaqueDataJSONPreservesActualAuthorityRefusalWithoutRetry(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []error{ring.ErrModuleCallCapabilityAbsent, ring.ErrModuleCallCancelled, ring.ErrModuleCallDeadline, &ring.ModuleCallStatusError{Status: ring.ModuleStatusInvalidRequest}} {
 		calls := 0
 		client, _ := NewClient(sdkCallFunc(func(context.Context, uint32, uint32, uint64, time.Duration, []byte) ([]byte, error) {

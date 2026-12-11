@@ -28,6 +28,7 @@ func richReviewSource() *canonical.Request {
 }
 
 func TestReviewHandlerAttenuatesPublicIRWithoutCapabilityBypass(t *testing.T) {
+	t.Parallel()
 	for _, principal := range []uint32{0, ^uint32(0)} {
 		source := richReviewSource()
 		before, _ := json.Marshal(source)
@@ -59,6 +60,7 @@ func TestReviewHandlerAttenuatesPublicIRWithoutCapabilityBypass(t *testing.T) {
 }
 
 func TestActualReviewHandlerRetainsCanonicalHistoryBriefAndArtifact(t *testing.T) {
+	t.Parallel()
 	seats := &scriptedSeats{response: `{"artifact_stage":"frozen_diff","original_request_alignment":{"status":"aligned","summary":"same request"},"verdict":"approve","findings":[]}`}
 	reviewer, err := NewPanelReviewer(testPresets(t, 1), seats)
 	if err != nil {
@@ -111,6 +113,7 @@ func TestActualReviewHandlerRetainsCanonicalHistoryBriefAndArtifact(t *testing.T
 }
 
 func TestReviewAdmissionPreservesEffectiveDefaultAndHiddenVisibility(t *testing.T) {
+	t.Parallel()
 	source := canonical.TaskRequest("", "task")
 	source.System[0].Context = nil
 	hidden := "hidden"
@@ -122,6 +125,7 @@ func TestReviewAdmissionPreservesEffectiveDefaultAndHiddenVisibility(t *testing.
 }
 
 func TestReviewHandlerRejectsConflictingOrInvalidCanonicalRequest(t *testing.T) {
+	t.Parallel()
 	source, _ := json.Marshal(richReviewSource())
 	cases := [][]byte{
 		[]byte(`{"request":{"version":1}}`),
@@ -138,6 +142,7 @@ func TestReviewHandlerRejectsConflictingOrInvalidCanonicalRequest(t *testing.T) 
 }
 
 func TestReviewAutoIdentityIncludesCanonicalTaskAndBrief(t *testing.T) {
+	t.Parallel()
 	seats := &scriptedSeats{response: `{"artifact_stage":"frozen_diff","original_request_alignment":{"status":"aligned","summary":"same request"},"verdict":"approve","findings":[]}`}
 	reviewer, err := NewPanelReviewer(testPresets(t, 1), seats)
 	if err != nil {
@@ -163,6 +168,7 @@ func TestReviewAutoIdentityIncludesCanonicalTaskAndBrief(t *testing.T) {
 }
 
 func TestReviewAdmissionPreservesExistingSystemEvidenceRevisionCustody(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"request.system", "system", "developer"} {
 		source := canonical.TaskRequest("", "original task")
 		text := "unverified memory evidence"

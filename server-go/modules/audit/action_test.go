@@ -17,6 +17,7 @@ import (
 )
 
 func TestActionNativeWire(t *testing.T) {
+	t.Parallel()
 	// Seven little-endian length-prefixed strings, followed by signed int64.
 	// This fixed vector can be consumed directly by obs_bus.c::write_row.
 	got := EncodeAction(Action{Actor: "a", Tool: "b", TaskID: 0x0102030405060708})
@@ -71,6 +72,7 @@ func (p *testPublisher) Publish(kind uint32, body []byte) error {
 }
 
 func TestActionBackpressure(t *testing.T) {
+	t.Parallel()
 	p := &testPublisher{}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -100,6 +102,7 @@ func TestActionBackpressure(t *testing.T) {
 // The native fixture hosts obs_bus and reads the real ledger. It admits this
 // test executable only for ACTION publication, and acknowledges ledger arrival.
 func TestActionNativeLedger(t *testing.T) {
+	t.Parallel()
 	fixture := os.Getenv("AIMEE_AUDIT_LEDGER_FIXTURE")
 	if fixture == "" {
 		t.Skip("set AIMEE_AUDIT_LEDGER_FIXTURE to the native audit fixture")
@@ -117,6 +120,7 @@ func TestActionNativeLedger(t *testing.T) {
 }
 
 func TestActionPublisherProcess(t *testing.T) {
+	t.Parallel()
 	socket := os.Getenv("AIMEE_AUDIT_FIXTURE_SOCKET")
 	if socket == "" {
 		t.Skip("native fixture child")

@@ -57,6 +57,7 @@ func capacityTestPanel(deadlineMS int) Panel {
 }
 
 func TestSaturatedPanelReportsRetryableCapacityInsteadOfUnreachable(t *testing.T) {
+	t.Parallel()
 	result, err := Convene(t.Context(), unavailableDelegates{category: "capacity_backpressure"},
 		capacityTestRun("capacity"), capacityTestPanel(0), "")
 	if err != nil {
@@ -72,6 +73,7 @@ func TestSaturatedPanelReportsRetryableCapacityInsteadOfUnreachable(t *testing.T
 }
 
 func TestCapacityWaitDeadlineIsDistinctFromDelegateExecutionDeadline(t *testing.T) {
+	t.Parallel()
 	capacity, err := Convene(t.Context(), unavailableDelegates{category: "capacity_backpressure", waitForContext: true},
 		capacityTestRun("capacity-deadline"), capacityTestPanel(5), "")
 	if err != nil {
@@ -91,6 +93,7 @@ func TestCapacityWaitDeadlineIsDistinctFromDelegateExecutionDeadline(t *testing.
 }
 
 func TestMixedCapacityAndExecutionDeadlineRemainsExecutionDeadline(t *testing.T) {
+	t.Parallel()
 	for _, categories := range []categorizedDelegates{
 		{"capacity_backpressure", "deadline"},
 		{"capacity_deadline", "deadline"},
@@ -130,6 +133,7 @@ func (d overlappingCapacityDelegates) One(ctx context.Context, run Run, request 
 // ten panels in flight at the same barrier so a generic panel_unreachable can
 // never hide behind one lucky serial run.
 func TestTenOverlappingCapacityCampaignsNeverReportPanelUnreachable(t *testing.T) {
+	t.Parallel()
 	const campaigns = 10
 	delegates := overlappingCapacityDelegates{started: make(chan struct{}, campaigns), release: make(chan struct{})}
 	results := make(chan RunResult, campaigns)

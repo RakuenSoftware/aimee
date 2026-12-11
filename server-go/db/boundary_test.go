@@ -13,12 +13,14 @@ import (
 // The shared contract must not become a second provider or acquire a dependency
 // on one of its domain consumers. Check imports, not comments or package aliases.
 func TestSharedDatabaseContractHasNoProviderOrDomainDependency(t *testing.T) {
+	t.Parallel()
 	checkImports(t, ".", func(path string) bool {
 		return strings.Contains(strings.Split(path, "/")[0], ".")
 	})
 }
 
 func TestMemorySDKDoesNotImportServerDomainStorage(t *testing.T) {
+	t.Parallel()
 	checkImports(t, "../memory", func(path string) bool {
 		return path == "github.com/JBailes/aimee/server-go/modules/aimee" ||
 			strings.HasPrefix(path, "github.com/JBailes/aimee/server-go/modules/aimee/")
@@ -26,6 +28,7 @@ func TestMemorySDKDoesNotImportServerDomainStorage(t *testing.T) {
 }
 
 func TestRuntimeCallersDoNotReintroduceNumberedDatabasePackages(t *testing.T) {
+	t.Parallel()
 	err := filepath.WalkDir("..", func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err

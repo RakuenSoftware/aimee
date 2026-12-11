@@ -38,6 +38,7 @@ func base(tool string, arguments map[string]any) map[string]any {
 }
 
 func TestRequiredPolicyDecisions(t *testing.T) {
+	t.Parallel()
 	policy := &operatorPolicy{
 		ForbiddenCommands: []string{"rm -rf"},
 		ToolRules:         []toolRule{{PathPrefix: "/safe", AllowedTools: []string{"read_file"}}},
@@ -67,6 +68,7 @@ func TestRequiredPolicyDecisions(t *testing.T) {
 }
 
 func TestComputerUsePolicy(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(func() (*operatorPolicy, error) { return nil, nil })
 	allowed := invoke(t, handler, base("computer-use:navigate",
 		map[string]any{"url": "https://docs.example.com/page"}))
@@ -86,6 +88,7 @@ func TestComputerUsePolicy(t *testing.T) {
 }
 
 func TestSourceDiscoveryParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		command string
 		blocked bool
@@ -147,6 +150,7 @@ func TestSourceDiscoveryParity(t *testing.T) {
 }
 
 func TestPolicyLoadFailureAndMalformedInputFailClosed(t *testing.T) {
+	t.Parallel()
 	handler := newHandler(func() (*operatorPolicy, error) { return nil, errors.New("bad policy") })
 	if invoke(t, handler, base("read_file", map[string]any{"path": "/x"})).Allowed {
 		t.Fatal("unreadable policy allowed action")
@@ -168,6 +172,7 @@ func TestPolicyLoadFailureAndMalformedInputFailClosed(t *testing.T) {
 }
 
 func TestIncompleteSearchKeepsOperatorPolicy(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"grep", "rg", "ripgrep"} {
 		t.Run(command, func(t *testing.T) {
 			handler := newHandler(func() (*operatorPolicy, error) { return nil, nil })
@@ -183,6 +188,7 @@ func TestIncompleteSearchKeepsOperatorPolicy(t *testing.T) {
 }
 
 func TestDiscoveryObserveNeverOverridesBaseline(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"bash", "Bash", "terminal", "shell", "exec_command", "execute_command"} {
 		for _, field := range []string{"command", "cmd"} {
 			req := request{Tool: tool, Arguments: json.RawMessage(`{"` + field + `":"rg secret"}`)}
@@ -199,6 +205,7 @@ func TestDiscoveryObserveNeverOverridesBaseline(t *testing.T) {
 }
 
 func TestOwnedCategoriesUseOnePolicyAndPreserveOperatorLabel(t *testing.T) {
+	t.Parallel()
 	loads := 0
 	policy := &operatorPolicy{ApprovalLevels: map[string]string{"network": "block", "custom_operator_label": "block"}}
 	handler := newHandler(func() (*operatorPolicy, error) { loads++; return policy, nil })

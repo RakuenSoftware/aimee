@@ -331,8 +331,10 @@ static int safe_request_line(const cli_http_options_t *o)
          return 0;
    return 1;
 }
-/* This process's runner channel, sent with every request while it is set. */
-static char g_runner_channel[64];
+/* This thread's runner channel, sent with every request on this thread while set.
+ * Thread-local so background pollers (git_runner_thread_main, mcp tools_watch)
+ * never race with or inherit the foreground Git call's X-Aimee-Runner header. */
+static _Thread_local char g_runner_channel[64];
 
 void cli_http_set_runner_channel(const char *channel)
 {

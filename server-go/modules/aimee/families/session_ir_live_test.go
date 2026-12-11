@@ -47,6 +47,7 @@ func (r sessionIRLiveRow) Scan(dest ...any) error {
 // Real transactions prove concurrent sequence allocation and retry behavior;
 // mocks cannot establish the row-lock and cascade semantics of PostgreSQL.
 func TestSessionIRLiveConcurrentReplayAndDeletion(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -233,6 +234,7 @@ func TestSessionIRLiveConcurrentReplayAndDeletion(t *testing.T) {
 // The source session lock serializes concurrent projection retries, while a
 // missing projection can be reconstructed from the retained canonical event.
 func TestSessionIRLiveExecutionObservationRecovery(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

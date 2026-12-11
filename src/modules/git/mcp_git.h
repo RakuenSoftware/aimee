@@ -13,6 +13,7 @@ cJSON *handle_git_branch(cJSON *args);
 cJSON *handle_git_log(cJSON *args);
 cJSON *handle_git_diff_summary(cJSON *args);
 cJSON *handle_git_pr(cJSON *args);
+cJSON *handle_git_actions(cJSON *args);
 /* handle_git_verify lives in headers/git_verify.h with the canonical
  * signature (takes server_ctx_t* for pool plumbing). */
 cJSON *handle_git_pull(cJSON *args);
@@ -85,6 +86,18 @@ const char *mcp_git_identity_error(int rc);
  * non-empty, sets the session-id override for the call. */
 cJSON *mcp_git_run_tool(const char *tool, cJSON *args, const char *sid);
 
+/* The arguments each git tool accepts (mcp_git_args.c). mcp_git_tool_params
+ * gives a tool's own keys (NULL-terminated; NULL for a name with no contract);
+ * mcp_git_transport_params the keys every git tool takes (path, cwd, project,
+ * command, no_session_redirect). mcp_git_refuse_unknown_args returns NULL when
+ * every key of args is accepted, else owned MCP error content naming the unknown
+ * keys and listing the accepted ones: the caller returns it without running
+ * anything. A misspelt or unsupported argument (`--dry-run` on push) is refused,
+ * never silently ignored while the operation runs. */
+const char *const *mcp_git_tool_params(const char *tool);
+const char *const *mcp_git_transport_params(void);
+cJSON *mcp_git_refuse_unknown_args(const char *tool, const cJSON *args);
+
 /* Track whether the current MCP git operation is running in a worktree. */
 void mcp_git_set_worktree(int val);
 int mcp_git_get_worktree(void);
@@ -96,6 +109,7 @@ int mcp_git_get_worktree(void);
  * thread-local run_cmd CWD (mcp_chdir_git_root) is honored either way. Drop-in
  * for run_cmd(cmd, &rc) at the mcp_git call sites. */
 char *mcp_git_run(const char *cmd, int *exit_code);
+int mcp_git_is_detached_workspace(void);
 
 /* Git helper utilities shared between mcp_git_query.c and mcp_git_write.c. */
 /* Would merging HEAD into `base` conflict? 1 yes (conflicting paths appended to

@@ -39,6 +39,13 @@ class AdmissionExpired(RuntimeError):
     pass
 
 
+class _ExpiredBeforeSend(Exception):
+    """The lease ended before any body byte; the attempt is recorded not_sent."""
+    def __init__(self, deadline):
+        super().__init__("native source admission expired before HTTP body")
+        self.deadline = deadline
+
+
 class AdmittedPayload(aiohttp.payload.BytesPayload):
     """Check immediately before body bytes, after DNS/connect/TLS/header work."""
     def __init__(self, value, deadline, started):
@@ -59,6 +66,17 @@ class AdmittedPayload(aiohttp.payload.BytesPayload):
             raise RuntimeError("HTTP transport changed the admitted payload length")
         self._admit()
         await super().write_with_length(writer, content_length)
+
+
+def _caused_by_expiry(error):
+    """Whether AdmissionExpired is in the error's cause chain (aiohttp wraps it)."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, AdmissionExpired):
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
 
 
 class NativeConversation:
@@ -263,6 +281,24 @@ class NativeConversation:
 
     @serialized
     async def transmit(self, session, url, body, *, purpose, headers=None, transport=None, timeout=120):
+        # Native admission lasts until the end of the UTC second it was
+        # checked in, so a check late in a second can leave too little lease
+        # to reach the HTTP body. Nothing was sent then and the attempt is
+        # completed as not_sent. Wait out that second and acquire once more:
+        # the new lease starts at the top of a second. The native client
+        # likewise refreshes an expired admission exactly once.
+        try:
+            return await self._transmit_once(session, url, body, purpose=purpose,
+                headers=headers, transport=transport, timeout=timeout)
+        except _ExpiredBeforeSend as expired:
+            await asyncio.sleep(max(0.0, expired.deadline - time.monotonic()))
+        try:
+            return await self._transmit_once(session, url, body, purpose=purpose,
+                headers=headers, transport=transport, timeout=timeout)
+        except _ExpiredBeforeSend as expired:
+            raise AdmissionExpired("native source admission expired before HTTP body twice") from expired
+
+    async def _transmit_once(self, session, url, body, *, purpose, headers, transport, timeout):
         await self._recover()
         if any(self.state_directory.glob("*.json")):
             raise RuntimeError("another project has an unresolved native delivery outcome")
@@ -275,6 +311,7 @@ class NativeConversation:
         pending = {"completion": completion, "outcome": None}
         self._save(pending)  # durable opaque completion before any acquisition
         started = [False]
+        data = None
         try:
             before = time.monotonic()
             prepared = await self._call("dispatch_prepare", context_token=self.context_token,
@@ -318,15 +355,19 @@ class NativeConversation:
                 if response.status not in ((200, 201) if purpose == "discord" else (200,)) or not isinstance(value, dict):
                     raise RuntimeError("native provider refused or returned malformed JSON")
                 return value
-        except BaseException:
+        except BaseException as error:
             if pending["outcome"] is None:
                 pending["outcome"] = {"state": "unknown" if started[0] else "not_sent"}
                 self._save(pending)
+            completed = True
             if self._path(completion["request_id"]).exists():
                 try:
                     await asyncio.shield(self._complete(pending))
-                except Exception:
+                except Exception as failure:
                     # Retained spool is intentionally fatal to startup/recovery
-                    # until exact native completion can be authenticated.
-                    pass
+                    # until exact native completion can be authenticated; say why.
+                    completed = False
+                    error.add_note(f"native completion failed; spool retained: {failure!r}")
+            if completed and not started[0] and data is not None and _caused_by_expiry(error):
+                raise _ExpiredBeforeSend(data.deadline) from error
             raise

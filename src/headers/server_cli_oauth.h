@@ -18,7 +18,8 @@
 typedef enum
 {
    CLI_OAUTH_CLAUDE = 0,
-   CLI_OAUTH_CODEX = 1
+   CLI_OAUTH_CODEX = 1,
+   CLI_OAUTH_GEMINI = 2
 } cli_oauth_vendor_t;
 
 /* Parse "claude" / "codex" (also accepts the "-oauth" suffix). Returns 0 and sets
@@ -90,5 +91,9 @@ int cli_oauth_code_is_safe(const char *code);
  * what makes a claude re-auth wait for the real browser step instead of "succeeding"
  * instantly against a stale file. */
 int cli_oauth_claude_token_is_fresh(const char *path);
+
+/* 1 iff Gemini's ~/.gemini/oauth_creds.json exists and carries a future
+ * "expiry_date" (epoch-ms) or a non-empty "refresh_token". 0 otherwise. */
+int cli_oauth_gemini_token_is_fresh(const char *path);
 
 #endif /* DEC_SERVER_CLI_OAUTH_H */

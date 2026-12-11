@@ -18,6 +18,10 @@ static int g_last_mcp_call_paths_count;
 static int g_reverse_channel_starts;
 static int g_reverse_channel_syncs;
 static int g_reverse_channel_sync_rc;
+static int g_git_runner_starts;
+static int g_git_runner_stops;
+static int g_git_runner_start_rc;
+static char g_git_runner_last_target[256];
 static int g_remote_active;
 static int g_scoped_bridge, g_local_dials, g_public_route_lookups;
 static const char *g_tool_result_error_flag;
@@ -105,6 +109,16 @@ int cli_workspace_reverse_channel_sync(void)
 }
 void cli_workspace_reverse_channel_stop(void)
 {
+}
+int cli_workspace_git_runner_start(const char *target)
+{
+   g_git_runner_starts++;
+   snprintf(g_git_runner_last_target, sizeof(g_git_runner_last_target), "%s", target ? target : "");
+   return g_git_runner_start_rc;
+}
+void cli_workspace_git_runner_stop(void)
+{
+   g_git_runner_stops++;
 }
 
 /* Remote-endpoint accessors used by server_request's remote-routing branch.
@@ -265,6 +279,11 @@ cJSON *handle_git_pr(cJSON *args)
 {
    (void)args;
    return stub_git_content("git_pr");
+}
+cJSON *handle_git_actions(cJSON *args)
+{
+   (void)args;
+   return stub_git_content("git_actions");
 }
 cJSON *handle_git_verify(server_ctx_t *ctx, cJSON *args, const char *session_id)
 {
@@ -1604,6 +1623,71 @@ static void test_scoped_owner_mcp_never_bootstraps_or_falls_back(void)
    g_scoped_bridge = 0;
 }
 
+static void test_remote_git_uses_local_runner_and_skips_mirror_sync(void)
+{
+   g_remote_active = 1;
+   g_remote_http_calls = 0;
+   g_remote_http_failures = 0;
+   g_reverse_channel_starts = 0;
+   g_reverse_channel_syncs = 0;
+   g_git_runner_starts = 0;
+   g_git_runner_stops = 0;
+   g_git_runner_start_rc = 1;
+   g_git_runner_last_target[0] = '\0';
+
+   cJSON *req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.5,\"method\":\"tools/call\","
+                            "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"status\","
+                            "\"path\":\"/var/empty/session-wt\"}}}");
+   cJSON *resp = capture_response(req);
+   assert(resp && g_git_runner_starts == 1 && g_git_runner_stops == 1);
+   assert(strcmp(g_git_runner_last_target, "/var/empty/session-wt") == 0);
+   assert(g_reverse_channel_starts == 0 && g_reverse_channel_syncs == 0);
+   assert(g_remote_http_calls == 1);
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+
+   /* clone targets cwd, not the destination path */
+   g_git_runner_last_target[0] = '\0';
+   req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.6,\"method\":\"tools/call\","
+                     "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"clone\","
+                     "\"path\":\"/var/empty/new-dest\",\"cwd\":\"/var/empty/parent-dir\"}}}");
+   resp = capture_response(req);
+   assert(resp && g_git_runner_starts == 2 && g_git_runner_stops == 2);
+   assert(strcmp(g_git_runner_last_target, "/var/empty/parent-dir") == 0);
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+
+   /* runner start failure fails closed without forwarding */
+   g_git_runner_start_rc = -1;
+   int calls_before = g_remote_http_calls;
+   req = cJSON_Parse("{\"jsonrpc\":\"2.0\",\"id\":12.7,\"method\":\"tools/call\","
+                     "\"params\":{\"name\":\"git\",\"arguments\":{\"command\":\"status\","
+                     "\"path\":\"/var/empty/session-wt\"}}}");
+   resp = capture_response(req);
+   cJSON *result = cJSON_GetObjectItemCaseSensitive(resp, "result");
+   assert(cJSON_IsObject(result) &&
+          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "isError")));
+   assert(g_remote_http_calls == calls_before);
+   assert(g_git_runner_stops == 2);
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+
+   g_git_runner_start_rc = 0;
+   g_remote_active = 0;
+}
+
+static void test_mcp_tool_timeouts(void)
+{
+   assert(mcp_tool_timeout_ms("git") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("git_pr") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("git_status") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("index") == GIT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("delegate") == DELEGATE_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("call_tool") == DELEGATE_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms("note") == DEFAULT_TIMEOUT_MS);
+   assert(mcp_tool_timeout_ms(NULL) == DEFAULT_TIMEOUT_MS);
+}
+
 int main(void)
 {
    setenv("AIMEE_SESSION_ID", "test-session", 1);
@@ -1627,6 +1711,7 @@ int main(void)
    test_tools_call_success();
    test_tools_call_answered_locally_first();
    test_git_call_refreshes_mirror_and_fails_closed();
+   test_remote_git_uses_local_runner_and_skips_mirror_sync();
    test_tools_call_cwd_is_transport_owned();
    test_tools_call_preview_blast_radius();
    test_tools_call_server_error();
@@ -1641,6 +1726,7 @@ int main(void)
    test_notification_no_response();
    test_tools_call_error_flag_fidelity();
    test_scoped_owner_mcp_never_bootstraps_or_falls_back();
+   test_mcp_tool_timeouts();
    puts("cli_mcp_serve: all tests passed");
    return 0;
 }

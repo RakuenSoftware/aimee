@@ -5,6 +5,7 @@ import "testing"
 // Exercise the actual SQL wire decoder and storeRows.Scan, rather than pgx or
 // a family fake that may ignore unsupported destinations.
 func TestNullableBooleanHistoryPageMarkerActualStoreCodec(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		marker func(*replyBuilder) *replyBuilder

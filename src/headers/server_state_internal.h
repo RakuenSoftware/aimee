@@ -26,4 +26,11 @@ int server_workspace_scan_indexed(int rc, int skipped, int inspected, int files)
  * subtly-different guard. 0 on success (*out filled), -1 on a bad id. */
 int memory_request_positive_id(cJSON *req, const char *field, int64_t *out);
 
+/* Defined in server_memory.c: `memory stats` for the request's account (no
+ * store or store "user": the personal runtime's user-stats; store "kb": the
+ * KB). Owned reply: a raw ok envelope with "stats", or an error object with
+ * kind and message. Declared here, not in server.h, which the memory bundle
+ * pins. */
+cJSON *memory_stats_command(const cJSON *req);
+
 #endif /* SERVER_STATE_INTERNAL_H */

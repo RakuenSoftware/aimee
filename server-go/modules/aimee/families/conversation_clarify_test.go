@@ -34,6 +34,7 @@ func session(description string, pairs ...string) clarifySession {
 // on a scope answer was told to ask about scope again -- the same question, a
 // second time, while the first was still outstanding.
 func TestWeakestDimensionSkipsOneAlreadyWaitingOnAnAnswer(t *testing.T) {
+	t.Parallel()
 	// scope has an unanswered question outstanding. Every other dimension is
 	// untouched and therefore also scores zero, so the only thing that can keep
 	// the answer off scope is the pending check applying to it.
@@ -55,6 +56,7 @@ func TestWeakestDimensionSkipsOneAlreadyWaitingOnAnAnswer(t *testing.T) {
 // always returned something and the caller's pair limit is what ends the loop,
 // so this must still answer rather than fail.
 func TestWeakestDimensionStillAnswersWhenEveryDimensionIsPending(t *testing.T) {
+	t.Parallel()
 	var pairs []string
 	for _, d := range clarifyDims {
 		pairs = append(pairs, d.name+":pending")
@@ -66,6 +68,7 @@ func TestWeakestDimensionStillAnswersWhenEveryDimensionIsPending(t *testing.T) {
 
 // The least-covered dimension wins: one answer scores below none.
 func TestWeakestDimensionPrefersTheLeastCovered(t *testing.T) {
+	t.Parallel()
 	// Every dimension but "context" has an answer, so context is the weakest.
 	var pairs []string
 	for _, d := range clarifyDims {
@@ -84,6 +87,7 @@ func TestWeakestDimensionPrefersTheLeastCovered(t *testing.T) {
 // OK -- with two empty cells -- when there was not. A caller that trusted the
 // status would never ask a clarifying question.
 func TestNextQuestionReportsOKWhenThereIsAQuestion(t *testing.T) {
+	t.Parallel()
 	s := session("a short task")
 	fields := encodeClarifySession(s)
 
@@ -105,6 +109,7 @@ func TestNextQuestionReportsOKWhenThereIsAQuestion(t *testing.T) {
 // The other half: a session with nothing left to ask reports MISSING, not an OK
 // carrying two empty strings that the caller would render as a question.
 func TestNextQuestionReportsMissingWhenThereIsNone(t *testing.T) {
+	t.Parallel()
 	s := session("a task")
 	s.status = "ready"
 
@@ -125,6 +130,7 @@ func TestNextQuestionReportsMissingWhenThereIsNone(t *testing.T) {
 // A session that has used up its pairs has no next question either, however low
 // it scores -- otherwise the caller loops forever against a full array.
 func TestNextQuestionStopsAtThePairLimit(t *testing.T) {
+	t.Parallel()
 	var pairs []string
 	for i := 0; i < clarifyMaxQA; i++ {
 		pairs = append(pairs, "scope:pending")
@@ -138,6 +144,7 @@ func TestNextQuestionStopsAtThePairLimit(t *testing.T) {
 // Scoring: the base comes from the description length, and coverage is the
 // average across all five dimensions.
 func TestScoreCombinesDescriptionLengthAndCoverage(t *testing.T) {
+	t.Parallel()
 	short := clarifyScore(session("tiny"))
 	long := clarifyScore(session(strings.Repeat("x", 200)))
 	if !(long > short) {
@@ -165,6 +172,7 @@ func TestScoreCombinesDescriptionLengthAndCoverage(t *testing.T) {
 // An unanswered pair contributes nothing. Asking a question must not be worth
 // the same as having it answered.
 func TestScoreIgnoresUnansweredPairs(t *testing.T) {
+	t.Parallel()
 	asked := clarifyScore(session("tiny", "scope:pending"))
 	silent := clarifyScore(session("tiny"))
 	if asked != silent {
@@ -174,6 +182,7 @@ func TestScoreIgnoresUnansweredPairs(t *testing.T) {
 
 // The score is capped, so a fully covered long description cannot exceed 1.
 func TestScoreIsCapped(t *testing.T) {
+	t.Parallel()
 	var pairs []string
 	for _, d := range clarifyDims {
 		pairs = append(pairs, d.name+":answered", d.name+":answered")
@@ -186,6 +195,7 @@ func TestScoreIsCapped(t *testing.T) {
 // Crystallizing renders the answered pairs and omits the outstanding ones --
 // an unanswered question in a specification reads as a requirement.
 func TestCrystallizeRendersOnlyAnsweredPairs(t *testing.T) {
+	t.Parallel()
 	s := session("build the thing", "scope:answered", "constraints:pending")
 	spec := clarifyCrystallize(s)
 
@@ -203,6 +213,7 @@ func TestCrystallizeRendersOnlyAnsweredPairs(t *testing.T) {
 // The 48-field session round-trips: what the store replies with is what the
 // pure operations accept, so a caller never has to reshape one.
 func TestSessionRoundTripsThroughTheWire(t *testing.T) {
+	t.Parallel()
 	s := session("a task", "scope:answered", "approach:pending")
 	s.id, s.spec, s.createdAt, s.updatedAt = 42, "spec text", "2026-01-01 00:00:00", "2026-01-02 00:00:00"
 
@@ -229,6 +240,7 @@ func TestSessionRoundTripsThroughTheWire(t *testing.T) {
 
 // A frame of the wrong width is refused rather than indexed into.
 func TestSessionDecodeRefusesTheWrongWidth(t *testing.T) {
+	t.Parallel()
 	for _, fields := range [][]string{
 		nil,
 		make([]string, clarifySessFields-1),
@@ -245,6 +257,7 @@ func TestSessionDecodeRefusesTheWrongWidth(t *testing.T) {
 // score the session against fewer pairs than the caller believes it sent, and
 // answer as though that were the whole session.
 func TestSessionDecodeRefusesAPairCountPastTheArray(t *testing.T) {
+	t.Parallel()
 	fields := encodeClarifySession(session("a task"))
 	countAt := clarifyQAOffset + clarifyMaxQA*clarifyQAWidth
 	for _, count := range []string{"9", "-1", "1000", "not a number"} {

@@ -18,6 +18,7 @@ import (
 // This fixture validates store custody and replay, not real kernel execution.
 // Its descriptor is deliberately an explicitly named metadata surrogate.
 func TestSessionNativeLiveInterruptionReceiptAndHistory(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

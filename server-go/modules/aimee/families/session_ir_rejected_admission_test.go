@@ -12,6 +12,7 @@ import (
 // A rejected continuation is retained for operator review in an execution
 // diagnostic, never a new user instruction that a later model could execute.
 func TestRejectedSteeringDiagnosticDoesNotEnterModelHistory(t *testing.T) {
+	t.Parallel()
 	const rejected = "DO_NOT_EXECUTE_REJECTED_STEERING"
 	failed, err := json.Marshal(map[string]any{"kind": "execution", "payload": map[string]any{
 		"status": "failed", "error": "Not dispatched; no model or tool executed. Observed submitted input: " + rejected,

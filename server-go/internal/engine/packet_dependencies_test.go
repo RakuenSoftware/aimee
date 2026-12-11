@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidateStructuredRejectsInvalidPacketDependencies(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		doc  string
@@ -48,6 +49,7 @@ func TestValidateStructuredRejectsInvalidPacketDependencies(t *testing.T) {
 }
 
 func TestPacketDependencyGateWaitsForAcceptedPredecessors(t *testing.T) {
+	t.Parallel()
 	store, err := workflowstoretest.Open(t, filepath.Join(t.TempDir(), "aimee.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +129,7 @@ func TestPacketDependencyGateWaitsForAcceptedPredecessors(t *testing.T) {
 }
 
 func TestPacketDependencyGateFailsClosedOnRejectedPredecessor(t *testing.T) {
+	t.Parallel()
 	store, err := workflowstoretest.Open(t, filepath.Join(t.TempDir(), "aimee.db"))
 	if err != nil {
 		t.Fatal(err)

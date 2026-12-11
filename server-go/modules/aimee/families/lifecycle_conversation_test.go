@@ -34,6 +34,7 @@ func (d *conversationResumeDB) Begin(context.Context) (store.Tx, error) {
 }
 
 func TestOperatorResumeRechecksRunnersWithoutReleasingHumanGates(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"conversation_input", "binding_pending", "cost_limit_unsupported", "delegate_output_limit", "human_gate", "children_pending", ""} {
 		t.Run(reason, func(t *testing.T) {
 			db := &conversationResumeDB{reason: reason}

@@ -36,6 +36,7 @@ func outcome(t *testing.T, response []byte) AdvanceOutcome {
 }
 
 func TestAdvanceDecisionParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name                                     string
 		bound, workItem, observed, actual, state string
@@ -72,6 +73,7 @@ func TestAdvanceDecisionParity(t *testing.T) {
 }
 
 func TestAdvanceRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	valid := func() []byte {
 		return advanceWire("wi_1", "wi_1", "understand", "understand", "active", "", "")
 	}
@@ -115,6 +117,7 @@ func TestAdvanceRejectsMalformedWire(t *testing.T) {
 }
 
 func TestAdvanceWireBounds(t *testing.T) {
+	t.Parallel()
 	maxWork := strings.Repeat("w", workItemMax)
 	maxStage := strings.Repeat("s", stageMax)
 	maxState := strings.Repeat("a", stateMax)
@@ -126,6 +129,7 @@ func TestAdvanceWireBounds(t *testing.T) {
 }
 
 func TestAdvanceHonorsCancellationAfterValidation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageAdvance, DeadlineNS: 1}
 	valid := advanceWire("wi_1", "wi_1", "understand", "understand", "active", "", "")
 	if _, status := Handle(invocation, valid); status != ring.ModuleStatusCancelled {

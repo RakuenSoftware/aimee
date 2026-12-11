@@ -9,6 +9,7 @@ import (
 )
 
 func TestCompetencePersistsAndNativeSavePreservesEvidence(t *testing.T) {
+	t.Parallel()
 	m, home, _ := manager(t)
 	raw := `{"role_contracts":{"code":{"min_competence":70},"review":{"min_competence":90}},"models":[
  {"name":"free","model":"m","auth_type":"none","roles":["all"],"price_in_per_mtok":0,"price_out_per_mtok":0,"competence":{"code":{"score":80,"source":"operator: bounded edits validated"}}},
@@ -44,6 +45,7 @@ func TestCompetencePersistsAndNativeSavePreservesEvidence(t *testing.T) {
 	}
 }
 func TestCompetenceRejectsMalformedPolicyAndEvidence(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{
 		`{"code":{"score":101,"source":"operator"}}`, `{"all":{"score":80,"source":"operator"}}`,
 		`{"code":{"score":80}}`, `{"code":{"score":70.5,"source":"operator"}}`,
@@ -70,6 +72,7 @@ func TestCompetenceRejectsMalformedPolicyAndEvidence(t *testing.T) {
 }
 
 func TestCompetenceModelReplacementAndSpoofedVerdict(t *testing.T) {
+	t.Parallel()
 	m, _, _ := manager(t)
 	call(t, m, "model.add", object{"args": []string{"m", "http://localhost/v1", "original"}})
 	call(t, m, "model.set", object{"args": []string{"m", "--competence", `{"code":{"score":80,"source":"operator: verified edits"}}`}})

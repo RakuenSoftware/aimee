@@ -12,7 +12,6 @@ $(OBJDIR)/tests/agent_job_progress_owner.o: server/agent_tasks.c
 	@mkdir -p $(dir $@)
 	$(CC) $(TEST_C_FLAGS) -Ddb1_agent_job_get=fixture_job_get -Ddb1_agent_job_free=fixture_job_free -Ddb1_agent_job_heartbeat_ext=fixture_job_heartbeat_ext -c -o $@ $<
 
-
 # The daemon no longer links DB1's connection lifecycle -- see DB1_SRCS in the
 # Makefile for why. Tests still need it: they open ":memory:" and link the
 # domain objects directly, which is the right way to test a store without
@@ -103,7 +102,7 @@ CONFIG_CLIENT_TEST_OBJS = $(OBJDIR)/config_client.o $(OBJDIR)/config_client_cont
                           $(OBJDIR)/tests/support/config_module_stub.o $(OBJDIR)/session_id.o
 CONFIG_ACCESSOR_OBJS = $(CONFIG_CLIENT_TEST_OBJS)
 # Tests that arrange config through setters the product no longer generates.
-CONFIG_TEST_SETTER_TARGETS = $(addprefix $(TESTPREFIX)/,unit-test-agent unit-test-agent-context-refusal unit-test-calibration unit-test-curator-queue unit-test-delegate-sandbox-image unit-test-guardrails unit-test-kb-http-ingest unit-test-provider-attempt-usage unit-test-reasoning unit-test-roundtable-preset unit-test-server-dispatch unit-test-server-http)
+CONFIG_TEST_SETTER_TARGETS = $(addprefix $(TESTPREFIX)/,unit-test-agent unit-test-agent-context-refusal unit-test-calibration unit-test-curator-queue unit-test-delegate-sandbox-image unit-test-guardrails unit-test-kb-http-ingest unit-test-provider-attempt-usage unit-test-reasoning unit-test-roundtable-pipeline-eval unit-test-server-dispatch unit-test-server-http)
 $(CONFIG_TEST_SETTER_TARGETS): $(OBJDIR)/tests/support/config_test_setters.o
 TESTLINK = @mkdir -p $(dir $@) && $(CC)
 TESTLINK_MIN = @mkdir -p $(dir $@) && $(CC)
@@ -125,21 +124,13 @@ TEST_WORM_OBJS = $(OBJDIR)/modules/audit/audit_worm.o \
                  $(OBJDIR)/platform_random.o \
                  $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS))
 
-.PHONY: unit-test-server-management-tls
-unit-test-server-management-tls: $(TESTPREFIX)/unit-test-server-management-tls
-	$<
-
-$(TESTPREFIX)/unit-test-server-management-tls: $(OBJDIR)/tests/test_server_management_tls.o \
-                                                $(OBJDIR)/server/server_tls.o \
-                                                $(OBJDIR)/cJSON.o \
-                                                $(CORE_CONNECTION_LIB)
-	$(TESTLINK_MIN) -o $@ $^ $(EXTRA_L_FLAGS) -lssl -lcrypto -lpthread
+.PHONY: 
 
 .PHONY: unit-test-server-tls-init-cause
 unit-test-server-tls-init-cause: $(TESTPREFIX)/unit-test-server-tls-init-cause
 	$<
 
-$(TESTPREFIX)/unit-test-server-tls-init-cause: $(OBJDIR)/tests/test_server_tls_init_cause.o \
+$(TESTPREFIX)/unit-test-server-tls-init-cause: $(OBJDIR)/tests/support/suites/suite_server_tls.o $(OBJDIR)/tests/subtests/test_server_tls_init_cause.o $(OBJDIR)/tests/subtests/test_server_management_tls.o $(OBJDIR)/tests/support/log_stub.o \
                                                 $(OBJDIR)/server/server_tls.o \
                                                 $(OBJDIR)/cJSON.o \
                                                 $(CORE_CONNECTION_LIB)
@@ -201,7 +192,7 @@ TEST_CORE_OBJS += $(OBJDIR)/http_content_encoding.o
 TEST_WORKSPACE_OBJS_EXTRA = $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_session_lookup.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/modules/workspace/workspace_turn.o \
 $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentials.o $(OBJDIR)/modules/routing/agent_registry.o $(OBJDIR)/modules/routing/routing.o $(OBJDIR)/tests/support/vault_service_stub.o $(OBJDIR)/tests/support/oauth_tokens_stub.o $(OBJDIR)/server/agent_adapter.o $(OBJDIR)/cmd_describe.o \
                              $(OBJDIR)/server/server_memory.o $(OBJDIR)/server/module_stage_adapters.o \
-                             $(OBJDIR)/server/agent_runtime.o $(OBJDIR)/server/host_original_text.o $(OBJDIR)/server/agent_result_cache.o $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/server/agent_logging.o $(OBJDIR)/server/request_context.o $(OBJDIR)/server/agent_context_budget.o $(OBJDIR)/prompts.o $(OBJDIR)/server/provider_cli_adapter.o $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/server/server_session_capture.o $(OBJDIR)/server/server_session_log.o $(OBJDIR)/server/server_learning_outcome.o $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  $(OBJDIR)/server/cli_claude.o $(OBJDIR)/server/claude_headless.o $(OBJDIR)/server/cli_claude_native.o $(OBJDIR)/server/cli_mistral.o $(OBJDIR)/conversation_context.o $(OBJDIR)/server/provider_catalog.o $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     $(OBJDIR)/server/agent_request_shaping.o $(OBJDIR)/server/agent_policy.o $(OBJDIR)/server/model_sampling.o \
+                             $(OBJDIR)/server/agent_runtime.o $(OBJDIR)/server/host_original_text.o $(OBJDIR)/server/agent_result_cache.o $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/server/agent_logging.o $(OBJDIR)/server/request_context.o $(OBJDIR)/server/agent_context_budget.o $(OBJDIR)/prompts.o $(OBJDIR)/server/provider_cli_adapter.o $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/server/server_session_capture.o $(OBJDIR)/server/server_session_log.o $(OBJDIR)/server/server_learning_outcome.o $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  $(OBJDIR)/server/cli_claude.o $(OBJDIR)/server/claude_headless.o $(OBJDIR)/server/cli_claude_native.o $(OBJDIR)/server/cli_gemini.o $(OBJDIR)/server/gemini_headless.o $(OBJDIR)/server/cli_mistral.o $(OBJDIR)/conversation_context.o $(OBJDIR)/server/provider_catalog.o $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     $(OBJDIR)/server/agent_request_shaping.o $(OBJDIR)/server/agent_policy.o $(OBJDIR)/server/model_sampling.o \
                              $(OBJDIR)/server/agent_tasks.o $(OBJDIR)/modules/benchmarks/agent_eval.o $(OBJDIR)/modules/benchmarks/agent_eval_memory_support.o \
                              $(OBJDIR)/server/agent_coord.o $(OBJDIR)/server/agent_tools.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/module_json_call.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/server/script_runner.o $(OBJDIR)/server/script_rpc.o $(OBJDIR)/server/script_tool_execution.o $(OBJDIR)/toolset.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/tool_schema_sanitizer.o \
                              $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cli_client.o $(OBJDIR)/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli_v1_routes_c.o $(OBJDIR)/cli_v1_routes_d.o $(OBJDIR)/cli_native_bridge.o  $(OBJDIR)/aimee_client.o $(OBJDIR)/http_uds_client.o $(OBJDIR)/aimee_tls.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli_v1_routes_e.o $(OBJDIR)/cli_v1_routes_f.o \
@@ -218,7 +209,7 @@ $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentia
                              $(OBJDIR)/server/token_tracker.o \
                              $(OBJDIR)/server/process_mgr.o \
                              $(OBJDIR)/modules/lsp/lsp_manager.o $(OBJDIR)/modules/lsp/lsp_client.o \
-                             $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o  \
+                             $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o \
                              $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
                              $(OBJDIR)/tests/support/git_cred_inject_stub.o \
                              $(OBJDIR)/modules/gateway/gateway_delegate.o $(OBJDIR)/modules/gateway/gateway_policy.o \
@@ -281,14 +272,14 @@ TEST_MEMORY_TRANSPORT_OBJS = $(OBJDIR)/server/osv_check.o $(OBJDIR)/command_regi
 
 $(TESTPREFIX)/unit-test-guardrails \
 $(TESTPREFIX)/unit-test-agent-apikey $(TESTPREFIX)/unit-test-mcp-native-dispatch \
-$(TESTPREFIX)/unit-test-tool-validation $(TESTPREFIX)/unit-test-mcp-native-surface \
+$(TESTPREFIX)/unit-test-mcp-native-surface \
 $(TESTPREFIX)/unit-test-notes \
 $(TESTPREFIX)/unit-test-delegate-driver $(TESTPREFIX)/unit-test-agent-http: $(TEST_MEMORY_TRANSPORT_OBJS) $(OBJDIR)/modules/translation/aimee_frontend_openai.o
 
 $(TESTPREFIX)/unit-test-guardrails: $(OBJDIR)/db1_client/runtime.o $(OBJDIR)/db1_client/transport.o \
                                       $(OBJDIR)/tests/support/interaction_events_stub.o
 
-$(TESTPREFIX)/unit-test-tool-validation $(TESTPREFIX)/unit-test-mcp-native-surface \
+$(TESTPREFIX)/unit-test-mcp-native-surface \
 $(TESTPREFIX)/unit-test-notes \
 $(TESTPREFIX)/unit-test-delegate-driver $(TESTPREFIX)/unit-test-agent-http: \
     $(OBJDIR)/db1_client/runtime.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/telemetry.o $(OBJDIR)/db1_client/transport.o
@@ -330,7 +321,7 @@ TEST_DATA_OBJS += $(DB1_CLIENT_OBJS) $(BUS_TEST_OBJS) $(OBJDIR)/module_json_call
 # linking both would produce duplicate-symbol errors.
 TEST_DATA_OBJS_MOCK = $(TEST_DATA_OBJS) $(OBJDIR)/tests/support/mock_agent_http.o
 
-TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-test-server-responses-stream $(TESTPREFIX)/unit-test-aimee-responses-stream $(TESTPREFIX)/unit-test-cli-launch $(TESTPREFIX)/unit-test-compute-pool $(TESTPREFIX)/unit-test-postgres-session-transport $(TESTPREFIX)/unit-test-util $(TESTPREFIX)/unit-test-harness-memory-scope $(TESTPREFIX)/unit-test-harness-memory-spill $(TESTPREFIX)/unit-test-harness-memory-audit $(TESTPREFIX)/unit-test-kb-store $(TESTPREFIX)/unit-test-pg-prepare-classification $(TESTPREFIX)/unit-test-schema-subst $(TESTPREFIX)/unit-test-code-index-ops $(TESTPREFIX)/unit-test-code-project-lifecycle $(TESTPREFIX)/unit-test-curator-version $(TESTPREFIX)/unit-test-curator-invalidate $(TESTPREFIX)/unit-test-curator-notify $(TESTPREFIX)/unit-test-curator-queue $(TESTPREFIX)/unit-test-curator-pipeline-sched $(TESTPREFIX)/unit-test-curator-custom-stages $(TESTPREFIX)/unit-test-pgvec $(TESTPREFIX)/unit-test-rules $(TESTPREFIX)/unit-test-delegate-sandbox-image \
+TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-test-server-responses-stream  $(TESTPREFIX)/unit-test-cli-launch $(TESTPREFIX)/unit-test-compute-pool $(TESTPREFIX)/unit-test-postgres-session-transport $(TESTPREFIX)/unit-test-util   $(TESTPREFIX)/unit-test-harness-memory-audit $(TESTPREFIX)/unit-test-kb-store $(TESTPREFIX)/unit-test-pg-prepare-classification $(TESTPREFIX)/unit-test-schema-subst $(TESTPREFIX)/unit-test-code-index-ops $(TESTPREFIX)/unit-test-code-project-lifecycle   $(TESTPREFIX)/unit-test-curator-notify $(TESTPREFIX)/unit-test-curator-queue  $(TESTPREFIX)/unit-test-curator-custom-stages $(TESTPREFIX)/unit-test-pgvec $(TESTPREFIX)/unit-test-rules $(TESTPREFIX)/unit-test-delegate-sandbox-image \
  $(TESTPREFIX)/unit-test-session-degraded-notice $(TESTPREFIX)/unit-test-kb-http-json $(TESTPREFIX)/unit-test-kb-http-common \
                $(TESTPREFIX)/unit-test-cmd-hooks-scope \
                $(TESTPREFIX)/unit-test-agent \
@@ -339,33 +330,27 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-provider-cli-adapter \
                $(TESTPREFIX)/unit-test-acp-server \
                $(TESTPREFIX)/unit-test-toolset-thread-scope \
-               $(TESTPREFIX)/unit-test-workspace-provider-container \
                $(TESTPREFIX)/unit-test-mcp-native-surface \
                $(TESTPREFIX)/unit-test-module-native-tools \
                $(TESTPREFIX)/unit-test-mcp-native-dispatch \
                $(TESTPREFIX)/unit-test-server-mcp-project \
                $(TESTPREFIX)/unit-test-extractors \
-               $(TESTPREFIX)/unit-test-roundtable-preset \
                $(TESTPREFIX)/unit-test-roundtable-seat-resolve \
                $(TESTPREFIX)/unit-test-audit-worm \
                $(TESTPREFIX)/unit-test-audit-action \
                $(TESTPREFIX)/unit-test-audit-action-log \
-               $(TESTPREFIX)/unit-test-audit-ledger \
                $(TESTPREFIX)/unit-test-git-oauth-device \
                $(TESTPREFIX)/unit-test-git-oauth-gh \
                $(TESTPREFIX)/unit-test-git-oauth-github \
                $(TESTPREFIX)/unit-test-git-org-repos \
                $(TESTPREFIX)/unit-test-self-update \
-               $(TESTPREFIX)/unit-test-audit-worm-chain \
                $(TESTPREFIX)/unit-test-kb-audit-worm \
                $(TESTPREFIX)/unit-test-msg-session-key \
                $(TESTPREFIX)/unit-test-gateway-mutate \
                $(TESTPREFIX)/unit-test-gateway-mutate-wire \
-               $(TESTPREFIX)/unit-test-tool-output-cap \
                $(TESTPREFIX)/unit-test-ingress-preinject \
                $(TESTPREFIX)/unit-test-ingress-receipt-order \
                $(TESTPREFIX)/unit-test-code-span \
-               $(TESTPREFIX)/unit-test-code-match \
                $(TESTPREFIX)/unit-test-ir-module-plan \
                $(TESTPREFIX)/unit-test-attention-guard \
                $(TESTPREFIX)/unit-test-workspace-hook-scope \
@@ -375,7 +360,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-session-worktree-key \
                $(TESTPREFIX)/unit-test-codex-auth \
                $(TESTPREFIX)/unit-test-code-audit \
-               $(TESTPREFIX)/unit-test-code-audit-graph \
                $(TESTPREFIX)/unit-test-cochange \
                $(TESTPREFIX)/unit-test-cron-runtime \
                $(TESTPREFIX)/unit-test-index \
@@ -388,31 +372,20 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-graph-scoring \
                $(TESTPREFIX)/unit-test-code-projection \
                $(TESTPREFIX)/unit-test-entity-nodes \
-               $(TESTPREFIX)/unit-test-memory-lanes \
                $(TESTPREFIX)/unit-test-workspace \
                $(TESTPREFIX)/unit-test-cross-repo-deps \
-               $(TESTPREFIX)/unit-test-cross-repo-stats \
-               $(TESTPREFIX)/unit-test-cross-repo-deps-orch \
                $(TESTPREFIX)/unit-test-cross-repo-acceptance \
-               $(TESTPREFIX)/unit-test-cross-repo-identity \
-               $(TESTPREFIX)/unit-test-cross-repo-route \
-               $(TESTPREFIX)/unit-test-cross-repo-build \
-               $(TESTPREFIX)/unit-test-cross-repo-review \
                $(TESTPREFIX)/unit-test-turn-integrity \
                $(TESTPREFIX)/unit-test-turn-registry \
- $(TESTPREFIX)/unit-test-extractors-extra \
-               $(TESTPREFIX)/unit-test-git-pr-ci-grade $(TESTPREFIX)/unit-test-sweep-logic $(TESTPREFIX)/unit-test-sweep-scope $(TESTPREFIX)/unit-test-sweep-parse \
-               $(TESTPREFIX)/unit-test-css-analyze $(TESTPREFIX)/unit-test-css-graph $(TESTPREFIX)/unit-test-css-insights $(TESTPREFIX)/unit-test-css-oracle $(TESTPREFIX)/unit-test-css-render-oracle $(TESTPREFIX)/unit-test-css-migration $(TESTPREFIX)/unit-test-css-render $(TESTPREFIX)/unit-test-css-render-cmd \
+               $(TESTPREFIX)/unit-test-git-pr-ci-grade $(TESTPREFIX)/unit-test-sweep-logic \
+               $(TESTPREFIX)/unit-test-css-analyze $(TESTPREFIX)/unit-test-css-graph     $(TESTPREFIX)/unit-test-css-render-cmd \
                $(TESTPREFIX)/unit-test-server-session-pools \
                $(TESTPREFIX)/unit-test-presence \
                $(TESTPREFIX)/unit-test-cli-provider \
                $(TESTPREFIX)/unit-test-dashboard \
-               $(TESTPREFIX)/unit-test-log $(TESTPREFIX)/unit-test-server-error-kind \
-               $(TESTPREFIX)/unit-test-aimee-home \
+                $(TESTPREFIX)/unit-test-server-error-kind \
                $(TESTPREFIX)/unit-test-workflow \
-               $(TESTPREFIX)/unit-test-wfe-sliced-build \
                $(TESTPREFIX)/unit-test-wfe-failure-taxonomy \
-               $(TESTPREFIX)/unit-test-wfe-gate-reject \
                $(TESTPREFIX)/unit-test-wfe-manager-blocks \
                $(TESTPREFIX)/unit-test-wfe-externalization \
                $(TESTPREFIX)/unit-test-tool-egress \
@@ -421,15 +394,11 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-web-search-fusion \
                $(TESTPREFIX)/unit-test-web-search-breaker \
                $(TESTPREFIX)/unit-test-dependency-breaker \
-               $(TESTPREFIX)/unit-test-kb-rrf-purity \
                $(TESTPREFIX)/unit-test-wfe-router \
                $(TESTPREFIX)/unit-test-wfe-router-catalog \
                $(TESTPREFIX)/unit-test-wfe-autonomous-route \
-               $(TESTPREFIX)/unit-test-wfe-native-gate \
                $(TESTPREFIX)/unit-test-wfe-enforce \
                $(TESTPREFIX)/unit-test-wfe-advance \
-               $(TESTPREFIX)/unit-test-aimee-ir \
-               $(TESTPREFIX)/unit-test-ir-session-event \
                $(TESTPREFIX)/unit-test-ir-request-codec \
                $(TESTPREFIX)/unit-test-agent-request-controls \
                $(TESTPREFIX)/unit-test-delegate-result-envelope \
@@ -442,46 +411,35 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                               $(TESTPREFIX)/unit-test-canonical-cancel-compute \
                $(TESTPREFIX)/unit-test-ir-legacy-parity \
                $(TESTPREFIX)/unit-test-agent-request-build \
-               $(TESTPREFIX)/unit-test-ir-crossproto-egress \
-               $(TESTPREFIX)/unit-test-aimee-ir-rescue \
                $(TESTPREFIX)/unit-test-agent-result-cache \
                $(TESTPREFIX)/unit-test-agent-usage-audit \
                $(TESTPREFIX)/unit-test-agent-ir-parse \
                $(TESTPREFIX)/unit-test-agent-structured-rescue \
                $(TESTPREFIX)/unit-test-responses-parity \
-               $(TESTPREFIX)/unit-test-ir-shadow-response \
                $(TESTPREFIX)/unit-test-shadow-mirror \
-               $(TESTPREFIX)/unit-test-aimee-ir-metrics \
                $(TESTPREFIX)/unit-test-aimee-frontend \
-               $(TESTPREFIX)/unit-test-aimee-backend \
-               $(TESTPREFIX)/unit-test-aimee-backend-bedrock \
-               $(TESTPREFIX)/unit-test-aimee-tool-choice \
                $(TESTPREFIX)/unit-test-kb-bedrock-dispatch \
                $(TESTPREFIX)/unit-test-kb-http-client \
                $(TESTPREFIX)/unit-test-vault-kms \
                $(TESTPREFIX)/unit-test-aimee-ir-serve \
                $(TESTPREFIX)/unit-test-openai-ingress-ir \
-               $(TESTPREFIX)/unit-test-aimee-ir-session \
                $(TESTPREFIX)/unit-test-aimee-ir-stream \
                $(TESTPREFIX)/unit-test-aimee-converse-stream \
                $(TESTPREFIX)/unit-test-workflow-gate-caps \
                $(TESTPREFIX)/unit-test-cli-profile \
                $(TESTPREFIX)/unit-test-cmd-profile \
                $(TESTPREFIX)/unit-test-index-investigate-status \
-               $(TESTPREFIX)/unit-test-kb-client-index \
                $(TESTPREFIX)/unit-test-kb-client-index-remote \
                $(TESTPREFIX)/unit-test-server-code-index-batch \
-               $(TESTPREFIX)/unit-test-kb-client-docs \
                $(TESTPREFIX)/unit-test-kb-client-search \
                $(TESTPREFIX)/unit-test-mcp-memory-answer \
                $(TESTPREFIX)/unit-test-agent-memory-transport \
-               $(TESTPREFIX)/unit-test-kb-rules-transport \
                $(TESTPREFIX)/unit-test-session-memory-transport \
                $(TESTPREFIX)/unit-test-mcp-directive-transport \
                $(TESTPREFIX)/unit-test-kb-client-memory \
                $(TESTPREFIX)/unit-test-kb-graph \
                $(TESTPREFIX)/unit-test-kb-rrf \
-               $(TESTPREFIX)/unit-test-kb-graph-analytics $(TESTPREFIX)/unit-test-lessons-cite-tracker $(TESTPREFIX)/unit-test-lessons-reflect $(TESTPREFIX)/unit-test-lessons-actuate $(TESTPREFIX)/unit-test-lessons-session-capture $(TESTPREFIX)/unit-test-kb-doc-hash \
+               $(TESTPREFIX)/unit-test-kb-graph-analytics $(TESTPREFIX)/unit-test-lessons-cite-tracker $(TESTPREFIX)/unit-test-lessons-reflect $(TESTPREFIX)/unit-test-lessons-session-capture $(TESTPREFIX)/unit-test-kb-doc-hash \
                $(TESTPREFIX)/unit-test-prompt-sanitizer \
                $(TESTPREFIX)/unit-test-bus-flow \
                $(TESTPREFIX)/unit-test-module-runtime \
@@ -493,17 +451,13 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-store-code-audit \
                $(TESTPREFIX)/unit-test-bus-guardrail-durability \
                $(TESTPREFIX)/unit-test-mcp-git \
-               $(TESTPREFIX)/unit-test-agent \
                $(TESTPREFIX)/unit-test-guardrails-blast-radius \
                $(TESTPREFIX)/unit-test-code-collect \
                $(TESTPREFIX)/unit-test-server-conn-accept \
                $(TESTPREFIX)/unit-test-server-memory-benchmark \
                $(TESTPREFIX)/unit-test-agent-admission \
-               $(TESTPREFIX)/unit-test-provider-catalog \
                $(TESTPREFIX)/unit-test-cmd-core \
-               $(TESTPREFIX)/unit-test-client-integrations \
                $(TESTPREFIX)/unit-test-git-verify-select \
-               $(TESTPREFIX)/unit-test-git-verify-contract \
                $(TESTPREFIX)/unit-test-cli-mcp-serve \
                $(TESTPREFIX)/unit-test-cli-index-bootstrap \
                $(TESTPREFIX)/unit-test-server-mcp-roundtable \
@@ -515,14 +469,11 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-aimee-client \
                $(TESTPREFIX)/unit-test-cli-remote \
                $(TESTPREFIX)/unit-test-util-url \
-               $(TESTPREFIX)/unit-test-mirror-sync-wire \
                $(TESTPREFIX)/unit-test-delivery-target \
-               $(TESTPREFIX)/unit-test-embed-result \
                $(TESTPREFIX)/unit-test-kb-sidecar-admission \
                $(TESTPREFIX)/unit-test-mcp-gateway-tools \
                $(TESTPREFIX)/unit-test-report-enrichment \
                $(TESTPREFIX)/unit-test-kb-client-cache \
-               $(TESTPREFIX)/unit-test-openai-runs-store \
                $(TESTPREFIX)/unit-test-cli-argspec \
                $(TESTPREFIX)/unit-test-cli-http-transport \
                $(TESTPREFIX)/unit-test-cli-chat-ir \
@@ -531,22 +482,17 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-anchor-snapshot \
                $(TESTPREFIX)/unit-test-edit-anchored \
                $(TESTPREFIX)/unit-test-hashline-gate \
-               $(TESTPREFIX)/unit-test-workspace-provider \
                $(TESTPREFIX)/unit-test-workspace-handle \
                $(TESTPREFIX)/unit-test-forge-credentials \
                $(TESTPREFIX)/unit-test-forge-app-token \
-               $(TESTPREFIX)/unit-test-workspace-mirror \
                $(TESTPREFIX)/unit-test-workspace-client-base \
-               $(TESTPREFIX)/unit-test-workspace-provider-detached \
                $(TESTPREFIX)/unit-test-cli-kb-smoke \
                $(TESTPREFIX)/unit-test-peer-client \
-               $(TESTPREFIX)/unit-test-core-connect-budget \
                $(TESTPREFIX)/unit-test-kb-sidecar-identity \
                $(TESTPREFIX)/unit-test-synthesis-mtls-client \
                $(TESTPREFIX)/unit-test-http-send-guard \
                $(TESTPREFIX)/unit-test-http-response-framing \
                $(TESTPREFIX)/unit-test-workspace-scope \
-               $(TESTPREFIX)/unit-test-workspace-migration \
                $(TESTPREFIX)/unit-test-webuser-runtime \
                $(TESTPREFIX)/unit-test-workspace-turn \
                $(TESTPREFIX)/unit-test-db1-agent-job-list \
@@ -562,17 +508,11 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-anthropic-http-p2c \
                $(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c \
                $(TESTPREFIX)/unit-test-gateway-policy \
-               $(TESTPREFIX)/unit-test-gw-response-registry $(TESTPREFIX)/unit-test-response-completion-stage \
+                $(TESTPREFIX)/unit-test-response-completion-stage \
                $(TESTPREFIX)/unit-test-response-governance-stage \
-               $(TESTPREFIX)/unit-test-gw-orchestration-seam \
                $(TESTPREFIX)/unit-test-gw-orch-delegates \
-               $(TESTPREFIX)/unit-test-gw-orch-workflows \
                $(TESTPREFIX)/unit-test-gateway-p4-delegate \
-               $(TESTPREFIX)/unit-test-deploy-apply \
-               $(TESTPREFIX)/unit-test-cli-v1-subcommands \
-               $(TESTPREFIX)/unit-test-cli-v1-poll-deadline \
                $(TESTPREFIX)/unit-test-events \
-               $(TESTPREFIX)/unit-test-file-ref \
                $(TESTPREFIX)/unit-test-role-templates \
                $(TESTPREFIX)/unit-test-skill \
                $(TESTPREFIX)/unit-test-web-search \
@@ -582,9 +522,7 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-provider-client \
                $(TESTPREFIX)/unit-test-kb-curator-provider \
                $(TESTPREFIX)/unit-test-kb-curator-llm \
-               $(TESTPREFIX)/unit-test-reasoning-cap \
                $(TESTPREFIX)/unit-test-request-context \
-               $(TESTPREFIX)/unit-test-response-dedup \
                $(TESTPREFIX)/unit-test-anthropic-shape \
                $(TESTPREFIX)/unit-test-delegate-token-budget \
                $(TESTPREFIX)/unit-test-delegate-context-shed \
@@ -600,24 +538,14 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-mcp-memory-gate \
                $(TESTPREFIX)/unit-test-embedding-dim \
                $(TESTPREFIX)/unit-test-ontology-evolution \
-               $(TESTPREFIX)/unit-test-decision-log \
                $(TESTPREFIX)/unit-test-http-retry \
                $(TESTPREFIX)/unit-test-sandbox \
                $(TESTPREFIX)/unit-test-slop-detect \
                $(TESTPREFIX)/unit-test-vault-principal \
                $(TESTPREFIX)/unit-test-vault-crypto \
-               $(TESTPREFIX)/unit-test-vault-kek-check \
                $(TESTPREFIX)/unit-test-vault-reseal-receipt \
-               $(TESTPREFIX)/unit-test-vault-witness-record \
-               $(TESTPREFIX)/unit-test-vault-witness-merkle \
                $(TESTPREFIX)/unit-test-vault-witness-checkpoint \
-               $(TESTPREFIX)/unit-test-vault-witness-export \
-               $(TESTPREFIX)/unit-test-vault-witness-verify \
-               $(TESTPREFIX)/unit-test-vault-witness-signer \
-               $(TESTPREFIX)/unit-test-vault-witness-proof \
                $(TESTPREFIX)/unit-test-vault-witness-offline \
-               $(TESTPREFIX)/unit-test-witness-tamper-scenarios \
-               $(TESTPREFIX)/unit-test-witness-offline-fuzz \
                $(TESTPREFIX)/unit-test-witness-gate-race \
                $(TESTPREFIX)/unit-test-vault-mutation-budget \
                $(TESTPREFIX)/unit-test-vault-reseal-orchestrator \
@@ -625,16 +553,12 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-vault-kek-cache \
                $(TESTPREFIX)/unit-test-vault-store \
                $(TESTPREFIX)/unit-test-vault-seam \
-               $(TESTPREFIX)/unit-test-vault-local-status \
                $(TESTPREFIX)/unit-test-vault-operator-status-runtime \
                $(TESTPREFIX)/unit-test-kb-vault-operator-status \
-               $(TESTPREFIX)/unit-test-kb-vault-operator-mutation \
                $(TESTPREFIX)/unit-test-kb-vault-operator-choreography \
                $(TESTPREFIX)/unit-test-kb-vault-operator-runtime \
                $(TESTPREFIX)/unit-test-kb-vault-protected-secret \
                $(TESTPREFIX)/unit-test-kb-vault-activation-latch \
-               $(TESTPREFIX)/unit-test-kb-vault-tpm-runtime-lock \
-               $(TESTPREFIX)/unit-test-vault-maintenance-guard \
                $(TESTPREFIX)/unit-test-vault-d3b-custody \
                $(TESTPREFIX)/unit-test-vault-provider-credential \
                $(TESTPREFIX)/unit-test-kb-vault-key-use \
@@ -651,33 +575,26 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-vault-create-once \
                $(TESTPREFIX)/unit-test-vault-generation-retirement \
                $(TESTPREFIX)/unit-test-vault-fenced-use \
-               $(TESTPREFIX)/unit-test-vault-local-use \
-               $(TESTPREFIX)/unit-test-vault-master-rotate \
                $(TESTPREFIX)/unit-test-vault-seal \
-               $(TESTPREFIX)/unit-test-vault-tpm2-stub \
                $(TESTPREFIX)/unit-test-git-forge-vault \
                $(TESTPREFIX)/unit-test-git-host-resolve \
                $(TESTPREFIX)/unit-test-git-pr-stage \
                $(TESTPREFIX)/unit-test-git-pr-failures-log \
                $(TESTPREFIX)/unit-test-git-cred-inject \
                $(TESTPREFIX)/unit-test-git-ssh-agent \
-               $(TESTPREFIX)/unit-test-webchat-git-leak \
                $(TESTPREFIX)/unit-test-git-project \
                $(TESTPREFIX)/unit-test-git-ops \
                $(TESTPREFIX)/unit-test-webuser-editor \
                $(TESTPREFIX)/unit-test-vault-bootstrap \
                $(TESTPREFIX)/unit-test-vault-bootstrap-privilege \
                $(TESTPREFIX)/unit-test-aimee-tls-clientcert \
-               $(TESTPREFIX)/unit-test-aimee-tls-pin \
                $(TESTPREFIX)/unit-test-vault-server-key \
                $(TESTPREFIX)/unit-test-vault-capability \
                $(TESTPREFIX)/unit-test-agent-key-import \
                $(TESTPREFIX)/unit-test-vault-audit \
                $(TESTPREFIX)/unit-test-server-vault-gate \
                $(TESTPREFIX)/unit-test-server-cert-grant \
-               $(TESTPREFIX)/unit-test-cmd-session \
                $(TESTPREFIX)/unit-test-model-registry \
-               $(TESTPREFIX)/unit-test-models-dev $(TESTPREFIX)/unit-test-agent-tier-lint \
                $(TESTPREFIX)/unit-test-p3b-spend \
                $(TESTPREFIX)/unit-test-model-provider \
                $(TESTPREFIX)/unit-test-delegate-driver \
@@ -690,10 +607,8 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-proxy-bootstrap \
                $(TESTPREFIX)/unit-test-agent-business-ir \
                $(TESTPREFIX)/unit-test-agent-max-turns \
-               $(TESTPREFIX)/unit-test-provider-settable \
                $(TESTPREFIX)/unit-test-json-fluent \
                $(TESTPREFIX)/unit-test-server-memory-setup \
-               $(TESTPREFIX)/unit-test-tool-validation \
                $(TESTPREFIX)/unit-test-agent-runtime-messages \
                $(TESTPREFIX)/unit-test-runtime-hint-summary \
                $(TESTPREFIX)/unit-test-minimax-tool-call-args \
@@ -701,22 +616,17 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-delegate-exit-classify \
                $(TESTPREFIX)/unit-test-agent-parallel \
                $(TESTPREFIX)/unit-test-server-cli-oauth \
-               $(TESTPREFIX)/unit-test-workspace-manifest \
                $(TESTPREFIX)/unit-test-lsp \
                $(TESTPREFIX)/unit-test-context-discover \
                $(TESTPREFIX)/unit-test-cli-session \
-               $(TESTPREFIX)/unit-test-cli-session-pty \
                $(TESTPREFIX)/unit-test-cli-codex \
                $(TESTPREFIX)/unit-test-cli-codex-io \
                $(TESTPREFIX)/unit-test-delegate-backend \
-               $(TESTPREFIX)/unit-test-delegate-backend-docker \
                $(TESTPREFIX)/unit-test-session-compact \
                $(TESTPREFIX)/unit-test-embedder-catalog \
                $(TESTPREFIX)/unit-test-agent-list-handler \
                $(TESTPREFIX)/unit-test-rounds-to-resume \
-               $(TESTPREFIX)/unit-test-session-compact-focused \
                $(TESTPREFIX)/unit-test-otel \
-               $(TESTPREFIX)/unit-test-collab-rules \
                $(TESTPREFIX)/unit-test-oauth-pkce \
                $(TESTPREFIX)/unit-test-subject-grammar \
                $(TESTPREFIX)/unit-test-kb-http-grants \
@@ -728,13 +638,11 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-oauth-reauth \
                $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics \
                $(TESTPREFIX)/unit-test-mcp-client \
-               $(TESTPREFIX)/unit-test-mcp-client-sse \
                $(TESTPREFIX)/unit-test-mcp-client-integration \
                $(TESTPREFIX)/unit-test-mcp-client-registry \
                $(TESTPREFIX)/unit-test-osv-check \
                $(TESTPREFIX)/unit-test-plugin-c-hook \
                $(TESTPREFIX)/unit-test-dogfood \
-               $(TESTPREFIX)/unit-test-session-start-util \
                $(TESTPREFIX)/unit-test-learning-memory-transport \
                $(TESTPREFIX)/unit-test-memory-reference-transport \
                $(TESTPREFIX)/unit-test-server-memory-get \
@@ -751,7 +659,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-server-facts-transport \
                $(TESTPREFIX)/unit-test-server-memory-domain \
                $(TESTPREFIX)/unit-test-server-prospective \
-               $(TESTPREFIX)/unit-test-learning-eval-synthesis \
                $(TESTPREFIX)/unit-test-approach-memory \
                $(TESTPREFIX)/unit-test-learning-attribution \
                $(TESTPREFIX)/unit-test-policy-arms \
@@ -763,7 +670,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-http-routes \
                $(TESTPREFIX)/unit-test-kb-scope \
                $(TESTPREFIX)/unit-test-kb-identity \
-               $(TESTPREFIX)/unit-test-kb-identity-resolve \
                $(TESTPREFIX)/unit-test-kb-ingress \
                $(TESTPREFIX)/unit-test-kb-oidc-jwks \
                $(TESTPREFIX)/unit-test-kb-tenancy-shim-guard \
@@ -778,13 +684,12 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-kb-releases-db \
                $(TESTPREFIX)/unit-test-kb-ingest-format \
                $(TESTPREFIX)/unit-test-kb-document-inspector \
-               $(TESTPREFIX)/unit-test-kb-ingest-worker-cap \
                $(TESTPREFIX)/unit-test-kb-dense-vector-scope \
                $(TESTPREFIX)/unit-test-mcp-roundtable-contract \
                $(TESTPREFIX)/unit-test-mcp-delegate-contract \
+               $(TESTPREFIX)/unit-test-mcp-git-args-contract \
                $(TESTPREFIX)/unit-test-server-mcp-delegate \
                $(TESTPREFIX)/unit-test-server-mcp-git-scope \
-               $(TESTPREFIX)/unit-test-workspace-prune-dead \
                $(TESTPREFIX)/unit-test-workspace-add-idempotent \
                $(TESTPREFIX)/unit-test-kb-doc-pdf \
                $(TESTPREFIX)/unit-test-kb-http-ingest \
@@ -806,16 +711,13 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-reasoning \
                $(TESTPREFIX)/unit-test-bandit \
                $(TESTPREFIX)/unit-test-learning-application \
-               $(TESTPREFIX)/unit-test-planner \
                $(TESTPREFIX)/unit-test-roadmap \
                $(TESTPREFIX)/unit-test-kb-mdl \
                $(TESTPREFIX)/unit-test-trigger \
                $(TESTPREFIX)/unit-test-kb-mining \
                $(TESTPREFIX)/unit-test-corpus-structural \
                $(TESTPREFIX)/unit-test-corpus-jobs \
-               $(TESTPREFIX)/unit-test-corpus-terms-gaps \
                $(TESTPREFIX)/unit-test-kb-maintenance \
-               $(TESTPREFIX)/unit-test-delegate-dispatch-reliability \
                $(TESTPREFIX)/unit-test-curator-code-unit \
                $(TESTPREFIX)/unit-test-curator-resolve-entities \
                $(TESTPREFIX)/unit-test-curator-index-narrative \
@@ -823,33 +725,25 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-curator-contradictions \
                $(TESTPREFIX)/unit-test-curator-index-code-unit \
                $(TESTPREFIX)/unit-test-curator-link-artifacts \
-               $(TESTPREFIX)/unit-test-curator-serve \
                $(TESTPREFIX)/unit-test-curator-pipeline \
                $(TESTPREFIX)/unit-test-curator-judge \
                $(TESTPREFIX)/unit-test-kb-surprising-judge \
-               $(TESTPREFIX)/unit-test-curator-synthesize \
                $(TESTPREFIX)/unit-test-kb-reflection \
-               $(TESTPREFIX)/unit-test-curator-promote \
                $(TESTPREFIX)/unit-test-obs-bus-module-concurrency \
                $(TESTPREFIX)/unit-test-tool-args-coerce \
-               $(TESTPREFIX)/unit-test-tool-schema-sanitizer \
                $(TESTPREFIX)/unit-test-toolset \
                $(TESTPREFIX)/unit-test-db1-git-ownership-client \
                $(TESTPREFIX)/unit-test-db1-conversation-client $(TESTPREFIX)/unit-test-db1-agent-job-observation \
                $(TESTPREFIX)/unit-test-db1-source-deadlines \
                $(TESTPREFIX)/unit-test-db1-original-input-client \
                $(TESTPREFIX)/unit-test-host-original-text \
-               $(TESTPREFIX)/unit-test-server-http \
-               $(TESTPREFIX)/unit-test-server-native-primitive \
                $(TESTPREFIX)/unit-test-web-search-fuse \
                $(TESTPREFIX)/unit-test-trajectory-batch \
                $(TESTPREFIX)/unit-test-server-mgmt-status \
                $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client \
                $(TESTPREFIX)/unit-test-server-write-tier-db1 \
                $(TESTPREFIX)/unit-test-bus-shutdown-race \
-               $(TESTPREFIX)/unit-test-bus-audit-replay \
                $(TESTPREFIX)/unit-test-bus-audit-replay-tool \
-               $(TESTPREFIX)/unit-test-bus-audit-retention \
                $(TESTPREFIX)/unit-test-bus-capture-gaps \
                $(TESTPREFIX)/unit-test-instance-identity \
                $(TESTPREFIX)/unit-test-execution-policy-bus \
@@ -871,34 +765,22 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-aws-auth \
                $(TESTPREFIX)/unit-test-org-model-catalog-target \
                $(TESTPREFIX)/unit-test-kb-mgmt-endpoint \
-               $(TESTPREFIX)/unit-test-kb-mgmt-status \
-               $(TESTPREFIX)/unit-test-kb-mgmt-status-listener \
                $(TESTPREFIX)/unit-test-server-mgmt-token \
                $(TESTPREFIX)/unit-test-server-mgmt-endpoint \
-               $(TESTPREFIX)/unit-test-server-mgmt-read \
                $(TESTPREFIX)/unit-test-server-mgmt-read-source \
-               $(TESTPREFIX)/unit-test-server-mgmt-read-endpoint \
-               $(TESTPREFIX)/unit-test-kb-mgmt-token \
-               $(TESTPREFIX)/unit-test-kb-identity-token \
                $(TESTPREFIX)/unit-test-workspace-scan-indexed \
                $(TESTPREFIX)/unit-test-server-active-project \
                $(TESTPREFIX)/unit-test-kb-login-throttle \
                $(TESTPREFIX)/unit-test-server-identity-token \
-               $(TESTPREFIX)/unit-test-server-management-tls \
                $(TESTPREFIX)/unit-test-server-tls-init-cause \
-               $(TESTPREFIX)/unit-test-kb-mgmt-status-authority \
                $(TESTPREFIX)/unit-test-kb-management-health-exchange \
-               $(TESTPREFIX)/unit-test-kb-mgmt-status-client \
                $(TESTPREFIX)/unit-test-kb-management-runtime \
                $(TESTPREFIX)/unit-test-kb-http-servers-health \
                $(TESTPREFIX)/unit-test-kb-management-action \
                $(TESTPREFIX)/unit-test-aws-eventstream
 TEST_TARGETS += $(TESTPREFIX)/unit-test-command-registry
 TEST_TARGETS += $(TESTPREFIX)/unit-test-module-commands $(TESTPREFIX)/unit-test-trajectory-screen
-TEST_TARGETS += $(TESTPREFIX)/unit-test-memory-source-ref-provenance \
-                $(TESTPREFIX)/unit-test-module-source-ref \
-                $(TESTPREFIX)/unit-test-memory-reference-transport \
-                $(TESTPREFIX)/unit-test-learning-memory-transport
+TEST_TARGETS += $(TESTPREFIX)/unit-test-memory-source-ref-provenance
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-ready
 TEST_TARGETS += $(TESTPREFIX)/unit-test-db1-store-probe
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-dispatch
@@ -933,8 +815,6 @@ TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-status-custody \
                 $(TESTPREFIX)/unit-test-kb-mgmt-status-provision \
                 $(TESTPREFIX)/unit-test-management-status-runtime
 TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-workload-wire \
-                $(TESTPREFIX)/unit-test-kb-workload-proof \
-                $(TESTPREFIX)/unit-test-kb-workload-jwt \
                 $(TESTPREFIX)/unit-test-kb-workload-helper-posix \
                 $(TESTPREFIX)/unit-test-kb-workload-provider
 TEST_TARGETS += $(TESTPREFIX)/unit-test-management-client-instance
@@ -946,7 +826,6 @@ TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-token-authority
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-write-tier
 TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-identity-token-authority
 TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-token-authority-ipc
-TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-jwks-publication
 TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-offline-hardening
 TEST_TARGETS += $(TESTPREFIX)/unit-test-communication
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-proxy-bound
@@ -983,8 +862,8 @@ $(TESTPREFIX)/unit-test-server-session-identity: $(OBJDIR)/tests/test_server_ses
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lcrypto -lm
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-transcript-archive
-$(TESTPREFIX)/unit-test-cli-transcript-archive: $(OBJDIR)/tests/test_cli_transcript_archive.o $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS)
+$(TESTPREFIX)/unit-test-cli-transcript-archive: $(OBJDIR)/tests/support/suites/suite_core_utils_b.o $(OBJDIR)/tests/subtests/test_cli_transcript_archive.o $(OBJDIR)/tests/subtests/test_governance_bus_bridge.o $(OBJDIR)/tests/subtests/test_mirror_sync_wire.o $(OBJDIR)/tests/subtests/test_embed_result.o $(OBJDIR)/tests/subtests/test_deploy_apply.o $(OBJDIR)/tests/subtests/test_session_start_util.o $(OBJDIR)/cJSON.o
+	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm -lpthread
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-native-bridge
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-cli
@@ -1018,10 +897,7 @@ $(TESTPREFIX)/unit-test-server-native-runtime: $(OBJDIR)/tests/test_server_nativ
     $(OBJDIR)/platform_random.o $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS)) $(CORE_CONNECTION_LIB)
 	$(TESTLINK_MIN) -o $@ $^ $(EXTRA_L_FLAGS) -lpthread -lcrypto -lm
 
-TEST_TARGETS += $(TESTPREFIX)/unit-test-governance-bus-bridge
 $(OBJDIR)/tests/test_governance_bus_bridge.o: server/module_stage_adapters.c
-$(TESTPREFIX)/unit-test-governance-bus-bridge: $(OBJDIR)/tests/test_governance_bus_bridge.o $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS)
 
 # C stand-ins for five Go module handlers, so C core tests can exercise the code
 # that calls those modules without a ring and a module process. They are test
@@ -1103,9 +979,9 @@ $(CORE_LIB_LINKED_EXTRAS): | $(CORE_CODEC_LIB) $(CORE_CONNECTION_LIB)
 unit-test-communication: $(TESTPREFIX)/unit-test-communication
 	$<
 
-$(TESTPREFIX)/unit-test-communication: $(OBJDIR)/tests/test_communication.o \
+$(TESTPREFIX)/unit-test-communication: $(OBJDIR)/tests/support/suites/suite_communication.o $(OBJDIR)/tests/subtests/test_communication.o $(OBJDIR)/tests/subtests/test_core_connect_budget.o \
                                         $(CORE_CONNECTION_LIB)
-	$(TESTLINK_MIN) -o $@ $^ $(EXTRA_L_FLAGS) -lssl -lcrypto
+	$(TESTLINK) -o $@ $^ $(L_MINIMAL) -lssl -lcrypto
 
 # CI can split the suite across independent runners without changing the local
 # contract: the defaults still build and execute every test in one invocation.
@@ -1145,7 +1021,9 @@ TEST_TARGETS += $(TESTPREFIX)/unit-test-tool-source-scope
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-owned-guard
 TEST_TARGETS += $(TESTPREFIX)/unit-test-mcp-source-discovery
 
-ifeq ($(UNIT_TEST_SHARD_COUNT),1)
+ifeq ($(AIMEE_TEST_PG),1)
+UNIT_TEST_TARGETS := $(shell python3 -I ../scripts/filter_pg_unit_tests.py tests/Rules.mk $(UNIT_TEST_SHARD_COUNT) $(UNIT_TEST_SHARD_INDEX) $(TEST_TARGETS))
+else ifeq ($(UNIT_TEST_SHARD_COUNT),1)
 UNIT_TEST_TARGETS := $(TEST_TARGETS)
 else
 UNIT_TEST_TARGETS := $(shell printf '%s\n' $(TEST_TARGETS) | \
@@ -1300,17 +1178,10 @@ $(TESTPREFIX)/unit-test-util: $(OBJDIR)/tests/test_util.o $(OBJDIR)/util.o $(OBJ
                      $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-
-$(TESTPREFIX)/unit-test-harness-memory-spill: $(OBJDIR)/tests/test_harness_memory_spill.o $(OBJDIR)/harness_memory_spill.o $(OBJDIR)/harness_memory_common.o $(OBJDIR)/aimee_home.o $(OBJDIR)/posix/platform_path.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-harness-memory-audit: $(OBJDIR)/tests/support/suites/suite_dom_harness.o $(OBJDIR)/tests/subtests/test_harness_memory_audit.o $(OBJDIR)/tests/subtests/test_harness_memory_scope.o $(OBJDIR)/tests/subtests/test_harness_memory_spill.o $(OBJDIR)/harness_memory_audit.o $(OBJDIR)/aimee_home.o $(OBJDIR)/posix/platform_path.o $(OBJDIR)/cJSON.o $(OBJDIR)/harness_memory_scope.o $(OBJDIR)/harness_memory_spill.o $(OBJDIR)/harness_memory_common.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-harness-memory-audit: $(OBJDIR)/tests/test_harness_memory_audit.o $(OBJDIR)/harness_memory_audit.o $(OBJDIR)/aimee_home.o $(OBJDIR)/posix/platform_path.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-harness-memory-scope: $(OBJDIR)/tests/test_harness_memory_scope.o $(OBJDIR)/harness_memory_scope.o $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-store: $(OBJDIR)/tests/test_kb_store.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
+$(TESTPREFIX)/unit-test-kb-store: $(OBJDIR)/tests/test_kb_store.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
                             $(OBJDIR)/kb_store/entity_edges.o
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 
@@ -1339,7 +1210,7 @@ $(TESTPREFIX)/unit-test-org-telemetry: $(OBJDIR)/tests/test_org_telemetry.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-metrics-listener: \
-                                      $(OBJDIR)/tests/test_kb_metrics_listener.o \
+                                      $(OBJDIR)/tests/test_kb_metrics_listener.o $(OBJDIR)/tests/support/log_stub.o \
                                       $(OBJDIR)/kb/http/kb_metrics_listener.o
 	$(TESTLINK_MIN) -o $@ $^ $(EXTRA_L_FLAGS) -lssl -lcrypto -lpthread
 
@@ -1395,202 +1266,34 @@ $(TESTPREFIX)/unit-test-code-project-lifecycle: \
 
 # Cross-repo dependency graph S3: DB stats layer over the sqlite shim (portable
 # SQL). Links the kb_store init/pool/schema + the shim core like code-index-ops.
-$(TESTPREFIX)/unit-test-cross-repo-stats: \
-                                       $(OBJDIR)/tests/test_cross_repo_stats.o \
-                                       $(OBJDIR)/kb_store/cross_repo_stats.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # S4a orchestration over the sqlite shim (portable candidate-gen + pure core).
-$(TESTPREFIX)/unit-test-cross-repo-deps-orch: \
-                                       $(OBJDIR)/tests/test_cross_repo_deps_orch.o \
-                                       $(OBJDIR)/kb_store/cross_repo_deps.o \
-                                       $(OBJDIR)/kb_store/cross_repo_stats.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/cross_repo_classify.o \
-                                       $(OBJDIR)/kb_store/cross_repo_review.o \
-                                       $(OBJDIR)/kb_store/cross_repo_identity.o \
-                                       $(OBJDIR)/kb_store/cross_repo_route.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-cross-repo-identity: \
-                                       $(OBJDIR)/tests/test_cross_repo_identity.o \
-                                       $(OBJDIR)/kb_store/cross_repo_identity.o \
-                                       $(OBJDIR)/kb_store/cross_repo_deps.o \
-                                       $(OBJDIR)/kb_store/cross_repo_stats.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/cross_repo_classify.o \
-                                       $(OBJDIR)/kb_store/cross_repo_review.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-cross-repo-route: \
-                                       $(OBJDIR)/tests/test_cross_repo_route.o \
-                                       $(OBJDIR)/kb_store/cross_repo_route.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-cross-repo-build: \
-                                       $(OBJDIR)/tests/test_cross_repo_build.o \
-                                       $(OBJDIR)/kb_store/cross_repo_build.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-cross-repo-acceptance: \
-                                       $(OBJDIR)/tests/test_cross_repo_acceptance.o \
-                                       $(OBJDIR)/kb_store/cross_repo_deps.o \
-                                       $(OBJDIR)/kb_store/cross_repo_stats.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/cross_repo_classify.o \
-                                       $(OBJDIR)/kb_store/cross_repo_review.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-cross-repo-acceptance: $(OBJDIR)/tests/support/suites/suite_dom_cross.o $(OBJDIR)/tests/subtests/test_cross_repo_acceptance.o $(OBJDIR)/tests/subtests/test_cross_repo_build.o $(OBJDIR)/tests/subtests/test_cross_repo_deps_orch.o $(OBJDIR)/tests/subtests/test_cross_repo_identity.o $(OBJDIR)/tests/subtests/test_cross_repo_review.o $(OBJDIR)/tests/subtests/test_cross_repo_route.o $(OBJDIR)/tests/subtests/test_cross_repo_stats.o $(OBJDIR)/kb_store/cross_repo_deps.o $(OBJDIR)/kb_store/cross_repo_stats.o $(OBJDIR)/kb_store/cross_repo_resolver.o $(OBJDIR)/kb_store/cross_repo_classify.o $(OBJDIR)/kb_store/cross_repo_review.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(TEST_CORE_OBJS) $(OBJDIR)/kb_store/cross_repo_build.o $(OBJDIR)/kb_store/cross_repo_identity.o $(OBJDIR)/kb_store/cross_repo_route.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # S4b review queue + adjudication over the sqlite shim.
-$(TESTPREFIX)/unit-test-cross-repo-review: \
-                                       $(OBJDIR)/tests/test_cross_repo_review.o \
-                                       $(OBJDIR)/kb_store/cross_repo_review.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # CSS style-graph persistence (WP-B) over the sqlite shim.
-$(TESTPREFIX)/unit-test-css-graph: \
-                                       $(OBJDIR)/tests/test_css_graph.o \
-                                       $(OBJDIR)/kb_store/css_graph.o \
-                                       $(OBJDIR)/kb_store/kb_runtime_state.o \
-                                       $(OBJDIR)/modules/css/css_analyze.o \
-                                       $(OBJDIR)/kb_store/code_index.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-css-graph: $(OBJDIR)/tests/support/suites/suite_dom_css.o $(OBJDIR)/tests/subtests/test_css_graph.o $(OBJDIR)/tests/subtests/test_css_insights.o $(OBJDIR)/tests/subtests/test_css_migration.o $(OBJDIR)/tests/subtests/test_css_render.o $(OBJDIR)/kb_store/css_graph.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/cross_repo_resolver.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(TEST_CORE_OBJS) $(OBJDIR)/kb_store/css_insights.o $(OBJDIR)/kb_store/css_migration.o $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/rel_types.o $(OBJDIR)/kb_store/css_render.o $(OBJDIR)/modules/css/css_render_oracle.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # CSS analysis signals (!important / specificity / unused vars / token candidates).
-$(TESTPREFIX)/unit-test-css-insights: \
-                                       $(OBJDIR)/tests/test_css_insights.o \
-                                       $(OBJDIR)/kb_store/css_insights.o \
-                                       $(OBJDIR)/kb_store/css_graph.o \
-                                       $(OBJDIR)/kb_store/kb_runtime_state.o \
-                                       $(OBJDIR)/modules/css/css_analyze.o \
-                                       $(OBJDIR)/kb_store/code_index.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # Typed-fact coverage lives in Go: scripts/test_temporal_assertion_retrieval.sh.
 
 # CSS migration pipeline driver (WP-F) over the sqlite shim.
-$(TESTPREFIX)/unit-test-css-migration: \
-                                       $(OBJDIR)/tests/test_css_migration.o \
-                                       $(OBJDIR)/kb_store/css_migration.o \
-                                       $(OBJDIR)/kb_store/css_graph.o \
-                                       $(OBJDIR)/kb_store/kb_runtime_state.o \
-                                       $(TEST_FACT_MUTATION_MIN_OBJS) \
-                                       $(OBJDIR)/rel_types.o \
-                                       $(OBJDIR)/modules/css/css_analyze.o \
-                                       $(OBJDIR)/kb_store/code_index.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # CSS rendered-oracle storage + evaluation (#4-full slice 2): kb_store/css_render.o
 # + the pure css_render_oracle.o, over the migration-unit + graph spine.
-$(TESTPREFIX)/unit-test-css-render: \
-                                       $(OBJDIR)/tests/test_css_render.o \
-                                       $(OBJDIR)/kb_store/css_render.o \
-                                       $(OBJDIR)/modules/css/css_render_oracle.o \
-                                       $(OBJDIR)/kb_store/css_migration.o \
-                                       $(OBJDIR)/kb_store/css_graph.o \
-                                       $(OBJDIR)/kb_store/kb_runtime_state.o \
-                                       $(TEST_FACT_MUTATION_MIN_OBJS) \
-                                       $(OBJDIR)/rel_types.o \
-                                       $(OBJDIR)/modules/css/css_analyze.o \
-                                       $(OBJDIR)/kb_store/code_index.o \
-                                       $(OBJDIR)/kb_store/cross_repo_resolver.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-curator-version: \
-                                       $(OBJDIR)/tests/test_curator_version.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_version.o \
-                                       $(OBJDIR)/kb_store/kb_runtime_state.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/kb_payload.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-curator-invalidate: \
-                                       $(OBJDIR)/tests/test_curator_invalidate.o \
-                                       $(OBJDIR)/kb_store/kb_payload.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 $(TESTPREFIX)/unit-test-curator-notify: $(OBJDIR)/tests/test_curator_notify.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_notify.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-curator-pipeline-sched: $(OBJDIR)/tests/test_curator_pipeline_sched.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_pipeline.o $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-curator-custom-stages: $(OBJDIR)/tests/support/suites/suite_dom_curator_2.o $(OBJDIR)/tests/subtests/test_curator_custom_stages.o $(OBJDIR)/tests/subtests/test_curator_pipeline_sched.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_custom.o $(TEST_CORE_OBJS) $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_pipeline.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-curator-custom-stages: $(OBJDIR)/tests/test_curator_custom_stages.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_custom.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-curator-queue: \
-                                       $(OBJDIR)/tests/test_curator_queue.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_queue.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_extract.o \
-                                       $(OBJDIR)/kb_store/kb_store_tenant.o $(OBJDIR)/kb/kb_identity.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm_contract.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_sidecar.o \
-                                       $(OBJDIR)/kb_curator_provider.o \
-                                       $(OBJDIR)/provider_client.o $(PROVIDER_CLIENT_IR_OBJS) \
-                                       $(OBJDIR)/tests/support/mock_agent_http.o \
-                                       $(TEST_FACT_MUTATION_MIN_OBJS) \
-                                       $(OBJDIR)/kb_store/entity_edges.o \
-                                       $(OBJDIR)/rel_types.o \
-                                       $(OBJDIR)/index.o $(OBJDIR)/cochange.o \
-                                       $(OBJDIR)/kb_store/code_index.o \
-                                       $(OBJDIR)/kb_store/kb_payload.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-curator-queue: $(OBJDIR)/tests/support/suites/suite_dom_curator_3.o $(OBJDIR)/tests/subtests/test_curator_queue.o $(OBJDIR)/tests/subtests/test_curator_synthesize.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_queue.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_extract.o $(OBJDIR)/kb_store/kb_store_tenant.o $(OBJDIR)/kb/kb_identity.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm_contract.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_sidecar.o $(OBJDIR)/kb_curator_provider.o $(OBJDIR)/provider_client.o $(PROVIDER_CLIENT_IR_OBJS) $(OBJDIR)/tests/support/mock_agent_http.o $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/kb_store/entity_edges.o $(OBJDIR)/rel_types.o $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/kb_payload.o $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/kb_store/feature_rows.o $(OBJDIR)/kb/kb_mdl.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS) $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_synthesize.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # Real libpq, NOT the sqlite shim. Every other unit test links
@@ -1651,7 +1354,7 @@ $(TESTPREFIX)/unit-test-server-mcp-roundtable: \
 # test needs the HTTP transport (cli_http_request) linked in even though it
 # never reaches a server: the lookup calls through it. The route sources
 # themselves are #included by the test, so their objects stay out.
-$(TESTPREFIX)/unit-test-cli-index-worktree: $(OBJDIR)/tests/test_cli_index_worktree.o \
+$(TESTPREFIX)/unit-test-cli-index-worktree: $(OBJDIR)/tests/support/suites/suite_cli_v1.o $(OBJDIR)/tests/subtests/test_cli_index_worktree.o $(OBJDIR)/tests/subtests/test_cli_v1_poll_deadline.o $(OBJDIR)/tests/subtests/test_cli_v1_subcommands.o \
                                   $(OBJDIR)/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli_v1_routes_b.o $(OBJDIR)/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o \
                                   $(OBJDIR)/cli_v1_routes_c.o $(OBJDIR)/cli_v1_routes_d.o $(OBJDIR)/cli_native_bridge.o $(OBJDIR)/code_collect.o $(OBJDIR)/cli_v1_routes_e.o $(OBJDIR)/cli_v1_routes_f.o \
                                   $(OBJDIR)/cli_client.o $(OBJDIR)/posix/cli_client.o \
@@ -1679,22 +1382,6 @@ $(TESTPREFIX)/unit-test-workspace-add-noscan: $(OBJDIR)/tests/test_workspace_add
                                   $(OBJDIR)/cli_client.o $(OBJDIR)/posix/cli_client.o \
                                   $(OBJDIR)/aimee_client.o $(OBJDIR)/http_uds_client.o $(OBJDIR)/aimee_tls.o $(OBJDIR)/codex_auth.o \
                                   $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(OBJDIR)/cli_argspec.o $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-cli-v1-poll-deadline: $(OBJDIR)/tests/test_cli_v1_poll_deadline.o \
-                                  $(OBJDIR)/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli_v1_routes_b.o $(OBJDIR)/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o \
-                                  $(OBJDIR)/cli_v1_routes_c.o $(OBJDIR)/cli_v1_routes_d.o $(OBJDIR)/cli_native_bridge.o $(OBJDIR)/code_collect.o $(OBJDIR)/cli_v1_routes_e.o $(OBJDIR)/cli_v1_routes_f.o \
-                                  $(OBJDIR)/cli_client.o $(OBJDIR)/posix/cli_client.o \
-                                  $(OBJDIR)/aimee_client.o $(OBJDIR)/http_uds_client.o $(OBJDIR)/aimee_tls.o $(OBJDIR)/codex_auth.o \
-                                  $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-cli-v1-subcommands: $(OBJDIR)/tests/test_cli_v1_subcommands.o \
-                                  $(OBJDIR)/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli_v1_routes_b.o $(OBJDIR)/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o \
-                                  $(OBJDIR)/cli_v1_routes_c.o $(OBJDIR)/cli_v1_routes_d.o $(OBJDIR)/cli_native_bridge.o $(OBJDIR)/code_collect.o $(OBJDIR)/cli_v1_routes_e.o $(OBJDIR)/cli_v1_routes_f.o \
-                                  $(OBJDIR)/cli_client.o $(OBJDIR)/posix/cli_client.o \
-                                  $(OBJDIR)/aimee_client.o $(OBJDIR)/http_uds_client.o $(OBJDIR)/aimee_tls.o $(OBJDIR)/codex_auth.o \
-                                  $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-cli-native-bridge: $(OBJDIR)/tests/test_cli_native_bridge.o $(OBJDIR)/cli_proxy.o \
@@ -1732,8 +1419,6 @@ $(TESTPREFIX)/unit-test-cmd-hooks-scope: $(OBJDIR)/tests/test_cmd_hooks_scope.o 
                              $(OBJDIR)/cmd_hooks_scope.o $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
-
-
 $(TESTPREFIX)/unit-test-agent-apikey: $(OBJDIR)/tests/support/agent_admission_stub.o $(OBJDIR)/tests/test_agent_apikey.o \
                      $(OBJDIR)/db1_store_ready.o \
                       $(OBJDIR)/tests/support/role_template_toolset_stub.o \
@@ -1761,8 +1446,8 @@ $(TESTPREFIX)/unit-test-script-runner: $(OBJDIR)/tests/test_script_runner.o $(OB
 
 $(TESTPREFIX)/unit-test-provider-cli-adapter: $(OBJDIR)/tests/test_provider_cli_adapter.o \
                       $(OBJDIR)/tests/support/git_cred_inject_stub.o \
-                      $(OBJDIR)/server/provider_cli_adapter.o $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  \
-                      $(OBJDIR)/server/cli_claude.o $(OBJDIR)/server/claude_headless.o $(OBJDIR)/server/cli_claude_native.o $(OBJDIR)/server/cli_mistral.o \
+                      $(OBJDIR)/server/provider_cli_adapter.o $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
+                      $(OBJDIR)/server/cli_claude.o $(OBJDIR)/server/claude_headless.o $(OBJDIR)/server/cli_claude_native.o $(OBJDIR)/server/cli_gemini.o $(OBJDIR)/server/gemini_headless.o $(OBJDIR)/server/cli_mistral.o \
                       $(OBJDIR)/posix/workspace_provider.o \
                       $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
@@ -1780,16 +1465,10 @@ $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_tre
 # --- New tests ---
 
 # CSS analyzer (WP-A) — pure leaf, depends only on css_analyze.o + libc.
-$(TESTPREFIX)/unit-test-css-analyze: $(OBJDIR)/tests/test_css_analyze.o $(OBJDIR)/modules/css/css_analyze.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-# CSS interim static oracle (WP-E) — leaf: css_oracle.o + css_analyze.o + libc.
-$(TESTPREFIX)/unit-test-css-oracle: $(OBJDIR)/tests/test_css_oracle.o $(OBJDIR)/modules/css/css_analyze.o
+$(TESTPREFIX)/unit-test-css-analyze: $(OBJDIR)/tests/support/suites/suite_dom_css_2.o $(OBJDIR)/tests/subtests/test_css_analyze.o $(OBJDIR)/tests/subtests/test_css_render_oracle.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/modules/css/css_render_oracle.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # CSS rendered computed-style oracle core (#4-full) — leaf: css_render_oracle.o + cJSON + libc.
-$(TESTPREFIX)/unit-test-css-render-oracle: $(OBJDIR)/tests/test_css_render_oracle.o $(OBJDIR)/modules/css/css_render_oracle.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # CSS command-driven render backend (#4-full slice 3) — adapter over platform_exec_pipe.
 $(TESTPREFIX)/unit-test-css-render-cmd: $(OBJDIR)/tests/test_css_render_cmd.o \
@@ -1834,9 +1513,6 @@ $(TESTPREFIX)/unit-test-code-span: $(OBJDIR)/tests/test_code_span.o \
                      $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-code-match: $(OBJDIR)/tests/test_code_match.o $(OBJDIR)/code_match.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-ir-module-plan: $(OBJDIR)/tests/test_ir_module_plan.o \
                      $(OBJDIR)/modules/ir/aimee_ir_module_plan.o $(OBJDIR)/server/ir_host_bindings.o $(OBJDIR)/server/ingress_preinject.o \
                      $(OBJDIR)/server/request_context.o $(OBJDIR)/log.o \
@@ -1879,12 +1555,7 @@ $(TESTPREFIX)/unit-test-artifact-trust: $(OBJDIR)/tests/test_artifact_trust.o \
                      $(OBJDIR)/artifact_trust.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
-$(TESTPREFIX)/unit-test-code-audit: $(OBJDIR)/tests/test_code_audit.o \
-                     $(OBJDIR)/cli_code_audit.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-code-audit-graph: $(OBJDIR)/tests/test_code_audit_graph.o \
-                     $(OBJDIR)/code_audit_graph.o
+$(TESTPREFIX)/unit-test-code-audit: $(OBJDIR)/tests/support/suites/suite_dom_code.o $(OBJDIR)/tests/subtests/test_code_audit.o $(OBJDIR)/tests/subtests/test_code_audit_graph.o $(OBJDIR)/tests/subtests/test_code_match.o $(OBJDIR)/cli_code_audit.o $(OBJDIR)/cJSON.o $(OBJDIR)/code_audit_graph.o $(OBJDIR)/code_match.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-cochange: $(OBJDIR)/tests/test_cochange.o \
@@ -1909,9 +1580,6 @@ $(TESTPREFIX)/unit-test-delegate-sandbox-image: $(OBJDIR)/tests/test_delegate_sa
                       $(OBJDIR)/harness_memory_common.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-roundtable-preset: $(OBJDIR)/tests/test_roundtable_preset.o $(OBJDIR)/modules/roundtable/roundtable_preset.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-roundtable-seat-resolve: $(OBJDIR)/tests/test_roundtable_seat_resolve.o \
                       $(OBJDIR)/modules/roundtable/roundtable_seat_resolve.o \
                       $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentials.o $(OBJDIR)/modules/routing/agent_registry.o $(OBJDIR)/modules/routing/routing.o \
@@ -1927,13 +1595,10 @@ $(TESTPREFIX)/unit-test-audit-worm: $(OBJDIR)/tests/test_audit_worm.o $(OBJDIR)/
 
 # These eight ran only under CMake's unit-test suite until CMake became
 # thin-client only.
-$(TESTPREFIX)/unit-test-audit-action: $(OBJDIR)/tests/test_audit_action.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/aimee_sha256.o $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-audit-action: $(OBJDIR)/tests/support/suites/suite_dom_audit.o $(OBJDIR)/tests/subtests/test_audit_action.o $(OBJDIR)/tests/subtests/test_audit_ledger.o $(OBJDIR)/tests/subtests/test_audit_worm_chain.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/aimee_sha256.o $(TEST_CORE_OBJS) $(OBJDIR)/modules/audit/audit_ledger.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-audit-action-log: $(OBJDIR)/tests/test_audit_action_log.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-audit-ledger: $(OBJDIR)/tests/test_audit_ledger.o $(OBJDIR)/modules/audit/audit_ledger.o $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-audit-action-log: $(OBJDIR)/tests/support/suites/suite_core_utils_a.o $(OBJDIR)/tests/subtests/test_audit_action_log.o $(OBJDIR)/tests/subtests/test_memory_lanes.o $(OBJDIR)/tests/subtests/test_log.o $(OBJDIR)/tests/subtests/test_provider_catalog.o $(OBJDIR)/tests/subtests/test_client_integrations.o $(OBJDIR)/tests/subtests/test_cmd_session.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-self-update: $(OBJDIR)/tests/test_self_update.o $(OBJDIR)/self_update_util.o $(TEST_CORE_OBJS)
@@ -1958,9 +1623,6 @@ $(TESTPREFIX)/unit-test-git-org-repos: $(OBJDIR)/tests/test_git_org_repos.o \
 
 # Pure-primitive drift/golden test for the shared WORM chain (no storage engine):
 # the single source of truth for the cross-engine hash contract.
-$(TESTPREFIX)/unit-test-audit-worm-chain: $(OBJDIR)/tests/test_audit_worm_chain.o $(OBJDIR)/modules/audit/audit_worm_chain.o \
-                      $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-msg-session-key: $(OBJDIR)/tests/test_msg_session_key.o \
                      $(OBJDIR)/server/msg_session_key.o \
@@ -1969,7 +1631,7 @@ $(TESTPREFIX)/unit-test-msg-session-key: $(OBJDIR)/tests/test_msg_session_key.o 
 
 $(TESTPREFIX)/unit-test-gateway-mutate: $(OBJDIR)/tests/test_gateway_mutate.o \
                      $(OBJDIR)/modules/economizer/gateway_mutate.o $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
-                     $(OBJDIR)/server/session_compact.o $(OBJDIR)/server/rounds_to_resume.o  \
+                     $(OBJDIR)/server/session_compact.o $(OBJDIR)/server/rounds_to_resume.o \
                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm -lpthread
 
@@ -1985,8 +1647,6 @@ $(TESTPREFIX)/unit-test-gateway-mutate-wire: $(OBJDIR)/tests/test_gateway_mutate
 
 # Configurable tool-output cap: tests the header-inline clamp resolver
 # (agent_tool_output_cap_clamp). No extra objects — the clamp is pure.
-$(TESTPREFIX)/unit-test-tool-output-cap: $(OBJDIR)/tests/test_tool_output_cap.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Learning detector replay (citation heuristics). Runs the real
 # dogfood_classify_next_turn() over implicit-signal fixtures and emits a
@@ -2012,7 +1672,7 @@ $(TESTPREFIX)/unit-test-index: $(OBJDIR)/tests/test_index.o $(TEST_DATA_OBJS_MOC
                                $(OBJDIR)/kb_store/cross_repo_resolver.o $(OBJDIR)/code_match.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-graph-scoring: $(OBJDIR)/tests/test_graph_scoring.o \
+$(TESTPREFIX)/unit-test-graph-scoring: $(OBJDIR)/tests/support/suites/suite_kb_graph_misc.o $(OBJDIR)/tests/subtests/test_graph_scoring.o $(OBJDIR)/tests/subtests/test_extractors_extra.o $(OBJDIR)/tests/subtests/test_decision_log.o $(OBJDIR)/tests/subtests/test_collab_rules.o \
     $(TEST_DATA_OBJS_MOCK)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm
 
@@ -2022,9 +1682,6 @@ $(TESTPREFIX)/unit-test-code-projection: $(OBJDIR)/tests/test_code_projection.o 
 
 $(TESTPREFIX)/unit-test-entity-nodes: $(OBJDIR)/tests/test_entity_nodes.o \
     $(OBJDIR)/kb_store/entity_nodes.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_postgres.o $(TEST_POSTGRES_CLIENT_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-memory-lanes: $(OBJDIR)/tests/test_memory_lanes.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Links the real fusion TU, not a mirror: memory_candidate_fusion.c was split out
@@ -2037,9 +1694,6 @@ $(TESTPREFIX)/unit-test-workspace: $(OBJDIR)/tests/test_workspace.o \
 
 # Mock-pattern demonstrator: exercises the same wm.h contract using the
 # in-memory implementation. Same test source, different backing.
-
-$(TESTPREFIX)/unit-test-extractors-extra: $(OBJDIR)/tests/test_extractors_extra.o $(TEST_DATA_OBJS_MOCK)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-compute-pool: $(OBJDIR)/tests/test_compute_pool.o $(OBJDIR)/server/compute_pool.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
@@ -2088,17 +1742,11 @@ $(OBJDIR)/yaml.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_s
                           $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-aimee-home: $(OBJDIR)/tests/test_aimee_home.o $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-cli-profile: $(OBJDIR)/tests/test_cli_profile.o $(OBJDIR)/cli_profile.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-cmd-profile: $(OBJDIR)/tests/test_cmd_profile.o $(OBJDIR)/cmd_profile.o \
                             $(OBJDIR)/client_config.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-log: $(OBJDIR)/tests/test_log.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-acp-server: $(OBJDIR)/tests/test_acp_server.o \
@@ -2134,7 +1782,7 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDI
  $(OBJDIR)/cmd_init.o \
  $(OBJDIR)/server/server_trigger.o $(OBJDIR)/tests/support/trigger_proposals_stub.o \
  $(OBJDIR)/modules/delegates/delegate_backend.o $(OBJDIR)/modules/delegates/delegate_backend_docker.o $(OBJDIR)/platform_random.o \
- $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o  \
+ $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o \
  $(OBJDIR)/modules/delegates/delegate_credentials.o $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
  $(OBJDIR)/aimee_home.o \
  $(OBJDIR)/tests/support/mock_agent_http.o \
@@ -2152,11 +1800,6 @@ $(TESTPREFIX)/unit-test-server-error-kind: $(OBJDIR)/tests/test_server_error_kin
                      $(OBJDIR)/server/server_error_kind.o \
                      $(OBJDIR)/tests/module_handlers/runtime_web.o \
                      $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-client-index: $(OBJDIR)/tests/test_kb_client_index.o \
-	                                 $(OBJDIR)/modules/kb_client/kb_client_index_parse.o \
-	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-code-index-batch: $(OBJDIR)/tests/test_server_code_index_batch.o \
@@ -2178,12 +1821,6 @@ $(TESTPREFIX)/unit-test-index-investigate-status: $(OBJDIR)/tests/test_index_inv
 	                                  $(OBJDIR)/server/server_state_index.o \
 	                                  $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o \
 	                                  $(OBJDIR)/tests/support/log_stub.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-client-docs: $(OBJDIR)/tests/test_kb_client_docs.o \
-	                                 $(OBJDIR)/modules/kb_client/kb_client_docs.o \
-	                                 $(OBJDIR)/kb/kb_doc_hash.o \
-	                                 $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-client-search: $(OBJDIR)/tests/test_kb_client_search.o \
@@ -2228,7 +1865,7 @@ $(TESTPREFIX)/unit-test-agent-admission: $(OBJDIR)/tests/test_agent_admission.o 
 	$(TESTLINK) -o $@ $^ $(EXTRA_L_FLAGS) -lpthread
 
 # Workflow engine W1: pure (yaml/cJSON/dstr only), no DB/config needed.
-$(TESTPREFIX)/unit-test-workflow: $(OBJDIR)/tests/test_workflow.o \
+$(TESTPREFIX)/unit-test-workflow: $(OBJDIR)/tests/support/suites/suite_wfe.o $(OBJDIR)/tests/subtests/test_workflow.o $(OBJDIR)/tests/subtests/test_wfe_gate_reject.o $(OBJDIR)/tests/subtests/test_wfe_sliced_build.o \
                                   $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_iface.o \
                                   $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/workflows/wfe_custom.o \
                                   $(OBJDIR)/aimee_home.o $(OBJDIR)/artifact_trust.o \
@@ -2246,9 +1883,6 @@ $(TESTPREFIX)/unit-test-wfe-manager-blocks: $(OBJDIR)/tests/test_wfe_manager_blo
                                     $(OBJDIR)/util.o $(OBJDIR)/posix/util.o $(OBJDIR)/yaml.o \
                                     $(OBJDIR)/dstr.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-rrf-purity: $(OBJDIR)/tests/test_kb_rrf_purity.o $(OBJDIR)/rrf.o
-	$(TESTLINK) -o $@ $^ $(L_CORE) -lm
 
 $(TESTPREFIX)/unit-test-web-search-fusion: $(OBJDIR)/tests/test_web_search_fusion.o \
                                     $(OBJDIR)/server/web_search.o \
@@ -2290,7 +1924,7 @@ $(TESTPREFIX)/unit-test-web-read-spans: $(OBJDIR)/tests/test_web_read_spans.o \
                                     $(OBJDIR)/aimee_home.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-tool-egress: $(OBJDIR)/tests/test_tool_egress.o \
+$(TESTPREFIX)/unit-test-tool-egress: $(OBJDIR)/tests/support/suites/suite_tool_egress.o $(OBJDIR)/tests/subtests/test_tool_egress.o $(OBJDIR)/tests/subtests/test_wfe_native_gate.o \
                                     $(OBJDIR)/modules/workflows/tool_egress.o \
                                     $(OBJDIR)/modules/workflows/wfe_externalization.o \
                                     $(OBJDIR)/modules/workflows/wfe_native_gate.o
@@ -2336,9 +1970,6 @@ $(TESTPREFIX)/unit-test-git-pr-failures-log: $(OBJDIR)/tests/test_git_pr_failure
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
 # S2 enforcement pure cores (no engine/DB deps).
-$(TESTPREFIX)/unit-test-wfe-native-gate: $(OBJDIR)/tests/test_wfe_native_gate.o \
-                                    $(OBJDIR)/modules/workflows/wfe_native_gate.o $(OBJDIR)/modules/workflows/wfe_externalization.o $(OBJDIR)/modules/workflows/tool_egress.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-wfe-enforce: $(OBJDIR)/tests/test_wfe_enforce.o \
                                     $(OBJDIR)/modules/workflows/wfe_enforce.o $(OBJDIR)/modules/workflows/wfe_externalization.o $(OBJDIR)/modules/workflows/tool_egress.o
@@ -2362,17 +1993,11 @@ $(TESTPREFIX)/unit-test-wfe-advance: $(OBJDIR)/tests/test_wfe_advance.o \
 # S2 session<->work-item binding (DB1-backed).
 
 # Slice 0: the canonical IR (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-ir: $(OBJDIR)/tests/test_aimee_ir.o \
-                                 $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Slice 0: IR shadow metrics (pure).
-$(TESTPREFIX)/unit-test-aimee-ir-metrics: $(OBJDIR)/tests/test_aimee_ir_metrics.o \
-                                         $(OBJDIR)/modules/ir/aimee_ir_metrics.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Slice 1: frontend parse adapters (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-frontend: $(OBJDIR)/tests/test_aimee_frontend.o \
+$(TESTPREFIX)/unit-test-aimee-frontend: $(OBJDIR)/tests/support/suites/suite_aimee_frontend.o $(OBJDIR)/tests/subtests/test_aimee_frontend.o $(OBJDIR)/tests/subtests/test_aimee_tool_choice.o \
                                        $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
                                        $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
                                        $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
@@ -2383,33 +2008,10 @@ $(TESTPREFIX)/unit-test-aimee-frontend: $(OBJDIR)/tests/test_aimee_frontend.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Slice 2: backend build/parse adapters (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-backend: $(OBJDIR)/tests/test_aimee_backend.o $(OBJDIR)/posix/agent_runtime_messages.o $(OBJDIR)/modules/ir/session_event.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-                                      $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                                      $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o \
-                                      $(OBJDIR)/text.o $(OBJDIR)/util.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Typed tool_choice / parallel tool use across every wire (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-tool-choice: $(OBJDIR)/tests/test_aimee_tool_choice.o \
-                                      $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                                      $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                                      $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o  \
-                                      $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-                                      $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o \
-                                      $(OBJDIR)/text.o $(OBJDIR)/util.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Slice P6c-ir: Bedrock Converse backend build/parse (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-backend-bedrock: $(OBJDIR)/tests/test_aimee_backend_bedrock.o \
-                                      $(OBJDIR)/modules/translation/aimee_backend_bedrock.o \
-                                      $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o \
-                                      $(OBJDIR)/text.o $(OBJDIR)/util.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-bedrock-dispatch: $(OBJDIR)/tests/test_kb_bedrock_dispatch.o \
                                       $(OBJDIR)/tests/support/aws_eventstream_fixture.o \
@@ -2441,19 +2043,7 @@ $(TESTPREFIX)/unit-test-kb-mgmt-live: $(OBJDIR)/tests/test_kb_mgmt_live.o \
                                       $(OBJDIR)/kb/http/kb_tls.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-kb-mgmt-endpoint: $(OBJDIR)/tests/test_kb_mgmt_endpoint.o \
-                                          $(OBJDIR)/kb/kb_mgmt_endpoint.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-mgmt-status: $(OBJDIR)/tests/test_kb_mgmt_status.o \
-                                        $(OBJDIR)/kb/kb_mgmt_status.o \
-                                        $(OBJDIR)/util.o \
-                                        $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-mgmt-status-listener: \
-    $(OBJDIR)/tests/test_kb_mgmt_status_listener.o \
-    $(OBJDIR)/kb/kb_mgmt_status_listener.o $(OBJDIR)/kb/kb_mgmt_status_peer.o
+$(TESTPREFIX)/unit-test-kb-mgmt-endpoint: $(OBJDIR)/tests/support/suites/suite_dom_kb_mgmt.o $(OBJDIR)/tests/subtests/test_kb_mgmt_endpoint.o $(OBJDIR)/tests/subtests/test_kb_mgmt_jwks_publication.o $(OBJDIR)/tests/subtests/test_kb_mgmt_status.o $(OBJDIR)/tests/subtests/test_kb_mgmt_status_authority.o $(OBJDIR)/tests/subtests/test_kb_mgmt_status_client.o $(OBJDIR)/tests/subtests/test_kb_mgmt_status_listener.o $(OBJDIR)/tests/subtests/test_kb_mgmt_token.o $(OBJDIR)/kb/kb_mgmt_endpoint.o $(OBJDIR)/kb/kb_mgmt_jwks_publication.o $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o $(OBJDIR)/kb/kb_mgmt_token_public.o $(OBJDIR)/modules/vault/vault_crypto.o $(OBJDIR)/kb/kb_mgmt_status.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o $(OBJDIR)/kb/kb_mgmt_status_authority.o $(OBJDIR)/kb/kb_mgmt_status_client.o $(OBJDIR)/kb/kb_mgmt_client.o $(OBJDIR)/kb/http/kb_tls.o $(OBJDIR)/kb/pki.o $(TEST_CORE_OBJS) $(OBJDIR)/kb/kb_mgmt_status_listener.o $(OBJDIR)/kb/kb_mgmt_status_peer.o $(OBJDIR)/kb/kb_mgmt_token.o $(OBJDIR)/shared/auth_token_verify.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-mgmt-status: $(OBJDIR)/tests/test_server_mgmt_status.o \
@@ -2471,27 +2061,12 @@ $(TESTPREFIX)/unit-test-server-mgmt-token: $(OBJDIR)/tests/test_server_mgmt_toke
                                         $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-server-mgmt-endpoint: $(OBJDIR)/tests/test_server_mgmt_endpoint.o \
-                                              $(OBJDIR)/server/server_mgmt_endpoint.o \
-                                              $(OBJDIR)/util.o \
-                                        $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
-
-$(TESTPREFIX)/unit-test-server-mgmt-read: $(OBJDIR)/tests/test_server_mgmt_read.o \
-                                          $(OBJDIR)/shared/management_read.o \
-                                          $(OBJDIR)/util.o \
-                                        $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-server-mgmt-endpoint: $(OBJDIR)/tests/support/suites/suite_dom_server_mgmt.o $(OBJDIR)/tests/subtests/test_server_mgmt_endpoint.o $(OBJDIR)/tests/subtests/test_server_mgmt_read.o $(OBJDIR)/tests/subtests/test_server_mgmt_read_endpoint.o $(OBJDIR)/server/server_mgmt_endpoint.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o $(OBJDIR)/shared/management_read.o $(OBJDIR)/server/server_mgmt_read_endpoint.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
 $(TESTPREFIX)/unit-test-server-mgmt-read-source: \
     $(OBJDIR)/tests/test_server_mgmt_read_source.o \
     $(OBJDIR)/server/server_mgmt_read_source.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
-
-$(TESTPREFIX)/unit-test-server-mgmt-read-endpoint: \
-    $(OBJDIR)/tests/test_server_mgmt_read_endpoint.o \
-    $(OBJDIR)/server/server_mgmt_read_endpoint.o \
-    $(OBJDIR)/shared/management_read.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
 $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
@@ -2508,12 +2083,6 @@ $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lcrypto $(PQ_LIB)
 
-$(TESTPREFIX)/unit-test-kb-mgmt-token: $(OBJDIR)/tests/test_kb_mgmt_token.o \
-                                       $(OBJDIR)/kb/kb_mgmt_token.o \
-                                       $(OBJDIR)/shared/auth_token_verify.o \
-                                       $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-workspace-scan-indexed: $(OBJDIR)/tests/test_workspace_scan_indexed.o \
                                             $(OBJDIR)/server/server_workspace_scan.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
@@ -2527,13 +2096,6 @@ $(TESTPREFIX)/unit-test-server-active-project: $(OBJDIR)/tests/test_server_activ
 $(TESTPREFIX)/unit-test-kb-login-throttle: $(OBJDIR)/tests/test_kb_login_throttle.o \
                                             $(OBJDIR)/kb/kb_login_throttle.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-kb-identity-token: $(OBJDIR)/tests/test_kb_identity_token.o \
-                                           $(OBJDIR)/kb/kb_identity_token.o \
-                                           $(OBJDIR)/server/oauth_pkce.o \
-                                           $(OBJDIR)/util.o \
-                                        $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-write-tier: $(OBJDIR)/tests/test_server_write_tier.o \
                                            $(OBJDIR)/server/server_write_tier.o \
@@ -2565,12 +2127,6 @@ $(TESTPREFIX)/unit-test-server-write-tier-db1: \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
-$(TESTPREFIX)/unit-test-kb-mgmt-status-authority: \
-    $(OBJDIR)/tests/test_kb_mgmt_status_authority.o \
-    $(OBJDIR)/kb/kb_mgmt_status_authority.o $(OBJDIR)/kb/kb_mgmt_status.o \
-    $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-kb-management-health-exchange: \
     $(OBJDIR)/tests/test_kb_management_health_exchange.o \
     $(OBJDIR)/kb/kb_management_health_exchange.o \
@@ -2585,13 +2141,6 @@ $(TESTPREFIX)/unit-test-kb-management-action: \
     $(OBJDIR)/kb/kb_mgmt_status_authority.o $(OBJDIR)/kb/kb_mgmt_status.o \
     $(OBJDIR)/kb/kb_mgmt_endpoint.o $(OBJDIR)/kb/kb_mgmt_client.o \
     $(OBJDIR)/kb/http/kb_tls.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-mgmt-status-client: \
-    $(OBJDIR)/tests/test_kb_mgmt_status_client.o \
-    $(OBJDIR)/kb/kb_mgmt_status_client.o $(OBJDIR)/kb/kb_mgmt_client.o \
-    $(OBJDIR)/kb/kb_mgmt_endpoint.o $(OBJDIR)/kb/http/kb_tls.o \
-    $(OBJDIR)/kb/pki.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-management-runtime: \
@@ -2653,14 +2202,6 @@ $(TESTPREFIX)/unit-test-kb-mgmt-token-authority-ipc: \
     $(OBJDIR)/kb/kb_mgmt_token_authority_ipc.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-kb-mgmt-jwks-publication: \
-    $(OBJDIR)/tests/test_kb_mgmt_jwks_publication.o \
-    $(OBJDIR)/kb/kb_mgmt_jwks_publication.o \
-    $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o \
-    $(OBJDIR)/kb/kb_mgmt_token_public.o \
-    $(OBJDIR)/modules/vault/vault_crypto.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-kb-mgmt-offline-hardening: \
     $(OBJDIR)/tests/test_kb_mgmt_offline_hardening.o \
     $(OBJDIR)/kb/kb_mgmt_offline_hardening.o
@@ -2719,18 +2260,7 @@ $(TESTPREFIX)/unit-test-kb-workload-wire: $(OBJDIR)/tests/test_kb_workload_wire.
                                             $(OBJDIR)/kb/kb_workload_wire.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-kb-workload-proof: $(OBJDIR)/tests/test_kb_workload_proof.o \
-                                             $(OBJDIR)/kb/kb_workload_proof.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-workload-jwt: $(OBJDIR)/tests/test_kb_workload_jwt.o \
-                                           $(OBJDIR)/kb/kb_workload_jwt.o \
-                                           $(OBJDIR)/modules/aws/aws_sts.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-workload-helper-posix: \
-    $(OBJDIR)/tests/test_kb_workload_helper_posix.o \
-    $(OBJDIR)/kb/kb_workload_helper_posix.o
+$(TESTPREFIX)/unit-test-kb-workload-helper-posix: $(OBJDIR)/tests/support/suites/suite_dom_kb_workload.o $(OBJDIR)/tests/subtests/test_kb_workload_helper_posix.o $(OBJDIR)/tests/subtests/test_kb_workload_jwt.o $(OBJDIR)/tests/subtests/test_kb_workload_proof.o $(OBJDIR)/kb/kb_workload_helper_posix.o $(OBJDIR)/kb/kb_workload_jwt.o $(OBJDIR)/modules/aws/aws_sts.o $(OBJDIR)/cJSON.o $(OBJDIR)/kb/kb_workload_proof.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Provider orchestration is tested with deterministic lower-level seams. The
@@ -2763,10 +2293,6 @@ $(TESTPREFIX)/unit-test-vault-kms-hwm-live: $(OBJDIR)/tests/test_vault_kms_hwm_l
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Slice 5: IR live request-build (pure — cJSON only).
-$(TESTPREFIX)/unit-test-aimee-ir-session: $(OBJDIR)/tests/test_aimee_ir_session.o \
-                                          $(OBJDIR)/modules/ir/aimee_ir_session.o \
-                                          $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-aimee-ir-serve: $(OBJDIR)/tests/test_aimee_ir_serve.o \
                                        $(OBJDIR)/modules/ir/aimee_ir_session.o \
@@ -2805,11 +2331,7 @@ $(TESTPREFIX)/unit-test-aimee-ir-stream: $(OBJDIR)/tests/test_aimee_ir_stream.o 
 
 # Slice P6c-stream: Bedrock ConverseStream event -> IR delta parser (pure — cJSON
 # only; links aimee_backend_bedrock.o for the shared converse_stop_reason mapping).
-$(TESTPREFIX)/unit-test-aimee-converse-stream: $(OBJDIR)/tests/test_aimee_converse_stream.o \
-                                        $(OBJDIR)/modules/translation/aimee_ir_stream.o \
-                                        $(OBJDIR)/modules/translation/aimee_backend_bedrock.o \
-                                        $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o \
-                                        $(OBJDIR)/text.o $(OBJDIR)/util.o
+$(TESTPREFIX)/unit-test-aimee-converse-stream: $(OBJDIR)/tests/support/suites/suite_dom_aimee.o $(OBJDIR)/tests/subtests/test_aimee_converse_stream.o $(OBJDIR)/tests/subtests/test_aimee_backend.o $(OBJDIR)/tests/subtests/test_aimee_backend_bedrock.o $(OBJDIR)/tests/subtests/test_aimee_home.o $(OBJDIR)/tests/subtests/test_aimee_ir.o $(OBJDIR)/tests/subtests/test_aimee_ir_metrics.o $(OBJDIR)/tests/subtests/test_aimee_ir_rescue.o $(OBJDIR)/tests/subtests/test_aimee_ir_session.o $(OBJDIR)/tests/subtests/test_aimee_responses_stream.o $(OBJDIR)/tests/subtests/test_aimee_tls_pin.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_bedrock.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/text.o $(OBJDIR)/util.o $(OBJDIR)/posix/agent_runtime_messages.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(TEST_CORE_OBJS) $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/aimee_tls.o $(OBJDIR)/kb/pki.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # S1 router catalog I/O (enumerates $AIMEE_HOME workflows + built-in lanes).
@@ -2828,12 +2350,6 @@ $(TESTPREFIX)/unit-test-wfe-failure-taxonomy: $(OBJDIR)/tests/test_wfe_failure_t
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm
 
 # Human-gate reject routing (retry_on_reject): pure def-query, no DB.
-$(TESTPREFIX)/unit-test-wfe-gate-reject: $(OBJDIR)/tests/test_wfe_gate_reject.o \
-                                    $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_iface.o \
-                                    $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                    $(OBJDIR)/modules/workflows/wfe_custom.o $(OBJDIR)/aimee_home.o $(OBJDIR)/artifact_trust.o \
-                                    $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Atomic guarded human-gate transition (DB1-backed).
 
@@ -2857,20 +2373,8 @@ $(TESTPREFIX)/unit-test-workflow-gate-caps: $(OBJDIR)/tests/test_workflow_gate_c
 
 # Sliced-lifecycle build workflow: branch.open / foreach.workflow catalog typing +
 # parent/child graph validation + version stability (pure def/validator; no engine).
-$(TESTPREFIX)/unit-test-wfe-sliced-build: $(OBJDIR)/tests/test_wfe_sliced_build.o \
-                                        $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_iface.o \
-                                        $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                        $(OBJDIR)/modules/workflows/wfe_custom.o $(OBJDIR)/aimee_home.o $(OBJDIR)/artifact_trust.o \
-                                        $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Workflow engine W6: autonomy driver + gate-override.
-
-$(TESTPREFIX)/unit-test-provider-catalog: $(OBJDIR)/tests/test_provider_catalog.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-
-
 
 $(TESTPREFIX)/unit-test-cmd-core: $(OBJDIR)/tests/test_cmd_core.o $(TEST_DATA_OBJS) \
                          $(TEST_WORKSPACE_OBJS_EXTRA) \
@@ -2880,9 +2384,6 @@ $(TESTPREFIX)/unit-test-cmd-core: $(OBJDIR)/tests/test_cmd_core.o $(TEST_DATA_OB
                          $(OBJDIR)/modules/git/mcp_git_branch.o $(OBJDIR)/modules/git/mcp_git_pr.o $(OBJDIR)/tests/support/git_pr_api_stub.o $(OBJDIR)/modules/git/git_pr_ci_grade.o \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-client-integrations: $(OBJDIR)/tests/test_client_integrations.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Restored, with test_agent_delegate_root.c which shares the binary. 826 + 103
 # assertions about agent behaviour, deleted with the C store.
@@ -2916,14 +2417,14 @@ $(TESTPREFIX)/unit-test-agent: $(OBJDIR)/modules/delegates/delegate_routing.o $(
                       $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o \
                       $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
                       $(OBJDIR)/tests/test_agent_delegate_root.o \
-                      $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o  \
+                      $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o \
                       $(OBJDIR)/server/session_compact.o $(OBJDIR)/server/rounds_to_resume.o $(OBJDIR)/modules/delegates/delegate_driver.o \
                       $(OBJDIR)/modules/delegates/delegate_openai.o                      $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(OBJDIR)/modules/delegates/delegate_role.o \
                       $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
                       $(OBJDIR)/payload_rewrite.o \
                       $(OBJDIR)/server/middleware.o $(OBJDIR)/server/liveness.o \
                       $(OBJDIR)/server/cli_session.o \
-                      $(OBJDIR)/server/model_provider.o   \
+                      $(OBJDIR)/server/model_provider.o \
                       $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA) \
                                        $(OBJDIR)/modules/translation/aimee_frontend_openai.o
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/server/ingress_preinject.o $(OBJDIR)/server/server_governed_action.o $(OBJDIR)/server/otel.o,$(filter-out $(OBJDIR)/role_templates.o,$^)) $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
@@ -2948,17 +2449,10 @@ $(TESTPREFIX)/unit-test-mcp-git: $(OBJDIR)/tests/test_mcp_git.o $(OBJDIR)/tests/
                         $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/db1_client/git_ownership.o $(OBJDIR)/db1_client/guardrail_state.o,$^) $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-git-verify-select: $(OBJDIR)/tests/test_git_verify_select.o \
+$(TESTPREFIX)/unit-test-git-verify-select: $(OBJDIR)/tests/support/suites/suite_git_verify.o $(OBJDIR)/tests/subtests/test_git_verify_select.o $(OBJDIR)/tests/subtests/test_git_verify_contract.o \
                         $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o \
                         $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o \
                         $(OBJDIR)/modules/git/git_verify_step.o $(OBJDIR)/server/compute_pool.o \
-                        $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-git-verify-contract: $(OBJDIR)/tests/test_git_verify_contract.o \
-                        $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o \
-                        $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o \
-                        $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o $(OBJDIR)/server/compute_pool.o \
                         $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
@@ -3004,7 +2498,7 @@ $(TESTPREFIX)/unit-test-kb-graph: $(OBJDIR)/tests/test_kb_graph.o \
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 
 # Reciprocal Rank Fusion core (§5 hybrid retrieval scoring model). Pure: no DB.
-$(TESTPREFIX)/unit-test-kb-rrf: $(OBJDIR)/tests/test_kb_rrf.o $(OBJDIR)/rrf.o
+$(TESTPREFIX)/unit-test-kb-rrf: $(OBJDIR)/tests/support/suites/suite_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf_purity.o $(OBJDIR)/rrf.o
 	$(TESTLINK) -o $@ $^ $(L_CORE) -lm
 
 # Graph analytics: degree-centrality hub ranking (§4). Pure: no DB.
@@ -3020,10 +2514,6 @@ $(TESTPREFIX)/unit-test-lessons-cite-tracker: $(OBJDIR)/tests/test_lessons_cite_
 $(TESTPREFIX)/unit-test-lessons-reflect: $(OBJDIR)/tests/test_lessons_reflect.o \
                                          $(OBJDIR)/kb/lessons_reflect.o
 	$(TESTLINK) -o $@ $^ $(L_CORE) -lm
-
-$(TESTPREFIX)/unit-test-lessons-actuate: $(OBJDIR)/tests/test_lessons_actuate.o \
-                                         
-	$(TESTLINK) -o $@ $^ $(L_CORE)
 
 $(TESTPREFIX)/unit-test-lessons-session-capture: $(OBJDIR)/tests/test_lessons_session_capture.o \
                                                  $(OBJDIR)/kb/lessons_session_capture.o \
@@ -3072,7 +2562,7 @@ unit-test-module-json-call: $(TESTPREFIX)/unit-test-module-json-call
 	$<
 
 $(TESTPREFIX)/unit-test-delegate-egress-adapter: \
-                                        $(OBJDIR)/tests/test_delegate_egress_adapter.o \
+                                        $(OBJDIR)/tests/test_delegate_egress_adapter.o $(OBJDIR)/tests/support/log_stub.o \
                                         $(OBJDIR)/server/delegate_egress_adapter.o
 	$(TESTLINK_MIN) -o $@ $^ $(EXTRA_L_FLAGS)
 
@@ -3267,14 +2757,13 @@ unit-test-config-announcements: $(TESTPREFIX)/unit-test-config-announcements
 # migrated onto the bus. Emits N rows through the real obs_bus producer/consumer
 # and requires the real ledger to hold exactly N, each once, zero drops. Links
 # obs_bus + audit_ledger + the bus + the shared support objects. Test binary only.
-$(TESTPREFIX)/unit-test-bus-audit-durability: $(OBJDIR)/tests/test_bus_audit_durability.o \
+$(TESTPREFIX)/unit-test-bus-audit-durability: $(OBJDIR)/tests/support/suites/suite_bus_audit.o $(OBJDIR)/tests/subtests/test_bus_audit_durability.o $(OBJDIR)/tests/subtests/test_bus_audit_replay.o $(OBJDIR)/tests/subtests/test_bus_audit_retention.o \
                                               $(OBS_BUS_LINK_OBJS) \
                                               $(OBJDIR)/modules/audit/audit_ledger.o \
                                               $(OBJDIR)/aimee_home.o \
                                               $(OURO_RING_LIB) \
                                               $(BUS_MEM_OBJS)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread
-
 
 # The fixture includes this production source to control its existing sink seam.
 $(OBJDIR)/tests/test_obs_bus_module_concurrency.o: modules/audit/obs_bus.c
@@ -3296,31 +2785,13 @@ unit-test-bus-audit-durability: $(TESTPREFIX)/unit-test-bus-audit-durability
 # speed). Emits N rows, then reads the real capture file back and requires every
 # governed-action row to replay in order, reconstructed field-for-field. Same
 # link set as durability plus bus_capture.o. Test binary only.
-$(TESTPREFIX)/unit-test-bus-audit-replay: $(OBJDIR)/tests/test_bus_audit_replay.o \
-                                          $(OBS_BUS_LINK_OBJS) \
-                                          $(OBJDIR)/modules/audit/audit_ledger.o \
-                                          $(OBJDIR)/aimee_home.o \
-                                          $(OURO_RING_LIB) \
-                                          $(BUS_MEM_OBJS)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread
 
-.PHONY: unit-test-bus-audit-replay
-unit-test-bus-audit-replay: $(TESTPREFIX)/unit-test-bus-audit-replay
-	$<
+.PHONY: 
 
 # audit-on-bus capture RETENTION: a restart retains prior sessions' replay streams
 # but the files stay bounded. Same link set as replay/durability.
-$(TESTPREFIX)/unit-test-bus-audit-retention: $(OBJDIR)/tests/test_bus_audit_retention.o \
-                                             $(OBS_BUS_LINK_OBJS) \
-                                             $(OBJDIR)/modules/audit/audit_ledger.o \
-                                             $(OBJDIR)/aimee_home.o \
-                                             $(OURO_RING_LIB) \
-                                             $(BUS_MEM_OBJS)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread
 
-.PHONY: unit-test-bus-audit-retention
-unit-test-bus-audit-retention: $(TESTPREFIX)/unit-test-bus-audit-retention
-	$<
+.PHONY: 
 
 # Capture absence and pruning must be readable back from the real SQLite WORM
 # ledger, not merely observed through a test callback.
@@ -3487,8 +2958,8 @@ unit-test-bus-flow: $(TESTPREFIX)/unit-test-bus-flow
 BUS_TEST_TARGETS := $(addprefix $(TESTPREFIX)/, \
    unit-test-git-verify-state-bus \
    unit-test-bus-config-autonomy \
-   unit-test-bus-audit-durability unit-test-bus-audit-replay \
-   unit-test-bus-audit-retention unit-test-bus-audit-replay-tool \
+   unit-test-bus-audit-durability \
+    unit-test-bus-audit-replay-tool \
    unit-test-bus-vault-audit \
    unit-test-bus-sandbox-audit unit-test-bus-tool-completion \
    unit-test-bus-memory-audit unit-test-bus-shutdown-race \
@@ -3577,9 +3048,6 @@ $(TESTPREFIX)/unit-test-cli-remote: $(OBJDIR)/tests/test_cli_remote.o $(OBJDIR)/
 $(TESTPREFIX)/unit-test-util-url: $(OBJDIR)/tests/test_util_url.o $(OBJDIR)/util_url.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-mirror-sync-wire: $(OBJDIR)/tests/test_mirror_sync_wire.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
 $(TESTPREFIX)/unit-test-delivery-target: $(OBJDIR)/tests/test_delivery_target.o \
                                          $(OBJDIR)/delivery_target.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
@@ -3592,15 +3060,12 @@ $(TESTPREFIX)/unit-test-mcp-gateway-tools: $(OBJDIR)/tests/test_mcp_gateway_tool
                                         $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-embed-result: $(OBJDIR)/tests/test_embed_result.o $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lm
-
 $(TESTPREFIX)/unit-test-kb-sidecar-admission: $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/tests/test_kb_sidecar_admission.o \
     $(OBJDIR)/kb/kb_ocr_sidecar.o $(OBJDIR)/kb/kb_tsr_sidecar.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
 
-$(TESTPREFIX)/unit-test-cron-runtime: $(OBJDIR)/tests/test_cron_runtime.o \
+$(TESTPREFIX)/unit-test-cron-runtime: $(OBJDIR)/tests/test_cron_runtime.o $(OBJDIR)/tests/support/log_stub.o \
                                       $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o \
                                       $(OBJDIR)/modules/ir/response_codec.o \
                                       $(OBJDIR)/server/server_cron.o \
@@ -3619,14 +3084,7 @@ $(TESTPREFIX)/unit-test-report-enrichment: $(OBJDIR)/tests/test_report_enrichmen
                                         $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-kb-client-cache: $(OBJDIR)/tests/test_kb_client_cache.o \
-                                         $(OBJDIR)/modules/kb_client/kb_client_cache.o \
-                                         $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-openai-runs-store: $(OBJDIR)/tests/test_openai_runs_store.o $(OBJDIR)/modules/governance/gw_stage_completion.o \
-                                           $(OBJDIR)/server/openai_runs_store.o \
-                                           $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-kb-client-cache: $(OBJDIR)/tests/support/suites/suite_dom_kb_client.o $(OBJDIR)/tests/subtests/test_kb_client_cache.o $(OBJDIR)/tests/subtests/test_kb_client_docs.o $(OBJDIR)/tests/subtests/test_kb_client_index.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/modules/kb_client/kb_client_docs.o $(OBJDIR)/kb/kb_doc_hash.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/json_fluent.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # The differential proof that a served argument spec builds the same body the
@@ -3667,12 +3125,10 @@ $(TESTPREFIX)/unit-test-cli-http-transport: $(OBJDIR)/tests/test_cli_http_transp
 # about storage and none of it had another home.
 $(TESTPREFIX)/unit-test-http-retry: $(OBJDIR)/tests/test_http_retry.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                             $(OBJDIR)/tests/support/interaction_events_stub.o \
-                            $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o  \
+                            $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o \
                             $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/agent_request_shaping.o \
                             $(OBJDIR)/posix/agent_bridge.o $(TEST_CORE_OBJS) $(OBJDIR)/interaction_event_names.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-
 
 $(TESTPREFIX)/unit-test-diff: $(OBJDIR)/tests/test_diff.o $(OBJDIR)/diff.o $(OBJDIR)/dstr.o \
                       $(OBJDIR)/cJSON.o
@@ -3687,12 +3143,7 @@ $(TESTPREFIX)/unit-test-edit-anchored: $(OBJDIR)/tests/test_edit_anchored.o \
                       $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-workspace-provider: $(OBJDIR)/tests/test_workspace_provider.o \
-                      $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-workspace-handle: $(OBJDIR)/tests/test_workspace_handle.o \
-                      $(OBJDIR)/modules/workspace/workspace_handle.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-workspace-handle: $(OBJDIR)/tests/support/suites/suite_dom_workspace.o $(OBJDIR)/tests/subtests/test_workspace_handle.o $(OBJDIR)/tests/subtests/test_workspace_migration.o $(OBJDIR)/tests/subtests/test_workspace_mirror.o $(OBJDIR)/tests/subtests/test_workspace_provider.o $(OBJDIR)/tests/subtests/test_workspace_provider_detached.o $(OBJDIR)/modules/workspace/workspace_handle.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/workspace/workspace_scope.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/workspace/workspace_mirror.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o $(OBJDIR)/modules/workspace/workspace_provider_detached.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-forge-credentials: $(OBJDIR)/tests/test_forge_credentials.o \
@@ -3709,20 +3160,8 @@ $(TESTPREFIX)/unit-test-forge-app-token: $(OBJDIR)/tests/test_forge_app_token.o 
                       $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-workspace-mirror: $(OBJDIR)/tests/test_workspace_mirror.o \
-                      $(OBJDIR)/modules/workspace/workspace_mirror.o $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-workspace-client-base: $(OBJDIR)/tests/test_workspace_client_base.o \
-                      $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/posix/util.o \
-                      $(PLATFORM_BASIC_OBJS)
+$(TESTPREFIX)/unit-test-workspace-client-base: $(OBJDIR)/tests/support/suites/suite_dom_workspace_2.o $(OBJDIR)/tests/subtests/test_workspace_client_base.o $(OBJDIR)/tests/subtests/test_workspace_manifest.o $(OBJDIR)/tests/subtests/test_workspace_provider_container.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/posix/util.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/modules/workspace/workspace_manifest.o $(TEST_CORE_OBJS) $(OBJDIR)/modules/workspace/workspace_provider_container.o $(OBJDIR)/posix/workspace_provider.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-workspace-provider-detached: \
-                      $(OBJDIR)/tests/test_workspace_provider_detached.o \
-                      $(OBJDIR)/modules/workspace/workspace_provider_detached.o \
-                      $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-webuser-runtime: \
                       $(OBJDIR)/tests/test_webuser_runtime.o \
@@ -3730,11 +3169,6 @@ $(TESTPREFIX)/unit-test-webuser-runtime: \
                       $(OBJDIR)/tests/support/webuser_name_validator.o \
                       $(OBJDIR)/tests/module_handlers/workspace.o \
                       $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-core-connect-budget: \
-                      $(OBJDIR)/tests/test_core_connect_budget.o \
-                      $(CORE_CONNECTION_LIB)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-peer-client: \
@@ -3756,12 +3190,6 @@ $(TESTPREFIX)/unit-test-workspace-scope: \
                       $(OBJDIR)/aimee_home.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-workspace-migration: \
-                      $(OBJDIR)/tests/test_workspace_migration.o \
-                      $(OBJDIR)/modules/workspace/workspace_scope.o \
-                      $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
 $(TESTPREFIX)/unit-test-workspace-turn: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_workspace_turn.o \
                                      $(OBJDIR)/aimee_sha256.o \
                       $(OBJDIR)/modules/workspace/workspace_turn.o $(OBJDIR)/modules/workspace/workspace_provider_container.o $(OBJDIR)/modules/delegates/delegate_backend.o $(OBJDIR)/tests/support/git_cred_inject_stub.o \
@@ -3775,11 +3203,11 @@ $(TESTPREFIX)/unit-test-workspace-turn: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
 $(TESTPREFIX)/unit-test-manuscript: $(OBJDIR)/tests/test_manuscript.o $(OBJDIR)/manuscript.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-notes: $(OBJDIR)/tests/test_notes.o \
+$(TESTPREFIX)/unit-test-notes: $(OBJDIR)/tests/support/suites/suite_notes_tools.o $(OBJDIR)/tests/subtests/test_notes.o $(OBJDIR)/tests/subtests/test_file_ref.o $(OBJDIR)/tests/subtests/test_tool_validation.o \
                        $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-cmd-delegate: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/tests/test_cmd_delegate.o \
+$(TESTPREFIX)/unit-test-cmd-delegate: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/tests/test_cmd_delegate.o $(OBJDIR)/tests/support/log_stub.o \
                       $(OBJDIR)/tests/support/delegate_role_seam_stub.o \
                              $(OBJDIR)/modules/delegates/delegate_depth.o $(OBJDIR)/modules/delegates/delegate_role.o \
                              $(OBJDIR)/role_templates.o \
@@ -3813,7 +3241,7 @@ $(OBJDIR)/tests/test_trigger_e2e.o: tests/test_trigger_e2e.c server/trigger_sche
 	@mkdir -p $(dir $@)
 	$(CC) -c $(TEST_C_FLAGS) -I. -o $@ $<
 
-$(TESTPREFIX)/unit-test-trigger: $(OBJDIR)/tests/test_trigger.o $(OBJDIR)/modules/workflows/gw_orch_workflows.o $(OBJDIR)/pipeline/gw_orchestration_seam.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-trigger: $(OBJDIR)/tests/test_trigger.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/workflows/gw_orch_workflows.o $(OBJDIR)/pipeline/gw_orchestration_seam.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 $(OBJDIR)/tests/test_trigger.o: tests/test_trigger.c server/trigger_scheduler.c
 	@mkdir -p $(dir $@)
@@ -3852,9 +3280,9 @@ $(TESTPREFIX)/unit-test-anthropic-ingress: $(OBJDIR)/tests/test_anthropic_ingres
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
-$(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http.o $(OBJDIR)/server/request_context.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/server/request_context.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
-    $(OBJDIR)/core/turn_integrity/turn_integrity.o  \
+    $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
     $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
@@ -3865,9 +3293,9 @@ $(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_resp
 # response. The shape tests stub the request-side policy helpers so they
 # don't have to deal with guardrails dependencies; this test exercises the
 # full wiring end-to-end.
-$(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_p2c.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
-    $(OBJDIR)/core/turn_integrity/turn_integrity.o  \
+    $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
     $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/modules/ir/session_event.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
@@ -3877,9 +3305,9 @@ $(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_
 # Same minimal-link pattern as the buffered P2c test above; the SSE replay
 # helper + police function exercise the buffered-fetch + replay flow when
 # `gateway_prevent_subagents` is ON.
-$(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_streaming_p2c.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_streaming_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/anthropic_ingress.o $(OBJDIR)/sse_parser.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
-    $(OBJDIR)/core/turn_integrity/turn_integrity.o  \
+    $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
     $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/modules/ir/session_event.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
@@ -3888,29 +3316,27 @@ $(TESTPREFIX)/unit-test-gateway-policy: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 # Response-stage registry + runner (Slice 1 of the response seam), self-contained.
-$(TESTPREFIX)/unit-test-gw-response-registry: $(OBJDIR)/tests/test_gw_response_registry.o $(OBJDIR)/pipeline/gw_response_registry.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 # Response governance stage (Slice 2): toggle proven via a counting police stub.
 $(TESTPREFIX)/unit-test-response-governance-stage: $(OBJDIR)/server/agent_response_projection.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/tests/test_response_governance_stage.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 # Orchestration-hook seam + runner (Slice 3 of the response/orchestration seam), self-contained.
-$(TESTPREFIX)/unit-test-gw-orchestration-seam: $(OBJDIR)/tests/test_gw_orchestration_seam.o $(OBJDIR)/pipeline/gw_orchestration_seam.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 # Delegates orchestration module (first port): toggle + module runner over the seam, proven
 # with a fake capability (no real delegate thread). Self-contained.
-$(TESTPREFIX)/unit-test-gw-orch-delegates: $(OBJDIR)/tests/test_gw_orch_delegates.o $(OBJDIR)/modules/delegates/gw_orch_delegates.o $(OBJDIR)/pipeline/gw_orchestration_seam.o
+$(TESTPREFIX)/unit-test-gw-orch-delegates: $(OBJDIR)/tests/support/suites/suite_dom_gw.o $(OBJDIR)/tests/subtests/test_gw_orch_delegates.o $(OBJDIR)/tests/subtests/test_gw_orch_workflows.o $(OBJDIR)/tests/subtests/test_gw_orchestration_seam.o $(OBJDIR)/tests/subtests/test_gw_response_registry.o $(OBJDIR)/modules/delegates/gw_orch_delegates.o $(OBJDIR)/pipeline/gw_orchestration_seam.o $(OBJDIR)/modules/workflows/gw_orch_workflows.o $(OBJDIR)/pipeline/gw_response_registry.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 # Workflows orchestration module (second port): toggle + module runner over the seam, proven
 # with a fake capability (no real work item created). Self-contained.
-$(TESTPREFIX)/unit-test-gw-orch-workflows: $(OBJDIR)/tests/test_gw_orch_workflows.o $(OBJDIR)/modules/workflows/gw_orch_workflows.o $(OBJDIR)/pipeline/gw_orchestration_seam.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-gateway-p4-delegate: $(OBJDIR)/tests/test_gateway_p4_delegate.o $(OBJDIR)/modules/gateway/gateway_delegate.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
+
+$(OBJDIR)/tests/subtests/%.o: tests/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(TEST_C_FLAGS) -Dmain=$*_main -o $@ $<
 
 $(OBJDIR)/tests/%.o: tests/%.c
 	@mkdir -p $(dir $@)
@@ -3931,8 +3357,6 @@ $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o: modules/kb_client/k
 	@mkdir -p $(dir $@)
 	$(CC) -c $(TEST_C_FLAGS) -o $@ $<
 
-
-
 $(TESTPREFIX)/unit-test-events: $(OBJDIR)/tests/test_events.o $(OBJDIR)/events.o \
                                 $(OBJDIR)/delivery_target.o $(TEST_CORE_OBJS) \
                                 $(OBJDIR)/posix/events.o
@@ -3941,13 +3365,6 @@ $(TESTPREFIX)/unit-test-events: $(OBJDIR)/tests/test_events.o $(OBJDIR)/events.o
 # deploy_apply.c is #included by the test for its statics, and the two config
 # symbols it calls are stubbed there — so this links nothing else but cJSON,
 # which deploy_apply.c uses to scope `docker compose ps` to the managed services.
-$(TESTPREFIX)/unit-test-deploy-apply: $(OBJDIR)/tests/test_deploy_apply.o \
-                                      $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
-
-$(TESTPREFIX)/unit-test-file-ref: $(OBJDIR)/tests/test_file_ref.o \
-                           $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-role-templates: $(OBJDIR)/tests/test_role_templates.o \
                                $(OBJDIR)/modules/delegates/delegate_prompt.o $(PROVIDER_IR_OBJS) \
@@ -4005,21 +3422,7 @@ $(TESTPREFIX)/unit-test-economizer-live-surface: tests/test_economizer_live_surf
 	cp $< $@
 	chmod +x $@
 
-
-$(TESTPREFIX)/unit-test-session-compact-focused: $(OBJDIR)/tests/test_session_compact_focused.o \
-                                          $(OBJDIR)/server/session_compact.o $(OBJDIR)/server/rounds_to_resume.o \
-                                          $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
-                                          $(OBJDIR)/server/agent_request_shaping.o \
-                                          $(OBJDIR)/modules/delegates/delegate_driver.o \
-                                          $(OBJDIR)/modules/delegates/delegate_openai.o \
-                                          $(OBJDIR)/modules/delegates/delegate_xml_fallback.o \
-                                          $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
-                                          $(OBJDIR)/server/agent_tools.o \
-                                          $(OBJDIR)/modules/delegates/delegate_role.o \
-                                          $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-session-compact: $(OBJDIR)/tests/test_session_compact.o \
+$(TESTPREFIX)/unit-test-session-compact: $(OBJDIR)/tests/support/suites/suite_session_compact.o $(OBJDIR)/tests/subtests/test_session_compact.o $(OBJDIR)/tests/subtests/test_session_compact_focused.o \
                                           $(OBJDIR)/server/session_compact.o $(OBJDIR)/server/rounds_to_resume.o \
                                           $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
                                           $(OBJDIR)/server/agent_request_shaping.o \
@@ -4048,10 +3451,6 @@ $(TESTPREFIX)/unit-test-rounds-to-resume: $(OBJDIR)/tests/test_rounds_to_resume.
 
 $(TESTPREFIX)/unit-test-token-tracker: $(OBJDIR)/tests/test_token_tracker.o \
                                $(OBJDIR)/server/token_tracker.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-reasoning-cap: $(OBJDIR)/tests/test_reasoning_cap.o \
-                               
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # typed-fact P1: pure ontology + write-gate (no DB), so a minimal link.
@@ -4107,10 +3506,6 @@ $(OBJDIR)/tests/test_kb_audit_worm_pg.o \
 $(OBJDIR)/tests/test_code_project_lifecycle.o: C_FLAGS += -Imodules/kb/include
 $(OBJDIR)/tests/test_server_code_index_batch.o: C_FLAGS += -Imodules/kb/include -I.
 
-$(TESTPREFIX)/unit-test-decision-log: $(OBJDIR)/tests/test_decision_log.o \
-                               $(TEST_DATA_OBJS_MOCK)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-kb-doc-pdf: $(OBJDIR)/tests/test_kb_doc_pdf.o \
                                $(OBJDIR)/modules/ir/aimee_ir.o \
                                $(OBJDIR)/kb/kb_doc_pdf.o \
@@ -4125,10 +3520,6 @@ $(TESTPREFIX)/unit-test-kb-doc-pdf: $(OBJDIR)/tests/test_kb_doc_pdf.o \
 
 $(TESTPREFIX)/unit-test-request-context: $(OBJDIR)/tests/test_request_context.o \
                                $(OBJDIR)/server/request_context.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-response-dedup: $(OBJDIR)/tests/test_response_dedup.o \
-                               $(OBJDIR)/server/response_dedup.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-anthropic-shape: $(OBJDIR)/tests/test_anthropic_shape.o \
@@ -4169,13 +3560,7 @@ $(TESTPREFIX)/unit-test-agent-error-retryable: $(OBJDIR)/tests/test_agent_error_
                                        $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-delegate-handoff: $(OBJDIR)/tests/test_delegate_handoff.o \
-                                       $(OBJDIR)/modules/delegates/delegate_prompt.o \
-                                       $(PROVIDER_IR_OBJS) $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-delegate-dispatch-reliability: \
-                                       $(OBJDIR)/tests/test_delegate_dispatch_reliability.o \
+$(TESTPREFIX)/unit-test-delegate-handoff: $(OBJDIR)/tests/support/suites/suite_delegate_dispatch.o $(OBJDIR)/tests/subtests/test_delegate_handoff.o $(OBJDIR)/tests/subtests/test_delegate_dispatch_reliability.o \
                                        $(OBJDIR)/modules/delegates/delegate_prompt.o \
                                        $(PROVIDER_IR_OBJS) $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
@@ -4239,16 +3624,7 @@ $(TESTPREFIX)/unit-test-curator-index-claims: \
                                        $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-curator-contradictions: \
-                                       $(OBJDIR)/tests/test_curator_contradictions.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_contradictions.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-curator-contradictions: $(OBJDIR)/tests/support/suites/suite_dom_curator.o $(OBJDIR)/tests/subtests/test_curator_contradictions.o $(OBJDIR)/tests/subtests/test_curator_invalidate.o $(OBJDIR)/tests/subtests/test_curator_promote.o $(OBJDIR)/tests/subtests/test_curator_serve.o $(OBJDIR)/tests/subtests/test_curator_version.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_contradictions.o $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/kb_store/feature_rows.o $(OBJDIR)/kb/kb_mdl.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS) $(OBJDIR)/kb_store/kb_payload.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_promote.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_serve.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_version.o $(OBJDIR)/kb_store/kb_runtime_state.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 $(TESTPREFIX)/unit-test-curator-index-code-unit: \
@@ -4278,15 +3654,6 @@ $(TESTPREFIX)/unit-test-curator-pipeline: \
                                        $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
                                        $(OBJDIR)/kb_store/feature_rows.o \
                                        $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-curator-serve: \
-                                       $(OBJDIR)/tests/test_curator_serve.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_serve.o \
                                        $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
                                        $(OBJDIR)/kb_store/db_schema.o \
                                        $(OBJDIR)/cJSON.o \
@@ -4334,22 +3701,6 @@ $(TESTPREFIX)/unit-test-kb-surprising-judge: $(OBJDIR)/text.o $(OBJDIR)/tests/su
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # synthesize_topic — graceful drain entry under the sqlite shim (gated off).
-$(TESTPREFIX)/unit-test-curator-synthesize: \
-                                       $(OBJDIR)/tests/test_curator_synthesize.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_synthesize.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_sidecar.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_llm_contract.o \
-                                       $(OBJDIR)/kb_curator_provider.o \
-                                       $(OBJDIR)/provider_client.o $(PROVIDER_CLIENT_IR_OBJS) \
-                                       $(OBJDIR)/tests/support/mock_agent_http.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # idle-reflection synthesis write-gate (§3/§4): reflection routes through the
 # shared curator LLM path; the LLM is faked via the sidecar command seam
@@ -4372,17 +3723,6 @@ $(TESTPREFIX)/unit-test-kb-reflection: \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # promote_entity — pure scope-lattice step + graceful drain entry (gated off).
-$(TESTPREFIX)/unit-test-curator-promote: \
-                                       $(OBJDIR)/tests/test_curator_promote.o \
-                                       $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_promote.o \
-                                       $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                                       $(OBJDIR)/kb_store/feature_rows.o \
-                                       $(OBJDIR)/kb/kb_mdl.o \
-                                       $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o \
-                                       $(OBJDIR)/kb_store/db_schema.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # Curator fixture corpus (benchmarks/curator/) — schema + behavioral grounding
 # checks. The fixture dir is absolute so the test runs from any cwd.
@@ -4403,23 +3743,7 @@ $(TESTPREFIX)/unit-test-substrate-fixtures: \
                                        $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-tool-args-coerce: \
-                                       $(OBJDIR)/tests/test_tool_args_coerce.o \
-                                       $(OBJDIR)/server/tool_args_coerce.o \
-                                       $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-tool-schema-sanitizer: \
-                                       $(OBJDIR)/tests/test_tool_schema_sanitizer.o \
-                                       $(OBJDIR)/server/tool_schema_sanitizer.o \
-                                       $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-workspace-provider-container: \
-                                       $(OBJDIR)/tests/test_workspace_provider_container.o \
-                                       $(OBJDIR)/modules/workspace/workspace_provider_container.o \
-                                       $(OBJDIR)/posix/workspace_provider.o \
-                                       $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-tool-args-coerce: $(OBJDIR)/tests/support/suites/suite_dom_tool.o $(OBJDIR)/tests/subtests/test_tool_args_coerce.o $(OBJDIR)/tests/subtests/test_tool_output_cap.o $(OBJDIR)/tests/subtests/test_tool_schema_sanitizer.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/cJSON.o $(OBJDIR)/server/tool_schema_sanitizer.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-toolset-thread-scope: \
@@ -4471,9 +3795,7 @@ $(TESTPREFIX)/unit-test-db1-conversation-client: \
                                        $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-roundtable-pipeline-eval: \
-                                       $(OBJDIR)/tests/test_roundtable_pipeline_eval.o \
-                                       $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o
+$(TESTPREFIX)/unit-test-roundtable-pipeline-eval: $(OBJDIR)/tests/support/suites/suite_dom_roundtable.o $(OBJDIR)/tests/subtests/test_roundtable_pipeline_eval.o $(OBJDIR)/tests/subtests/test_roundtable_preset.o $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o $(OBJDIR)/modules/roundtable/roundtable_preset.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-roundtable-pipeline-chunk: \
@@ -4525,7 +3847,8 @@ $(TESTPREFIX)/unit-test-agent-parallel: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-server-cli-oauth: $(OBJDIR)/tests/test_server_cli_oauth.o \
-                                    $(OBJDIR)/server/server_cli_oauth.o
+                                    $(OBJDIR)/server/server_cli_oauth.o \
+                                    $(OBJDIR)/server/gemini_headless.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-agent-runtime-messages: $(OBJDIR)/tests/test_agent_runtime_messages.o \
@@ -4538,18 +3861,9 @@ $(TESTPREFIX)/unit-test-minimax-tool-call-args: $(OBJDIR)/tests/test_minimax_too
                                     $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-workspace-add-idempotent: $(OBJDIR)/tests/test_workspace_add_idempotent.o \
+$(TESTPREFIX)/unit-test-workspace-add-idempotent: $(OBJDIR)/tests/support/suites/suite_workspace_misc.o $(OBJDIR)/tests/subtests/test_workspace_add_idempotent.o $(OBJDIR)/tests/subtests/test_workspace_prune_dead.o \
                                      $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o \
                                      $(OBJDIR)/dstr.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-workspace-prune-dead: $(OBJDIR)/tests/test_workspace_prune_dead.o \
-                                     $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o \
-                                     $(OBJDIR)/dstr.o $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-workspace-manifest: $(OBJDIR)/tests/test_workspace_manifest.o \
-                                     $(OBJDIR)/modules/workspace/workspace_manifest.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-lsp: $(OBJDIR)/tests/test_lsp.o \
@@ -4582,54 +3896,18 @@ $(TESTPREFIX)/unit-test-vault-crypto: $(OBJDIR)/tests/test_vault_crypto.o \
                               $(OBJDIR)/modules/vault/vault_crypto.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-vault-kek-check: $(OBJDIR)/tests/test_vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
 $(TESTPREFIX)/unit-test-vault-reseal-receipt: $(OBJDIR)/tests/test_vault_reseal_receipt.o \
                               $(OBJDIR)/modules/vault/vault_reseal_receipt.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-vault-witness-record: $(OBJDIR)/tests/test_vault_witness_record.o \
-                              $(OBJDIR)/modules/vault/vault_witness_record.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-merkle: $(OBJDIR)/tests/test_vault_witness_merkle.o \
-                              $(OBJDIR)/modules/vault/vault_witness_merkle.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-checkpoint: $(OBJDIR)/tests/test_vault_witness_checkpoint.o \
-                              $(OBJDIR)/modules/vault/vault_witness_checkpoint.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-export: $(OBJDIR)/tests/test_vault_witness_export.o \
-                              $(OBJDIR)/modules/vault/vault_witness_export.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-verify: $(OBJDIR)/tests/test_vault_witness_verify.o \
-                              $(OBJDIR)/modules/vault/vault_witness_verify.o \
-                              $(OBJDIR)/modules/vault/vault_witness_record.o \
-                              $(OBJDIR)/modules/vault/vault_witness_checkpoint.o \
-                              $(OBJDIR)/modules/vault/vault_witness_merkle.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-signer: $(OBJDIR)/tests/test_vault_witness_signer.o \
-                              $(OBJDIR)/modules/vault/vault_witness_signer.o \
-                              $(OBJDIR)/modules/vault/vault_witness_checkpoint.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-vault-witness-proof: $(OBJDIR)/tests/test_vault_witness_proof.o \
-                              $(OBJDIR)/modules/vault/vault_witness_proof.o \
-                              $(OBJDIR)/modules/vault/vault_witness_merkle.o \
-                              $(OBJDIR)/modules/vault/vault_witness_record.o
+$(TESTPREFIX)/unit-test-vault-witness-checkpoint: $(OBJDIR)/tests/support/suites/suite_dom_vault_witness.o $(OBJDIR)/tests/subtests/test_vault_witness_checkpoint.o $(OBJDIR)/tests/subtests/test_vault_witness_export.o $(OBJDIR)/tests/subtests/test_vault_witness_merkle.o $(OBJDIR)/tests/subtests/test_vault_witness_proof.o $(OBJDIR)/tests/subtests/test_vault_witness_record.o $(OBJDIR)/tests/subtests/test_vault_witness_signer.o $(OBJDIR)/tests/subtests/test_vault_witness_verify.o $(OBJDIR)/modules/vault/vault_witness_checkpoint.o $(OBJDIR)/modules/vault/vault_witness_export.o $(OBJDIR)/modules/vault/vault_witness_merkle.o $(OBJDIR)/modules/vault/vault_witness_proof.o $(OBJDIR)/modules/vault/vault_witness_record.o $(OBJDIR)/modules/vault/vault_witness_signer.o $(OBJDIR)/modules/vault/vault_witness_verify.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-witness-gate-race: $(OBJDIR)/tests/test_witness_gate_race.o \
                               $(OBJDIR)/kb/kb_witness_gate_state.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-vault-witness-offline: $(OBJDIR)/tests/test_vault_witness_offline.o \
+$(TESTPREFIX)/unit-test-vault-witness-offline: $(OBJDIR)/tests/support/suites/suite_vault_witness_offline.o $(OBJDIR)/tests/subtests/test_vault_witness_offline.o $(OBJDIR)/tests/subtests/test_witness_offline_fuzz.o $(OBJDIR)/tests/subtests/test_witness_tamper_scenarios.o \
                               $(OBJDIR)/modules/vault/vault_witness_offline.o \
                               $(OBJDIR)/modules/vault/vault_witness_verify.o \
                               $(OBJDIR)/modules/vault/vault_witness_record.o \
@@ -4643,25 +3921,6 @@ $(TESTPREFIX)/unit-test-vault-witness-offline: $(OBJDIR)/tests/test_vault_witnes
 # bit-flips of a VALID stream must never verify clean and must never crash. Kept as
 # a CI unit test (not a corpus fuzzer) so any future change letting a mutated stream
 # pass is caught. Fast (~1s) and self-contained (no args, fixed LCG seed).
-$(TESTPREFIX)/unit-test-witness-offline-fuzz: $(OBJDIR)/tests/test_witness_offline_fuzz.o \
-                              $(OBJDIR)/modules/vault/vault_witness_offline.o \
-                              $(OBJDIR)/modules/vault/vault_witness_verify.o \
-                              $(OBJDIR)/modules/vault/vault_witness_record.o \
-                              $(OBJDIR)/modules/vault/vault_witness_merkle.o \
-                              $(OBJDIR)/modules/vault/vault_witness_checkpoint.o \
-                              $(OBJDIR)/modules/vault/vault_witness_export.o \
-                              $(OBJDIR)/modules/vault/vault_witness_proof.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-witness-tamper-scenarios: $(OBJDIR)/tests/test_witness_tamper_scenarios.o \
-                              $(OBJDIR)/modules/vault/vault_witness_offline.o \
-                              $(OBJDIR)/modules/vault/vault_witness_verify.o \
-                              $(OBJDIR)/modules/vault/vault_witness_record.o \
-                              $(OBJDIR)/modules/vault/vault_witness_merkle.o \
-                              $(OBJDIR)/modules/vault/vault_witness_checkpoint.o \
-                              $(OBJDIR)/modules/vault/vault_witness_export.o \
-                              $(OBJDIR)/modules/vault/vault_witness_proof.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-vault-mutation-budget: \
                               $(OBJDIR)/tests/test_vault_mutation_budget.o \
@@ -4686,20 +3945,10 @@ $(TESTPREFIX)/unit-test-git-pr-ci-grade: $(OBJDIR)/tests/test_git_pr_ci_grade.o 
                               $(OBJDIR)/module_json_call.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-sweep-logic: $(OBJDIR)/tests/test_sweep_logic.o \
-                              $(OBJDIR)/server/sweep_exclude.o $(OBJDIR)/server/sweep_score.o
+$(TESTPREFIX)/unit-test-sweep-logic: $(OBJDIR)/tests/support/suites/suite_dom_sweep.o $(OBJDIR)/tests/subtests/test_sweep_logic.o $(OBJDIR)/tests/subtests/test_sweep_parse.o $(OBJDIR)/tests/subtests/test_sweep_scope.o $(OBJDIR)/server/sweep_exclude.o $(OBJDIR)/server/sweep_score.o $(OBJDIR)/server/sweep_parse.o $(OBJDIR)/cJSON.o $(OBJDIR)/server/sweep_scope.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-sweep-scope: $(OBJDIR)/tests/test_sweep_scope.o \
-                              $(OBJDIR)/server/sweep_scope.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-sweep-parse: $(OBJDIR)/tests/test_sweep_parse.o \
-                              $(OBJDIR)/server/sweep_parse.o $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-vault-kek-cache: $(OBJDIR)/tests/test_vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_kek_cache.o
+$(TESTPREFIX)/unit-test-vault-kek-cache: $(OBJDIR)/tests/support/suites/suite_dom_vault_kek.o $(OBJDIR)/tests/subtests/test_vault_kek_cache.o $(OBJDIR)/tests/subtests/test_vault_kek_check.o $(OBJDIR)/modules/vault/vault_kek_cache.o $(OBJDIR)/modules/vault/vault_kek_check.o $(OBJDIR)/modules/vault/vault_crypto.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-vault-store: $(OBJDIR)/tests/test_vault_store.o \
@@ -4707,14 +3956,7 @@ $(TESTPREFIX)/unit-test-vault-store: $(OBJDIR)/tests/test_vault_store.o \
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-vault-seam: $(OBJDIR)/tests/test_vault_seam.o \
-                              $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o $(OBJDIR)/modules/vault/vault_crypto.o \
-                              $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-vault-local-status: $(OBJDIR)/tests/test_vault_local_status.o \
+$(TESTPREFIX)/unit-test-vault-seam: $(OBJDIR)/tests/support/suites/suite_vault_seam.o $(OBJDIR)/tests/subtests/test_vault_seam.o $(OBJDIR)/tests/subtests/test_vault_local_status.o $(OBJDIR)/tests/subtests/test_vault_maintenance_guard.o \
                               $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o $(OBJDIR)/modules/vault/vault_crypto.o \
                               $(OBJDIR)/modules/vault/vault_kek_cache.o \
                               $(OBJDIR)/modules/vault/vault_server_key.o \
@@ -4727,13 +3969,7 @@ $(TESTPREFIX)/unit-test-vault-operator-status-runtime: \
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
 
 $(TESTPREFIX)/unit-test-kb-vault-operator-status: \
-                              $(OBJDIR)/tests/test_kb_vault_operator_status.o \
-                              $(OBJDIR)/kb/kb_vault_operator_status.o \
-                              $(OBJDIR)/kb/kb_vault_protected_secret.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
-
-$(TESTPREFIX)/unit-test-kb-vault-operator-mutation: \
-                              $(OBJDIR)/tests/test_kb_vault_operator_mutation.o \
+                              $(OBJDIR)/tests/support/suites/suite_kb_vault_operator.o $(OBJDIR)/tests/subtests/test_kb_vault_operator_status.o $(OBJDIR)/tests/subtests/test_kb_vault_operator_mutation.o \
                               $(OBJDIR)/kb/kb_vault_operator_status.o \
                               $(OBJDIR)/kb/kb_vault_protected_secret.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
@@ -4757,26 +3993,8 @@ $(TESTPREFIX)/unit-test-kb-vault-protected-secret: \
                               $(OBJDIR)/kb/kb_vault_protected_secret.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-kb-vault-activation-latch: \
-                              $(OBJDIR)/tests/test_kb_vault_activation_latch.o \
-                              $(OBJDIR)/kb/kb_vault_activation_latch.o \
-                              $(OBJDIR)/kb/kb_vault_operator_status.o \
-                              $(OBJDIR)/kb/kb_vault_protected_secret.o
+$(TESTPREFIX)/unit-test-kb-vault-activation-latch: $(OBJDIR)/tests/support/suites/suite_dom_kb_vault.o $(OBJDIR)/tests/subtests/test_kb_vault_activation_latch.o $(OBJDIR)/tests/subtests/test_kb_vault_tpm_runtime_lock.o $(OBJDIR)/kb/kb_vault_activation_latch.o $(OBJDIR)/kb/kb_vault_operator_status.o $(OBJDIR)/kb/kb_vault_protected_secret.o $(OBJDIR)/kb/kb_vault_tpm_runtime_lock.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
-
-$(TESTPREFIX)/unit-test-kb-vault-tpm-runtime-lock: \
-                              $(OBJDIR)/tests/test_kb_vault_tpm_runtime_lock.o \
-                              $(OBJDIR)/kb/kb_vault_tpm_runtime_lock.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
-
-$(TESTPREFIX)/unit-test-vault-maintenance-guard: \
-                              $(OBJDIR)/tests/test_vault_maintenance_guard.o \
-                              $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o \
-                              $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-vault-d3b-custody: \
                               $(OBJDIR)/tests/test_vault_d3b_custody.o \
@@ -4978,16 +4196,6 @@ $(TESTPREFIX)/unit-test-git-project: $(OBJDIR)/tests/test_git_project.o \
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-webchat-git-leak: $(OBJDIR)/tests/test_webchat_git_leak.o \
-                              $(OBJDIR)/modules/git/git_cred_inject.o $(OBJDIR)/modules/git/git_ssh_agent.o $(OBJDIR)/modules/webuser/webuser_runtime.o $(OBJDIR)/tests/support/webuser_name_validator.o $(OBJDIR)/tests/module_handlers/workspace.o $(OBJDIR)/modules/git/git_forge_vault.o \
-                              $(OBJDIR)/modules/git/git_host_cred.o $(OBJDIR)/modules/git/git_host_resolve.o $(OBJDIR)/util_url.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o \
-                              $(OBJDIR)/modules/git/forge_credentials.o $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/aimee_home.o \
-                              $(OBJDIR)/modules/vault/vault_service.o $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-git-ssh-agent: $(OBJDIR)/tests/test_git_ssh_agent.o \
                               $(OBJDIR)/modules/git/git_ssh_agent.o $(OBJDIR)/modules/git/git_forge_vault.o \
                               $(OBJDIR)/modules/webuser/webuser_runtime.o $(OBJDIR)/tests/support/webuser_name_validator.o $(OBJDIR)/tests/module_handlers/workspace.o \
@@ -4998,7 +4206,7 @@ $(TESTPREFIX)/unit-test-git-ssh-agent: $(OBJDIR)/tests/test_git_ssh_agent.o \
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-git-cred-inject: $(OBJDIR)/tests/test_git_cred_inject.o \
+$(TESTPREFIX)/unit-test-git-cred-inject: $(OBJDIR)/tests/support/suites/suite_git_cred_leak.o $(OBJDIR)/tests/subtests/test_git_cred_inject.o $(OBJDIR)/tests/subtests/test_webchat_git_leak.o \
                               $(OBJDIR)/modules/git/git_cred_inject.o $(OBJDIR)/modules/git/git_ssh_agent.o $(OBJDIR)/modules/webuser/webuser_runtime.o $(OBJDIR)/tests/support/webuser_name_validator.o $(OBJDIR)/tests/module_handlers/workspace.o $(OBJDIR)/modules/git/git_forge_vault.o \
                               $(OBJDIR)/modules/git/git_host_cred.o $(OBJDIR)/modules/git/git_host_resolve.o $(OBJDIR)/util_url.o $(OBJDIR)/posix/util.o $(OBJDIR)/util.o \
                               $(OBJDIR)/modules/git/forge_credentials.o $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/aimee_home.o \
@@ -5034,7 +4242,7 @@ $(TESTPREFIX)/unit-test-git-host-resolve: $(OBJDIR)/tests/test_git_host_resolve.
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-vault-service: $(OBJDIR)/tests/test_vault_service.o \
+$(TESTPREFIX)/unit-test-vault-service: $(OBJDIR)/tests/support/suites/suite_vault_service.o $(OBJDIR)/tests/subtests/test_vault_service.o $(OBJDIR)/tests/subtests/test_vault_local_use.o $(OBJDIR)/tests/subtests/test_vault_master_rotate.o \
                               $(OBJDIR)/modules/vault/vault_service.o $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
                               $(OBJDIR)/modules/vault/vault_crypto.o $(OBJDIR)/modules/vault/vault_kek_cache.o \
                               $(OBJDIR)/modules/vault/vault_server_key.o \
@@ -5069,20 +4277,6 @@ $(TESTPREFIX)/unit-test-vault-fenced-use: $(OBJDIR)/tests/test_vault_fenced_use.
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -Wl,--wrap=OPENSSL_cleanse -Wl,--wrap=calloc
 
-$(TESTPREFIX)/unit-test-vault-local-use: $(OBJDIR)/tests/test_vault_local_use.o \
-                              $(OBJDIR)/modules/vault/vault_service.o $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-vault-master-rotate: $(OBJDIR)/tests/test_vault_master_rotate.o \
-                              $(OBJDIR)/modules/vault/vault_service.o $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 # P10/P7 slice 3b: the custody seal/unseal barrier + kb §3 live-key gate. Links the
 # seam (vault_server_key), every provider referenced by the kb-only policy, and the
 # KEK cache (seal flushes it) — all OpenSSL-only, no PG needed (3b stores no keys).
@@ -5093,7 +4287,7 @@ VAULT_POLICY_PROVIDER_OBJS = $(OBJDIR)/modules/vault/vault_custody_mock.o \
                               $(OBJDIR)/modules/vault/vault_custody_pkcs11.o \
                               $(OBJDIR)/modules/vault/vault_hwm.o
 
-$(TESTPREFIX)/unit-test-vault-seal: $(OBJDIR)/tests/test_vault_seal.o \
+$(TESTPREFIX)/unit-test-vault-seal: $(OBJDIR)/tests/support/suites/suite_vault_seal.o $(OBJDIR)/tests/subtests/test_vault_seal.o $(OBJDIR)/tests/subtests/test_vault_tpm2_stub.o \
                               $(OBJDIR)/kb/kb_vault_policy.o \
                               $(VAULT_POLICY_PROVIDER_OBJS) \
                               $(OBJDIR)/modules/vault/vault_server_key.o \
@@ -5106,15 +4300,6 @@ $(TESTPREFIX)/unit-test-vault-seal: $(OBJDIR)/tests/test_vault_seal.o \
 # Default-build (no libtss2) stub contract for the tpm2 custody provider. The kb
 # policy seam pulls in kb_vault_policy.o which now references the tpm2 provider,
 # so this links vault_custody_tpm2.o (the stub in a default build).
-$(TESTPREFIX)/unit-test-vault-tpm2-stub: $(OBJDIR)/tests/test_vault_tpm2_stub.o \
-                              $(OBJDIR)/kb/kb_vault_policy.o \
-                              $(VAULT_POLICY_PROVIDER_OBJS) \
-                              $(OBJDIR)/modules/vault/vault_server_key.o \
-                              $(OBJDIR)/modules/vault/vault_store.o $(OBJDIR)/modules/vault/vault_kek_check.o \
-                              $(OBJDIR)/modules/vault/vault_crypto.o \
-                              $(OBJDIR)/modules/vault/vault_kek_cache.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # P7-tpm2a swtpm integration harness. Built ON DEMAND ONLY (NOT in TEST_TARGETS,
 # so the default no-libtss2 build never touches it) by the CT gate:
@@ -5202,11 +4387,6 @@ $(TESTPREFIX)/unit-test-aimee-tls-clientcert: $(OBJDIR)/tests/test_aimee_tls_cli
                               $(OBJDIR)/aimee_tls.o $(OBJDIR)/aimee_home.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-aimee-tls-pin: $(OBJDIR)/tests/test_aimee_tls_pin.o \
-                              $(OBJDIR)/aimee_tls.o $(OBJDIR)/kb/pki.o \
-                              $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-vault-capability: $(OBJDIR)/tests/test_vault_capability.o \
                               $(OBJDIR)/modules/vault/vault_capability.o \
                               $(TEST_CORE_OBJS)
@@ -5288,15 +4468,7 @@ $(TESTPREFIX)/unit-test-openai-shape: $(OBJDIR)/tests/test_openai_shape.o $(OBJD
                            $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-openai-chat-policed: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/tests/test_openai_chat_policed.o \
-                           $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                           $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-                           $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                           $(OBJDIR)/modules/translation/aimee_backend_anthropic.o \
-                           $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-                           $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-                           $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o \
-                           $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-openai-chat-policed: $(OBJDIR)/tests/support/suites/suite_dom_openai.o $(OBJDIR)/tests/subtests/test_openai_chat_policed.o $(OBJDIR)/tests/subtests/test_openai_runs_store.o $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(TEST_CORE_OBJS) $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/server/openai_runs_store.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-command-registry: $(OBJDIR)/tests/test_command_registry.o \
@@ -5310,23 +4482,7 @@ $(TESTPREFIX)/unit-test-command-registry: $(OBJDIR)/tests/test_command_registry.
                            $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-cmd-session: $(OBJDIR)/tests/test_cmd_session.o \
-                             $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-model-registry: $(OBJDIR)/tests/test_model_registry.o \
-                                $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
-                                $(OBJDIR)/aimee_home.o \
-                                $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-agent-tier-lint: $(OBJDIR)/tests/test_agent_tier_lint.o \
-                                $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
-                                $(OBJDIR)/aimee_home.o \
-                                $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
-$(TESTPREFIX)/unit-test-models-dev: $(OBJDIR)/tests/test_models_dev.o \
+$(TESTPREFIX)/unit-test-model-registry: $(OBJDIR)/tests/support/suites/suite_model_registry.o $(OBJDIR)/tests/subtests/test_model_registry.o $(OBJDIR)/tests/subtests/test_agent_tier_lint.o \
                                 $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
                                 $(OBJDIR)/aimee_home.o \
                                 $(OBJDIR)/cJSON.o
@@ -5378,7 +4534,7 @@ $(TESTPREFIX)/unit-test-agent-http: $(OBJDIR)/tests/test_agent_http.o \
                                 $(OBJDIR)/posix/agent_ir_parse.o $(OBJDIR)/modules/translation/history_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_backend_openai.o \
                                 $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/ir/aimee_ir.o \
                                 $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
-                                $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     \
+                                $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o \
                                 $(OBJDIR)/server/agent_request_shaping.o \
                                 $(OBJDIR)/modules/delegates/delegate_driver.o \
                                 $(OBJDIR)/modules/delegates/delegate_openai.o \
@@ -5396,7 +4552,7 @@ AGENT_CONTEXT_REFUSAL_TEST_COMMON = $(OBJDIR)/server/agent_admission.o \
                                 $(OBJDIR)/posix/agent_ir_parse.o $(OBJDIR)/modules/translation/history_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_backend_openai.o \
                                 $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/ir/aimee_ir.o \
                                 $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
-                                $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     \
+                                $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o \
                                 $(OBJDIR)/server/agent_request_shaping.o \
                                 $(OBJDIR)/modules/delegates/delegate_driver.o \
                                 $(OBJDIR)/modules/delegates/delegate_openai.o \
@@ -5473,13 +4629,6 @@ $(TESTPREFIX)/unit-test-proxy-bootstrap: $(OBJDIR)/tests/test_proxy_bootstrap.o 
                                           $(OBJDIR)/util.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-
-
-$(TESTPREFIX)/unit-test-provider-settable: $(OBJDIR)/tests/test_provider_settable.o \
-                                         $(OBJDIR)/server/agent_adapter.o \
-                                         $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
 $(TESTPREFIX)/unit-test-agent-max-turns: $(OBJDIR)/tests/test_agent_max_turns.o \
                                          $(OBJDIR)/posix/agent_max_turns.o $(OBJDIR)/cJSON.o \
                                          $(OBJDIR)/log.o $(OBJDIR)/util.o $(OBJDIR)/platform_random.o \
@@ -5514,49 +4663,20 @@ $(TESTPREFIX)/unit-test-kb-curator-llm: $(OBJDIR)/tests/support/curator_config_s
                                   $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/mock_agent_http.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-collab-rules: $(OBJDIR)/tests/test_collab_rules.o $(TEST_DATA_OBJS_MOCK)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-json-fluent: $(OBJDIR)/tests/test_json_fluent.o $(OBJDIR)/json_fluent.o \
                                            $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-
-
-$(TESTPREFIX)/unit-test-tool-validation: $(OBJDIR)/tests/test_tool_validation.o \
-                                          $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
-	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
-
-
-
-$(TESTPREFIX)/unit-test-cli-session: $(OBJDIR)/tests/test_cli_session.o \
-                     $(OBJDIR)/server/cli_session.o \
-                     $(OBJDIR)/posix/workspace_provider.o \
-                     $(OBJDIR)/util.o \
-                     $(OBJDIR)/text.o \
-                     $(OBJDIR)/cJSON.o \
-                     $(PLATFORM_BASIC_OBJS) \
-                     $(OBJDIR)/aimee_home.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-cli-session-pty: $(OBJDIR)/tests/test_cli_session_pty.o \
-                     $(OBJDIR)/server/cli_session_pty.o \
-                     $(OBJDIR)/server/cli_session.o \
-                     $(OBJDIR)/posix/workspace_provider.o \
-                     $(OBJDIR)/util.o \
-                     $(OBJDIR)/text.o \
-                     $(OBJDIR)/cJSON.o \
-                     $(PLATFORM_BASIC_OBJS)
+$(TESTPREFIX)/unit-test-cli-session: $(OBJDIR)/tests/support/suites/suite_dom_cli_session.o $(OBJDIR)/tests/subtests/test_cli_session.o $(OBJDIR)/tests/subtests/test_cli_session_pty.o $(OBJDIR)/server/cli_session.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/aimee_home.o $(OBJDIR)/server/cli_session_pty.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-cli-codex: $(OBJDIR)/tests/test_cli_codex.o \
-                     $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  \
+                     $(OBJDIR)/server/cli_codex.o $(OBJDIR)/server/cli_codex_profile.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/server/server_session_control.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
                      $(OBJDIR)/cJSON.o \
                      $(OBJDIR)/log.o \
                      $(OBJDIR)/dstr.o \
                      $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 
 $(OBJDIR)/tests/test_cli_codex_io.o: server/cli_codex.c
 $(TESTPREFIX)/unit-test-cli-codex-io: $(OBJDIR)/tests/test_cli_codex_io.o \
@@ -5564,18 +4684,7 @@ $(TESTPREFIX)/unit-test-cli-codex-io: $(OBJDIR)/tests/test_cli_codex_io.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-delegate-backend: $(OBJDIR)/tests/test_delegate_backend.o \
-                     $(OBJDIR)/modules/delegates/delegate_backend.o \
-                     $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-delegate-backend-docker: $(OBJDIR)/tests/test_delegate_backend_docker.o \
-                     $(OBJDIR)/cJSON.o \
-                     $(OBJDIR)/modules/delegates/delegate_backend.o \
-                     $(OBJDIR)/modules/delegates/delegate_backend_docker.o $(OBJDIR)/platform_random.o $(OBJDIR)/log.o \
-                     $(OBJDIR)/modules/delegates/delegate_launch_args.o \
-                     $(OBJDIR)/aimee_home.o $(OBJDIR)/util.o \
-                     $(PLATFORM_BASIC_OBJS)
+$(TESTPREFIX)/unit-test-delegate-backend: $(OBJDIR)/tests/support/suites/suite_dom_delegate_backend.o $(OBJDIR)/tests/subtests/test_delegate_backend.o $(OBJDIR)/tests/subtests/test_delegate_backend_docker.o $(OBJDIR)/modules/delegates/delegate_backend.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/cJSON.o $(OBJDIR)/modules/delegates/delegate_backend_docker.o $(OBJDIR)/platform_random.o $(OBJDIR)/log.o $(OBJDIR)/modules/delegates/delegate_launch_args.o $(OBJDIR)/aimee_home.o $(OBJDIR)/util.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-otel: $(OBJDIR)/tests/test_otel.o \
@@ -5792,7 +4901,7 @@ $(TESTPREFIX)/unit-test-managed-server-identity: \
                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-mcp-client: $(OBJDIR)/tests/test_mcp_client.o \
+$(TESTPREFIX)/unit-test-mcp-client: $(OBJDIR)/tests/support/suites/suite_mcp_client.o $(OBJDIR)/tests/subtests/test_mcp_client.o $(OBJDIR)/tests/subtests/test_mcp_client_sse.o \
                      $(TEST_MCP_CLIENT_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -5822,10 +4931,6 @@ $(TESTPREFIX)/unit-test-mcp-client-integration: $(OBJDIR)/tests/test_mcp_client_
                      $(TESTPREFIX)/mock-mcp-server
 	$(TESTLINK) -o $@ $(OBJDIR)/tests/test_mcp_client_integration.o $(TEST_MCP_CLIENT_OBJS) $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-mcp-client-sse: $(OBJDIR)/tests/test_mcp_client_sse.o \
-                     $(TEST_MCP_CLIENT_OBJS)
-	$(TESTLINK) -o $@ $(OBJDIR)/tests/test_mcp_client_sse.o $(TEST_MCP_CLIENT_OBJS) $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-plugin-c-hook: $(OBJDIR)/tests/test_plugin_c_hook.o \
                      $(OBJDIR)/modules/module-runtime/pre_llm_hook.o \
                      $(OBJDIR)/log.o \
@@ -5837,7 +4942,6 @@ $(TESTPREFIX)/unit-test-dogfood: $(OBJDIR)/tests/test_dogfood.o \
                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-
 # Canonical audit assertions retain the real daemon ledger fixture. Concrete
 # memory-owner audit assertions remain in the private historical baseline.
 .PHONY: unit-test-memory-audit-hook
@@ -5847,11 +4951,6 @@ unit-test-memory-audit-hook: $(TESTPREFIX)/unit-test-bus-memory-audit
 
 # Pure helpers extracted from session_start_emit; the header is static-inline so
 # only cJSON.o is needed at link time.
-$(TESTPREFIX)/unit-test-session-start-util: $(OBJDIR)/tests/test_session_start_util.o \
-                     $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-
 
 $(TESTPREFIX)/unit-test-curiosity-resolve: $(OBJDIR)/tests/test_curiosity_resolve.o \
                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
@@ -5874,8 +4973,7 @@ $(TESTPREFIX)/unit-test-policy-arms: $(OBJDIR)/tests/test_policy_arms.o \
                      $(TEST_DATA_OBJS_MOCK)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
-$(TESTPREFIX)/unit-test-learning-attribution: $(OBJDIR)/tests/test_learning_attribution.o \
-                     $(OBJDIR)/modules/learning/learning_attribution.o
+$(TESTPREFIX)/unit-test-learning-attribution: $(OBJDIR)/tests/support/suites/suite_dom_learning.o $(OBJDIR)/tests/subtests/test_learning_attribution.o $(OBJDIR)/tests/subtests/test_learning_eval_synthesis.o $(OBJDIR)/modules/learning/learning_attribution.o $(OBJDIR)/modules/learning/learning_eval_synthesis.o $(OBJDIR)/modules/learning/learning_endogeneity.o $(TEST_DATA_OBJS_MOCK)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o \
@@ -5886,12 +4984,6 @@ $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o 
                                           $(OBJDIR)/modules/learning/learning_approach_memory.o $(OBJDIR)/modules/learning/learning_policy_arms.o \
                      $(TEST_DATA_OBJS_MOCK)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
-
-$(TESTPREFIX)/unit-test-learning-eval-synthesis: $(OBJDIR)/tests/test_learning_eval_synthesis.o \
-                     $(OBJDIR)/modules/learning/learning_eval_synthesis.o \
-                     $(OBJDIR)/modules/learning/learning_endogeneity.o \
-                     $(TEST_DATA_OBJS_MOCK)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-eval-candidates: $(OBJDIR)/tests/test_eval_candidates.o \
                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
@@ -5926,12 +5018,7 @@ $(TESTPREFIX)/unit-test-kb-scope: $(OBJDIR)/tests/test_kb_scope.o \
                      $(OBJDIR)/kb/kb_scope.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-kb-identity: $(OBJDIR)/tests/test_kb_identity.o \
-                     $(OBJDIR)/kb/kb_identity.o $(PLATFORM_BASIC_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-identity-resolve: $(OBJDIR)/tests/test_kb_identity_resolve.o \
-                     $(OBJDIR)/kb/kb_identity.o $(PLATFORM_BASIC_OBJS)
+$(TESTPREFIX)/unit-test-kb-identity: $(OBJDIR)/tests/support/suites/suite_dom_kb_identity.o $(OBJDIR)/tests/subtests/test_kb_identity.o $(OBJDIR)/tests/subtests/test_kb_identity_token.o $(OBJDIR)/kb/kb_identity.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/kb/kb_identity_token.o $(OBJDIR)/server/oauth_pkce.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-ingress: $(OBJDIR)/tests/test_kb_ingress.o \
@@ -5978,16 +5065,17 @@ $(TESTPREFIX)/unit-test-mcp-delegate-contract: $(OBJDIR)/tests/test_mcp_delegate
                                      $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
+$(TESTPREFIX)/unit-test-mcp-git-args-contract: $(OBJDIR)/tests/test_mcp_git_args_contract.o \
+                                     $(OBJDIR)/modules/protocols/mcp/mcp_tools.o \
+                                     $(OBJDIR)/modules/git/mcp_git_args.o \
+                                     $(OBJDIR)/cJSON.o $(TEST_CORE_OBJS)
+	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
+
 $(TESTPREFIX)/unit-test-kb-dense-vector-scope: $(OBJDIR)/tests/test_kb_dense_vector_scope.o \
                                      $(OBJDIR)/kb/kb.o $(KB_TEST_OBJS) $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-kb-ingest-worker-cap: $(OBJDIR)/tests/test_kb_ingest_worker_cap.o \
-                     $(OBJDIR)/kb/kb_ingest_workers.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-kb-ingest-format: $(OBJDIR)/tests/test_kb_ingest_format.o \
-                     $(OBJDIR)/kb/kb_ingest_normalize.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS)
+$(TESTPREFIX)/unit-test-kb-ingest-format: $(OBJDIR)/tests/support/suites/suite_dom_kb_ingest.o $(OBJDIR)/tests/subtests/test_kb_ingest_format.o $(OBJDIR)/tests/subtests/test_kb_ingest_worker_cap.o $(OBJDIR)/kb/kb_ingest_normalize.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/kb/kb_ingest_workers.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-document-inspector: $(OBJDIR)/tests/test_kb_document_inspector.o \
@@ -6154,24 +5242,11 @@ $(TESTPREFIX)/unit-test-corpus-structural: $(OBJDIR)/tests/test_corpus_structura
                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-corpus-jobs: $(OBJDIR)/tests/test_corpus_jobs.o \
+$(TESTPREFIX)/unit-test-corpus-jobs: $(OBJDIR)/tests/support/suites/suite_corpus_jobs.o $(OBJDIR)/tests/subtests/test_corpus_jobs.o $(OBJDIR)/tests/subtests/test_corpus_terms_gaps.o \
                      $(OBJDIR)/kb_store/corpus_jobs.o \
                      $(OBJDIR)/kb_store/curator_terms.o \
                      $(OBJDIR)/kb_store/curator_gaps.o \
                      $(OBJDIR)/kb_store/corpus_structural.o \
-                     $(OBJDIR)/kb_store/curiosity.o \
-                     $(OBJDIR)/kb_store/kb_docs.o \
-                     $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                     $(OBJDIR)/kb_store/feature_rows.o $(OBJDIR)/kb/kb_mdl.o \
-                     $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o \
-                     $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-$(TESTPREFIX)/unit-test-corpus-terms-gaps: $(OBJDIR)/tests/test_corpus_terms_gaps.o \
-                     $(OBJDIR)/kb_store/curator_terms.o \
-                     $(OBJDIR)/kb_store/curator_gaps.o \
-                     $(OBJDIR)/kb_store/corpus_structural.o \
-                     $(OBJDIR)/kb_store/corpus_jobs.o \
                      $(OBJDIR)/kb_store/curiosity.o \
                      $(OBJDIR)/kb_store/kb_docs.o \
                      $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
@@ -6262,13 +5337,6 @@ $(TESTPREFIX)/unit-test-bandit: $(OBJDIR)/tests/test_bandit.o \
                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
-$(TESTPREFIX)/unit-test-planner: $(OBJDIR)/tests/test_planner.o \
-                     $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
-                     $(OBJDIR)/kb_store/feature_rows.o \
-                     $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o \
-                     $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
 $(TESTPREFIX)/unit-test-roadmap: $(OBJDIR)/tests/test_roadmap.o \
                      $(OBJDIR)/kb/roadmap.o \
                      $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
@@ -6333,52 +5401,14 @@ $(TESTPREFIX)/unit-test-agent-request-build: $(OBJDIR)/tests/test_agent_request_
                                        $(OBJDIR)/modules/ir/aimee_ir.o \
                                        $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
                                        $(OBJDIR)/server/model_sampling.o \
-                                       $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o  \
+                                       $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o \
                                        $(OBJDIR)/server/agent_request_shaping.o \
                                        $(OBJDIR)/server/provider_catalog.o \
                                        $(TEST_CORE_OBJS) $(OBJDIR)/platform_random.o $(OBJDIR)/cJSON.o \
                                        $(OBJDIR)/modules/translation/aimee_frontend_openai.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-ir-crossproto-egress: $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/tests/test_ir_crossproto_egress.o $(OBJDIR)/modules/translation/history_ir.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-                                       $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                                       $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                                       $(OBJDIR)/modules/ir/aimee_ir.o \
-                                       $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
-                                       $(OBJDIR)/text.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o \
-    $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-    $(OBJDIR)/modules/translation/aimee_backend_responses.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-ir-legacy-parity: $(OBJDIR)/tests/test_ir_legacy_parity.o \
-                                       $(OBJDIR)/modules/translation/wire_codec.o \
-                                       $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-                                       $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                                       $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-                                       $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                                       $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-                                       $(OBJDIR)/modules/ir/aimee_ir.o \
-                                       $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-aimee-ir-rescue: $(OBJDIR)/tests/test_aimee_ir_rescue.o \
-                                         $(OBJDIR)/modules/delegates/aimee_ir_rescue.o \
-                                         $(OBJDIR)/modules/ir/aimee_ir.o \
-                                         $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
-                                         $(OBJDIR)/modules/delegates/delegate_xml_fallback.o \
-                                         $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-$(TESTPREFIX)/unit-test-ir-shadow-response: $(OBJDIR)/tests/test_ir_shadow_response.o \
-                                            $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
-                                            $(OBJDIR)/modules/translation/aimee_backend_openai.o \
-                                            $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-                                            $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
-                                            $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-                                            $(OBJDIR)/modules/translation/wire_codec.o \
-                                            $(OBJDIR)/modules/ir/aimee_ir.o \
-                                            $(OBJDIR)/modules/ir/aimee_ir_metrics.o \
-                                            $(TEST_CORE_OBJS)
+$(TESTPREFIX)/unit-test-ir-legacy-parity: $(OBJDIR)/tests/support/suites/suite_dom_ir.o $(OBJDIR)/tests/subtests/test_ir_legacy_parity.o $(OBJDIR)/tests/subtests/test_ir_crossproto_egress.o $(OBJDIR)/tests/subtests/test_ir_shadow_response.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/translation/history_ir.o $(OBJDIR)/text.o $(OBJDIR)/util.o $(OBJDIR)/modules/ir/session_event.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-shadow-mirror: $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/tests/test_shadow_mirror.o \
@@ -6434,7 +5464,7 @@ $(TESTPREFIX)/unit-test-hashline-gate: $(OBJDIR)/tests/test_hashline_gate.o \
 # the full IR backend chain and NO weak stubs, so both parsers run for real.
 $(TESTPREFIX)/unit-test-responses-parity: $(OBJDIR)/tests/test_responses_parity.o \
                                           $(OBJDIR)/server/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
-                                          $(OBJDIR)/posix/agent_ir_parse.o $(OBJDIR)/modules/translation/history_ir.o  \
+                                          $(OBJDIR)/posix/agent_ir_parse.o $(OBJDIR)/modules/translation/history_ir.o \
                                           $(OBJDIR)/modules/translation/aimee_backend_responses.o \
                                           $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
                                           $(OBJDIR)/modules/translation/aimee_backend_openai.o \
@@ -6509,7 +5539,7 @@ $(TESTPREFIX)/compaction-retention-probe: $(OBJDIR)/tests/retention_probe.o \
 compaction-retention-probe: $(TESTPREFIX)/compaction-retention-probe
 
 # Bounded model-neutral completion intervention over the response seam.
-$(TESTPREFIX)/unit-test-response-completion-stage: $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/tests/test_response_completion_stage.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-response-completion-stage: $(OBJDIR)/tests/support/suites/suite_dom_response.o $(OBJDIR)/tests/subtests/test_response_completion_stage.o $(OBJDIR)/tests/subtests/test_response_dedup.o $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/cJSON.o $(OBJDIR)/server/response_dedup.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Real Go provider owner behind the native test transport.
@@ -6533,7 +5563,7 @@ $(TESTPREFIX)/unit-test-mcp-memory-answer: $(OBJDIR)/tests/test_mcp_memory_answe
 $(TESTPREFIX)/unit-test-mcp-directive-transport: $(OBJDIR)/tests/test_mcp_directive_transport.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-learning-memory-transport: $(OBJDIR)/tests/test_learning_memory_transport.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-learning-memory-transport: $(OBJDIR)/tests/support/suites/suite_cjson_transport.o $(OBJDIR)/tests/subtests/test_learning_memory_transport.o $(OBJDIR)/tests/subtests/test_module_source_ref.o $(OBJDIR)/tests/subtests/test_kb_rules_transport.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-memory-reference-transport: $(OBJDIR)/tests/test_memory_reference_transport.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
@@ -6542,13 +5572,8 @@ $(TESTPREFIX)/unit-test-memory-reference-transport: $(OBJDIR)/tests/test_memory_
 $(TESTPREFIX)/unit-test-memory-source-ref-provenance: $(OBJDIR)/tests/test_memory_source_ref_provenance.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-module-source-ref: $(OBJDIR)/tests/test_module_source_ref.o $(OBJDIR)/vendor/cJSON.o
-	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
-
 $(TESTPREFIX)/unit-test-server-memory-domain: $(OBJDIR)/tests/test_server_memory_domain.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
-
-
 
 $(TESTPREFIX)/unit-test-server-facts-transport: $(OBJDIR)/tests/test_server_facts_transport.o $(OBJDIR)/kb/kb_service_memory.o $(OBJDIR)/server/server_facts.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
@@ -6580,7 +5605,6 @@ $(TESTPREFIX)/unit-test-memory-demotion-transport: $(OBJDIR)/tests/test_memory_d
 $(TESTPREFIX)/unit-test-workflow-transport: $(OBJDIR)/tests/test_workflow_transport.o $(OBJDIR)/workflow_learn.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o $(OBJDIR)/tests/support/module_runtime_fixture.o | $(OBJDIR)/aimee-memory-fixture
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm -lpthread
 
-
 $(TESTPREFIX)/unit-test-assertion-transport: $(OBJDIR)/tests/test_assertion_transport.o $(OBJDIR)/kb/kb_store_adapters/kb_service_backend_context.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm -lpthread
 
@@ -6589,10 +5613,6 @@ $(TESTPREFIX)/unit-test-agent-memory-transport: $(OBJDIR)/tests/test_agent_memor
 
 $(TESTPREFIX)/unit-test-session-memory-transport: $(OBJDIR)/tests/test_session_memory_transport.o $(OBJDIR)/util.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
-
-$(TESTPREFIX)/unit-test-kb-rules-transport: $(OBJDIR)/tests/test_kb_rules_transport.o $(OBJDIR)/vendor/cJSON.o
-	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
-
 
 $(TESTPREFIX)/unit-test-server-task-projection: $(OBJDIR)/tests/test_server_task_projection.o $(OBJDIR)/server/server_task_projection.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lm
@@ -6627,10 +5647,6 @@ $(TESTPREFIX)/unit-test-server-native-primitive: $(OBJDIR)/tests/test_server_nat
 $(TESTPREFIX)/unit-test-server-memory-setup: $(OBJDIR)/tests/test_server_memory_setup.o $(OBJDIR)/server/server_config.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(CORE_CONNECTION_LIB) $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-ir-session-event: $(OBJDIR)/tests/test_ir_session_event.o \
-    $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
-
 $(TESTPREFIX)/unit-test-kb-http-common: $(OBJDIR)/tests/test_kb_http_common.o $(OBJDIR)/kb/http/kb_http_common.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
@@ -6642,7 +5658,7 @@ $(TEST_TARGETS): $(CORE_CODEC_LIB)
 
 $(TESTPREFIX)/unit-test-harness-ir: $(OBJDIR)/tests/test_harness_ir.o $(OBJDIR)/modules/translation/harness_ir.o \
     $(OBJDIR)/modules/translation/aimee_ir_stream.o \
-    $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  \
+    $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o \
     $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -6731,12 +5747,6 @@ $(TESTPREFIX)/unit-test-server-native-tool-admission: \
     $(OBJDIR)/server/server_native_tool_admission.o $(OBJDIR)/server/request_context.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-aimee-responses-stream: $(OBJDIR)/tests/test_aimee_responses_stream.o \
-    $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
-    $(OBJDIR)/modules/translation/aimee_backend_responses.o \
-    $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
 $(TESTPREFIX)/unit-test-server-responses-stream: $(OBJDIR)/tests/test_server_responses_stream.o \
     $(OBJDIR)/server/server_responses_stream.o $(OBJDIR)/sse_parser.o \
     $(OBJDIR)/modules/translation/aimee_backend_responses.o \
@@ -6753,7 +5763,7 @@ $(TESTPREFIX)/unit-test-server-native-cache: $(OBJDIR)/tests/test_server_native_
 $(OBJDIR)/tests/server_mcp_git_scope_subject.o: server/server_mcp.c agent_help_data.h
 	@mkdir -p $(dir $@)
 	$(CC) $(C_FLAGS) -ffunction-sections -fdata-sections -c -o $@ $<
-$(TESTPREFIX)/unit-test-server-mcp-git-scope: $(OBJDIR)/tests/test_server_mcp_git_scope.o $(OBJDIR)/tests/server_mcp_git_scope_subject.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-server-mcp-git-scope: $(OBJDIR)/tests/test_server_mcp_git_scope.o $(OBJDIR)/tests/server_mcp_git_scope_subject.o $(OBJDIR)/modules/git/mcp_git_args.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(EXTRA_L_FLAGS) -lpthread
 
 $(TESTPREFIX)/unit-test-agent-result-cache: $(OBJDIR)/tests/test_agent_result_cache.o \
@@ -6934,7 +5944,7 @@ $(TESTPREFIX)/unit-test-server-session-delivery-conflict: $(OBJDIR)/tests/test_s
     $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-db1-original-input-delivery-client: $(OBJDIR)/tests/test_db1_original_input_delivery_client.o \
+$(TESTPREFIX)/unit-test-db1-original-input-delivery-client: $(OBJDIR)/tests/test_db1_original_input_delivery_client.o $(OBJDIR)/tests/support/log_stub.o \
     $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/transport.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(L_MINIMAL)
 
@@ -6948,7 +5958,7 @@ $(TESTPREFIX)/unit-test-server-original-input-plan: $(OBJDIR)/tests/test_server_
     $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -Wl,--wrap=RAND_bytes
-$(TESTPREFIX)/unit-test-db1-original-input-plan-client: $(OBJDIR)/tests/test_db1_original_input_plan_client.o \
+$(TESTPREFIX)/unit-test-db1-original-input-plan-client: $(OBJDIR)/tests/test_db1_original_input_plan_client.o $(OBJDIR)/tests/support/log_stub.o \
     $(OBJDIR)/db1_client/original_input_plan.o $(OBJDIR)/db1_client/transport.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(L_MINIMAL) -lcrypto
@@ -6961,8 +5971,7 @@ $(TESTPREFIX)/unit-test-runtime-hint-summary: $(OBJDIR)/tests/test_runtime_hint_
 # Direct-route cancellation cases share the real authenticated bus fixture.
 $(OBJDIR)/tests/module_command_cancellation_cases.o: headers/module_commands.h
 
-$(TESTPREFIX)/unit-test-ir-request-codec: $(OBJDIR)/tests/test_ir_request_codec.o \
-    $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-ir-request-codec: $(OBJDIR)/tests/support/suites/suite_dom_ir_2.o $(OBJDIR)/tests/subtests/test_ir_request_codec.o $(OBJDIR)/tests/subtests/test_ir_session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-server-native-delegate: $(OBJDIR)/tests/test_server_native_delegate.o \
@@ -7034,8 +6043,6 @@ $(TESTPREFIX)/unit-test-cli-http-transport \
 $(TESTPREFIX)/unit-test-cli-index-worktree \
 $(TESTPREFIX)/unit-test-cli-native-bridge \
 $(TESTPREFIX)/unit-test-cli-v1-delegate \
-$(TESTPREFIX)/unit-test-cli-v1-poll-deadline \
-$(TESTPREFIX)/unit-test-cli-v1-subcommands \
 $(TESTPREFIX)/unit-test-dashboard \
 $(TESTPREFIX)/unit-test-kb-client-memory \
 $(TESTPREFIX)/unit-test-kb-client-search \
@@ -7091,7 +6098,6 @@ $(TESTPREFIX)/unit-test-mcp-native-surface: $(OBJDIR)/tests/module_native_surfac
 
 $(TESTPREFIX)/unit-test-module-native-tools: $(OBJDIR)/server/module_native_tools.o
 
-
 $(TESTPREFIX)/unit-test-server-module-console: $(OBJDIR)/server/server_http_module_console.o
 
 # These surface fixtures use the same real runtime owners as agent HTTP.
@@ -7136,7 +6142,6 @@ $(TESTPREFIX)/unit-test-vault-server-key: $(OBJDIR)/modules/vault/vault_store.o 
 
 $(TESTPREFIX)/unit-test-anthropic-http $(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c $(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/server/module_native_tools.o $(OBJDIR)/tests/support/http_empty_module_registry.o $(OBJDIR)/modules/tools/agent_tools_effect_contract.o $(OBJDIR)/core/turn_integrity/turn_integrity.o
 
-
 $(TESTPREFIX)/unit-test-anthropic-http $(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c $(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/server/tool_args_coerce.o
 
 $(TESTPREFIX)/unit-test-kb-vault-key-use-live $(TESTPREFIX)/unit-test-kb-vault-rotation-live $(TESTPREFIX)/unit-test-kb-vault-rotation-worker-live $(TESTPREFIX)/unit-test-kb-vault-rotation-ops-live $(TESTPREFIX)/unit-test-oauth-pkce $(TESTPREFIX)/unit-test-oauth-reauth $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics: $(OBJDIR)/modules/audit/obs_bus_call.o
@@ -7152,7 +6157,6 @@ $(OBJDIR)/tests/guardrail_telemetry_protocol_client.o: db1_client/telemetry.c
 	$(CC) $(TEST_C_FLAGS) -Ddb1_interaction_event_record=unused_fixture_interaction_event_record -Ddb1_guardrail_event_insert=unused_fixture_guardrail_event_insert -c -o $@ $<
 $(TESTPREFIX)/unit-test-guardrails $(TESTPREFIX)/unit-test-mcp-git: $(OBJDIR)/tests/session_state_protocol_client.o
 $(TESTPREFIX)/unit-test-guardrails: $(OBJDIR)/tests/guardrail_telemetry_protocol_client.o
-
 
 # These fixtures exercise module dispatch through the real registry and OSV gate.
 $(addprefix $(TESTPREFIX)/unit-test-,oauth-pkce oauth-reauth oauth-refresh-diagnostics policy-arms approach-memory curiosity-resolve eval-candidates server-mgmt-status web-search-fuse bus-shutdown-race): \

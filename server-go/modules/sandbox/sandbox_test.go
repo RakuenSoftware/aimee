@@ -16,6 +16,7 @@ import (
 // plausible reading of it. The parser is a security boundary; parity matters
 // more than elegance.
 func TestParseAptMatchesTheCImplementation(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		cmd  string
 		want []string
@@ -52,6 +53,7 @@ func TestParseAptMatchesTheCImplementation(t *testing.T) {
 // Whatever survives an injection-shaped command must be a clean package name.
 // This is the property the C test asserted, and it is the one that matters.
 func TestParseAptNeverYieldsAnInjectableToken(t *testing.T) {
+	t.Parallel()
 	for _, cmd := range []string{
 		"apt-get install -y 'gcc; rm -rf /' $(whoami) ../etc/passwd",
 		"apt-get install -y `id` $(cat /etc/passwd) pkg&&rm",
@@ -75,6 +77,7 @@ func TestParseAptNeverYieldsAnInjectableToken(t *testing.T) {
 
 // The grammar is the security boundary, so pin it directly too.
 func TestPackageValidGrammar(t *testing.T) {
+	t.Parallel()
 	for _, ok := range []string{"gcc", "libssl-dev", "g++0", "python3.11", "a_b", "gcc:amd64", "x+y"} {
 		if !packageValid(ok) {
 			t.Fatalf("%q should be valid", ok)
@@ -88,6 +91,7 @@ func TestPackageValidGrammar(t *testing.T) {
 }
 
 func TestParseAptRespectsMax(t *testing.T) {
+	t.Parallel()
 	got := ParseApt("apt install a b c d e", 3)
 	if len(got) != 3 {
 		t.Fatalf("expected 3, got %v", got)
@@ -103,6 +107,7 @@ func TestParseAptRespectsMax(t *testing.T) {
 // The store round-trip, ported from the C test including the sort and the
 // project-isolation assertions.
 func TestStoreRecordLoadRoundTrip(t *testing.T) {
+	t.Parallel()
 	store, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +141,7 @@ func TestStoreRecordLoadRoundTrip(t *testing.T) {
 }
 
 func TestStoreRejectsInvalidNamesOnWriteAndRead(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	store, err := NewStore(home)
 	if err != nil {
@@ -160,6 +166,7 @@ func TestStoreRejectsInvalidNamesOnWriteAndRead(t *testing.T) {
 
 // A broken sidecar is an empty one: best-effort learning must never fail a turn.
 func TestStoreToleratesAnUnreadableSidecar(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	store, _ := NewStore(home)
 	if err := os.WriteFile(filepath.Join(home, storeName), []byte("{not json"), 0o600); err != nil {
@@ -177,6 +184,7 @@ func TestStoreToleratesAnUnreadableSidecar(t *testing.T) {
 }
 
 func TestStoreCapsAtLearnMax(t *testing.T) {
+	t.Parallel()
 	store, _ := NewStore(t.TempDir())
 	many := make([]string, 0, LearnMax+10)
 	for i := 0; i < LearnMax+10; i++ {
@@ -202,6 +210,7 @@ func invoke(t *testing.T, store *Store, stage uint32, payload any) ([]byte, ring
 }
 
 func TestObserveStageParsesAndRecords(t *testing.T) {
+	t.Parallel()
 	store, _ := NewStore(t.TempDir())
 	body, status := invoke(t, store, StageObserve, ObserveRequest{
 		GitRoot: "/proj", Command: "apt-get install -y gcc make",
@@ -227,6 +236,7 @@ func TestObserveStageParsesAndRecords(t *testing.T) {
 }
 
 func TestLoadStageReturnsTheRecordedSet(t *testing.T) {
+	t.Parallel()
 	store, _ := NewStore(t.TempDir())
 	if _, err := store.Record("/proj", []string{"make", "gcc"}); err != nil {
 		t.Fatal(err)
@@ -245,6 +255,7 @@ func TestLoadStageReturnsTheRecordedSet(t *testing.T) {
 }
 
 func TestStagesRejectBadRequests(t *testing.T) {
+	t.Parallel()
 	store, _ := NewStore(t.TempDir())
 	if _, status := invoke(t, store, StageObserve, ObserveRequest{Command: "apt install gcc"}); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("missing git root must be rejected, got %v", status)
@@ -265,6 +276,7 @@ func TestStagesRejectBadRequests(t *testing.T) {
 
 // The kind allocation is fixed by the process contract, not chosen.
 func TestKindsMatchTheContractAllocation(t *testing.T) {
+	t.Parallel()
 	const ordinal = 26
 	if want := uint32(4096 + ordinal*256 + int(StageObserve)); EventObserve != want {
 		t.Fatalf("EventObserve must be %d, got %d", want, EventObserve)
@@ -280,6 +292,7 @@ func TestKindsMatchTheContractAllocation(t *testing.T) {
 // reads what the C one wrote -- byte-identical file, same answer, including the
 // git-root key shape that real workspaces produce.
 func TestLoadReadsAStoreWrittenByTheCImplementation(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	const production = `{"/var/lib/aimee-workspaces/environment/rakuensoftware/aimee-workflow":["git"]}`
 	if err := os.WriteFile(filepath.Join(home, storeName), []byte(production), 0o600); err != nil {

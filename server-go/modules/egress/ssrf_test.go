@@ -9,6 +9,7 @@ import (
 // the delegate proxy guard and the sandbox proxy policy: a destination refused
 // on one plane must not be dialed on another.
 func TestPublicIPBlocksNonPublicAndTransitionForms(t *testing.T) {
+	t.Parallel()
 	blocked := []string{
 		// Plain v4 the stdlib predicates alone do not all cover.
 		"127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1",

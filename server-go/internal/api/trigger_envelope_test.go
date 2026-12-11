@@ -17,6 +17,7 @@ import (
 )
 
 func TestTriggerFireAcceptsTheCLIDispatchEnvelope(t *testing.T) {
+	t.Parallel()
 	// The shape this slice supports (proposals/watch-dir), wearing the envelope
 	// the CLI always sends.
 	body := `{"method":"trigger.fire","protocol_version":1,` +
@@ -37,6 +38,7 @@ func TestTriggerFireAcceptsTheCLIDispatchEnvelope(t *testing.T) {
 // The envelope is the only thing newly tolerated: a misspelled real field is
 // still a decode error, which is what the strict decoder is for.
 func TestTriggerFireStillRejectsAMisspelledField(t *testing.T) {
+	t.Parallel()
 	body := `{"method":"trigger.fire","source":"proposals","workspac":"/tmp"}`
 	var request triggerFireRequest
 	if err := jsonDecoder(strings.NewReader(body)).Decode(&request); err == nil {
@@ -47,6 +49,7 @@ func TestTriggerFireStillRejectsAMisspelledField(t *testing.T) {
 // End to end through the handler: the request that used to 400 now gets past
 // decoding. Whatever it does next, it must not fail on the envelope.
 func TestTriggerFireRequestGetsPastDecoding(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	payload, err := json.Marshal(map[string]any{
 		"method": "trigger.fire", "protocol_version": 1,
@@ -67,6 +70,7 @@ func TestTriggerFireRequestGetsPastDecoding(t *testing.T) {
 // documents `--source manual --task ...`; this slice does not serve it, and the
 // operator needs to be told that rather than "unknown field \"task\"".
 func TestAnUnsupportedSourceIsRefusedByName(t *testing.T) {
+	t.Parallel()
 	server, _, _ := newTestServer(t)
 	payload, err := json.Marshal(map[string]any{
 		"method": "trigger.fire", "protocol_version": 1,

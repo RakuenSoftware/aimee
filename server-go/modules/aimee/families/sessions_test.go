@@ -155,6 +155,7 @@ func sessCall(t *testing.T, db store.DB, op uint32, fields []string) (uint32, []
 // Retired private transcript/binding op numbers are never reused or served.
 // The real wire handler must refuse before any read, write, or transaction.
 func TestRetiredLegacySessionOperationsRefuseBeforeStorage(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		id     uint32
 		fields []string
@@ -190,6 +191,7 @@ func TestRetiredLegacySessionOperationsRefuseBeforeStorage(t *testing.T) {
 // The claim is a guarded UPDATE, not a read then a write. Two connections
 // opening at the same instant both pass a read; only one changes a row.
 func TestPersonaClaimIsAGuardedUpdate(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	status, cells := sessCall(t, db, opPersonaDeliveryClaim, []string{"sess"})
 	if status != store.StatusOK || cells[0] != "1" {
@@ -207,6 +209,7 @@ func TestPersonaClaimIsAGuardedUpdate(t *testing.T) {
 // Losing the race and there being no such session are different answers: the
 // first is "already handled", the second is a failure.
 func TestPersonaClaimDistinguishesALostRaceFromAMissingSession(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name  string
 		state *int
@@ -238,6 +241,7 @@ func intPtr(v int) *int { return &v }
 // request retries, rather than the persona being lost because one request
 // failed after claiming.
 func TestPersonaFinishReleasesTheClaimOnFailure(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name      string
 		delivered string
@@ -269,6 +273,7 @@ func TestPersonaFinishReleasesTheClaimOnFailure(t *testing.T) {
 // The finish is guarded on in-flight, or a caller that never claimed could mark
 // the persona delivered.
 func TestPersonaFinishIsGuardedOnHoldingTheClaim(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	sessCall(t, db, opPersonaDeliveryFinish, []string{"sess", "1"})
 	if !strings.Contains(db.executed[0], "persona_delivery_state = 2") {
@@ -281,6 +286,7 @@ func TestPersonaFinishIsGuardedOnHoldingTheClaim(t *testing.T) {
 // The C built these two statements with snprintf, splicing the threshold into
 // the SQL text. It is a bound parameter now.
 func TestExpiryThresholdIsAParameterNotSpliced(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -308,6 +314,7 @@ func TestExpiryThresholdIsAParameterNotSpliced(t *testing.T) {
 }
 
 func TestDeleteExpiredReportsHowManyItRemoved(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	db.execRows = 7
 	status, cells := sessCall(t, db, opServerSessionDeleteExpired, []string{"60"})
@@ -317,6 +324,7 @@ func TestDeleteExpiredReportsHowManyItRemoved(t *testing.T) {
 }
 
 func TestExpiryReapsMutableContentGraphButNotEvidence(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	sessCall(t, db, opServerSessionDeleteExpired, []string{"60"})
 	sql := db.executed[0]
@@ -346,6 +354,7 @@ func TestExpiryReapsMutableContentGraphButNotEvidence(t *testing.T) {
 // The C's list selected eight columns and emitted ten cells, so source and
 // chat_key were structurally always blank. The query selects all ten now.
 func TestServerSessionListSelectsEveryColumnItEmits(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	sessCall(t, db, opServerSessionListRecent, []string{"10"})
 	sql := db.executed[0]
@@ -359,6 +368,7 @@ func TestServerSessionListSelectsEveryColumnItEmits(t *testing.T) {
 }
 
 func TestServerSessionRowsAreTenCellsWide(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	row := make([]any, 10)
 	for i := range row {
@@ -379,6 +389,7 @@ func TestServerSessionRowsAreTenCellsWide(t *testing.T) {
 // SQLite's LIKE was case-insensitive, so a case-sensitive LIKE here would
 // quietly stop finding sessions a person used to be able to search for.
 func TestTitleSearchIsCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	sessCall(t, db, opServerSessionSearchByTitle, []string{"%Deploy%", "10"})
 	if !strings.Contains(db.executed[0], "ILIKE") {
@@ -395,6 +406,7 @@ func TestTitleSearchIsCaseInsensitive(t *testing.T) {
 // rev advances on every write so a poller can tell the row moved without
 // diffing the text; the upsert must increment rather than reset it.
 func TestLiveSetAdvancesTheRevision(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	sessCall(t, db, opWebchatLiveSet, []string{"sess", "turn-1", "hello", "streaming"})
 	sql := db.executed[0]
@@ -406,6 +418,7 @@ func TestLiveSetAdvancesTheRevision(t *testing.T) {
 // Nothing new is MISSING, not a failure: the poller asked whether the row had
 // moved and it had not.
 func TestLiveGetReportsNothingNewAsMissing(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	status, _ := sessCall(t, db, opWebchatLiveGet, []string{"sess", "5"})
 	if status != store.StatusMissing {
@@ -430,6 +443,7 @@ func TestLiveGetReportsNothingNewAsMissing(t *testing.T) {
 // seq is allocated from the current maximum so the caller does not track a
 // per-session counter.
 func TestWritePathAllocatesItsOwnSequence(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	status, _ := sessCall(t, db, opSessionWritePathRecord, []string{"sess", "/a"})
 	if status != store.StatusOK {
@@ -446,6 +460,7 @@ func TestWritePathAllocatesItsOwnSequence(t *testing.T) {
 // --- validation and bounds ------------------------------------------------------------
 
 func TestSessionsValidateTheirArguments(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -480,6 +495,7 @@ func TestSessionsValidateTheirArguments(t *testing.T) {
 // An empty `since` means all time rather than "since the epoch", which is why
 // count is two statements and not a coalesce.
 func TestCountDistinguishesAllTimeFromASince(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	db.row = []any{int64(42)}
 	_, cells := sessCall(t, db, opServerSessionCount, []string{""})
@@ -499,6 +515,7 @@ func TestCountDistinguishesAllTimeFromASince(t *testing.T) {
 }
 
 func TestReadsDistinguishMissingFromFailed(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		op     uint32
@@ -522,6 +539,7 @@ func TestReadsDistinguishMissingFromFailed(t *testing.T) {
 
 // Every LIMIT read is totally ordered, or a page is not a page.
 func TestListReadsAreTotallyOrdered(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		op     uint32
 		fields []string
@@ -546,6 +564,7 @@ func TestListReadsAreTotallyOrdered(t *testing.T) {
 // The append boundary must fail before touching storage for malformed content;
 // model/harness conversion belongs upstream of the session log.
 func TestSessionIRRejectsInvalidFramesAndCursors(t *testing.T) {
+	t.Parallel()
 	for _, fields := range [][]string{
 		{"", "e", "t", "actor", `{"kind":"message","payload":{}}`},
 		{"s", "", "t", "actor", `{"kind":"message","payload":{}}`},
@@ -572,6 +591,7 @@ func TestSessionIRRejectsInvalidFramesAndCursors(t *testing.T) {
 }
 
 func TestSessionIRPagePreservesRolesToolsAndExactSequence(t *testing.T) {
+	t.Parallel()
 	db := &sessDB{rows: [][]any{
 		{int64(9007199254740993), "event-1", "turn-1", "operator",
 			`{"kind":"message","message_id":"m1","payload":{"role":"user","blocks":[{"type":"text","text":"hello"}]}}`},
@@ -626,6 +646,7 @@ func (d *irAppendFixture) QueryRow(ctx context.Context, sql string, args ...any)
 	}
 }
 func TestSessionIRAppendRetryAndFailure(t *testing.T) {
+	t.Parallel()
 	payload := `{"kind":"message","message_id":"m","payload":{"role":"assistant","blocks":[]}}`
 	fields := []string{"session-1", "event-1", "turn-1", "actor", payload}
 	db := &irAppendFixture{sessDB: &sessDB{}, inserted: 42}
@@ -657,6 +678,7 @@ func TestSessionIRAppendRetryAndFailure(t *testing.T) {
 }
 
 func TestSessionIRPageBoundsIncludeEncoding(t *testing.T) {
+	t.Parallel()
 	// HTML-sensitive text is common in code/tool results. JSON transport must not
 	// expand this into an oversized envelope or an empty, non-advancing page.
 	text := strings.Repeat("<>&", 240000)
@@ -685,6 +707,7 @@ func TestSessionIRPageBoundsIncludeEncoding(t *testing.T) {
 }
 
 func TestSessionHarnessMetadata(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	db.row = []any{"native-one"}
 	status, cells := sessCall(t, db, opSessionHarnessGet, []string{"s", "claude", "owner"})

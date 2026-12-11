@@ -227,7 +227,11 @@ func TestRunnerIOPartialKeepsTheClaimAndFinalReleasesIt(t *testing.T) {
 	call(t, RunnerOpRegister, "/srv/repo")
 	runnerFor("/srv/repo").markServing() // model a client that has already polled
 
-	go func() { _, _, _ = ioFull(IOOpSubmit, "/srv/repo", []byte("op")) }()
+	submitDone := make(chan struct{})
+	go func() {
+		defer close(submitDone)
+		_, _, _ = ioFull(IOOpSubmit, "/srv/repo", []byte("op"))
+	}()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -245,6 +249,7 @@ func TestRunnerIOPartialKeepsTheClaimAndFinalReleasesIt(t *testing.T) {
 	if _, status := io(IOOpRespond, "/srv/repo", []byte("z")); status != ring.ModuleStatusOK {
 		t.Fatalf("final status = %d", status)
 	}
+	<-submitDone
 	// Released: a further response belongs to no claim.
 	if _, status := io(IOOpRespond, "/srv/repo", []byte("extra")); status == ring.ModuleStatusOK {
 		t.Fatal("a response after the final one was accepted")

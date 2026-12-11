@@ -14,6 +14,7 @@ func testScheduler() *Scheduler {
 }
 
 func TestAQuietStoreAsksForNothing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	items := []workflowstore.WorkItem{
 		{ID: "wi_done", State: "accepted", UpdatedAt: stamp(now.Add(-time.Hour))},
@@ -30,6 +31,7 @@ func TestAQuietStoreAsksForNothing(t *testing.T) {
 }
 
 func TestATransientPauseIsDueAtItsBackoff(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	items := []workflowstore.WorkItem{
 		{ID: "wi_ci", State: "active", PauseReason: "ci_pending", UpdatedAt: stamp(now.Add(-5 * time.Second))},
@@ -51,6 +53,7 @@ func TestATransientPauseIsDueAtItsBackoff(t *testing.T) {
 }
 
 func TestWallCapsFollowThePolicy(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	policy := func() RunPolicy {
 		return RunPolicy{AutoResumeWall: true, MaxResumes: 2, StaleAbandon: time.Minute}
@@ -72,6 +75,7 @@ func TestWallCapsFollowThePolicy(t *testing.T) {
 }
 
 func TestFanInAndOrphansAreSeenInTheListing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	items := []workflowstore.WorkItem{
 		{ID: "wi_p", State: "active", PauseReason: "slices_running", UpdatedAt: stamp(now)},
@@ -89,6 +93,7 @@ func TestFanInAndOrphansAreSeenInTheListing(t *testing.T) {
 }
 
 func TestATruncatedListingSweepsEverything(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	work := pendingWork{transientDue: map[string]bool{}}
 	work.sweepAll(schedulerTransientPauses, now)
@@ -106,6 +111,7 @@ func TestATruncatedListingSweepsEverything(t *testing.T) {
 }
 
 func TestSleepingUntilDue(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	if got := untilDue(time.Time{}, now); got >= 0 {
 		t.Fatalf("nothing due: %v, want to sleep until told", got)

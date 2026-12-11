@@ -26,6 +26,7 @@ const runningDone = `{"kind":"execution","payload":{"status":"completed"}}`
 const runningUser = `{"kind":"message","message_id":"user","payload":{"role":"user","blocks":[{"type":"text","text":"current user"}]}}`
 
 func TestSessionIRRunningHistoryIncludesOnlyOwnedCommittedConversation(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	original := `{"kind":"message","message_id":"wire-id","payload":{"role":"assistant","blocks":[{"type":"tool_use","tool_id":"call:original","name":"exec_command","input":{"value":123.123456789012345678901234567890}}]}}`
 	db.rows = runningHistoryRows(
@@ -68,6 +69,7 @@ func TestSessionIRRunningHistoryIncludesOnlyOwnedCommittedConversation(t *testin
 // can arrive after an actual tool result. Both running and completed consumers
 // must retain causal order without making unmatched deltas into content.
 func TestSessionIRHistoryOrdersStreamSnapshotBeforeEarlyToolResult(t *testing.T) {
+	t.Parallel()
 	const start = `{"kind":"delta","message_id":"provider-response","role":"assistant","payload":{"type":"TURN_START"}}`
 	const original = `{"kind":"message","message_id":"provider-response","payload":{"role":"assistant","blocks":[{"type":"tool_use","tool_id":"original-call","namespace":"aimee","name":"read_file","input":{"value":0.123456789012345678901234567890}}]}}`
 	const result = `{"kind":"message","message_id":"actual-tool-result","payload":{"role":"tool","blocks":[{"type":"tool_result","tool_id":"original-call","content":"actual result","is_error":false}]}}`
@@ -109,6 +111,7 @@ func TestSessionIRHistoryOrdersStreamSnapshotBeforeEarlyToolResult(t *testing.T)
 }
 
 func TestSessionIRHistoryBoundsUnmatchedStreamStarts(t *testing.T) {
+	t.Parallel()
 	db := newSessDB()
 	events := [][2]string{{"active", runningStart}, {"active", runningUser}}
 	for i := 0; i < 4097; i++ {
@@ -122,6 +125,7 @@ func TestSessionIRHistoryBoundsUnmatchedStreamStarts(t *testing.T) {
 }
 
 func TestSessionIRHistoryCheckpointResetsStreamObservationOrder(t *testing.T) {
+	t.Parallel()
 	const oldStart = `{"kind":"delta","message_id":"reused-id","role":"assistant","payload":{"type":"TURN_START"}}`
 	const checkpointMessage = `{"kind":"history","payload":{"scope":"primary","phase":"message","index":0,"message":{"role":"user","blocks":[{"type":"text","text":"checkpoint"}]}}}`
 	const checkpointCommit = `{"kind":"history","payload":{"scope":"primary","phase":"commit","count":1}}`
@@ -139,6 +143,7 @@ func TestSessionIRHistoryCheckpointResetsStreamObservationOrder(t *testing.T) {
 }
 
 func TestSessionIRRunningHistoryRefusesCorruptAndUnreconciledSource(t *testing.T) {
+	t.Parallel()
 	base := func() [][]any {
 		return runningHistoryRows([2]string{"active", runningStart}, [2]string{"active", runningUser})
 	}
@@ -179,6 +184,7 @@ func TestSessionIRRunningHistoryRefusesCorruptAndUnreconciledSource(t *testing.T
 }
 
 func TestSessionIRRunningHistoryRequiresCurrentRunningTurn(t *testing.T) {
+	t.Parallel()
 	for _, rows := range [][][]any{nil, runningHistoryRows([2]string{"active", runningStart}, [2]string{"active", runningUser}, [2]string{"active", runningDone})} {
 		db := newSessDB()
 		db.rows = rows
@@ -197,6 +203,7 @@ func TestSessionIRRunningHistoryRequiresCurrentRunningTurn(t *testing.T) {
 }
 
 func TestSessionIRLiveRunningHistoryOwnerSnapshotAndCheckpoint(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -316,6 +323,7 @@ func TestSessionIRLiveRunningHistoryOwnerSnapshotAndCheckpoint(t *testing.T) {
 }
 
 func TestCanonicalHistoryBudgetsAreOperationSpecific(t *testing.T) {
+	t.Parallel()
 	history := map[uint32]bool{11: true, 15: true, 32: true, 33: true, 35: true, 37: true, 41: true, 44: true, 45: true, 50: true, 53: true, 54: true, 55: true, 56: true, 57: true, 58: true, 59: true, 60: true, 61: true, 62: true, 63: true, 64: true, 65: true}
 	for id, op := range Sessions.Ops {
 		if history[id] {
@@ -332,6 +340,7 @@ func TestCanonicalHistoryBudgetsAreOperationSpecific(t *testing.T) {
 }
 
 func TestDelegateSourceBudgetIsOperationSpecific(t *testing.T) {
+	t.Parallel()
 	for id, op := range Telemetry.Ops {
 		if id == opDelegateExecutionExperienceRecord {
 			if op.Timeout != store.CanonicalHistoryTimeout {

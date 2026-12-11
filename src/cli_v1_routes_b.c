@@ -524,9 +524,9 @@ static void add_verify_arg(cJSON *args, const char *name, const char *val)
    else
    {
       char *end = NULL;
-      long n = strtol(val, &end, 10);
+      long long n = strtoll(val, &end, 10);
       if (val[0] && end && *end == '\0')
-         cJSON_AddNumberToObject(args, name, n);
+         cJSON_AddNumberToObject(args, name, (double)n);
       else
          cJSON_AddStringToObject(args, name, val);
    }
@@ -564,6 +564,9 @@ static const struct
     {"diff_summary", "git_diff_summary", "ref", NULL, 1, NULL},
     {"pr", "git_pr", "action", NULL, 0,
      "usage: aimee git pr <action> [key=value ...]; actions and keys: aimee get-help git\n"},
+    {"actions", "git_actions", "action", NULL, 0,
+     "usage: aimee git actions <runs|jobs|logs|rerun|dispatch> [repo=owner/repo|url=...] "
+     "[run_id=N] [job_id=N]\n"},
     {"issue", "git_issue", "action", NULL, 0, NULL},
     {"clone", "git_clone", "url", "path", 0, "usage: aimee git clone <url> [path]\n"},
     {"stash", "git_stash", "action", NULL, 0, NULL},
@@ -628,7 +631,8 @@ static int git_cli_flag_alias(const char *arg, cJSON *args)
 
 static cJSON *marshal_git_cli(int argc, char **argv)
 {
-   if (argc < 1 || !argv[0] || !argv[0][0])
+   if (argc < 1 || !argv[0] || !argv[0][0] ||
+       (git_cli_is_help_word(argv[0]) && (argc < 2 || !argv[1] || !argv[1][0])))
    {
       fprintf(stderr, "usage: aimee git <command> [primary] [key=value ...]\n"
                       "  status commit push pull fetch branch log diff pr issue clone stash\n"
@@ -637,7 +641,8 @@ static cJSON *marshal_git_cli(int argc, char **argv)
       return NULL;
    }
 
-   const char *sub = argv[0];
+   int want_help = git_cli_is_help_word(argv[0]);
+   const char *sub = want_help ? argv[1] : argv[0];
    int row = -1;
    for (int i = 0; GIT_CLI[i].sub; i++)
       if (strcmp(sub, GIT_CLI[i].sub) == 0)
@@ -652,6 +657,14 @@ static cJSON *marshal_git_cli(int argc, char **argv)
               "branch log diff pr issue clone stash tag reset restore verify add merge "
               "rebase sync cherry-pick revert switch checkout\n",
               sub);
+      return NULL;
+   }
+   if (want_help || (argc >= 2 && git_cli_is_help_word(argv[1])))
+   {
+      if (GIT_CLI[row].usage)
+         fputs(GIT_CLI[row].usage, stderr);
+      else
+         fprintf(stderr, "usage: aimee git %s [key=value ...] (schema: aimee get-help git)\n", sub);
       return NULL;
    }
    if (argc == 1 && GIT_CLI[row].usage)
@@ -734,7 +747,9 @@ static cJSON *marshal_git_cli(int argc, char **argv)
    /* Which checkout this is, as everywhere else: the caller's directory unless
     * they named one. Added last — cJSON keeps duplicates and readers take the
     * first, so an explicit path= must not be shadowed. */
-   if (!cJSON_GetObjectItemCaseSensitive(args, "path"))
+   if (!(strcmp(sub, "actions") == 0 && (cJSON_GetObjectItemCaseSensitive(args, "repo") ||
+                                         cJSON_GetObjectItemCaseSensitive(args, "url"))) &&
+       !cJSON_GetObjectItemCaseSensitive(args, "path"))
    {
       char cwd[4096];
       if (getcwd(cwd, sizeof(cwd)))

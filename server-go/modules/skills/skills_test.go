@@ -30,6 +30,7 @@ func triggerRequest(content, tool, subject string) []byte {
 }
 
 func TestSkillReviewIntervalParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		count, interval int32
 		want            uint32
@@ -47,6 +48,7 @@ func TestSkillReviewIntervalParity(t *testing.T) {
 }
 
 func TestSkillsRejectInvalidWire(t *testing.T) {
+	t.Parallel()
 	request := skillsRequest(12, 6)
 	binary.LittleEndian.PutUint32(request[4:8], 2)
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageContext}, request); status != ring.ModuleStatusInvalidRequest {
@@ -59,6 +61,7 @@ func TestSkillsRejectInvalidWire(t *testing.T) {
 }
 
 func TestSkillTriggerParity(t *testing.T) {
+	t.Parallel()
 	content := "---\nname: trigger-skill\ntriggers:\n  tool: [Bash]\n" +
 		"  arg_pattern: [\"sleep \", \"curl \"]\n---\nPrefer condition checks.\n"
 	pathContent := "---\nname: tdd\ntriggers:\n  tool: [Write, Edit]\n" +
@@ -88,6 +91,7 @@ func TestSkillTriggerParity(t *testing.T) {
 }
 
 func TestSkillTriggerRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	request := triggerRequest("---\ntriggers:\n  tool: [Bash]\n---\n", "Bash", "x")
 	binary.LittleEndian.PutUint32(request[12:16], 0)
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageTrigger}, request); status != ring.ModuleStatusInvalidRequest {

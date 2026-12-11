@@ -60,6 +60,7 @@ func (d *activationTestDB) QueryRow(_ context.Context, sql string, args ...any) 
 }
 
 func TestContextSnapshotActivationAdvancesAndReturnsPersistedState(t *testing.T) {
+	t.Parallel()
 	db := &activationTestDB{turn: 7, rows: [][2]int64{{41, 6}, {52, 3}}}
 	status, cells, err := contextSnapshotActivation(t.Context(), db, []string{"session-a", "8"})
 	if err != nil || status != store.StatusOK {
@@ -85,6 +86,7 @@ func TestContextSnapshotActivationAdvancesAndReturnsPersistedState(t *testing.T)
 }
 
 func TestContextSnapshotInsertTurnRequiresPositiveTurn(t *testing.T) {
+	t.Parallel()
 	db := &activationTestDB{}
 	status, _, err := contextSnapshotInsertTurn(t.Context(), db, []string{"session-a", "41", "0.8", "0"})
 	if err != nil {
@@ -102,6 +104,7 @@ func TestContextSnapshotInsertTurnRequiresPositiveTurn(t *testing.T) {
 // caught it.
 
 func TestCanonicalURLFoldsSpellingsOfOnePage(t *testing.T) {
+	t.Parallel()
 	same := []struct {
 		name string
 		a, b string
@@ -132,6 +135,7 @@ func TestCanonicalURLFoldsSpellingsOfOnePage(t *testing.T) {
 }
 
 func TestCanonicalURLKeepsDistinctPagesDistinct(t *testing.T) {
+	t.Parallel()
 	// Merging two distinct pages silently loses one, which is the worse of the
 	// two failures -- so the folding above must not reach any of these.
 	distinct := [][2]string{
@@ -154,6 +158,7 @@ func TestCanonicalURLKeepsDistinctPagesDistinct(t *testing.T) {
 }
 
 func TestCanonicalURLRefusesWhatTheCacheMustNotKeyOn(t *testing.T) {
+	t.Parallel()
 	// A refusal is not the same as passing the input through: callers read it
 	// as "do not cache this page" and skip the store entirely.
 	refused := []string{
@@ -180,6 +185,7 @@ func longHost(n int) string {
 }
 
 func TestWebPageCanonicalURLRepliesWithTheRcCell(t *testing.T) {
+	t.Parallel()
 	// The C server emitted the canonical form AND the entry point's rc, and the
 	// C client still reads two cells. A one-cell reply leaves the client
 	// reading an absent slot.

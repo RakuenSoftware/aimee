@@ -21,6 +21,7 @@ func sourceResultEvent(t *testing.T, call, text string) string {
 	return string(raw)
 }
 func TestToolSourceOrdinaryAppendAndCheckpointCannotAcquireCustody(t *testing.T) {
+	t.Parallel()
 	if !Sessions.Ops[opSessionToolSourceAppend].HostOnly {
 		t.Fatal("source append is not Core0-only")
 	}

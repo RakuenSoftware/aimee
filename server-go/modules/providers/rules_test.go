@@ -19,6 +19,7 @@ func ruleRequest(stage uint32) []byte {
 	return b
 }
 func TestDeclarationRulesPreserveZeroAndRejectMismatchedModels(t *testing.T) {
+	t.Parallel()
 	b := ruleRequest(StageResolve)
 	copy(b[8+recordLen:], b[8:8+recordLen])
 	decl, fetched := b[8:], b[8+recordLen:]
@@ -40,6 +41,7 @@ func TestDeclarationRulesPreserveZeroAndRejectMismatchedModels(t *testing.T) {
 	}
 }
 func TestDeclarationValidationAndMalformedWire(t *testing.T) {
+	t.Parallel()
 	b := ruleRequest(StageValidate)
 	record := b[8:]
 	binary.LittleEndian.PutUint32(record[236:], contextWindow|maxOutput|priceOut)

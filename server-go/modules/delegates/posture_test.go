@@ -20,6 +20,7 @@ func postureReport(spec SandboxSpec) RuntimePostureReport {
 }
 
 func TestRuntimePostureFailsClosed(t *testing.T) {
+	t.Parallel()
 	spec, err := BuildSandboxSpec(writeReq())
 	if err != nil {
 		t.Fatal(err)

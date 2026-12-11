@@ -79,8 +79,31 @@ int agent_http_get(const char *url, const char *headers, char **resp, int timeou
           "{\"steps\":[{\"name\":\"Unit tests\",\"number\":9,\"conclusion\":\"failure\"}]}");
       return 200;
    }
+   if (strstr(url, "/actions/runs/48599623528/jobs"))
+   {
+      *resp =
+          dup_str("{\"jobs\":[{\"id\":101,\"name\":\"plan\",\"status\":\"completed\","
+                  "\"conclusion\":\"success\",\"html_url\":\"https://github.com/RakuenSoftware/"
+                  "smoothfs/actions/runs/48599623528/job/101\","
+                  "\"steps\":[{\"number\":1,\"name\":\"Detect changes\",\"status\":\"completed\","
+                  "\"conclusion\":\"success\"}]},{\"id\":102,\"name\":\"build\","
+                  "\"status\":\"completed\",\"conclusion\":\"skipped\",\"steps\":[]}]}");
+      return 200;
+   }
+   if (strstr(url, "/actions/runs?per_page="))
+   {
+      *resp = dup_str("{\"workflow_runs\":[{\"id\":48599623528,\"name\":\"CI\","
+                      "\"status\":\"completed\",\"conclusion\":\"success\","
+                      "\"event\":\"workflow_dispatch\",\"head_branch\":\"main\","
+                      "\"created_at\":\"2026-12-10T10:00:00Z\","
+                      "\"html_url\":\"https://github.com/RakuenSoftware/smoothfs/actions/runs/"
+                      "48599623528\"}]}");
+      return 200;
+   }
    return 404;
 }
+
+static char g_last_log_url[256];
 
 int agent_http_get_location(const char *url, const char *extra_headers, char *location,
                             size_t location_cap, char **response_buf, int timeout_ms)
@@ -88,7 +111,8 @@ int agent_http_get_location(const char *url, const char *extra_headers, char *lo
    (void)extra_headers;
    (void)timeout_ms;
    *response_buf = NULL;
-   assert(strstr(url, "/actions/jobs/42/logs"));
+   snprintf(g_last_log_url, sizeof(g_last_log_url), "%s", url ? url : "");
+   assert(strstr(url, "/actions/jobs/42/logs") || strstr(url, "/actions/jobs/148472292770/logs"));
    snprintf(location, location_cap, "%s", LOG_URL);
    return 302;
 }
@@ -105,16 +129,24 @@ int agent_http_put(const char *url, const char *auth, const char *body, char **r
    abort();
 }
 
+static char g_last_post_url[256];
+static char g_last_post_body[512];
+
 int agent_http_post_content_type(const char *url, const char *auth, const char *content_type,
                                  const char *body, char **resp, int timeout_ms, const char *accept)
 {
-   (void)url;
    (void)auth;
    (void)content_type;
-   (void)body;
-   (void)resp;
    (void)timeout_ms;
    (void)accept;
+   if (resp)
+      *resp = NULL;
+   snprintf(g_last_post_url, sizeof(g_last_post_url), "%s", url ? url : "");
+   snprintf(g_last_post_body, sizeof(g_last_post_body), "%s", body ? body : "");
+   if (strstr(url, "/rerun"))
+      return 201;
+   if (strstr(url, "/dispatches"))
+      return 204;
    abort();
 }
 
@@ -172,7 +204,67 @@ int main(void)
    assert(!strstr(rows[0].log_tail, "Post job cleanup."));
 
    git_pr_failures_free(rows, n);
+
+   /* Direct job log fetch by 64-bit job_id: validates input, preserves full
+    * 64-bit ID in the request URL, and bounds the returned tail. */
+   char *direct_log = NULL;
+   assert(git_pr_job_logs_via_api_slug(NULL, "acme/widgets", 0, TAIL_BYTES, &direct_log, err,
+                                       sizeof(err)) == -1);
+   assert(direct_log == NULL);
+
+   err[0] = '\0';
+   rc = git_pr_job_logs_via_api_slug(NULL, "acme/widgets", 148472292770LL, TAIL_BYTES, &direct_log,
+                                     err, sizeof(err));
+   if (rc != 0)
+      fprintf(stderr, "pr job_logs: %s\n", err);
+   assert(rc == 0);
+   assert(strstr(g_last_log_url, "/actions/jobs/148472292770/logs") != NULL);
+   assert(direct_log != NULL);
+   assert(strlen(direct_log) <= TAIL_BYTES);
+   assert(strstr(direct_log, FAILURE_MSG));
+   assert(!strstr(direct_log, "Post job cleanup."));
+   free(direct_log);
+
+   /* Cross-repo GitHub Actions URL parsing, runs, jobs (including succeeded/skipped),
+    * rerun, and workflow_dispatch. */
+   char slug[128] = "";
+   long long rid = 0, jid = 0;
+   assert(
+       git_actions_parse_url("https://github.com/RakuenSoftware/smoothfs/actions/runs/48599623528",
+                             slug, sizeof(slug), &rid, &jid) == 0);
+   assert(strcmp(slug, "RakuenSoftware/smoothfs") == 0 && rid == 48599623528LL && jid == 0);
+   assert(git_actions_parse_url(
+              "https://github.com/RakuenSoftware/smoothfs/actions/runs/48599623528/job/101", slug,
+              sizeof(slug), &rid, &jid) == 0);
+   assert(strcmp(slug, "RakuenSoftware/smoothfs") == 0 && rid == 48599623528LL && jid == 101);
+   assert(git_actions_parse_url("https://evilgithub.com/a/b/actions/runs/1", slug, sizeof(slug),
+                                &rid, &jid) == -1);
+
+   char *runs_text = NULL;
+   assert(git_actions_list_runs_via_api_slug(NULL, "RakuenSoftware/smoothfs", NULL, "main",
+                                             "workflow_dispatch", NULL, 5, &runs_text, err,
+                                             sizeof(err)) == 0);
+   assert(runs_text && strstr(runs_text, "48599623528") && strstr(runs_text, "workflow_dispatch"));
+   free(runs_text);
+
+   char *jobs_text = NULL;
+   assert(git_actions_list_jobs_via_api_slug(NULL, "RakuenSoftware/smoothfs", 48599623528LL,
+                                             &jobs_text, err, sizeof(err)) == 0);
+   assert(jobs_text && strstr(jobs_text, "job 101") && strstr(jobs_text, "completed/success") &&
+          strstr(jobs_text, "completed/skipped") && strstr(jobs_text, "Detect changes"));
+   free(jobs_text);
+
+   assert(git_actions_rerun_via_api_slug(NULL, "RakuenSoftware/smoothfs", 48599623528LL, 1, err,
+                                         sizeof(err)) == 0);
+   assert(strstr(g_last_post_url, "/actions/runs/48599623528/rerun-failed-jobs") != NULL);
+
+   assert(git_actions_dispatch_via_api_slug(NULL, "RakuenSoftware/smoothfs", "ci.yml", "main",
+                                            "{\"dry_run\":\"true\"}", err, sizeof(err)) == 0);
+   assert(strstr(g_last_post_url, "/actions/workflows/ci.yml/dispatches") != NULL);
+   assert(strstr(g_last_post_body, "\"ref\":\"main\"") != NULL &&
+          strstr(g_last_post_body, "\"dry_run\":\"true\"") != NULL);
+
    free(g_log);
-   puts("git pr failures log tail: bounded and cut at the failed step");
+   puts("git pr failures & job_logs tail: bounded and cut at the failed step");
    return 0;
 }

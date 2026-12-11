@@ -29,6 +29,7 @@ func (d retiredMemoryDB) Begin(context.Context) (store.Tx, error) {
 }
 
 func TestRetiredPersonalMemoryWireCannotReadOrReviveLegacyRows(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		op     uint32

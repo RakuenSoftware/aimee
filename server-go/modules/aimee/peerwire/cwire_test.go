@@ -47,6 +47,7 @@ func cHeaderText(t *testing.T) string {
 }
 
 func TestCClientPinsTheSameStatusNumbers(t *testing.T) {
+	t.Parallel()
 	src := cHeaderText(t)
 	re := regexp.MustCompile(`PEER_CLIENT_STATUS_([A-Z_]+) = (\d+)`)
 	found := map[string]int{}
@@ -110,6 +111,7 @@ func TestCClientPinsTheSameStatusNumbers(t *testing.T) {
 }
 
 func TestCClientPinsTheMessageWidth(t *testing.T) {
+	t.Parallel()
 	src := cHeaderText(t)
 	m := regexp.MustCompile(`define PEER_CLIENT_MESSAGE_WIDTH (\d+)`).FindStringSubmatch(src)
 	if m == nil {
@@ -145,6 +147,7 @@ func TestCClientPinsTheMessageWidth(t *testing.T) {
 // the caller it reads as the far side failing rather than as a grammar this
 // side got wrong.
 func TestCClientSpeaksTheSameBooleanGrammar(t *testing.T) {
+	t.Parallel()
 	// Whitespace-collapsed before matching. This guard reads SOURCE TEXT, and
 	// clang-format is free to rewrap any line in it -- so a pin written against
 	// the exact spelling is one reformat away from failing for a reason that has
@@ -186,6 +189,7 @@ func collapseSpace(s string) string {
 }
 
 func TestCClientPinsPrincipalAndStages(t *testing.T) {
+	t.Parallel()
 	implementation := cImplText(t)
 	goSource, err := os.ReadFile("../serve.go")
 	if err != nil {

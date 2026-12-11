@@ -13,6 +13,7 @@
 #include <aimee/git/module_api.h>
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -406,6 +407,21 @@ static int gh_patch(const gh_ctx_t *cx, const char *path, const char *body, char
    char auth[PR_TOKEN_MAX + 32];
    snprintf(auth, sizeof(auth), "Authorization: Bearer %s", cx->token);
    int st = agent_http_patch(url, auth, body, resp, 20000, GH_ACCEPT);
+   wipe(auth, sizeof(auth));
+   return st;
+}
+
+static int gh_post(const gh_ctx_t *cx, const char *path, const char *body, char **resp)
+{
+   *resp = NULL;
+   char url[512];
+   if ((size_t)snprintf(url, sizeof(url), "https://api.github.com/repos/%s/%s/%s", cx->owner,
+                        cx->repo, path) >= sizeof(url))
+      return -1;
+   char auth[PR_TOKEN_MAX + 32];
+   snprintf(auth, sizeof(auth), "Authorization: Bearer %s", cx->token);
+   int st = agent_http_post_content_type(url, auth, "application/json", body ? body : "{}", resp,
+                                         20000, GH_ACCEPT);
    wipe(auth, sizeof(auth));
    return st;
 }
@@ -908,7 +924,7 @@ int git_pr_checks_via_api_slug(const char *principal, const char *slug, int numb
 /* A check run's details_url ends ".../actions/runs/<run>/job/<job>"; the job id is
  * the only handle the steps and log endpoints take, and reading it from the URL
  * we already have avoids listing every job in the run to match by name. */
-static long gh_job_id_from_details_url(const char *url)
+static long long gh_job_id_from_details_url(const char *url)
 {
    if (!url || !url[0])
       return 0;
@@ -917,7 +933,7 @@ static long gh_job_id_from_details_url(const char *url)
       return 0;
    seg += 5;
    char *end = NULL;
-   long id = strtol(seg, &end, 10);
+   long long id = strtoll(seg, &end, 10);
    if (end == seg || id <= 0)
       return 0;
    return id;
@@ -926,13 +942,13 @@ static long gh_job_id_from_details_url(const char *url)
 /* First failed step of a job: the name, and the 1-based position. For a step the
  * workflow did not name, the forge reports the command line, which is exactly what
  * a caller needs in order to run the same gate locally. */
-static void gh_failed_step(const gh_ctx_t *cx, long job_id, char *name, size_t name_cap,
+static void gh_failed_step(const gh_ctx_t *cx, long long job_id, char *name, size_t name_cap,
                            int *number)
 {
    name[0] = '\0';
    *number = 0;
    char path[96];
-   snprintf(path, sizeof(path), "actions/jobs/%ld", job_id);
+   snprintf(path, sizeof(path), "actions/jobs/%lld", job_id);
    char *resp = NULL;
    int st = gh_get(cx, path, &resp);
    if (st < 200 || st >= 300 || !resp)
@@ -1015,7 +1031,7 @@ static char *gh_log_keep_tail(char *body, long tail_bytes)
  * Authorization header, because that would hand the forge token to a third-party
  * host. Range asks for the tail so a multi-megabyte log costs one small read, and
  * the tail is where the error is. Returns malloc'd text, or NULL. */
-static char *gh_job_log_tail(const gh_ctx_t *cx, long job_id, long tail_bytes,
+static char *gh_job_log_tail(const gh_ctx_t *cx, long long job_id, long tail_bytes,
                              long long deadline_ms)
 {
    int timeout_ms = gh_log_timeout_ms(deadline_ms);
@@ -1024,7 +1040,7 @@ static char *gh_job_log_tail(const gh_ctx_t *cx, long job_id, long tail_bytes,
 
    char url[512];
    if ((size_t)snprintf(url, sizeof(url),
-                        "https://api.github.com/repos/%s/%s/actions/jobs/%ld/logs", cx->owner,
+                        "https://api.github.com/repos/%s/%s/actions/jobs/%lld/logs", cx->owner,
                         cx->repo, job_id) >= sizeof(url))
       return NULL;
    char hdrs[480];
@@ -1135,7 +1151,7 @@ int git_pr_failures_via_api_slug(const char *principal, const char *slug, int nu
       if (cJSON_IsString(url) && url->valuestring)
          snprintf(row->url, sizeof(row->url), "%s", url->valuestring);
 
-      long job_id = gh_job_id_from_details_url(row->url);
+      long long job_id = gh_job_id_from_details_url(row->url);
       if (job_id > 0)
       {
          gh_failed_step(&cx, job_id, row->failed_step, sizeof(row->failed_step),
@@ -1160,6 +1176,447 @@ void git_pr_failures_free(git_pr_failure_t *rows, int count)
       free(rows[i].log_tail);
       rows[i].log_tail = NULL;
    }
+}
+
+#define GH_JOB_LOG_MAX_TAIL_BYTES 262144L
+
+int git_pr_job_logs_via_api_slug(const char *principal, const char *slug, long long job_id,
+                                 long tail_bytes, char **out_log, char *err, size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (out_log)
+      *out_log = NULL;
+   if (!out_log || job_id <= 0 || tail_bytes <= 0)
+   {
+      snprintf(err, errlen, "invalid job logs request");
+      return -1;
+   }
+   if (tail_bytes > GH_JOB_LOG_MAX_TAIL_BYTES)
+      tail_bytes = GH_JOB_LOG_MAX_TAIL_BYTES;
+
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+      return -1;
+
+   const long long log_deadline_ms = util_now_ms() + GH_LOG_BUDGET_MS;
+   char *log = gh_job_log_tail(&cx, job_id, tail_bytes, log_deadline_ms);
+   gh_ctx_done(&cx);
+   if (!log)
+   {
+      snprintf(err, errlen, "job %lld log unavailable", job_id);
+      return -1;
+   }
+   *out_log = log;
+   return 0;
+}
+
+static int gh_query_param_ok(const char *s)
+{
+   if (!s || !s[0])
+      return 0;
+   for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+      if (!isalnum(*p) && *p != '-' && *p != '_' && *p != '.' && *p != '/')
+         return 0;
+   return 1;
+}
+
+static int gh_parse_pos_ll(const char *s, size_t n, long long *out)
+{
+   if (!s || n == 0 || n > 19)
+      return -1;
+   long long val = 0;
+   for (size_t i = 0; i < n; i++)
+   {
+      if (!isdigit((unsigned char)s[i]))
+         return -1;
+      val = val * 10 + (s[i] - '0');
+   }
+   if (val <= 0)
+      return -1;
+   *out = val;
+   return 0;
+}
+
+int git_actions_parse_url(const char *url, char *slug, size_t slug_cap, long long *run_id_out,
+                          long long *job_id_out)
+{
+   if (slug && slug_cap)
+      slug[0] = '\0';
+   if (run_id_out)
+      *run_id_out = 0;
+   if (job_id_out)
+      *job_id_out = 0;
+   if (!url || !url[0])
+      return -1;
+   const char *scheme = strstr(url, "://");
+   if (!scheme)
+      return -1;
+   const char *host = scheme + 3;
+   const char *hend = host;
+   while (*hend && *hend != '/' && *hend != ':' && *hend != '?' && *hend != '#')
+      hend++;
+   if (!host_is_github(host, hend) || *hend != '/')
+      return -1;
+   const char *p = hend + 1;
+   const char *sl1 = strchr(p, '/');
+   if (!sl1 || !gh_name_ok(p, (size_t)(sl1 - p)))
+      return -1;
+   const char *repo_start = sl1 + 1;
+   const char *sl2 = strchr(repo_start, '/');
+   if (!sl2 || !gh_name_ok(repo_start, (size_t)(sl2 - repo_start)))
+      return -1;
+   if (slug && slug_cap)
+   {
+      size_t ol = (size_t)(sl1 - p);
+      size_t rl = (size_t)(sl2 - repo_start);
+      if (ol + 1 + rl >= slug_cap)
+         return -1;
+      memcpy(slug, p, ol);
+      slug[ol] = '/';
+      memcpy(slug + ol + 1, repo_start, rl);
+      slug[ol + 1 + rl] = '\0';
+   }
+   const char *rest = sl2 + 1;
+   if (strncmp(rest, "actions/runs/", 13) == 0)
+   {
+      const char *rs = rest + 13;
+      const char *re = rs;
+      while (*re && *re != '/' && *re != '?' && *re != '#')
+         re++;
+      long long rid = 0;
+      if (gh_parse_pos_ll(rs, (size_t)(re - rs), &rid) != 0)
+         return -1;
+      if (run_id_out)
+         *run_id_out = rid;
+      if (strncmp(re, "/job/", 5) == 0 || strncmp(re, "/jobs/", 6) == 0)
+      {
+         const char *js = re + (re[4] == 's' ? 6 : 5);
+         const char *je = js;
+         while (*je && *je != '/' && *je != '?' && *je != '#')
+            je++;
+         long long jid = 0;
+         if (gh_parse_pos_ll(js, (size_t)(je - js), &jid) != 0)
+            return -1;
+         if (job_id_out)
+            *job_id_out = jid;
+      }
+      return 0;
+   }
+   if (strcmp(rest, "actions") == 0 || strncmp(rest, "actions?", 8) == 0 ||
+       strncmp(rest, "actions/", 8) == 0)
+      return 0;
+   return -1;
+}
+
+static int gh_buf_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
+static int gh_buf_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...)
+{
+   va_list ap, ap2;
+   va_start(ap, fmt);
+   va_copy(ap2, ap);
+   int need = vsnprintf(NULL, 0, fmt, ap);
+   va_end(ap);
+   if (need < 0)
+   {
+      va_end(ap2);
+      return -1;
+   }
+   if (*len + (size_t)need + 1 > *cap)
+   {
+      size_t ncap = *cap ? *cap * 2 : 4096;
+      while (ncap < *len + (size_t)need + 1)
+         ncap *= 2;
+      if (ncap > 512 * 1024)
+      {
+         va_end(ap2);
+         return -1;
+      }
+      char *tmp = realloc(*buf, ncap);
+      if (!tmp)
+      {
+         va_end(ap2);
+         return -1;
+      }
+      *buf = tmp;
+      *cap = ncap;
+   }
+   vsnprintf(*buf + *len, *cap - *len, fmt, ap2);
+   va_end(ap2);
+   *len += (size_t)need;
+   return 0;
+}
+
+int git_actions_list_runs_via_api_slug(const char *principal, const char *slug,
+                                       const char *workflow, const char *branch, const char *event,
+                                       const char *status_filter, int limit, char **out_text,
+                                       char *err, size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (out_text)
+      *out_text = NULL;
+   if (!out_text)
+   {
+      snprintf(err, errlen, "invalid actions runs request");
+      return -1;
+   }
+   if (limit <= 0)
+      limit = 10;
+   if (limit > 50)
+      limit = 50;
+   if (workflow && workflow[0] && !gh_name_ok(workflow, strlen(workflow)))
+   {
+      snprintf(err, errlen, "invalid workflow identifier");
+      return -1;
+   }
+   if ((branch && branch[0] && !gh_query_param_ok(branch)) ||
+       (event && event[0] && !gh_query_param_ok(event)) ||
+       (status_filter && status_filter[0] && !gh_query_param_ok(status_filter)))
+   {
+      snprintf(err, errlen, "invalid actions filter value");
+      return -1;
+   }
+
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+      return -1;
+
+   char path[384];
+   int n =
+       workflow && workflow[0]
+           ? snprintf(path, sizeof(path), "actions/workflows/%s/runs?per_page=%d", workflow, limit)
+           : snprintf(path, sizeof(path), "actions/runs?per_page=%d", limit);
+   if (n < 0 || (size_t)n >= sizeof(path))
+   {
+      gh_ctx_done(&cx);
+      snprintf(err, errlen, "actions query path too long");
+      return -1;
+   }
+   if (branch && branch[0])
+      n += snprintf(path + n, sizeof(path) - (size_t)n, "&branch=%s", branch);
+   if (event && event[0] && (size_t)n < sizeof(path))
+      n += snprintf(path + n, sizeof(path) - (size_t)n, "&event=%s", event);
+   if (status_filter && status_filter[0] && (size_t)n < sizeof(path))
+      n += snprintf(path + n, sizeof(path) - (size_t)n, "&status=%s", status_filter);
+
+   char *resp = NULL;
+   int st = gh_get(&cx, path, &resp);
+   gh_ctx_done(&cx);
+   if (st != 200 || !resp)
+   {
+      gh_err(resp, st, "actions runs", err, errlen);
+      free(resp);
+      return -1;
+   }
+   cJSON *root = cJSON_Parse(resp);
+   free(resp);
+   cJSON *runs = root ? cJSON_GetObjectItemCaseSensitive(root, "workflow_runs") : NULL;
+   if (!cJSON_IsArray(runs))
+   {
+      cJSON_Delete(root);
+      snprintf(err, errlen, "unexpected GitHub Actions runs response");
+      return -1;
+   }
+   char *buf = NULL;
+   size_t len = 0, cap = 0;
+   if (cJSON_GetArraySize(runs) == 0)
+      gh_buf_appendf(&buf, &len, &cap, "no workflow runs found for %s\n", slug);
+   cJSON *r = NULL;
+   cJSON_ArrayForEach(r, runs)
+   {
+      cJSON *jid = cJSON_GetObjectItemCaseSensitive(r, "id");
+      long long rid = cJSON_IsNumber(jid) ? (long long)jid->valuedouble : 0;
+      const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "name"));
+      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "status"));
+      const char *concl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "conclusion"));
+      const char *ev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "event"));
+      const char *br = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "head_branch"));
+      const char *at = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "created_at"));
+      const char *hurl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "html_url"));
+      gh_buf_appendf(&buf, &len, &cap, "%lld\t%s/%s\t%s\t%s\t%s\t%s\t%s\n", rid,
+                     status ? status : "-", concl ? concl : "-", name ? name : "-", ev ? ev : "-",
+                     br ? br : "-", at ? at : "-", hurl ? hurl : "");
+   }
+   cJSON_Delete(root);
+   if (!buf)
+   {
+      snprintf(err, errlen, "out of memory formatting actions runs");
+      return -1;
+   }
+   *out_text = buf;
+   return 0;
+}
+
+int git_actions_list_jobs_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                       char **out_text, char *err, size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (out_text)
+      *out_text = NULL;
+   if (!out_text || run_id <= 0)
+   {
+      snprintf(err, errlen, "positive run_id is required");
+      return -1;
+   }
+
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+      return -1;
+
+   char path[128];
+   snprintf(path, sizeof(path), "actions/runs/%lld/jobs?per_page=100", run_id);
+   char *resp = NULL;
+   int st = gh_get(&cx, path, &resp);
+   gh_ctx_done(&cx);
+   if (st != 200 || !resp)
+   {
+      gh_err(resp, st, "actions jobs", err, errlen);
+      free(resp);
+      return -1;
+   }
+   cJSON *root = cJSON_Parse(resp);
+   free(resp);
+   cJSON *jobs = root ? cJSON_GetObjectItemCaseSensitive(root, "jobs") : NULL;
+   if (!cJSON_IsArray(jobs))
+   {
+      cJSON_Delete(root);
+      snprintf(err, errlen, "unexpected GitHub Actions jobs response");
+      return -1;
+   }
+   char *buf = NULL;
+   size_t len = 0, cap = 0;
+   if (cJSON_GetArraySize(jobs) == 0)
+      gh_buf_appendf(&buf, &len, &cap, "no jobs found for %s run %lld\n", slug, run_id);
+   cJSON *j = NULL;
+   cJSON_ArrayForEach(j, jobs)
+   {
+      cJSON *jid = cJSON_GetObjectItemCaseSensitive(j, "id");
+      long long id = cJSON_IsNumber(jid) ? (long long)jid->valuedouble : 0;
+      const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "name"));
+      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "status"));
+      const char *concl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "conclusion"));
+      const char *hurl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "html_url"));
+      gh_buf_appendf(&buf, &len, &cap, "job %lld\t%s/%s\t%s\t%s\n", id, status ? status : "-",
+                     concl ? concl : "-", name ? name : "-", hurl ? hurl : "");
+      cJSON *steps = cJSON_GetObjectItemCaseSensitive(j, "steps");
+      cJSON *s = NULL;
+      cJSON_ArrayForEach(s, steps)
+      {
+         cJSON *snum = cJSON_GetObjectItemCaseSensitive(s, "number");
+         int num = cJSON_IsNumber(snum) ? (int)snum->valuedouble : 0;
+         const char *sn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "name"));
+         const char *ss = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "status"));
+         const char *sc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "conclusion"));
+         gh_buf_appendf(&buf, &len, &cap, "  #%d\t%s/%s\t%s\n", num, ss ? ss : "-", sc ? sc : "-",
+                        sn ? sn : "-");
+      }
+   }
+   cJSON_Delete(root);
+   if (!buf)
+   {
+      snprintf(err, errlen, "out of memory formatting actions jobs");
+      return -1;
+   }
+   *out_text = buf;
+   return 0;
+}
+
+int git_actions_rerun_via_api_slug(const char *principal, const char *slug, long long run_id,
+                                   int failed_only, char *err, size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (run_id <= 0)
+   {
+      snprintf(err, errlen, "positive run_id is required");
+      return -1;
+   }
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+      return -1;
+
+   char path[128];
+   snprintf(path, sizeof(path), "actions/runs/%lld/%s", run_id,
+            failed_only ? "rerun-failed-jobs" : "rerun");
+   char *resp = NULL;
+   int st = gh_post(&cx, path, "{}", &resp);
+   gh_ctx_done(&cx);
+   if (st != 201 && st != 204 && st != 200)
+   {
+      gh_err(resp, st, "actions rerun", err, errlen);
+      free(resp);
+      return -1;
+   }
+   free(resp);
+   return 0;
+}
+
+int git_actions_dispatch_via_api_slug(const char *principal, const char *slug, const char *workflow,
+                                      const char *ref, const char *inputs_json, char *err,
+                                      size_t errlen)
+{
+   if (err && errlen)
+      err[0] = '\0';
+   if (!workflow || !workflow[0] || !gh_name_ok(workflow, strlen(workflow)))
+   {
+      snprintf(err, errlen, "valid workflow filename or id is required");
+      return -1;
+   }
+   if (!ref || !ref[0])
+   {
+      snprintf(err, errlen, "ref (branch or tag) is required for dispatch");
+      return -1;
+   }
+   cJSON *payload = cJSON_CreateObject();
+   if (!payload || !cJSON_AddStringToObject(payload, "ref", ref))
+   {
+      cJSON_Delete(payload);
+      snprintf(err, errlen, "out of memory");
+      return -1;
+   }
+   if (inputs_json && inputs_json[0])
+   {
+      cJSON *inputs = cJSON_Parse(inputs_json);
+      if (!inputs || !cJSON_IsObject(inputs))
+      {
+         cJSON_Delete(inputs);
+         cJSON_Delete(payload);
+         snprintf(err, errlen, "inputs must be a JSON object");
+         return -1;
+      }
+      cJSON_AddItemToObject(payload, "inputs", inputs);
+   }
+   char *body = cJSON_PrintUnformatted(payload);
+   cJSON_Delete(payload);
+   if (!body)
+   {
+      snprintf(err, errlen, "out of memory");
+      return -1;
+   }
+
+   gh_ctx_t cx;
+   if (gh_ctx_resolve_slug(principal, slug, &cx, err, errlen) != 0)
+   {
+      free(body);
+      return -1;
+   }
+   char path[256];
+   snprintf(path, sizeof(path), "actions/workflows/%s/dispatches", workflow);
+   char *resp = NULL;
+   int st = gh_post(&cx, path, body, &resp);
+   gh_ctx_done(&cx);
+   free(body);
+   if (st != 204 && st != 201 && st != 200)
+   {
+      gh_err(resp, st, "actions dispatch", err, errlen);
+      free(resp);
+      return -1;
+   }
+   free(resp);
+   return 0;
 }
 
 int git_pr_list_open_via_api_slug(const char *principal, const char *slug, int limit,

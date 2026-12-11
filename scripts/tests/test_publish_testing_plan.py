@@ -23,6 +23,23 @@ sys.modules[spec.name] = planner
 spec.loader.exec_module(planner)
 
 
+def workflow_push_paths(workflow: str) -> list[str]:
+    """The `on.push.paths` globs, read from the workflow text."""
+    block = re.search(r"^  push:\n(?:    .*\n)*?    paths:\n((?:      - .*\n|\s*#.*\n)+)", workflow, re.M)
+    if not block:
+        sys.exit("cannot find on.push.paths in publish-testing.yml")
+    return re.findall(r'^      - "([^"]+)"', block.group(1), re.M)
+
+
+def glob_matches(glob: str, path: str) -> bool:
+    """GitHub's path filter for the forms the workflow uses: `dir/**` and exact paths."""
+    if glob.endswith("/**"):
+        return path.startswith(glob[:-2])
+    if "*" in glob:
+        sys.exit(f"unsupported glob in publish-testing.yml paths: {glob}")
+    return path == glob
+
+
 def rebuilt(paths: list[str]) -> set[str]:
     return {item["name"] for item in planner.plan(paths) if item["rebuild"]}
 
@@ -231,6 +248,29 @@ def main() -> None:
             failures += 1
         else:
             print(f"  ok    workflow contains {fragment!r}")
+
+    # A path the planner maps to an image is useless unless a push that
+    # changes it starts the workflow: every such tracked file must match the
+    # workflow's `paths:` filter. A vendored memory bundle once shipped to
+    # `testing` without a testing image because `vendor/aims-memory/**` was
+    # missing from the filter.
+    globs = workflow_push_paths(workflow)
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z"], check=True, capture_output=True, text=True
+    ).stdout.split("\0")
+    unmatched = sorted(
+        path
+        for path in tracked
+        if path
+        and planner.consumers(path) not in (frozenset(), planner.ALL)
+        and not any(glob_matches(g, path) for g in globs)
+    )
+    if unmatched:
+        print(f"  FAIL  image inputs the workflow's paths filter never triggers on: {unmatched[:10]}"
+              f"{' ...' if len(unmatched) > 10 else ''} ({len(unmatched)})")
+        failures += 1
+    else:
+        print("  ok    every image input triggers the workflow")
 
     if failures:
         sys.exit(f"test_publish_testing_plan: {failures} failure(s)")

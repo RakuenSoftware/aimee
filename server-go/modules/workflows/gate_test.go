@@ -17,6 +17,7 @@ func mk(persona string, kind VerdictKind, hash string, blockers int) Verdict {
 }
 
 func TestGateDecisionMatrix(t *testing.T) {
+	t.Parallel()
 	req2 := []string{"security", "architect"}
 
 	cases := []struct {
@@ -103,6 +104,7 @@ func TestGateDecisionMatrix(t *testing.T) {
 // An unknown schema version is not merely ignored: it is untrustworthy, so it
 // fails closed exactly like a malformed verdict.
 func TestUnknownSchemaFailsClosed(t *testing.T) {
+	t.Parallel()
 	bad := mk("security", VerdictApprove, "H", 0)
 	bad.SchemaVersion = VerdictSchema + 1
 	got := GateDecide([]Verdict{bad, mk("architect", VerdictApprove, "H", 0)},
@@ -115,6 +117,7 @@ func TestUnknownSchemaFailsClosed(t *testing.T) {
 // With no artifact hash to compare against, hash mismatch cannot be detected and
 // must not be invented -- the other integrity rules still apply.
 func TestEmptyArtifactHashSkipsHashCheck(t *testing.T) {
+	t.Parallel()
 	got := GateDecide(
 		[]Verdict{mk("security", VerdictApprove, "anything", 0), mk("architect", VerdictApprove, "other", 0)},
 		[]string{"security", "architect"}, 2, "")

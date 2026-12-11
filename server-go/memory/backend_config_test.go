@@ -3,6 +3,7 @@ package memory
 import "testing"
 
 func TestBackendSetupSelectionAndEnvironmentPrecedence(t *testing.T) {
+	t.Parallel()
 	empty := func(string) string { return "" }
 	for _, engine := range []string{"", "native", "aimee-native"} {
 		cfg, err := ResolveBackendSettings(map[string]any{"memory_backend_engine": engine}, empty)
@@ -17,6 +18,7 @@ func TestBackendSetupSelectionAndEnvironmentPrecedence(t *testing.T) {
 	}
 }
 func TestBackendSetupRejectsRetiredSelections(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"cognee", "hillock", "aims-db", "unknown"} {
 		values := map[string]any{"memory_backend_engine": engine, "memory_backend_endpoint": "http://localhost:8097"}
 		if _, err := ResolveBackendSettings(values, func(string) string { return "" }); err == nil {

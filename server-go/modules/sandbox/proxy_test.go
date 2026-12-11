@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseProxyRequestStripsCredentialsAndPreservesBufferedBody(t *testing.T) {
+	t.Parallel()
 	req, err := parseProxyRequest([]byte("POST http://deb.debian.org/pkg HTTP/1.1\r\n" +
 		"Host: deb.debian.org\r\nAuthorization: secret\r\nCookie: secret\r\n" +
 		"X-Trace: ok\r\n\r\nbody"))
@@ -29,6 +30,7 @@ func TestParseProxyRequestStripsCredentialsAndPreservesBufferedBody(t *testing.T
 }
 
 func TestProxyDialsTheValidatedResolvedIP(t *testing.T) {
+	t.Parallel()
 	var dialed string
 	left, right := net.Pipe()
 	defer left.Close()
@@ -53,6 +55,7 @@ func TestProxyDialsTheValidatedResolvedIP(t *testing.T) {
 }
 
 func TestProxyConnectTunnelOverSoleBus(t *testing.T) {
+	t.Parallel()
 	moduleClient, delegateClient := net.Pipe()
 	moduleUpstream, registry := net.Pipe()
 	p := Proxy{
@@ -100,6 +103,7 @@ func TestProxyConnectTunnelOverSoleBus(t *testing.T) {
 }
 
 func TestProxyRefusesOffAllowlistBeforeDial(t *testing.T) {
+	t.Parallel()
 	moduleClient, delegateClient := net.Pipe()
 	defer moduleClient.Close()
 	defer delegateClient.Close()

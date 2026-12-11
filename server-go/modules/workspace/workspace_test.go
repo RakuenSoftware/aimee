@@ -18,6 +18,7 @@ func workspaceRequest(ref string) []byte {
 }
 
 func TestWorkspaceReferenceParity(t *testing.T) {
+	t.Parallel()
 	tests := map[string]uint32{
 		"project": 1, "owner/repo": 1, "A_1/repo.name": 1,
 		strings.Repeat("a", 64) + "/" + strings.Repeat("b", 64): 1,
@@ -35,6 +36,7 @@ func TestWorkspaceReferenceParity(t *testing.T) {
 }
 
 func TestWorkspaceRejectsInvalidEnvelopeAndHonorsCancellationPrecedence(t *testing.T) {
+	t.Parallel()
 	request := workspaceRequest("owner/repo")
 	request[5] = 1
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageAccess}, request); status != ring.ModuleStatusInvalidRequest {

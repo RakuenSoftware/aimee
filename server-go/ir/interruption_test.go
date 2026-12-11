@@ -7,6 +7,7 @@ import (
 )
 
 func TestToolInterruptionIsStrictUnknownLifecycleMetadata(t *testing.T) {
+	t.Parallel()
 	r := ToolInterruption{Version: 1, Source: ToolInterruptionSource{Session: "s", Turn: "t", Sequence: "2", EventID: "original", Actor: "owner", MessageID: "assistant", BlockIndex: 0, ToolID: "call", Name: "bash"}, Owner: ToolInterruptionOwner{Owner: strings.Repeat("a", 32), Binding: strings.Repeat("b", 64), Epoch: "0", Containment: strings.Repeat("c", 64)}, Terminal: "3", Outcome: "unknown", Retry: "explicit_permission_required"}
 	raw, _ := json.Marshal(r)
 	if !ValidToolInterruption(raw) {

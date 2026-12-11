@@ -40,6 +40,7 @@ func groundingDecision(t *testing.T, response []byte) (bool, string) {
 }
 
 func TestGroundingDecisionParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		kind       claimKind
@@ -75,6 +76,7 @@ func TestGroundingDecisionParity(t *testing.T) {
 }
 
 func TestGroundingSideEffectingCalleeSet(t *testing.T) {
+	t.Parallel()
 	if len(sideEffectingCallees) != 74 {
 		t.Fatalf("side-effecting callee count = %d, want 74", len(sideEffectingCallees))
 	}
@@ -92,6 +94,7 @@ func TestGroundingSideEffectingCalleeSet(t *testing.T) {
 }
 
 func TestGroundingRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	valid := func() []byte { return groundingWire(claimNone, nil, []string{"strlen"}) }
 	tests := [][]byte{nil, valid()[:requestLen-1]}
 	badMagic := valid()
@@ -138,6 +141,7 @@ func TestGroundingRejectsMalformedWire(t *testing.T) {
 }
 
 func TestGroundingWireBounds(t *testing.T) {
+	t.Parallel()
 	maxText := strings.Repeat("x", textMax)
 	claims := make([]string, claimCountMax)
 	callees := make([]string, calleeCountMax)
@@ -154,6 +158,7 @@ func TestGroundingWireBounds(t *testing.T) {
 }
 
 func TestGroundingHonorsCancellationAfterValidation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageGrounding, DeadlineNS: 1}
 	valid := groundingWire(claimNone, nil, []string{"write"})
 	if _, status := Handle(invocation, valid); status != ring.ModuleStatusCancelled {

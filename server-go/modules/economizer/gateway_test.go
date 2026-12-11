@@ -14,6 +14,7 @@ func reducedResult() *ReduceResult {
 func cleanRepair(*JSONValue) int { return 0 }
 
 func TestGWShouldApplyAcceptsAGenuineReduction(t *testing.T) {
+	t.Parallel()
 	if got := GWShouldApply(true, reducedResult(), ReduceErrNone, cleanRepair); got != GWBypassNone {
 		t.Errorf("got %v, want none", got)
 	}
@@ -22,6 +23,7 @@ func TestGWShouldApplyAcceptsAGenuineReduction(t *testing.T) {
 // Only an APPLIED reduction is worth mutating for. Measure-only, already-reduced
 // and skipped all bypass.
 func TestGWShouldApplyNoOpCases(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(*ReduceResult)
@@ -47,6 +49,7 @@ func TestGWShouldApplyNoOpCases(t *testing.T) {
 // A reducer failure maps to its specific class, and an unnamed failure becomes
 // an internal assertion rather than being waved through.
 func TestGWShouldApplyReducerErrors(t *testing.T) {
+	t.Parallel()
 	cases := map[ReduceError]GWBypassReason{
 		ReduceErrAllocFailed:       GWBypassReduceAllocFailed,
 		ReduceErrParseFailed:       GWBypassReduceParseFailed,
@@ -69,6 +72,7 @@ func TestGWShouldApplyReducerErrors(t *testing.T) {
 // clean, so it must never be dispatched. Negative codes count too — a view we
 // cannot prove clean is not clean.
 func TestGWShouldApplyStructuralViolation(t *testing.T) {
+	t.Parallel()
 	for _, repairs := range []int{1, 5, -1} {
 		check := func(*JSONValue) int { return repairs }
 		if got := GWShouldApply(true, reducedResult(), ReduceErrNone, check); got != GWBypassStructuralViolation {
@@ -80,6 +84,7 @@ func TestGWShouldApplyStructuralViolation(t *testing.T) {
 // The structural check must run on a COPY: the reduced result must come back
 // untouched whatever the checker does to what it is handed.
 func TestGWStructuralCheckDoesNotMutateResult(t *testing.T) {
+	t.Parallel()
 	res := reducedResult()
 	before := PrintJSONUnformatted(res.Messages)
 	vandal := func(m *JSONValue) int {
@@ -95,6 +100,7 @@ func TestGWStructuralCheckDoesNotMutateResult(t *testing.T) {
 }
 
 func TestGWSnapshotIsIndependent(t *testing.T) {
+	t.Parallel()
 	msgs := NewArray()
 	msgs.Append(mkUser("original"))
 	snap := GWSnapshotMessages(msgs)
@@ -111,6 +117,7 @@ func TestGWSnapshotIsIndependent(t *testing.T) {
 }
 
 func TestGWReplaceMessages(t *testing.T) {
+	t.Parallel()
 	container := NewObject()
 	container.Set("messages", NewArray())
 	reduced := NewArray()
@@ -142,6 +149,7 @@ func TestGWReplaceMessages(t *testing.T) {
 }
 
 func TestGWBypassReasonStrings(t *testing.T) {
+	t.Parallel()
 	cases := map[GWBypassReason]string{
 		GWBypassNone: "none", GWBypassNoOp: "no_op",
 		GWBypassStructuralViolation: "structural_violation",

@@ -35,12 +35,6 @@ int config_module_enabled(int config_tristate, int env_default)
 }
 
 #include "log.h"
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
 
 #include "db1_client/wfe_store.h" /* db1_work_item_t for the list/cost-cap stubs */
 #include "db1_client/db1_trigger.h"

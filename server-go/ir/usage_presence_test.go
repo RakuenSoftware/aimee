@@ -8,6 +8,7 @@ import (
 )
 
 func TestUsagePresenceCGoConformance(t *testing.T) {
+	t.Parallel()
 	bridge := cResponseBridge(t)
 	for _, usage := range []ResponseUsage{ZeroUsage(), {Unobserved: true}} {
 		response := TextResponse("answer")

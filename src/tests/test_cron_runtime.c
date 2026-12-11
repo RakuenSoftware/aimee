@@ -228,13 +228,6 @@ int notify_deliver_target(const notify_target_t *target, const char *event_name,
    return 0;
 }
 
-void aimee_log(log_level_t level, const char *module, const char *fmt, ...)
-{
-   (void)level;
-   (void)module;
-   (void)fmt;
-}
-
 int platform_random_bytes(void *buf, size_t len)
 {
    memset(buf, 0xAB, len);

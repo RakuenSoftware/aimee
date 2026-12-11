@@ -23,6 +23,7 @@ func (r statusReviewer) Review(context.Context, roundtablecfg.ReviewRequest) (ro
 // as invalid is refused identically every time, so the step has to fail rather
 // than be resubmitted every few seconds until a human notices.
 func TestRoundtableFailsTheStepWhenThePanelRefusesTheRequest(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		status ring.ModuleStatus

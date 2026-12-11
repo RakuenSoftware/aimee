@@ -51,6 +51,7 @@ func replyStatus(t *testing.T, reply []byte) uint32 {
 }
 
 func TestAnUnreachableStoreIsATransportFailureNotARefusal(t *testing.T) {
+	t.Parallel()
 	family := probeFamily(func(context.Context, Queryer, []string) (uint32, []string, error) {
 		return 0, nil, ErrStoreUnavailable
 	})
@@ -73,6 +74,7 @@ func TestAnUnreachableStoreIsATransportFailureNotARefusal(t *testing.T) {
 // wraps it on some paths, and errors.Is is the only thing that keeps this from
 // depending on which one the caller happened to take.
 func TestAWrappedUnavailableIsStillTransport(t *testing.T) {
+	t.Parallel()
 	family := probeFamily(func(context.Context, Queryer, []string) (uint32, []string, error) {
 		return 0, nil, errors.Join(errors.New("loading sessions"), ErrStoreUnavailable)
 	})
@@ -87,6 +89,7 @@ func TestAWrappedUnavailableIsStillTransport(t *testing.T) {
 // the store being unreachable would have a caller retry something that fails
 // identically every time.
 func TestAnOrdinaryFailureIsStillARefusal(t *testing.T) {
+	t.Parallel()
 	family := probeFamily(func(context.Context, Queryer, []string) (uint32, []string, error) {
 		return 0, nil, errors.New("probe: the row was not acceptable")
 	})

@@ -15,6 +15,7 @@ import (
 )
 
 func TestLocalProcedureEventsPostgres(t *testing.T) {
+	t.Parallel()
 	root := livePool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

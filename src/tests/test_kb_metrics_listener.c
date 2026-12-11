@@ -24,13 +24,6 @@ static const char *test_tmpdir(void)
    return path && path[0] ? path : "/tmp";
 }
 
-void aimee_log(log_level_t level, const char *module, const char *format, ...)
-{
-   (void)level;
-   (void)module;
-   (void)format;
-}
-
 void kb_http_set_telemetry_token(const char *hash)
 {
    snprintf(g_configured_hash, sizeof(g_configured_hash), "%s", hash ? hash : "");

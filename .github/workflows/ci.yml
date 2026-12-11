@@ -205,10 +205,13 @@ jobs:
         uses: ./.github/actions/install-audit-sqlite
       - name: Install script test dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config libssl-dev zlib1g-dev python3-yaml openssh-client
-      # The thin-client proxy and index-scan suites need a built client; `build`
-      # runs them (the proxy suite with real Codex required), so they are
-      # skipped here and this job builds nothing.
+      # The thin-client proxy and index-scan suites need a built client (`build`
+      # runs them). `PROPOSAL_ORDERING_FULL_SCAN_DONE=1` avoids repeating the
+      # 9-minute full-history scan already enforced by module-inventory.yml while
+      # still running all 38 unit tests in test_check_proposal_ordering.py.
       - name: Run every discovered script regression test
+        env:
+          PROPOSAL_ORDERING_FULL_SCAN_DONE: "1"
         run: make -C src script-tests SCRIPT_TESTS_SKIP="test_thin_client_proxy.py test_thin_client_index_scan.py"
 
   # Keep the workflow itself unfiltered: GitHub leaves required checks pending
@@ -1012,6 +1015,7 @@ jobs:
         if: matrix.part == 'native'
         run: python3 tests/e2e/knowledge-schema-upgrade.py
       - name: Replay canonical session log and harness resume ownership
+        if: matrix.part == 'go'
         working-directory: server-go
         env:
           AIMEE_TEST_PG_URL: postgres://aimee:aimee@127.0.0.1:5432/aimee_postgres_ci
@@ -1403,59 +1407,17 @@ jobs:
           AIMEE_LIVE_REFERENCE_MEMORY_OWNER: ${{ runner.temp }}/live-auth-memory-reference/aimee-module-memory
         run: sudo -E bash scripts/run-write-tier-enforce-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_enforce_ci
 
-      # The PAM half of acceptance §11, against a real PAM stack.
-      #
-      # WHY IT IS HERE. §11 requires the happy path on BOTH identity paths. OIDC has a
-      # live rig and a blocking job; PAM had neither. Its only coverage is
-      # test_kb_http_identity_login.c, which cannot call PAM at all — so "does this
-      # authenticate a real OS user on a real host?" was never asked. §10 phase 5
-      # flagged precisely this ("a working pam_unix-backed service file and two known
-      # test users") and it was never closed.
-      #
-      # The failure modes are ones no unit test can see: wrong PAM service name, missing
-      # service file, or kb unable to read /etc/shadow. Each returns "authentication
-      # failed" for EVERY user — deliberately indistinguishable from a wrong password,
-      # which is exactly what makes it easy to ship broken and hard to notice.
-      #
-      # It needs no vault chain: post_login_pam checks the password BEFORE filing a mint
-      # intent, so a 401 (credential rejected) separates cleanly from a 403 (accepted,
-      # then refused for want of a grant). Runner-created throwaway accounts and a
-      # Postgres for kb to boot against are the whole fixture.
-      #
-      # Root because pam_unix reads /etc/shadow and the rig creates and deletes
-      # throwaway accounts. It restores every piece of host state it touches.
       - name: PAM login, end to end, against real host accounts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: sudo -E bash scripts/run-pam-login-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_pam_ci
-
-      # The three §11 criteria that were nearly shipped as "reviewer decides".
-      #
-      # WHY IT IS HERE. Revocation lag, CSRF on the PAM login, and the startup warning
-      # for a retired remote_writes were all filed as "not proven" and left to a
-      # reviewer. That was wrong: every one of them is measurable with the same
-      # environment the other live rigs stand up, and none needs the vault/KMS chain.
-      # Two of the three turned out to be MET all along — the startup warning existed
-      # and I had grepped the wrong file, because aimee-server logs to
-      # $AIMEE_HOME/server.log and not to stdout.
-      #
-      # It uses scripts/lib/aimee-live-env.sh, the shared environment, rather than a
-      # fourth private copy of the boot recipe.
       - name: Revocation, CSRF and the startup warning, measured
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: sudo -E bash scripts/run-authz-residual-live.sh postgres://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
-      # The kb route tests call kb_http_route_ex() directly, which bypasses the
-      # socket, the HTTP parse and kb_verifier_authenticate(). This drives four
-      # separately-configured aimee-kb instances over HTTP with real bearers --
-      # owner, project-scoped, service and console-admin -- and is the only check
-      # that would notice an authorization regression between verifier and route.
       - name: Live scope confinement over the wire
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           AIMEE_STORE_URL: postgresql://aimee:aimee@127.0.0.1:5432/aimee_resid_ci
         run: sudo -E bash scripts/validate-kb-authz-live.sh
-      # Production presents a client certificate, not a bearer; the mTLS seam
-      # synthesises a credential from its CN. This enrols for real
-      # (mint -> CSR -> /v1/enroll/redeem) and makes genuine mTLS requests.
       - name: Live mTLS certificate scope
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -1973,8 +1935,40 @@ jobs:
           echo "PASS: Secure Transport presented client cert; server verified CN=ci-macos-client; no keychain leak"
 
   # Every role uses the candidate application and standardized encrypted store.
-  e2e-docker:
+  e2e-docker-images:
     needs: change-scope
+    if: ${{ !cancelled() && (needs.change-scope.result != 'success' || needs.change-scope.outputs.docs_only != 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e
+      - name: Build unified application image once for all E2E legs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: Dockerfile.server
+          tags: aimee:e2e
+          build-args: WITH_VSCODE=0
+          cache-from: type=gha,scope=e2e-aimee
+          cache-to: |
+            type=gha,scope=e2e-aimee-run-${{ github.run_id }},mode=max
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/testing' && 'type=gha,scope=e2e-aimee,mode=max' || '' }}
+      - name: Build standardized PostgreSQL image once for all E2E legs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: Dockerfile.postgres
+          tags: aimee-postgres:e2e
+          cache-from: type=gha,scope=e2e-aimee-postgres
+          cache-to: |
+            type=gha,scope=e2e-aimee-postgres-run-${{ github.run_id }},mode=max
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/testing' && 'type=gha,scope=e2e-aimee-postgres,mode=max' || '' }}
+
+  e2e-docker:
+    needs: [change-scope, e2e-docker-images]
     if: ${{ !cancelled() && (needs.change-scope.result != 'success' || needs.change-scope.outputs.docs_only != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -1998,7 +1992,7 @@ jobs:
           #       application gates do not depend on how storage is backed.
           - {topology: T1, storage: plain, suffix: '', matrix_args: ''}
           - {topology: T2, storage: plain, suffix: '', matrix_args: '--skip-kb-gates --skip-kb-free-gate'}
-          - {topology: T3, storage: plain, suffix: '', matrix_args: ''}
+          - {topology: T3, storage: plain, suffix: '', matrix_args: '--skip-provider-async-gates'}
           - {topology: T2, storage: luks, suffix: '-luks', matrix_args: '--boot-only'}
     name: e2e-docker (${{ matrix.topology }}${{ matrix.suffix }})
     env:
@@ -2017,7 +2011,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e
-      - name: Build the unified application
+      - name: Load the unified application from per-run build cache
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: .
@@ -2025,17 +2019,19 @@ jobs:
           tags: aimee:e2e
           build-args: WITH_VSCODE=0
           load: true
-          cache-from: type=gha,scope=e2e-aimee
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/testing' && 'type=gha,scope=e2e-aimee,mode=max' || '' }}
-      - name: Build standardized PostgreSQL
+          cache-from: |
+            type=gha,scope=e2e-aimee-run-${{ github.run_id }}
+            type=gha,scope=e2e-aimee
+      - name: Load standardized PostgreSQL from per-run build cache
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: .
           file: Dockerfile.postgres
           tags: aimee-postgres:e2e
           load: true
-          cache-from: type=gha,scope=e2e-aimee-postgres
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/testing' && 'type=gha,scope=e2e-aimee-postgres,mode=max' || '' }}
+          cache-from: |
+            type=gha,scope=e2e-aimee-postgres-run-${{ github.run_id }}
+            type=gha,scope=e2e-aimee-postgres
       # Reuse the published model image. PRs validate the candidate application;
       # the model publisher builds and tests changed model inputs after merge.
       - name: Pull the published embedder

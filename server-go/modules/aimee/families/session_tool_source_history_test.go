@@ -32,6 +32,7 @@ func copySourceHistory(t *testing.T, h []canonical.Message) []canonical.Message 
 	return v
 }
 func TestToolSourceHistoryPreservationExactChronologyAndWideInputs(t *testing.T) {
+	t.Parallel()
 	current := sourceHistoryFixture(t)
 	classified := copySourceHistory(t, current)
 	classified[0].Blocks[0].Context = &canonical.Context{Origin: 1, Authority: 2, Trust: 3, ModelVisible: true}
@@ -86,6 +87,7 @@ func TestToolSourceHistoryPreservationExactChronologyAndWideInputs(t *testing.T)
 }
 
 func TestToolSourceHistoryIgnoresUnrelatedBusinessStateButRejectsRenamedCopiedBodies(t *testing.T) {
+	t.Parallel()
 	source := sourceHistoryFixture(t)
 	business := canonical.Message{Role: "assistant", Blocks: []canonical.Block{{Type: "tool_use", ToolID: "business", Name: "ordinary_business", Input: json.RawMessage(`{}`)}}}
 	repeated := []canonical.Message{business, business}
@@ -119,6 +121,7 @@ func TestToolSourceHistoryIgnoresUnrelatedBusinessStateButRejectsRenamedCopiedBo
 }
 
 func TestToolSourceHistoryProtectedBodyUsesVisibleProjectionWithoutRoundingWideJSON(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{`{"wide":9007199254740993,"text":"source"}`, `[9007199254740993,"source"]`} {
 		current := sourceHistoryFixture(t)
 		var event struct {

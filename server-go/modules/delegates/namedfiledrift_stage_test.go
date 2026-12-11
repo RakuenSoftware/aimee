@@ -60,6 +60,7 @@ func decodeDrift(t *testing.T, b []byte) (DriftSeverity, string) {
 }
 
 func TestDriftStageRoundTrip(t *testing.T) {
+	t.Parallel()
 	request := newDriftReq("implement the fix", "done", "/repo", true).
 		paths(2).
 		path("src/touched.c", true, true).
@@ -82,6 +83,7 @@ func TestDriftStageRoundTrip(t *testing.T) {
 // Index hits travel per path, and an empty list must stay distinguishable from
 // hits that point elsewhere.
 func TestDriftStageCarriesIndexHitsPerPath(t *testing.T) {
+	t.Parallel()
 	request := newDriftReq("Edit stdio.h to fix the bug.", "", "", true).
 		paths(1).
 		path("stdio.h", false, false, "src/vendor/other.h", "src/a.c").
@@ -108,6 +110,7 @@ func TestDriftStageCarriesIndexHitsPerPath(t *testing.T) {
 }
 
 func TestDriftStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := newDriftReq("p", "", "", true).paths(1).path("a.c", true, false).bytes()
 
 	badMagic := append([]byte(nil), good...)
@@ -148,6 +151,7 @@ func TestDriftStageRejectsMalformedRequests(t *testing.T) {
 // An unknown PER-PATH flag is refused too: it means the caller believes it is
 // sending a fact about that file which this module is not reading.
 func TestDriftStageRejectsAnUnknownPathFlag(t *testing.T) {
+	t.Parallel()
 	r := newDriftReq("p", "", "", true)
 	r.w.u32(1)
 	r.w.str("a.c")
@@ -159,6 +163,7 @@ func TestDriftStageRejectsAnUnknownPathFlag(t *testing.T) {
 }
 
 func TestDriftStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	request := newDriftReq("p", "", "", true).paths(0).bytes()
 	if _, status := handleNamedFileDrift(ring.ModuleInvocation{DeadlineNS: 1}, request); status != ring.ModuleStatusCancelled {
 		t.Errorf("want Cancelled, got %v", status)

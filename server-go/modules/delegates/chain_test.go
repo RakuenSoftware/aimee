@@ -34,6 +34,7 @@ func chainCall(t *testing.T, request []byte) (bool, int32) {
 // exists. Both ways it goes stale must clear it, or a delegation is judged
 // against a chain that has already gone.
 func TestStaleInheritedDepthIsCleared(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name                                          string
 		hasDepth, hasParent, parentKnown, parentAlive bool
@@ -59,6 +60,7 @@ func TestStaleInheritedDepthIsCleared(t *testing.T) {
 // The depth reported is the child's, so a delegation at the limit is refused
 // before it runs rather than after.
 func TestDepthIsCheckedAgainstTheChildNotTheParent(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		parent, max, wantDepth int32
 		wantAllowed            bool
@@ -79,6 +81,7 @@ func TestDepthIsCheckedAgainstTheChildNotTheParent(t *testing.T) {
 }
 
 func TestChainRejectsInvalidEnvelope(t *testing.T) {
+	t.Parallel()
 	short := chainRequest(ChainOpCheckDepth, [4]bool{}, 0, 1)[:chainRequestLen-1]
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageChain}, short); status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("truncated status = %d", status)

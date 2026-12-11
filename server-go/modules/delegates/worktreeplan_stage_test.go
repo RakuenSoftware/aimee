@@ -46,6 +46,7 @@ func callWorktreePlan(t *testing.T, writesAllowed bool, delegateID string) ([]by
 // A write role needs its own worktree, named after the delegate so two
 // delegates in one session cannot land in the same directory.
 func TestWorktreePlanStageWriteRoleIsIsolated(t *testing.T) {
+	t.Parallel()
 	response, status := callWorktreePlan(t, true, "delegate-7")
 	if status != ring.ModuleStatusOK {
 		t.Fatalf("status = %v, want OK", status)
@@ -63,6 +64,7 @@ func TestWorktreePlanStageWriteRoleIsIsolated(t *testing.T) {
 }
 
 func TestWorktreePlanStageReadRoleGetsDedicatedReadOnlyTree(t *testing.T) {
+	t.Parallel()
 	response, status := callWorktreePlan(t, false, "delegate-7")
 	if status != ring.ModuleStatusOK {
 		t.Fatalf("status = %v, want OK", status)
@@ -83,6 +85,7 @@ func TestWorktreePlanStageReadRoleGetsDedicatedReadOnlyTree(t *testing.T) {
 // exactly it would come back one character short -- a different branch, and
 // silently.
 func TestWorktreePlanStageCarriesTheLongestAcceptedName(t *testing.T) {
+	t.Parallel()
 	name := strings.Repeat("a", workNameMax)
 	response, status := callWorktreePlan(t, true, name)
 	if status != ring.ModuleStatusOK {
@@ -97,6 +100,7 @@ func TestWorktreePlanStageCarriesTheLongestAcceptedName(t *testing.T) {
 // A name that cannot be a branch is a refusal, not a plan with the name
 // dropped: a write delegate without its own worktree edits its parent's.
 func TestWorktreePlanStageRefusesUnusableNames(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{
 		"", "../escape", "has space", "-leading-dash", "a/b",
 		"quote'd", strings.Repeat("a", workNameMax+1),
@@ -108,12 +112,14 @@ func TestWorktreePlanStageRefusesUnusableNames(t *testing.T) {
 }
 
 func TestWorktreePlanStageReadOnlyRejectsUnsafeName(t *testing.T) {
+	t.Parallel()
 	if _, status := callWorktreePlan(t, false, "../escape"); status != ring.ModuleStatusInvalidRequest {
 		t.Errorf("status = %v, want InvalidRequest", status)
 	}
 }
 
 func TestWorktreePlanStageRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
 	good := worktreePlanRequest(true, "d1")
 
 	cases := map[string][]byte{
@@ -150,6 +156,7 @@ func TestWorktreePlanStageRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestWorktreePlanStageHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	invocation := ring.ModuleInvocation{StageID: StageWorktreePlan, DeadlineNS: 1}
 	if _, status := Handle(invocation, worktreePlanRequest(true, "d1")); status != ring.ModuleStatusCancelled {
 		t.Errorf("status = %v, want Cancelled", status)
