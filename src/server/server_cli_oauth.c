@@ -690,9 +690,15 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    }
    free(cap);
 
-   /* The CLI takes a moment to print the URL/code; poll the pane a few times. */
+   /* The CLI takes a moment to print the URL/code; poll the pane a few times.
+    * gemini-cli also shows interactive first-run TUI prompts (folder trust, then
+    * auth method selection where "Login with Google" is default #1) before
+    * printing the accounts.google.com URL, so auto-confirm each prompt once. */
    int got = -1;
-   for (int attempt = 0; attempt < 12 && got != 0; attempt++)
+   int sent_trust = 0;
+   int sent_auth = 0;
+   int max_attempts = (v == CLI_OAUTH_GEMINI) ? 24 : 12;
+   for (int attempt = 0; attempt < max_attempts && got != 0; attempt++)
    {
       struct timespec ts = {1, 0};
       nanosleep(&ts, NULL);
@@ -707,7 +713,28 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
          if (v == CLI_OAUTH_CODEX)
             got = cli_oauth_scrape_codex_code(pane, out->code, sizeof(out->code));
          else
-            got = 0; /* claude: URL is enough; code is pasted back later */
+            got = 0; /* claude / gemini: URL is enough; code is pasted back later */
+      }
+      else if (v == CLI_OAUTH_GEMINI)
+      {
+         int send_enter = 0;
+         if (!sent_trust && strstr(pane, "Do you trust the files in this folder?"))
+         {
+            sent_trust = 1;
+            send_enter = 1;
+         }
+         else if (!sent_auth && strstr(pane, "How would you like to authenticate"))
+         {
+            sent_auth = 1;
+            send_enter = 1;
+         }
+         if (send_enter)
+         {
+            const char *enter[] = {"tmux", "-S", sock, "send-keys", "-t", sess, "Enter", NULL};
+            char *kout = NULL;
+            safe_exec_capture_cwd_env_timeout(enter, NULL, env, &kout, 256, OAUTH_TMUX_TIMEOUT_MS);
+            free(kout);
+         }
       }
       free(pane); /* raw pane discarded — never logged or persisted */
    }
