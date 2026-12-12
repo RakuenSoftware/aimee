@@ -753,6 +753,46 @@ int main(void)
          assert(!agent_render_gateway_request_ir(NULL, &canonical, wires[i]));
          aimee_request_free(&canonical);
       }
+   /* Gemini's OpenAI-compatible endpoint rejects Anthropic/OpenAI-only fields such
+    * as metadata, service_tier, top_k, and parallel_tool_calls with HTTP 400. */
+   {
+      cJSON *raw =
+          cJSON_Parse("{\"model\":\"gemini-2.5-flash\",\"max_tokens\":64,"
+                      "\"metadata\":{\"user_id\":\"u-1\"},\"service_tier\":\"auto\","
+                      "\"top_k\":40,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}");
+      assert(raw);
+      aimee_request_t req = {0};
+      assert(anthropic_frontend_parse(raw, &req) == 0);
+      cJSON_Delete(raw);
+      agent_t gemini_agent = {0};
+      snprintf(gemini_agent.provider, sizeof(gemini_agent.provider), "gemini");
+      snprintf(gemini_agent.model, sizeof(gemini_agent.model), "gemini-2.5-flash");
+      char *gemini_body =
+          agent_render_gateway_request_ir(&gemini_agent, &req, AIMEE_WIRE_OPENAI_CHAT);
+      assert(gemini_body);
+      cJSON *parsed_gemini = cJSON_Parse(gemini_body);
+      assert(parsed_gemini);
+      assert(!cJSON_HasObjectItem(parsed_gemini, "metadata"));
+      assert(!cJSON_HasObjectItem(parsed_gemini, "service_tier"));
+      assert(!cJSON_HasObjectItem(parsed_gemini, "top_k"));
+      assert(!cJSON_HasObjectItem(parsed_gemini, "parallel_tool_calls"));
+      assert(cJSON_HasObjectItem(parsed_gemini, "messages"));
+      cJSON_Delete(parsed_gemini);
+      free(gemini_body);
+
+      agent_t openai_agent = {0};
+      snprintf(openai_agent.provider, sizeof(openai_agent.provider), "openai");
+      snprintf(openai_agent.model, sizeof(openai_agent.model), "gpt-4o");
+      char *openai_body =
+          agent_render_gateway_request_ir(&openai_agent, &req, AIMEE_WIRE_OPENAI_CHAT);
+      assert(openai_body);
+      cJSON *parsed_openai = cJSON_Parse(openai_body);
+      assert(parsed_openai);
+      assert(cJSON_HasObjectItem(parsed_openai, "metadata"));
+      cJSON_Delete(parsed_openai);
+      free(openai_body);
+      aimee_request_free(&req);
+   }
    puts("OpenAI ingress canonical admission and independent host-edit policy passed");
    return 0;
 }
