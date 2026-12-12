@@ -46,6 +46,22 @@ def command(*argv, env=None, data=None, timeout=300):
         # by this file, never caller data, and says which gate failed.
         if Path(argv[0]).name.startswith('python') and len(argv) > 1 and str(argv[1]).endswith('.py'):
             operation = Path(str(argv[1])).name
+            if '--output' in argv:
+                try:
+                    out_path = Path(str(argv[argv.index('--output') + 1]))
+                    if out_path.is_file():
+                        data_obj = json.loads(out_path.read_text())
+                        rows = data_obj.get('checks', []) if isinstance(data_obj, dict) else data_obj
+                        failed = [r for r in rows if isinstance(r, dict) and r.get('passed') is False and isinstance(r.get('name'), str)]
+                        if failed:
+                            r = failed[-1]
+                            meta = {k: r[k] for k in ('http_status', 'error_category', 'provider_requests',
+                                                      'observed_status', 'expected_status', 'expected_error')
+                                    if k in r and type(r[k]) in (int, str)}
+                            detail = f' {meta}' if meta else ''
+                            reason = f'failed_check={r["name"]}{detail}'
+                except Exception:
+                    pass
         raise RuntimeError(f'{Path(argv[0]).name} {operation} failed with exit {result.returncode} ({reason})')
     return result.stdout.strip()
 
