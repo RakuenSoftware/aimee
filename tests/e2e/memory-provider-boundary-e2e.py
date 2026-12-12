@@ -69,6 +69,15 @@ def request_outcome(status, response, provider_requests):
         'upstream model credentials are unavailable': 'credentials_unavailable',
         'module tool input admission refused': 'tool_input_admission_refused',
         'canonical response persistence failed': 'canonical_capture_refused',
+        'the selected provider cannot represent the canonical request': 'provider_render_refused',
+        'request_pipeline_unavailable': 'request_pipeline_unavailable',
+        'source_release_refused': 'source_release_refused',
+        'stale_context': 'stale_context',
+        'unavailable': 'unavailable',
+        'rate_limit_exceeded': 'rate_limit_exceeded',
+        'primary provider call failed with status 0': 'provider_status_0',
+        'cannot bind native replay prefix': 'replay_prefix_refused',
+        'response composition unavailable': 'response_composition_unavailable',
     }
     encoded = message.encode('utf-8')
     return dict(http_status=status, provider_requests=provider_requests,

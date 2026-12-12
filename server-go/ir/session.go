@@ -111,20 +111,20 @@ func ValidSessionEvent(encoded []byte) bool {
 	case "tool_interruption":
 		return ValidToolInterruption(e.Payload)
 	case "history":
-		return ValidHistoryEvent(e.Payload)
+		return validHistoryEventValidated(e.Payload)
 	case "message":
 		var m struct {
 			Role   string            `json:"role"`
 			Blocks []json.RawMessage `json:"blocks"`
 		}
-		if e.MessageID == "" || !Decode(e.Payload, &m) || m.Role == "" || m.Blocks == nil || len(m.Blocks) > 4096 {
+		if e.MessageID == "" || !decodeValidated(e.Payload, &m) || m.Role == "" || m.Blocks == nil || len(m.Blocks) > 4096 {
 			return false
 		}
 		if e.NativeOwner != nil && ((m.Role != "assistant" && m.Role != "tool") || (e.Role != "" && e.Role != m.Role) || (e.Partial != nil && (m.Role != "assistant" || len(m.Blocks) == 0))) {
 			return false
 		}
 		for _, b := range m.Blocks {
-			if !ValidBlock(b) {
+			if !validBlockValidated(b, nil) {
 				return false
 			}
 		}
@@ -331,11 +331,8 @@ func ValidSessionEvent(encoded []byte) bool {
 		return false
 	}
 }
-func Decode(encoded []byte, out any) bool {
+func decodeValidated(encoded []byte, out any) bool {
 	if len(encoded) == 0 || bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
-		return false
-	}
-	if !ValidJSON(encoded) {
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
@@ -344,6 +341,15 @@ func Decode(encoded []byte, out any) bool {
 		return false
 	}
 	return decoder.Decode(new(any)) == io.EOF
+}
+func Decode(encoded []byte, out any) bool {
+	if len(encoded) == 0 || bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
+		return false
+	}
+	if !ValidJSON(encoded) {
+		return false
+	}
+	return decodeValidated(encoded, out)
 }
 func irBlockKind(kind string) bool {
 	switch kind {
@@ -354,12 +360,23 @@ func irBlockKind(kind string) bool {
 	}
 }
 func ValidBlock(encoded []byte) bool {
+	if !ValidJSON(encoded) {
+		return false
+	}
+	return validBlockValidated(encoded, nil)
+}
+func validBlockValidated(encoded []byte, parsed *Block) bool {
 	var b Block
-	if !Decode(encoded, &b) || !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
+	if parsed != nil {
+		b = *parsed
+	} else if !decodeValidated(encoded, &b) {
+		return false
+	}
+	if !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
 		return false
 	}
 	var fields map[string]json.RawMessage
-	if !Decode(encoded, &fields) {
+	if !decodeValidated(encoded, &fields) {
 		return false
 	}
 	allowed := map[string]bool{"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true}
@@ -375,7 +392,7 @@ func ValidBlock(encoded []byte) bool {
 	for _, key := range []string{"type", "text", "signature", "thinking_binding", "redacted_content", "thinking_id", "encrypted_content", "cache_control", "cache_ttl", "tool_id", "name", "namespace", "media_type", "media_ref"} {
 		if value := fields[key]; value != nil {
 			var text string
-			if !Decode(value, &text) {
+			if !decodeValidated(value, &text) {
 				return false
 			}
 		}
@@ -385,13 +402,13 @@ func ValidBlock(encoded []byte) bool {
 	}
 	if raw := fields["message_group"]; raw != nil {
 		var group int
-		if !Decode(raw, &group) {
+		if !decodeValidated(raw, &group) {
 			return false
 		}
 	}
 	if raw := fields["is_error"]; raw != nil {
 		var value bool
-		if !Decode(raw, &value) {
+		if !decodeValidated(raw, &value) {
 			return false
 		}
 	}
@@ -512,21 +529,28 @@ type HistoryEvent struct {
 }
 
 func ValidMessage(raw json.RawMessage) bool {
+	if !ValidJSON(raw) {
+		return false
+	}
+	return validMessageValidated(raw)
+}
+
+func validMessageValidated(raw json.RawMessage) bool {
 	var message struct {
 		Role          string            `json:"role"`
 		Blocks        []json.RawMessage `json:"blocks"`
 		Boundary      bool              `json:"_compaction_boundary,omitempty"`
 		ContentScalar *bool             `json:"content_scalar,omitempty"`
 	}
-	if !Decode(raw, &message) || message.Role == "" || message.Blocks == nil || len(message.Blocks) > 4096 {
+	if !decodeValidated(raw, &message) || message.Role == "" || message.Blocks == nil || len(message.Blocks) > 4096 {
 		return false
 	}
 	for _, block := range message.Blocks {
 		var b Block
-		if !Decode(block, &b) || b.InputAttachment != nil && message.Role != "user" {
+		if !decodeValidated(block, &b) || b.InputAttachment != nil && message.Role != "user" {
 			return false
 		}
-		if !ValidBlock(block) {
+		if !validBlockValidated(block, &b) {
 			return false
 		}
 	}
@@ -534,8 +558,15 @@ func ValidMessage(raw json.RawMessage) bool {
 }
 
 func ValidHistoryEvent(raw json.RawMessage) bool {
+	if !ValidJSON(raw) {
+		return false
+	}
+	return validHistoryEventValidated(raw)
+}
+
+func validHistoryEventValidated(raw json.RawMessage) bool {
 	var event HistoryEvent
-	if !Decode(raw, &event) || event.Scope == "" || len(event.Scope) > 128 || (event.Phase != "import_report" && event.ImportReport != nil) || (event.Phase != "archive" && event.ArchiveText != nil) || (event.Phase != "message_fragment" && event.Fragment != nil) {
+	if !decodeValidated(raw, &event) || event.Scope == "" || len(event.Scope) > 128 || (event.Phase != "import_report" && event.ImportReport != nil) || (event.Phase != "archive" && event.ArchiveText != nil) || (event.Phase != "message_fragment" && event.Fragment != nil) {
 		return false
 	}
 	switch event.Phase {
@@ -545,7 +576,7 @@ func ValidHistoryEvent(raw json.RawMessage) bool {
 		}
 		var outer map[string]json.RawMessage
 		var fields map[string]json.RawMessage
-		if !Decode(raw, &outer) || len(outer) != 3 || !Decode(outer["fragment"], &fields) || len(fields) != 5 {
+		if !decodeValidated(raw, &outer) || len(outer) != 3 || !decodeValidated(outer["fragment"], &fields) || len(fields) != 5 {
 			return false
 		}
 		for _, v := range fields {
@@ -557,18 +588,18 @@ func ValidHistoryEvent(raw json.RawMessage) bool {
 	case "import_report":
 		var fields map[string]json.RawMessage
 		var report HistoryImportReport
-		if !Decode(raw, &fields) || len(fields) != 3 || !DecodeHistoryImportReport(fields["import_report"], &report) {
+		if !decodeValidated(raw, &fields) || len(fields) != 3 || !DecodeHistoryImportReport(fields["import_report"], &report) {
 			return false
 		}
 		return event.Index == 0 && event.Count == 0 && event.Message == nil && event.ArchiveText == nil && ValidHistoryImportReport(event.ImportReport) && (event.ImportReport.Outcome != "archived" || event.Scope == "legacy-archive")
 	case "archive":
 		var fields map[string]json.RawMessage
-		if !Decode(raw, &fields) || len(fields) != 4 || fields["index"] == nil || bytes.Equal(bytes.TrimSpace(fields["index"]), []byte("null")) {
+		if !decodeValidated(raw, &fields) || len(fields) != 4 || fields["index"] == nil || bytes.Equal(bytes.TrimSpace(fields["index"]), []byte("null")) {
 			return false
 		}
 		return event.Scope == "legacy-archive" && event.Index >= 0 && event.Index < 4096 && event.Count == 0 && event.Message == nil && event.ImportReport == nil && event.ArchiveText != nil && len(*event.ArchiveText) > 0 && len(*event.ArchiveText) <= 65536 && utf8.ValidString(*event.ArchiveText)
 	case "message":
-		return event.Index >= 0 && event.Count == 0 && ValidMessage(event.Message)
+		return event.Index >= 0 && event.Count == 0 && validMessageValidated(event.Message)
 	case "commit":
 		return event.Count >= 0 && event.Index == 0 && event.Message == nil
 	default:
