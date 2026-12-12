@@ -218,6 +218,5 @@ void aimee_ir_apply_gateway_request_stages(aimee_request_t *request)
 
 void aimee_ir_apply_native_request_stages(aimee_request_t *request)
 {
-   if (config_present() && config_ingress_preinject_anthropic_enabled())
-      aimee_ir_apply_request_stages(request, ir_memory_enabled());
+   aimee_ir_apply_gateway_request_stages(request);
 }

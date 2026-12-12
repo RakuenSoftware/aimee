@@ -100,14 +100,11 @@ static void test_native_stage_replay(void)
       assert(!aimee_frontend_parse_wire(frame, strlen(frame), AIMEE_WIRE_ANTHROPIC, &request, error,
                                         sizeof error));
       aimee_ir_apply_native_request_stages(&request);
-      assert(ir_seam_test_plan_calls("context") == enabled);
-      assert(ir_seam_test_plan_calls("tools") == enabled);
+      assert(ir_seam_test_plan_calls("context") == enabled + 1);
+      assert(ir_seam_test_plan_calls("tools") == enabled + 1);
       char *wire = aimee_backend_render_wire(&request, AIMEE_WIRE_ANTHROPIC);
       assert(wire && strstr(wire, "\"ttl\":\"1h\""));
-      if (enabled)
-         assert(strstr(wire, "NATIVE_STAGE_PERSONA") && !strcmp(ir_seam_test_query(), "hi"));
-      else
-         assert(!strcmp(wire, frame));
+      assert(strstr(wire, "NATIVE_STAGE_PERSONA") && !strcmp(ir_seam_test_query(), "hi"));
       free(wire);
       aimee_request_free(&request);
    }

@@ -442,10 +442,7 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
        agent_request_append_host_policy(request,
                                         gw_ir_request_completion_system_prompt(request, NULL)))
       return -1;
-   if (parity)
-      aimee_ir_apply_native_request_stages(request);
-   else
-      aimee_ir_apply_gateway_request_stages(request);
+   aimee_ir_apply_gateway_request_stages(request);
    return aimee_ir_request_admit(request);
 }
 
