@@ -384,6 +384,33 @@ int agent_prepare_host_profile(const agent_t *agent, aimee_wire_t wire, const ch
    return 0;
 }
 
+static int is_gemini_openai_target(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   if (strcmp(agent->provider, "gemini") == 0)
+      return 1;
+   return agent->endpoint[0] &&
+          strstr(agent->endpoint, "generativelanguage.googleapis.com") != NULL;
+}
+
+static void strip_gemini_unsupported_openai_fields(cJSON *body)
+{
+   if (!cJSON_IsObject(body))
+      return;
+   static const char *const kUnsupported[] = {
+       "metadata",
+       "service_tier",
+       "top_k",
+       "prompt_cache_key",
+       "prompt_cache_retention",
+       "prompt_cache_options",
+       "parallel_tool_calls",
+   };
+   for (size_t i = 0; i < sizeof(kUnsupported) / sizeof(kUnsupported[0]); i++)
+      cJSON_DeleteItemFromObjectCaseSensitive(body, kUnsupported[i]);
+}
+
 cJSON *agent_render_request_ir(const agent_t *agent, const aimee_request_t *source,
                                const aimee_request_t *prepared, aimee_wire_t wire, int host_profile,
                                int plain)
@@ -415,6 +442,8 @@ cJSON *agent_render_request_ir(const agent_t *agent, const aimee_request_t *sour
       cJSON_Delete(body);
       return NULL;
    }
+   if (wire == AIMEE_WIRE_OPENAI_CHAT && is_gemini_openai_target(agent))
+      strip_gemini_unsupported_openai_fields(body);
    return body;
 }
 
@@ -509,6 +538,21 @@ char *agent_render_gateway_request_ir(const agent_t *agent, aimee_request_t *req
       }
       body = cJSON_PrintUnformatted(native);
       cJSON_Delete(native);
+   }
+   if (body && wire == AIMEE_WIRE_OPENAI_CHAT && is_gemini_openai_target(agent))
+   {
+      cJSON *native = cJSON_Parse(body);
+      if (native)
+      {
+         strip_gemini_unsupported_openai_fields(native);
+         char *cleaned = cJSON_PrintUnformatted(native);
+         cJSON_Delete(native);
+         if (cleaned)
+         {
+            free(body);
+            body = cleaned;
+         }
+      }
    }
    return body;
 }
