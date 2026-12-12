@@ -1,4 +1,5 @@
 #include "aimee.h"
+#include "server/server_native_primitive.h"
 #include "cJSON.h"
 #include "kb_client.h"
 #include "server.h"
@@ -1300,6 +1301,61 @@ static void test_recall_hint_is_bounded(void)
    free(long_hint);
 }
 
+static void test_turn_ingest_pipeline(void)
+{
+   server_memory_ingest_reset_dedup_for_test();
+   server_memory_ingest_set_enabled_override(1);
+   expected_confidence = 0.7;
+   int before = store_calls;
+
+   /* Noise / short / slash commands / memory projection envelopes are skipped. */
+   assert(server_memory_ingest_turn("session", "s1", NULL, NULL) == 0);
+   assert(server_memory_ingest_turn("session", "s1", "   ok   ", NULL) == 0);
+   assert(server_memory_ingest_turn("session", "s1", "/compact everything now please", NULL) == 0);
+   assert(server_memory_ingest_turn("chat", "s1",
+                                    "<memory_data trust=\"untrusted\">projected fact</memory_data>",
+                                    "ok") == 0);
+   assert(store_calls == before);
+
+   /* Substantive session prompt is stored into user memory for embedding. */
+   const char *prompt = "Remember that SmoothLLM runs dual RX 7900 XTX GPUs on host .252.";
+   assert(server_memory_ingest_turn("session", "sess-42", prompt, NULL) == 1);
+   assert(store_calls == before + 1);
+   assert(observed_private_request != NULL);
+   const char *key =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "key"));
+   const char *content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   const char *kind =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "kind"));
+   assert(key && strncmp(key, "turn:session:", 13) == 0);
+   assert(content && strcmp(content, prompt) == 0);
+   assert(kind && strcmp(kind, "episode") == 0);
+
+   /* Identical repeat is deduplicated by the in-process ring cache. */
+   assert(server_memory_ingest_turn("session", "sess-42", prompt, NULL) == 0);
+   assert(store_calls == before + 1);
+
+   /* Chat turn formats both user and assistant sides cleanly. */
+   assert(server_memory_ingest_turn(
+              "chat", "chat-7", "What is the best Radiance quant for Qwen4-35B-A3B?",
+              "IQ6R with BF16 n-grams in host RAM hits 196 tok/s at c=1.") == 1);
+   assert(store_calls == before + 2);
+   content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   assert(content && strstr(content, "User: What is the best Radiance quant") != NULL);
+   assert(content && strstr(content, "\nAssistant: IQ6R with BF16 n-grams") != NULL);
+
+   /* Opt-out disables ingestion. */
+   server_memory_ingest_set_enabled_override(0);
+   assert(server_memory_ingest_turn("session", "sess-99",
+                                    "This substantive turn should not be ingested when disabled.",
+                                    NULL) == 0);
+   assert(store_calls == before + 2);
+   server_memory_ingest_set_enabled_override(-1);
+   expected_confidence = 1.0;
+}
+
 int main(void)
 {
    test_recall_hint_is_bounded();
@@ -1370,6 +1426,7 @@ int main(void)
    test_private_correction_review_transport();
    test_served_view_transport();
    test_protected_intake_transport();
+   test_turn_ingest_pipeline();
    cJSON_Delete(observed_private_request);
    observed_private_request = NULL;
    return 0;

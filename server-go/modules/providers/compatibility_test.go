@@ -161,11 +161,11 @@ func TestGeminiSubscriptionRegistrationIsIdempotent(t *testing.T) {
 	call(t, m, "model.register_subscription", object{"vendor": "gemini"})
 	call(t, m, "model.register_subscription", object{"vendor": "gemini"})
 	models := rows(call(t, m, "model.list", nil), "agents")
-	if len(models) != 1 || str(models[0], "provider") != "gemini" || str(models[0], "auth_type") != "gemini-oauth" || str(models[0], "backend") != "provider-cli" || str(models[0], "cli_kind") != "gemini" {
+	if len(models) != 1 || str(models[0], "provider") != "gemini" || str(models[0], "auth_type") != "gemini-oauth" || str(models[0], "backend") != "provider-cli" || str(models[0], "cli_kind") != "gemini" || str(models[0], "cli_cmd") != "agy" {
 		t.Fatal(models)
 	}
 	providers := rows(call(t, m, "provider.connections", nil), "providers")
-	if len(providers) != 1 || str(providers[0], "name") != "gemini" || str(providers[0], "auth_type") != "gemini-oauth" {
+	if len(providers) != 1 || str(providers[0], "name") != "gemini" || str(providers[0], "auth_type") != "gemini-oauth" || str(providers[0], "cli_cmd") != "agy" {
 		t.Fatal(providers)
 	}
 }
@@ -178,6 +178,10 @@ func TestSaveOAuthConnectionsAllowOmittedEndpoint(t *testing.T) {
 	providers := rows(call(t, m, "provider.connections", nil), "providers")
 	if len(providers) != 3 {
 		t.Fatal(providers)
+	}
+	gem := find(providers, "my-gemini")
+	if str(gem, "cli_cmd") != "agy" {
+		t.Fatal(gem)
 	}
 	codex := find(providers, "my-codex")
 	if str(codex, "endpoint") != "https://chatgpt.com/backend-api/codex" {

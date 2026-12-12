@@ -613,6 +613,7 @@ Standard and third-party environment variables aimee honors (scanned non-`AIMEE_
 | `CODEX_HOME` | Codex home directory (Codex-frontend integration). |
 | `CODEX_SANDBOX` | Codex sandbox mode. |
 | `CODEX_THREAD_ID` | Codex conversation/thread id. |
+| `OPENCODE_CONFIG_CONTENT` | Inline OpenCode JSON configuration merged by `aimee launch --gateway -- opencode` to register the local proxy provider. |
 
 ## Workflow engine
 

@@ -53,11 +53,12 @@ it("enrolls Codex through its connection and round-trips execution mode", async 
   vi.stubGlobal("fetch", fetcher);
   render(<Providers />);
   fireEvent.click(await screen.findByText("Edit provider"));
+  expect((screen.getByLabelText("Provider type") as HTMLSelectElement).value).toBe("chatgpt-oauth");
   expect((screen.getByLabelText("Execution") as HTMLSelectElement).value).toBe("codex");
   fireEvent.click(screen.getByText("Save provider"));
   await screen.findByText("Provider saved");
   const native = JSON.parse(fetcher.mock.calls.find(c => c[0] === "/api/providers/save")![1].body);
-  expect(native).toMatchObject({ backend: "provider-cli", cli_kind: "codex", cli_cmd: "codex", session_reuse: true, auth_type: "codex-oauth" });
+  expect(native).toMatchObject({ provider: "chatgpt", backend: "provider-cli", cli_kind: "codex", cli_cmd: "codex", session_reuse: true, auth_type: "codex-oauth" });
   expect(native.api_key).toBeUndefined();
 
   fireEvent.click(screen.getByText("Edit provider"));
@@ -207,8 +208,8 @@ it.each(["execution_error", "execution_message"])("shows the model probe's %s", 
 });
 
 it.each([
-  { type: "claude", vendor: "claude", label: "Claude", needsCodeBack: true, url: "https://claude.ai/oauth" },
-  { type: "chatgpt", vendor: "codex", label: "Codex", needsCodeBack: false, code: "ABCD-1234", url: "https://auth.openai.com/codex/device" },
+  { type: "claude-oauth", vendor: "claude", label: "Claude", needsCodeBack: true, url: "https://claude.ai/oauth" },
+  { type: "chatgpt-oauth", vendor: "codex", label: "Codex", needsCodeBack: false, code: "ABCD-1234", url: "https://auth.openai.com/codex/device" },
   { type: "gemini-oauth", vendor: "gemini", label: "Gemini", needsCodeBack: true, url: "https://accounts.google.com/o/oauth2/auth" },
 ])("adds $label OAuth provider with OAuth flow and hides API-key textboxes", async ({ type, vendor, label, needsCodeBack, code, url }) => {
   let releasePoll: (() => void) | null = null;
@@ -227,7 +228,14 @@ it.each([
   render(<Providers />);
   await screen.findByText(/No providers configured/);
   fireEvent.click(screen.getByText("+ Add provider"));
-  fireEvent.change(screen.getByLabelText("Provider type"), { target: { value: type } });
+  const typeSelect = screen.getByLabelText("Provider type") as HTMLSelectElement;
+  const options = Array.from(typeSelect.options).map(o => o.value);
+  expect(options).toContain("claude-oauth");
+  expect(options).toContain("chatgpt-oauth");
+  expect(options).toContain("gemini-oauth");
+  expect(options).not.toContain("claude");
+  expect(options).not.toContain("chatgpt");
+  fireEvent.change(typeSelect, { target: { value: type } });
 
   // OAuth providers must not show irrelevant API textboxes.
   expect(screen.queryByLabelText("Endpoint")).toBeNull();
@@ -255,7 +263,7 @@ it.each([
 });
 
 it("edits an existing Gemini OAuth provider without showing an API key field", async () => {
-  const gemini = { ...work, name: "gemini", provider: "gemini", endpoint: "", auth_type: "gemini-oauth", backend: "provider-cli", cli_kind: "gemini", cli_cmd: "gemini", session_reuse: true };
+  const gemini = { ...work, name: "gemini", provider: "gemini", endpoint: "", auth_type: "gemini-oauth", backend: "provider-cli", cli_kind: "gemini", cli_cmd: "agy", session_reuse: true };
   const fetcher = vi.fn().mockResolvedValue(reply({ providers: [gemini] }));
   vi.stubGlobal("fetch", fetcher);
   render(<Providers />);

@@ -17,6 +17,9 @@
  * records expose the durable session reference. */
 #include "server_http.h"
 #include "openai_shape.h"
+#pragma weak server_memory_ingest_turn
+extern int server_memory_ingest_turn(const char *source, const char *session_id,
+                                     const char *user_text, const char *assistant_text);
 #include "ingress_preinject.h"
 #include "ir_host_bindings.h"
 #include "gw_stage_governance.h"                /* response seam Slice 2: togglable governance */
@@ -214,6 +217,37 @@ static int openai_admit_completion(const char *body, int chat, aimee_request_t *
    return 0;
 }
 
+static void chat_ingest_completed_turn(const char *body, const aimee_response_t *response)
+{
+   if (!body || !response || !server_memory_ingest_turn)
+      return;
+   cJSON *parsed = cJSON_Parse(body);
+   const cJSON *msgs = parsed ? cJSON_GetObjectItemCaseSensitive(parsed, "messages") : NULL;
+   const char *last_user = NULL;
+   if (cJSON_IsArray(msgs))
+   {
+      const cJSON *m = NULL;
+      cJSON_ArrayForEach(m, msgs)
+      {
+         const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+         if (role && strcmp(role, "user") == 0)
+         {
+            const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
+            if (c && c[0])
+               last_user = c;
+         }
+      }
+   }
+   if (last_user && last_user[0])
+   {
+      char *assistant = aimee_ir_response_text_alloc(response);
+      (void)server_memory_ingest_turn("chat", server_http_identity_session_hdr(), last_user,
+                                      assistant);
+      free(assistant);
+   }
+   cJSON_Delete(parsed);
+}
+
 static int run_completion(int chat, const char *body, char *resp, int cap)
 {
    aimee_request_t request = {0};
@@ -276,6 +310,8 @@ static int run_completion(int chat, const char *body, char *resp, int cap)
                     : -1;
    free(text);
    status = length >= 0 ? 200 : 500;
+   if (status == 200 && chat)
+      chat_ingest_completed_turn(body, &response);
    if (status != 200)
       openai_format_error(resp, cap, "server_error", "response did not fit the buffer");
    goto cleanup;
@@ -838,6 +874,7 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
       emit_chunk(emit, ctx, id, model, created, 1, NULL, 0);
       if (aimee_openai_emit_chat_response(&response, id, model, created, emit, ctx))
          goto failure;
+      chat_ingest_completed_turn(body, &response);
    }
    else
    {
@@ -1554,7 +1591,9 @@ static int runs_handler(const char *body, char *resp, int cap)
       return 503;
    }
    const provider_cli_adapter_t *native = provider_cli_adapter_get(job->selected.cli_kind);
-   if (native && (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude")) &&
+   if (native &&
+       (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude") ||
+        !strcmp(native->cli_kind, "gemini")) &&
        (strcmp(job->selected.backend, AGENT_BACKEND_PROVIDER_CLI) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_CLI_STDIO) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_TMUX_CLI) == 0))

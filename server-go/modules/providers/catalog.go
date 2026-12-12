@@ -223,7 +223,7 @@ func subscription(root object, vendor string, selected object) (object, error) {
 			model["context_window"] = window
 		}
 	} else if vendor == "gemini" {
-		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "gemini", "gemini-oauth", "provider-cli", "gemini", "gemini", true, false, 1000000, 1
+		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "gemini", "gemini-oauth", "provider-cli", "gemini", "agy", true, false, 1000000, 1
 	} else {
 		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "claude", "claude-oauth", "provider-cli", "claude", "claude", true, true, 200000, 1
 	}

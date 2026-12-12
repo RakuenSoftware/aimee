@@ -2,6 +2,7 @@
 #include "server_state_internal.h"
 #include "aimee.h"
 #include "server.h"
+#include "server_native_primitive.h"
 #include "server_internal.h"
 #include "server_error_kind.h"
 #include "headers/module_commands.h"
@@ -12,12 +13,16 @@
 #include "integrity.h"
 #include "request_context.h"
 #include <aimee/workspace/workspace.h>
+#include <ctype.h>
 #include <math.h>
 #include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <openssl/crypto.h>
 
 #pragma weak aimee_module_protected_intake_raw
 #pragma weak request_context_get
+#pragma weak config_memory_turn_ingest_enabled
 #include <ouroboros/module_protocol.h>
 #include <ouroboros/module_client.h>
 
@@ -966,4 +971,171 @@ char *server_user_memory_recall_native_json(const char *hint, int limit_tokens, 
                                             size_t native_bytes)
 {
    return user_memory_recall_json(hint, limit_tokens, session_start, &native_bytes);
+}
+
+#define TURN_INGEST_MIN_CHARS     24
+#define TURN_INGEST_MAX_TOTAL     1500
+#define TURN_INGEST_MAX_USER      750
+#define TURN_INGEST_MAX_ASSISTANT 700
+#define TURN_INGEST_DEDUP_RING    256
+
+static pthread_mutex_t g_turn_ingest_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_turn_ingest_ring[TURN_INGEST_DEDUP_RING];
+static size_t g_turn_ingest_pos = 0;
+static size_t g_turn_ingest_count = 0;
+static int g_turn_ingest_enabled_override = -1;
+
+void server_memory_ingest_set_enabled_override(int override_state)
+{
+   g_turn_ingest_enabled_override = override_state;
+}
+
+void server_memory_ingest_reset_dedup_for_test(void)
+{
+   pthread_mutex_lock(&g_turn_ingest_mu);
+   memset(g_turn_ingest_ring, 0, sizeof(g_turn_ingest_ring));
+   g_turn_ingest_pos = 0;
+   g_turn_ingest_count = 0;
+   pthread_mutex_unlock(&g_turn_ingest_mu);
+}
+
+static size_t turn_trim_span(const char *s, const char **start_out)
+{
+   if (!s)
+   {
+      *start_out = "";
+      return 0;
+   }
+   while (*s && isspace((unsigned char)*s))
+      s++;
+   size_t len = strlen(s);
+   while (len > 0 && isspace((unsigned char)s[len - 1]))
+      len--;
+   *start_out = s;
+   return len;
+}
+
+static size_t turn_utf8_clamp(const char *s, size_t len, size_t max_bytes)
+{
+   if (len <= max_bytes)
+      return len;
+   size_t n = max_bytes;
+   while (n > 0 && ((unsigned char)s[n] & 0xC0u) == 0x80u)
+      n--;
+   return n;
+}
+
+static size_t turn_count_non_ws(const char *s, size_t len)
+{
+   size_t n = 0;
+   for (size_t i = 0; i < len; i++)
+      if (!isspace((unsigned char)s[i]))
+         n++;
+   return n;
+}
+
+static uint64_t turn_fnv1a_64(uint64_t h, const char *s, size_t len)
+{
+   for (size_t i = 0; i < len; i++)
+   {
+      h ^= (uint64_t)(unsigned char)s[i];
+      h *= 1099511628211ULL;
+   }
+   return h;
+}
+
+static int turn_dedup_seen_or_insert(uint64_t hash)
+{
+   if (hash == 0)
+      hash = 1;
+   pthread_mutex_lock(&g_turn_ingest_mu);
+   for (size_t i = 0; i < g_turn_ingest_count; i++)
+   {
+      if (g_turn_ingest_ring[i] == hash)
+      {
+         pthread_mutex_unlock(&g_turn_ingest_mu);
+         return 1;
+      }
+   }
+   g_turn_ingest_ring[g_turn_ingest_pos] = hash;
+   g_turn_ingest_pos = (g_turn_ingest_pos + 1) % TURN_INGEST_DEDUP_RING;
+   if (g_turn_ingest_count < TURN_INGEST_DEDUP_RING)
+      g_turn_ingest_count++;
+   pthread_mutex_unlock(&g_turn_ingest_mu);
+   return 0;
+}
+
+int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
+                              const char *assistant_text)
+{
+   int enabled = g_turn_ingest_enabled_override >= 0 ? (g_turn_ingest_enabled_override != 0)
+                                                     : (!config_memory_turn_ingest_enabled ||
+                                                        config_memory_turn_ingest_enabled() != 0);
+   if (!enabled)
+      return 0;
+
+   const char *src = (source && source[0]) ? source : "turn";
+   const char *u_start = "";
+   size_t u_len = turn_trim_span(user_text, &u_start);
+   if (u_len == 0 || u_start[0] == '/')
+      return 0;
+   if (turn_count_non_ws(u_start, u_len) < TURN_INGEST_MIN_CHARS)
+      return 0;
+   /* Never re-ingest Aimee's own memory/procedure projection envelopes. */
+   if (strstr(u_start, "<memory_data") != NULL || strstr(u_start, "<approved_procedures") != NULL)
+      return 0;
+
+   const char *a_start = "";
+   size_t a_len = turn_trim_span(assistant_text, &a_start);
+
+   char formatted[TURN_INGEST_MAX_TOTAL + 64];
+   size_t f_len = 0;
+   if (a_len > 0)
+   {
+      size_t u_keep = turn_utf8_clamp(u_start, u_len, TURN_INGEST_MAX_USER);
+      size_t a_keep = turn_utf8_clamp(a_start, a_len, TURN_INGEST_MAX_ASSISTANT);
+      int n = snprintf(formatted, sizeof(formatted), "User: %.*s\nAssistant: %.*s", (int)u_keep,
+                       u_start, (int)a_keep, a_start);
+      if (n <= 0)
+         return 0;
+      f_len = (size_t)n < sizeof(formatted) ? (size_t)n : sizeof(formatted) - 1;
+   }
+   else
+   {
+      size_t u_keep = turn_utf8_clamp(u_start, u_len, TURN_INGEST_MAX_TOTAL);
+      memcpy(formatted, u_start, u_keep);
+      formatted[u_keep] = '\0';
+      f_len = u_keep;
+   }
+
+   uint64_t h = 14695981039346656037ULL;
+   h = turn_fnv1a_64(h, src, strlen(src));
+   h = turn_fnv1a_64(h, "\0", 1);
+   h = turn_fnv1a_64(h, formatted, f_len);
+   if (turn_dedup_seen_or_insert(h))
+      return 0;
+
+   char key[64];
+   char idemp[64];
+   snprintf(key, sizeof(key), "turn:%s:%016llx", src, (unsigned long long)h);
+   snprintf(idemp, sizeof(idemp), "turn-ingest:%016llx", (unsigned long long)h);
+
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return 0;
+   cJSON_AddStringToObject(req, "store", "user");
+   cJSON_AddStringToObject(req, "key", key);
+   cJSON_AddStringToObject(req, "content", formatted);
+   cJSON_AddStringToObject(req, "kind", "episode");
+   cJSON_AddStringToObject(req, "tier", "L2");
+   cJSON_AddNumberToObject(req, "confidence", 0.7);
+   cJSON_AddStringToObject(req, "idempotency_key", idemp);
+   if (session_id && session_id[0])
+      cJSON_AddStringToObject(req, "session_id", session_id);
+
+   cJSON *reply = memory_store_command(req, MEMORY_AUTHORITY_MODEL);
+   cJSON_Delete(req);
+   int ok = reply != NULL;
+   cJSON_Delete(reply);
+   return ok;
 }

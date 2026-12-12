@@ -1,153 +1,148 @@
 # Vault: reachable only by core, over the event bus
 
-- **State:** PENDING. Operator ruling 2026-08-07.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Date:** 2026-08-07 (operator ruling)
+- **Charter roles:** Enforce / Constrain-Verify
 
-## The invariant
+## 1. The invariant
 
-Nothing may reach the credential vault except **core**, and core reaches it **over the event bus**.
+Nothing in a running Aimee daemon may reach the credential vault except **core**, and core reaches
+it **over the event bus**.
 
-A thin client, a delegate, or any module that needs a credential operation sends a request to core
-over the bus; core is the bus, so routing is core's to permit or deny. Relay hops are fine. Direct
-access is not.
+A thin client, delegate, or any Go/C module that needs a credential operation sends a typed request
+to core over the bus; core owns the bus and enforces routing, authorization, and audit. Relay hops
+through core are permitted; direct library linkage or direct store access from runtime components
+is forbidden.
 
-## Why the bus is not where the violation lives today
+## 2. Current codebase reality
 
-`git`, `delegates`, and the `kb/*` binary do not route anything. They **link** the vault and call it
-as ordinary C functions, so core is not in the path at all and has nothing to permit or deny. There
-is no `vault` module under `server-go/modules/`. It is the one component with no bus counterpart
-(17 modules there: `git`, `memory`, `tools`, `workspace`, `routing`, `delegates`, …).
+Despite 26 Go process modules now running under `server-go/modules/` (listed in `GO_PROCESSES` in
+`scripts/validate_module_process_contracts.py`, including `execution-policy` at principal `17`,
+`postgres` at principal `28`, `aimee` at principal `30`, `egress` at principal `32`, `providers` at
+principal `33`, `server` at principal `34`, and `kb` at principal `35`), **`vault` has no Go process
+module (`server-go/modules/vault/` does not exist)** and remains declared `execution: core` in
+`src/modules/process-contracts.json` and `CORE` in `scripts/validate_module_process_contracts.py`.
 
-Extraction is therefore what *creates* the chokepoint. Enforcement follows from it; it cannot
-precede it.
+Because `vault` is still compiled as an in-process C library (`src/modules/vault/`, documented in
+[`vault.md`](../../modules/vault.md)), callers link and invoke it directly without crossing the
+event bus:
 
-## Direct callers to sever
+- **Non-core module C files calling `vault_service_*` / `vault_store_*` directly:**
+  - `src/modules/git/git_forge_vault.c`
+  - `src/modules/git/git_host_cred.c`
+  - `src/modules/git/git_oauth_github.c`
+  - `src/modules/git/git_oauth_device.c`
+  - `src/modules/delegates/delegate_credential_retry.c`
+  - `src/modules/kb/c/vault_pg.c`
+- **Server and KB daemon files calling `vault_service_*` / `vault_store_*` directly:**
+  - Server: `src/server/server_vault.c`, `src/server/server_vault_bootstrap.c`,
+    `src/server/gemini_headless.c`, `src/server/ingress_preinject.c`, `src/server/oauth_tokens.c`,
+    `src/server/pki.c`, `src/server/server_agent.c`, `src/server/server_cli_oauth.c`,
+    `src/server/server_http_routes.c`, `src/server/server_http_routes_git.c`,
+    `src/server/vault_audit_bridge.c`
+  - KB: `src/kb/kb_main.c`, `src/kb/enroll.c`, `src/kb/http/kb_http_identity_login.c`,
+    `src/kb/kb_vault_rotation_worker.c`
+- **Offline exception (intentional):** `src/kb/kb_mgmt_status_provision_main.c` is an offline,
+  owner-only bootstrap tool deliberately absent from `all`, install targets, runtime images, and
+  ordinary `aimee-kb` linkage (enforced by `test_build_integrity.sh`). It runs with no daemon and
+  therefore no bus; it keeps direct store access, and the runtime invariant is unaffected.
 
-Non-core modules calling `vault_service_*`:
+Meanwhile, `server-go/modules/egress/vault_pipe.go` already demonstrates process-isolated credential
+resolution via an executable-attested private helper pipe (`tests/e2e/egress-vault-e2e.py`), but
+general runtime vault operations still bypass the bus.
 
-| File | Calls |
-|---|---|
-| `src/modules/git/git_forge_vault.c` | 4 |
-| `src/modules/git/git_host_cred.c` | 4 |
-| `src/modules/git/git_oauth_github.c` | 4 |
-| `src/modules/delegates/delegate_credential_retry.c` | 3 |
-| `src/modules/git/git_oauth_device.c` | 2 |
+## 3. Architecture decisions (aligned with Module Doctrine)
 
-Callers reaching **below** the service layer, straight to `vault_store_*`:
+### 3.1 KB credential provisioning: one `vault` process module per daemon bus
 
-`src/modules/kb/c/vault_pg.c`, `src/kb/kb_main.c`, `src/kb/kb_vault_rewrap.c`,
-`src/kb/kb_mgmt_status_provision_main.c`, `src/modules/git/git_host_cred.c`,
-`src/server/server_vault.c`, `src/server/server_vault_bootstrap.c`,
-`src/server/server_vault_agent_migration.c`.
+Server and KB do not share a bus or a vault store:
 
-The `kb/*` entries are a separate binary: today the KB process opens the vault store directly rather
-than asking core for anything. How KB obtains credentials once it cannot open the store is the
-sharpest open question in this migration, and it should be answered before any code moves.
+- `obs_bus_configure_daemon_module_runtime` derives independent bus endpoints per daemon
+  (`<config>/<daemon>-module-bus.sock` and `<config>/modules.d/<daemon>`): `server_main.c` passes
+  `"server"` and `kb_main.c` passes `"kb"`. A module attached to one bus is unaddressable from the
+  other.
+- Per P10 ([`tiered-llm-p10-shared-vault-core.md`](../done/tiered-llm-p10-shared-vault-core.md)),
+  the two deployments use distinct custody and storage profiles: Server uses local encrypted file
+  storage with single-user custody; KB uses PostgreSQL-backed storage (served through
+  `server-go/modules/postgres`), multi-tenant isolation, external-anchor custody
+  (KMS/TPM2/PKCS#11), seal barriers, and WORM auditing.
+- Therefore, **each daemon supervises its own `vault` process module on its own bus**, instantiated
+  with that daemon's P10 profile. Neither daemon accesses the other's vault.
 
-Core call sites to convert (direct calls become bus requests): `server_vault.c`, `pki.c`,
-`oauth_tokens.c`, `server_agent.c`, `agent_config.c`, `server_vault_bootstrap.c`,
-`server_vault_agent_migration.c`, `server_http_routes_git.c`, `server_cli_oauth.c`,
-`vault_audit_bridge.c`.
+### 3.2 Why `vault` leaves `CORE` without circularity
 
-## KB credential provisioning: answered
+The archived capability contract ([`aimee-core-capability-contract.md`](../done/aimee-core-capability-contract.md))
+originally grouped `vault`, `execution-policy`, and `audit` into the C trust kernel so the bus would
+not depend on a module it was routing to. That argument does not hold for `vault`:
 
-This was the open question. The answer is that **there is no single vault to reach**, so the
-extraction produces one vault module per daemon bus, not one custodian shared across daemons.
+- `execution-policy` has **already** moved out of `CORE` into a required Go process module
+  (principal `17`, event `8449`; see [`complete-record-of-bus-traffic.md`](../done/complete-record-of-bus-traffic.md)).
+- Nothing in the ouroboros ring references the vault (not runtime, admission, or routing): attach
+  admission compares peer UID and resolved executable path against `.grant` manifests from the
+  kernel, requiring zero vault credentials.
+- Moving `vault` out of `CORE` in `scripts/validate_module_process_contracts.py` and
+  `src/modules/process-contracts.json` (leaving `audit` in the C core tap) introduces no bus
+  circularity. Because the validator refuses a core component carrying process fields, removing
+  `vault` from `CORE` and adding its process contract fields must land together.
 
-Three facts settle it.
+### 3.3 Storage and egress integration
 
-**The daemons do not share a bus.** `obs_bus_configure_daemon_module_runtime` derives both endpoints
-from the daemon's own name, socket `<config>/<daemon>-module-bus.sock`, policy
-`<config>/modules.d/<daemon>`. `server_main.c` passes `"server"`; `kb_main.c` passes `"kb"`. A module
-attached to one is unaddressable from the other. Any design where KB asks the server's vault is a new
-cross-daemon credential path, with a bootstrap ordering dependency KB does not have today.
+- **PostgreSQL access:** The KB profile of the `vault` module must reach PostgreSQL through
+  `server-go/db` and `server-go/modules/postgres` over the KB bus (no direct `libpq` linkage).
+- **Secret exposure discipline:** Bus frames carrying vault operations must be marked sensitive in
+  `governance_tap` (`src/modules/audit/obs_bus.c`) so raw secrets never enter diagnostic capture or
+  WORM while metadata (caller principal, credential reference, operation, verdict, outcome) is
+  durably recorded in WORM.
+- **Egress handoff:** `egress` (`server-go/modules/egress`) continues to obtain scoped credentials
+  without exposing raw secrets to ordinary caller modules; its helper contract converges onto the
+  core-mediated vault boundary rather than direct filesystem/store reads.
 
-**The two vaults hold different data in different stores.** `vault` is declared
-`placements: ["server", "kb"]`, and each daemon links its own instance. The server keeps the built-in
-jsonfile backend; `kb_main.c` rebinds to `vault_pg_backend` after `db2_init`. Server credentials are
-not in KB's store and KB's are not in the server's.
+## 4. Deliverables
 
-**That split is the delivered design, not drift.** P10 (`../done/tiered-llm-p10-shared-vault-core.md`)
-extracted one vault core "linked into both binaries — instantiated as two profiles": the server
-profile selects file custody with local storage and a single user; the kb profile selects
-external-anchor custody, Postgres storage, multi-tenant, sealed and WORM-audited. The profile decides
-custody and storage; the core is shared. Collapsing the two into one bus module would undo P10's
-assurance boundary, not tighten it.
+1. **Contract & principal allocation:** Remove `vault` from `CORE` in
+   `scripts/validate_module_process_contracts.py`, declare `vault` as a required Go process module
+   (`execution: process`, `runtime: go`, `placements: ["server", "kb"]`) in
+   `src/modules/process-contracts.json` with a dedicated principal ref and ledger-classified stage
+   event kinds, and add `server-go/modules/vault` (one instance per daemon bus, instantiated with
+   that daemon's P10 profile and preserving hardware custody contracts for KMS/TPM2/PKCS#11).
+2. **Core-only bus routing:** Enforce in bus grant generation and routing that **only the core host
+   principal** may send requests to `vault`'s event kinds; any other module attempting to address
+   `vault` directly is refused at the bus.
+3. **Convert Server and KB core call sites:** Replace direct `vault_service_*` / `vault_store_*`
+   calls in `src/server/` and `src/kb/` with typed bus requests. `/v1/vault/*` remains the HTTP
+   surface owned by C core.
+4. **Sever direct linkage from runtime binaries and modules:** Remove `vault_service_*` and
+   `vault_store_*` calls from `src/modules/git/`, `src/modules/delegates/`, and
+   `src/modules/kb/c/vault_pg.c`, and remove vault library linkage from `aimee-server`, `aimee-kb`,
+   and all non-vault module binaries. Keep `kb_mgmt_status_provision_main.c` excluded on the offline
+   boundary already drawn by `test_build_integrity.sh`.
+5. **Audit & capture hardening:** Mark all `vault` event kinds `durability: ledger` in
+   `src/modules/process-contracts.json` (checked by `scripts/check_event_durability.py`) and
+   suppress raw secret payloads from bus capture in `src/modules/audit/obs_bus.c`.
 
-So: **each daemon serves a vault module on its own bus, instantiated with that daemon's profile.**
-Topology is unchanged (the same two custodies over the same two stores) and the chokepoint lands on
-each bus, which is the only place routing can enforce it. KB obtains credentials from the module on
-the KB bus, exactly the credentials it obtains today.
+## 5. Sequencing
 
-### The runtime callers convert; the offline one does not have to
-
-KB's runtime vault callers all live inside the kb daemon, which hosts a bus: `kb_main.c`,
-`enroll.c`, `kb/http/kb_http_identity_login.c`, `kb_vault_rewrap.c`. These become bus requests.
-
-`kb_mgmt_status_provision_main.c` looks like a counterexample and is not one. The file is a separate
-program, an "offline, owner-only bootstrap tool ..; deliberately absent from `all`, install targets,
-runtime images, and ordinary KB linkage", and `test_build_integrity.sh` fails the build if its
-symbols appear in the shipped `aimee-kb`. It runs with no daemon and therefore no bus, before the
-system it provisions exists. It keeps direct store access, and the invariant is unaffected: the
-invariant governs the running system, and this tool is by construction not part of one.
-
-That distinction belongs in the enforcement fixture. A check that simply forbids linking
-`vault_store_*` would fail this tool for doing the one thing it exists to do, so the rule is
-"no direct access **from a component that ships in a runtime image**", which is the boundary
-build-integrity already draws.
-
-## Why `vault` may leave the C core when `execution-policy` and `audit` may not
-
-The capability contract (`../done/aimee-core-capability-contract.md`) places `vault`,
-`execution-policy` and `audit` in the C communication core as the trust kernel, "because the bus
-authorizes and records every inter-module event through them and the safety boundary must not depend
-on a module the bus is trying to reach"; Taken at face value that forbids this proposal; it does not,
-because the stated reason is not true of `vault`.
-
-Nothing in the ouroboros ring references the vault, not the runtime, not admission, not
-routing. Attach admission (the ring's `runtime.c`) compares the peer's uid and resolved executable path
-against a `.grant` manifest on disk; both come from the kernel, neither from a credential. The bus
-authorizes and records through execution-policy and audit. It never reaches the vault, so moving the
-vault behind the bus cannot create the circularity the contract is guarding against.
-
-The contract anticipates this: "Wherever a future amendment might move them, their contracts and
-reference implementations stay required in every core profile." This proposal is that amendment, for
-`vault` only. `execution-policy` and `audit` stay in the C core, where the argument does hold.
-
-Concretely that means `CORE` in `scripts/validate_module_process_contracts.py` loses `vault`, the
-contract entry gains `runtime`, `principal_ref` and `stages`, and the capability contract is amended
-to record why the kernel is now two components rather than three. The amendment is a prerequisite of
-the extraction, not a consequence of it. The validator refuses a core component that carries process
-fields, so the two land together or neither does.
-
-## Deliverables
-
-- Extract a `vault` bus module: event-kind range, principal ref, module descriptor, lock pin,
-  mirroring how an existing process module is declared. One instance per daemon bus, each
-  instantiated with that daemon's P10 profile. See the section above.
-- Convert core's call sites to bus requests. `/v1/vault/*` stays as the thin-client entry point.
-The client sends a command to core, core asks the vault. The HTTP surface is not the violation.
-- Route only core to the vault's event kinds, so a module addressing it directly is refused rather
-  than merely discouraged. This is the same "core tap" the event-bus enforcement residual describes.
-- Sever the module and KB direct linkage **last**, so nothing is half-cut: while a caller still
-  links the store, the chokepoint is advisory.
-- ~~Answer KB credential provisioning explicitly rather than by omission.~~ Answered above.
-
-## Sequencing
-
-Extract → convert core → enforce routing → revoke direct linkage. Reversing the last two leaves a
+Extract `server-go/modules/vault` & contract -> convert core call sites -> enforce core-only bus
+routing -> sever direct C linkage from runtime binaries. Reversing the last two steps leaves a
 window where callers are cut off before the replacement path carries them.
 
-## Completion evidence
+## 6. Completion evidence
 
-A fixture must **fail** when any non-core component that ships in a runtime image reaches the vault,
-by direct call or by addressing its event kinds; the offline provisioner is excluded on the
-boundary build-integrity already draws, and the credential-dependent paths (git forge auth, delegate
-credential retry, KB provisioning, agent key resolution) must each be proven over the bus, not
-merely compiled.
+- `vault` is a required Go process module in `src/modules/process-contracts.json` (absent from
+  `CORE` in `scripts/validate_module_process_contracts.py`) with one instance per daemon bus
+  (Server and KB profiles).
+- A build/link gate fails if any non-core component that ships in a runtime image links
+  `vault_service_*` or `vault_store_*` symbols (explicitly excluding offline
+  `kb_mgmt_status_provision_main.c`).
+- A bus-routing fixture fails if any non-core principal addresses a `vault` event kind directly.
+- End-to-end tests prove git forge auth, delegate credential retry, agent key resolution,
+  `/v1/vault/*`, and KB vault unlock/rotation/seal paths all succeed exclusively over the bus, with
+  metadata-only WORM audit entries and zero plaintext in bus capture.
 
-## Not in scope
+## 7. Not in scope
 
-Authorization of the `/v1/vault/*` routes themselves. That is a separate, already-actioned concern:
-`vault.list` was gated only by `CAP_DELEGATE`, which `CAPS_AUTHENTICATED` includes, so any unrevoked
-client cert enumerated every server credential name. Fixed alongside this proposal, independently of
-where the vault runs.
+Authorization of the `/v1/vault/*` routes themselves. That is a separate, already-actioned concern
+(`vault.list` was previously gated only by `CAP_DELEGATE`, which `CAPS_AUTHENTICATED` includes, so
+any unrevoked client cert could enumerate server credential names) fixed independently of where the
+vault runs.

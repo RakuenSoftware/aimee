@@ -160,7 +160,7 @@ class ThinClientProxyTest(unittest.TestCase):
         self.addCleanup(cleanup_client_directory, self.temp)
         self.root = Path(self.temp.name)
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(("AIMEE_", "OPENAI_", "ANTHROPIC_"))}
+                    if not k.startswith(("AIMEE_", "OPENAI_", "ANTHROPIC_", "OPENCODE_"))}
         self.env.update(AIMEE_HOME=str(self.root), AIMEE_NO_CLIENT_INTEGRATIONS="1",
                         AIMEE_PROXY_TOKEN="local-test-secret", AIMEE_SERVER_TOKEN="remote-test-secret")
         self.env["CODEX_HOME"] = str(self.root / "codex-home")
@@ -771,6 +771,96 @@ while True: time.sleep(0.1)
         self.assertEqual(list(Path(self.env["CODEX_HOME"]).glob('aimee-proxy-*.config.toml')), [])
         with self.assertRaises(OSError):
             socket.create_connection(("127.0.0.1", port), timeout=1)
+
+    def test_gateway_launch_configures_opencode_and_owns_proxy_lifetime(self):
+        self.start_peer()
+        client = self.root / "opencode"
+        client.write_text("""#!/usr/bin/env python3
+import json, os, sys, urllib.request
+config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
+base = config['provider']['aimee']['options']['baseURL']
+assert base == os.environ['OPENAI_BASE_URL']
+assert config['provider']['aimee']['options']['apiKey'] == '{env:OPENAI_API_KEY}'
+request = urllib.request.Request(
+    base + '/chat/completions',
+    data=b'{"model":"aimee","messages":[]}',
+    headers={
+        'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY'],
+        'Content-Type': 'application/json',
+    },
+)
+with urllib.request.urlopen(request, timeout=3) as response:
+    assert response.status == 200
+print(json.dumps({'argv': sys.argv[1:], 'config': config, 'token': os.environ['OPENAI_API_KEY']}))
+assert 'AIMEE_SERVER_TOKEN' not in os.environ
+sys.exit(7)
+""")
+        client.chmod(0o700)
+        result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client), "literal;$value"],
+                                cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 7, result.stderr)
+        actual = json.loads(result.stdout)
+        self.assertEqual(actual["argv"], ["literal;$value"])
+        config = actual["config"]
+        self.assertEqual(config["model"], "aimee/aimee")
+        provider = config["provider"]["aimee"]
+        self.assertEqual(provider["npm"], "@ai-sdk/openai-compatible")
+        self.assertEqual(provider["name"], "Aimee local proxy")
+        self.assertIn("aimee", provider["models"])
+        self.assertEqual(len(actual["token"]), 64)
+        self.assertNotEqual(actual["token"], self.env["AIMEE_SERVER_TOKEN"])
+        path, headers, body = self.peer.requests.get(timeout=2)
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(body, b'{"model":"aimee","messages":[]}')
+        self.assertRegex(headers["Authorization"], r"^Bearer remote-test-secret\.aimee-session\.[0-9a-f]{32}$")
+        port = int(provider["options"]["baseURL"].split(":")[-1].split("/")[0])
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=1)
+
+    def test_gateway_launch_opencode_preserves_model_flag_and_merges_config(self):
+        self.start_peer()
+        client = self.root / "opencode"
+        client.write_text("""#!/usr/bin/env python3
+import json, os, sys
+print(json.dumps({'argv': sys.argv[1:], 'config': json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])}))
+""")
+        client.chmod(0o700)
+        for args, expected_model in (
+            (["-m", "aimee/reviewer"], "reviewer"),
+            (["--model=aimee/planner"], "planner"),
+            (["-maimee/coder"], "coder"),
+        ):
+            with self.subTest(args=args):
+                result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client), *args],
+                                        cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                actual = json.loads(result.stdout)
+                self.assertEqual(actual["argv"], args)
+                config = actual["config"]
+                self.assertNotIn("model", config)
+                models = config["provider"]["aimee"]["models"]
+                self.assertIn("aimee", models)
+                self.assertIn(expected_model, models)
+
+        merged_env = {**self.env, "OPENCODE_CONFIG_CONTENT": json.dumps({
+            "theme": "dark",
+            "provider": {"other": {"name": "Other"}},
+        })}
+        result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client)],
+                                cwd=self.root, env=merged_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(result.stdout)["config"]
+        self.assertEqual(config["theme"], "dark")
+        self.assertEqual(config["provider"]["other"], {"name": "Other"})
+        self.assertEqual(config["model"], "aimee/aimee")
+        self.assertEqual(config["provider"]["aimee"]["npm"], "@ai-sdk/openai-compatible")
+
+        bad_env = {**self.env, "OPENCODE_CONFIG_CONTENT": "not-json"}
+        result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client)],
+                                cwd=self.root, env=bad_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("OPENCODE_CONFIG_CONTENT must be a JSON object", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_nonexistent_client_returns_127_without_hanging(self):
         self.start_peer()

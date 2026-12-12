@@ -1230,6 +1230,7 @@ EXT_DESC = {
     "CODEX_CWD": ("Codex / Claude integration", "Working directory reported by the Codex frontend."),
     "CODEX_THREAD_ID": ("Codex / Claude integration", "Codex conversation/thread id."),
     "CLAUDE_SESSION_ID": ("Codex / Claude integration", "Claude Code session id when aimee runs as its backend."),
+    "OPENCODE_CONFIG_CONTENT": ("Codex / Claude integration", "Inline OpenCode JSON configuration merged by `aimee launch --gateway -- opencode` to register the local proxy provider."),
     "SYNTHESIS_API_KEY": ("Provider credentials", "Bearer credential the KB presents to its configured synthesis endpoint; prefer Vault custody."),
     "SYNTHESIS_ENDPOINT": ("Provider endpoints", "OpenAI-compatible base URL used by the KB, including a managed model-specific mTLS sidecar."),
     "SYNTHESIS_MODEL": ("Provider endpoints", "Model identity the KB requests from its configured synthesis endpoint."),

@@ -354,7 +354,7 @@ static int agent_dispatch_one_internal(const agent_t *ag, const agent_network_t 
          rc = AGENT_RC_CAPTURE_FAILED;
          snprintf(out->error, sizeof out->error, "cannot admit canonical session capture");
       }
-      else if (use_tools)
+      else if (use_tools || agent_uses_provider_cli(ag))
          rc = host_text_profile
                   ? agent_execute_with_tools_for_role(ag, net, role, request, out)
                   : agent_execute_request_with_tools(ag, net, role, request, response, out);
@@ -2250,7 +2250,7 @@ int agent_run_native_request_for_role(agent_config_t *config, const agent_t *sel
        (tools != 0 && tools != 1) || !request || !response || !out ||
        strcmp(selected->backend, "provider-cli") ||
        (strcmp(selected->cli_kind, "claude") && strcmp(selected->cli_kind, "codex") &&
-        strcmp(selected->cli_kind, "acp")) ||
+        strcmp(selected->cli_kind, "gemini") && strcmp(selected->cli_kind, "acp")) ||
        aimee_ir_request_admit(request))
       return -1;
    int previous = tl_force_no_tools, previous_limit = tl_native_turn_limit;

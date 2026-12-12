@@ -92,9 +92,6 @@ async function postArgs<T>(url: string, args: string[]): Promise<T> {
 const PROVIDERS = [
   "openai",
   "anthropic",
-  "chatgpt",
-  "claude",
-  "claude-code",
   "gemini",
   "mistral",
 ];
