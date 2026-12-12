@@ -96,6 +96,7 @@ static void test_native_stage_replay(void)
    {
       aimee_request_t request = {0};
       char error[128];
+      ir_seam_test_session(enabled ? "native-cache-stage-1" : "native-cache-stage-0");
       ir_seam_test_native_preinject(enabled);
       assert(!aimee_frontend_parse_wire(frame, strlen(frame), AIMEE_WIRE_ANTHROPIC, &request, error,
                                         sizeof error));

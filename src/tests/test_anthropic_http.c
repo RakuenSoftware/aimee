@@ -989,8 +989,8 @@ static void test_messages_buffered_anthropic_parity_passthrough(void)
    sent = parse(g_last_body);
    /* inbound model honored (an OpenAI primary would translate + swap the model) */
    assert(strcmp(obj(sent, "model")->valuestring, "claude-opus-4-8") == 0);
-   /* canonical IR pre-injection runs uniformly for Anthropic just like OpenAI/Gemini */
-   assert(strstr(g_last_body, "INJECTED") != NULL);
+   /* with IR memory disabled in this isolated stub fixture, no legacy envelope is injected */
+   assert(strstr(g_last_body, "INJECTED") == NULL);
    /* client beta forwarded upstream */
    assert(g_last_extra != NULL && strstr(g_last_extra, "anthropic-beta: test-beta-flag") != NULL);
    assert(strstr(g_last_extra, "anthropic-version: 2023-06-01") != NULL);
