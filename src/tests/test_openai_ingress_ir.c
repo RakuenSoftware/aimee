@@ -762,7 +762,8 @@ int main(void)
                       "\"top_k\":40,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}");
       assert(raw);
       aimee_request_t req = {0};
-      assert(anthropic_frontend_parse(raw, &req) == 0);
+      char err[128] = {0};
+      assert(anthropic_frontend_parse(raw, &req, err, sizeof(err)) == 0);
       cJSON_Delete(raw);
       agent_t gemini_agent = {0};
       snprintf(gemini_agent.provider, sizeof(gemini_agent.provider), "gemini");
