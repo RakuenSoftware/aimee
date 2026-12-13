@@ -153,8 +153,26 @@ static const char *oauth_token_relpath(cli_oauth_vendor_t v)
    if (v == CLI_OAUTH_CODEX)
       return ".codex/auth.json";
    if (v == CLI_OAUTH_GEMINI)
-      return ".gemini/antigravity-cli/antigravity-oauth-token";
+      return ".gemini/antigravity-cli/antigravity-oauth-token-unified";
    return ".claude/.credentials.json";
+}
+
+/* Resolve the on-disk token path for a vendor. `agy` >= 1.5 writes
+ * `antigravity-oauth-token-unified`, while earlier versions wrote
+ * `antigravity-oauth-token`; check the unified path first and fall back to the
+ * legacy name if only the legacy file is present. */
+static void oauth_resolve_token_path(cli_oauth_vendor_t v, const char *login_home, char *out,
+                                     size_t cap)
+{
+   snprintf(out, cap, "%s/%s", login_home, oauth_token_relpath(v));
+   if (v == CLI_OAUTH_GEMINI && access(out, R_OK) != 0)
+   {
+      char legacy[600];
+      snprintf(legacy, sizeof(legacy), "%s/.gemini/antigravity-cli/antigravity-oauth-token",
+               login_home);
+      if (access(legacy, R_OK) == 0)
+         snprintf(out, cap, "%s", legacy);
+   }
 }
 
 static const char *oauth_config_subdir(cli_oauth_vendor_t v)
@@ -301,7 +319,7 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
 {
    char login_home[512], path[600];
    oauth_runtime_home(v, login_home, sizeof(login_home));
-   snprintf(path, sizeof(path), "%s/%s", login_home, oauth_token_relpath(v));
+   oauth_resolve_token_path(v, login_home, path, sizeof(path));
    char *secret = oauth_read_secret_file(path);
    if (!secret)
    {
@@ -325,6 +343,17 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
                 "%s OAuth transport file could not be removed; login remains incomplete",
                 g_vendors[v].name);
       return -1;
+   }
+   if (v == CLI_OAUTH_GEMINI)
+   {
+      char alt[600];
+      snprintf(alt, sizeof(alt), "%s/.gemini/antigravity-cli/antigravity-oauth-token", login_home);
+      if (strcmp(alt, path) != 0)
+         (void)oauth_remove_secret_file(alt);
+      snprintf(alt, sizeof(alt), "%s/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+               login_home);
+      if (strcmp(alt, path) != 0)
+         (void)oauth_remove_secret_file(alt);
    }
    aimee_log(LOG_INFO, "cli.oauth", "%s OAuth token sealed in Vault", g_vendors[v].name);
    return 0;
@@ -930,7 +959,7 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
    {
       char login_home[512], tok[600];
       oauth_runtime_home(v, login_home, sizeof(login_home));
-      snprintf(tok, sizeof(tok), "%s/%s", login_home, oauth_token_relpath(v));
+      oauth_resolve_token_path(v, login_home, tok, sizeof(tok));
       const char *st[] = {exe, "login", "--status", NULL};
       char *o = NULL;
       int status_ok =

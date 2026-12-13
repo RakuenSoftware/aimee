@@ -310,10 +310,32 @@ static void gemini_scrub_file(const char *path)
    unlink(path);
 }
 
+static int gemini_write_secret_file(const char *path, const char *secret, size_t n)
+{
+   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+   if (fd < 0)
+      return -1;
+   size_t off = 0;
+   while (off < n)
+   {
+      ssize_t w = write(fd, secret + off, n - off);
+      if (w <= 0)
+      {
+         close(fd);
+         gemini_scrub_file(path);
+         return -1;
+      }
+      off += (size_t)w;
+   }
+   close(fd);
+   return 0;
+}
+
 static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_t cred_cap,
-                                    char *err, size_t errlen)
+                                    char *legacy_path, size_t legacy_cap, char *err, size_t errlen)
 {
    cred_path[0] = '\0';
+   legacy_path[0] = '\0';
    char dir[512];
    snprintf(dir, sizeof(dir), "%s/.gemini/antigravity-cli", home_dir);
    if (platform_mkdir_p(dir, 0700) != 0 && access(dir, F_OK) != 0)
@@ -330,36 +352,24 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
    {
       memset(secret, 0, sizeof(secret));
       snprintf(err, errlen,
-               "gemini-oauth credential not found in Vault (run `aimee agent setup gemini-oauth`)");
+               "gemini-oauth credential not found in Vault (run `aimee model setup gemini-oauth`)");
       return -1;
    }
-   snprintf(cred_path, cred_cap, "%s/antigravity-oauth-token", dir);
-   int fd = open(cred_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
-   if (fd < 0)
-   {
-      memset(secret, 0, sizeof(secret));
-      snprintf(err, errlen, "could not write ephemeral agy OAuth credentials");
-      return -1;
-   }
-   size_t n = strlen(secret), off = 0;
-   int ok = 1;
-   while (off < n)
-   {
-      ssize_t w = write(fd, secret + off, n - off);
-      if (w <= 0)
-      {
-         ok = 0;
-         break;
-      }
-      off += (size_t)w;
-   }
-   close(fd);
+   /* Write both `antigravity-oauth-token-unified` (agy >= 1.5) and legacy
+    * `antigravity-oauth-token` so either CLI version authenticates cleanly. */
+   snprintf(cred_path, cred_cap, "%s/antigravity-oauth-token-unified", dir);
+   snprintf(legacy_path, legacy_cap, "%s/antigravity-oauth-token", dir);
+   size_t n = strlen(secret);
+   int rc_unified = gemini_write_secret_file(cred_path, secret, n);
+   int rc_legacy = (rc_unified == 0) ? gemini_write_secret_file(legacy_path, secret, n) : -1;
    memset(secret, 0, sizeof(secret));
-   if (!ok)
+   if (rc_unified != 0 || rc_legacy != 0)
    {
       gemini_scrub_file(cred_path);
+      gemini_scrub_file(legacy_path);
       cred_path[0] = '\0';
-      snprintf(err, errlen, "short write materializing agy OAuth credentials");
+      legacy_path[0] = '\0';
+      snprintf(err, errlen, "could not write ephemeral agy OAuth credentials");
       return -1;
    }
    return 0;
@@ -482,6 +492,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 
    char tmp_home[256] = "";
    char cred_path[512] = "";
+   char legacy_cred_path[512] = "";
    int own_home = 0;
    if (cfg->home && cfg->home[0])
       snprintf(tmp_home, sizeof(tmp_home), "%s", cfg->home);
@@ -501,8 +512,9 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    }
 
    int is_oauth = strcmp(cfg->agent->auth_type, "gemini-oauth") == 0;
-   if (is_oauth && gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), out->error,
-                                            sizeof(out->error)) != 0)
+   if (is_oauth &&
+       gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), legacy_cred_path,
+                                sizeof(legacy_cred_path), out->error, sizeof(out->error)) != 0)
    {
       free(owned_prompt);
       if (own_home)
@@ -539,6 +551,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    {
       free(owned_prompt);
       gemini_scrub_file(cred_path);
+      gemini_scrub_file(legacy_cred_path);
       if (own_home)
          rmdir(tmp_home);
       snprintf(out->error, sizeof(out->error), "pipe failed");
@@ -552,6 +565,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       close(pipefd[0]);
       close(pipefd[1]);
       gemini_scrub_file(cred_path);
+      gemini_scrub_file(legacy_cred_path);
       if (own_home)
          rmdir(tmp_home);
       snprintf(out->error, sizeof(out->error), "fork failed");
@@ -688,6 +702,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       ;
 
    gemini_scrub_file(cred_path);
+   gemini_scrub_file(legacy_cred_path);
    if (own_home)
    {
       char adir[512], gdir[512];

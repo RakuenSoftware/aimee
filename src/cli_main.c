@@ -2399,8 +2399,9 @@ int main(int argc, char **argv)
        strcmp(sub_argv[1], "import") == 0)
       return cli_agent_key_import(sub_argc - 2, sub_argv + 2, json_output);
 
-   /* agent setup: two-step OAuth device flow, needs special client orchestration */
-   if (strcmp(cmd, "agent") == 0 && sub_argc >= 1 && strcmp(sub_argv[0], "setup") == 0)
+   /* agent/model setup: two-step OAuth device flow, needs special client orchestration */
+   if ((strcmp(cmd, "agent") == 0 || strcmp(cmd, "model") == 0) && sub_argc >= 1 &&
+       strcmp(sub_argv[0], "setup") == 0)
       return handle_agent_setup_cmd(sub_argc - 1, sub_argv + 1, json_output);
 
    /* `aimee codex reauth` — re-authenticate codex after a rejected refresh (D6). */
