@@ -443,6 +443,55 @@ static int messages_resolve_model(aimee_request_t *request, const agent_t *agent
 
 static int messages_estimate_tokens(const aimee_request_t *request);
 
+static int messages_is_context_length_error(int status, const char *body)
+{
+   if (!body || !body[0])
+      return 0;
+   if (status != 400 && status != 413 && status != 502)
+      return 0;
+   return strstr(body, "context_length_exceeded") != NULL ||
+          strstr(body, "maximum context length") != NULL ||
+          strstr(body, "exceeds the available context size") != NULL;
+}
+
+static int messages_compact_with_tail(aimee_request_t *request, const agent_t *agent,
+                                      int retain_tail, int est, int ctx_window)
+{
+   int (*const compact_fn)(cJSON *, const session_compact_config_t *, session_compact_result_t *) =
+       session_compact;
+   if (!request || !agent || !compact_fn)
+      return 0;
+   cJSON *history = aimee_ir_request_history_json(request);
+   if (!history)
+      return 0;
+   session_compact_config_t cfg = {.retain_tail = retain_tail};
+   session_compact_result_t sc = {0};
+   int compacted = 0;
+   if (compact_fn(history, retain_tail > 0 ? &cfg : NULL, &sc) == 0 && sc.compacted &&
+       aimee_ir_request_history_replace(request, history) == 0)
+   {
+      compacted = 1;
+      LOG_INFO("anthropic_http", "compacted %s history (%d -> %d messages, est=%d, ctx=%d)",
+               agent->name, sc.messages_before, sc.messages_after, est, ctx_window);
+   }
+   cJSON_Delete(history);
+   return compacted;
+}
+
+static int messages_compact_force(aimee_request_t *request, const agent_t *agent)
+{
+   if (!request || !agent || request->n_messages < 3)
+      return 0;
+   int ctx_window = agent->middleware.context_window;
+   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+   if (ctx_window <= 0 && declared_ctx_fn)
+      ctx_window = declared_ctx_fn(agent);
+   int est = messages_estimate_tokens(request);
+   if (messages_compact_with_tail(request, agent, 6, est, ctx_window))
+      return 1;
+   return messages_compact_with_tail(request, agent, 2, est, ctx_window);
+}
+
 /* Compact long conversations at the Anthropic ingress boundary when the
  * estimated prompt exceeds the model's compaction threshold (80% of context
  * window). Preserves recent turns and structured summary via session_compact(). */
@@ -450,10 +499,8 @@ static void messages_compact_if_needed(aimee_request_t *request, const agent_t *
 {
    int (*const pressure_fn)(int, int, int, const session_compact_config_t *) =
        session_compact_pressure;
-   int (*const compact_fn)(cJSON *, const session_compact_config_t *, session_compact_result_t *) =
-       session_compact;
    int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
-   if (!request || !agent || request->n_messages < 6 || !pressure_fn || !compact_fn)
+   if (!request || !agent || request->n_messages < 4 || !pressure_fn)
       return;
    int ctx_window = agent->middleware.context_window;
    if (ctx_window <= 0 && declared_ctx_fn)
@@ -461,19 +508,20 @@ static void messages_compact_if_needed(aimee_request_t *request, const agent_t *
    if (ctx_window <= 0)
       return;
    int est = messages_estimate_tokens(request);
-   if (est <= 0 || pressure_fn(est, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
+   /* Code/JSON/tool payloads average ~3 chars/token vs the 4 chars/token
+    * baseline; apply a conservative 4/3 factor for pressure gating. */
+   int conservative = est > 0 ? est + est / 3 : 0;
+   if (conservative <= 0 ||
+       pressure_fn(conservative, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
       return;
-   cJSON *history = aimee_ir_request_history_json(request);
-   if (!history)
-      return;
-   session_compact_result_t sc = {0};
-   if (compact_fn(history, NULL, &sc) == 0 && sc.compacted)
+   if (messages_compact_with_tail(request, agent, 0, est, ctx_window))
    {
-      if (aimee_ir_request_history_replace(request, history) == 0)
-         LOG_INFO("anthropic_http", "compacted %s history (%d -> %d messages, est=%d, ctx=%d)",
-                  agent->name, sc.messages_before, sc.messages_after, est, ctx_window);
+      int after = messages_estimate_tokens(request);
+      int after_cons = after > 0 ? after + after / 3 : 0;
+      if (after_cons > 0 &&
+          pressure_fn(after_cons, 0, ctx_window, NULL) >= SESSION_PRESSURE_COMPACT)
+         (void)messages_compact_with_tail(request, agent, 2, after, ctx_window);
    }
-   cJSON_Delete(history);
 }
 
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
@@ -560,6 +608,27 @@ static int messages_estimate_tokens(const aimee_request_t *request)
    }
    int tokens = session_compact_estimate_tokens(messages);
    cJSON_Delete(messages);
+   /* Include serialized tool schemas so requests with large tool catalogs
+    * (e.g. Claude Code) trigger compaction before overflowing upstream. */
+   size_t tool_chars = 0;
+   for (int i = 0; i < request->n_tools; i++)
+   {
+      if (request->tools[i].name)
+         tool_chars += strlen(request->tools[i].name);
+      if (request->tools[i].description)
+         tool_chars += strlen(request->tools[i].description);
+      if (request->tools[i].schema)
+      {
+         char *s = cJSON_PrintUnformatted(request->tools[i].schema);
+         if (s)
+         {
+            tool_chars += strlen(s);
+            free(s);
+         }
+      }
+   }
+   if (tool_chars > 0)
+      tokens += (int)((tool_chars + 3u) / 4u);
    return tokens;
 }
 
@@ -856,6 +925,16 @@ static int messages_buffered(const char *body, char *resp, int cap)
        .raw_reply_context = &safeguard_results};
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
+   if (rc && messages_is_context_length_error(upstream.status, upstream.body) &&
+       messages_compact_force(&policy, ag))
+   {
+      free(upstream.body);
+      memset(&upstream, 0, sizeof upstream);
+      aimee_response_free(&parsed);
+      memset(&parsed, 0, sizeof parsed);
+      rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
+                                         &options);
+   }
    if (rc)
    {
       if (rc == SERVER_MODEL_CONNECTION_UNAVAILABLE)
@@ -1352,10 +1431,11 @@ static int messages_stream_native_ir(const char *url, const char *auth, const vo
  * replaying Anthropic SSE so its first frame carries observed input usage. */
 /* Returns the upstream HTTP status, so the caller can tell a payload the
  * provider rejected from a stream that merely ended. */
-static int messages_stream_ir_relay(const char *url, const char *auth, const void *prov_body,
-                                    size_t prov_body_len, const char *extra, agent_t *ag,
-                                    const char *model, const char *msg_id,
-                                    server_http_sse_event_emit emit, void *ctx)
+static int messages_stream_ir_relay_ex(const char *url, const char *auth, const void *prov_body,
+                                       size_t prov_body_len, const char *extra, agent_t *ag,
+                                       const char *model, const char *msg_id,
+                                       server_http_sse_event_emit emit, void *ctx,
+                                       int defer_400_error)
 {
    prov_stream_ctx_t pc;
    /* Native chunks enter the canonical delta model before client rendering. */
@@ -1370,6 +1450,11 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
    if (ir_status == HTTP_RETRY_ADMISSION_REFUSED)
    {
       messages_stream_pipeline_error(emit, ctx);
+      aimee_ir_response_builder_free(&pc.assembled);
+      return ir_status;
+   }
+   if (defer_400_error && (ir_status == 400 || ir_status == 413))
+   {
       aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
@@ -1403,6 +1488,15 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
    }
    aimee_ir_response_builder_free(&pc.assembled);
    return ir_status;
+}
+
+static int messages_stream_ir_relay(const char *url, const char *auth, const void *prov_body,
+                                    size_t prov_body_len, const char *extra, agent_t *ag,
+                                    const char *model, const char *msg_id,
+                                    server_http_sse_event_emit emit, void *ctx)
+{
+   return messages_stream_ir_relay_ex(url, auth, prov_body, prov_body_len, extra, ag, model, msg_id,
+                                      emit, ctx, 0);
 }
 
 typedef struct
@@ -1734,8 +1828,36 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
 
-   stream_status = messages_stream_ir_relay(url, auth, wire_prov_body, wire_prov_body_len, extra,
-                                            ag, model, msg_id, emit, ctx);
+   stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
+                                               ag, model, msg_id, emit, ctx, 1);
+   if (stream_status == 400 || stream_status == 413)
+   {
+      if (messages_compact_force(&policy, ag))
+      {
+         char *retry_body = agent_render_gateway_request_ir(ag, &policy, AIMEE_WIRE_OPENAI_CHAT);
+         if (retry_body)
+         {
+            wire_fence_t *retry_snap = NULL;
+            wire_fence_bytes_t retry_wire;
+            if (wire_fence_select(economizer_active, wire_route, retry_body, strlen(retry_body),
+                                  &retry_snap, &retry_wire) == 0)
+            {
+               stream_status = messages_stream_ir_relay(url, auth, retry_wire.data, retry_wire.len,
+                                                        extra, ag, model, msg_id, emit, ctx);
+               wire_fence_destroy(retry_snap);
+               free(retry_body);
+               goto cleanup;
+            }
+            free(retry_body);
+         }
+      }
+      aimee_delta_t error = {
+          .type = AIMEE_DELTA_ERROR,
+          .error_message = "Provider stream failed canonical admission or has no observed usage"};
+      anthropic_stream_state_t state = {0};
+      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      stream_status = -1;
+   }
 cleanup:
    /* THE STREAMING HALF OF THE SAFETY NET. Bytes are already with the client, so
     * nothing can be restored or resent -- the breaker is all that is left, and

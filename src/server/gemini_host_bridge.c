@@ -195,6 +195,8 @@ static void bridge_send_http(int fd, int status, const char *reason, const char 
       (void)bridge_send_all(fd, body, blen);
 }
 
+static pthread_mutex_t g_bridge_tx_mu = PTHREAD_MUTEX_INITIALIZER;
+
 static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
 {
    const char *channel = (const char *)ctx;
@@ -213,7 +215,13 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
       *response = NULL;
       return -1;
    }
-   return tx_fn(q, request, response);
+   /* The workspace runner queue is single-in-flight per channel; serialize
+    * host bridge submits so concurrent agy sessions wait cleanly instead of
+    * failing with "local host runner unavailable". */
+   pthread_mutex_lock(&g_bridge_tx_mu);
+   int rc = tx_fn(q, request, response);
+   pthread_mutex_unlock(&g_bridge_tx_mu);
+   return rc;
 }
 
 static cJSON *make_tool_def(const char *name, const char *desc, cJSON *props, const char **required,
