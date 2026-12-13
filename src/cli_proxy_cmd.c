@@ -18,6 +18,11 @@
 extern char **environ;
 #endif
 
+#ifndef AIMEE_WINDOWS
+extern int cli_workspace_proxy_runner_start(void) __attribute__((weak));
+extern void cli_workspace_proxy_runner_stop(void) __attribute__((weak));
+#endif
+
 static int remote_forward(const char *method, const char *path, const char *headers,
                           const void *body, unsigned long body_len, const char *session_id,
                           const cli_proxy_io_t *io, void *context)
@@ -76,6 +81,10 @@ int cli_proxy_cmd(int argc, char **argv)
       fprintf(stderr, "aimee: could not start local proxy; check remote configuration and port\n");
       return 1;
    }
+#ifndef AIMEE_WINDOWS
+   if (cli_workspace_proxy_runner_start)
+      (void)cli_workspace_proxy_runner_start();
+#endif
    platform_signal_term(proxy_signal);
    platform_signal_int(proxy_signal);
    fprintf(stderr, "aimee: model proxy listening at http://127.0.0.1:%u/v1\n", port);
@@ -84,6 +93,10 @@ int cli_proxy_cmd(int argc, char **argv)
       Sleep(200);
 #else
       usleep(200000);
+#endif
+#ifndef AIMEE_WINDOWS
+   if (cli_workspace_proxy_runner_stop)
+      cli_workspace_proxy_runner_stop();
 #endif
    cli_proxy_stop(proxy);
    return 0;
@@ -330,6 +343,10 @@ int cli_proxy_launch(char *const argv[], const char *session_id)
       fprintf(stderr, "aimee: could not start the local model proxy; configure an Aimee remote\n");
       return 1;
    }
+#ifndef AIMEE_WINDOWS
+   if (cli_workspace_proxy_runner_start)
+      (void)cli_workspace_proxy_runner_start();
+#endif
    snprintf(origin, sizeof(origin), "http://127.0.0.1:%u", port);
    snprintf(base, sizeof(base), "%s/v1", origin);
    int status = 1;
@@ -459,6 +476,10 @@ int cli_proxy_launch(char *const argv[], const char *session_id)
    free(child_env);
    free(command);
 done:
+#ifndef AIMEE_WINDOWS
+   if (cli_workspace_proxy_runner_stop)
+      cli_workspace_proxy_runner_stop();
+#endif
    cli_proxy_stop(proxy);
    if (profile_path[0] && platform_unlink(profile_path) != 0)
       fprintf(stderr, "aimee: could not remove temporary Codex profile: %s\n", profile_path);
