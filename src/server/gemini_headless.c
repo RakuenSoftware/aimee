@@ -207,10 +207,13 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             if (!tname || !tname[0])
                tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "name"));
             if (!tname || !tname[0])
-               tname = step_type ? step_type : "tool";
-            char note[160];
-            snprintf(note, sizeof(note), "[%s]\n", tname);
-            st->on_thinking(note, st->stream_ctx);
+               tname = step_type;
+            if (tname && tname[0])
+            {
+               char note[160];
+               snprintf(note, sizeof(note), "[%s]\n", tname);
+               st->on_thinking(note, st->stream_ctx);
+            }
          }
       }
    }
@@ -577,6 +580,11 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
        gemini_host_bridge_write_mcp_config &&
        gemini_host_bridge_start(runner_ch, &host_bridge) == 0)
    {
+      if (stream && stream->on_text)
+      {
+         host_bridge.on_progress = stream->on_text;
+         host_bridge.progress_ctx = stream->ctx;
+      }
       if (gemini_host_bridge_write_mcp_config(&host_bridge, tmp_home, mcp_cfg_path,
                                               sizeof(mcp_cfg_path)) == 0)
       {

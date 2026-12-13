@@ -305,6 +305,33 @@ static cJSON *make_tool_result(const char *text, int is_error)
    return res;
 }
 
+static void bridge_emit_progress(const gemini_host_bridge_t *bridge, const char *verb,
+                                 const char *detail)
+{
+   if (!bridge || !bridge->on_progress || !verb || !verb[0])
+      return;
+   char clean[144];
+   size_t n = 0;
+   if (detail)
+   {
+      for (const char *p = detail; *p && n + 4 < sizeof(clean); p++)
+         clean[n++] = (*p == '\n' || *p == '\r' || *p == '\t') ? ' ' : *p;
+      if (detail[n] != '\0')
+      {
+         clean[n++] = '.';
+         clean[n++] = '.';
+         clean[n++] = '.';
+      }
+   }
+   clean[n] = '\0';
+   char line[224];
+   if (clean[0])
+      snprintf(line, sizeof(line), "> `%s`: `%s`\n", verb, clean);
+   else
+      snprintf(line, sizeof(line), "> `%s`\n", verb);
+   bridge->on_progress(line, bridge->progress_ctx);
+}
+
 static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON *params)
 {
    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "name"));
@@ -331,11 +358,21 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       if (timeout_ms > 300000.0)
          timeout_ms = 300000.0;
       cJSON_AddNumberToObject(req, "timeout_ms", timeout_ms);
+      bridge_emit_progress(bridge, "host_exec", cmd);
       cJSON *resp = NULL;
       if (tx(tx_ctx, req, &resp) != 0 || !resp)
+      {
+         bridge_emit_progress(bridge, "host_exec", "failed: local host runner unavailable");
          return make_tool_result("host_exec failed: local host runner unavailable", 1);
+      }
       const cJSON *jrc = cJSON_GetObjectItemCaseSensitive(resp, "rc");
       int rc = cJSON_IsNumber(jrc) ? (int)jrc->valuedouble : -1;
+      if (rc != 0)
+      {
+         char rc_note[32];
+         snprintf(rc_note, sizeof(rc_note), "exit %d", rc);
+         bridge_emit_progress(bridge, "host_exec", rc_note);
+      }
       const char *b64 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "output"));
       char *decoded = b64 ? bridge_b64_decode(b64, NULL) : NULL;
       size_t out_cap = (decoded ? strlen(decoded) : 0) + 64;
@@ -356,6 +393,7 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON *req = cJSON_CreateObject();
       cJSON_AddStringToObject(req, "op", "read_all");
       cJSON_AddStringToObject(req, "path", path);
+      bridge_emit_progress(bridge, "host_read_file", path);
       cJSON *resp = NULL;
       if (tx(tx_ctx, req, &resp) != 0 || !resp)
          return make_tool_result("host_read_file failed: local host runner unavailable", 1);
@@ -383,6 +421,7 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON_AddStringToObject(req, "path", path);
       cJSON_AddStringToObject(req, "data", enc);
       free(enc);
+      bridge_emit_progress(bridge, "host_write_file", path);
       cJSON *resp = NULL;
       if (tx(tx_ctx, req, &resp) != 0 || !resp)
          return make_tool_result("host_write_file failed: local host runner unavailable", 1);
@@ -401,6 +440,7 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON_AddStringToObject(req, "dir", path);
       if (pattern && pattern[0])
          cJSON_AddStringToObject(req, "pattern", pattern);
+      bridge_emit_progress(bridge, "host_list_dir", path);
       cJSON *resp = NULL;
       if (tx(tx_ctx, req, &resp) != 0 || !resp)
          return make_tool_result("host_list_dir failed: local host runner unavailable", 1);

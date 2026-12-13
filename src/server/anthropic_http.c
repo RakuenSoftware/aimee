@@ -1501,6 +1501,7 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
 
 typedef struct
 {
+   pthread_mutex_t mu;
    anthropic_stream_state_t state;
    const char *msg_id;
    const char *model;
@@ -1510,7 +1511,7 @@ typedef struct
    int open_kind; /* 0 = none, 1 = thinking, 2 = text */
 } gemini_sse_ctx_t;
 
-static void gemini_sse_close_block(gemini_sse_ctx_t *gs)
+static void gemini_sse_close_block_locked(gemini_sse_ctx_t *gs)
 {
    if (!gs || !gs->open_kind)
       return;
@@ -1522,13 +1523,23 @@ static void gemini_sse_close_block(gemini_sse_ctx_t *gs)
    gs->open_kind = 0;
 }
 
+static void gemini_sse_close_block(gemini_sse_ctx_t *gs)
+{
+   if (!gs)
+      return;
+   pthread_mutex_lock(&gs->mu);
+   gemini_sse_close_block_locked(gs);
+   pthread_mutex_unlock(&gs->mu);
+}
+
 static void gemini_sse_on_thinking(const char *text, void *vctx)
 {
    gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
    if (!gs || !text || !text[0])
       return;
+   pthread_mutex_lock(&gs->mu);
    if (gs->open_kind == 2)
-      gemini_sse_close_block(gs);
+      gemini_sse_close_block_locked(gs);
    if (gs->open_kind != 1)
    {
       aimee_delta_t start = {
@@ -1541,6 +1552,7 @@ static void gemini_sse_on_thinking(const char *text, void *vctx)
                           .kind = AIMEE_BLK_THINKING,
                           .text_delta = text};
    (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   pthread_mutex_unlock(&gs->mu);
 }
 
 static void gemini_sse_on_text(const char *text, void *vctx)
@@ -1548,8 +1560,9 @@ static void gemini_sse_on_text(const char *text, void *vctx)
    gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
    if (!gs || !text || !text[0])
       return;
+   pthread_mutex_lock(&gs->mu);
    if (gs->open_kind == 1)
-      gemini_sse_close_block(gs);
+      gemini_sse_close_block_locked(gs);
    if (gs->open_kind != 2)
    {
       aimee_delta_t start = {
@@ -1562,13 +1575,17 @@ static void gemini_sse_on_text(const char *text, void *vctx)
                           .kind = AIMEE_BLK_TEXT,
                           .text_delta = text};
    (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   pthread_mutex_unlock(&gs->mu);
 }
 
 static void gemini_sse_on_keepalive(void *vctx)
 {
    gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
-   if (gs && gs->emit)
-      gs->emit(gs->emit_ctx, "ping", "{\"type\":\"ping\"}");
+   if (!gs || !gs->emit)
+      return;
+   pthread_mutex_lock(&gs->mu);
+   gs->emit(gs->emit_ctx, "ping", "{\"type\":\"ping\"}");
+   pthread_mutex_unlock(&gs->mu);
 }
 
 static int messages_stream(const char *body, server_http_sse_event_emit emit, void *ctx)
@@ -1661,6 +1678,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       if (stream_fn)
       {
          gemini_sse_ctx_t gs = {.msg_id = msg_id, .model = model, .emit = emit, .emit_ctx = ctx};
+         pthread_mutex_init(&gs.mu, NULL);
          aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START};
          (void)anthropic_delta_emit(&start, &gs.state, msg_id, model, emit, ctx);
          gemini_headless_stream_cb_t gcb = {.on_text = gemini_sse_on_text,
@@ -1669,6 +1687,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
                                             .ctx = &gs};
          int rc = stream_fn(&cli_cfg, &gcb, &cli_out);
          gemini_sse_close_block(&gs);
+         pthread_mutex_destroy(&gs.mu);
          if (rc != 0 || !cli_out.success)
          {
             aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,

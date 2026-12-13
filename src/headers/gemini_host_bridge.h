@@ -13,6 +13,10 @@ struct cJSON;
  * (caller owns) on success. */
 typedef int (*gemini_host_transport_fn)(void *ctx, struct cJSON *request, struct cJSON **response);
 
+/* Optional live progress callback invoked from the bridge thread whenever agy
+ * runs a host tool (e.g. host_exec, host_read_file, host_write_file). */
+typedef void (*gemini_host_progress_fn)(const char *line, void *ctx);
+
 typedef struct
 {
    int active;
@@ -24,6 +28,8 @@ typedef struct
    char token[65];
    gemini_host_transport_fn transport;
    void *transport_ctx;
+   gemini_host_progress_fn on_progress;
+   void *progress_ctx;
 } gemini_host_bridge_t;
 
 /* Start a per-turn loopback MCP bridge bound to 127.0.0.1:0 forwarding to
