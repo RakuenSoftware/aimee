@@ -54,12 +54,14 @@
 #include <string.h>
 #include <time.h>
 
-/* Standalone unit tests may link anthropic_http.o without gemini_headless.o. */
+/* Standalone unit tests may link anthropic_http.o without gemini_headless.o,
+ * agent_bridge.o, or session_compact.o. */
 extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
     __attribute__((weak));
 extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
+extern int agent_declared_context_window(const agent_t *agent) __attribute__((weak));
 
 static int agent_uses_gemini_headless(const agent_t *agent)
 {
@@ -435,6 +437,36 @@ static int messages_resolve_model(aimee_request_t *request, const agent_t *agent
    return 0;
 }
 
+static int messages_estimate_tokens(const aimee_request_t *request);
+
+/* Compact long conversations at the Anthropic ingress boundary when the
+ * estimated prompt exceeds the model's compaction threshold (80% of context
+ * window). Preserves recent turns and structured summary via session_compact(). */
+static void messages_compact_if_needed(aimee_request_t *request, const agent_t *agent)
+{
+   if (!request || !agent || request->n_messages < 6)
+      return;
+   int ctx_window = agent->middleware.context_window;
+   if (ctx_window <= 0 && agent_declared_context_window)
+      ctx_window = agent_declared_context_window(agent);
+   if (ctx_window <= 0)
+      return;
+   int est = messages_estimate_tokens(request);
+   if (est <= 0 || session_compact_pressure(est, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
+      return;
+   cJSON *history = aimee_ir_request_history_json(request);
+   if (!history)
+      return;
+   session_compact_result_t sc = {0};
+   if (session_compact(history, NULL, &sc) == 0 && sc.compacted)
+   {
+      if (aimee_ir_request_history_replace(request, history) == 0)
+         LOG_INFO("anthropic_http", "compacted %s history (%d -> %d messages, est=%d, ctx=%d)",
+                  agent->name, sc.messages_before, sc.messages_after, est, ctx_window);
+   }
+   cJSON_Delete(history);
+}
+
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
                                     aimee_request_t *request, char *error, size_t capacity)
 {
@@ -462,6 +494,7 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
                                         gw_ir_request_completion_system_prompt(request, NULL)))
       return -1;
    aimee_ir_apply_gateway_request_stages(request);
+   messages_compact_if_needed(request, agent);
    return aimee_ir_request_admit(request);
 }
 

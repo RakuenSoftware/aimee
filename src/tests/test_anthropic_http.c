@@ -82,6 +82,7 @@ static char g_agent_backend[32];
 static char g_agent_cli_kind[32];
 static int g_gemini_headless_calls;
 static int g_gemini_headless_fail;
+static int g_agent_context_window;
 
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 {
@@ -130,6 +131,7 @@ static void reset_capture(void)
    g_agent_cli_kind[0] = '\0';
    g_gemini_headless_calls = 0;
    g_gemini_headless_fail = 0;
+   g_agent_context_window = 0;
    g_audit_calls = 0;
    g_audit_kind[0] = 0;
 }
@@ -148,6 +150,7 @@ int agent_load_config(agent_config_t *cfg)
       snprintf(cfg->agents[0].backend, sizeof(cfg->agents[0].backend), "%s", g_agent_backend);
    if (g_agent_cli_kind[0])
       snprintf(cfg->agents[0].cli_kind, sizeof(cfg->agents[0].cli_kind), "%s", g_agent_cli_kind);
+   cfg->agents[0].middleware.context_window = g_agent_context_window;
    cfg->agents[0].timeout_ms = 1;
    return 0;
 }
@@ -2247,6 +2250,52 @@ static void test_messages_gemini_oauth_uses_headless(void)
    PASS("messages_gemini_oauth_uses_headless");
 }
 
+static void test_messages_compacts_when_exceeding_context_window(void)
+{
+   reset_capture();
+   g_driver = &g_openai_driver;
+   g_agent_context_window = 200; /* 80% threshold = 160 est tokens (~640 chars) */
+   g_response_body = "{\"id\":\"chatcmpl-c\",\"choices\":[{\"message\":{\"role\":\"assistant\","
+                     "\"content\":\"ok\"},\"finish_reason\":\"stop\"}],"
+                     "\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":2}}";
+
+   /* Build a 10-message conversation well above 160 estimated tokens. */
+   cJSON *req = cJSON_CreateObject();
+   cJSON_AddStringToObject(req, "model", "primary");
+   cJSON_AddNumberToObject(req, "max_tokens", 32);
+   cJSON *msgs = cJSON_AddArrayToObject(req, "messages");
+   char filler[260];
+   memset(filler, 'a', 250);
+   filler[250] = '\0';
+   for (int i = 0; i < 10; i++)
+   {
+      cJSON *m = cJSON_CreateObject();
+      cJSON_AddStringToObject(m, "role", (i % 2 == 0) ? "user" : "assistant");
+      char text[300];
+      snprintf(text, sizeof(text), "turn-%d %s", i, filler);
+      cJSON_AddStringToObject(m, "content", text);
+      cJSON_AddItemToArray(msgs, m);
+   }
+   char *body = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   assert(body != NULL);
+
+   char response[4096];
+   assert(messages_buffered(body, response, sizeof response) == 200);
+   free(body);
+   assert(g_last_body != NULL);
+   cJSON *sent = cJSON_Parse(g_last_body);
+   assert(sent != NULL);
+   const cJSON *sent_msgs = cJSON_GetObjectItemCaseSensitive(sent, "messages");
+   assert(cJSON_IsArray(sent_msgs));
+   /* Compaction must have shrunk the 10-message history before dispatch. */
+   assert(cJSON_GetArraySize(sent_msgs) < 10);
+   cJSON_Delete(sent);
+   reset_capture();
+   g_driver = &g_anthropic_driver;
+   PASS("messages_compacts_when_exceeding_context_window");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2289,6 +2338,7 @@ int main(void)
    test_messages_buffered_rejects_missing_messages();
    test_anthropic_safeguards_passthrough();
    test_messages_gemini_oauth_uses_headless();
+   test_messages_compacts_when_exceeding_context_window();
    printf("anthropic_http: OK\n");
    return 0;
 }
