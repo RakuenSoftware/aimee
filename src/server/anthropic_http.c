@@ -1842,9 +1842,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
             if (wire_fence_select(economizer_active, wire_route, retry_body, strlen(retry_body),
                                   &retry_snap, &retry_wire) == 0)
             {
-               stream_status =
-                   messages_stream_ir_relay_ex(url, auth, retry_wire.data, retry_wire.len, extra,
-                                               ag, model, msg_id, emit, ctx, 0);
+               stream_status = messages_stream_ir_relay(url, auth, retry_wire.data, retry_wire.len,
+                                                        extra, ag, model, msg_id, emit, ctx);
                wire_fence_destroy(retry_snap);
                free(retry_body);
                goto cleanup;
