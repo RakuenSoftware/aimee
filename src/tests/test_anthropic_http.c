@@ -11,6 +11,7 @@
 #include "../headers/agent_config.h"
 #include "../headers/agent_exec.h"
 #include "../headers/agent_protocol.h"
+#include "../headers/provider_cli_adapter.h"
 #include <aimee/delegates/delegate_driver.h>
 #include "../headers/log.h"
 #include "../headers/server_http.h"
@@ -76,6 +77,38 @@ int ingress_preinject_prepare_attempt(const void *body, size_t length, const cha
 }
 
 static char g_requested_agent[128];
+static char g_agent_auth_type[32];
+static char g_agent_backend[32];
+static char g_agent_cli_kind[32];
+static int g_gemini_headless_calls;
+static int g_gemini_headless_fail;
+
+int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+{
+   g_gemini_headless_calls++;
+   memset(out, 0, sizeof(*out));
+   if (g_gemini_headless_fail)
+   {
+      snprintf(out->error, sizeof(out->error),
+               "gemini-oauth credential not found in Vault (run `aimee agent setup gemini-oauth`)");
+      return -1;
+   }
+   assert(cfg && cfg->agent && cfg->canonical_request);
+   out->canonical_response.role = strdup("assistant");
+   out->canonical_response.model = strdup(cfg->agent->model);
+   out->canonical_response.stop_reason = AIMEE_STOP_END_TURN;
+   out->canonical_response.usage_in = 12;
+   out->canonical_response.usage_out = 3;
+   aimee_block_t *blk = calloc(1, sizeof(*blk));
+   assert(blk);
+   blk->type = AIMEE_BLK_TEXT;
+   blk->text = strdup("OK");
+   out->canonical_response.content = blk;
+   out->canonical_response.n_content = 1;
+   out->turns = 1;
+   out->success = 1;
+   return 0;
+}
 
 static void reset_capture(void)
 {
@@ -92,6 +125,11 @@ static void reset_capture(void)
    g_response_status = 200;
    g_proof_gated = 0;
    g_requested_agent[0] = '\0';
+   g_agent_auth_type[0] = '\0';
+   g_agent_backend[0] = '\0';
+   g_agent_cli_kind[0] = '\0';
+   g_gemini_headless_calls = 0;
+   g_gemini_headless_fail = 0;
    g_audit_calls = 0;
    g_audit_kind[0] = 0;
 }
@@ -104,6 +142,12 @@ int agent_load_config(agent_config_t *cfg)
    snprintf(cfg->agents[0].provider, sizeof(cfg->agents[0].provider), "%s",
             g_driver && g_driver->name ? g_driver->name : "anthropic");
    snprintf(cfg->agents[0].model, sizeof(cfg->agents[0].model), "configured-claude");
+   if (g_agent_auth_type[0])
+      snprintf(cfg->agents[0].auth_type, sizeof(cfg->agents[0].auth_type), "%s", g_agent_auth_type);
+   if (g_agent_backend[0])
+      snprintf(cfg->agents[0].backend, sizeof(cfg->agents[0].backend), "%s", g_agent_backend);
+   if (g_agent_cli_kind[0])
+      snprintf(cfg->agents[0].cli_kind, sizeof(cfg->agents[0].cli_kind), "%s", g_agent_cli_kind);
    cfg->agents[0].timeout_ms = 1;
    return 0;
 }
@@ -2154,6 +2198,55 @@ static void test_anthropic_safeguards_passthrough(void)
    PASS("anthropic_safeguards_passthrough");
 }
 
+static void test_messages_gemini_oauth_uses_headless(void)
+{
+   const char *req = "{\"model\":\"gemini:gemini-4-neon\",\"max_tokens\":32,"
+                     "\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly OK\"}]}";
+   char response[4096];
+
+   /* 1. Buffered /v1/messages dispatches gemini-oauth via gemini_headless_run without HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   assert(messages_buffered(req, response, sizeof response) == 200);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   assert(strstr(response, "\"text\":\"OK\"") != NULL);
+
+   /* 2. Streaming /v1/messages dispatches gemini-oauth via gemini_headless_run without HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   emit_capture_t cap = {0};
+   assert(messages_stream(req, cap_emit, &cap) == 0);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   int saw_text = 0, saw_stop = 0;
+   for (int i = 0; i < cap.count; i++)
+   {
+      if (!strcmp(cap.events[i], "content_block_delta") && strstr(cap.data[i], "\"text\":\"OK\""))
+         saw_text = 1;
+      if (!strcmp(cap.events[i], "message_stop"))
+         saw_stop = 1;
+   }
+   assert(saw_text && saw_stop);
+
+   /* 3. Headless failure surfaces error and never falls back to unauthenticated HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   g_gemini_headless_fail = 1;
+   assert(messages_buffered(req, response, sizeof response) == 502);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   assert(strstr(response, "gemini-oauth credential not found") != NULL);
+   reset_capture();
+   PASS("messages_gemini_oauth_uses_headless");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2195,6 +2288,7 @@ int main(void)
    test_count_tokens_validates_request_shape();
    test_messages_buffered_rejects_missing_messages();
    test_anthropic_safeguards_passthrough();
+   test_messages_gemini_oauth_uses_headless();
    printf("anthropic_http: OK\n");
    return 0;
 }
