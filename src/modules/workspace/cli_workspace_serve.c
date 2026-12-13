@@ -597,6 +597,132 @@ void cli_workspace_git_runner_stop(void)
    g_git_runner_bearer = NULL;
 }
 
+static volatile sig_atomic_t g_proxy_runner_stop;
+static int g_proxy_runner_active;
+static char g_proxy_runner_channel[129];
+static char g_proxy_runner_endpoint[512];
+static char *g_proxy_runner_bearer;
+#ifdef _WIN32
+static HANDLE g_proxy_runner_thread;
+static unsigned __stdcall proxy_runner_thread_main(void *arg)
+{
+   (void)arg;
+   (void)cli_workspace_serve_loop(g_proxy_runner_channel, NULL, g_proxy_runner_endpoint,
+                                  g_proxy_runner_bearer, &g_proxy_runner_stop);
+   return 0;
+}
+#else
+static pthread_t g_proxy_runner_thread;
+static void *proxy_runner_thread_main(void *arg)
+{
+   (void)arg;
+   (void)cli_workspace_serve_loop(g_proxy_runner_channel, NULL, g_proxy_runner_endpoint,
+                                  g_proxy_runner_bearer, &g_proxy_runner_stop);
+   return NULL;
+}
+#endif
+
+const char *cli_workspace_proxy_runner_channel(void)
+{
+   return g_proxy_runner_active ? g_proxy_runner_channel : "";
+}
+
+int cli_workspace_proxy_runner_start(void)
+{
+   if (g_proxy_runner_active || !cli_v1_has_remote_endpoint())
+      return 0;
+   char *endpoint = cli_v1_client_endpoint();
+   char *bearer = endpoint ? cli_v1_client_bearer() : NULL;
+   if (!endpoint || strlen(endpoint) >= sizeof(g_proxy_runner_endpoint))
+   {
+      free(endpoint);
+      free(bearer);
+      return 0;
+   }
+   unsigned char raw[16];
+   char hex[33];
+   if (RAND_bytes(raw, sizeof(raw)) != 1)
+   {
+      free(endpoint);
+      free(bearer);
+      return -1;
+   }
+   for (size_t i = 0; i < sizeof(raw); i++)
+      snprintf(hex + 2 * i, 3, "%02x", raw[i]);
+   snprintf(g_proxy_runner_channel, sizeof(g_proxy_runner_channel), "%s%s",
+            AIMEE_WS_RUNNER_CHANNEL_PREFIX, hex);
+   snprintf(g_proxy_runner_endpoint, sizeof(g_proxy_runner_endpoint), "%s", endpoint);
+   free(endpoint);
+   g_proxy_runner_bearer = bearer;
+   g_proxy_runner_stop = 0;
+
+   serve_ctx_t initial = {
+       NULL, g_proxy_runner_channel, g_proxy_runner_endpoint, g_proxy_runner_bearer, 1, 0};
+   (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
+   if (!initial.registered)
+   {
+      free(g_proxy_runner_bearer);
+      g_proxy_runner_bearer = NULL;
+      g_proxy_runner_channel[0] = '\0';
+      g_proxy_runner_endpoint[0] = '\0';
+      return -1;
+   }
+#ifdef _WIN32
+   uintptr_t handle = _beginthreadex(NULL, 0, proxy_runner_thread_main, NULL, 0, NULL);
+   if (!handle)
+   {
+      free(g_proxy_runner_bearer);
+      g_proxy_runner_bearer = NULL;
+      g_proxy_runner_channel[0] = '\0';
+      g_proxy_runner_endpoint[0] = '\0';
+      return -1;
+   }
+   g_proxy_runner_thread = (HANDLE)handle;
+#else
+   if (pthread_create(&g_proxy_runner_thread, NULL, proxy_runner_thread_main, NULL) != 0)
+   {
+      free(g_proxy_runner_bearer);
+      g_proxy_runner_bearer = NULL;
+      g_proxy_runner_channel[0] = '\0';
+      g_proxy_runner_endpoint[0] = '\0';
+      return -1;
+   }
+#endif
+   g_proxy_runner_active = 1;
+   return 1;
+}
+
+void cli_workspace_proxy_runner_stop(void)
+{
+   if (!g_proxy_runner_active)
+      return;
+   g_proxy_runner_stop = 1;
+#ifdef _WIN32
+   WaitForSingleObject(g_proxy_runner_thread, INFINITE);
+   CloseHandle(g_proxy_runner_thread);
+   g_proxy_runner_thread = NULL;
+#else
+   (void)pthread_join(g_proxy_runner_thread, NULL);
+#endif
+   cJSON *close_req = cJSON_CreateObject();
+   if (close_req && cJSON_AddStringToObject(close_req, "workspace_id", g_proxy_runner_channel) &&
+       cJSON_AddTrueToObject(close_req, "close"))
+   {
+      char *body = cJSON_PrintUnformatted(close_req);
+      int status = 0;
+      if (body)
+         cJSON_Delete(cli_http_request(g_proxy_runner_endpoint, "POST", "/v1/runner/poll", body,
+                                       g_proxy_runner_bearer, 5000, &status));
+      free(body);
+   }
+   cJSON_Delete(close_req);
+   g_proxy_runner_active = 0;
+   g_proxy_runner_channel[0] = '\0';
+   g_proxy_runner_endpoint[0] = '\0';
+   free(g_proxy_runner_bearer);
+   g_proxy_runner_bearer = NULL;
+}
+
 int cmd_workspace_serve(const char *workspace_id)
 {
    if (!workspace_id || !workspace_id[0])

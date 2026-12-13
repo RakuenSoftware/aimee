@@ -3,6 +3,12 @@
  * Real pane samples come from the 2026-06-15 spike. */
 #include "server_cli_oauth.h"
 #include "gemini_headless.h"
+#include "gemini_host_bridge.h"
+#include "cJSON.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <assert.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -249,6 +255,173 @@ static void test_gemini_token_and_stream_json(void)
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 
+typedef struct
+{
+   char last_op[64];
+   char last_cmd[256];
+   char last_cwd[256];
+   char last_path[256];
+   char last_data[256];
+} mock_bridge_ctx_t;
+
+static int mock_host_transport(void *vctx, cJSON *req, cJSON **resp_out)
+{
+   mock_bridge_ctx_t *ctx = (mock_bridge_ctx_t *)vctx;
+   const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+   snprintf(ctx->last_op, sizeof(ctx->last_op), "%s", op ? op : "");
+   cJSON *resp = cJSON_CreateObject();
+   if (op && strcmp(op, "exec_shell") == 0)
+   {
+      const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cmd"));
+      const char *cwd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cwd"));
+      snprintf(ctx->last_cmd, sizeof(ctx->last_cmd), "%s", cmd ? cmd : "");
+      snprintf(ctx->last_cwd, sizeof(ctx->last_cwd), "%s", cwd ? cwd : "");
+      cJSON_AddNumberToObject(resp, "rc", 0);
+      /* base64("hello-from-host\n") == "aGVsbG8tZnJvbS1ob3N0Cg==" */
+      cJSON_AddStringToObject(resp, "output", "aGVsbG8tZnJvbS1ob3N0Cg==");
+   }
+   else if (op && strcmp(op, "read_all") == 0)
+   {
+      const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+      snprintf(ctx->last_path, sizeof(ctx->last_path), "%s", path ? path : "");
+      cJSON_AddBoolToObject(resp, "ok", 1);
+      /* base64("file-body") == "ZmlsZS1ib2R5" */
+      cJSON_AddStringToObject(resp, "data", "ZmlsZS1ib2R5");
+   }
+   else if (op && strcmp(op, "write_all") == 0)
+   {
+      const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+      const char *data = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "data"));
+      snprintf(ctx->last_path, sizeof(ctx->last_path), "%s", path ? path : "");
+      snprintf(ctx->last_data, sizeof(ctx->last_data), "%s", data ? data : "");
+      cJSON_AddBoolToObject(resp, "ok", 1);
+   }
+   else if (op && strcmp(op, "list") == 0)
+   {
+      cJSON_AddBoolToObject(resp, "ok", 1);
+      cJSON *arr = cJSON_AddArrayToObject(resp, "entries");
+      cJSON_AddItemToArray(arr, cJSON_CreateString("README.md"));
+   }
+   cJSON_Delete(req);
+   *resp_out = resp;
+   return 0;
+}
+
+static int bridge_http_post(unsigned port, const char *token, const char *body, char *out,
+                            size_t out_cap)
+{
+   int fd = socket(AF_INET, SOCK_STREAM, 0);
+   assert(fd >= 0);
+   struct sockaddr_in addr = {0};
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = htons((uint16_t)port);
+   assert(connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+   char req[4096];
+   int n = snprintf(req, sizeof(req),
+                    "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
+                    "%s%s%sContent-Type: application/json\r\nContent-Length: %zu\r\n\r\n%s",
+                    port, token ? "Authorization: Bearer " : "", token ? token : "",
+                    token ? "\r\n" : "", strlen(body), body);
+   assert(send(fd, req, (size_t)n, 0) == n);
+   size_t total = 0;
+   while (total + 1 < out_cap)
+   {
+      ssize_t r = recv(fd, out + total, out_cap - total - 1, 0);
+      if (r <= 0)
+         break;
+      total += (size_t)r;
+   }
+   out[total] = '\0';
+   close(fd);
+   return (int)total;
+}
+
+static void test_gemini_host_bridge(void)
+{
+   mock_bridge_ctx_t ctx = {0};
+   gemini_host_bridge_t bridge = {0};
+   assert(gemini_host_bridge_start_with_transport("runner:0123456789abcdef0123456789abcdef",
+                                                  mock_host_transport, &ctx, &bridge) == 0);
+   assert(bridge.active && bridge.port > 0 && bridge.token[0] != '\0');
+
+   /* Write mcp_config.json into a temp HOME and verify its contents. */
+   char tmp[] = "/tmp/test-gem-bridge-XXXXXX";
+   assert(mkdtemp(tmp) != NULL);
+   char cfg_path[512] = "";
+   assert(gemini_host_bridge_write_mcp_config(&bridge, tmp, cfg_path, sizeof(cfg_path)) == 0);
+   FILE *fp = fopen(cfg_path, "r");
+   assert(fp != NULL);
+   char cfg_buf[1024] = "";
+   size_t nr = fread(cfg_buf, 1, sizeof(cfg_buf) - 1, fp);
+   fclose(fp);
+   cfg_buf[nr] = '\0';
+   assert(strstr(cfg_buf, "\"mcpServers\"") != NULL);
+   assert(strstr(cfg_buf, bridge.token) != NULL);
+
+   /* 1. Unauthenticated request must be rejected with 401. */
+   char resp[8192];
+   bridge_http_post(bridge.port, NULL, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "401 Unauthorized") != NULL);
+
+   /* 2. initialize + tools/list succeed with Bearer token. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "200 OK") != NULL && strstr(resp, "aimee-host-bridge") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "host_exec") != NULL && strstr(resp, "host_read_file") != NULL &&
+          strstr(resp, "host_write_file") != NULL && strstr(resp, "host_list_dir") != NULL);
+
+   /* 3. host_exec forwards exec_shell with cwd and decodes base64 output. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_exec\",\"arguments\":"
+                    "{\"command\":\"pwd\",\"cwd\":\"/home/virant/dev/wol/wildside3\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "exec_shell") == 0);
+   assert(strcmp(ctx.last_cmd, "pwd") == 0);
+   assert(strcmp(ctx.last_cwd, "/home/virant/dev/wol/wildside3") == 0);
+   assert(strstr(resp, "exit_code: 0") != NULL && strstr(resp, "hello-from-host") != NULL);
+
+   /* 4. host_read_file + host_write_file + host_list_dir round-trip. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_read_file\",\"arguments\":"
+                    "{\"path\":\"/tmp/a.txt\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "read_all") == 0 && strstr(resp, "file-body") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_write_file\",\"arguments\":"
+                    "{\"path\":\"/tmp/b.txt\",\"content\":\"hi\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "write_all") == 0 && strcmp(ctx.last_data, "aGk=") == 0);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_list_dir\",\"arguments\":"
+                    "{\"path\":\"/tmp\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "list") == 0 && strstr(resp, "README.md") != NULL);
+
+   gemini_host_bridge_stop(&bridge);
+   assert(!bridge.active);
+   unlink(cfg_path);
+   char cdir[512], gdir[512];
+   snprintf(cdir, sizeof(cdir), "%s/.gemini/config", tmp);
+   snprintf(gdir, sizeof(gdir), "%s/.gemini", tmp);
+   rmdir(cdir);
+   rmdir(gdir);
+   rmdir(tmp);
+   printf("  test_gemini_host_bridge: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -258,6 +431,7 @@ int main(void)
    test_code_is_safe();
    test_claude_token_is_fresh();
    test_gemini_token_and_stream_json();
+   test_gemini_host_bridge();
    printf("all tests passed\n");
    return 0;
 }

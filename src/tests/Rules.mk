@@ -3848,7 +3848,8 @@ $(TESTPREFIX)/unit-test-agent-parallel: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
 
 $(TESTPREFIX)/unit-test-server-cli-oauth: $(OBJDIR)/tests/test_server_cli_oauth.o \
                                     $(OBJDIR)/server/server_cli_oauth.o \
-                                    $(OBJDIR)/server/gemini_headless.o $(OBJDIR)/cJSON.o
+                                    $(OBJDIR)/server/gemini_headless.o \
+                                    $(OBJDIR)/server/gemini_host_bridge.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-agent-runtime-messages: $(OBJDIR)/tests/test_agent_runtime_messages.o \

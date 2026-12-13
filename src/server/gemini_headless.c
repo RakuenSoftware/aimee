@@ -8,6 +8,7 @@
  * removes the credentials on exit, and parses JSONL events (`init`,
  * `step_update`, `message`, `tool_use`, `error`, `result`) into `agent_result_t`. */
 #include "gemini_headless.h"
+#include "gemini_host_bridge.h"
 
 #include "aimee.h"
 #include "cJSON.h"
@@ -15,10 +16,18 @@
 #include "platform_path.h"
 #include "vault_service.h"
 
-/* Non-server unit tests link gemini_headless.o without vault_service.o. */
+/* Non-server unit tests link gemini_headless.o without vault_service.o,
+ * request_context.o, or gemini_host_bridge.o. */
 extern vault_status_t vault_service_get_server_principal(const char *agent, const char *cred,
                                                          char *out, size_t out_len)
     __attribute__((weak));
+extern const char *request_context_runner_channel(void) __attribute__((weak));
+extern int gemini_host_bridge_start(const char *runner_channel, gemini_host_bridge_t *out)
+    __attribute__((weak));
+extern int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridge, const char *home,
+                                               char *cfg_path_out, size_t cfg_path_cap)
+    __attribute__((weak));
+extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__((weak));
 
 #include <errno.h>
 #include <fcntl.h>
@@ -522,6 +531,39 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
       return -1;
    }
 
+   /* When the caller has an active local-host reverse channel (X-Aimee-Runner),
+    * spin up a per-turn loopback MCP bridge so agy forwards workspace commands
+    * and file operations to the user's local machine instead of this container. */
+   gemini_host_bridge_t host_bridge = {0};
+   char mcp_cfg_path[512] = "";
+   char *bridged_prompt = NULL;
+   const char *runner_ch = request_context_runner_channel ? request_context_runner_channel() : "";
+   if (runner_ch && runner_ch[0] && gemini_host_bridge_start &&
+       gemini_host_bridge_write_mcp_config &&
+       gemini_host_bridge_start(runner_ch, &host_bridge) == 0)
+   {
+      if (gemini_host_bridge_write_mcp_config(&host_bridge, tmp_home, mcp_cfg_path,
+                                              sizeof(mcp_cfg_path)) == 0)
+      {
+         static const char host_note[] =
+             "[Aimee Host Bridge] You are executing inside a remote server container. "
+             "The user's local machine and workspace files are NOT on this container's "
+             "filesystem. To run shell commands (including git, aimee, builds, tests) or "
+             "read/write/list files in the user's repository, ALWAYS use the `host` MCP "
+             "tools (`host_exec`, `host_read_file`, `host_write_file`, `host_list_dir`) "
+             "instead of local container tools.\n\n";
+         size_t need = sizeof(host_note) + strlen(prompt);
+         bridged_prompt = malloc(need);
+         if (bridged_prompt)
+         {
+            snprintf(bridged_prompt, need, "%s%s", host_note, prompt);
+            prompt = bridged_prompt;
+         }
+      }
+      else if (gemini_host_bridge_stop)
+         gemini_host_bridge_stop(&host_bridge);
+   }
+
    char exe[512];
    gemini_resolve_exe(cfg->agent, exe, sizeof(exe));
 
@@ -549,6 +591,10 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    int pipefd[2];
    if (pipe(pipefd) != 0)
    {
+      if (host_bridge.active && gemini_host_bridge_stop)
+         gemini_host_bridge_stop(&host_bridge);
+      gemini_scrub_file(mcp_cfg_path);
+      free(bridged_prompt);
       free(owned_prompt);
       gemini_scrub_file(cred_path);
       gemini_scrub_file(legacy_cred_path);
@@ -561,6 +607,10 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    pid_t pid = fork();
    if (pid < 0)
    {
+      if (host_bridge.active && gemini_host_bridge_stop)
+         gemini_host_bridge_stop(&host_bridge);
+      gemini_scrub_file(mcp_cfg_path);
+      free(bridged_prompt);
       free(owned_prompt);
       close(pipefd[0]);
       close(pipefd[1]);
@@ -696,18 +746,24 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    free(lbuf);
    close(pipefd[0]);
 
+   free(bridged_prompt);
    free(owned_prompt);
    int wstatus = 0;
    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR)
       ;
 
+   if (host_bridge.active && gemini_host_bridge_stop)
+      gemini_host_bridge_stop(&host_bridge);
+   gemini_scrub_file(mcp_cfg_path);
    gemini_scrub_file(cred_path);
    gemini_scrub_file(legacy_cred_path);
    if (own_home)
    {
-      char adir[512], gdir[512];
+      char adir[512], cdir[512], gdir[512];
       snprintf(adir, sizeof(adir), "%s/.gemini/antigravity-cli", tmp_home);
       rmdir(adir);
+      snprintf(cdir, sizeof(cdir), "%s/.gemini/config", tmp_home);
+      rmdir(cdir);
       snprintf(gdir, sizeof(gdir), "%s/.gemini", tmp_home);
       rmdir(gdir);
       rmdir(tmp_home);
