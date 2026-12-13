@@ -159,6 +159,24 @@ static void test_claude_token_is_fresh(void)
    printf("  test_claude_token_is_fresh: ok\n");
 }
 
+typedef struct
+{
+   char text[256];
+   char thinking[256];
+} stream_cap_t;
+
+static void cap_on_text(const char *s, void *ud)
+{
+   stream_cap_t *c = (stream_cap_t *)ud;
+   strncat(c->text, s, sizeof(c->text) - strlen(c->text) - 1);
+}
+
+static void cap_on_thinking(const char *s, void *ud)
+{
+   stream_cap_t *c = (stream_cap_t *)ud;
+   strncat(c->thinking, s, sizeof(c->thinking) - strlen(c->thinking) - 1);
+}
+
 static void test_gemini_token_and_stream_json(void)
 {
    const char *path = "test_gemini_creds.tmp";
@@ -252,6 +270,26 @@ static void test_gemini_token_and_stream_json(void)
    assert(st.prompt_tokens == 42 && st.completion_tokens == 11 && st.cached_tokens == 8);
    assert(st.response && strcmp(st.response, "Hello world!") == 0);
    gemini_headless_state_free(&st);
+
+   /* Live stream callbacks fire immediately on text_delta, thought_delta, and tool_call. */
+   stream_cap_t cap = {0};
+   gemini_headless_state_t live = {0};
+   live.on_text = cap_on_text;
+   live.on_thinking = cap_on_thinking;
+   live.stream_ctx = &cap;
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"thought_delta\":\"planning...\"}}",
+              &live) == 0);
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"step_update\",\"step_update\":{\"tool_call\":{\"name\":\"host_exec\"}}}",
+           &live) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"done\"}}", &live) == 0);
+   assert(strstr(cap.thinking, "planning...") != NULL);
+   assert(strstr(cap.thinking, "[host_exec]") != NULL);
+   assert(strcmp(cap.text, "done") == 0);
+   gemini_headless_state_free(&live);
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 

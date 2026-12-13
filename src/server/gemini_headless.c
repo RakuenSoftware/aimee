@@ -77,6 +77,8 @@ static int gemini_append_text(gemini_headless_state_t *st, const char *text)
    memcpy(st->response + st->response_len, text, add);
    st->response_len += add;
    st->response[st->response_len] = '\0';
+   if (st->on_text)
+      st->on_text(text, st->stream_ctx);
    return 0;
 }
 
@@ -178,12 +180,32 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             return -1;
          }
       }
+      const char *thought =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "thought_delta"));
+      if (!thought || !thought[0])
+         thought = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "thinking_delta"));
+      if (thought && thought[0] && st->on_thinking)
+         st->on_thinking(thought, st->stream_ctx);
       const char *step_type =
           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "step_type"));
-      if (cJSON_GetObjectItemCaseSensitive(su, "tool_call") != NULL ||
-          (step_type &&
-           (strstr(step_type, "tool") || strstr(step_type, "command") || strstr(step_type, "mcp"))))
+      const cJSON *tc = cJSON_GetObjectItemCaseSensitive(su, "tool_call");
+      if (tc != NULL || (step_type && (strstr(step_type, "tool") || strstr(step_type, "command") ||
+                                       strstr(step_type, "mcp"))))
+      {
          st->tool_calls++;
+         if (st->on_thinking)
+         {
+            const char *tname =
+                cJSON_IsObject(tc)
+                    ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "name"))
+                    : NULL;
+            if (!tname || !tname[0])
+               tname = step_type ? step_type : "tool";
+            char note[160];
+            snprintf(note, sizeof(note), "[%s]\n", tname);
+            st->on_thinking(note, st->stream_ctx);
+         }
+      }
    }
    else if (strcmp(kind, "message") == 0 || strcmp(kind, "assistant") == 0)
    {
@@ -486,6 +508,12 @@ static char *gemini_prompt_from_request(const aimee_request_t *req)
 
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 {
+   return gemini_headless_run_stream(cfg, NULL, out);
+}
+
+int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                               const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+{
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
@@ -656,6 +684,13 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    uint64_t deadline = gemini_mono_ms() + (uint64_t)timeout_ms;
 
    gemini_headless_state_t st = {0};
+   if (stream)
+   {
+      st.on_text = stream->on_text;
+      st.on_thinking = stream->on_thinking;
+      st.stream_ctx = stream->ctx;
+   }
+   uint64_t last_keepalive = gemini_mono_ms();
    char err_hint[512] = "";
    char *lbuf = NULL;
    size_t llen = 0, lcap = 0;
@@ -671,6 +706,11 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
          kill(pid, SIGKILL);
          break;
       }
+      if (stream && stream->on_keepalive && now - last_keepalive >= 5000u)
+      {
+         stream->on_keepalive(stream->ctx);
+         last_keepalive = now;
+      }
       int rem = (int)(deadline - now);
       if (rem > 500)
          rem = 500;
@@ -680,6 +720,7 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
          continue;
       if (pr <= 0)
          continue;
+      last_keepalive = gemini_mono_ms();
       char chunk[4096];
       ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
       if (n < 0)
