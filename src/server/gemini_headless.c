@@ -43,8 +43,9 @@ extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__(
 #include <time.h>
 #include <unistd.h>
 
-#define GEMINI_DEFAULT_TIMEOUT_MS 300000
-#define GEMINI_MAX_RESPONSE_BYTES (4u * 1024u * 1024u)
+#define GEMINI_DEFAULT_TIMEOUT_MS  300000
+#define GEMINI_MAX_TURN_TIMEOUT_MS 1800000
+#define GEMINI_MAX_RESPONSE_BYTES  (4u * 1024u * 1024u)
 
 static uint64_t gemini_mono_ms(void)
 {
@@ -199,6 +200,12 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
                 cJSON_IsObject(tc)
                     ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "name"))
                     : NULL;
+            if ((!tname || !tname[0]) && cJSON_IsObject(tc))
+               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "tool_name"));
+            if (!tname || !tname[0])
+               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "tool_name"));
+            if (!tname || !tname[0])
+               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "name"));
             if (!tname || !tname[0])
                tname = step_type ? step_type : "tool";
             char note[160];
@@ -680,8 +687,22 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    if (flags >= 0)
       fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
 
-   int timeout_ms = cfg->agent->timeout_ms > 0 ? cfg->agent->timeout_ms : GEMINI_DEFAULT_TIMEOUT_MS;
-   uint64_t deadline = gemini_mono_ms() + (uint64_t)timeout_ms;
+   /* `agy` runs an entire multi-step agentic loop inside a single turn, so
+    * treat the per-agent timeout as an *inactivity* deadline (reset whenever
+    * stdout produces progress) bounded by a generous 30-minute turn ceiling.
+    * Keep small explicit test timeouts (< 60s) verbatim. */
+   int idle_timeout_ms =
+       cfg->agent->timeout_ms > 0 ? cfg->agent->timeout_ms : GEMINI_DEFAULT_TIMEOUT_MS;
+   if (idle_timeout_ms >= 60000 && idle_timeout_ms < GEMINI_DEFAULT_TIMEOUT_MS)
+      idle_timeout_ms = GEMINI_DEFAULT_TIMEOUT_MS;
+   uint64_t max_turn_ms = (uint64_t)GEMINI_MAX_TURN_TIMEOUT_MS;
+   if ((uint64_t)idle_timeout_ms > max_turn_ms)
+      max_turn_ms = (uint64_t)idle_timeout_ms;
+   uint64_t start_ms = gemini_mono_ms();
+   uint64_t max_deadline = start_ms + max_turn_ms;
+   uint64_t deadline = start_ms + (uint64_t)idle_timeout_ms;
+   if (deadline > max_deadline)
+      deadline = max_deadline;
 
    gemini_headless_state_t st = {0};
    if (stream)
@@ -731,6 +752,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
       }
       if (n == 0)
          break;
+      {
+         uint64_t next_idle = gemini_mono_ms() + (uint64_t)idle_timeout_ms;
+         deadline = next_idle < max_deadline ? next_idle : max_deadline;
+      }
       if (llen + (size_t)n + 1 > lcap)
       {
          size_t ncap = lcap ? lcap * 2 : 8192;
@@ -817,7 +842,8 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
 
    if (timed_out)
    {
-      snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds", timeout_ms / 1000);
+      snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds",
+               (int)((gemini_mono_ms() - start_ms) / 1000u));
       gemini_headless_state_free(&st);
       return -1;
    }
