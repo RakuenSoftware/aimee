@@ -104,7 +104,7 @@ typedef struct
    unsigned long long revision_epoch;
 } aimee_context_meta_t;
 
-typedef struct
+typedef struct aimee_block
 {
    aimee_block_type_t type;
    aimee_context_meta_t context;
@@ -135,6 +135,11 @@ typedef struct
    char *tool_namespace;
    struct cJSON *tool_input;  /* owned */
    struct cJSON *tool_result; /* owned */
+   /* Canonical child blocks for multimodal TOOL_RESULT content (e.g. text +
+    * image/document parts), parsed at each frontend edge so wire-specific
+    * media JSON never leaks through the IR. Owned. */
+   struct aimee_block *tool_result_blocks;
+   int n_tool_result_blocks;
    /* Host-only immutable source receipt; canonical persistence, never provider bytes. */
    struct cJSON *tool_source; /* owned, TOOL_RESULT only */
    /* Canonical host provenance only. Never model wire or effect authority. */

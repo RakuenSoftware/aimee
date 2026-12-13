@@ -289,101 +289,6 @@ int openai_family_add_prompt_cache(cJSON *out, const aimee_request_t *request)
    return 0;
 }
 
-static cJSON *openai_render_tool_result_multimodal(const cJSON *arr)
-{
-   if (!arr || !cJSON_IsArray(arr))
-      return NULL;
-   int has_image = 0;
-   const cJSON *it = NULL;
-   cJSON_ArrayForEach(it, arr)
-   {
-      if (!cJSON_IsObject(it))
-         continue;
-      const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "type"));
-      if (t && (strcmp(t, "image") == 0 || strcmp(t, "image_url") == 0))
-      {
-         has_image = 1;
-         break;
-      }
-   }
-   if (!has_image)
-      return NULL;
-
-   cJSON *parts = cJSON_CreateArray();
-   if (!parts)
-      return NULL;
-   cJSON_ArrayForEach(it, arr)
-   {
-      if (!cJSON_IsObject(it))
-         continue;
-      const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "type"));
-      if (t && strcmp(t, "image_url") == 0)
-      {
-         cJSON_AddItemToArray(parts, cJSON_Duplicate(it, 1));
-      }
-      else if (t && strcmp(t, "image") == 0)
-      {
-         const cJSON *src = cJSON_GetObjectItemCaseSensitive(it, "source");
-         const char *stype =
-             cJSON_IsObject(src)
-                 ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "type"))
-                 : NULL;
-         const char *url = cJSON_IsObject(src)
-                               ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "url"))
-                               : NULL;
-         char *owned_url = NULL;
-         if (stype && strcmp(stype, "base64") == 0)
-         {
-            const char *mt =
-                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "media_type"));
-            const char *data = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "data"));
-            if (!mt || !mt[0])
-               mt = "image/png";
-            if (data && data[0])
-            {
-               size_t need = strlen(mt) + strlen(data) + 16;
-               owned_url = malloc(need);
-               if (owned_url)
-                  snprintf(owned_url, need, "data:%s;base64,%s", mt, data);
-               url = owned_url;
-            }
-         }
-         if (url && url[0])
-         {
-            cJSON *p = cJSON_CreateObject();
-            cJSON_AddStringToObject(p, "type", "image_url");
-            cJSON *iu = cJSON_AddObjectToObject(p, "image_url");
-            cJSON_AddStringToObject(iu, "url", url);
-            cJSON_AddItemToArray(parts, p);
-         }
-         free(owned_url);
-      }
-      else if (t && strcmp(t, "text") == 0)
-      {
-         const char *txt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "text"));
-         cJSON *p = cJSON_CreateObject();
-         cJSON_AddStringToObject(p, "type", "text");
-         cJSON_AddStringToObject(p, "text", txt ? txt : "");
-         cJSON_AddItemToArray(parts, p);
-      }
-      else
-      {
-         char *raw = cJSON_PrintUnformatted(it);
-         cJSON *p = cJSON_CreateObject();
-         cJSON_AddStringToObject(p, "type", "text");
-         cJSON_AddStringToObject(p, "text", raw ? raw : "");
-         free(raw);
-         cJSON_AddItemToArray(parts, p);
-      }
-   }
-   if (cJSON_GetArraySize(parts) == 0)
-   {
-      cJSON_Delete(parts);
-      return NULL;
-   }
-   return parts;
-}
-
 cJSON *openai_backend_build(const aimee_request_t *ir)
 {
    if (aimee_ir_request_admit(ir))
@@ -481,10 +386,18 @@ cJSON *openai_backend_build(const aimee_request_t *ir)
          cJSON *tm = cJSON_CreateObject();
          cJSON_AddStringToObject(tm, "role", "tool");
          cJSON_AddStringToObject(tm, "tool_call_id", b->tool_id ? b->tool_id : "");
-         cJSON *mm = openai_render_tool_result_multimodal(b->tool_result);
-         if (mm)
+         if (b->n_tool_result_blocks > 0)
          {
-            cJSON_AddItemToObject(tm, "content", mm);
+            aimee_message_t view = {.blocks = b->tool_result_blocks,
+                                    .n_blocks = b->n_tool_result_blocks};
+            cJSON *parts = openai_ir_render_content(&view);
+            if (!parts)
+            {
+               cJSON_Delete(tm);
+               cJSON_Delete(out);
+               return NULL;
+            }
+            cJSON_AddItemToObject(tm, "content", parts);
          }
          else
          {

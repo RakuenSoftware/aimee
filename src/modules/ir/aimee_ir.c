@@ -570,6 +570,16 @@ int aimee_ir_block_valid(const aimee_block_t *block)
    if ((block->tool_input && !aimee_ir_json_unique(block->tool_input)) ||
        (block->tool_result && !aimee_ir_json_unique(block->tool_result)))
       return 0;
+   if (block->n_tool_result_blocks < 0 || block->n_tool_result_blocks > AIMEE_IR_MAX_BLOCKS ||
+       (block->n_tool_result_blocks > 0 &&
+        (block->type != AIMEE_BLK_TOOL_RESULT || !block->tool_result_blocks)))
+      return 0;
+   for (int i = 0; i < block->n_tool_result_blocks; i++)
+   {
+      if (block->tool_result_blocks[i].type == AIMEE_BLK_TOOL_RESULT ||
+          !aimee_ir_block_valid(&block->tool_result_blocks[i]))
+         return 0;
+   }
    if (block->input_attachment && (block->type != AIMEE_BLK_TEXT ||
                                    !aimee_ir_input_attachment_shape_valid(block->input_attachment)))
       return 0;
@@ -603,6 +613,12 @@ void aimee_block_free_contents(aimee_block_t *b)
    free_str(b->tool_namespace);
    cJSON_Delete(b->tool_input);
    cJSON_Delete(b->tool_result);
+   if (b->tool_result_blocks)
+   {
+      for (int i = 0; i < b->n_tool_result_blocks; i++)
+         aimee_block_free_contents(&b->tool_result_blocks[i]);
+      free(b->tool_result_blocks);
+   }
    cJSON_Delete(b->tool_source);
    cJSON_Delete(b->input_attachment);
    free_str(b->media_type);
@@ -748,6 +764,8 @@ static int clone_json(cJSON **out, const cJSON *source)
    *out = source ? cJSON_Duplicate(source, 1) : NULL;
    return source && !*out ? -1 : 0;
 }
+static int clone_blocks(aimee_block_t **out, int *count, const aimee_block_t *source, int length);
+
 static int clone_block(aimee_block_t *out, const aimee_block_t *source)
 {
    *out = (aimee_block_t){.type = source->type,
@@ -766,6 +784,8 @@ static int clone_block(aimee_block_t *out, const aimee_block_t *source)
                   clone_string(&out->tool_namespace, source->tool_namespace) ||
                   clone_json(&out->tool_input, source->tool_input) ||
                   clone_json(&out->tool_result, source->tool_result) ||
+                  clone_blocks(&out->tool_result_blocks, &out->n_tool_result_blocks,
+                               source->tool_result_blocks, source->n_tool_result_blocks) ||
                   clone_json(&out->tool_source, source->tool_source) ||
                   clone_json(&out->input_attachment, source->input_attachment) ||
                   clone_string(&out->media_type, source->media_type) ||
@@ -1409,6 +1429,11 @@ static int block_eq(const aimee_block_t *a, const aimee_block_t *b)
       return str_eq(a->tool_id, b->tool_id) && str_eq(a->tool_name, b->tool_name) &&
              str_eq(a->tool_namespace, b->tool_namespace) && json_eq(a->tool_input, b->tool_input);
    case AIMEE_BLK_TOOL_RESULT:
+      if (a->n_tool_result_blocks != b->n_tool_result_blocks)
+         return 0;
+      for (int i = 0; i < a->n_tool_result_blocks; i++)
+         if (!block_eq(&a->tool_result_blocks[i], &b->tool_result_blocks[i]))
+            return 0;
       return str_eq(a->tool_id, b->tool_id) && a->tool_is_error == b->tool_is_error &&
              json_eq(a->tool_result, b->tool_result) && json_eq(a->tool_source, b->tool_source);
    case AIMEE_BLK_IMAGE:

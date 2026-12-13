@@ -72,6 +72,22 @@ int anthropic_ir_parse_tool(const cJSON *t, aimee_tool_t *out)
    return aimee_ir_tool_valid(out) ? 0 : -1;
 }
 
+static int parse_content(const cJSON *content, aimee_block_t **out, int *n);
+
+static int anthropic_array_has_media(const cJSON *arr)
+{
+   if (!arr || !cJSON_IsArray(arr))
+      return 0;
+   const cJSON *it = NULL;
+   cJSON_ArrayForEach(it, arr)
+   {
+      const char *t = ostr(it, "type");
+      if (t && (strcmp(t, "image") == 0 || strcmp(t, "document") == 0))
+         return 1;
+   }
+   return 0;
+}
+
 /* Parse one Anthropic content block into `b`. */
 void anthropic_ir_parse_block(const cJSON *el, aimee_block_t *b)
 {
@@ -116,7 +132,10 @@ void anthropic_ir_parse_block(const cJSON *el, aimee_block_t *b)
       const cJSON *iserr = cJSON_GetObjectItemCaseSensitive((cJSON *)el, "is_error");
       b->tool_is_error = (iserr && cJSON_IsTrue(iserr)) ? 1 : 0;
       const cJSON *content = cJSON_GetObjectItemCaseSensitive((cJSON *)el, "content");
-      b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
+      if (anthropic_array_has_media(content))
+         (void)parse_content(content, &b->tool_result_blocks, &b->n_tool_result_blocks);
+      else
+         b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
    }
    else if (strcmp(type, "image") == 0 || strcmp(type, "document") == 0)
    {

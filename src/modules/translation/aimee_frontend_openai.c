@@ -522,8 +522,31 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
             b->raw = cJSON_Duplicate(m, 1);
             b->tool_id = dupstr(ostr(m, "tool_call_id"));
             const char *tc = cJSON_IsString(content) ? content->valuestring : NULL;
-            b->tool_result =
-                tc ? cJSON_CreateString(tc) : (content ? cJSON_Duplicate(content, 1) : NULL);
+            int has_media = 0;
+            if (content && cJSON_IsArray(content))
+            {
+               const cJSON *it = NULL;
+               cJSON_ArrayForEach(it, content)
+               {
+                  const char *t = ostr(it, "type");
+                  if (t && (strcmp(t, "image_url") == 0 || strcmp(t, "file") == 0))
+                  {
+                     has_media = 1;
+                     break;
+                  }
+               }
+            }
+            if (has_media)
+            {
+               if (openai_ir_parse_content(content, &b->tool_result_blocks,
+                                           &b->n_tool_result_blocks) != 0)
+                  goto oom;
+            }
+            else
+            {
+               b->tool_result =
+                   tc ? cJSON_CreateString(tc) : (content ? cJSON_Duplicate(content, 1) : NULL);
+            }
             continue;
          }
          tool_run = -1; /* any non-tool message ends the run */

@@ -139,9 +139,21 @@ static cJSON *block_to_anthropic(const aimee_block_t *b, int preserve_cache)
       cJSON_AddStringToObject(el, "tool_use_id", b->tool_id ? b->tool_id : "");
       if (b->tool_is_error)
          cJSON_AddBoolToObject(el, "is_error", 1);
-      cJSON_AddItemToObject(el, "content",
-                            preserve_cache && b->tool_result ? cJSON_Duplicate(b->tool_result, 1)
-                                                             : tool_result_content(b->tool_result));
+      if (b->n_tool_result_blocks > 0)
+      {
+         cJSON *arr = cJSON_CreateArray();
+         for (int k = 0; k < b->n_tool_result_blocks; k++)
+            cJSON_AddItemToArray(arr,
+                                 block_to_anthropic(&b->tool_result_blocks[k], preserve_cache));
+         cJSON_AddItemToObject(el, "content", arr);
+      }
+      else
+      {
+         cJSON_AddItemToObject(el, "content",
+                               preserve_cache && b->tool_result
+                                   ? cJSON_Duplicate(b->tool_result, 1)
+                                   : tool_result_content(b->tool_result));
+      }
       break;
    case AIMEE_BLK_IMAGE:
    case AIMEE_BLK_DOCUMENT:
