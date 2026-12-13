@@ -319,8 +319,10 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON_AddStringToObject(req, "cmd", cmd);
       if (cwd && cwd[0])
          cJSON_AddStringToObject(req, "cwd", cwd);
-      if (cJSON_IsNumber(jt) && jt->valuedouble > 0)
-         cJSON_AddNumberToObject(req, "timeout_ms", jt->valuedouble);
+      double timeout_ms = (cJSON_IsNumber(jt) && jt->valuedouble > 0) ? jt->valuedouble : 120000.0;
+      if (timeout_ms > 300000.0)
+         timeout_ms = 300000.0;
+      cJSON_AddNumberToObject(req, "timeout_ms", timeout_ms);
       cJSON *resp = NULL;
       if (tx(tx_ctx, req, &resp) != 0 || !resp)
          return make_tool_result("host_exec failed: local host runner unavailable", 1);
