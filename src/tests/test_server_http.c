@@ -1619,6 +1619,15 @@ int main(void)
    assert(server_http_declared_status("{\"status\":\"error\",\"http_status\":404}") == 404);
    assert(server_http_declared_status("{\"status\":\"ok\"}") == 200);
 
+   extern int server_http_private_content_route(const char *path);
+   assert(!server_http_private_content_route("/v1/messages"));
+   assert(!server_http_private_content_route("/v1/chat/completions"));
+   assert(!server_http_private_content_route("/v1/responses"));
+   assert(!server_http_private_content_route("/v1/completions"));
+   assert(server_http_private_content_route("/v1/memory/store"));
+   assert(server_http_private_content_route("/v1/runs"));
+   assert(server_http_private_content_route("/v1/chat/stream"));
+
    server_error_kind_register_http_status_provider(recall_fault_status);
    assert(server_http_declared_status(
               "{\"status\":\"error\",\"kind\":\"protected_context_overflow\"}") == 413);
