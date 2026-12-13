@@ -198,6 +198,8 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       {
          snprintf(error, capacity, "%s",
                   cli_out.error[0] ? cli_out.error : "gemini headless execution failed");
+         if (options && options->native_error)
+            options->native_error(502, error, options->error_context);
          aimee_response_free(&cli_out.canonical_response);
          return -1;
       }
