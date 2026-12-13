@@ -45,12 +45,27 @@
 #include "ingress_preinject.h"
 #include "json_fluent.h"
 #include "log.h"
+#include "provider_cli_adapter.h"
 #include "server_http.h"
 #include "session_compact.h"
 #include "sse_parser.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+/* Standalone unit tests may link anthropic_http.o without gemini_headless.o. */
+extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+    __attribute__((weak));
+
+static int agent_uses_gemini_headless(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   if (strcmp(agent->auth_type, "gemini-oauth") == 0)
+      return 1;
+   return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
+          strcmp(agent->cli_kind, "gemini") == 0;
+}
 
 /* Apply the same standard `model` selector as OpenAI ingress. A concrete value
  * names one registered agent exactly; only `aimee`/empty uses the default. */
@@ -1413,6 +1428,50 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
    shadow_mirror_dispatch_admitted(&policy);
+   if (agent_uses_gemini_headless(ag))
+   {
+      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
+      if (!run_fn)
+      {
+         anthropic_stream_state_t state = {0};
+         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                .error_message = "gemini headless runtime is unavailable"};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         stream_status = 503;
+         goto cleanup;
+      }
+      provider_cli_cfg_t cli_cfg = {0};
+      agent_result_t cli_out = {0};
+      cli_cfg.agent = ag;
+      cli_cfg.canonical_request = &policy;
+      if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success ||
+          agent_response_govern(&cli_out.canonical_response, server_model_governance_enabled(),
+                                gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
+          gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0 ||
+          messages_emit_response(&cli_out.canonical_response, msg_id, model, emit, ctx) != 0)
+      {
+         anthropic_stream_state_t state = {0};
+         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                .error_message = cli_out.error[0]
+                                                     ? cli_out.error
+                                                     : "gemini headless execution failed"};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         stream_status = 502;
+      }
+      else
+      {
+         stream_status = 200;
+         if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
+            agent_ingress_record_cost(
+                ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
+                (int)cli_out.canonical_response.usage_in, (int)cli_out.canonical_response.usage_out,
+                (int)cli_out.canonical_response.usage_cache_write,
+                (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
+                cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+      }
+      aimee_response_free(&cli_out.canonical_response);
+      goto cleanup;
+   }
    if (delegate_build_url(driver, ag, url, sizeof(url)) != 0 ||
        native_beta_url(url, sizeof url, parity) ||
        agent_resolve_auth_headers(ag, auth, sizeof auth, extra, sizeof extra) != 0)
