@@ -7,6 +7,14 @@
 
 typedef struct
 {
+   void (*on_text)(const char *delta, void *ctx);
+   void (*on_thinking)(const char *delta, void *ctx);
+   void (*on_keepalive)(void *ctx);
+   void *ctx;
+} gemini_headless_stream_cb_t;
+
+typedef struct
+{
    char session_id[128];
    char model[128];
    char *response;
@@ -20,6 +28,9 @@ typedef struct
    int prompt_tokens;
    int completion_tokens;
    int cached_tokens;
+   void (*on_text)(const char *delta, void *ctx);
+   void (*on_thinking)(const char *delta, void *ctx);
+   void *stream_ctx;
 } gemini_headless_state_t;
 
 void gemini_headless_state_free(gemini_headless_state_t *st);
@@ -33,5 +44,11 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st);
  * Materializes Vault-sealed OAuth credentials into an ephemeral 0700 HOME
  * (scrubbed on exit) when auth_type is "gemini-oauth". Returns 0 on success. */
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out);
+
+/* Streaming variant: invokes `stream->on_text`, `stream->on_thinking`, and
+ * periodic `stream->on_keepalive` callbacks in real time as `agy` emits
+ * stream-json events. `stream` may be NULL. */
+int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                               const gemini_headless_stream_cb_t *stream, agent_result_t *out);
 
 #endif /* AIMEE_GEMINI_HEADLESS_H */

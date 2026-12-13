@@ -47,6 +47,7 @@
 #include "log.h"
 #include "provider_cli_adapter.h"
 #include "server_http.h"
+#include "gemini_headless.h"
 #include "session_compact.h"
 #include "sse_parser.h"
 #include <stdlib.h>
@@ -56,6 +57,9 @@
 /* Standalone unit tests may link anthropic_http.o without gemini_headless.o. */
 extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
     __attribute__((weak));
+extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                      const gemini_headless_stream_cb_t *stream,
+                                      agent_result_t *out) __attribute__((weak));
 
 static int agent_uses_gemini_headless(const agent_t *agent)
 {
@@ -1359,6 +1363,78 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
    return ir_status;
 }
 
+typedef struct
+{
+   anthropic_stream_state_t state;
+   const char *msg_id;
+   const char *model;
+   server_http_sse_event_emit emit;
+   void *emit_ctx;
+   int block_index;
+   int open_kind; /* 0 = none, 1 = thinking, 2 = text */
+} gemini_sse_ctx_t;
+
+static void gemini_sse_close_block(gemini_sse_ctx_t *gs)
+{
+   if (!gs || !gs->open_kind)
+      return;
+   aimee_delta_t stop = {.type = AIMEE_DELTA_BLOCK_STOP,
+                         .block_id = gs->block_index,
+                         .kind = gs->open_kind == 1 ? AIMEE_BLK_THINKING : AIMEE_BLK_TEXT};
+   (void)anthropic_delta_emit(&stop, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   gs->block_index++;
+   gs->open_kind = 0;
+}
+
+static void gemini_sse_on_thinking(const char *text, void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (!gs || !text || !text[0])
+      return;
+   if (gs->open_kind == 2)
+      gemini_sse_close_block(gs);
+   if (gs->open_kind != 1)
+   {
+      aimee_delta_t start = {
+          .type = AIMEE_DELTA_BLOCK_START, .block_id = gs->block_index, .kind = AIMEE_BLK_THINKING};
+      (void)anthropic_delta_emit(&start, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+      gs->open_kind = 1;
+   }
+   aimee_delta_t delta = {.type = AIMEE_DELTA_BLOCK_DELTA,
+                          .block_id = gs->block_index,
+                          .kind = AIMEE_BLK_THINKING,
+                          .text_delta = text};
+   (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+}
+
+static void gemini_sse_on_text(const char *text, void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (!gs || !text || !text[0])
+      return;
+   if (gs->open_kind == 1)
+      gemini_sse_close_block(gs);
+   if (gs->open_kind != 2)
+   {
+      aimee_delta_t start = {
+          .type = AIMEE_DELTA_BLOCK_START, .block_id = gs->block_index, .kind = AIMEE_BLK_TEXT};
+      (void)anthropic_delta_emit(&start, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+      gs->open_kind = 2;
+   }
+   aimee_delta_t delta = {.type = AIMEE_DELTA_BLOCK_DELTA,
+                          .block_id = gs->block_index,
+                          .kind = AIMEE_BLK_TEXT,
+                          .text_delta = text};
+   (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+}
+
+static void gemini_sse_on_keepalive(void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (gs && gs->emit)
+      gs->emit(gs->emit_ctx, "ping", "{\"type\":\"ping\"}");
+}
+
 static int messages_stream(const char *body, server_http_sse_event_emit emit, void *ctx)
 {
    cJSON *req = cJSON_Parse((body && body[0]) ? body : "{}");
@@ -1430,8 +1506,10 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
    shadow_mirror_dispatch_admitted(&policy);
    if (agent_uses_gemini_headless(ag))
    {
+      int (*const stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
+                             agent_result_t *) = gemini_headless_run_stream;
       int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
-      if (!run_fn)
+      if (!run_fn && !stream_fn)
       {
          anthropic_stream_state_t state = {0};
          aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
@@ -1444,11 +1522,65 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       agent_result_t cli_out = {0};
       cli_cfg.agent = ag;
       cli_cfg.canonical_request = &policy;
-      if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success ||
-          agent_response_govern(&cli_out.canonical_response, server_model_governance_enabled(),
-                                gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
-          gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0 ||
-          messages_emit_response(&cli_out.canonical_response, msg_id, model, emit, ctx) != 0)
+      if (stream_fn)
+      {
+         gemini_sse_ctx_t gs = {.msg_id = msg_id, .model = model, .emit = emit, .emit_ctx = ctx};
+         aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START};
+         (void)anthropic_delta_emit(&start, &gs.state, msg_id, model, emit, ctx);
+         gemini_headless_stream_cb_t gcb = {.on_text = gemini_sse_on_text,
+                                            .on_thinking = gemini_sse_on_thinking,
+                                            .on_keepalive = gemini_sse_on_keepalive,
+                                            .ctx = &gs};
+         int rc = stream_fn(&cli_cfg, &gcb, &cli_out);
+         gemini_sse_close_block(&gs);
+         if (rc != 0 || !cli_out.success)
+         {
+            aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                   .error_message = cli_out.error[0]
+                                                        ? cli_out.error
+                                                        : "gemini headless execution failed"};
+            anthropic_delta_emit(&error, &gs.state, msg_id, model, emit, ctx);
+            stream_status = 502;
+         }
+         else
+         {
+            cJSON *last = cJSON_CreateObject();
+            cJSON *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
+            cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
+            if (last && stop && usage)
+            {
+               cJSON_AddStringToObject(last, "type", "message_delta");
+               cJSON_AddStringToObject(stop, "stop_reason",
+                                       messages_stop_reason(&cli_out.canonical_response));
+               cJSON_AddNullToObject(stop, "stop_sequence");
+               cJSON_AddNumberToObject(usage, "output_tokens",
+                                       (double)cli_out.canonical_response.usage_out);
+               (void)messages_emit_json(emit, ctx, "message_delta", last);
+            }
+            else
+               cJSON_Delete(last);
+            cJSON *mstop = cJSON_CreateObject();
+            if (mstop)
+            {
+               cJSON_AddStringToObject(mstop, "type", "message_stop");
+               (void)messages_emit_json(emit, ctx, "message_stop", mstop);
+            }
+            stream_status = 200;
+            if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
+               agent_ingress_record_cost(
+                   ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
+                   (int)cli_out.canonical_response.usage_in,
+                   (int)cli_out.canonical_response.usage_out,
+                   (int)cli_out.canonical_response.usage_cache_write,
+                   (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
+                   cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+         }
+      }
+      else if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success ||
+               agent_response_govern(&cli_out.canonical_response, server_model_governance_enabled(),
+                                     gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
+               gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0 ||
+               messages_emit_response(&cli_out.canonical_response, msg_id, model, emit, ctx) != 0)
       {
          anthropic_stream_state_t state = {0};
          aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
