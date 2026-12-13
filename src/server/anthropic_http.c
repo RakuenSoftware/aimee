@@ -448,22 +448,26 @@ static int messages_estimate_tokens(const aimee_request_t *request);
  * window). Preserves recent turns and structured summary via session_compact(). */
 static void messages_compact_if_needed(aimee_request_t *request, const agent_t *agent)
 {
-   if (!request || !agent || request->n_messages < 6 || !session_compact_pressure ||
-       !session_compact)
+   int (*const pressure_fn)(int, int, int, const session_compact_config_t *) =
+       session_compact_pressure;
+   int (*const compact_fn)(cJSON *, const session_compact_config_t *, session_compact_result_t *) =
+       session_compact;
+   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+   if (!request || !agent || request->n_messages < 6 || !pressure_fn || !compact_fn)
       return;
    int ctx_window = agent->middleware.context_window;
-   if (ctx_window <= 0 && agent_declared_context_window)
-      ctx_window = agent_declared_context_window(agent);
+   if (ctx_window <= 0 && declared_ctx_fn)
+      ctx_window = declared_ctx_fn(agent);
    if (ctx_window <= 0)
       return;
    int est = messages_estimate_tokens(request);
-   if (est <= 0 || session_compact_pressure(est, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
+   if (est <= 0 || pressure_fn(est, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
       return;
    cJSON *history = aimee_ir_request_history_json(request);
    if (!history)
       return;
    session_compact_result_t sc = {0};
-   if (session_compact(history, NULL, &sc) == 0 && sc.compacted)
+   if (compact_fn(history, NULL, &sc) == 0 && sc.compacted)
    {
       if (aimee_ir_request_history_replace(request, history) == 0)
          LOG_INFO("anthropic_http", "compacted %s history (%d -> %d messages, est=%d, ctx=%d)",

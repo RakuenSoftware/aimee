@@ -16,6 +16,7 @@
 #include "../headers/log.h"
 #include "../headers/server_http.h"
 #include "../headers/request_context.h"
+#include "../headers/session_compact.h"
 #include "gateway_mutate_wire.h"
 #include "../vendor/headers/cJSON.h"
 
@@ -2286,7 +2287,8 @@ static void test_messages_gemini_oauth_uses_headless(void)
 static void test_messages_compacts_when_exceeding_context_window(void)
 {
    reset_capture();
-   g_driver = &g_openai_driver;
+   delegate_driver_t openai = {.name = "openai"};
+   g_driver = &openai;
    g_agent_context_window = 10; /* stub estimates 1 token/msg; 10 >= 80% of 10 */
    g_response_body = "{\"id\":\"chatcmpl-c\",\"choices\":[{\"message\":{\"role\":\"assistant\","
                      "\"content\":\"ok\"},\"finish_reason\":\"stop\"}],"
@@ -2325,7 +2327,7 @@ static void test_messages_compacts_when_exceeding_context_window(void)
    assert(cJSON_GetArraySize(sent_msgs) < 10);
    cJSON_Delete(sent);
    reset_capture();
-   g_driver = &g_anthropic_driver;
+   g_driver = NULL;
    PASS("messages_compacts_when_exceeding_context_window");
 }
 
