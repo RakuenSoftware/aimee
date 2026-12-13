@@ -304,6 +304,39 @@ int session_compact_estimate_tokens(cJSON *messages)
    return messages ? cJSON_GetArraySize(messages) : 0;
 }
 
+int session_compact_pressure(int prompt_tokens, int completion_tokens, int context_window,
+                             const session_compact_config_t *cfg)
+{
+   (void)cfg;
+   if (context_window <= 0)
+      return SESSION_PRESSURE_OK;
+   return ((long long)(prompt_tokens + completion_tokens) * 100 / context_window) >= 80
+              ? SESSION_PRESSURE_COMPACT
+              : SESSION_PRESSURE_OK;
+}
+
+int session_compact(cJSON *messages, const session_compact_config_t *cfg,
+                    session_compact_result_t *out)
+{
+   (void)cfg;
+   if (!cJSON_IsArray(messages))
+      return -1;
+   int before = cJSON_GetArraySize(messages);
+   if (before < 6)
+      return 0;
+   while (cJSON_GetArraySize(messages) > 4)
+      cJSON_DeleteItemFromArray(messages, 0);
+   if (out)
+   {
+      memset(out, 0, sizeof(*out));
+      out->compacted = 1;
+      out->messages_before = before;
+      out->messages_after = cJSON_GetArraySize(messages);
+      out->messages_removed = before - out->messages_after;
+   }
+   return 0;
+}
+
 void server_http_set_messages_handler(server_http_completion_fn fn)
 {
    (void)fn;
@@ -2254,7 +2287,7 @@ static void test_messages_compacts_when_exceeding_context_window(void)
 {
    reset_capture();
    g_driver = &g_openai_driver;
-   g_agent_context_window = 200; /* 80% threshold = 160 est tokens (~640 chars) */
+   g_agent_context_window = 10; /* stub estimates 1 token/msg; 10 >= 80% of 10 */
    g_response_body = "{\"id\":\"chatcmpl-c\",\"choices\":[{\"message\":{\"role\":\"assistant\","
                      "\"content\":\"ok\"},\"finish_reason\":\"stop\"}],"
                      "\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":2}}";

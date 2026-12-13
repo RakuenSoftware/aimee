@@ -62,6 +62,10 @@ extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
 extern int agent_declared_context_window(const agent_t *agent) __attribute__((weak));
+extern int session_compact_pressure(int prompt_tokens, int completion_tokens, int context_window,
+                                    const session_compact_config_t *cfg) __attribute__((weak));
+extern int session_compact(cJSON *messages, const session_compact_config_t *cfg,
+                           session_compact_result_t *out) __attribute__((weak));
 
 static int agent_uses_gemini_headless(const agent_t *agent)
 {
@@ -444,7 +448,8 @@ static int messages_estimate_tokens(const aimee_request_t *request);
  * window). Preserves recent turns and structured summary via session_compact(). */
 static void messages_compact_if_needed(aimee_request_t *request, const agent_t *agent)
 {
-   if (!request || !agent || request->n_messages < 6)
+   if (!request || !agent || request->n_messages < 6 || !session_compact_pressure ||
+       !session_compact)
       return;
    int ctx_window = agent->middleware.context_window;
    if (ctx_window <= 0 && agent_declared_context_window)
