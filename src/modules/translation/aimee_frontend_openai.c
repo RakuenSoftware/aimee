@@ -1,6 +1,7 @@
 /* OpenAI Chat request admission and canonical Chat/Responses client output.
  * Native JSON/SSE is rendered only at these translation boundaries. */
 #include <aimee/translation/aimee_frontend.h>
+#include "tool_result_ir.h"
 
 #include "cJSON.h"
 
@@ -521,9 +522,39 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
             b->type = AIMEE_BLK_TOOL_RESULT;
             b->raw = cJSON_Duplicate(m, 1);
             b->tool_id = dupstr(ostr(m, "tool_call_id"));
-            const char *tc = cJSON_IsString(content) ? content->valuestring : NULL;
-            b->tool_result =
-                tc ? cJSON_CreateString(tc) : (content ? cJSON_Duplicate(content, 1) : NULL);
+            int has_media = 0;
+            if (content && cJSON_IsArray(content))
+            {
+               const cJSON *it = NULL;
+               cJSON_ArrayForEach(it, content)
+               {
+                  const char *t = ostr(it, "type");
+                  if (t && (strcmp(t, "image_url") == 0 || strcmp(t, "file") == 0))
+                  {
+                     has_media = 1;
+                     break;
+                  }
+               }
+            }
+            if (has_media)
+            {
+               aimee_block_t *children = NULL;
+               int n_children = 0;
+               if (openai_ir_parse_content(content, &children, &n_children) != 0)
+                  goto oom;
+               b->tool_result = tool_result_ir_encode(children, n_children);
+               for (int k = 0; k < n_children; k++)
+                  aimee_block_free_contents(&children[k]);
+               free(children);
+            }
+            else if (content && cJSON_IsString(content))
+            {
+               b->tool_result = cJSON_CreateString(content->valuestring);
+            }
+            else
+            {
+               b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
+            }
             continue;
          }
          tool_run = -1; /* any non-tool message ends the run */

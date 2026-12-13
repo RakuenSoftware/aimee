@@ -5,6 +5,7 @@
  * applied per the tool_result-grouping ruling in the follow-up; this covers
  * system-lowering, text/tool_use, tool definitions, params, and response parse. */
 #include <aimee/translation/aimee_backend.h>
+#include "tool_result_ir.h"
 #include <aimee/translation/aimee_frontend.h>
 
 #include "cJSON.h"
@@ -386,13 +387,35 @@ cJSON *openai_backend_build(const aimee_request_t *ir)
          cJSON *tm = cJSON_CreateObject();
          cJSON_AddStringToObject(tm, "role", "tool");
          cJSON_AddStringToObject(tm, "tool_call_id", b->tool_id ? b->tool_id : "");
-         char *content = NULL;
-         if (b->tool_result && cJSON_IsString(b->tool_result))
-            content = strdup(b->tool_result->valuestring);
-         else if (b->tool_result)
-            content = cJSON_PrintUnformatted(b->tool_result);
-         cJSON_AddStringToObject(tm, "content", content ? content : "");
-         free(content);
+         int emitted_mm = 0;
+         aimee_message_t view = {0};
+         if (tool_result_ir_decode(b->tool_result, &view) == 0 && view.n_blocks > 0)
+         {
+            cJSON *parts = openai_ir_render_content(&view);
+            aimee_message_free(&view);
+            if (!parts)
+            {
+               cJSON_Delete(tm);
+               cJSON_Delete(out);
+               return NULL;
+            }
+            cJSON_AddItemToObject(tm, "content", parts);
+            emitted_mm = 1;
+         }
+         else
+         {
+            aimee_message_free(&view);
+         }
+         if (!emitted_mm)
+         {
+            char *content = NULL;
+            if (b->tool_result && cJSON_IsString(b->tool_result))
+               content = strdup(b->tool_result->valuestring);
+            else if (b->tool_result)
+               content = cJSON_PrintUnformatted(b->tool_result);
+            cJSON_AddStringToObject(tm, "content", content ? content : "");
+            free(content);
+         }
          cJSON_AddItemToArray(msgs, tm);
       }
       if (n_other == 0 && im->n_blocks > 0)
