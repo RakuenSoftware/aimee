@@ -478,7 +478,8 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
    if (!buf)
       return;
 
-   char *hdr_end = NULL;
+   size_t hdr_end_off = 0;
+   int have_hdr = 0;
    size_t content_len = 0;
    for (;;)
    {
@@ -504,13 +505,15 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
       }
       len += (size_t)n;
       buf[len] = '\0';
-      if (!hdr_end)
+      if (!have_hdr)
       {
-         hdr_end = strstr(buf, "\r\n\r\n");
-         if (hdr_end)
+         const char *found = strstr(buf, "\r\n\r\n");
+         if (found)
          {
-            const char *cl = bridge_find_header(buf, hdr_end, "\r\nContent-Length:");
-            if (cl && cl < hdr_end)
+            have_hdr = 1;
+            hdr_end_off = (size_t)(found - buf);
+            const char *cl = bridge_find_header(buf, found, "\r\nContent-Length:");
+            if (cl && cl < found)
                content_len = (size_t)strtoull(cl + 17, NULL, 10);
             if (content_len > BRIDGE_MAX_BODY)
             {
@@ -520,14 +523,15 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
             }
          }
       }
-      if (hdr_end && (len - (size_t)((hdr_end + 4) - buf)) >= content_len)
+      if (have_hdr && (len - (hdr_end_off + 4u)) >= content_len)
          break;
    }
-   if (!hdr_end)
+   if (!have_hdr)
    {
       free(buf);
       return;
    }
+   const char *hdr_end = buf + hdr_end_off;
 
    /* Verify Authorization: Bearer <bridge->token>. */
    char expected_auth[128];
