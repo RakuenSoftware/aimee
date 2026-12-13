@@ -97,11 +97,13 @@ char *http_read_body(int fd, const char *prefix, int prefix_len, int declared, i
    return body;
 }
 
-/* Intake policy selects middleware, not additional routes. */
+/* Intake policy selects middleware, not additional routes.
+ * Model-API proxy frontends (/v1/messages, /v1/chat/completions, /v1/responses,
+ * /v1/completions) must never rewrite caller or tool-result inputs with
+ * [[vault:v1:...]] placeholders — doing so corrupts source files and SPDX
+ * headers read by coding agents and written back to disk. */
 int server_http_private_content_route(const char *path)
 {
-   return path && (!strncmp(path, "/v1/memory/", 11) || !strncmp(path, "/v1/chat", 8) ||
-                   !strcmp(path, "/v1/runs") || !strcmp(path, "/v1/responses") ||
-                   !strcmp(path, "/v1/messages") || !strcmp(path, "/v1/completions") ||
-                   !strcmp(path, "/v1/chat/completions"));
+   return path && (!strncmp(path, "/v1/memory/", 11) || !strcmp(path, "/v1/runs") ||
+                   !strcmp(path, "/v1/chat/stream"));
 }
