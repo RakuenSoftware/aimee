@@ -629,7 +629,9 @@ const char *cli_workspace_proxy_runner_channel(void)
 
 int cli_workspace_proxy_runner_start(void)
 {
-   if (g_proxy_runner_active || !cli_v1_has_remote_endpoint())
+   const char *no_runner = getenv("AIMEE_NO_PROXY_RUNNER");
+   if ((no_runner && no_runner[0] && strcmp(no_runner, "0") != 0) || g_proxy_runner_active ||
+       !cli_v1_has_remote_endpoint())
       return 0;
    char *endpoint = cli_v1_client_endpoint();
    char *bearer = endpoint ? cli_v1_client_bearer() : NULL;

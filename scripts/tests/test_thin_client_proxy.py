@@ -162,7 +162,8 @@ class ThinClientProxyTest(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("AIMEE_", "OPENAI_", "ANTHROPIC_", "OPENCODE_"))}
         self.env.update(AIMEE_HOME=str(self.root), AIMEE_NO_CLIENT_INTEGRATIONS="1",
-                        AIMEE_PROXY_TOKEN="local-test-secret", AIMEE_SERVER_TOKEN="remote-test-secret")
+                        AIMEE_PROXY_TOKEN="local-test-secret", AIMEE_SERVER_TOKEN="remote-test-secret",
+                       AIMEE_NO_PROXY_RUNNER="1")
         self.env["CODEX_HOME"] = str(self.root / "codex-home")
         self.env["HOME"] = str(self.root)
         Path(self.env["CODEX_HOME"]).mkdir()

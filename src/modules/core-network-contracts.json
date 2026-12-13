@@ -261,6 +261,23 @@
           "count": 1
         }
       ]
+    },
+    {
+      "id": "gemini-host-bridge-loopback",
+      "owner": "server provider-cli host bridge",
+      "direction": "local",
+      "purpose": "ephemeral per-turn 127.0.0.1 MCP listener forwarding agy tool calls over the caller's workspace reverse channel",
+      "destination_constraint": "INADDR_LOOPBACK (127.0.0.1:0) only; bound and torn down within a single gemini_headless_run turn",
+      "credential_constraint": "random per-turn 128-bit Bearer token verified in constant time; never reuses vault or client secrets",
+      "audit_disposition": "forwarded operations execute through ws_runner_queue_transport on the caller-attested X-Aimee-Runner channel",
+      "review_boundary": "changes require Runtime Security and workspace-resource-plane review",
+      "matches": [
+        {
+          "primitive": "inet_socket",
+          "path": "src/server/gemini_host_bridge.c",
+          "count": 1
+        }
+      ]
     }
   ]
 }

@@ -406,6 +406,17 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
    return make_tool_result("unknown tool", 1);
 }
 
+static const char *bridge_find_header(const char *buf, const char *hdr_end, const char *prefix)
+{
+   size_t plen = strlen(prefix);
+   for (const char *p = buf; p + plen <= hdr_end; p++)
+   {
+      if (strncasecmp(p, prefix, plen) == 0)
+         return p;
+   }
+   return NULL;
+}
+
 static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
 {
    struct timeval tv = {.tv_sec = 5, .tv_usec = 0};
@@ -448,7 +459,7 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
          hdr_end = strstr(buf, "\r\n\r\n");
          if (hdr_end)
          {
-            const char *cl = strcasestr(buf, "\r\nContent-Length:");
+            const char *cl = bridge_find_header(buf, hdr_end, "\r\nContent-Length:");
             if (cl && cl < hdr_end)
                content_len = (size_t)strtoull(cl + 17, NULL, 10);
             if (content_len > BRIDGE_MAX_BODY)
@@ -472,7 +483,7 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
    char expected_auth[128];
    snprintf(expected_auth, sizeof(expected_auth), "Bearer %s", bridge->token);
    int authed = 0;
-   const char *auth = strcasestr(buf, "\r\nAuthorization:");
+   const char *auth = bridge_find_header(buf, hdr_end, "\r\nAuthorization:");
    if (auth && auth < hdr_end)
    {
       auth += 16;

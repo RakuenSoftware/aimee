@@ -346,7 +346,11 @@ static void test_gemini_host_bridge(void)
    assert(bridge.active && bridge.port > 0 && bridge.token[0] != '\0');
 
    /* Write mcp_config.json into a temp HOME and verify its contents. */
-   char tmp[] = "/tmp/test-gem-bridge-XXXXXX";
+   const char *tmpdir = getenv("TMPDIR");
+   if (!tmpdir || !tmpdir[0])
+      tmpdir = ".";
+   char tmp[512];
+   snprintf(tmp, sizeof(tmp), "%s/test-gem-bridge-XXXXXX", tmpdir);
    assert(mkdtemp(tmp) != NULL);
    char cfg_path[512] = "";
    assert(gemini_host_bridge_write_mcp_config(&bridge, tmp, cfg_path, sizeof(cfg_path)) == 0);
@@ -392,21 +396,21 @@ static void test_gemini_host_bridge(void)
    bridge_http_post(bridge.port, bridge.token,
                     "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
                     "\"params\":{\"name\":\"host_read_file\",\"arguments\":"
-                    "{\"path\":\"/tmp/a.txt\"}}}",
+                    "{\"path\":\"/workspace/a.txt\"}}}",
                     resp, sizeof(resp));
    assert(strcmp(ctx.last_op, "read_all") == 0 && strstr(resp, "file-body") != NULL);
 
    bridge_http_post(bridge.port, bridge.token,
                     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\","
                     "\"params\":{\"name\":\"host_write_file\",\"arguments\":"
-                    "{\"path\":\"/tmp/b.txt\",\"content\":\"hi\"}}}",
+                    "{\"path\":\"/workspace/b.txt\",\"content\":\"hi\"}}}",
                     resp, sizeof(resp));
    assert(strcmp(ctx.last_op, "write_all") == 0 && strcmp(ctx.last_data, "aGk=") == 0);
 
    bridge_http_post(bridge.port, bridge.token,
                     "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\","
                     "\"params\":{\"name\":\"host_list_dir\",\"arguments\":"
-                    "{\"path\":\"/tmp\"}}}",
+                    "{\"path\":\"/workspace\"}}}",
                     resp, sizeof(resp));
    assert(strcmp(ctx.last_op, "list") == 0 && strstr(resp, "README.md") != NULL);
 
