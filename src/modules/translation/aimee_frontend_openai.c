@@ -1,5 +1,6 @@
 /* OpenAI Chat request admission and canonical Chat/Responses client output.
  * Native JSON/SSE is rendered only at these translation boundaries. */
+#include <aimee/ir/session_event.h>
 #include <aimee/translation/aimee_frontend.h>
 
 #include "cJSON.h"
@@ -521,7 +522,6 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
             b->type = AIMEE_BLK_TOOL_RESULT;
             b->raw = cJSON_Duplicate(m, 1);
             b->tool_id = dupstr(ostr(m, "tool_call_id"));
-            const char *tc = cJSON_IsString(content) ? content->valuestring : NULL;
             int has_media = 0;
             if (content && cJSON_IsArray(content))
             {
@@ -538,14 +538,23 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
             }
             if (has_media)
             {
-               if (openai_ir_parse_content(content, &b->tool_result_blocks,
-                                           &b->n_tool_result_blocks) != 0)
+               aimee_block_t *children = NULL;
+               int n_children = 0;
+               if (openai_ir_parse_content(content, &children, &n_children) != 0)
                   goto oom;
+               aimee_message_t view = {.role = "tool", .blocks = children, .n_blocks = n_children};
+               b->tool_result = aimee_ir_message_json(&view);
+               for (int k = 0; k < n_children; k++)
+                  aimee_block_free_contents(&children[k]);
+               free(children);
+            }
+            else if (content && cJSON_IsString(content))
+            {
+               b->tool_result = cJSON_CreateString(content->valuestring);
             }
             else
             {
-               b->tool_result =
-                   tc ? cJSON_CreateString(tc) : (content ? cJSON_Duplicate(content, 1) : NULL);
+               b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
             }
             continue;
          }

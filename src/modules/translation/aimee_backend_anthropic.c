@@ -1,6 +1,7 @@
 /* aimee_backend_anthropic.c -- IR <-> Anthropic Messages API (upstream provider).
  * The IR is Anthropic-shaped by design, so this is the most direct mapping; the
  * OpenAI/Responses backends convert the same IR to their wire. See aimee_backend.h. */
+#include <aimee/ir/session_event.h>
 #include <aimee/translation/aimee_backend.h>
 #include <aimee/translation/aimee_frontend.h>
 
@@ -139,13 +140,23 @@ static cJSON *block_to_anthropic(const aimee_block_t *b, int preserve_cache)
       cJSON_AddStringToObject(el, "tool_use_id", b->tool_id ? b->tool_id : "");
       if (b->tool_is_error)
          cJSON_AddBoolToObject(el, "is_error", 1);
-      if (b->n_tool_result_blocks > 0)
+      if (cJSON_IsObject(b->tool_result) &&
+          cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(b->tool_result, "blocks")))
       {
-         cJSON *arr = cJSON_CreateArray();
-         for (int k = 0; k < b->n_tool_result_blocks; k++)
-            cJSON_AddItemToArray(arr,
-                                 block_to_anthropic(&b->tool_result_blocks[k], preserve_cache));
-         cJSON_AddItemToObject(el, "content", arr);
+         aimee_message_t view = {0};
+         if (aimee_ir_message_parse(b->tool_result, &view) == 0 && view.n_blocks > 0)
+         {
+            cJSON *arr = cJSON_CreateArray();
+            for (int k = 0; k < view.n_blocks; k++)
+               cJSON_AddItemToArray(arr, block_to_anthropic(&view.blocks[k], preserve_cache));
+            cJSON_AddItemToObject(el, "content", arr);
+            aimee_message_free(&view);
+         }
+         else
+         {
+            aimee_message_free(&view);
+            cJSON_AddItemToObject(el, "content", tool_result_content(b->tool_result));
+         }
       }
       else
       {

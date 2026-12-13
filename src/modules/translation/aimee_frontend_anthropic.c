@@ -1,5 +1,6 @@
 /* aimee_frontend_anthropic.c -- Anthropic Messages API (/v1/messages) <-> IR.
  * Parse only in this slice; render lands with the response path. See aimee_frontend.h. */
+#include <aimee/ir/session_event.h>
 #include <aimee/translation/aimee_frontend.h>
 #include <aimee/translation/aimee_backend.h>
 
@@ -133,7 +134,20 @@ void anthropic_ir_parse_block(const cJSON *el, aimee_block_t *b)
       b->tool_is_error = (iserr && cJSON_IsTrue(iserr)) ? 1 : 0;
       const cJSON *content = cJSON_GetObjectItemCaseSensitive((cJSON *)el, "content");
       if (anthropic_array_has_media(content))
-         (void)parse_content(content, &b->tool_result_blocks, &b->n_tool_result_blocks);
+      {
+         aimee_block_t *children = NULL;
+         int n_children = 0;
+         if (parse_content(content, &children, &n_children) == 0 && n_children > 0)
+         {
+            aimee_message_t view = {.role = "tool", .blocks = children, .n_blocks = n_children};
+            b->tool_result = aimee_ir_message_json(&view);
+            for (int k = 0; k < n_children; k++)
+               aimee_block_free_contents(&children[k]);
+            free(children);
+         }
+         else
+            b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
+      }
       else
          b->tool_result = content ? cJSON_Duplicate(content, 1) : NULL;
    }

@@ -4,6 +4,7 @@
  * NOTE (Slice 2): TOOL_RESULT blocks -> OpenAI role:"tool" messages (the split) are
  * applied per the tool_result-grouping ruling in the follow-up; this covers
  * system-lowering, text/tool_use, tool definitions, params, and response parse. */
+#include <aimee/ir/session_event.h>
 #include <aimee/translation/aimee_backend.h>
 #include <aimee/translation/aimee_frontend.h>
 
@@ -386,20 +387,30 @@ cJSON *openai_backend_build(const aimee_request_t *ir)
          cJSON *tm = cJSON_CreateObject();
          cJSON_AddStringToObject(tm, "role", "tool");
          cJSON_AddStringToObject(tm, "tool_call_id", b->tool_id ? b->tool_id : "");
-         if (b->n_tool_result_blocks > 0)
+         int emitted_mm = 0;
+         if (cJSON_IsObject(b->tool_result) &&
+             cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(b->tool_result, "blocks")))
          {
-            aimee_message_t view = {.blocks = b->tool_result_blocks,
-                                    .n_blocks = b->n_tool_result_blocks};
-            cJSON *parts = openai_ir_render_content(&view);
-            if (!parts)
+            aimee_message_t view = {0};
+            if (aimee_ir_message_parse(b->tool_result, &view) == 0 && view.n_blocks > 0)
             {
-               cJSON_Delete(tm);
-               cJSON_Delete(out);
-               return NULL;
+               cJSON *parts = openai_ir_render_content(&view);
+               aimee_message_free(&view);
+               if (!parts)
+               {
+                  cJSON_Delete(tm);
+                  cJSON_Delete(out);
+                  return NULL;
+               }
+               cJSON_AddItemToObject(tm, "content", parts);
+               emitted_mm = 1;
             }
-            cJSON_AddItemToObject(tm, "content", parts);
+            else
+            {
+               aimee_message_free(&view);
+            }
          }
-         else
+         if (!emitted_mm)
          {
             char *content = NULL;
             if (b->tool_result && cJSON_IsString(b->tool_result))

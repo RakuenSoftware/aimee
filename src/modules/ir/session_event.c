@@ -156,20 +156,6 @@ cJSON *aimee_ir_block_json(const aimee_block_t *block)
            add_copy(out, "content", block->tool_result) &&
            add_copy(out, "tool_source", block->tool_source) &&
            cJSON_AddBoolToObject(out, "is_error", block->tool_is_error) != NULL;
-      if (ok && block->n_tool_result_blocks > 0)
-      {
-         cJSON *arr = cJSON_AddArrayToObject(out, "blocks");
-         ok = arr != NULL;
-         for (int i = 0; ok && i < block->n_tool_result_blocks; i++)
-         {
-            cJSON *child = aimee_ir_block_json(&block->tool_result_blocks[i]);
-            if (!child || !cJSON_AddItemToArray(arr, child))
-            {
-               cJSON_Delete(child);
-               ok = 0;
-            }
-         }
-      }
       break;
    case AIMEE_BLK_IMAGE:
    case AIMEE_BLK_DOCUMENT:
@@ -350,32 +336,7 @@ static int parse_block(const cJSON *json, aimee_block_t *out)
       out->tool_is_error = cJSON_IsTrue(value);
       value = cJSON_GetObjectItemCaseSensitive(json, "content");
       out->tool_result = value ? cJSON_Duplicate(value, 1) : NULL;
-      if ((source && !cJSON_IsString(value)) || (value && !out->tool_result))
-         return -1;
-      {
-         const cJSON *blocks = cJSON_GetObjectItemCaseSensitive(json, "blocks");
-         if (blocks)
-         {
-            if (!cJSON_IsArray(blocks))
-               return -1;
-            int nb = cJSON_GetArraySize(blocks);
-            if (nb < 0 || nb > AIMEE_IR_MAX_BLOCKS)
-               return -1;
-            if (nb > 0)
-            {
-               out->tool_result_blocks = calloc((size_t)nb, sizeof *out->tool_result_blocks);
-               if (!out->tool_result_blocks)
-                  return -1;
-               for (int i = 0; i < nb; i++)
-               {
-                  out->n_tool_result_blocks = i + 1;
-                  if (parse_block(cJSON_GetArrayItem(blocks, i), &out->tool_result_blocks[i]))
-                     return -1;
-               }
-            }
-         }
-      }
-      return 0;
+      return (source && !cJSON_IsString(value)) || (value && !out->tool_result) ? -1 : 0;
    case AIMEE_BLK_IMAGE:
    case AIMEE_BLK_DOCUMENT:
       return read_string(json, "media_type", &out->media_type, 0) ||
