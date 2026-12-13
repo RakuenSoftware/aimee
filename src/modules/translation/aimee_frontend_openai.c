@@ -1,7 +1,7 @@
 /* OpenAI Chat request admission and canonical Chat/Responses client output.
  * Native JSON/SSE is rendered only at these translation boundaries. */
-#include <aimee/ir/session_event.h>
 #include <aimee/translation/aimee_frontend.h>
+#include "tool_result_ir.h"
 
 #include "cJSON.h"
 
@@ -542,8 +542,7 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
                int n_children = 0;
                if (openai_ir_parse_content(content, &children, &n_children) != 0)
                   goto oom;
-               aimee_message_t view = {.role = "tool", .blocks = children, .n_blocks = n_children};
-               b->tool_result = aimee_ir_message_json(&view);
+               b->tool_result = tool_result_ir_encode(children, n_children);
                for (int k = 0; k < n_children; k++)
                   aimee_block_free_contents(&children[k]);
                free(children);
