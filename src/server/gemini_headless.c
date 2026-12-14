@@ -613,7 +613,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
              "filesystem. To run shell commands (including git, aimee, builds, tests) or "
              "read/write/list files in the user's repository, ALWAYS use the `host` MCP "
              "tools (`host_exec`, `host_read_file`, `host_write_file`, `host_list_dir`) "
-             "instead of local container tools.\n\n";
+             "instead of local container tools. During multi-step tasks, write a brief "
+             "1-sentence progress update to the user between major milestones (e.g. after "
+             "inspecting code, applying edits, running tests, or opening/merging a PR) "
+             "so they can follow your progress.\n\n";
          size_t need = sizeof(host_note) + strlen(prompt);
          bridged_prompt = malloc(need);
          if (bridged_prompt)

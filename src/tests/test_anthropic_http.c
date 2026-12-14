@@ -1561,7 +1561,7 @@ static void test_messages_stream_openai_family_translates(void)
    assert(strcmp(cap.events[0], "message_start") == 0);
    assert(!strcmp(cap.events[cap.count - 1], "message_stop"));
    assert(!g_provider_emits); /* No fabricated initial usage before terminal observation. */
-   assert(strstr(cap.data[0], "\"input_tokens\":20") &&
+   assert(strstr(cap.data[0], "\"input_tokens\":8") &&
           strstr(cap.data[0], "\"cache_read_input_tokens\":12"));
    assert(strstr(cap.data[cap.count - 2], "\"output_tokens\":2"));
    cJSON_Delete(sent);
@@ -2284,51 +2284,29 @@ static void test_messages_gemini_oauth_uses_headless(void)
    PASS("messages_gemini_oauth_uses_headless");
 }
 
-static void test_messages_compacts_when_exceeding_context_window(void)
+static void test_messages_returns_400_prompt_too_long_on_overflow(void)
 {
    reset_capture();
    delegate_driver_t openai = {.name = "openai"};
    g_driver = &openai;
-   g_agent_context_window = 10; /* stub estimates 1 token/msg; 10 >= 80% of 10 */
-   g_response_body = "{\"id\":\"chatcmpl-c\",\"choices\":[{\"message\":{\"role\":\"assistant\","
-                     "\"content\":\"ok\"},\"finish_reason\":\"stop\"}],"
-                     "\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":2}}";
-
-   /* Build a 10-message conversation well above 160 estimated tokens. */
-   cJSON *req = cJSON_CreateObject();
-   cJSON_AddStringToObject(req, "model", "primary");
-   cJSON_AddNumberToObject(req, "max_tokens", 32);
-   cJSON *msgs = cJSON_AddArrayToObject(req, "messages");
-   char filler[260];
-   memset(filler, 'a', 250);
-   filler[250] = '\0';
-   for (int i = 0; i < 10; i++)
-   {
-      cJSON *m = cJSON_CreateObject();
-      cJSON_AddStringToObject(m, "role", (i % 2 == 0) ? "user" : "assistant");
-      char text[300];
-      snprintf(text, sizeof(text), "turn-%d %s", i, filler);
-      cJSON_AddStringToObject(m, "content", text);
-      cJSON_AddItemToArray(msgs, m);
-   }
-   char *body = cJSON_PrintUnformatted(req);
-   cJSON_Delete(req);
-   assert(body != NULL);
+   g_agent_context_window = 262144;
+   g_response_status = 400;
+   g_response_body =
+       "{\"error\":{\"message\":\"This model's maximum context length is 262144 tokens: "
+       "the request (265526 tokens) exceeds the available context size (262144 tokens)\","
+       "\"type\":\"invalid_request_error\",\"code\":\"context_length_exceeded\","
+       "\"n_prompt_tokens\":265526,\"n_ctx\":262144}}";
 
    char response[4096];
-   assert(messages_buffered(body, response, sizeof response) == 200);
-   free(body);
-   assert(g_last_body != NULL);
-   cJSON *sent = cJSON_Parse(g_last_body);
-   assert(sent != NULL);
-   const cJSON *sent_msgs = cJSON_GetObjectItemCaseSensitive(sent, "messages");
-   assert(cJSON_IsArray(sent_msgs));
-   /* Compaction must have shrunk the 10-message history before dispatch. */
-   assert(cJSON_GetArraySize(sent_msgs) < 10);
-   cJSON_Delete(sent);
+   int st = messages_buffered("{\"model\":\"primary\",\"max_tokens\":32,"
+                              "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                              response, sizeof response);
+   assert(st == 400);
+   assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
+   assert(strstr(response, "prompt is too long: 265526 tokens > 262144 maximum") != NULL);
    reset_capture();
    g_driver = NULL;
-   PASS("messages_compacts_when_exceeding_context_window");
+   PASS("messages_returns_400_prompt_too_long_on_overflow");
 }
 
 static void test_messages_tokcal_and_headroom(void)
@@ -2406,7 +2384,7 @@ int main(void)
    test_messages_buffered_rejects_missing_messages();
    test_anthropic_safeguards_passthrough();
    test_messages_gemini_oauth_uses_headless();
-   test_messages_compacts_when_exceeding_context_window();
+   test_messages_returns_400_prompt_too_long_on_overflow();
    test_messages_tokcal_and_headroom();
    printf("anthropic_http: OK\n");
    return 0;

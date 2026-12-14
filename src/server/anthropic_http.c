@@ -292,11 +292,13 @@ static const char *messages_stop_reason(const aimee_response_t *response)
 }
 
 static cJSON *messages_render_response(const aimee_response_t *response, const char *id,
-                                       const char *model)
+                                       const char *model, int subtract_cached)
 {
    aimee_response_t view = *response;
    view.id = (char *)id;
    view.model = (char *)model;
+   if (subtract_cached && view.usage_cache_read > 0 && view.usage_in >= view.usage_cache_read)
+      view.usage_in -= view.usage_cache_read;
    return anthropic_frontend_render(&view);
 }
 
@@ -315,8 +317,9 @@ static int messages_emit_json(server_http_sse_event_emit emit, void *context, co
 
 /* Buffered native output is replayed from typed blocks, without a fixed tool
  * array, truncated IDs, or flattening signed thinking into answer text. */
-static int messages_emit_response(const aimee_response_t *response, const char *id,
-                                  const char *model, server_http_sse_event_emit emit, void *context)
+static int messages_emit_response_ex(const aimee_response_t *response, const char *id,
+                                     const char *model, server_http_sse_event_emit emit,
+                                     void *context, int subtract_cached)
 {
    if (response->usage_unobserved)
       return -1; /* Anthropic requires numeric usage; absence is not measured zero. */
@@ -325,8 +328,11 @@ static int messages_emit_response(const aimee_response_t *response, const char *
         !aimee_refusal_details_valid(response->refusal)))
       return -1;
    anthropic_stream_state_t state = {0};
+   int64_t emit_in = response->usage_in;
+   if (subtract_cached && response->usage_cache_read > 0 && emit_in >= response->usage_cache_read)
+      emit_in -= response->usage_cache_read;
    aimee_delta_t delta = {.type = AIMEE_DELTA_TURN_START,
-                          .usage_in = response->usage_in,
+                          .usage_in = emit_in,
                           .usage_cache_read = response->usage_cache_read,
                           .usage_cache_write = response->usage_cache_write};
    if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
@@ -421,6 +427,12 @@ static int messages_emit_response(const aimee_response_t *response, const char *
       return -1;
    }
    return messages_emit_json(emit, context, "message_stop", last);
+}
+
+static int messages_emit_response(const aimee_response_t *response, const char *id,
+                                  const char *model, server_http_sse_event_emit emit, void *context)
+{
+   return messages_emit_response_ex(response, id, model, emit, context, 0);
 }
 
 /* Request policy consumes admitted canonical fields. Native JSON is retained
@@ -593,143 +605,56 @@ static int messages_is_context_length_error(int status, const char *body)
           strstr(body, "exceeds the available context size") != NULL;
 }
 
-static int messages_compact_with_tail(aimee_request_t *request, const agent_t *agent,
-                                      int retain_tail, int est, int ctx_window)
+static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_request_t *request,
+                                            const agent_t *agent, const char *upstream_body)
 {
-   int (*const compact_fn)(cJSON *, const session_compact_config_t *, session_compact_result_t *) =
-       session_compact;
-   if (!request || !agent || !compact_fn)
-      return 0;
-   cJSON *history = aimee_ir_request_history_json(request);
-   if (!history)
-      return 0;
-   session_compact_config_t cfg = {.retain_tail = retain_tail};
-   session_compact_result_t sc = {0};
-   int compacted = 0;
-   if (compact_fn(history, retain_tail > 0 ? &cfg : NULL, &sc) == 0 && sc.compacted &&
-       aimee_ir_request_history_replace(request, history) == 0)
+   int n_tokens = messages_parse_overflow_prompt_tokens(upstream_body);
+   int max_ctx = 0;
+   if (upstream_body && upstream_body[0])
    {
-      compacted = 1;
-      LOG_INFO("anthropic_http", "compacted %s history (%d -> %d messages, est=%d, ctx=%d)",
-               agent->name, sc.messages_before, sc.messages_after, est, ctx_window);
-   }
-   cJSON_Delete(history);
-   return compacted;
-}
-
-static int messages_truncate_string_in_place(char **sp, size_t max_chars)
-{
-   if (!sp || !*sp)
-      return 0;
-   size_t len = strlen(*sp);
-   if (len <= max_chars)
-      return 0;
-   static const char marker[] = "\n...[truncated by aimee to fit context window]...\n";
-   size_t mlen = sizeof(marker) - 1;
-   size_t keep = max_chars > mlen + 64 ? max_chars - mlen : 64;
-   size_t head = (keep * 2) / 3;
-   size_t tail = keep - head;
-   char *buf = malloc(head + mlen + tail + 1);
-   if (!buf)
-      return 0;
-   memcpy(buf, *sp, head);
-   memcpy(buf + head, marker, mlen);
-   memcpy(buf + head + mlen, *sp + (len - tail), tail);
-   buf[head + mlen + tail] = '\0';
-   free(*sp);
-   *sp = buf;
-   return 1;
-}
-
-static int messages_truncate_oversized_blocks(aimee_request_t *request, size_t max_chars)
-{
-   int changed = 0;
-   if (!request)
-      return 0;
-   for (int i = 0; i < request->n_messages; i++)
-   {
-      aimee_message_t *m = &request->messages[i];
-      for (int j = 0; j < m->n_blocks; j++)
+      cJSON *doc = cJSON_Parse(upstream_body);
+      if (doc)
       {
-         aimee_block_t *b = &m->blocks[j];
-         if (b->type == AIMEE_BLK_TEXT && b->text)
-         {
-            changed |= messages_truncate_string_in_place(&b->text, max_chars);
-         }
-         else if (b->type == AIMEE_BLK_TOOL_RESULT && b->tool_result &&
-                  cJSON_IsString(b->tool_result) && b->tool_result->valuestring)
-         {
-            char *copy = strdup(b->tool_result->valuestring);
-            if (copy && messages_truncate_string_in_place(&copy, max_chars))
-            {
-               cJSON *rep = cJSON_CreateString(copy);
-               if (rep)
-               {
-                  cJSON_Delete(b->tool_result);
-                  b->tool_result = rep;
-                  changed = 1;
-               }
-            }
-            free(copy);
-         }
+         const cJSON *err = cJSON_GetObjectItemCaseSensitive(doc, "error");
+         const cJSON *nctx =
+             cJSON_IsObject(err) ? cJSON_GetObjectItemCaseSensitive(err, "n_ctx") : NULL;
+         if (cJSON_IsNumber(nctx) && nctx->valuedouble > 0)
+            max_ctx = (int)nctx->valuedouble;
+         cJSON_Delete(doc);
       }
    }
-   return changed;
+   if (max_ctx <= 0 && agent)
+   {
+      max_ctx = agent->middleware.context_window;
+      int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+      if (max_ctx <= 0 && declared_ctx_fn)
+         max_ctx = declared_ctx_fn(agent);
+   }
+   if (n_tokens <= 0 && request)
+      n_tokens = messages_calibrated_estimate(request, agent, NULL);
+   if (n_tokens > 0 && max_ctx > 0)
+      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, max_ctx);
+   else
+      snprintf(out, cap, "prompt is too long");
 }
 
-static int messages_compact_force(aimee_request_t *request, const agent_t *agent)
+static void messages_emit_prompt_too_long_sse(server_http_sse_event_emit emit, void *ctx,
+                                              const aimee_request_t *request, const agent_t *agent,
+                                              const char *upstream_body)
 {
-   if (!request || !agent || request->n_messages < 1)
-      return 0;
-   int ctx_window = messages_effective_context_window(request, agent);
-   int est = messages_calibrated_estimate(request, agent, NULL);
-   int compacted = 0;
-   if (request->n_messages >= 3)
-      compacted = messages_compact_with_tail(request, agent, 2, est, ctx_window);
-   int after = messages_calibrated_estimate(request, agent, NULL);
-   if (!compacted || (ctx_window > 0 && after >= (ctx_window * 4) / 5))
+   char msg[160];
+   messages_format_prompt_too_long(msg, sizeof(msg), request, agent, upstream_body);
+   cJSON *err_obj = cJSON_CreateObject();
+   cJSON *inner = err_obj ? cJSON_AddObjectToObject(err_obj, "error") : NULL;
+   if (err_obj && inner)
    {
-      if (messages_truncate_oversized_blocks(request, 8192))
-      {
-         compacted = 1;
-         after = messages_calibrated_estimate(request, agent, NULL);
-         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 8192B (est=%d, ctx=%d)",
-                  agent->name, after, ctx_window);
-      }
-      if (ctx_window > 0 && after >= (ctx_window * 4) / 5 &&
-          messages_truncate_oversized_blocks(request, 2048))
-      {
-         compacted = 1;
-         after = messages_calibrated_estimate(request, agent, NULL);
-         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 2048B (est=%d, ctx=%d)",
-                  agent->name, after, ctx_window);
-      }
+      cJSON_AddStringToObject(err_obj, "type", "error");
+      cJSON_AddStringToObject(inner, "type", "invalid_request_error");
+      cJSON_AddStringToObject(inner, "message", msg);
+      (void)messages_emit_json(emit, ctx, "error", err_obj);
    }
-   return compacted;
-}
-
-/* Compact long conversations at the Anthropic ingress boundary when the
- * calibrated prompt estimate exceeds the model's compaction threshold (80% of
- * effective context window after reserving max_tokens headroom). Preserves
- * recent turns and structured summary via session_compact(). */
-static void messages_compact_if_needed(aimee_request_t *request, const agent_t *agent)
-{
-   int (*const pressure_fn)(int, int, int, const session_compact_config_t *) =
-       session_compact_pressure;
-   if (!request || !agent || request->n_messages < 4 || !pressure_fn)
-      return;
-   int ctx_window = messages_effective_context_window(request, agent);
-   if (ctx_window <= 0)
-      return;
-   int calibrated = messages_calibrated_estimate(request, agent, NULL);
-   if (calibrated <= 0 || pressure_fn(calibrated, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
-      return;
-   if (messages_compact_with_tail(request, agent, 0, calibrated, ctx_window))
-   {
-      int after = messages_calibrated_estimate(request, agent, NULL);
-      if (after > 0 && pressure_fn(after, 0, ctx_window, NULL) >= SESSION_PRESSURE_COMPACT)
-         (void)messages_compact_with_tail(request, agent, 2, after, ctx_window);
-   }
+   else
+      cJSON_Delete(err_obj);
 }
 
 static int messages_thinking_is_enabled(const aimee_request_t *request)
@@ -775,7 +700,6 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
                                         gw_ir_request_completion_system_prompt(request, NULL)))
       return -1;
    aimee_ir_apply_gateway_request_stages(request);
-   messages_compact_if_needed(request, agent);
    return aimee_ir_request_admit(request);
 }
 
@@ -1155,16 +1079,10 @@ static int messages_buffered(const char *body, char *resp, int cap)
       int overflow_toks = messages_parse_overflow_prompt_tokens(upstream.body);
       if (overflow_toks > 0)
          messages_tokcal_observe(ag, raw_est, overflow_toks, 1);
-      if (messages_compact_force(&policy, ag))
-      {
-         free(upstream.body);
-         memset(&upstream, 0, sizeof upstream);
-         aimee_response_free(&parsed);
-         memset(&parsed, 0, sizeof parsed);
-         raw_est = messages_estimate_tokens(&policy);
-         rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
-                                            &options);
-      }
+      char ptl_msg[160];
+      messages_format_prompt_too_long(ptl_msg, sizeof(ptl_msg), &policy, ag, upstream.body);
+      status = write_error(resp, cap, 400, "invalid_request_error", ptl_msg, 0);
+      goto cleanup;
    }
    if (!rc && parsed.usage_in > 0 && !parsed.usage_unobserved)
       messages_tokcal_observe(ag, raw_est, (int)parsed.usage_in, 0);
@@ -1212,7 +1130,7 @@ static int messages_buffered(const char *body, char *resp, int cap)
                                 "anthropic-ingress", parsed.usage_unobserved ? "unobserved" : NULL);
 
    mint_msg_id(msg_id, sizeof(msg_id));
-   out = messages_render_response(&parsed, msg_id, model);
+   out = messages_render_response(&parsed, msg_id, model, !parity);
    if (out && safeguard_results)
    {
       cJSON_DeleteItemFromObjectCaseSensitive(out, "safeguard_results");
@@ -1572,12 +1490,20 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
       anthropic_extract_safeguard_results(frame, &sg_emit.msg_delta_top);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)
       messages_stream_pipeline_error(emit, ctx);
+   else if (status != 200 && messages_is_context_length_error(status, frame))
+   {
+      int overflow_toks = messages_parse_overflow_prompt_tokens(frame);
+      if (overflow_toks > 0)
+         messages_tokcal_observe(ag, messages_estimate_tokens(policy), overflow_toks, 1);
+      messages_emit_prompt_too_long_sse(emit, ctx, policy, ag, frame);
+   }
    else if (status != 200 ||
             messages_decode_response(frame, driver, responses_wire, &replay, &response) ||
             agent_response_govern(&response, server_model_governance_enabled(),
                                   gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
             gw_ir_response_run_completion(&response, policy) < 0 ||
-            messages_emit_response(&response, msg_id, model, anthropic_safeguard_emit_cb, &sg_emit))
+            messages_emit_response_ex(&response, msg_id, model, anthropic_safeguard_emit_cb,
+                                      &sg_emit, route != WIRE_FENCE_ANTHROPIC_MESSAGES))
    {
       anthropic_stream_state_t state = {0};
       char reason[128];
@@ -1702,7 +1628,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    }
    if (pc.ir_failed || ir_status != 200 || !pc.assembled.complete ||
        messages_response_projection(&pc.assembled.response) ||
-       messages_emit_response(&pc.assembled.response, msg_id, model, emit, ctx))
+       messages_emit_response_ex(&pc.assembled.response, msg_id, model, emit, ctx, 1))
    {
       aimee_delta_t error = {
           .type = AIMEE_DELTA_ERROR,
@@ -2085,35 +2011,25 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
 
+   (void)messages_stream_ir_relay;
    int stream_raw_est = messages_estimate_tokens(&policy);
    stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
                                                ag, model, msg_id, emit, ctx, 1, stream_raw_est);
    if (stream_status == 400 || stream_status == 413)
    {
-      if (messages_compact_force(&policy, ag))
+      int cal_est = messages_calibrated_estimate(&policy, ag, NULL);
+      int max_ctx = messages_effective_context_window(&policy, ag);
+      if (max_ctx > 0 && cal_est >= (max_ctx * 3) / 4)
+         messages_emit_prompt_too_long_sse(emit, ctx, &policy, ag, NULL);
+      else
       {
-         char *retry_body = agent_render_gateway_request_ir(ag, &policy, AIMEE_WIRE_OPENAI_CHAT);
-         if (retry_body)
-         {
-            wire_fence_t *retry_snap = NULL;
-            wire_fence_bytes_t retry_wire;
-            if (wire_fence_select(economizer_active, wire_route, retry_body, strlen(retry_body),
-                                  &retry_snap, &retry_wire) == 0)
-            {
-               stream_status = messages_stream_ir_relay(url, auth, retry_wire.data, retry_wire.len,
-                                                        extra, ag, model, msg_id, emit, ctx);
-               wire_fence_destroy(retry_snap);
-               free(retry_body);
-               goto cleanup;
-            }
-            free(retry_body);
-         }
+         aimee_delta_t error = {
+             .type = AIMEE_DELTA_ERROR,
+             .error_message =
+                 "Provider stream failed canonical admission or has no observed usage"};
+         anthropic_stream_state_t state = {0};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
       }
-      aimee_delta_t error = {
-          .type = AIMEE_DELTA_ERROR,
-          .error_message = "Provider stream failed canonical admission or has no observed usage"};
-      anthropic_stream_state_t state = {0};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
       stream_status = -1;
    }
 cleanup:
