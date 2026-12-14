@@ -14,6 +14,11 @@
 #pragma weak server_memory_ingest_turn
 #pragma weak server_http_identity_session_hdr
 extern const char *server_http_identity_session_hdr(void);
+extern char *persona_compose_primary_instructions(const char *name, const char *cwd)
+    __attribute__((weak));
+extern char *role_template_build(const char *project_root, const char *role, const char *task,
+                                 const char *context) __attribute__((weak));
+extern void aimee_ir_resolve_active_persona_name(char *out, size_t cap) __attribute__((weak));
 #include "kb_client.h"
 #include "server_internal.h"
 #include "config.h"
@@ -308,8 +313,12 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
 
    /* For /v1/native/primitive, accept store="user" (default), "kb", or "all".
     * "all" merges personal memory with general/peer memory when attached,
-    * degrading cleanly to personal-only on an independent Aimee instance. */
+    * degrading cleanly to personal-only on an independent Aimee instance.
+    * Prioritize the first up to 4k tokens for the active persona + role
+    * instructions, leaving the remaining budget for recalled memories. */
    int primitive_store = 0; /* 0=user, 1=kb, 2=all */
+   char *native_instructions = NULL;
+   int mem_limit_tokens = limit_tokens;
    if (primitive)
    {
       const cJSON *jstore = cJSON_GetObjectItemCaseSensitive(req, "store");
@@ -329,12 +338,38 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                   "all\",\"type\":\"invalid_request_error\"}}");
          return 400;
       }
+
+      char persona_name[64] = "";
+      const cJSON *jpersona = cJSON_GetObjectItemCaseSensitive(req, "persona");
+      if (cJSON_IsString(jpersona) && jpersona->valuestring[0])
+         snprintf(persona_name, sizeof(persona_name), "%s", jpersona->valuestring);
+      else if (aimee_ir_resolve_active_persona_name)
+         aimee_ir_resolve_active_persona_name(persona_name, sizeof(persona_name));
+      else
+         snprintf(persona_name, sizeof(persona_name), "engineer");
+
+      const cJSON *jrole = cJSON_GetObjectItemCaseSensitive(req, "role");
+      const char *role_name =
+          (cJSON_IsString(jrole) && jrole->valuestring[0]) ? jrole->valuestring : NULL;
+
+      char *persona_text = persona_compose_primary_instructions
+                               ? persona_compose_primary_instructions(persona_name, NULL)
+                               : NULL;
+      char *role_text =
+          (role_name && role_template_build) ? role_template_build(NULL, role_name, NULL, NULL) : NULL;
+      int instr_tokens = 0;
+      native_instructions = server_native_primitive_budget_instructions(
+          persona_text, role_text, limit_tokens, &instr_tokens);
+      free(persona_text);
+      free(role_text);
+      mem_limit_tokens = limit_tokens > instr_tokens ? limit_tokens - instr_tokens : 0;
    }
 
    int store_selection = primitive ? primitive_store : server_memory_store_selection(req);
    if (!primitive && store_selection < 0)
    {
       cJSON_Delete(req);
+      free(native_instructions);
       snprintf(resp, (size_t)cap,
                "{\"status\":\"error\",\"message\":\"memory store must be user or kb\"}");
       return 400;
@@ -342,36 +377,47 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
 
    if (primitive && (primitive_store == 0 || primitive_store == 2))
    {
-      char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
-      if (!local)
+      cJSON *user_rows = NULL;
+      if (mem_limit_tokens > 0)
       {
-         cJSON_Delete(req);
-         snprintf(resp, (size_t)cap,
-                  "{\"status\":\"error\",\"message\":\"user memory module unavailable\"}");
-         return 502;
-      }
-      int status = server_http_declared_status(local);
-      if (status != 200)
-      {
-         cJSON_Delete(req);
-         snprintf(resp, (size_t)cap, "%s", local);
+         char *local = server_user_memory_recall_json(hint, mem_limit_tokens, session_start);
+         if (!local)
+         {
+            cJSON_Delete(req);
+            free(native_instructions);
+            snprintf(resp, (size_t)cap,
+                     "{\"status\":\"error\",\"message\":\"user memory module unavailable\"}");
+            return 502;
+         }
+         int status = server_http_declared_status(local);
+         if (status != 200)
+         {
+            cJSON_Delete(req);
+            free(native_instructions);
+            snprintf(resp, (size_t)cap, "%s", local);
+            free(local);
+            return status ? status : 502;
+         }
+         cJSON *envelope = cJSON_Parse(local);
+         cJSON *recall = envelope ? cJSON_GetObjectItemCaseSensitive(envelope, "recall") : NULL;
+         user_rows = server_native_primitive_rows(recall);
+         cJSON_Delete(envelope);
          free(local);
-         return status ? status : 502;
+         if (!user_rows)
+         {
+            cJSON_Delete(req);
+            free(native_instructions);
+            snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
+            return 502;
+         }
       }
-      cJSON *envelope = cJSON_Parse(local);
-      cJSON *recall = envelope ? cJSON_GetObjectItemCaseSensitive(envelope, "recall") : NULL;
-      cJSON *user_rows = server_native_primitive_rows(recall);
-      cJSON_Delete(envelope);
-      free(local);
-      if (!user_rows)
+      else
       {
-         cJSON_Delete(req);
-         snprintf(resp, (size_t)cap, "{\"error\":\"native primitive unavailable\"}");
-         return 502;
+         user_rows = cJSON_CreateArray();
       }
 
       cJSON *kb_rows = NULL;
-      if (primitive_store == 2)
+      if (primitive_store == 2 && mem_limit_tokens > 0)
       {
          char project[MAX_PATH_LEN] = "";
          char workspace[MAX_PATH_LEN] = "";
@@ -400,7 +446,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          if (include_all || project[0] || workspace[0])
          {
             kb_client_memory_scope_context_set(workspace, project, include_all);
-            char *kj = kb_client_memory_recall_shared_json(hint, limit_tokens, session_start);
+            char *kj =
+                kb_client_memory_recall_shared_json(hint, mem_limit_tokens, session_start);
             kb_client_memory_scope_context_clear();
             if (kj && server_http_declared_status(kj) == 200)
             {
@@ -426,6 +473,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       if (out)
       {
          cJSON_AddNumberToObject(out, "schema", 1);
+         if (native_instructions && native_instructions[0])
+            cJSON_AddStringToObject(out, "instructions", native_instructions);
          cJSON_AddItemToObject(out, "records", rows);
          rows = NULL;
          char *wire = cJSON_PrintUnformatted(out);
@@ -435,6 +484,7 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
             valid = 0;
          free(wire);
       }
+      free(native_instructions);
       cJSON_Delete(rows);
       cJSON_Delete(out);
       if (!valid)
@@ -475,6 +525,7 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
    if (include_all && (g_rpc_conn_caps & CAP_CROSS_SCOPE_READ) == 0)
    {
       cJSON_Delete(req);
+      free(native_instructions);
       snprintf(resp, (size_t)cap,
                "{\"error\":{\"message\":\"scope=all requires operator authority\","
                "\"type\":\"forbidden\"}}");
@@ -500,17 +551,20 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
    if (!include_all && !project[0] && !workspace[0])
    {
       cJSON_Delete(req);
+      free(native_instructions);
       snprintf(resp, (size_t)cap,
                "{\"error\":{\"message\":\"an authorized project or workspace is required\","
                "\"type\":\"scope_required\"}}");
       return 409;
    }
    kb_client_memory_scope_context_set(workspace, project, include_all);
-   char *j = kb_client_memory_recall_shared_json(hint, limit_tokens, session_start);
+   char *j = kb_client_memory_recall_shared_json(hint, primitive ? mem_limit_tokens : limit_tokens,
+                                                 session_start);
    kb_client_memory_scope_context_clear();
    cJSON_Delete(req);
    if (!j)
    {
+      free(native_instructions);
       snprintf(resp, (size_t)cap,
                "{\"error\":{\"message\":\"memory backend unavailable\",\"type\":\"upstream_"
                "error\"}}");
@@ -530,6 +584,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       if (out)
       {
          cJSON_AddNumberToObject(out, "schema", 1);
+         if (native_instructions && native_instructions[0])
+            cJSON_AddStringToObject(out, "instructions", native_instructions);
          cJSON_AddItemToObject(out, "records", rows);
          rows = NULL;
          char *wire = cJSON_PrintUnformatted(out);
@@ -539,6 +595,7 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
             valid = 0;
          free(wire);
       }
+      free(native_instructions);
       cJSON_Delete(rows);
       cJSON_Delete(out);
       if (!valid)
@@ -548,6 +605,7 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       }
       return 200;
    }
+   free(native_instructions);
    snprintf(resp, (size_t)cap, "%s", j);
    free(j);
    return status ? status : 502;

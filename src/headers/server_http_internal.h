@@ -148,6 +148,11 @@ int rh_module_console_admin(const route_req_t *rq, char *resp, int cap);
  * generic /v1 dispatch route and perform the first object's mutation. Keep the
  * check transport-wide so bespoke, synchronous, and async handlers share the
  * same framing contract. Empty bodies remain valid for no-argument routes. */
+/* Replace valid RFC 8259 \u0000 escapes inside JSON string literals in-place
+ * with \uFFFD (same 6-byte length) so cJSON does not reject valid JSON bodies
+ * containing NUL bytes from binary tool outputs. */
+void server_http_sanitize_json_nul_escapes(char *body, int body_len);
+
 static inline int server_http_json_body_is_single_value(const char *body, int body_len)
 {
    if (!body || body_len == 0)

@@ -688,6 +688,7 @@ int agent_load_config(agent_config_t *cfg)
          if (v && cJSON_IsBool(v))
             ag->is_server_hosted = cJSON_IsTrue(v);
          ag->primary_only = cJSON_IsTrue(cJSON_GetObjectItem(a, "primary_only"));
+         ag->native_memory = cJSON_IsTrue(cJSON_GetObjectItem(a, "native_memory"));
          cfg->agent_count++;
       }
    }
@@ -940,6 +941,8 @@ static int agent_save_config_impl(agent_config_t *cfg, int emptied_by_removal)
        * persisting false explicitly is what makes unchecking Primary Agent Only
        * on a claude-CLI agent stick instead of re-defaulting to true. */
       cJSON_AddBoolToObject(a, "primary_only", ag->primary_only);
+      if (ag->native_memory)
+         cJSON_AddBoolToObject(a, "native_memory", 1);
 
       /* Middleware config: only write if any non-zero field is set */
       {

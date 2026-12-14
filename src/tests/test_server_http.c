@@ -3531,6 +3531,14 @@ int main(void)
       assert(server_http_route("POST", "/v1/cron/add", with_ws, (int)strlen(with_ws), rb,
                                sizeof(rb)) == 200);
       assert(strcmp(g_disp_method, "cron.add") == 0);
+      /* Valid RFC 8259 \u0000 escapes inside JSON strings (e.g. binary tool
+       * output) must sanitize to \uFFFD without touching escaped \\u0000. */
+      char nul_json[] = "{\"a\":\"hi\\u0000there\",\"b\":\"lit\\\\u0000ok\"}";
+      assert(!server_http_json_body_is_single_value(nul_json, (int)strlen(nul_json)));
+      server_http_sanitize_json_nul_escapes(nul_json, (int)strlen(nul_json));
+      assert(strstr(nul_json, "hi\\uFFFDthere") != NULL);
+      assert(strstr(nul_json, "lit\\\\u0000ok") != NULL);
+      assert(server_http_json_body_is_single_value(nul_json, (int)strlen(nul_json)));
       /* A real route with no handler seam wired in this test returns 503, not 404
        * — proving the row matched and dispatched. */
       assert(server_http_route("GET", "/v1/rules", NULL, 0, rb, sizeof(rb)) == 503);

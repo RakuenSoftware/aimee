@@ -99,6 +99,44 @@ char *http_read_body(int fd, const char *prefix, int prefix_len, int declared, i
    return body;
 }
 
+void server_http_sanitize_json_nul_escapes(char *body, int body_len)
+{
+   if (!body || body_len < 6)
+      return;
+   int in_string = 0;
+   for (int i = 0; i < body_len; i++)
+   {
+      unsigned char c = (unsigned char)body[i];
+      if (!in_string)
+      {
+         if (c == '"')
+            in_string = 1;
+         continue;
+      }
+      if (c == '"')
+      {
+         in_string = 0;
+         continue;
+      }
+      if (c == '\\')
+      {
+         if (i + 5 < body_len && body[i + 1] == 'u' && body[i + 2] == '0' && body[i + 3] == '0' &&
+             body[i + 4] == '0' && body[i + 5] == '0')
+         {
+            body[i + 2] = 'F';
+            body[i + 3] = 'F';
+            body[i + 4] = 'F';
+            body[i + 5] = 'D';
+            i += 5;
+         }
+         else if (i + 1 < body_len)
+         {
+            i++; /* skip escaped character (including \\ so \\u0000 is untouched) */
+         }
+      }
+   }
+}
+
 /* Intake policy selects middleware, not additional routes.
  * Model-API proxy frontends (/v1/messages, /v1/chat/completions, /v1/responses,
  * /v1/completions) must never rewrite caller or tool-result inputs with

@@ -450,6 +450,10 @@ typedef struct
     * subscription (driving a personal Claude plan as an automated delegate may
     * breach Anthropic's terms) and leaves it off for every other agent. */
    int primary_only;
+   /* 1 = this agent is backed by Aimee native memory (e.g. aimee-native /
+    * Radiance), which seeds persona + role instructions in the native memory
+    * bank. Prompt assembly omits persona and role instructions for this agent. */
+   int native_memory;
 } agent_t;
 
 /* Transient producer-selected routing namespace, never configuration or authority.

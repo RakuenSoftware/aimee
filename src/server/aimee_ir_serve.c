@@ -81,14 +81,49 @@ static int ir_stage_knowledge_freshness(aimee_request_t *ir, void *ud)
    return 1;
 }
 
+void aimee_ir_resolve_active_persona_name(char *out, size_t cap)
+{
+   if (!out || cap == 0)
+      return;
+   out[0] = '\0';
+   const char *sid = server_http_identity_session_hdr();
+   if (!(sid && sid[0] && session_persona_get(sid, out, cap)))
+      config_current_persona(out, cap);
+   if ((!out[0] || strcmp(out, "engineer") == 0) && config_default_persona()[0])
+      snprintf(out, cap, "%s", config_default_persona());
+   if (!out[0])
+      snprintf(out, cap, "engineer");
+}
+
+void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona, const char *role)
+{
+   if (!extra || cap == 0)
+      return;
+   char resolved_persona[PERSONA_NAME_MAX] = "";
+   if (!persona || !persona[0])
+   {
+      aimee_ir_resolve_active_persona_name(resolved_persona, sizeof resolved_persona);
+      persona = resolved_persona;
+   }
+   size_t len = strlen(extra);
+   if (persona && persona[0] && !strstr(extra, "X-Aimee-Persona:"))
+   {
+      int w = snprintf(extra + len, cap - len, "%sX-Aimee-Persona: %s\n",
+                       (len > 0 && extra[len - 1] != '\n') ? "\n" : "", persona);
+      if (w > 0 && (size_t)w < cap - len)
+         len += (size_t)w;
+   }
+   if (role && role[0] && !strstr(extra, "X-Aimee-Role:"))
+   {
+      (void)snprintf(extra + len, cap - len, "%sX-Aimee-Role: %s\n",
+                     (len > 0 && extra[len - 1] != '\n') ? "\n" : "", role);
+   }
+}
+
 static char *ir_resolve_persona_instructions(void)
 {
    char name[PERSONA_NAME_MAX] = "";
-   const char *sid = server_http_identity_session_hdr();
-   if (!(sid && sid[0] && session_persona_get(sid, name, sizeof name)))
-      config_current_persona(name, sizeof name);
-   if (strcmp(name, "engineer") == 0 && config_default_persona()[0])
-      snprintf(name, sizeof name, "%s", config_default_persona());
+   aimee_ir_resolve_active_persona_name(name, sizeof name);
    return persona_compose_primary_instructions(name, NULL);
 }
 
@@ -120,7 +155,8 @@ static int ir_persona_delivery_already_satisfied(const aimee_request_t *ir)
    return 0;
 }
 
-void aimee_ir_apply_request_stages(aimee_request_t *ir, int memory_enabled)
+static void ir_apply_request_stages_internal(aimee_request_t *ir, int memory_enabled,
+                                             int native_memory)
 {
    /* Register protocol-neutral transforms once after frontend admission and
     * before provider egress. All supported model ingresses use this typed owner. */
@@ -143,18 +179,21 @@ void aimee_ir_apply_request_stages(aimee_request_t *ir, int memory_enabled)
       pristine_query = NULL;
    }
 
-   const char *sid = server_http_identity_session_hdr();
-   int persona_first = session_persona_delivery_claim(sid);
-   if (persona_first < 0)
-      fprintf(stderr, "aimee: persona delivery state unavailable; retaining retry eligibility\n");
-   char *persona_instructions = persona_first > 0 ? ir_resolve_persona_instructions() : NULL;
    int persona_inserted = 0;
-   if (persona_instructions && persona_instructions[0])
-      persona_inserted = aimee_ir_prepend_persona_instructions(ir, persona_instructions);
-   free(persona_instructions);
-   int persona_delivered = persona_inserted || ir_persona_delivery_already_satisfied(ir);
-   if (persona_first > 0)
-      session_persona_delivery_finish(sid, persona_delivered);
+   if (!native_memory)
+   {
+      const char *sid = server_http_identity_session_hdr();
+      int persona_first = session_persona_delivery_claim(sid);
+      if (persona_first < 0)
+         fprintf(stderr, "aimee: persona delivery state unavailable; retaining retry eligibility\n");
+      char *persona_instructions = persona_first > 0 ? ir_resolve_persona_instructions() : NULL;
+      if (persona_instructions && persona_instructions[0])
+         persona_inserted = aimee_ir_prepend_persona_instructions(ir, persona_instructions);
+      free(persona_instructions);
+      int persona_delivered = persona_inserted || ir_persona_delivery_already_satisfied(ir);
+      if (persona_first > 0)
+         session_persona_delivery_finish(sid, persona_delivered);
+   }
    /* The host-composed persona includes the standing guidance. Tell the module
     * only when this assembly actually inserted it; caller text is not proof. */
    const char *const persona_resources[] = {"guidance", NULL};
@@ -211,9 +250,19 @@ void aimee_ir_apply_request_stages(aimee_request_t *ir, int memory_enabled)
                                                    : "none");
 }
 
+void aimee_ir_apply_request_stages(aimee_request_t *ir, int memory_enabled)
+{
+   ir_apply_request_stages_internal(ir, memory_enabled, 0);
+}
+
+void aimee_ir_apply_gateway_request_stages_for_agent(aimee_request_t *request, int native_memory)
+{
+   ir_apply_request_stages_internal(request, ir_memory_enabled(), native_memory);
+}
+
 void aimee_ir_apply_gateway_request_stages(aimee_request_t *request)
 {
-   aimee_ir_apply_request_stages(request, ir_memory_enabled());
+   aimee_ir_apply_gateway_request_stages_for_agent(request, 0);
 }
 
 void aimee_ir_apply_native_request_stages(aimee_request_t *request)

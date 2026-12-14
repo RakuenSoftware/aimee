@@ -12,8 +12,22 @@ struct cJSON;
 /* Apply the configured host stages to an already admitted canonical request. */
 void aimee_ir_apply_gateway_request_stages(aimee_request_t *request);
 
+/* Same as aimee_ir_apply_gateway_request_stages, with explicit control over
+ * whether the target agent uses native memory. When native_memory is non-zero,
+ * persona instructions are omitted from the prompt (they are prioritized in
+ * the native memory bank instead). */
+void aimee_ir_apply_gateway_request_stages_for_agent(aimee_request_t *request, int native_memory);
+
 /* Native Anthropic retains its configured context-injection opt-in while using
  * the same canonical stage catalog as translated requests. */
 void aimee_ir_apply_native_request_stages(aimee_request_t *request);
+
+/* Resolve the active persona name for the current HTTP session (falling back
+ * to configured default persona or "engineer"). */
+void aimee_ir_resolve_active_persona_name(char *out, size_t cap);
+
+/* Append X-Aimee-Persona / X-Aimee-Role headers to a newline-delimited
+ * extra_headers buffer for native-memory backends. */
+void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona, const char *role);
 
 #endif /* DEC_AIMEE_IR_SERVE_H */

@@ -1922,6 +1922,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
    }
 
    /* Reject invalid JSON before streaming dispatch or completion mirroring. */
+   server_http_sanitize_json_nul_escapes(body, body_len);
    if (strcmp(method, "POST") == 0 &&
        (shadow_mirror_is_mirrorable_path(path) || strcmp(path, "/v1/chat/stream") == 0 ||
         strcmp(path, "/v1/modules/user-source") == 0 || server_http_private_content_route(path)) &&
