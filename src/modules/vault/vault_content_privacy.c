@@ -693,7 +693,7 @@ fail:
    return -1;
 }
 
-static int resolve_json_node(cJSON *node, int *changed)
+static int resolve_json_node(cJSON *node, int *changed, int *blocked)
 {
    if (!node)
       return 0;
@@ -708,11 +708,31 @@ static int resolve_json_node(cJSON *node, int *changed)
          node->valuestring = rep;
          *changed = 1;
       }
+      if (strstr(node->valuestring, REF_PREFIX))
+         *blocked = 1;
+      return 0;
+   }
+   if (cJSON_IsArray(node))
+   {
+      cJSON *child = node->child;
+      while (child)
+      {
+         cJSON *next = child->next;
+         int elem_blocked = 0;
+         if (resolve_json_node(child, changed, &elem_blocked) != 0)
+            return -1;
+         if (elem_blocked)
+         {
+            cJSON_Delete(cJSON_DetachItemViaPointer(node, child));
+            *changed = 1;
+         }
+         child = next;
+      }
       return 0;
    }
    for (cJSON *child = node->child; child; child = child->next)
    {
-      if (resolve_json_node(child, changed) != 0)
+      if (resolve_json_node(child, changed, blocked) != 0)
          return -1;
    }
    return 0;
@@ -728,11 +748,16 @@ int vault_content_resolve_json(const char *json, char **resolved)
    cJSON *doc = cJSON_Parse(json);
    if (!doc)
       return 0;
-   int changed = 0;
-   if (resolve_json_node(doc, &changed) != 0)
+   int changed = 0, blocked = 0;
+   if (resolve_json_node(doc, &changed, &blocked) != 0)
    {
       cJSON_Delete(doc);
       return -1;
+   }
+   if (blocked)
+   {
+      cJSON_Delete(doc);
+      return 1;
    }
    if (!changed)
    {
