@@ -174,12 +174,18 @@ void server_http_populate_request_context(int fd, int is_tcp, const char *buf,
        strcmp(compress_hdr, "0") == 0)
       ctx.compress_disabled = 1;
 
-   /* Server-derived principal from the kernel-verified UDS peer uid. */
+   /* Server-derived principal from the kernel-verified UDS peer uid, or from
+    * the cryptographically attested TCP transport identity (mTLS / bearer). */
    if (ctx.peer_uid >= 0)
    {
       snprintf(ctx.principal, sizeof(ctx.principal), "uid:%ld", ctx.peer_uid);
       (void)server_http_host_subject_for_uid(ctx.peer_uid, ctx.caller_subject,
                                              sizeof(ctx.caller_subject));
+   }
+   else if (ctx.vault_transport != ATTEST_NONE && ctx.vault_principal[0])
+   {
+      snprintf(ctx.principal, sizeof(ctx.principal), "%s", ctx.vault_principal);
+      reqctx_caller_from_principal(&ctx, ctx.principal);
    }
 
    /* The root-owned webchat proxy is kernel-attested over the Unix socket. Root

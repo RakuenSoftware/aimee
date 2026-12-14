@@ -3956,6 +3956,20 @@ int main(void)
       assert(strcmp(request_context_caller_authorization(), "header.payload.signature") == 0);
       assert(request_context_caller_subject()[0] == '\0');
       request_context_clear();
+
+      /* Attested TCP client (e.g. mTLS / bearer webuser) populates principal
+       * and caller_subject from the attested vault_principal. */
+      request_context_t tcp_owner = {0};
+      tcp_owner.vault_transport = ATTEST_MTLS_CLIENT;
+      snprintf(tcp_owner.vault_principal, sizeof tcp_owner.vault_principal, "webuser:virant");
+      server_http_identity_bind_request_owner(&tcp_owner);
+      server_http_populate_request_context(-1, 1, "POST /v1/mcp/call HTTP/1.1\r\n\r\n", "ctx-mtls",
+                                           "POST", "/v1/mcp/call", CAPS_ALL);
+      const request_context_t *mtls_ctx = request_context_get();
+      assert(mtls_ctx && strcmp(mtls_ctx->principal, "webuser:virant") == 0);
+      assert(strcmp(request_context_caller_subject(), "virant") == 0);
+      server_http_identity_clear();
+      request_context_clear();
    }
 
    /* --- AIMEE_WEBCHAT_GIT=0 disables the whole git surface (503 first) --- */
