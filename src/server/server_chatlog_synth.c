@@ -601,7 +601,10 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
       if (reply)
       {
          const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "status"));
-         if (st && strcmp(st, "ok") == 0)
+         const cJSON *jid = cJSON_GetObjectItemCaseSensitive(reply, "id");
+         int ok = (st && strcmp(st, "ok") == 0) || (cJSON_IsNumber(jid) && jid->valuedouble > 0 &&
+                                                    (!st || strcmp(st, "error") != 0));
+         if (ok)
             stored++;
          else if (!logged_err)
          {
@@ -719,7 +722,7 @@ static int process_one_queued_file(const char *qdir)
     * so it retries after backoff, unless it's malformed. */
    if (rc >= 0)
       unlink(chosen);
-   return 1;
+   return rc >= 0 ? 1 : -1;
 }
 
 static int process_one_idle_live_session(const char *dir)
@@ -827,7 +830,7 @@ static int process_one_idle_live_session(const char *dir)
    free(transcript);
    if (rc >= 0)
       unlink(chosen);
-   return 1;
+   return rc >= 0 ? 1 : -1;
 }
 
 static void *synth_worker_main(void *arg)
@@ -859,7 +862,7 @@ static void *synth_worker_main(void *arg)
       {
          struct timespec ts;
          clock_gettime(CLOCK_REALTIME, &ts);
-         ts.tv_sec += did_work ? 2 : CHATLOG_SYNTH_POLL_SECS;
+         ts.tv_sec += (did_work < 0) ? 60 : (did_work > 0 ? 2 : CHATLOG_SYNTH_POLL_SECS);
          pthread_cond_timedwait(&g_synth_cv, &g_synth_mu, &ts);
       }
       pthread_mutex_unlock(&g_synth_mu);
