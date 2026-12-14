@@ -1219,7 +1219,8 @@ static int messages_buffered(const char *body, char *resp, int cap)
                const cJSON *b = NULL;
                cJSON_ArrayForEach(b, c)
                {
-                  const char *bt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "type"));
+                  const char *bt =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "type"));
                   const char *txt =
                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "text"));
                   if (bt && strcmp(bt, "text") == 0 && txt && txt[0])
