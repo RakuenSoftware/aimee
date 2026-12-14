@@ -43,8 +43,8 @@ extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__(
 #include <time.h>
 #include <unistd.h>
 
-#define GEMINI_DEFAULT_TIMEOUT_MS  300000
-#define GEMINI_MAX_TURN_TIMEOUT_MS 1800000
+#define GEMINI_DEFAULT_TIMEOUT_MS  600000
+#define GEMINI_MAX_TURN_TIMEOUT_MS 7200000
 #define GEMINI_MAX_RESPONSE_BYTES  (4u * 1024u * 1024u)
 
 static uint64_t gemini_mono_ms(void)
@@ -870,7 +870,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    out->cache_read_tokens = st.cached_tokens;
    out->tool_calls = st.tool_calls;
 
-   if (timed_out)
+   /* If agy already streamed real response text before hitting the turn time
+    * ceiling, finish the turn cleanly (end_turn) rather than emitting a
+    * mid-stream server_error that triggers error-backoff retries. */
+   if (timed_out && (!st.response || !st.response[0]))
    {
       snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds",
                (int)((gemini_mono_ms() - start_ms) / 1000u));

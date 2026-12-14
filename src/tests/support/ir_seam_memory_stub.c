@@ -151,6 +151,12 @@ __attribute__((weak)) char *persona_compose_primary_instructions(const char *nam
    return g_test_persona[0] ? strdup(g_test_persona) : NULL;
 }
 
+__attribute__((weak)) int agent_uses_native_memory(const void *agent)
+{
+   (void)agent;
+   return 0;
+}
+
 __attribute__((weak)) int server_ir_plan_enabled(const char *method, const char *operation,
                                                  const char *value)
 {

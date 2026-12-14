@@ -20,6 +20,18 @@ cJSON *server_native_primitive_rows_from_envelope(const cJSON *envelope);
  * `secondary_rows` may be NULL (graceful degrade to primary-only). */
 cJSON *server_native_primitive_merge_rows(const cJSON *primary_rows, const cJSON *secondary_rows);
 
+/* Maximum token budget reserved at the front of a native memory bank for
+ * active persona + role instructions. */
+#define AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS 4096
+
+/* Compose and budget prioritized persona + optional role instructions for a
+ * native memory bank, capped to min(limit_tokens, 4096) tokens (4 bytes/token,
+ * UTF-8 boundary safe). Sets *tokens_used_out (when non-NULL) to the estimated
+ * tokens consumed. Returns a heap-allocated string (caller frees), or NULL if
+ * both inputs are empty or limit_tokens <= 0. */
+char *server_native_primitive_budget_instructions(const char *persona_text, const char *role_text,
+                                                  int limit_tokens, int *tokens_used_out);
+
 /* Automatically ingest a completed user/chat turn into local memory (embedded
  * via the configured embedder, e.g. bekko-a25m; no LLM required). Returns 1
  * when stored, 0 when skipped (disabled, noise/short, slash command, or

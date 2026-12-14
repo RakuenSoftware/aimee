@@ -747,6 +747,7 @@ Beyond the config store, aimee reads a few standalone JSON/policy files (paths u
 | `model` | Model name. |
 | `models` | Provider-general registration: the models to expand into individual routable agents. Omit to expand every routable model the catalog lists. |
 | `name` | Agent identifier. |
+| `native_memory` | Use Aimee native memory (prioritizing persona/role in the native bank and omitting them from prompts). |
 | `network` | Network mode (backend sandbox). |
 | `networks` | Allowed networks. |
 | `personas` | Personas this agent may be dispatched AS (engineer, architect, …); `"all"` or omitted = every persona. |

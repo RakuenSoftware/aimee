@@ -1,4 +1,6 @@
 #include "server_native_primitive.h"
+#include <stdlib.h>
+#include <string.h>
 
 static int append_validated_row(cJSON *rows, const cJSON *row)
 {
@@ -125,4 +127,73 @@ cJSON *server_native_primitive_merge_rows(const cJSON *primary_rows, const cJSON
    }
    cap_rows(merged);
    return merged;
+}
+
+static size_t trim_utf8_boundary(const char *s, size_t max_bytes)
+{
+   size_t end = max_bytes;
+   while (end > 0 && ((unsigned char)s[end] & 0xC0u) == 0x80u)
+      end--;
+   return end;
+}
+
+char *server_native_primitive_budget_instructions(const char *persona_text, const char *role_text,
+                                                  int limit_tokens, int *tokens_used_out)
+{
+   if (tokens_used_out)
+      *tokens_used_out = 0;
+   if (limit_tokens <= 0)
+      return NULL;
+   int has_persona = persona_text && persona_text[0] != '\0';
+   int has_role = role_text && role_text[0] != '\0';
+   if (!has_persona && !has_role)
+      return NULL;
+
+   int max_tokens = limit_tokens < AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS
+                        ? limit_tokens
+                        : AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS;
+   size_t max_bytes = (size_t)max_tokens * 4u;
+
+   size_t p_len = has_persona ? strlen(persona_text) : 0;
+   size_t r_len = has_role ? strlen(role_text) : 0;
+   size_t sep_len = (has_persona && has_role) ? 2u : 0u;
+   size_t total_len = p_len + sep_len + r_len;
+
+   char *combined = malloc(total_len + 1u);
+   if (!combined)
+      return NULL;
+   size_t pos = 0;
+   if (has_persona)
+   {
+      memcpy(combined + pos, persona_text, p_len);
+      pos += p_len;
+   }
+   if (sep_len)
+   {
+      combined[pos++] = '\n';
+      combined[pos++] = '\n';
+   }
+   if (has_role)
+   {
+      memcpy(combined + pos, role_text, r_len);
+      pos += r_len;
+   }
+   combined[pos] = '\0';
+
+   if (pos > max_bytes)
+   {
+      pos = trim_utf8_boundary(combined, max_bytes);
+      combined[pos] = '\0';
+   }
+   if (pos == 0)
+   {
+      free(combined);
+      return NULL;
+   }
+   if (tokens_used_out)
+   {
+      int used = (int)((pos + 3u) / 4u);
+      *tokens_used_out = used > max_tokens ? max_tokens : used;
+   }
+   return combined;
 }

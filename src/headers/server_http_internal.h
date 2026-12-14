@@ -148,6 +148,19 @@ int rh_module_console_admin(const route_req_t *rq, char *resp, int cap);
  * generic /v1 dispatch route and perform the first object's mutation. Keep the
  * check transport-wide so bespoke, synchronous, and async handlers share the
  * same framing contract. Empty bodies remain valid for no-argument routes. */
+/* Replace valid RFC 8259 \u0000 escapes inside JSON string literals in-place
+ * with \uFFFD (same 6-byte length) on model-API proxy routes so cJSON does not
+ * reject valid JSON bodies containing NUL bytes from binary tool outputs, while
+ * keeping strict \u0000 rejection on hook/control routes. */
+void server_http_sanitize_json_nul_escapes(const char *path, char *body, int body_len);
+
+/* Prioritized persona+role instruction budgeting + dispatch wrapper for
+ * POST /v1/native/primitive. */
+int server_http_native_primitive_dispatch(const char *raw_body,
+                                          int (*recall_fn)(const char *wire_body, void *ctx,
+                                                           char *resp, int cap),
+                                          void *ctx, char *resp, int cap);
+
 static inline int server_http_json_body_is_single_value(const char *body, int body_len)
 {
    if (!body || body_len == 0)

@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static cJSON *view(void)
 {
@@ -113,7 +114,40 @@ int main(void)
    cJSON_Delete(p_rows);
    cJSON_Delete(k_rows);
 
-   puts("native primitive projection: overlap, exact IDs, conflicts, cap, envelope, merge and "
-        "malformed views pass");
+   /* Prioritized persona + role instruction budgeting (first up to 4k tokens). */
+   {
+      int used = -1;
+      assert(server_native_primitive_budget_instructions(NULL, NULL, 1024, &used) == NULL);
+      assert(used == 0);
+
+      char *combined =
+          server_native_primitive_budget_instructions("PERSONA-ENG", "ROLE-CODE", 8192, &used);
+      assert(combined && strcmp(combined, "PERSONA-ENG\n\nROLE-CODE") == 0);
+      assert(used > 0 && used <= 8);
+      free(combined);
+
+      /* Cap at min(limit_tokens, 4096) tokens (4 bytes/tok). */
+      size_t huge_len = 24000;
+      char *huge = malloc(huge_len + 1);
+      assert(huge);
+      memset(huge, 'A', huge_len);
+      huge[huge_len] = '\0';
+      char *capped = server_native_primitive_budget_instructions(huge, "ROLE-TAIL", 8192, &used);
+      assert(capped);
+      assert(strlen(capped) == AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS * 4u);
+      assert(used == AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS);
+      free(capped);
+
+      /* Smaller limit_tokens caps instructions to limit_tokens. */
+      char *small = server_native_primitive_budget_instructions(huge, NULL, 256, &used);
+      assert(small);
+      assert(strlen(small) == 256u * 4u);
+      assert(used == 256);
+      free(small);
+      free(huge);
+   }
+
+   puts("native primitive projection: overlap, exact IDs, conflicts, cap, envelope, merge, "
+        "instructions budget and malformed views pass");
    return 0;
 }
