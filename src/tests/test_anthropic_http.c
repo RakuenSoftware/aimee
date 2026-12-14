@@ -2331,6 +2331,39 @@ static void test_messages_compacts_when_exceeding_context_window(void)
    PASS("messages_compacts_when_exceeding_context_window");
 }
 
+static void test_messages_tokcal_and_headroom(void)
+{
+   agent_t ag = {0};
+   snprintf(ag.name, sizeof(ag.name), "qwen4-test");
+   snprintf(ag.model, sizeof(ag.model), "qwen4-unbound-iq6r");
+   ag.middleware.context_window = 262144;
+   ag.max_tokens = 8192;
+
+   aimee_request_t req = {0};
+   req.has_max_tokens = 1;
+   req.max_tokens = 16384;
+   assert(messages_effective_context_window(&req, &ag) == 262144 - 16384);
+
+   int has = 0;
+   double def = messages_tokcal_ratio(&ag, &has);
+   assert(!has && def > 1.3 && def < 1.4);
+
+   /* Observe real upstream prompt_tokens = 2000 for raw_est = 1000 -> ratio 2.0 */
+   messages_tokcal_observe(&ag, 1000, 2000, 0);
+   double r1 = messages_tokcal_ratio(&ag, &has);
+   assert(has && r1 > 1.99 && r1 < 2.01);
+
+   /* Overflow observation with higher ratio (2.5) jumps immediately upward. */
+   messages_tokcal_observe(&ag, 1000, 2500, 1);
+   double r2 = messages_tokcal_ratio(&ag, &has);
+   assert(has && r2 > 2.49 && r2 < 2.51);
+
+   assert(messages_parse_overflow_prompt_tokens(
+              "{\"error\":{\"code\":\"context_length_exceeded\",\"n_prompt_tokens\":265526}}") ==
+          265526);
+   PASS("messages_tokcal_and_headroom");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2374,6 +2407,7 @@ int main(void)
    test_anthropic_safeguards_passthrough();
    test_messages_gemini_oauth_uses_headless();
    test_messages_compacts_when_exceeding_context_window();
+   test_messages_tokcal_and_headroom();
    printf("anthropic_http: OK\n");
    return 0;
 }
