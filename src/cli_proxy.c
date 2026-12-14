@@ -76,9 +76,15 @@ static int model_route(const char *method, const char *path)
       return n == strlen("/v1/models") && strncmp(path, "/v1/models", n) == 0;
    if (strcmp(method, "POST") != 0)
       return 0;
-   static const char *const routes[] = {
-       "/v1/responses",  "/v1/responses/compact", "/v1/chat/completions",      "/v1/completions",
-       "/v1/embeddings", "/v1/messages",          "/v1/messages/count_tokens", NULL};
+   static const char *const routes[] = {"/v1/responses",
+                                        "/v1/responses/compact",
+                                        "/v1/chat/completions",
+                                        "/v1/completions",
+                                        "/v1/embeddings",
+                                        "/v1/messages",
+                                        "/v1/messages/count_tokens",
+                                        "/v1/memory/synthesize-chatlog",
+                                        NULL};
    for (int i = 0; routes[i]; i++)
       if (n == strlen(routes[i]) && strncmp(path, routes[i], n) == 0)
          return 1;
