@@ -606,6 +606,25 @@ static int messages_is_context_length_error(int status, const char *body)
           strstr(body, "no room in the context") != NULL;
 }
 
+/* Reserve output-generation headroom from the model's total context window
+ * when reporting or checking the maximum prompt input budget on non-Anthropic
+ * backends (where input + output share one n_ctx window). Without this reserve,
+ * Claude Code trims a compaction prompt to barely below n_ctx (e.g. 261977 /
+ * 262144), leaving only a few hundred tokens for reasoning + summary output,
+ * hitting finish=length and aborting automatic compaction. */
+static int messages_effective_input_max(const agent_t *agent, int max_ctx)
+{
+   if (max_ctx <= 0)
+      return 0;
+   int reserve = (agent && agent->max_tokens > 0) ? agent->max_tokens : 8192;
+   if (max_ctx >= 65536 && reserve < 16384)
+      reserve = 16384;
+   int max_reserve = max_ctx / 4;
+   if (reserve > max_reserve)
+      reserve = max_reserve;
+   return max_ctx - reserve;
+}
+
 static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_request_t *request,
                                             const agent_t *agent, const char *upstream_body)
 {
@@ -633,8 +652,10 @@ static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_r
    }
    if (n_tokens <= 0 && request)
       n_tokens = messages_calibrated_estimate(request, agent, NULL);
-   if (n_tokens > 0 && max_ctx > 0)
-      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, max_ctx);
+   int input_max = messages_effective_input_max(agent, max_ctx);
+   int reported_max = (input_max > 0 && n_tokens > input_max) ? input_max : max_ctx;
+   if (n_tokens > 0 && reported_max > 0)
+      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, reported_max);
    else
       snprintf(out, cap, "prompt is too long");
 }
@@ -1073,6 +1094,21 @@ static int messages_buffered(const char *body, char *resp, int cap)
        .raw_reply = parity ? messages_capture_anthropic_reply : NULL,
        .raw_reply_context = &safeguard_results};
    int raw_est = messages_estimate_tokens(&policy);
+   if (!parity && ag && strcmp(ag->provider, "anthropic") != 0)
+   {
+      int has_cal = 0;
+      int cal_est = messages_calibrated_estimate(&policy, ag, &has_cal);
+      int max_ctx = messages_effective_context_window(&policy, ag);
+      int input_max = messages_effective_input_max(ag, max_ctx);
+      if (has_cal && input_max > 0 && cal_est > input_max)
+      {
+         char ptl_msg[160];
+         snprintf(ptl_msg, sizeof(ptl_msg), "prompt is too long: %d tokens > %d maximum", cal_est,
+                  input_max);
+         status = write_error(resp, cap, 400, "invalid_request_error", ptl_msg, 0);
+         goto cleanup;
+      }
+   }
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
    if (rc && messages_is_context_length_error(upstream.status, upstream.body))
@@ -2016,6 +2052,18 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
 
    (void)messages_stream_ir_relay;
    int stream_raw_est = messages_estimate_tokens(&policy);
+   {
+      int has_cal = 0;
+      int cal_est = messages_calibrated_estimate(&policy, ag, &has_cal);
+      int max_ctx = messages_effective_context_window(&policy, ag);
+      int input_max = messages_effective_input_max(ag, max_ctx);
+      if (has_cal && input_max > 0 && cal_est > input_max)
+      {
+         messages_emit_prompt_too_long_sse(emit, ctx, &policy, ag, NULL);
+         stream_status = -1;
+         goto cleanup;
+      }
+   }
    stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
                                                ag, model, msg_id, emit, ctx, 1, stream_raw_est);
    if (stream_status == 400 || stream_status == 413)
