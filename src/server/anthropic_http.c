@@ -574,9 +574,9 @@ static int messages_effective_context_window(const aimee_request_t *request, con
       ctx_window = declared_ctx_fn(agent);
    if (ctx_window <= 0)
       return 0;
-   int reserved_out =
-       (request && request->has_max_tokens && request->max_tokens > 0) ? request->max_tokens
-                                                                       : agent->max_tokens;
+   int reserved_out = (request && request->has_max_tokens && request->max_tokens > 0)
+                          ? request->max_tokens
+                          : agent->max_tokens;
    if (reserved_out > 0 && reserved_out < ctx_window / 2)
       ctx_window -= reserved_out;
    return ctx_window;
@@ -722,8 +722,7 @@ static void messages_compact_if_needed(aimee_request_t *request, const agent_t *
    if (ctx_window <= 0)
       return;
    int calibrated = messages_calibrated_estimate(request, agent, NULL);
-   if (calibrated <= 0 ||
-       pressure_fn(calibrated, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
+   if (calibrated <= 0 || pressure_fn(calibrated, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
       return;
    if (messages_compact_with_tail(request, agent, 0, calibrated, ctx_window))
    {
