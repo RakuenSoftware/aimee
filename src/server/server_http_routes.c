@@ -558,6 +558,8 @@ static int rh_kb_search(const route_req_t *rq, char *resp, int cap)
    return route_native_post(g_kb_search_handler, rq->body, resp, cap,
                             "knowledge search is not available on this server");
 }
+static void route_resolve_vault_resp(char *resp, int cap);
+
 static int rh_memory_recall(const route_req_t *rq, char *resp, int cap)
 {
    /* Recall activation is session-local state in DB1.  The HTTP parser already
@@ -583,8 +585,27 @@ static int rh_memory_recall(const route_req_t *rq, char *resp, int cap)
                                   "memory recall is not available on this server");
    if (bound)
       session_id_clear_override();
+   if (status == 200)
+      route_resolve_vault_resp(resp, cap);
    return status;
 }
+extern int vault_content_resolve_json(const char *json, char **resolved) __attribute__((weak));
+
+static void route_resolve_vault_resp(char *resp, int cap)
+{
+   if (!vault_content_resolve_json || !resp || cap <= 0 || !strstr(resp, "[[vault:v1:"))
+      return;
+   char *resolved = NULL;
+   if (vault_content_resolve_json(resp, &resolved) == 0 && resolved)
+   {
+      size_t len = strlen(resolved);
+      if ((int)len < cap)
+         memcpy(resp, resolved, len + 1);
+      OPENSSL_cleanse(resolved, len);
+      free(resolved);
+   }
+}
+
 static int rh_native_primitive(const route_req_t *rq, char *resp, int cap)
 {
    cJSON *body = rq->body ? cJSON_Parse(rq->body) : NULL;
@@ -1290,6 +1311,8 @@ int rh_dispatch_op(const route_req_t *rq, char *resp, int cap)
       return err_json(resp, cap, 500, "out of memory");
    int rc = loopback_rpc(line, (int)strlen(line), resp, cap, g_rpc_conn_caps);
    free(line);
+   if (rc == 200 && strncmp(rq->op, "memory.", 7) == 0)
+      route_resolve_vault_resp(resp, cap);
    return rc;
 }
 

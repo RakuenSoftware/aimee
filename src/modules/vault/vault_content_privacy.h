@@ -7,6 +7,11 @@
 int vault_content_privacy_ready(void);
 int vault_content_protect_text(const char *text, char **safe);
 int vault_content_protect_json(const char *json, char **safe);
+/* Resolve [[vault:v1:...]] locators back to plaintext only for the
+ * authenticated owner principal that stored them. Returns 0 with *resolved=NULL
+ * when nothing resolved or the caller is not the owner. */
+int vault_content_resolve_text(const char *text, char **resolved);
+int vault_content_resolve_json(const char *json, char **resolved);
 /* Store-owned, fixed-purpose key; no caller-controlled credential locator. */
 int vault_store_content_index_key(const uint8_t *server_kek, char *out, size_t cap);
 #endif
