@@ -1301,7 +1301,7 @@ static void delegate_worker_run(void *arg)
    /* Role/persona policy is generated independently of the admitted task.
     * When the target agent uses native memory, persona + role instructions are
     * prioritized in the native memory bank instead of injected into the prompt. */
-   int target_native_memory = target_agent && target_agent->native_memory;
+   int target_native_memory = agent_uses_native_memory(target_agent);
    if (target_native_memory)
       aimee_ir_append_native_headers(target_agent->extra_headers,
                                      sizeof(target_agent->extra_headers), persona_override, role);

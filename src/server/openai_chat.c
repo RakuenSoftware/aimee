@@ -912,11 +912,11 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    }
    goto cleanup;
 failure:
-{
-   char failure[1024];
-   openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
-   emit(ctx, failure);
-}
+   {
+      char failure[1024];
+      openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
+      emit(ctx, failure);
+   }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
    free(model);
@@ -970,7 +970,7 @@ static int openai_prepare_ir_request(aimee_request_t *request, const agent_t *ag
           agent_request_append_host_policy(request,
                                            gw_ir_request_completion_system_prompt(request, NULL)))
          return -1;
-      aimee_ir_apply_gateway_request_stages_for_agent(request, agent ? agent->native_memory : 0);
+      aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
    }
    int status = aimee_ir_request_admit(request);
    if (!status)

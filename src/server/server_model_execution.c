@@ -29,6 +29,7 @@
  * or aimee_ir_serve.o. */
 extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
     __attribute__((weak));
+extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
                                            const char *role) __attribute__((weak));
 
@@ -137,7 +138,8 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          snprintf(error, capacity, "%s", why ? why : "upstream model credentials are unavailable");
          return SERVER_MODEL_CONNECTION_UNAVAILABLE;
       }
-      if (agent->native_memory && aimee_ir_append_native_headers)
+      if (agent_uses_native_memory && agent_uses_native_memory(agent) &&
+          aimee_ir_append_native_headers)
          aimee_ir_append_native_headers(headers, sizeof headers, NULL, NULL);
       wire = (driver->name && !strcmp(driver->name, "anthropic")) ? AIMEE_WIRE_ANTHROPIC
              : strstr(url, "/responses")                          ? AIMEE_WIRE_RESPONSES

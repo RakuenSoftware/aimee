@@ -3,6 +3,7 @@
 #include "aimee.h"
 #include "util.h"
 #include "agent_config.h"
+#include "aimee_ir_serve.h"
 #include "providers_client.h"
 
 #include "agent_registry.h"
@@ -42,6 +43,60 @@ int agent_name_valid(const char *name)
          return 0;
    }
    return 1;
+}
+
+static pthread_mutex_t g_native_memory_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_native_memory_agents[MAX_AGENTS][MAX_AGENT_NAME];
+static int g_native_memory_count = 0;
+
+void agent_set_native_memory(const char *agent_name, int enabled)
+{
+   if (!agent_name || !agent_name[0])
+      return;
+   pthread_mutex_lock(&g_native_memory_lock);
+   int idx = -1;
+   for (int i = 0; i < g_native_memory_count; i++)
+   {
+      if (strcmp(g_native_memory_agents[i], agent_name) == 0)
+      {
+         idx = i;
+         break;
+      }
+   }
+   if (enabled)
+   {
+      if (idx < 0 && g_native_memory_count < MAX_AGENTS)
+      {
+         snprintf(g_native_memory_agents[g_native_memory_count], MAX_AGENT_NAME, "%s", agent_name);
+         g_native_memory_count++;
+      }
+   }
+   else if (idx >= 0)
+   {
+      for (int i = idx; i + 1 < g_native_memory_count; i++)
+         memcpy(g_native_memory_agents[i], g_native_memory_agents[i + 1], MAX_AGENT_NAME);
+      g_native_memory_count--;
+   }
+   pthread_mutex_unlock(&g_native_memory_lock);
+}
+
+int agent_uses_native_memory(const void *agent_ptr)
+{
+   const agent_t *agent = (const agent_t *)agent_ptr;
+   if (!agent || !agent->name[0])
+      return 0;
+   pthread_mutex_lock(&g_native_memory_lock);
+   int found = 0;
+   for (int i = 0; i < g_native_memory_count; i++)
+   {
+      if (strcmp(g_native_memory_agents[i], agent->name) == 0)
+      {
+         found = 1;
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_native_memory_lock);
+   return found;
 }
 
 /* Per-turn session id, set from the request in the chat/delegate workers (setter
@@ -688,7 +743,7 @@ int agent_load_config(agent_config_t *cfg)
          if (v && cJSON_IsBool(v))
             ag->is_server_hosted = cJSON_IsTrue(v);
          ag->primary_only = cJSON_IsTrue(cJSON_GetObjectItem(a, "primary_only"));
-         ag->native_memory = cJSON_IsTrue(cJSON_GetObjectItem(a, "native_memory"));
+         agent_set_native_memory(ag->name, cJSON_IsTrue(cJSON_GetObjectItem(a, "native_memory")));
          cfg->agent_count++;
       }
    }
@@ -941,7 +996,7 @@ static int agent_save_config_impl(agent_config_t *cfg, int emptied_by_removal)
        * persisting false explicitly is what makes unchecking Primary Agent Only
        * on a claude-CLI agent stick instead of re-defaulting to true. */
       cJSON_AddBoolToObject(a, "primary_only", ag->primary_only);
-      if (ag->native_memory)
+      if (agent_uses_native_memory(ag))
          cJSON_AddBoolToObject(a, "native_memory", 1);
 
       /* Middleware config: only write if any non-zero field is set */

@@ -10,6 +10,7 @@
 #include "persona.h"
 #include "cmd_agent_delegate_impl.h"
 #include "server_delegate_input.h"
+extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
                                            const char *role) __attribute__((weak));
 #include <aimee/audit/obs_bus.h>
@@ -156,15 +157,16 @@ static ouro_module_status_t native_delegate_handle_impl(const ouro_module_invoca
       selected.max_turns = turns;
    run_cmd_set_cwd(text(json, "workdir"));
    const char *persona = text(json, "persona");
-   if (selected.native_memory && aimee_ir_append_native_headers)
+   int selected_native_memory = agent_uses_native_memory && agent_uses_native_memory(&selected);
+   if (selected_native_memory && aimee_ir_append_native_headers)
       aimee_ir_append_native_headers(selected.extra_headers, sizeof(selected.extra_headers),
                                      persona, text(json, "role"));
    if ((persona && persona[0] && !persona_exists(text(json, "workdir"), persona)) ||
-       (!selected.native_memory &&
+       (!selected_native_memory &&
         delegate_assemble_policy_ir(server_delegate_input_has_policy(&request), text(json, "role"),
                                     text(json, "workdir"), persona, text(json, "workdir"),
                                     &policy)) ||
-       server_delegate_request_prepare(&request, selected.native_memory ? NULL : &policy, 0,
+       server_delegate_request_prepare(&request, selected_native_memory ? NULL : &policy, 0,
                                        &effective))
       goto done;
    if (aimee_ir_request_admit(&effective))

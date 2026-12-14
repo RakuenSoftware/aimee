@@ -120,8 +120,8 @@ int main(void)
       assert(server_native_primitive_budget_instructions(NULL, NULL, 1024, &used) == NULL);
       assert(used == 0);
 
-      char *combined = server_native_primitive_budget_instructions("PERSONA-ENG", "ROLE-CODE",
-                                                                   8192, &used);
+      char *combined =
+          server_native_primitive_budget_instructions("PERSONA-ENG", "ROLE-CODE", 8192, &used);
       assert(combined && strcmp(combined, "PERSONA-ENG\n\nROLE-CODE") == 0);
       assert(used > 0 && used <= 8);
       free(combined);

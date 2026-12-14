@@ -185,7 +185,8 @@ static void ir_apply_request_stages_internal(aimee_request_t *ir, int memory_ena
       const char *sid = server_http_identity_session_hdr();
       int persona_first = session_persona_delivery_claim(sid);
       if (persona_first < 0)
-         fprintf(stderr, "aimee: persona delivery state unavailable; retaining retry eligibility\n");
+         fprintf(stderr,
+                 "aimee: persona delivery state unavailable; retaining retry eligibility\n");
       char *persona_instructions = persona_first > 0 ? ir_resolve_persona_instructions() : NULL;
       if (persona_instructions && persona_instructions[0])
          persona_inserted = aimee_ir_prepend_persona_instructions(ir, persona_instructions);

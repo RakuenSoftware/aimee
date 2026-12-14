@@ -700,7 +700,7 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
        agent_request_append_host_policy(request,
                                         gw_ir_request_completion_system_prompt(request, NULL)))
       return -1;
-   aimee_ir_apply_gateway_request_stages_for_agent(request, agent ? agent->native_memory : 0);
+   aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
    return aimee_ir_request_admit(request);
 }
 
@@ -1928,7 +1928,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
        native_beta_url(url, sizeof url, parity) ||
        agent_resolve_auth_headers(ag, auth, sizeof auth, extra, sizeof extra) != 0)
       goto cleanup;
-   if (ag && ag->native_memory)
+   if (agent_uses_native_memory(ag))
       aimee_ir_append_native_headers(extra, sizeof extra, NULL, NULL);
    /* The Responses replay path is keyed off the actual upstream shape, not the
     * provider label, so Codex aliases that still resolve to /responses stay in
