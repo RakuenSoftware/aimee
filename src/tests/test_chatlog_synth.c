@@ -142,6 +142,14 @@ static void test_http_enqueue_and_status(void)
                                          sizeof(resp));
    assert(st == 200);
    assert(strstr(resp, "\"mined\":false") != NULL);
+
+   st = server_chatlog_synth_handle_http(
+       "{\"session_id\":\"sess-compact\",\"project\":\"aimee\","
+       "\"compaction_summary\":\"Prior milestone summary of architecture decisions.\","
+       "\"turns\":[]}",
+       resp, sizeof(resp));
+   assert(st == 200);
+   assert(strstr(resp, "\"queued\":true") != NULL);
 }
 
 int main(void)
