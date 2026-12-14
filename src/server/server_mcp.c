@@ -2446,16 +2446,7 @@ static int handle_mcp_call_inner(server_ctx_t *ctx, server_conn_t *conn, cJSON *
    mcp_tool_handler_fn handler = content ? NULL : mcp_tool_lookup(tool);
    if (handler)
    {
-      extern int agent_tool_source_scope_begin(agent_tool_source_scope_t * scope)
-          __attribute__((weak));
-      extern void agent_tool_source_scope_abort(agent_tool_source_scope_t * scope)
-          __attribute__((weak));
-      agent_tool_source_scope_t src_scope = {0};
-      int scoped = agent_tool_source_scope_begin && agent_tool_source_scope_abort &&
-                   agent_tool_source_scope_begin(&src_scope) == 0;
       content = handler(&call);
-      if (scoped)
-         agent_tool_source_scope_abort(&src_scope);
    }
    else if (server_mcp_is_ensemble_tool(tool))
    {
@@ -2494,29 +2485,6 @@ static int handle_mcp_call_inner(server_ctx_t *ctx, server_conn_t *conn, cJSON *
       if (owns_jargs)
          cJSON_Delete(jargs);
       return server_send_error(conn, errmsg, NULL);
-   }
-
-   if (cJSON_IsArray(content))
-   {
-      extern int vault_content_resolve_text(const char *text, char **resolved)
-          __attribute__((weak));
-      if (vault_content_resolve_text)
-      {
-         cJSON *item = NULL;
-         cJSON_ArrayForEach(item, content)
-         {
-            cJSON *txt = cJSON_GetObjectItemCaseSensitive(item, "text");
-            if (cJSON_IsString(txt) && txt->valuestring && strstr(txt->valuestring, "[[vault:v1:"))
-            {
-               char *rep = NULL;
-               if (vault_content_resolve_text(txt->valuestring, &rep) == 0 && rep)
-               {
-                  free(txt->valuestring);
-                  txt->valuestring = rep;
-               }
-            }
-         }
-      }
    }
 
    int rc;

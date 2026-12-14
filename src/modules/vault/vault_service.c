@@ -3,6 +3,7 @@
  * Free of cJSON + connection I/O so the security gates are unit-testable. See
  * vault_service.h. */
 #include "vault_service.h"
+#include "vault_content_privacy.h"
 #include "vault_crypto.h"
 #include "vault_kek_cache.h"
 #include "vault_server_key.h"
@@ -111,8 +112,8 @@ vault_status_t vault_service_get_server_wrap(const char *principal, const char *
                  VAULT_ERR_CRYPTO); /* decrypt/tamper — fail closed */
 }
 
-vault_status_t vault_service_get_private_content(const char *principal, const char *id, char *out,
-                                                 size_t out_len)
+int vault_service_get_private_content(const char *principal, const char *id, char *out,
+                                      size_t out_len)
 {
    if (out && out_len)
       out[0] = '\0';

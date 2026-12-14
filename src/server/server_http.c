@@ -50,6 +50,7 @@
 #include "cJSON.h"
 extern int vault_content_protect_json(const char *, char **) __attribute__((weak));
 extern int server_http_private_content_route(const char *);
+extern int server_http_dispatch_route(const char *, const char *, const char *, int, char *, int);
 #include "server/host_original_submission.h"
 #include "server/owned_user_source.h"
 #include <aimee/ir/aimee_ir.h>
@@ -2061,7 +2062,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
     * CAPS_ALL, TCP => bearer-scoped) so loopback_rpc / server_dispatch re-check
     * per-method capability. Reset to the read-only default afterward. */
    g_rpc_conn_caps = effective_caps;
-   int status = server_http_route(method, path, body, body_len, resp, SHTTP_RESP_MAX);
+   int status = server_http_dispatch_route(method, path, body, body_len, resp, SHTTP_RESP_MAX);
    g_rpc_conn_caps = CAPS_READ_ONLY;
    server_http_identity_clear();
    send_response(fd, status, resp, request_id);

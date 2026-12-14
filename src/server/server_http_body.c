@@ -4,6 +4,7 @@
  * line-check ceiling (2499 of 2500), so anything added there fails the build.
  * The concern is self-contained anyway, and it keeps company with the other
  * small HTTP helpers -- http_content_encoding.c, server_http_keepalive.c. */
+#include <aimee/tools/agent_tools.h>
 #include "server_http_internal.h"
 #include "server_conn_io.h"
 #include "server.h"
@@ -106,4 +107,36 @@ int server_http_private_content_route(const char *path)
 {
    return path && (!strncmp(path, "/v1/memory/", 11) || !strcmp(path, "/v1/runs") ||
                    !strcmp(path, "/v1/chat/stream"));
+}
+
+extern int vault_content_resolve_json(const char *json, char **resolved) __attribute__((weak));
+#pragma weak agent_tool_source_scope_begin
+#pragma weak agent_tool_source_scope_abort
+
+int server_http_dispatch_route(const char *method, const char *path, const char *body, int body_len,
+                               char *resp, int cap)
+{
+   agent_tool_source_scope_t src_scope = {0};
+   int is_mcp = path && (!strcmp(path, "/v1/mcp/call") || !strcmp(path, "/mcp"));
+   int scoped = is_mcp && agent_tool_source_scope_begin && agent_tool_source_scope_abort &&
+                agent_tool_source_scope_begin(&src_scope) == 0;
+   int status = server_http_route(method, path, body, body_len, resp, cap);
+   if (scoped)
+      agent_tool_source_scope_abort(&src_scope);
+   if (status == 200 && vault_content_resolve_json && path && resp && cap > 0 &&
+       (strncmp(path, "/v1/memory/", 11) == 0 || strcmp(path, "/v1/native/primitive") == 0 ||
+        is_mcp) &&
+       strstr(resp, "[[vault:v1:"))
+   {
+      char *resolved = NULL;
+      if (vault_content_resolve_json(resp, &resolved) == 0 && resolved)
+      {
+         size_t len = strlen(resolved);
+         if ((int)len < cap)
+            memcpy(resp, resolved, len + 1);
+         memset(resolved, 0, len);
+         free(resolved);
+      }
+   }
+   return status;
 }

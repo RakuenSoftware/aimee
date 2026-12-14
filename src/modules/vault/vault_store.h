@@ -158,8 +158,6 @@ int vault_store_get_server_generation(const char *principal,
                                       const uint8_t server_kek[VAULT_KEK_LEN], const char *agent,
                                       const char *cred, const char *expected_generation, char *out,
                                       size_t out_len);
-int vault_store_get_private_content(const char *principal, const uint8_t server_kek[VAULT_KEK_LEN],
-                                    const char *id, char *out, size_t out_len);
 
 /* Optional provider-backed entry-retirement/write fence spans exact generation
  * check, decryption and one synchronous trusted callback. No plaintext result.

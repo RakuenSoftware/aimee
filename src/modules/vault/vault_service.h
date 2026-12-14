@@ -192,8 +192,6 @@ vault_status_t vault_service_use_server_wrap_generation_fenced(const char *princ
  * `out` is cleansed on non-OK. */
 vault_status_t vault_service_get_server_wrap(const char *principal, const char *agent,
                                              const char *cred, char *out, size_t out_len);
-vault_status_t vault_service_get_private_content(const char *principal, const char *id, char *out,
-                                                 size_t out_len);
 
 /* The use-path: resolve (agent, cred) for `principal` into `out`. Returns:
  *   VAULT_OK         + plaintext written;
