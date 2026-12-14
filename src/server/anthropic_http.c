@@ -487,8 +487,6 @@ static int messages_compact_force(aimee_request_t *request, const agent_t *agent
    if (ctx_window <= 0 && declared_ctx_fn)
       ctx_window = declared_ctx_fn(agent);
    int est = messages_estimate_tokens(request);
-   if (messages_compact_with_tail(request, agent, 6, est, ctx_window))
-      return 1;
    return messages_compact_with_tail(request, agent, 2, est, ctx_window);
 }
 
