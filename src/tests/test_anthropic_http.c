@@ -2304,6 +2304,19 @@ static void test_messages_returns_400_prompt_too_long_on_overflow(void)
    assert(st == 400);
    assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
    assert(strstr(response, "prompt is too long: 265526 tokens > 262144 maximum") != NULL);
+
+   /* Radiance KV-pool exhaustion returns HTTP 500 with "no room in the context". */
+   g_response_status = 500;
+   g_response_body = "{\"error\":{\"message\":\"the engine failed this request: it leaves no room "
+                     "in the context (pool or table exhausted)\",\"type\":\"internal_server_error\""
+                     "}}";
+   st = messages_buffered("{\"model\":\"primary\",\"max_tokens\":32,"
+                          "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                          response, sizeof response);
+   assert(st == 400);
+   assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
+   assert(strstr(response, "prompt is too long") != NULL);
+
    reset_capture();
    g_driver = NULL;
    PASS("messages_returns_400_prompt_too_long_on_overflow");
