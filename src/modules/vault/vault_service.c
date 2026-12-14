@@ -3,6 +3,7 @@
  * Free of cJSON + connection I/O so the security gates are unit-testable. See
  * vault_service.h. */
 #include "vault_service.h"
+#include "vault_content_privacy.h"
 #include "vault_crypto.h"
 #include "vault_kek_cache.h"
 #include "vault_server_key.h"
@@ -109,6 +110,32 @@ vault_status_t vault_service_get_server_wrap(const char *principal, const char *
       return vaudit("vault.get_server", principal, agent, cred, ATTEST_NONE, VAULT_NO_ENTRY);
    return vaudit("vault.get_server", principal, agent, cred, ATTEST_NONE,
                  VAULT_ERR_CRYPTO); /* decrypt/tamper — fail closed */
+}
+
+int vault_service_get_private_content(const char *principal, const char *id, char *out,
+                                      size_t out_len)
+{
+   if (out && out_len)
+      out[0] = '\0';
+   if (!principal || !principal[0] || !id || !id[0] || !out || !out_len)
+      return VAULT_ERR_BADARG;
+   uint8_t server_kek[VAULT_KEK_LEN];
+   if (vault_server_kek(server_kek) != 0)
+      return vaudit("vault.get_private_content", principal, "private-content", id, ATTEST_NONE,
+                    VAULT_ERR_CRYPTO);
+   int rc = vault_store_get_private_content(principal, server_kek, id, out, out_len);
+   OPENSSL_cleanse(server_kek, sizeof(server_kek));
+   if (rc == 0)
+      return vaudit("vault.get_private_content", principal, "private-content", id, ATTEST_NONE,
+                    VAULT_OK);
+   if (rc == VAULT_STORE_NO_ENTRY)
+      return vaudit("vault.get_private_content", principal, "private-content", id, ATTEST_NONE,
+                    VAULT_NO_ENTRY);
+   if (rc == VAULT_STORE_RETIRED)
+      return vaudit("vault.get_private_content", principal, "private-content", id, ATTEST_NONE,
+                    VAULT_ERR_RETIRED);
+   return vaudit("vault.get_private_content", principal, "private-content", id, ATTEST_NONE,
+                 VAULT_ERR_CRYPTO);
 }
 
 int vault_service_has_server_principal(const char *agent, const char *cred)

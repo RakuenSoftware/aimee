@@ -600,3 +600,149 @@ fail:
    free(out);
    return -1;
 }
+
+int vault_content_resolve_text(const char *text, char **resolved)
+{
+   if (!resolved)
+      return -1;
+   *resolved = NULL;
+   if (!text || !strstr(text, REF_PREFIX))
+      return 0;
+   pthread_once(&once, initialize);
+   if (!ready)
+      return 0;
+   char principal[VAULT_PRINCIPAL_MAX];
+   if (intake_principal(principal) != 0)
+      return 0;
+   size_t n = strlen(text);
+   size_t cap = n + 256;
+   char *out = malloc(cap);
+   if (!out)
+      return -1;
+   size_t used = 0;
+   int changed = 0;
+   const size_t pfx_len = sizeof(REF_PREFIX) - 1;
+   const size_t tok_len = pfx_len + 36 + 2;
+   size_t i = 0;
+   while (i < n)
+   {
+      if (i + tok_len <= n && memcmp(text + i, REF_PREFIX, pfx_len) == 0 &&
+          text[i + pfx_len + 36] == ']' && text[i + pfx_len + 37] == ']')
+      {
+         char id[37];
+         memcpy(id, text + i + pfx_len, 36);
+         id[36] = '\0';
+         if (uuid(id))
+         {
+            char secret[VALUE_MAX + 1];
+            vault_status_t st =
+                vault_service_get_private_content(principal, id, secret, sizeof(secret));
+            if (st == VAULT_OK)
+            {
+               size_t slen = strlen(secret);
+               if (used + slen + 1 > cap)
+               {
+                  size_t ncap = (used + slen + 1) * 2;
+                  if (ncap > 16u * TEXT_MAX)
+                  {
+                     OPENSSL_cleanse(secret, sizeof(secret));
+                     goto fail;
+                  }
+                  char *grown = realloc(out, ncap);
+                  if (!grown)
+                  {
+                     OPENSSL_cleanse(secret, sizeof(secret));
+                     goto fail;
+                  }
+                  out = grown;
+                  cap = ncap;
+               }
+               memcpy(out + used, secret, slen);
+               used += slen;
+               OPENSSL_cleanse(secret, sizeof(secret));
+               changed = 1;
+               i += tok_len;
+               continue;
+            }
+         }
+      }
+      if (used + 2 > cap)
+      {
+         size_t ncap = cap * 2;
+         if (ncap > 16u * TEXT_MAX)
+            goto fail;
+         char *grown = realloc(out, ncap);
+         if (!grown)
+            goto fail;
+         out = grown;
+         cap = ncap;
+      }
+      out[used++] = text[i++];
+   }
+   if (!changed)
+   {
+      free(out);
+      return 0;
+   }
+   out[used] = '\0';
+   *resolved = out;
+   return 0;
+fail:
+   OPENSSL_cleanse(out, used);
+   free(out);
+   return -1;
+}
+
+static int resolve_json_node(cJSON *node, int *changed)
+{
+   if (!node)
+      return 0;
+   if (cJSON_IsString(node) && node->valuestring && strstr(node->valuestring, REF_PREFIX))
+   {
+      char *rep = NULL;
+      if (vault_content_resolve_text(node->valuestring, &rep) != 0)
+         return -1;
+      if (rep)
+      {
+         free(node->valuestring);
+         node->valuestring = rep;
+         *changed = 1;
+      }
+      return 0;
+   }
+   for (cJSON *child = node->child; child; child = child->next)
+   {
+      if (resolve_json_node(child, changed) != 0)
+         return -1;
+   }
+   return 0;
+}
+
+int vault_content_resolve_json(const char *json, char **resolved)
+{
+   if (!resolved)
+      return -1;
+   *resolved = NULL;
+   if (!json || !strstr(json, REF_PREFIX))
+      return 0;
+   cJSON *doc = cJSON_Parse(json);
+   if (!doc)
+      return 0;
+   int changed = 0;
+   if (resolve_json_node(doc, &changed) != 0)
+   {
+      cJSON_Delete(doc);
+      return -1;
+   }
+   if (!changed)
+   {
+      cJSON_Delete(doc);
+      return 0;
+   }
+   char *printed = cJSON_PrintUnformatted(doc);
+   cJSON_Delete(doc);
+   if (!printed)
+      return -1;
+   *resolved = printed;
+   return 0;
+}

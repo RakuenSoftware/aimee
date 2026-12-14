@@ -239,6 +239,20 @@ int main(void)
               "{\"key\":\"password\",\"content\":\"unguessable-fixture-value\"}", &safe) &&
           safe);
    assert(!strstr(safe, "unguessable-fixture-value"));
+   /* Authorized owner resolves [[vault:v1:...]] back to plaintext in JSON and text. */
+   char *resolved = NULL;
+   assert(!vault_content_resolve_json(safe, &resolved) && resolved);
+   assert(strstr(resolved, "unguessable-fixture-value") && !strstr(resolved, "[[vault:v1:"));
+   free(resolved);
+   resolved = NULL;
+   /* Different principal must NOT resolve another principal's vault entry. */
+   request_context_t other_ctx = {.vault_principal = "uid:2000",
+                                  .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&other_ctx);
+   assert(!vault_content_resolve_json(safe, &resolved) && !resolved);
+   request_context_t orig_ctx = {.vault_principal = "uid:1000",
+                                 .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&orig_ctx);
    free(safe);
    safe = NULL;
    assert(vault_service_set_server_wrap("uid:1000", "retention-probe", "slot",

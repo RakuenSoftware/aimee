@@ -598,11 +598,12 @@ static int messages_is_context_length_error(int status, const char *body)
 {
    if (!body || !body[0])
       return 0;
-   if (status != 400 && status != 413 && status != 502)
+   if (status != 400 && status != 413 && status != 500 && status != 502)
       return 0;
    return strstr(body, "context_length_exceeded") != NULL ||
           strstr(body, "maximum context length") != NULL ||
-          strstr(body, "exceeds the available context size") != NULL;
+          strstr(body, "exceeds the available context size") != NULL ||
+          strstr(body, "no room in the context") != NULL;
 }
 
 static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_request_t *request,

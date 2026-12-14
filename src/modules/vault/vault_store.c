@@ -1855,6 +1855,31 @@ int vault_store_get_server_generation(const char *principal,
    return rc;
 }
 
+int vault_store_get_private_content(const char *principal, const uint8_t server_kek[VAULT_KEK_LEN],
+                                    const char *id, char *out, size_t out_len)
+{
+   if (out && out_len)
+      out[0] = '\0';
+   if (g_fenced_use_callback || !principal || !principal[0] || !server_kek || !id || !id[0] ||
+       !out || !out_len)
+      return -1;
+   cJSON *root = load_vault(principal);
+   if (!root)
+      return vault_file_missing(principal) ? VAULT_STORE_NO_ENTRY : -1;
+   cJSON *entry = find_cred(root, "private-content", id);
+   int state = entry ? immutable_state(entry) : 0;
+   int rc = !entry ? VAULT_STORE_NO_ENTRY : state == 2 ? VAULT_STORE_RETIRED : -1;
+   if (entry && state == 1)
+      rc = jsonfile_get_server_snapshot(root, principal, server_kek, "private-content", id, out,
+                                        out_len, NULL);
+   cJSON_Delete(root);
+   if (!rc && !memchr(out, '\0', out_len))
+      rc = -1;
+   if (rc)
+      OPENSSL_cleanse(out, out_len);
+   return rc;
+}
+
 typedef struct
 {
    char *buffer;
