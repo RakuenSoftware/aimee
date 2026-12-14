@@ -443,6 +443,145 @@ static int messages_resolve_model(aimee_request_t *request, const agent_t *agent
 
 static int messages_estimate_tokens(const aimee_request_t *request);
 
+#define MESSAGES_TOKCAL_SLOTS 32
+typedef struct
+{
+   char agent_name[64];
+   char model[128];
+   double ratio; /* observed prompt_tokens / raw_estimate_tokens */
+   int samples;
+} messages_tokcal_slot_t;
+
+static pthread_mutex_t g_tokcal_mu = PTHREAD_MUTEX_INITIALIZER;
+static messages_tokcal_slot_t g_tokcal[MESSAGES_TOKCAL_SLOTS];
+static int g_tokcal_next = 0;
+
+static double messages_tokcal_ratio(const agent_t *agent, int *has_samples)
+{
+   /* Default 4/3 factor (~3 chars/token) before any real upstream observation. */
+   double ratio = 4.0 / 3.0;
+   if (has_samples)
+      *has_samples = 0;
+   if (!agent || !agent->name[0])
+      return ratio;
+   pthread_mutex_lock(&g_tokcal_mu);
+   for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+   {
+      if (g_tokcal[i].samples > 0 && strcmp(g_tokcal[i].agent_name, agent->name) == 0 &&
+          strcmp(g_tokcal[i].model, agent->model) == 0)
+      {
+         ratio = g_tokcal[i].ratio;
+         if (has_samples)
+            *has_samples = 1;
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_tokcal_mu);
+   return ratio;
+}
+
+static void messages_tokcal_observe(const agent_t *agent, int raw_est, int actual_tokens,
+                                    int is_overflow)
+{
+   if (!agent || !agent->name[0] || raw_est < 256 || actual_tokens < 256)
+      return;
+   double obs = (double)actual_tokens / (double)raw_est;
+   if (obs < 0.5)
+      obs = 0.5;
+   if (obs > 4.0)
+      obs = 4.0;
+   pthread_mutex_lock(&g_tokcal_mu);
+   int slot = -1;
+   for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+   {
+      if (g_tokcal[i].samples > 0 && strcmp(g_tokcal[i].agent_name, agent->name) == 0 &&
+          strcmp(g_tokcal[i].model, agent->model) == 0)
+      {
+         slot = i;
+         break;
+      }
+   }
+   if (slot < 0)
+   {
+      for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+      {
+         if (g_tokcal[i].samples == 0)
+         {
+            slot = i;
+            break;
+         }
+      }
+   }
+   if (slot < 0)
+   {
+      slot = g_tokcal_next % MESSAGES_TOKCAL_SLOTS;
+      g_tokcal_next++;
+      g_tokcal[slot].samples = 0;
+   }
+   if (g_tokcal[slot].samples == 0)
+   {
+      snprintf(g_tokcal[slot].agent_name, sizeof(g_tokcal[slot].agent_name), "%s", agent->name);
+      snprintf(g_tokcal[slot].model, sizeof(g_tokcal[slot].model), "%s", agent->model);
+      g_tokcal[slot].ratio = obs;
+      g_tokcal[slot].samples = 1;
+   }
+   else
+   {
+      double next = g_tokcal[slot].ratio * 0.7 + obs * 0.3;
+      if (is_overflow && obs > next)
+         next = obs;
+      g_tokcal[slot].ratio = next;
+      g_tokcal[slot].samples++;
+   }
+   pthread_mutex_unlock(&g_tokcal_mu);
+}
+
+static int messages_parse_overflow_prompt_tokens(const char *body)
+{
+   if (!body || !body[0])
+      return 0;
+   cJSON *doc = cJSON_Parse(body);
+   if (!doc)
+      return 0;
+   const cJSON *err = cJSON_GetObjectItemCaseSensitive(doc, "error");
+   const cJSON *npt =
+       cJSON_IsObject(err) ? cJSON_GetObjectItemCaseSensitive(err, "n_prompt_tokens") : NULL;
+   int val = (cJSON_IsNumber(npt) && npt->valuedouble > 0) ? (int)npt->valuedouble : 0;
+   cJSON_Delete(doc);
+   return val;
+}
+
+static int messages_calibrated_estimate(const aimee_request_t *request, const agent_t *agent,
+                                        int *out_raw)
+{
+   int raw = messages_estimate_tokens(request);
+   if (out_raw)
+      *out_raw = raw;
+   if (raw <= 0)
+      return raw;
+   double ratio = messages_tokcal_ratio(agent, NULL);
+   double scaled = (double)raw * ratio + 0.5;
+   return scaled > (double)INT_MAX ? INT_MAX : (int)scaled;
+}
+
+static int messages_effective_context_window(const aimee_request_t *request, const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   int ctx_window = agent->middleware.context_window;
+   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+   if (ctx_window <= 0 && declared_ctx_fn)
+      ctx_window = declared_ctx_fn(agent);
+   if (ctx_window <= 0)
+      return 0;
+   int reserved_out = (request && request->has_max_tokens && request->max_tokens > 0)
+                          ? request->max_tokens
+                          : agent->max_tokens;
+   if (reserved_out > 0 && reserved_out < ctx_window / 2)
+      ctx_window -= reserved_out;
+   return ctx_window;
+}
+
 static int messages_is_context_length_error(int status, const char *body)
 {
    if (!body || !body[0])
@@ -478,50 +617,128 @@ static int messages_compact_with_tail(aimee_request_t *request, const agent_t *a
    return compacted;
 }
 
+static int messages_truncate_string_in_place(char **sp, size_t max_chars)
+{
+   if (!sp || !*sp)
+      return 0;
+   size_t len = strlen(*sp);
+   if (len <= max_chars)
+      return 0;
+   static const char marker[] = "\n...[truncated by aimee to fit context window]...\n";
+   size_t mlen = sizeof(marker) - 1;
+   size_t keep = max_chars > mlen + 64 ? max_chars - mlen : 64;
+   size_t head = (keep * 2) / 3;
+   size_t tail = keep - head;
+   char *buf = malloc(head + mlen + tail + 1);
+   if (!buf)
+      return 0;
+   memcpy(buf, *sp, head);
+   memcpy(buf + head, marker, mlen);
+   memcpy(buf + head + mlen, *sp + (len - tail), tail);
+   buf[head + mlen + tail] = '\0';
+   free(*sp);
+   *sp = buf;
+   return 1;
+}
+
+static int messages_truncate_oversized_blocks(aimee_request_t *request, size_t max_chars)
+{
+   int changed = 0;
+   if (!request)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+   {
+      aimee_message_t *m = &request->messages[i];
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         aimee_block_t *b = &m->blocks[j];
+         if (b->type == AIMEE_BLK_TEXT && b->text)
+         {
+            changed |= messages_truncate_string_in_place(&b->text, max_chars);
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && b->tool_result &&
+                  cJSON_IsString(b->tool_result) && b->tool_result->valuestring)
+         {
+            char *copy = strdup(b->tool_result->valuestring);
+            if (copy && messages_truncate_string_in_place(&copy, max_chars))
+            {
+               cJSON *rep = cJSON_CreateString(copy);
+               if (rep)
+               {
+                  cJSON_Delete(b->tool_result);
+                  b->tool_result = rep;
+                  changed = 1;
+               }
+            }
+            free(copy);
+         }
+      }
+   }
+   return changed;
+}
+
 static int messages_compact_force(aimee_request_t *request, const agent_t *agent)
 {
-   if (!request || !agent || request->n_messages < 3)
+   if (!request || !agent || request->n_messages < 1)
       return 0;
-   int ctx_window = agent->middleware.context_window;
-   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
-   if (ctx_window <= 0 && declared_ctx_fn)
-      ctx_window = declared_ctx_fn(agent);
-   int est = messages_estimate_tokens(request);
-   if (messages_compact_with_tail(request, agent, 6, est, ctx_window))
-      return 1;
-   return messages_compact_with_tail(request, agent, 2, est, ctx_window);
+   int ctx_window = messages_effective_context_window(request, agent);
+   int est = messages_calibrated_estimate(request, agent, NULL);
+   int compacted = 0;
+   if (request->n_messages >= 3)
+      compacted = messages_compact_with_tail(request, agent, 2, est, ctx_window);
+   int after = messages_calibrated_estimate(request, agent, NULL);
+   if (!compacted || (ctx_window > 0 && after >= (ctx_window * 4) / 5))
+   {
+      if (messages_truncate_oversized_blocks(request, 8192))
+      {
+         compacted = 1;
+         after = messages_calibrated_estimate(request, agent, NULL);
+         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 8192B (est=%d, ctx=%d)",
+                  agent->name, after, ctx_window);
+      }
+      if (ctx_window > 0 && after >= (ctx_window * 4) / 5 &&
+          messages_truncate_oversized_blocks(request, 2048))
+      {
+         compacted = 1;
+         after = messages_calibrated_estimate(request, agent, NULL);
+         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 2048B (est=%d, ctx=%d)",
+                  agent->name, after, ctx_window);
+      }
+   }
+   return compacted;
 }
 
 /* Compact long conversations at the Anthropic ingress boundary when the
- * estimated prompt exceeds the model's compaction threshold (80% of context
- * window). Preserves recent turns and structured summary via session_compact(). */
+ * calibrated prompt estimate exceeds the model's compaction threshold (80% of
+ * effective context window after reserving max_tokens headroom). Preserves
+ * recent turns and structured summary via session_compact(). */
 static void messages_compact_if_needed(aimee_request_t *request, const agent_t *agent)
 {
    int (*const pressure_fn)(int, int, int, const session_compact_config_t *) =
        session_compact_pressure;
-   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
    if (!request || !agent || request->n_messages < 4 || !pressure_fn)
       return;
-   int ctx_window = agent->middleware.context_window;
-   if (ctx_window <= 0 && declared_ctx_fn)
-      ctx_window = declared_ctx_fn(agent);
+   int ctx_window = messages_effective_context_window(request, agent);
    if (ctx_window <= 0)
       return;
-   int est = messages_estimate_tokens(request);
-   /* Code/JSON/tool payloads average ~3 chars/token vs the 4 chars/token
-    * baseline; apply a conservative 4/3 factor for pressure gating. */
-   int conservative = est > 0 ? est + est / 3 : 0;
-   if (conservative <= 0 ||
-       pressure_fn(conservative, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
+   int calibrated = messages_calibrated_estimate(request, agent, NULL);
+   if (calibrated <= 0 || pressure_fn(calibrated, 0, ctx_window, NULL) < SESSION_PRESSURE_COMPACT)
       return;
-   if (messages_compact_with_tail(request, agent, 0, est, ctx_window))
+   if (messages_compact_with_tail(request, agent, 0, calibrated, ctx_window))
    {
-      int after = messages_estimate_tokens(request);
-      int after_cons = after > 0 ? after + after / 3 : 0;
-      if (after_cons > 0 &&
-          pressure_fn(after_cons, 0, ctx_window, NULL) >= SESSION_PRESSURE_COMPACT)
+      int after = messages_calibrated_estimate(request, agent, NULL);
+      if (after > 0 && pressure_fn(after, 0, ctx_window, NULL) >= SESSION_PRESSURE_COMPACT)
          (void)messages_compact_with_tail(request, agent, 2, after, ctx_window);
    }
+}
+
+static int messages_thinking_is_enabled(const aimee_request_t *request)
+{
+   if (!request || !request->thinking || !cJSON_IsObject(request->thinking))
+      return 0;
+   const char *t =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request->thinking, "type"));
+   return t && strcmp(t, "disabled") != 0;
 }
 
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
@@ -543,6 +760,13 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
          request->temperature = 1.0;
          request->has_temperature = 1;
       }
+      /* Short non-thinking requests (e.g. Claude Code's auto-mode classifier)
+       * otherwise let reasoning-by-default OpenAI backends spend all max_tokens
+       * on reasoning_content and return an empty content string. */
+      if (request->reasoning_effort == AIMEE_EFFORT_UNSET &&
+          !messages_thinking_is_enabled(request) && request->has_max_tokens &&
+          request->max_tokens > 0 && request->max_tokens <= 512)
+         request->reasoning_effort = AIMEE_EFFORT_NONE;
    }
    gateway_policy_apply_ir(request);
    router_advise_ir(request);
@@ -923,18 +1147,27 @@ static int messages_buffered(const char *body, char *resp, int cap)
        .request_body_patch_context = req,
        .raw_reply = parity ? messages_capture_anthropic_reply : NULL,
        .raw_reply_context = &safeguard_results};
+   int raw_est = messages_estimate_tokens(&policy);
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
-   if (rc && messages_is_context_length_error(upstream.status, upstream.body) &&
-       messages_compact_force(&policy, ag))
+   if (rc && messages_is_context_length_error(upstream.status, upstream.body))
    {
-      free(upstream.body);
-      memset(&upstream, 0, sizeof upstream);
-      aimee_response_free(&parsed);
-      memset(&parsed, 0, sizeof parsed);
-      rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
-                                         &options);
+      int overflow_toks = messages_parse_overflow_prompt_tokens(upstream.body);
+      if (overflow_toks > 0)
+         messages_tokcal_observe(ag, raw_est, overflow_toks, 1);
+      if (messages_compact_force(&policy, ag))
+      {
+         free(upstream.body);
+         memset(&upstream, 0, sizeof upstream);
+         aimee_response_free(&parsed);
+         memset(&parsed, 0, sizeof parsed);
+         raw_est = messages_estimate_tokens(&policy);
+         rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
+                                            &options);
+      }
    }
+   if (!rc && parsed.usage_in > 0 && !parsed.usage_unobserved)
+      messages_tokcal_observe(ag, raw_est, (int)parsed.usage_in, 0);
    if (rc)
    {
       if (rc == SERVER_MODEL_CONNECTION_UNAVAILABLE)
@@ -1355,6 +1588,8 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
       aimee_delta_t error = {.type = AIMEE_DELTA_ERROR, .error_message = reason};
       anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
    }
+   if (status == 200 && response.usage_in > 0 && !response.usage_unobserved)
+      messages_tokcal_observe(ag, messages_estimate_tokens(policy), (int)response.usage_in, 0);
    if (status == 200 && response.role && agent_ingress_accounting_enabled())
       agent_ingress_record_cost(
           ag->name, ag->model, model, messages_stop_reason(&response), (int)response.usage_in,
@@ -1435,7 +1670,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
                                        size_t prov_body_len, const char *extra, agent_t *ag,
                                        const char *model, const char *msg_id,
                                        server_http_sse_event_emit emit, void *ctx,
-                                       int defer_400_error)
+                                       int defer_400_error, int raw_est)
 {
    prov_stream_ctx_t pc;
    /* Native chunks enter the canonical delta model before client rendering. */
@@ -1476,6 +1711,9 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
       anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
       ir_status = -1;
    }
+   if (ir_status == 200 && pc.assembled.complete && pc.assembled.response.usage_in > 0 &&
+       !pc.assembled.response.usage_unobserved)
+      messages_tokcal_observe(ag, raw_est, (int)pc.assembled.response.usage_in, 0);
    if (agent_ingress_accounting_enabled())
    {
       const aimee_response_t *response = &pc.assembled.response;
@@ -1496,7 +1734,7 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
                                     server_http_sse_event_emit emit, void *ctx)
 {
    return messages_stream_ir_relay_ex(url, auth, prov_body, prov_body_len, extra, ag, model, msg_id,
-                                      emit, ctx, 0);
+                                      emit, ctx, 0, 0);
 }
 
 typedef struct
@@ -1847,8 +2085,9 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
 
+   int stream_raw_est = messages_estimate_tokens(&policy);
    stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
-                                               ag, model, msg_id, emit, ctx, 1);
+                                               ag, model, msg_id, emit, ctx, 1, stream_raw_est);
    if (stream_status == 400 || stream_status == 413)
    {
       if (messages_compact_force(&policy, ag))
@@ -1987,7 +2226,13 @@ static int count_tokens(const char *body, char *resp, int cap)
       }
    }
 
-   int n = messages_estimate_tokens(&policy);
+   agent_t cal_ag = {0};
+   int have_cal_ag = resolve_requested_agent(&cal_ag, model) == 0;
+   int has_cal_samples = 0;
+   if (have_cal_ag)
+      (void)messages_tokcal_ratio(&cal_ag, &has_cal_samples);
+   int n = (have_cal_ag && has_cal_samples) ? messages_calibrated_estimate(&policy, &cal_ag, NULL)
+                                            : messages_estimate_tokens(&policy);
    aimee_request_free(&policy);
    if (n < 0)
    {

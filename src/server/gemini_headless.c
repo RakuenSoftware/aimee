@@ -273,10 +273,17 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
    else if (strcmp(kind, "result") == 0)
    {
       st->saw_result = 1;
+      const cJSON *res = cJSON_GetObjectItemCaseSensitive(ev, "result");
+      if (!cJSON_IsObject(res))
+         res = ev;
       if (!st->session_id[0])
       {
          const char *sid =
-             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "conversation_id"));
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "conversation_id"));
+         if (!sid || !sid[0])
+            sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "session_id"));
+         if (!sid || !sid[0])
+            sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "conversation_id"));
          if (!sid || !sid[0])
             sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "session_id"));
          if (sid && sid[0])
@@ -284,20 +291,30 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
       }
       if (!st->model[0])
       {
-         const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "model"));
+         const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "model"));
+         if (!model || !model[0])
+            model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "model"));
          if (model && model[0])
             snprintf(st->model, sizeof(st->model), "%s", model);
       }
-      const cJSON *is_err = cJSON_GetObjectItemCaseSensitive(ev, "is_error");
-      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "status"));
+      const cJSON *is_err = cJSON_GetObjectItemCaseSensitive(res, "is_error");
+      if (!is_err)
+         is_err = cJSON_GetObjectItemCaseSensitive(ev, "is_error");
+      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "status"));
+      if (!status || !status[0])
+         status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "status"));
       st->result_ok = (!cJSON_IsTrue(is_err) && gemini_status_is_ok(status)) ? 1 : 0;
       if (!st->result_ok)
       {
-         const cJSON *eo = cJSON_GetObjectItemCaseSensitive(ev, "error");
+         const cJSON *eo = cJSON_GetObjectItemCaseSensitive(res, "error");
+         if (!eo)
+            eo = cJSON_GetObjectItemCaseSensitive(ev, "error");
          const char *msg =
              cJSON_IsString(eo)
                  ? eo->valuestring
                  : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(eo, "message"));
+         if (!msg || !msg[0])
+            msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "message"));
          if (!msg || !msg[0])
             msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "message"));
          if (msg && msg[0])
@@ -306,9 +323,11 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
       else if (!st->response || !st->response[0])
       {
          const char *final_text =
-             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "response"));
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "response"));
          if (!final_text || !final_text[0])
             final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "result"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "text"));
          if (!final_text || !final_text[0])
             final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "text"));
          if (final_text && final_text[0] && gemini_append_text(st, final_text) != 0)
@@ -317,8 +336,13 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             return -1;
          }
       }
-      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "usage"), st);
-      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "stats"), st);
+      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "usage"), st);
+      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "stats"), st);
+      if (res != ev)
+      {
+         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "usage"), st);
+         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "stats"), st);
+      }
    }
    cJSON_Delete(ev);
    return 0;
@@ -580,11 +604,6 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
        gemini_host_bridge_write_mcp_config &&
        gemini_host_bridge_start(runner_ch, &host_bridge) == 0)
    {
-      if (stream && stream->on_text)
-      {
-         host_bridge.on_progress = stream->on_text;
-         host_bridge.progress_ctx = stream->ctx;
-      }
       if (gemini_host_bridge_write_mcp_config(&host_bridge, tmp_home, mcp_cfg_path,
                                               sizeof(mcp_cfg_path)) == 0)
       {
