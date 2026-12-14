@@ -471,11 +471,19 @@ static int codex_models_raw(char *resp, int cap)
    /* Always advertise the default "aimee" model, then each named agent. */
    int seen_aimee = 0;
    agent_t *primary = agent_default_primary(&acfg);
-   codex_add_model(models, "aimee", "Aimee primary agent.", codex_agent_context_window(primary));
+   int primary_ctx = codex_agent_context_window(primary);
+   codex_add_model(models, "aimee", "Aimee primary agent.", primary_ctx);
    cJSON *de = cJSON_CreateObject();
    cJSON_AddStringToObject(de, "id", "aimee");
    cJSON_AddStringToObject(de, "object", "model");
    cJSON_AddStringToObject(de, "owned_by", "aimee");
+   if (primary_ctx > 0)
+   {
+      cJSON_AddNumberToObject(de, "context_window", primary_ctx);
+      cJSON_AddNumberToObject(de, "max_input_tokens", primary_ctx);
+   }
+   if (primary && primary->max_tokens > 0)
+      cJSON_AddNumberToObject(de, "max_tokens", primary->max_tokens);
    cJSON_AddItemToArray(data, de);
 
    for (int i = 0; i < acfg.agent_count; i++)
@@ -487,12 +495,19 @@ static int codex_models_raw(char *resp, int cap)
             seen_aimee = 1;
          continue;
       }
-      codex_add_model(models, nm, acfg.agents[i].model,
-                      codex_agent_context_window(&acfg.agents[i]));
+      int ctx = codex_agent_context_window(&acfg.agents[i]);
+      codex_add_model(models, nm, acfg.agents[i].model, ctx);
       cJSON *e = cJSON_CreateObject();
       cJSON_AddStringToObject(e, "id", nm);
       cJSON_AddStringToObject(e, "object", "model");
       cJSON_AddStringToObject(e, "owned_by", "aimee");
+      if (ctx > 0)
+      {
+         cJSON_AddNumberToObject(e, "context_window", ctx);
+         cJSON_AddNumberToObject(e, "max_input_tokens", ctx);
+      }
+      if (acfg.agents[i].max_tokens > 0)
+         cJSON_AddNumberToObject(e, "max_tokens", acfg.agents[i].max_tokens);
       cJSON_AddItemToArray(data, e);
    }
    (void)seen_aimee;
