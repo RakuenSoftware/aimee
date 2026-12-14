@@ -66,6 +66,9 @@ extern int session_compact_pressure(int prompt_tokens, int completion_tokens, in
                                     const session_compact_config_t *cfg) __attribute__((weak));
 extern int session_compact(cJSON *messages, const session_compact_config_t *cfg,
                            session_compact_result_t *out) __attribute__((weak));
+extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
+                                             const char *user_text, const char *assistant_text)
+    __attribute__((weak));
 
 static int agent_uses_gemini_headless(const agent_t *agent)
 {
@@ -1195,6 +1198,44 @@ static int messages_buffered(const char *body, char *resp, int cap)
                                 "anthropic-ingress", parsed.usage_unobserved ? "unobserved" : NULL);
 
    mint_msg_id(msg_id, sizeof(msg_id));
+   if (server_chatlog_synth_record_turn)
+   {
+      const char *sid = server_http_identity_session_hdr();
+      const cJSON *msgs = req ? cJSON_GetObjectItemCaseSensitive(req, "messages") : NULL;
+      const char *last_user = NULL;
+      if (sid && sid[0] && cJSON_IsArray(msgs))
+      {
+         const cJSON *m = NULL;
+         cJSON_ArrayForEach(m, msgs)
+         {
+            const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+            if (!role || strcmp(role, "user") != 0)
+               continue;
+            const cJSON *c = cJSON_GetObjectItemCaseSensitive(m, "content");
+            if (cJSON_IsString(c) && c->valuestring && c->valuestring[0])
+               last_user = c->valuestring;
+            else if (cJSON_IsArray(c))
+            {
+               const cJSON *b = NULL;
+               cJSON_ArrayForEach(b, c)
+               {
+                  const char *bt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "type"));
+                  const char *txt =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "text"));
+                  if (bt && strcmp(bt, "text") == 0 && txt && txt[0])
+                     last_user = txt;
+               }
+            }
+         }
+      }
+      if (last_user && last_user[0])
+      {
+         char *asst = aimee_ir_response_text_alloc(&parsed);
+         if (asst && asst[0])
+            server_chatlog_synth_record_turn(sid, NULL, last_user, asst);
+         free(asst);
+      }
+   }
    out = messages_render_response(&parsed, msg_id, model, !parity);
    if (out && safeguard_results)
    {

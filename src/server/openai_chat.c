@@ -20,6 +20,9 @@
 #pragma weak server_memory_ingest_turn
 extern int server_memory_ingest_turn(const char *source, const char *session_id,
                                      const char *user_text, const char *assistant_text);
+#pragma weak server_chatlog_synth_record_turn
+extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
+                                             const char *user_text, const char *assistant_text);
 #include "ingress_preinject.h"
 #include "ir_host_bindings.h"
 #include "gw_stage_governance.h"                /* response seam Slice 2: togglable governance */
@@ -241,8 +244,10 @@ static void chat_ingest_completed_turn(const char *body, const aimee_response_t 
    if (last_user && last_user[0])
    {
       char *assistant = aimee_ir_response_text_alloc(response);
-      (void)server_memory_ingest_turn("chat", server_http_identity_session_hdr(), last_user,
-                                      assistant);
+      const char *sid = server_http_identity_session_hdr();
+      (void)server_memory_ingest_turn("chat", sid, last_user, assistant);
+      if (server_chatlog_synth_record_turn && sid && sid[0])
+         server_chatlog_synth_record_turn(sid, NULL, last_user, assistant);
       free(assistant);
    }
    cJSON_Delete(parsed);
