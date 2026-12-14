@@ -85,6 +85,12 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
       free(body);
       return HTTP_RETRY_ADMISSION_REFUSED;
    }
+   if (options && options->before_send && options->before_send(options->before_send_context))
+   {
+      wire_fence_destroy(snapshot);
+      free(body);
+      return SERVER_MODEL_PREFLIGHT_REFUSED;
+   }
    if (wire == AIMEE_WIRE_ANTHROPIC &&
        aimee_anthropic_replay_prepare(bytes.data, bytes.len, replay))
    {
@@ -220,7 +226,8 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
                                         error, capacity, options, stream, out);
       if (!(stream && stream->used) && status != HTTP_RETRY_ADMISSION_REFUSED &&
-          status != SERVER_MODEL_RENDER_REFUSED && container &&
+          status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&
+          container &&
           gw_buffered_after_status(container, "messages", status, &mutation) == GW_POST_RESEND)
       {
          if (options && options->cache_invalidate)
@@ -237,20 +244,20 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       gw_mutate_ctx_free(&mutation);
       if (status != 200 || (!reply && !(stream && stream->used)))
       {
-         if (status != HTTP_RETRY_ADMISSION_REFUSED && status != SERVER_MODEL_RENDER_REFUSED)
+         int terminal_local = status == HTTP_RETRY_ADMISSION_REFUSED ||
+                              status == SERVER_MODEL_RENDER_REFUSED ||
+                              status == SERVER_MODEL_PREFLIGHT_REFUSED;
+         if (!terminal_local)
          {
             if (options && options->upstream_error)
                options->upstream_error(status, reply, error, capacity);
             else
                snprintf(error, capacity, "primary provider call failed with status %d", status);
          }
-         if (options && options->native_error && status != 200 &&
-             status != HTTP_RETRY_ADMISSION_REFUSED && status != SERVER_MODEL_RENDER_REFUSED)
+         if (options && options->native_error && status != 200 && !terminal_local)
             options->native_error(status, reply, options->error_context);
          free(reply);
-         return status == HTTP_RETRY_ADMISSION_REFUSED || status == SERVER_MODEL_RENDER_REFUSED
-                    ? status
-                    : -1;
+         return terminal_local ? status : -1;
       }
       rc = stream && stream->used
                ? 0

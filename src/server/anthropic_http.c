@@ -576,7 +576,7 @@ static int messages_calibrated_estimate(const aimee_request_t *request, const ag
    return scaled > (double)INT_MAX ? INT_MAX : (int)scaled;
 }
 
-static int messages_effective_context_window(const aimee_request_t *request, const agent_t *agent)
+static int messages_raw_context_window(const agent_t *agent)
 {
    if (!agent)
       return 0;
@@ -584,6 +584,12 @@ static int messages_effective_context_window(const aimee_request_t *request, con
    int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
    if (ctx_window <= 0 && declared_ctx_fn)
       ctx_window = declared_ctx_fn(agent);
+   return ctx_window;
+}
+
+static int messages_effective_context_window(const aimee_request_t *request, const agent_t *agent)
+{
+   int ctx_window = messages_raw_context_window(agent);
    if (ctx_window <= 0)
       return 0;
    int reserved_out = (request && request->has_max_tokens && request->max_tokens > 0)
@@ -604,6 +610,25 @@ static int messages_is_context_length_error(int status, const char *body)
           strstr(body, "maximum context length") != NULL ||
           strstr(body, "exceeds the available context size") != NULL ||
           strstr(body, "no room in the context") != NULL;
+}
+
+/* Reserve output-generation headroom from the model's total context window
+ * when reporting or checking the maximum prompt input budget on non-Anthropic
+ * backends (where input + output share one n_ctx window). Without this reserve,
+ * Claude Code trims a compaction prompt to barely below n_ctx (e.g. 261977 /
+ * 262144), leaving only a few hundred tokens for reasoning + summary output,
+ * hitting finish=length and aborting automatic compaction. */
+static int messages_effective_input_max(const agent_t *agent, int max_ctx)
+{
+   if (max_ctx <= 0)
+      return 0;
+   int reserve = (agent && agent->max_tokens > 0) ? agent->max_tokens : 8192;
+   if (max_ctx >= 65536 && reserve < 16384)
+      reserve = 16384;
+   int max_reserve = max_ctx / 4;
+   if (reserve > max_reserve)
+      reserve = max_reserve;
+   return max_ctx - reserve;
 }
 
 static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_request_t *request,
@@ -633,8 +658,10 @@ static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_r
    }
    if (n_tokens <= 0 && request)
       n_tokens = messages_calibrated_estimate(request, agent, NULL);
-   if (n_tokens > 0 && max_ctx > 0)
-      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, max_ctx);
+   int input_max = messages_effective_input_max(agent, max_ctx);
+   int reported_max = (input_max > 0 && n_tokens > input_max) ? input_max : max_ctx;
+   if (n_tokens > 0 && reported_max > 0)
+      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, reported_max);
    else
       snprintf(out, cap, "prompt is too long");
 }
@@ -977,6 +1004,34 @@ static void anthropic_safeguard_emit_cb(void *ctx, const char *event, const char
 }
 
 /* Rendering never reimports a second native projection. */
+typedef struct
+{
+   const aimee_request_t *request;
+   const agent_t *agent;
+   char msg[160];
+} messages_preflight_ctx_t;
+
+/* Runs AFTER wire_fence_select() inside server_model_execute_prepared() so
+ * deployment request-byte ceilings (413 request_budget_exceeded) always take
+ * precedence over calibrated prompt-length headroom checks. */
+static int messages_buffered_preflight(void *ctx)
+{
+   messages_preflight_ctx_t *p = (messages_preflight_ctx_t *)ctx;
+   if (!p || !p->request || !p->agent)
+      return 0;
+   int has_cal = 0;
+   int cal_est = messages_calibrated_estimate(p->request, p->agent, &has_cal);
+   int max_ctx = messages_raw_context_window(p->agent);
+   int input_max = messages_effective_input_max(p->agent, max_ctx);
+   if (has_cal && input_max > 0 && cal_est > input_max)
+   {
+      snprintf(p->msg, sizeof(p->msg), "prompt is too long: %d tokens > %d maximum", cal_est,
+               input_max);
+      return 1;
+   }
+   return 0;
+}
+
 static int messages_buffered(const char *body, char *resp, int cap)
 {
    cJSON *req = cJSON_Parse((body && body[0]) ? body : "{}");
@@ -1059,6 +1114,8 @@ static int messages_buffered(const char *body, char *resp, int cap)
                            "cannot admit canonical provider request", 0);
       goto cleanup;
    }
+   messages_preflight_ctx_t preflight = {.request = &policy, .agent = ag, .msg = ""};
+   int use_preflight = !parity && ag && strcmp(ag->provider, "anthropic") != 0;
    server_model_execution_options_t options = {
        .admitted = shadow_mirror_dispatch_admitted,
        .retry_attempts = 1,
@@ -1071,7 +1128,9 @@ static int messages_buffered(const char *body, char *resp, int cap)
        .request_body_patch = parity ? messages_patch_anthropic_request : NULL,
        .request_body_patch_context = req,
        .raw_reply = parity ? messages_capture_anthropic_reply : NULL,
-       .raw_reply_context = &safeguard_results};
+       .raw_reply_context = &safeguard_results,
+       .before_send = use_preflight ? messages_buffered_preflight : NULL,
+       .before_send_context = use_preflight ? &preflight : NULL};
    int raw_est = messages_estimate_tokens(&policy);
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
@@ -1109,6 +1168,11 @@ static int messages_buffered(const char *body, char *resp, int cap)
          const char *error = wire_fence_last_error();
          status = write_error(resp, cap, wire_fence_error_http_status(error),
                               wire_fence_error_type(error), error, AIMEE_ERR_REQUEST_PIPELINE);
+      }
+      else if (rc == SERVER_MODEL_PREFLIGHT_REFUSED)
+      {
+         status = write_error(resp, cap, 400, "invalid_request_error",
+                              preflight.msg[0] ? preflight.msg : "prompt is too long", 0);
       }
       else if (parity && upstream.body && (int)strlen(upstream.body) < cap)
       {
@@ -2016,6 +2080,18 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
 
    (void)messages_stream_ir_relay;
    int stream_raw_est = messages_estimate_tokens(&policy);
+   {
+      int has_cal = 0;
+      int cal_est = messages_calibrated_estimate(&policy, ag, &has_cal);
+      int max_ctx = messages_raw_context_window(ag);
+      int input_max = messages_effective_input_max(ag, max_ctx);
+      if (has_cal && input_max > 0 && cal_est > input_max)
+      {
+         messages_emit_prompt_too_long_sse(emit, ctx, &policy, ag, NULL);
+         stream_status = -1;
+         goto cleanup;
+      }
+   }
    stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
                                                ag, model, msg_id, emit, ctx, 1, stream_raw_est);
    if (stream_status == 400 || stream_status == 413)

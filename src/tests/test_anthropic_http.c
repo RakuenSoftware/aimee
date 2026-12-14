@@ -2303,7 +2303,9 @@ static void test_messages_returns_400_prompt_too_long_on_overflow(void)
                               response, sizeof response);
    assert(st == 400);
    assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
-   assert(strstr(response, "prompt is too long: 265526 tokens > 262144 maximum") != NULL);
+   /* Reports effective input maximum (262144 - 16384 = 245760) so Claude Code
+    * trims enough history to leave output headroom for compaction summaries. */
+   assert(strstr(response, "prompt is too long: 265526 tokens > 245760 maximum") != NULL);
 
    /* Radiance KV-pool exhaustion returns HTTP 500 with "no room in the context". */
    g_response_status = 500;

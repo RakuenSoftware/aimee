@@ -27,12 +27,15 @@ typedef struct
    void *request_body_patch_context;
    void (*raw_reply)(const char *, aimee_wire_t, void *);
    void *raw_reply_context;
+   int (*before_send)(void *);
+   void *before_send_context;
 } server_model_execution_options_t;
 enum
 {
    SERVER_MODEL_CONNECTION_UNAVAILABLE = -3,
    SERVER_MODEL_RENDER_REFUSED = -4,
-   SERVER_MODEL_HISTORY_REFUSED = -5
+   SERVER_MODEL_HISTORY_REFUSED = -5,
+   SERVER_MODEL_PREFLIGHT_REFUSED = -6
 };
 int server_model_governance_enabled(void);
 int server_model_execute_prepared(const agent_t *, aimee_request_t *, aimee_response_t *, char *,
