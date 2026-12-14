@@ -1501,6 +1501,7 @@ AGENT_FIELD_DESC = {
     "cli_kind": "CLI agent kind (claude / codex / opencode).",
     "is_server_hosted": "Whether the provider session is hosted by the aimee server.",
     "primary_only": "Restrict this agent to primary sessions; do not use it for delegates.",
+    "native_memory": "Use Aimee native memory (prioritizing persona/role in the native bank and omitting them from prompts).",
     "cli_idle_timeout_ms": "Idle timeout (ms) for a CLI agent.",
     "ssh_entry": "SSH entry point (ssh backend).",
     "ssh_key": "SSH key path (ssh backend).",
