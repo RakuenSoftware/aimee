@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -234,9 +235,15 @@ def main() -> int:
         help="Skip trivial sessions with fewer than N turns and no compaction summary (default: 2)",
     )
     ap.add_argument(
+        "--min-age-mins",
+        type=int,
+        default=30,
+        help="Only mine/delete completed sessions idle for at least N minutes (default: 30)",
+    )
+    ap.add_argument(
         "--delete-mined",
         action="store_true",
-        help="Delete local .jsonl files confirmed mined by the server (skips files modified < 10m ago)",
+        help="Delete local .jsonl files confirmed mined by the server (respects --min-age-mins)",
     )
     args = ap.parse_args()
 
@@ -251,17 +258,18 @@ def main() -> int:
             files.append(p)
         elif p.is_dir():
             files.extend(Path(f) for f in glob.glob(str(p / "**" / "*.jsonl"), recursive=True))
-    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    # Mine oldest completed conversations first.
+    files.sort(key=lambda p: p.stat().st_mtime)
+
+    now = time.time()
+    min_age_secs = max(0, args.min_age_mins) * 60
 
     if args.delete_mined:
-        import time
-
-        now = time.time()
         deleted = 0
         kept_active = 0
         kept_unmined = 0
         for f in files:
-            if now - f.stat().st_mtime < 600:
+            if now - f.stat().st_mtime < min_age_secs:
                 kept_active += 1
                 continue
             try:
@@ -286,9 +294,13 @@ def main() -> int:
 
     submitted = 0
     skipped = 0
+    skipped_active = 0
     for f in files:
         if args.limit > 0 and submitted >= args.limit:
             break
+        if now - f.stat().st_mtime < min_age_secs:
+            skipped_active += 1
+            continue
         compaction, turns = extract_session(f)
         if len(turns) < args.min_turns and not compaction:
             skipped += 1
@@ -322,7 +334,10 @@ def main() -> int:
             print(f"ERROR {project}/{session_id}: {exc}", file=sys.stderr)
             return 1
 
-    print(f"Done: submitted={submitted} skipped={skipped} total_files={len(files)}")
+    print(
+        f"Done: submitted={submitted} skipped_trivial={skipped} "
+        f"skipped_active={skipped_active} total_files={len(files)}"
+    )
     return 0
 
 

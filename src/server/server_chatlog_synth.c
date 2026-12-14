@@ -27,8 +27,8 @@
 /* Whole-session transcript ceiling: ~175k tokens, leaving generous room for
  * the synthesis system prompt + reasoning + 8k JSON output inside a 256k slot. */
 #define CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES (700 * 1024)
-/* Live sessions are synthesized after 10 minutes of inactivity. */
-#define CHATLOG_SYNTH_IDLE_SECS            600
+/* Live sessions are synthesized only after 30 minutes of inactivity (completed). */
+#define CHATLOG_SYNTH_IDLE_SECS            1800
 /* Worker poll cadence when idle (seconds). */
 #define CHATLOG_SYNTH_POLL_SECS            15
 /* Per-turn generous timeout for a full 256k whole-session synthesis call. */
