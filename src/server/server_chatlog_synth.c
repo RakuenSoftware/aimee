@@ -807,6 +807,7 @@ static int process_one_idle_live_session(const char *dir)
    if (synth_ledger_has(sid, hash))
    {
       free(transcript);
+      unlink(chosen);
       return 0;
    }
 
@@ -814,13 +815,15 @@ static int process_one_idle_live_session(const char *dir)
    g_synth_running_job = 1;
    pthread_mutex_unlock(&g_synth_mu);
 
-   (void)synthesize_session_transcript(sid, project, account, principal, transcript, 0);
+   int rc = synthesize_session_transcript(sid, project, account, principal, transcript, 0);
 
    pthread_mutex_lock(&g_synth_mu);
    g_synth_running_job = 0;
    pthread_mutex_unlock(&g_synth_mu);
 
    free(transcript);
+   if (rc >= 0)
+      unlink(chosen);
    return 1;
 }
 
@@ -958,6 +961,34 @@ static int count_pending_queue(void)
    return n;
 }
 
+static int synth_ledger_has_session(const char *session_id)
+{
+   char dir[1024];
+   if (!session_id || !session_id[0] || chatlogs_dir(dir, sizeof(dir), 0) != 0)
+      return 0;
+   char path[1100];
+   snprintf(path, sizeof(path), "%s/.synthesized.tsv", dir);
+   FILE *f = fopen(path, "r");
+   if (!f)
+      return 0;
+   char line[512];
+   int found = 0;
+   while (fgets(line, sizeof(line), f))
+   {
+      char *tab = strchr(line, '\t');
+      if (!tab)
+         continue;
+      *tab = '\0';
+      if (strcmp(line, session_id) == 0)
+      {
+         found = 1;
+         break;
+      }
+   }
+   fclose(f);
+   return found;
+}
+
 int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
 {
    cJSON *req = (body && body[0]) ? cJSON_Parse(body) : cJSON_CreateObject();
@@ -969,6 +1000,14 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
       return 400;
    }
    const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "action"));
+   if (action && strcmp(action, "check") == 0)
+   {
+      const char *csid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "session_id"));
+      int mined = synth_ledger_has_session(csid);
+      cJSON_Delete(req);
+      snprintf(resp, (size_t)cap, "{\"status\":\"ok\",\"mined\":%s}", mined ? "true" : "false");
+      return 200;
+   }
    if (action && strcmp(action, "status") == 0)
    {
       char url[600] = "", model[128] = "";

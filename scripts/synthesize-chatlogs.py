@@ -233,6 +233,11 @@ def main() -> int:
         default=2,
         help="Skip trivial sessions with fewer than N turns and no compaction summary (default: 2)",
     )
+    ap.add_argument(
+        "--delete-mined",
+        action="store_true",
+        help="Delete local .jsonl files confirmed mined by the server (skips files modified < 10m ago)",
+    )
     args = ap.parse_args()
 
     if args.status:
@@ -247,6 +252,37 @@ def main() -> int:
         elif p.is_dir():
             files.extend(Path(f) for f in glob.glob(str(p / "**" / "*.jsonl"), recursive=True))
     files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+
+    if args.delete_mined:
+        import time
+
+        now = time.time()
+        deleted = 0
+        kept_active = 0
+        kept_unmined = 0
+        for f in files:
+            if now - f.stat().st_mtime < 600:
+                kept_active += 1
+                continue
+            try:
+                chk = post_json(args.endpoint, {"action": "check", "session_id": f.stem})
+            except (urllib.error.URLError, OSError) as exc:
+                print(f"ERROR checking {f.stem}: {exc}", file=sys.stderr)
+                return 1
+            if chk.get("mined"):
+                if args.dry_run:
+                    print(f"[dry-run] would delete mined chatlog: {f}")
+                else:
+                    f.unlink(missing_ok=True)
+                    print(f"deleted mined chatlog: {f}")
+                deleted += 1
+            else:
+                kept_unmined += 1
+        print(
+            f"Done: deleted={deleted} kept_active={kept_active} "
+            f"kept_unmined={kept_unmined} total_files={len(files)}"
+        )
+        return 0
 
     submitted = 0
     skipped = 0

@@ -137,6 +137,11 @@ static void test_http_enqueue_and_status(void)
    st = server_chatlog_synth_handle_http("{\"action\":\"status\"}", resp, sizeof(resp));
    assert(st == 200);
    assert(strstr(resp, "\"pending\":1") != NULL);
+
+   st = server_chatlog_synth_handle_http("{\"action\":\"check\",\"session_id\":\"sess-1\"}", resp,
+                                         sizeof(resp));
+   assert(st == 200);
+   assert(strstr(resp, "\"mined\":false") != NULL);
 }
 
 int main(void)
