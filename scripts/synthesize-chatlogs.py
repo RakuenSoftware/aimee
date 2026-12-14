@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Backfill Claude Code (.jsonl) chatlogs into Aimee's whole-session memory synthesis queue.
 
-Discards tool_use/tool_result dumps, thinking traces, attachments, sidechains,
-and harness boilerplate client-side so each session is submitted as ONE intact
-human-turn conversation (zero chunking) to POST /v1/memory/synthesize-chatlog.
+Discards tool_result dumps, thinking traces, attachments, sidechains, and harness
+boilerplate client-side while preserving:
+- the latest compaction summary (dense arc of long /goal marathons),
+- all human turns + final assistant replies,
+- substantive autonomous milestone replies across Goal check-in / Stop hook boundaries,
+- a compact 1-line ledger of mutating/verifying actions (edited files, key commands, PRs).
+
+Each session is submitted as ONE intact whole-session conversation (zero chunking)
+to POST /v1/memory/synthesize-chatlog.
 """
 from __future__ import annotations
 
@@ -22,18 +28,71 @@ SKIP_PREFIXES = (
     "<command-message>",
     "<command-name>",
     "<local-command-",
-    "Goal check-in:",
-    "Stop hook feedback:",
     "Base directory for this skill:",
-    "This session is being continued from a previous conversation",
 )
+MILESTONE_PREFIXES = ("Goal check-in:", "Stop hook feedback:")
+COMPACT_PREFIX = "This session is being continued from a previous conversation"
+READONLY_CMD_HEADS = (
+    "ls ", "cat ", "rg ", "grep ", "head ", "tail ", "sed ", "nl ", "find ", "wc ", "stat ",
+    "pwd", "which ", "echo ", "printf ", "git status", "git diff", "git log",
+)
+MAX_ACTIONS_PER_TURN = 12
 
 
-def extract_turns(jsonl_path: Path) -> list[dict[str, str]]:
-    """Extract (user, final_assistant) pairs from a Claude Code JSONL session."""
-    turns: list[dict[str, str]] = []
+def summarize_tool_use(name: str, inp: dict) -> str | None:
+    lname = name.lower()
+    if lname in ("edit", "write", "multiedit", "edit_file", "write_file"):
+        fp = inp.get("file_path") or inp.get("path") or inp.get("Path") or ""
+        if fp:
+            return f"edited:{os.path.basename(str(fp))}"
+    elif lname in ("bash", "run_command"):
+        cmd = str(inp.get("command") or inp.get("CommandLine") or "").strip()
+        if not cmd:
+            return None
+        first_line = cmd.splitlines()[0].strip()
+        if any(first_line.startswith(p) for p in READONLY_CMD_HEADS):
+            return None
+        if len(first_line) > 72:
+            first_line = first_line[:69] + "..."
+        return f"cmd:{first_line}"
+    elif "git" in lname:
+        cmd = inp.get("command") or inp.get("action") or ""
+        sub = inp.get("action") or ""
+        if cmd in ("commit", "push", "pr", "merge", "branch"):
+            return f"git:{cmd}{(' ' + str(sub)) if sub and sub != cmd else ''}"
+    return None
+
+
+def extract_session(jsonl_path: Path) -> tuple[str, list[dict]]:
+    """Extract (latest_compaction_summary, turns) from a Claude Code JSONL session."""
+    turns: list[dict] = []
+    compaction_summary = ""
     cur_user: str | None = None
     cur_asst: str | None = None
+    cur_actions: list[str] = []
+    seen_actions: set[str] = set()
+    pending_tool_actions: dict[str, int] = {}
+
+    def flush_turn() -> None:
+        nonlocal cur_user, cur_asst, cur_actions, seen_actions, pending_tool_actions
+        if cur_user is not None:
+            entry: dict = {"user": cur_user, "assistant": cur_asst or ""}
+            if cur_actions:
+                entry["actions"] = cur_actions[:MAX_ACTIONS_PER_TURN]
+            turns.append(entry)
+        cur_user = None
+        cur_asst = None
+        cur_actions = []
+        seen_actions = set()
+        pending_tool_actions = {}
+
+    def add_action(label: str, tool_id: str | None = None) -> None:
+        if label in seen_actions or len(cur_actions) >= MAX_ACTIONS_PER_TURN:
+            return
+        seen_actions.add(label)
+        cur_actions.append(label)
+        if tool_id:
+            pending_tool_actions[tool_id] = len(cur_actions) - 1
 
     with jsonl_path.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -52,7 +111,26 @@ def extract_turns(jsonl_path: Path) -> list[dict[str, str]]:
             if not isinstance(msg, dict):
                 continue
             content = msg.get("content")
+
+            # Capture latest compaction summary (subsumes earlier compactions).
+            if rec.get("isCompactSummary") or (
+                rtype == "user" and isinstance(content, str) and content.startswith(COMPACT_PREFIX)
+            ):
+                summary_text = content if isinstance(content, str) else ""
+                if summary_text.strip():
+                    compaction_summary = summary_text.strip()
+                continue
+
             if rtype == "user":
+                # Check tool_result error flags for previously recorded mutating actions.
+                if isinstance(content, list):
+                    for b in content:
+                        if isinstance(b, dict) and b.get("type") == "tool_result":
+                            tid = b.get("tool_use_id")
+                            if tid in pending_tool_actions and b.get("is_error"):
+                                idx = pending_tool_actions[tid]
+                                if not cur_actions[idx].endswith("[err]"):
+                                    cur_actions[idx] += " [err]"
                 text = ""
                 if isinstance(content, str):
                     text = content.strip()
@@ -67,25 +145,51 @@ def extract_turns(jsonl_path: Path) -> list[dict[str, str]]:
                     continue
                 if "<memory_data" in text or "<approved_procedures" in text:
                     continue
+                if text.startswith(MILESTONE_PREFIXES):
+                    # Autonomous /goal boundary: preserve substantive milestone reply
+                    # rather than overwriting it on the next autonomous step.
+                    if cur_asst and len(cur_asst) >= 120:
+                        if cur_user is not None:
+                            flush_turn()
+                        else:
+                            entry = {"user": "[autonomous milestone]", "assistant": cur_asst}
+                            if cur_actions:
+                                entry["actions"] = cur_actions[:MAX_ACTIONS_PER_TURN]
+                            turns.append(entry)
+                            cur_asst = None
+                            cur_actions = []
+                            seen_actions = set()
+                            pending_tool_actions = {}
+                    continue
                 if cur_user is not None:
-                    turns.append({"user": cur_user, "assistant": cur_asst or ""})
+                    flush_turn()
                 cur_user = text
                 cur_asst = None
-            elif rtype == "assistant" and cur_user is not None:
+            elif rtype == "assistant":
                 if isinstance(content, list):
-                    parts = [
-                        b.get("text", "").strip()
-                        for b in content
-                        if isinstance(b, dict)
-                        and b.get("type") == "text"
-                        and isinstance(b.get("text"), str)
-                        and b.get("text", "").strip()
-                    ]
-                    if parts:
-                        cur_asst = "\n".join(parts)
+                    texts: list[str] = []
+                    for b in content:
+                        if not isinstance(b, dict):
+                            continue
+                        bt = b.get("type")
+                        if bt == "text" and isinstance(b.get("text"), str) and b["text"].strip():
+                            texts.append(b["text"].strip())
+                        elif bt == "tool_use" and isinstance(b.get("input"), dict):
+                            act = summarize_tool_use(str(b.get("name", "")), b["input"])
+                            if act:
+                                add_action(act, str(b.get("id") or ""))
+                    if texts:
+                        cur_asst = "\n".join(texts)
+
     if cur_user is not None:
-        turns.append({"user": cur_user, "assistant": cur_asst or ""})
-    return turns
+        flush_turn()
+    elif cur_asst and len(cur_asst) >= 120:
+        entry = {"user": "[autonomous milestone]", "assistant": cur_asst}
+        if cur_actions:
+            entry["actions"] = cur_actions[:MAX_ACTIONS_PER_TURN]
+        turns.append(entry)
+
+    return compaction_summary, turns
 
 
 def infer_project(jsonl_path: Path) -> str:
@@ -127,7 +231,7 @@ def main() -> int:
         "--min-turns",
         type=int,
         default=2,
-        help="Skip trivial sessions with fewer than N substantive human turns (default: 2)",
+        help="Skip trivial sessions with fewer than N turns and no compaction summary (default: 2)",
     )
     args = ap.parse_args()
 
@@ -149,30 +253,33 @@ def main() -> int:
     for f in files:
         if args.limit > 0 and submitted >= args.limit:
             break
-        turns = extract_turns(f)
-        if len(turns) < args.min_turns:
+        compaction, turns = extract_session(f)
+        if len(turns) < args.min_turns and not compaction:
             skipped += 1
             continue
         project = infer_project(f)
         session_id = f.stem
-        est_bytes = sum(len(t["user"]) + len(t["assistant"]) for t in turns)
+        est_bytes = len(compaction) + sum(
+            len(t["user"]) + len(t["assistant"]) + sum(len(a) for a in t.get("actions", []))
+            for t in turns
+        )
         if args.dry_run:
             print(
                 f"[dry-run] {project}/{session_id}: {len(turns)} turns, "
-                f"{est_bytes/1024:.1f} KB (~{est_bytes//4} tok)"
+                f"compact={len(compaction)//1024}KB, total={est_bytes/1024:.1f} KB (~{est_bytes//4} tok)"
             )
             submitted += 1
             continue
+        payload: dict = {
+            "session_id": session_id,
+            "project": project,
+            "turns": turns,
+            "force": args.force,
+        }
+        if compaction:
+            payload["compaction_summary"] = compaction
         try:
-            res = post_json(
-                args.endpoint,
-                {
-                    "session_id": session_id,
-                    "project": project,
-                    "turns": turns,
-                    "force": args.force,
-                },
-            )
+            res = post_json(args.endpoint, payload)
             print(f"{project}/{session_id}: {json.dumps(res)}")
             submitted += 1
         except (urllib.error.URLError, OSError) as exc:

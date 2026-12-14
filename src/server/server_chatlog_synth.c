@@ -234,13 +234,40 @@ char *server_chatlog_synth_render_turns(const cJSON *turns, const char *project,
          continue;
       const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "user"));
       const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "assistant"));
-      if (server_chatlog_synth_is_noise(u))
+      const cJSON *acts = cJSON_GetObjectItemCaseSensitive(item, "actions");
+      int is_milestone = (u && strcmp(u, "[autonomous milestone]") == 0 && a && a[0] &&
+                          !server_chatlog_synth_is_noise(a));
+      if (!is_milestone && server_chatlog_synth_is_noise(u))
          continue;
       if (b.max_bytes > 0 && b.len >= b.max_bytes)
          break;
-      synth_buf_append_str(&b, "User: ");
-      synth_buf_append_str(&b, u);
-      synth_buf_append_str(&b, "\n");
+      if (is_milestone)
+      {
+         synth_buf_append_str(&b, "[Autonomous Milestone]\n");
+      }
+      else
+      {
+         synth_buf_append_str(&b, "User: ");
+         synth_buf_append_str(&b, u);
+         synth_buf_append_str(&b, "\n");
+      }
+      if (cJSON_IsArray(acts) && cJSON_GetArraySize(acts) > 0)
+      {
+         synth_buf_append_str(&b, "[Actions: ");
+         int first = 1;
+         const cJSON *act = NULL;
+         cJSON_ArrayForEach(act, acts)
+         {
+            const char *s = cJSON_GetStringValue(act);
+            if (!s || !s[0])
+               continue;
+            if (!first)
+               synth_buf_append_str(&b, "; ");
+            synth_buf_append_str(&b, s);
+            first = 0;
+         }
+         synth_buf_append_str(&b, "]\n");
+      }
       if (a && a[0] && !server_chatlog_synth_is_noise(a))
       {
          synth_buf_append_str(&b, "Assistant: ");
@@ -963,6 +990,8 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
 
    const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "session_id"));
    const char *proj = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "project"));
+   const char *compaction =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "compaction_summary"));
    const char *raw_transcript =
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "transcript"));
    const cJSON *turns = cJSON_GetObjectItemCaseSensitive(req, "turns");
@@ -980,8 +1009,32 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
    char *rendered = NULL;
    if (cJSON_IsArray(turns))
    {
-      rendered = server_chatlog_synth_render_turns(turns, proj, CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES,
-                                                   &kept);
+      char *turns_body = server_chatlog_synth_render_turns(
+          turns, proj, CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES, &kept);
+      if (compaction && compaction[0])
+      {
+         synth_buf_t combined = {0};
+         combined.max_bytes = CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES;
+         if (proj && proj[0])
+         {
+            synth_buf_append_str(&combined, "[Project: ");
+            synth_buf_append_str(&combined, proj);
+            synth_buf_append_str(&combined, "]\n\n");
+         }
+         synth_buf_append_str(&combined, "[Session Compaction Summary]\n");
+         synth_buf_append_str(&combined, compaction);
+         synth_buf_append_str(&combined, "\n\n");
+         if (turns_body)
+            synth_buf_append_str(&combined, turns_body);
+         free(turns_body);
+         rendered = combined.buf;
+         if (kept == 0 && rendered && rendered[0])
+            kept = 1;
+      }
+      else
+      {
+         rendered = turns_body;
+      }
    }
    else if (raw_transcript && raw_transcript[0])
    {

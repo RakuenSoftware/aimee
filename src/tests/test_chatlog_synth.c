@@ -47,15 +47,26 @@ static void test_render_turns_whole_session(void)
    cJSON *t3 = cJSON_CreateObject();
    cJSON_AddStringToObject(t3, "user", "Hold PR #3197 until I say ready.");
    cJSON_AddStringToObject(t3, "assistant", "Understood, holding PR #3197.");
+   cJSON *acts = cJSON_AddArrayToObject(t3, "actions");
+   cJSON_AddItemToArray(acts, cJSON_CreateString("edited:anthropic_http.c"));
+   cJSON_AddItemToArray(acts, cJSON_CreateString("git:pr merge"));
    cJSON_AddItemToArray(turns, t3);
+
+   cJSON *t4 = cJSON_CreateObject();
+   cJSON_AddStringToObject(t4, "user", "[autonomous milestone]");
+   cJSON_AddStringToObject(t4, "assistant",
+                           "Completed Wave 14 retail parity tests and merged PR #58.");
+   cJSON_AddItemToArray(turns, t4);
 
    int kept = 0;
    char *rendered = server_chatlog_synth_render_turns(turns, "aimee", 0, &kept);
    assert(rendered != NULL);
-   assert(kept == 2);
+   assert(kept == 3);
    assert(strstr(rendered, "[Project: aimee]") != NULL);
    assert(strstr(rendered, "Qwen4 runs on .252") != NULL);
    assert(strstr(rendered, "Hold PR #3197") != NULL);
+   assert(strstr(rendered, "[Actions: edited:anthropic_http.c; git:pr merge]") != NULL);
+   assert(strstr(rendered, "[Autonomous Milestone]") != NULL);
    assert(strstr(rendered, "<task-notification>") == NULL);
    free(rendered);
    cJSON_Delete(turns);
