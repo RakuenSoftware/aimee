@@ -100,9 +100,15 @@ char *http_read_body(int fd, const char *prefix, int prefix_len, int declared, i
    return body;
 }
 
-void server_http_sanitize_json_nul_escapes(char *body, int body_len)
+static int is_model_proxy_path(const char *path)
 {
-   if (!body || body_len < 6)
+   return path && (!strcmp(path, "/v1/messages") || !strcmp(path, "/v1/chat/completions") ||
+                   !strcmp(path, "/v1/responses") || !strcmp(path, "/v1/completions"));
+}
+
+void server_http_sanitize_json_nul_escapes(const char *path, char *body, int body_len)
+{
+   if (!is_model_proxy_path(path) || !body || body_len < 6)
       return;
    int in_string = 0;
    for (int i = 0; i < body_len; i++)
