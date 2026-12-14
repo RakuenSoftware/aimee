@@ -94,12 +94,12 @@ class Gate:
         protected = self.server('store', dict(key=key + '-contact', content='My address is person@example.invalid'))
         self.check('a private value is admitted with encrypted Vault custody', self.ok(protected), protected)
         protected_get = self.server('get', dict(id=protected[1].get('id')))
-        self.check('private memory retains an opaque locator without the raw value', self.ok(protected_get)
-                   and '[[vault:v1:' in (protected_get[1].get('memory') or {}).get('content', '')
-                   and 'person@example.invalid' not in json.dumps(protected_get[1]), protected_get)
+        self.check('private memory resolves for its authorized owner without exposing vault locators', self.ok(protected_get)
+                   and 'person@example.invalid' in (protected_get[1].get('memory') or {}).get('content', '')
+                   and '[[vault:v1:' not in json.dumps(protected_get[1]), protected_get)
         searched = self.server('search', dict(keywords=['person@example.invalid'], limit=5))
-        self.check('private lookup finds protected content without exposing raw PII', self.ok(searched)
-                   and '[[vault:v1:' in json.dumps(searched[1]) and 'person@example.invalid' not in json.dumps(searched[1]),
+        self.check('private lookup resolves protected content for its authorized owner', self.ok(searched)
+                   and 'person@example.invalid' in json.dumps(searched[1]) and '[[vault:v1:' not in json.dumps(searched[1]),
                    searched)
         deleted = self.server('delete', dict(id=record))
         self.check('personal retirement succeeds', self.ok(deleted), deleted)

@@ -8,6 +8,7 @@
 #include "server_http_internal.h"
 #include "server_conn_io.h"
 #include "server.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -124,10 +125,20 @@ int server_http_dispatch_route(const char *method, const char *path, const char 
    if (scoped)
       agent_tool_source_scope_abort(&src_scope);
    if (status == 200 && vault_content_resolve_json && path && resp && cap > 0 &&
-       (is_mcp || strcmp(path, "/v1/native/primitive") == 0) && strstr(resp, "[[vault:v1:"))
+       (strncmp(path, "/v1/memory/", 11) == 0 || is_mcp ||
+        strcmp(path, "/v1/native/primitive") == 0) &&
+       strstr(resp, "[[vault:v1:"))
    {
       char *resolved = NULL;
-      if (vault_content_resolve_json(resp, &resolved) == 0 && resolved)
+      int rc = vault_content_resolve_json(resp, &resolved);
+      if (rc == 1)
+      {
+         snprintf(resp, (size_t)cap,
+                  "{\"status\":\"error\",\"kind\":\"forbidden\","
+                  "\"message\":\"memory requires authorized vault owner\"}");
+         return 403;
+      }
+      if (rc == 0 && resolved)
       {
          size_t len = strlen(resolved);
          if ((int)len < cap)

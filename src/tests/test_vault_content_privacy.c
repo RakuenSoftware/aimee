@@ -245,11 +245,20 @@ int main(void)
    assert(strstr(resolved, "unguessable-fixture-value") && !strstr(resolved, "[[vault:v1:"));
    free(resolved);
    resolved = NULL;
-   /* Different principal must NOT resolve another principal's vault entry. */
+   /* Different principal is blocked from single-record response (rc == 1) and
+    * has unauthorized items filtered out of arrays without leaking vault UUIDs. */
    request_context_t other_ctx = {.vault_principal = "uid:2000",
                                   .vault_transport = ATTEST_UDS_PEERCRED};
    request_context_set(&other_ctx);
-   assert(!vault_content_resolve_json(safe, &resolved) && !resolved);
+   assert(vault_content_resolve_json(safe, &resolved) == 1 && !resolved);
+   char list_json[1024];
+   snprintf(list_json, sizeof list_json,
+            "{\"status\":\"ok\",\"memories\":[{\"id\":1,\"content\":\"public\"},%s]}", safe);
+   assert(vault_content_resolve_json(list_json, &resolved) == 0 && resolved);
+   assert(strstr(resolved, "\"public\"") && !strstr(resolved, "[[vault:v1:") &&
+          !strstr(resolved, "unguessable-fixture-value"));
+   free(resolved);
+   resolved = NULL;
    request_context_t orig_ctx = {.vault_principal = "uid:1000",
                                  .vault_transport = ATTEST_UDS_PEERCRED};
    request_context_set(&orig_ctx);
