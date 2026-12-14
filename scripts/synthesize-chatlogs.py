@@ -201,12 +201,26 @@ def infer_project(jsonl_path: Path) -> str:
     return parent
 
 
-def post_json(base_url: str, payload: dict) -> dict:
+def load_proxy_token() -> str:
+    tok = os.environ.get("AIMEE_PROXY_TOKEN", "").strip()
+    if tok:
+        return tok
+    env_file = Path.home() / ".config" / "aimee" / "proxy.env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line.startswith("AIMEE_PROXY_TOKEN="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def post_json(base_url: str, payload: dict, token: str = "") -> dict:
     url = base_url.rstrip("/") + "/v1/memory/synthesize-chatlog"
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}, method="POST"
-    )
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf-8") or "{}")
 
@@ -247,8 +261,10 @@ def main() -> int:
     )
     args = ap.parse_args()
 
+    token = load_proxy_token()
+
     if args.status:
-        print(json.dumps(post_json(args.endpoint, {"action": "status"}), indent=2))
+        print(json.dumps(post_json(args.endpoint, {"action": "status"}, token), indent=2))
         return 0
 
     files: list[Path] = []
@@ -273,7 +289,7 @@ def main() -> int:
                 kept_active += 1
                 continue
             try:
-                chk = post_json(args.endpoint, {"action": "check", "session_id": f.stem})
+                chk = post_json(args.endpoint, {"action": "check", "session_id": f.stem}, token)
             except (urllib.error.URLError, OSError) as exc:
                 print(f"ERROR checking {f.stem}: {exc}", file=sys.stderr)
                 return 1
@@ -327,7 +343,7 @@ def main() -> int:
         if compaction:
             payload["compaction_summary"] = compaction
         try:
-            res = post_json(args.endpoint, payload)
+            res = post_json(args.endpoint, payload, token)
             print(f"{project}/{session_id}: {json.dumps(res)}")
             submitted += 1
         except (urllib.error.URLError, OSError) as exc:
