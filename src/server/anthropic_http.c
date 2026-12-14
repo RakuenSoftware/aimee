@@ -1654,9 +1654,6 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    return ir_status;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((unused))
-#endif
 static int messages_stream_ir_relay(const char *url, const char *auth, const void *prov_body,
                                     size_t prov_body_len, const char *extra, agent_t *ag,
                                     const char *model, const char *msg_id,
@@ -2014,6 +2011,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
 
+   (void)messages_stream_ir_relay;
    int stream_raw_est = messages_estimate_tokens(&policy);
    stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
                                                ag, model, msg_id, emit, ctx, 1, stream_raw_est);
