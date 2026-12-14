@@ -478,16 +478,98 @@ static int messages_compact_with_tail(aimee_request_t *request, const agent_t *a
    return compacted;
 }
 
+static int messages_truncate_string_in_place(char **sp, size_t max_chars)
+{
+   if (!sp || !*sp)
+      return 0;
+   size_t len = strlen(*sp);
+   if (len <= max_chars)
+      return 0;
+   static const char marker[] = "\n...[truncated by aimee to fit context window]...\n";
+   size_t mlen = sizeof(marker) - 1;
+   size_t keep = max_chars > mlen + 64 ? max_chars - mlen : 64;
+   size_t head = (keep * 2) / 3;
+   size_t tail = keep - head;
+   char *buf = malloc(head + mlen + tail + 1);
+   if (!buf)
+      return 0;
+   memcpy(buf, *sp, head);
+   memcpy(buf + head, marker, mlen);
+   memcpy(buf + head + mlen, *sp + (len - tail), tail);
+   buf[head + mlen + tail] = '\0';
+   free(*sp);
+   *sp = buf;
+   return 1;
+}
+
+static int messages_truncate_oversized_blocks(aimee_request_t *request, size_t max_chars)
+{
+   int changed = 0;
+   if (!request)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+   {
+      aimee_message_t *m = &request->messages[i];
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         aimee_block_t *b = &m->blocks[j];
+         if (b->type == AIMEE_BLK_TEXT && b->text)
+         {
+            changed |= messages_truncate_string_in_place(&b->text, max_chars);
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && b->tool_result &&
+                  cJSON_IsString(b->tool_result) && b->tool_result->valuestring)
+         {
+            char *copy = strdup(b->tool_result->valuestring);
+            if (copy && messages_truncate_string_in_place(&copy, max_chars))
+            {
+               cJSON *rep = cJSON_CreateString(copy);
+               if (rep)
+               {
+                  cJSON_Delete(b->tool_result);
+                  b->tool_result = rep;
+                  changed = 1;
+               }
+            }
+            free(copy);
+         }
+      }
+   }
+   return changed;
+}
+
 static int messages_compact_force(aimee_request_t *request, const agent_t *agent)
 {
-   if (!request || !agent || request->n_messages < 3)
+   if (!request || !agent || request->n_messages < 1)
       return 0;
    int ctx_window = agent->middleware.context_window;
    int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
    if (ctx_window <= 0 && declared_ctx_fn)
       ctx_window = declared_ctx_fn(agent);
    int est = messages_estimate_tokens(request);
-   return messages_compact_with_tail(request, agent, 2, est, ctx_window);
+   int compacted = 0;
+   if (request->n_messages >= 3)
+      compacted = messages_compact_with_tail(request, agent, 2, est, ctx_window);
+   int after = messages_estimate_tokens(request);
+   if (!compacted || (ctx_window > 0 && after + after / 3 >= (ctx_window * 4) / 5))
+   {
+      if (messages_truncate_oversized_blocks(request, 8192))
+      {
+         compacted = 1;
+         after = messages_estimate_tokens(request);
+         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 8192B (est=%d, ctx=%d)",
+                  agent->name, after, ctx_window);
+      }
+      if (ctx_window > 0 && after + after / 3 >= (ctx_window * 4) / 5 &&
+          messages_truncate_oversized_blocks(request, 2048))
+      {
+         compacted = 1;
+         after = messages_estimate_tokens(request);
+         LOG_INFO("anthropic_http", "truncated oversized %s blocks to 2048B (est=%d, ctx=%d)",
+                  agent->name, after, ctx_window);
+      }
+   }
+   return compacted;
 }
 
 /* Compact long conversations at the Anthropic ingress boundary when the
@@ -522,6 +604,15 @@ static void messages_compact_if_needed(aimee_request_t *request, const agent_t *
    }
 }
 
+static int messages_thinking_is_enabled(const aimee_request_t *request)
+{
+   if (!request || !request->thinking || !cJSON_IsObject(request->thinking))
+      return 0;
+   const char *t =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request->thinking, "type"));
+   return t && strcmp(t, "disabled") != 0;
+}
+
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
                                     aimee_request_t *request, char *error, size_t capacity)
 {
@@ -541,6 +632,13 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
          request->temperature = 1.0;
          request->has_temperature = 1;
       }
+      /* Short non-thinking requests (e.g. Claude Code's auto-mode classifier)
+       * otherwise let reasoning-by-default OpenAI backends spend all max_tokens
+       * on reasoning_content and return an empty content string. */
+      if (request->reasoning_effort == AIMEE_EFFORT_UNSET &&
+          !messages_thinking_is_enabled(request) && request->has_max_tokens &&
+          request->max_tokens > 0 && request->max_tokens <= 512)
+         request->reasoning_effort = AIMEE_EFFORT_NONE;
    }
    gateway_policy_apply_ir(request);
    router_advise_ir(request);
