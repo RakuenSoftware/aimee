@@ -239,6 +239,12 @@ def main() -> int:
         help="Aimee local proxy or server URL (default: http://127.0.0.1:8911)",
     )
     ap.add_argument("--status", action="store_true", help="Print synthesis worker status and exit")
+    ap.add_argument(
+        "--facts",
+        action="store_true",
+        help="Query user typed facts (or graph relations when --query is set) and exit",
+    )
+    ap.add_argument("--query", default="", help="Optional graph query when using --facts")
     ap.add_argument("--dry-run", action="store_true", help="Extract and report sizes without posting")
     ap.add_argument("--force", action="store_true", help="Re-synthesize even if already in ledger")
     ap.add_argument("--limit", type=int, default=0, help="Max sessions to submit (0 = all)")
@@ -265,6 +271,13 @@ def main() -> int:
 
     if args.status:
         print(json.dumps(post_json(args.endpoint, {"action": "status"}, token), indent=2))
+        return 0
+
+    if args.facts:
+        payload: dict = {"action": "facts", "limit": args.limit or 20}
+        if args.query:
+            payload["query"] = args.query
+        print(json.dumps(post_json(args.endpoint, payload, token), indent=2))
         return 0
 
     files: list[Path] = []

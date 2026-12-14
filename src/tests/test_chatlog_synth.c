@@ -1,6 +1,7 @@
 #include "server/server_chatlog_synth.h"
 
 #include "cJSON.h"
+#include "memory_authority.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -10,10 +11,56 @@
 #include <unistd.h>
 
 static char g_tmp_home[256];
+static int g_store_calls = 0;
+static int g_saw_project_field = 0;
+static char g_last_stored_content[512] = "";
+static char g_last_typed_op[64] = "";
 
 const char *aimee_home(void)
 {
    return g_tmp_home;
+}
+
+int config_synth_chat_endpoint_current(char *out, size_t out_len)
+{
+   snprintf(out, out_len, "http://127.0.0.1:18000/v1/chat/completions");
+   return 1;
+}
+
+int agent_http_post(const char *url, const char *auth_header, const char *body, char **response_buf,
+                    int timeout_ms, const char *extra_headers)
+{
+   (void)url;
+   (void)auth_header;
+   (void)body;
+   (void)timeout_ms;
+   (void)extra_headers;
+   *response_buf = strdup("{\"choices\":[{\"message\":{\"content\":\"{\\\"memories\\\":["
+                          "{\\\"kind\\\":\\\"fact\\\",\\\"key\\\":\\\"xenosaga_iso_location\\\","
+                          "\\\"content\\\":\\\"Retail disc lives on local NAS\\\","
+                          "\\\"scope\\\":\\\"project\\\",\\\"confidence\\\":0.9}"
+                          "]}\"}}]}");
+   return 200;
+}
+
+cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
+{
+   (void)authority;
+   g_store_calls++;
+   if (cJSON_GetObjectItemCaseSensitive(req, "project") != NULL)
+      g_saw_project_field = 1;
+   const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "content"));
+   if (content)
+      snprintf(g_last_stored_content, sizeof(g_last_stored_content), "%s", content);
+   /* Mirror user_memory_owner_command_as(), which returns a cJSON_Raw node on success. */
+   return cJSON_CreateRaw("{\"status\":\"ok\",\"store\":\"user\",\"id\":822901}");
+}
+
+cJSON *memory_user_typed_command(const char *operation, const cJSON *req)
+{
+   (void)req;
+   snprintf(g_last_typed_op, sizeof(g_last_typed_op), "%s", operation ? operation : "");
+   return cJSON_Parse("{\"status\":\"ok\",\"facts\":[{\"subject\":\"aimee\"}]}");
 }
 
 static void test_noise_filter(void)
@@ -150,6 +197,50 @@ static void test_http_enqueue_and_status(void)
        resp, sizeof(resp));
    assert(st == 200);
    assert(strstr(resp, "\"queued\":true") != NULL);
+
+   st = server_chatlog_synth_handle_http("{\"action\":\"facts\",\"limit\":10}", resp, sizeof(resp));
+   assert(st == 200);
+   assert(strcmp(g_last_typed_op, "user-facts") == 0);
+   assert(strstr(resp, "\"facts\"") != NULL);
+
+   st = server_chatlog_synth_handle_http("{\"action\":\"facts\",\"query\":\"aimee\",\"limit\":5}",
+                                         resp, sizeof(resp));
+   assert(st == 200);
+   assert(strcmp(g_last_typed_op, "user-search-graph") == 0);
+}
+
+static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
+{
+   g_store_calls = 0;
+   g_saw_project_field = 0;
+   g_last_stored_content[0] = '\0';
+
+   char resp[2048];
+   int st = server_chatlog_synth_handle_http(
+       "{\"session_id\":\"sess-raw\",\"project\":\"saga\",\"turns\":["
+       "{\"user\":\"Where is the retail disc stored?\",\"assistant\":\"On the local NAS.\"}]}",
+       resp, sizeof(resp));
+   assert(st == 200);
+   assert(strstr(resp, "\"queued\":true") != NULL);
+
+   server_chatlog_synth_init();
+   for (int i = 0; i < 40; i++)
+   {
+      st = server_chatlog_synth_handle_http("{\"action\":\"check\",\"session_id\":\"sess-raw\"}",
+                                            resp, sizeof(resp));
+      if (st == 200 && strstr(resp, "\"mined\":true") != NULL)
+         break;
+      usleep(50000);
+   }
+   server_chatlog_synth_shutdown();
+
+   assert(g_store_calls >= 1);
+   assert(g_saw_project_field == 0);
+   assert(strstr(g_last_stored_content, "[saga] ") != NULL);
+   st = server_chatlog_synth_handle_http("{\"action\":\"check\",\"session_id\":\"sess-raw\"}", resp,
+                                         sizeof(resp));
+   assert(st == 200);
+   assert(strstr(resp, "\"mined\":true") != NULL);
 }
 
 int main(void)
@@ -157,12 +248,13 @@ int main(void)
    const char *base = getenv("TMPDIR");
    if (!base || !base[0])
       base = P_tmpdir;
-   snprintf(g_tmp_home, sizeof(g_tmp_home), "%s/aimee-test-chatlog-synth-%d", base, (int)getpid());
-   mkdir(g_tmp_home, 0700);
+   snprintf(g_tmp_home, sizeof(g_tmp_home), "%s/aimee-test-chatlog-synth-XXXXXX", base);
+   assert(mkdtemp(g_tmp_home) != NULL);
    test_noise_filter();
    test_render_turns_whole_session();
    test_parse_output();
    test_http_enqueue_and_status();
+   test_worker_handles_raw_store_reply_and_omits_project_field();
    printf("test_chatlog_synth: OK\n");
    return 0;
 }

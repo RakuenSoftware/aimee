@@ -39,6 +39,8 @@
 extern int config_synth_chat_endpoint_current(char *out, size_t out_len) __attribute__((weak));
 extern cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
     __attribute__((weak));
+extern cJSON *memory_user_typed_command(const char *operation, const cJSON *req)
+    __attribute__((weak));
 extern int agent_http_post(const char *url, const char *auth_header, const char *body,
                            char **response_buf, int timeout_ms, const char *extra_headers)
     __attribute__((weak));
@@ -586,22 +588,44 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
          continue;
       cJSON_AddStringToObject(store_req, "store", "user");
       cJSON_AddStringToObject(store_req, "key", mkey);
-      cJSON_AddStringToObject(store_req, "content", mcontent);
+      /* Personal user-store is user-scoped and rejects a separate "project" field;
+       * preserve project context in content when not already mentioned. */
+      if (project && project[0] && mscope && strcmp(mscope, "project") == 0 &&
+          !strstr(mcontent, project))
+      {
+         size_t plen = strlen(project) + strlen(mcontent) + 4;
+         char *prefixed = malloc(plen);
+         if (prefixed)
+         {
+            snprintf(prefixed, plen, "[%s] %s", project, mcontent);
+            cJSON_AddStringToObject(store_req, "content", prefixed);
+            free(prefixed);
+         }
+         else
+         {
+            cJSON_AddStringToObject(store_req, "content", mcontent);
+         }
+      }
+      else
+      {
+         cJSON_AddStringToObject(store_req, "content", mcontent);
+      }
       cJSON_AddStringToObject(store_req, "kind", kind);
       cJSON_AddStringToObject(store_req, "tier", "L3");
       cJSON_AddNumberToObject(store_req, "confidence",
                               cJSON_IsNumber(mconf) ? mconf->valuedouble : 0.80);
       cJSON_AddStringToObject(store_req, "idempotency_key", idemp);
       cJSON_AddStringToObject(store_req, "session_id", session_id);
-      if (project && project[0] && mscope && strcmp(mscope, "project") == 0)
-         cJSON_AddStringToObject(store_req, "project", project);
 
       cJSON *reply = memory_store_command(store_req, MEMORY_AUTHORITY_MODEL);
       cJSON_Delete(store_req);
       if (reply)
       {
-         const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "status"));
-         const cJSON *jid = cJSON_GetObjectItemCaseSensitive(reply, "id");
+         cJSON *parsed_reply =
+             (cJSON_IsRaw(reply) && reply->valuestring) ? cJSON_Parse(reply->valuestring) : NULL;
+         const cJSON *obj = parsed_reply ? parsed_reply : reply;
+         const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "status"));
+         const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
          int ok = (st && strcmp(st, "ok") == 0) || (cJSON_IsNumber(jid) && jid->valuedouble > 0 &&
                                                     (!st || strcmp(st, "error") != 0));
          if (ok)
@@ -609,11 +633,12 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
          else if (!logged_err)
          {
             const char *msg =
-                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "message"));
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "message"));
             LOG_WARN("chatlog.synth", "memory.store failed for %s (%s): %s", session_id, mkey,
                      msg ? msg : "unknown");
             logged_err = 1;
          }
+         cJSON_Delete(parsed_reply);
          cJSON_Delete(reply);
       }
    }
@@ -1012,6 +1037,45 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
       int mined = synth_ledger_has_session(csid);
       cJSON_Delete(req);
       snprintf(resp, (size_t)cap, "{\"status\":\"ok\",\"mined\":%s}", mined ? "true" : "false");
+      return 200;
+   }
+   if (action && strcmp(action, "facts") == 0)
+   {
+      if (!memory_user_typed_command)
+      {
+         cJSON_Delete(req);
+         snprintf(resp, (size_t)cap,
+                  "{\"status\":\"error\",\"message\":\"typed facts unavailable\"}");
+         return 503;
+      }
+      const char *query = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "query"));
+      const cJSON *jlim = cJSON_GetObjectItemCaseSensitive(req, "limit");
+      int limit = (cJSON_IsNumber(jlim) && jlim->valueint > 0) ? jlim->valueint : 20;
+      if (limit > 50)
+         limit = 50;
+      cJSON *freq = cJSON_CreateObject();
+      const char *op = (query && query[0]) ? "user-search-graph" : "user-facts";
+      if (query && query[0])
+         cJSON_AddStringToObject(freq, "query", query);
+      cJSON_AddNumberToObject(freq, "limit", limit);
+      cJSON *fres = memory_user_typed_command(op, freq);
+      cJSON_Delete(freq);
+      cJSON_Delete(req);
+      if (!fres)
+      {
+         snprintf(resp, (size_t)cap, "{\"status\":\"ok\",\"operation\":\"%s\",\"available\":false}",
+                  op);
+         return 200;
+      }
+      char *printed = cJSON_PrintUnformatted(fres);
+      cJSON_Delete(fres);
+      if (!printed)
+      {
+         snprintf(resp, (size_t)cap, "{\"status\":\"error\",\"message\":\"out of memory\"}");
+         return 500;
+      }
+      snprintf(resp, (size_t)cap, "%s", printed);
+      free(printed);
       return 200;
    }
    if (action && strcmp(action, "status") == 0)
