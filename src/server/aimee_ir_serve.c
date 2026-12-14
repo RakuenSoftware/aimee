@@ -270,3 +270,11 @@ void aimee_ir_apply_native_request_stages(aimee_request_t *request)
 {
    aimee_ir_apply_gateway_request_stages(request);
 }
+
+/* Weak fallback for standalone unit tests that link aimee_ir_serve.o without
+ * agent_config.o. Production binaries link the strong definition in agent_config.c. */
+__attribute__((weak)) int agent_uses_native_memory(const void *agent)
+{
+   (void)agent;
+   return 0;
+}

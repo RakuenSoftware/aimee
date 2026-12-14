@@ -30,7 +30,6 @@ void aimee_ir_resolve_active_persona_name(char *out, size_t cap);
  * extra_headers buffer for native-memory backends. */
 void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona, const char *role);
 
-struct agent_t;
 /* Per-agent native-memory flag (loaded from/saved to agents.json "native_memory"). */
 int agent_uses_native_memory(const void *agent);
 void agent_set_native_memory(const char *agent_name, int enabled);
