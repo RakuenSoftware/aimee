@@ -28,13 +28,13 @@
  * the synthesis system prompt + reasoning + 8k JSON output inside a 256k slot. */
 #define CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES (700 * 1024)
 /* Live sessions are synthesized only after 30 minutes of inactivity (completed). */
-#define CHATLOG_SYNTH_IDLE_SECS            1800
+#define CHATLOG_SYNTH_IDLE_SECS 1800
 /* Worker poll cadence when idle (seconds). */
-#define CHATLOG_SYNTH_POLL_SECS            15
+#define CHATLOG_SYNTH_POLL_SECS 15
 /* Per-turn generous timeout for a full 256k whole-session synthesis call. */
-#define CHATLOG_SYNTH_HTTP_TIMEOUT_MS      (10 * 60 * 1000)
+#define CHATLOG_SYNTH_HTTP_TIMEOUT_MS (10 * 60 * 1000)
 /* Cap extracted memories per session so output stays crisp and high-signal. */
-#define CHATLOG_SYNTH_MAX_ITEMS            40
+#define CHATLOG_SYNTH_MAX_ITEMS 40
 
 extern int config_synth_chat_endpoint_current(char *out, size_t out_len) __attribute__((weak));
 extern cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
@@ -471,8 +471,6 @@ static int resolve_synth_endpoint_and_model(char *url_out, size_t url_cap, char 
 
    const char *m = getenv("SYNTHESIS_MODEL");
    if (!m || !m[0])
-      m = getenv("LLM_MODEL");
-   if (!m || !m[0])
       m = "qwen4-unbound-iq6r";
    snprintf(model_out, model_cap, "%s", m);
    return 1;
@@ -516,18 +514,10 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
    if (!wire)
       return -1;
 
-   char auth[256] = "";
-   const char *key = getenv("SYNTHESIS_API_KEY");
-   if (!key || !key[0])
-      key = getenv("LLM_API_KEY");
-   if (key && key[0])
-      snprintf(auth, sizeof(auth), "Bearer %s", key);
-
    LOG_INFO("chatlog.synth", "synthesizing whole session %s (%zu bytes, model=%s)", session_id,
             strlen(transcript), model);
    char *resp_raw = NULL;
-   int http_rc = agent_http_post(url, auth[0] ? auth : NULL, wire, &resp_raw,
-                                 CHATLOG_SYNTH_HTTP_TIMEOUT_MS, NULL);
+   int http_rc = agent_http_post(url, NULL, wire, &resp_raw, CHATLOG_SYNTH_HTTP_TIMEOUT_MS, NULL);
    free(wire);
    if (http_rc < 200 || http_rc >= 300 || !resp_raw)
    {
@@ -543,8 +533,8 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
    {
       const cJSON *choices = cJSON_GetObjectItemCaseSensitive(resp, "choices");
       const cJSON *first = cJSON_IsArray(choices) ? cJSON_GetArrayItem(choices, 0) : NULL;
-      const cJSON *msg = cJSON_IsObject(first) ? cJSON_GetObjectItemCaseSensitive(first, "message")
-                                               : NULL;
+      const cJSON *msg =
+          cJSON_IsObject(first) ? cJSON_GetObjectItemCaseSensitive(first, "message") : NULL;
       content = cJSON_IsObject(msg)
                     ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(msg, "content"))
                     : NULL;
@@ -704,8 +694,8 @@ static int process_one_queued_file(const char *qdir)
    g_synth_running_job = 1;
    pthread_mutex_unlock(&g_synth_mu);
 
-   int rc = synthesize_session_transcript(sid ? sid : "unknown", proj ? proj : "",
-                                          acct ? acct : "", princ ? princ : "", transcript, force);
+   int rc = synthesize_session_transcript(sid ? sid : "unknown", proj ? proj : "", acct ? acct : "",
+                                          princ ? princ : "", transcript, force);
 
    pthread_mutex_lock(&g_synth_mu);
    g_synth_running_job = 0;
@@ -1039,8 +1029,7 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
    if (!sid || !sid[0])
    {
       cJSON_Delete(req);
-      snprintf(resp, (size_t)cap,
-               "{\"status\":\"error\",\"message\":\"session_id is required\"}");
+      snprintf(resp, (size_t)cap, "{\"status\":\"error\",\"message\":\"session_id is required\"}");
       return 400;
    }
 
@@ -1048,8 +1037,8 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
    char *rendered = NULL;
    if (cJSON_IsArray(turns))
    {
-      char *turns_body = server_chatlog_synth_render_turns(
-          turns, proj, CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES, &kept);
+      char *turns_body =
+          server_chatlog_synth_render_turns(turns, proj, CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES, &kept);
       if (compaction && compaction[0])
       {
          synth_buf_t combined = {0};

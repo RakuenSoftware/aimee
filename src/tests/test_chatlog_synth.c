@@ -25,8 +25,8 @@ static void test_noise_filter(void)
    assert(server_chatlog_synth_is_noise("<system-reminder>hook output</system-reminder>") == 1);
    assert(server_chatlog_synth_is_noise("Goal check-in: continuing after last turn") == 1);
    assert(server_chatlog_synth_is_noise("Stop hook feedback: not done yet") == 1);
-   assert(server_chatlog_synth_is_noise("prefix <memory_data trust=\"untrusted\">x</memory_data>") ==
-          1);
+   assert(server_chatlog_synth_is_noise(
+              "prefix <memory_data trust=\"untrusted\">x</memory_data>") == 1);
    assert(server_chatlog_synth_is_noise(
               "Never disable sleep on .252; .123 auto-wakes it on traffic.") == 0);
 }
@@ -146,7 +146,10 @@ static void test_http_enqueue_and_status(void)
 
 int main(void)
 {
-   snprintf(g_tmp_home, sizeof(g_tmp_home), "/tmp/aimee-test-chatlog-synth-%d", (int)getpid());
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   snprintf(g_tmp_home, sizeof(g_tmp_home), "%s/aimee-test-chatlog-synth-%d", base, (int)getpid());
    mkdir(g_tmp_home, 0700);
    test_noise_filter();
    test_render_turns_whole_session();

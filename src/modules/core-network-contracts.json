@@ -57,6 +57,11 @@
           "primitive": "http",
           "path": "src/server/shadow_mirror.c",
           "count": 1
+        },
+        {
+          "primitive": "http",
+          "path": "src/server/server_chatlog_synth.c",
+          "count": 2
         }
       ]
     },
