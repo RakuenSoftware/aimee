@@ -562,7 +562,9 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
       request_context_set(&rctx);
    }
 
+   int extracted = cJSON_GetArraySize(items);
    int stored = 0;
+   int logged_err = 0;
    const cJSON *it = NULL;
    cJSON_ArrayForEach(it, items)
    {
@@ -601,6 +603,14 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
          const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "status"));
          if (st && strcmp(st, "ok") == 0)
             stored++;
+         else if (!logged_err)
+         {
+            const char *msg =
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "message"));
+            LOG_WARN("chatlog.synth", "memory.store failed for %s (%s): %s", session_id, mkey,
+                     msg ? msg : "unknown");
+            logged_err = 1;
+         }
          cJSON_Delete(reply);
       }
    }
@@ -609,6 +619,8 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
       request_context_clear();
 
    cJSON_Delete(items);
+   if (extracted > 0 && stored == 0)
+      return -1;
    synth_ledger_record(session_id, hash, stored);
 
    pthread_mutex_lock(&g_synth_mu);
@@ -616,7 +628,8 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
    g_synth_stored_memories += stored;
    pthread_mutex_unlock(&g_synth_mu);
 
-   LOG_INFO("chatlog.synth", "session %s synthesized: stored %d L3 memories", session_id, stored);
+   LOG_INFO("chatlog.synth", "session %s synthesized: extracted %d, stored %d L3 memories",
+            session_id, extracted, stored);
    return stored;
 }
 
