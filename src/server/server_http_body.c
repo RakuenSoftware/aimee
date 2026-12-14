@@ -266,6 +266,8 @@ int server_http_private_content_route(const char *path)
 }
 
 extern int vault_content_resolve_json(const char *json, char **resolved) __attribute__((weak));
+extern int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
+    __attribute__((weak));
 #pragma weak agent_tool_source_scope_begin
 #pragma weak agent_tool_source_scope_abort
 
@@ -286,6 +288,9 @@ int server_http_dispatch_route(const char *method, const char *path, const char 
    int status =
        (method && path && strcmp(method, "POST") == 0 && strcmp(path, "/v1/native/primitive") == 0)
            ? server_http_native_primitive_dispatch(body, native_primitive_route_cb, NULL, resp, cap)
+       : (method && path && strcmp(method, "POST") == 0 &&
+          strcmp(path, "/v1/memory/synthesize-chatlog") == 0 && server_chatlog_synth_handle_http)
+           ? server_chatlog_synth_handle_http(body, resp, cap)
            : server_http_route(method, path, body, body_len, resp, cap);
    if (scoped)
       agent_tool_source_scope_abort(&src_scope);
