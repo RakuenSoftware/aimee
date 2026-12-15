@@ -265,6 +265,12 @@ static void test_http_enqueue_and_status(void)
 
 static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
 {
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   snprintf(g_tmp_home, sizeof(g_tmp_home), "%s/aimee-test-chatlog-worker-XXXXXX", base);
+   assert(mkdtemp(g_tmp_home) != NULL);
+
    g_store_calls = 0;
    g_saw_project_field = 0;
    g_saw_saga_prefix = 0;
