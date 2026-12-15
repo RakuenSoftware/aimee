@@ -17,8 +17,8 @@ static int g_saw_project_field = 0;
 static int g_saw_existing_block = 0;
 static int g_reinforced_hit = 0;
 static int g_saw_dup_key_written = 0;
+static int g_saw_saga_prefix = 0;
 static double g_reinforced_conf = 0.0;
-static char g_last_stored_content[512] = "";
 static char g_last_typed_op[64] = "";
 
 const char *aimee_home(void)
@@ -102,9 +102,9 @@ cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
       if (cJSON_IsNumber(jconf))
          g_reinforced_conf = jconf->valuedouble;
    }
-   else if (content)
+   else if (content && strstr(content, "[saga] ") != NULL)
    {
-      snprintf(g_last_stored_content, sizeof(g_last_stored_content), "%s", content);
+      g_saw_saga_prefix = 1;
    }
    /* Mirror user_memory_owner_command_as(), which returns a cJSON_Raw node on success. */
    return cJSON_CreateRaw("{\"status\":\"ok\",\"store\":\"user\",\"id\":822901}");
@@ -267,7 +267,7 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
 {
    g_store_calls = 0;
    g_saw_project_field = 0;
-   g_last_stored_content[0] = '\0';
+   g_saw_saga_prefix = 0;
 
    char resp[2048];
    int st = server_chatlog_synth_handle_http(
@@ -294,7 +294,7 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
    assert(g_saw_dup_key_written == 0);
    assert(g_reinforced_hit >= 1);
    assert(g_reinforced_conf > 0.80 && g_reinforced_conf <= 0.99);
-   assert(strstr(g_last_stored_content, "[saga] ") != NULL);
+   assert(g_saw_saga_prefix == 1);
    st = server_chatlog_synth_handle_http("{\"action\":\"status\"}", resp, sizeof(resp));
    assert(st == 200);
    assert(strstr(resp, "\"memories_reinforced\":") != NULL);
