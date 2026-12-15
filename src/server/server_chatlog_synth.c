@@ -10,6 +10,7 @@
 #include "config_database.h"
 #include "log.h"
 #include "memory_authority.h"
+#include "module_commands.h"
 #include "request_context.h"
 #include "server.h"
 
@@ -41,6 +42,9 @@ extern cJSON *memory_store_command(const cJSON *req, memory_authority_t authorit
     __attribute__((weak));
 extern cJSON *memory_user_typed_command(const char *operation, const cJSON *req)
     __attribute__((weak));
+extern int aimee_module_commands_dispatch_internal_outcome_context_timeout_v1(
+    const char *method, const cJSON *args, const cJSON *context, int timeout_ms, cJSON **result,
+    aimee_module_command_outcome_v1 *outcome) __attribute__((weak));
 extern int agent_http_post(const char *url, const char *auth_header, const char *body,
                            char **response_buf, int timeout_ms, const char *extra_headers)
     __attribute__((weak));
@@ -57,6 +61,7 @@ static int g_synth_stop = 0;
 static int g_synth_running_job = 0;
 static long g_synth_completed_jobs = 0;
 static long g_synth_stored_memories = 0;
+static long g_synth_reinforced_memories = 0;
 
 static const char *const CHATLOG_SYNTH_SYSTEM_PROMPT =
     "You are Aimee's long-term memory synthesizer. You are given a COMPLETE conversation "
@@ -318,10 +323,15 @@ static void sanitize_key(const char *in, char *out, size_t cap)
    out[j] = '\0';
 }
 
-cJSON *server_chatlog_synth_parse_output(const char *llm_content)
+static int parse_synth_response(const char *llm_content, cJSON **memories_out,
+                                cJSON **reinforce_out)
 {
+   if (memories_out)
+      *memories_out = NULL;
+   if (reinforce_out)
+      *reinforce_out = NULL;
    if (!llm_content || !llm_content[0])
-      return NULL;
+      return -1;
    const char *p = llm_content;
    /* Strip leading <think>...</think> reasoning block if a reasoning model emits one. */
    const char *think_end = strstr(p, "</think>");
@@ -331,11 +341,11 @@ cJSON *server_chatlog_synth_parse_output(const char *llm_content)
    const char *start = strchr(p, '{');
    const char *end = strrchr(p, '}');
    if (!start || !end || end <= start)
-      return NULL;
+      return -1;
    size_t jlen = (size_t)(end - start + 1);
    char *slice = malloc(jlen + 1);
    if (!slice)
-      return NULL;
+      return -1;
    memcpy(slice, start, jlen);
    slice[jlen] = '\0';
 
@@ -344,58 +354,100 @@ cJSON *server_chatlog_synth_parse_output(const char *llm_content)
    if (!cJSON_IsObject(doc))
    {
       cJSON_Delete(doc);
-      return NULL;
+      return -1;
    }
    const cJSON *mems = cJSON_GetObjectItemCaseSensitive(doc, "memories");
-   if (!cJSON_IsArray(mems))
+   const cJSON *reinf = cJSON_GetObjectItemCaseSensitive(doc, "reinforce");
+   if (!cJSON_IsArray(mems) && !cJSON_IsArray(reinf))
    {
       cJSON_Delete(doc);
-      return NULL;
+      return -1;
    }
    cJSON *out = cJSON_CreateArray();
    if (!out)
    {
       cJSON_Delete(doc);
-      return NULL;
+      return -1;
    }
    int count = 0;
    const cJSON *m = NULL;
-   cJSON_ArrayForEach(m, mems)
+   if (cJSON_IsArray(mems))
    {
-      if (count >= CHATLOG_SYNTH_MAX_ITEMS)
-         break;
-      if (!cJSON_IsObject(m))
-         continue;
-      const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "kind"));
-      const char *raw_key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "key"));
-      const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
-      const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "scope"));
-      const cJSON *jconf = cJSON_GetObjectItemCaseSensitive(m, "confidence");
-      if (!valid_memory_kind(kind) || !content || strlen(content) < 12)
-         continue;
-      char key[96] = "";
-      sanitize_key(raw_key && raw_key[0] ? raw_key : content, key, sizeof(key));
-      if (!key[0])
-         continue;
-      double conf = cJSON_IsNumber(jconf) ? jconf->valuedouble : 0.80;
-      if (conf < 0.50)
-         conf = 0.50;
-      if (conf > 0.95)
-         conf = 0.95;
-      cJSON *clean = cJSON_CreateObject();
-      if (!clean)
-         continue;
-      cJSON_AddStringToObject(clean, "kind", kind);
-      cJSON_AddStringToObject(clean, "key", key);
-      cJSON_AddStringToObject(clean, "content", content);
-      cJSON_AddStringToObject(clean, "scope",
-                              (scope && strcmp(scope, "project") == 0) ? "project" : "user");
-      cJSON_AddNumberToObject(clean, "confidence", conf);
-      cJSON_AddItemToArray(out, clean);
-      count++;
+      cJSON_ArrayForEach(m, mems)
+      {
+         if (count >= CHATLOG_SYNTH_MAX_ITEMS)
+            break;
+         if (!cJSON_IsObject(m))
+            continue;
+         const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "kind"));
+         const char *raw_key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "key"));
+         const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
+         const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "scope"));
+         const cJSON *jconf = cJSON_GetObjectItemCaseSensitive(m, "confidence");
+         if (!valid_memory_kind(kind) || !content || strlen(content) < 12)
+            continue;
+         char key[96] = "";
+         sanitize_key(raw_key && raw_key[0] ? raw_key : content, key, sizeof(key));
+         if (!key[0])
+            continue;
+         double conf = cJSON_IsNumber(jconf) ? jconf->valuedouble : 0.80;
+         if (conf < 0.50)
+            conf = 0.50;
+         if (conf > 0.95)
+            conf = 0.95;
+         cJSON *clean = cJSON_CreateObject();
+         if (!clean)
+            continue;
+         cJSON_AddStringToObject(clean, "kind", kind);
+         cJSON_AddStringToObject(clean, "key", key);
+         cJSON_AddStringToObject(clean, "content", content);
+         cJSON_AddStringToObject(clean, "scope",
+                                 (scope && strcmp(scope, "project") == 0) ? "project" : "user");
+         cJSON_AddNumberToObject(clean, "confidence", conf);
+         cJSON_AddItemToArray(out, clean);
+         count++;
+      }
+   }
+   cJSON *rout = NULL;
+   if (reinforce_out)
+   {
+      rout = cJSON_CreateArray();
+      if (rout && cJSON_IsArray(reinf))
+      {
+         int rcount = 0;
+         const cJSON *r = NULL;
+         cJSON_ArrayForEach(r, reinf)
+         {
+            if (rcount >= CHATLOG_SYNTH_MAX_ITEMS)
+               break;
+            const char *rk = cJSON_GetStringValue(r);
+            if (!rk || !rk[0])
+               continue;
+            char key[96] = "";
+            sanitize_key(rk, key, sizeof(key));
+            if (!key[0])
+               continue;
+            cJSON_AddItemToArray(rout, cJSON_CreateString(key));
+            rcount++;
+         }
+      }
    }
    cJSON_Delete(doc);
-   return out;
+   if (memories_out)
+      *memories_out = out;
+   else
+      cJSON_Delete(out);
+   if (reinforce_out)
+      *reinforce_out = rout;
+   return 0;
+}
+
+cJSON *server_chatlog_synth_parse_output(const char *llm_content)
+{
+   cJSON *items = NULL;
+   if (parse_synth_response(llm_content, &items, NULL) != 0)
+      return NULL;
+   return items;
 }
 
 static int synth_ledger_has(const char *session_id, const char *hash)
@@ -480,6 +532,183 @@ static int resolve_synth_endpoint_and_model(char *url_out, size_t url_cap, char 
 
 /* Execute one whole-session synthesis call against SYNTHESIS_ENDPOINT and store
  * each validated L3 memory into aims-memory under the session owner's identity. */
+/* Asymptotic reinforcement toward 0.99: each corroborating hit from a new session
+ * raises confidence/importance so a memory hit 100 times clearly outranks a one-off. */
+static double reinforce_confidence(double cur)
+{
+   if (cur < 0.50)
+      cur = 0.50;
+   if (cur > 0.99)
+      cur = 0.99;
+   double next = cur + (0.99 - cur) * 0.20;
+   return next > 0.99 ? 0.99 : next;
+}
+
+static int store_reply_succeeded(const cJSON *reply, const char **err_msg_out)
+{
+   if (err_msg_out)
+      *err_msg_out = NULL;
+   if (!reply)
+      return 0;
+   cJSON *parsed =
+       (cJSON_IsRaw(reply) && reply->valuestring) ? cJSON_Parse(reply->valuestring) : NULL;
+   const cJSON *obj = parsed ? parsed : reply;
+   const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "status"));
+   const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
+   int ok = (st && strcmp(st, "ok") == 0) ||
+            (cJSON_IsNumber(jid) && jid->valuedouble > 0 && (!st || strcmp(st, "error") != 0));
+   if (!ok && err_msg_out)
+   {
+      const char *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "message"));
+      *err_msg_out = msg;
+   }
+   cJSON_Delete(parsed);
+   return ok;
+}
+
+/* Extract up to 64 unique lowercased content tokens (length >= 3) for fast
+ * similarity scoring against vector-indexed user-search neighbors. */
+static int extract_content_tokens(const char *text, char out[][32], int max_tokens)
+{
+   if (!text || max_tokens <= 0)
+      return 0;
+   int n = 0;
+   const char *p = text;
+   while (*p && n < max_tokens)
+   {
+      while (*p && !isalnum((unsigned char)*p))
+         p++;
+      if (!*p)
+         break;
+      char tok[32];
+      size_t len = 0;
+      while (*p && isalnum((unsigned char)*p))
+      {
+         if (len + 1 < sizeof(tok))
+            tok[len++] = (char)tolower((unsigned char)*p);
+         p++;
+      }
+      tok[len] = '\0';
+      if (len < 3)
+         continue;
+      int dup = 0;
+      for (int i = 0; i < n; i++)
+      {
+         if (strcmp(out[i], tok) == 0)
+         {
+            dup = 1;
+            break;
+         }
+      }
+      if (!dup)
+         snprintf(out[n++], sizeof(out[0]), "%s", tok);
+   }
+   return n;
+}
+
+static int content_is_semantic_duplicate(const char *a, const char *b)
+{
+   char ta[64][32];
+   char tb[64][32];
+   int na = extract_content_tokens(a, ta, 64);
+   int nb = extract_content_tokens(b, tb, 64);
+   if (na == 0 || nb == 0)
+      return 0;
+   int inter = 0;
+   for (int i = 0; i < na; i++)
+   {
+      for (int j = 0; j < nb; j++)
+      {
+         if (strcmp(ta[i], tb[j]) == 0)
+         {
+            inter++;
+            break;
+         }
+      }
+   }
+   int min_n = na < nb ? na : nb;
+   int uni = na + nb - inter;
+   double jaccard = uni > 0 ? (double)inter / (double)uni : 0.0;
+   double contain = min_n > 0 ? (double)inter / (double)min_n : 0.0;
+   return (jaccard >= 0.55 || (min_n >= 4 && contain >= 0.75)) ? 1 : 0;
+}
+
+/* Query aims-memory's vector/FTS index (O(log N)) for an existing L3 memory of
+ * the same kind matching candidate key or content. Returns 1 and fills existing_*
+ * outputs when a match is found so the caller reinforces it in place. */
+static int find_matching_existing_l3(const char *account, const char *principal, const char *kind,
+                                     const char *cand_key, const char *cand_content,
+                                     char *existing_key, size_t key_cap, char *existing_content,
+                                     size_t content_cap, double *existing_conf)
+{
+   if (!aimee_module_commands_dispatch_internal_outcome_context_timeout_v1 || !kind || !cand_key ||
+       !cand_content)
+      return 0;
+   const char *acct = (account && account[0]) ? account : "";
+   const char *princ = (principal && principal[0]) ? principal : acct;
+   cJSON *context = cJSON_CreateObject();
+   cJSON *request = cJSON_CreateObject();
+   if (!context || !request)
+   {
+      cJSON_Delete(context);
+      cJSON_Delete(request);
+      return 0;
+   }
+   cJSON_AddBoolToObject(context, "authenticated", acct[0] || princ[0]);
+   cJSON_AddBoolToObject(context, "user_authority", 0);
+   cJSON_AddStringToObject(context, "principal", acct[0] ? acct : princ);
+   cJSON_AddStringToObject(context, "transport_identity", princ);
+
+   cJSON_AddStringToObject(request, "operation", "user-search");
+   cJSON_AddStringToObject(request, "store", "user");
+   cJSON_AddStringToObject(request, "query", cand_content);
+   cJSON_AddNumberToObject(request, "limit", 5);
+
+   cJSON *transport = NULL;
+   aimee_module_command_outcome_v1 outcome = {0};
+   int dispatched = aimee_module_commands_dispatch_internal_outcome_context_timeout_v1(
+       "memory.runtime", request, context, 15000, &transport, &outcome);
+   cJSON_Delete(request);
+   cJSON_Delete(context);
+   if (dispatched <= 0 || !transport)
+   {
+      cJSON_Delete(transport);
+      return 0;
+   }
+   const char *raw = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(transport, "json"));
+   cJSON *parsed = raw ? cJSON_Parse(raw) : NULL;
+   const cJSON *obj = parsed ? parsed : transport;
+   const cJSON *facts = cJSON_GetObjectItemCaseSensitive(obj, "facts");
+   int matched = 0;
+   if (cJSON_IsArray(facts))
+   {
+      const cJSON *f = NULL;
+      cJSON_ArrayForEach(f, facts)
+      {
+         const char *ftier = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "tier"));
+         const char *fkind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "kind"));
+         const char *fkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "key"));
+         const char *fcontent =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "content"));
+         const cJSON *fconf = cJSON_GetObjectItemCaseSensitive(f, "confidence");
+         if (!ftier || strcmp(ftier, "L3") != 0 || !fkind || strcmp(fkind, kind) != 0 || !fkey ||
+             !fkey[0] || !fcontent || !fcontent[0])
+            continue;
+         if (strcmp(fkey, cand_key) == 0 || content_is_semantic_duplicate(fcontent, cand_content))
+         {
+            snprintf(existing_key, key_cap, "%s", fkey);
+            snprintf(existing_content, content_cap, "%s", fcontent);
+            *existing_conf = cJSON_IsNumber(fconf) ? fconf->valuedouble : 0.80;
+            matched = 1;
+            break;
+         }
+      }
+   }
+   cJSON_Delete(parsed);
+   cJSON_Delete(transport);
+   return matched;
+}
+
 static int synthesize_session_transcript(const char *session_id, const char *project,
                                          const char *account, const char *principal,
                                          const char *transcript, int force)
@@ -550,7 +779,7 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
    }
 
    /* Bind the owning user's request context as model_execution=1 so aims-memory
-    * stores each synthesized L3 item under that owner with MODEL authority. */
+    * stores/reinforces each L3 item under that owner with MODEL authority. */
    if (request_context_set)
    {
       request_context_t rctx = {0};
@@ -566,6 +795,7 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
 
    int extracted = cJSON_GetArraySize(items);
    int stored = 0;
+   int reinforced = 0;
    int logged_err = 0;
    const cJSON *it = NULL;
    cJSON_ArrayForEach(it, items)
@@ -578,87 +808,101 @@ static int synthesize_session_transcript(const char *session_id, const char *pro
       if (!kind || !mkey || !mcontent)
          continue;
 
-      char item_hash[65];
-      sha256_hex_string(mcontent, strlen(mcontent), item_hash);
-      char idemp[96];
-      snprintf(idemp, sizeof(idemp), "chatlog-synth:%.16s:%.16s", session_id, item_hash);
-
-      cJSON *store_req = cJSON_CreateObject();
-      if (!store_req)
-         continue;
-      cJSON_AddStringToObject(store_req, "store", "user");
-      cJSON_AddStringToObject(store_req, "key", mkey);
       /* Personal user-store is user-scoped and rejects a separate "project" field;
        * preserve project context in content when not already mentioned. */
+      char *prefixed_buf = NULL;
+      const char *final_content = mcontent;
       if (project && project[0] && mscope && strcmp(mscope, "project") == 0 &&
           !strstr(mcontent, project))
       {
          size_t plen = strlen(project) + strlen(mcontent) + 4;
-         char *prefixed = malloc(plen);
-         if (prefixed)
+         prefixed_buf = malloc(plen);
+         if (prefixed_buf)
          {
-            snprintf(prefixed, plen, "[%s] %s", project, mcontent);
-            cJSON_AddStringToObject(store_req, "content", prefixed);
-            free(prefixed);
-         }
-         else
-         {
-            cJSON_AddStringToObject(store_req, "content", mcontent);
+            snprintf(prefixed_buf, plen, "[%s] %s", project, mcontent);
+            final_content = prefixed_buf;
          }
       }
+
+      /* O(log N) write-time semantic dedup via aims-memory's vector/FTS index:
+       * if an existing L3 memory already captures this knowledge, reinforce it
+       * in place (same key, bumped confidence, new corroborating session_id)
+       * instead of creating a duplicate. */
+      char match_key[128] = "";
+      char match_content[2048] = "";
+      double match_conf = 0.80;
+      int is_hit = find_matching_existing_l3(account, principal, kind, mkey, final_content,
+                                             match_key, sizeof(match_key), match_content,
+                                             sizeof(match_content), &match_conf);
+
+      const char *write_key = is_hit ? match_key : mkey;
+      const char *write_content = (is_hit && strlen(match_content) >= strlen(final_content))
+                                      ? match_content
+                                      : final_content;
+      double write_conf = is_hit ? reinforce_confidence(match_conf)
+                                 : (cJSON_IsNumber(mconf) ? mconf->valuedouble : 0.80);
+
+      char item_hash[65];
+      sha256_hex_string(write_content, strlen(write_content), item_hash);
+      char idemp[128];
+      if (is_hit)
+         snprintf(idemp, sizeof(idemp), "chatlog-synth-hit:%.16s:%.64s", session_id, write_key);
       else
+         snprintf(idemp, sizeof(idemp), "chatlog-synth:%.16s:%.16s", session_id, item_hash);
+
+      cJSON *store_req = cJSON_CreateObject();
+      if (!store_req)
       {
-         cJSON_AddStringToObject(store_req, "content", mcontent);
+         free(prefixed_buf);
+         continue;
       }
+      cJSON_AddStringToObject(store_req, "store", "user");
+      cJSON_AddStringToObject(store_req, "key", write_key);
+      cJSON_AddStringToObject(store_req, "content", write_content);
       cJSON_AddStringToObject(store_req, "kind", kind);
       cJSON_AddStringToObject(store_req, "tier", "L3");
-      cJSON_AddNumberToObject(store_req, "confidence",
-                              cJSON_IsNumber(mconf) ? mconf->valuedouble : 0.80);
+      cJSON_AddNumberToObject(store_req, "confidence", write_conf);
       cJSON_AddStringToObject(store_req, "idempotency_key", idemp);
       cJSON_AddStringToObject(store_req, "session_id", session_id);
+      free(prefixed_buf);
 
       cJSON *reply = memory_store_command(store_req, MEMORY_AUTHORITY_MODEL);
       cJSON_Delete(store_req);
-      if (reply)
+      const char *err_msg = NULL;
+      if (store_reply_succeeded(reply, &err_msg))
       {
-         cJSON *parsed_reply =
-             (cJSON_IsRaw(reply) && reply->valuestring) ? cJSON_Parse(reply->valuestring) : NULL;
-         const cJSON *obj = parsed_reply ? parsed_reply : reply;
-         const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "status"));
-         const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
-         int ok = (st && strcmp(st, "ok") == 0) || (cJSON_IsNumber(jid) && jid->valuedouble > 0 &&
-                                                    (!st || strcmp(st, "error") != 0));
-         if (ok)
+         if (is_hit)
+            reinforced++;
+         else
             stored++;
-         else if (!logged_err)
-         {
-            const char *msg =
-                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "message"));
-            LOG_WARN("chatlog.synth", "memory.store failed for %s (%s): %s", session_id, mkey,
-                     msg ? msg : "unknown");
-            logged_err = 1;
-         }
-         cJSON_Delete(parsed_reply);
-         cJSON_Delete(reply);
       }
+      else if (reply && !logged_err)
+      {
+         LOG_WARN("chatlog.synth", "memory.store failed for %s (%s): %s", session_id, write_key,
+                  err_msg ? err_msg : "unknown");
+         logged_err = 1;
+      }
+      cJSON_Delete(reply);
    }
 
    if (request_context_clear)
       request_context_clear();
 
    cJSON_Delete(items);
-   if (extracted > 0 && stored == 0)
+   if (extracted > 0 && stored == 0 && reinforced == 0)
       return -1;
-   synth_ledger_record(session_id, hash, stored);
+   synth_ledger_record(session_id, hash, stored + reinforced);
 
    pthread_mutex_lock(&g_synth_mu);
    g_synth_completed_jobs++;
    g_synth_stored_memories += stored;
+   g_synth_reinforced_memories += reinforced;
    pthread_mutex_unlock(&g_synth_mu);
 
-   LOG_INFO("chatlog.synth", "session %s synthesized: extracted %d, stored %d L3 memories",
-            session_id, extracted, stored);
-   return stored;
+   LOG_INFO("chatlog.synth",
+            "session %s synthesized: extracted %d, stored %d, reinforced %d L3 memories",
+            session_id, extracted, stored, reinforced);
+   return stored + reinforced;
 }
 
 static char *read_whole_file(const char *path, size_t max_bytes)
@@ -1087,13 +1331,15 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
       int running = g_synth_running_job;
       long completed = g_synth_completed_jobs;
       long stored = g_synth_stored_memories;
+      long reinforced = g_synth_reinforced_memories;
       pthread_mutex_unlock(&g_synth_mu);
       cJSON_Delete(req);
       snprintf(resp, (size_t)cap,
                "{\"status\":\"ok\",\"enabled\":%s,\"model\":\"%s\",\"pending\":%d,"
-               "\"running\":%s,\"completed\":%ld,\"memories_stored\":%ld}",
+               "\"running\":%s,\"completed\":%ld,\"memories_stored\":%ld,"
+               "\"memories_reinforced\":%ld}",
                enabled ? "true" : "false", model, pending, running ? "true" : "false", completed,
-               stored);
+               stored, reinforced);
       return 200;
    }
 
