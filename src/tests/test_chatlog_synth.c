@@ -2,6 +2,7 @@
 
 #include "cJSON.h"
 #include "memory_authority.h"
+#include "module_commands.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@ static int g_store_calls = 0;
 static int g_saw_project_field = 0;
 static int g_saw_existing_block = 0;
 static int g_reinforced_hit = 0;
+static int g_saw_dup_key_written = 0;
 static double g_reinforced_conf = 0.0;
 static char g_last_stored_content[512] = "";
 static char g_last_typed_op[64] = "";
@@ -30,17 +32,36 @@ int config_synth_chat_endpoint_current(char *out, size_t out_len)
    return 1;
 }
 
-cJSON *memory_list_command(const cJSON *req)
+int aimee_module_commands_dispatch_internal_outcome_context_timeout_v1(
+    const char *method, const cJSON *args, const cJSON *context, int timeout_ms, cJSON **result,
+    aimee_module_command_outcome_v1 *outcome)
 {
-   const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "kind"));
-   if (kind && strcmp(kind, "preference") == 0)
+   (void)context;
+   (void)timeout_ms;
+   if (outcome)
+      memset(outcome, 0, sizeof(*outcome));
+   const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "operation"));
+   const char *q = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "query"));
+   if (method && strcmp(method, "memory.runtime") == 0 && op && strcmp(op, "user-search") == 0)
    {
-      return cJSON_CreateRaw(
-          "{\"status\":\"ok\",\"store\":\"user\",\"memories\":[{"
-          "\"tier\":\"L3\",\"kind\":\"preference\",\"key\":\"prefer_aimee_git\","
-          "\"content\":\"Prefer aimee git for git operations.\",\"confidence\":0.80}]}");
+      cJSON *wrap = cJSON_CreateObject();
+      if (q && strstr(q, "aimee git") != NULL)
+      {
+         cJSON_AddStringToObject(
+             wrap, "json",
+             "{\"status\":\"ok\",\"facts\":[{\"tier\":\"L3\",\"kind\":\"preference\","
+             "\"key\":\"prefer_aimee_git\",\"confidence\":0.80,"
+             "\"content\":\"Prefer /home/virant/.local/bin/aimee git for git operations.\"}]}");
+      }
+      else
+      {
+         cJSON_AddStringToObject(wrap, "json", "{\"status\":\"ok\",\"facts\":[]}");
+      }
+      *result = wrap;
+      return 1;
    }
-   return cJSON_CreateRaw("{\"status\":\"ok\",\"store\":\"user\",\"memories\":[]}");
+   *result = NULL;
+   return 0;
 }
 
 int agent_http_post(const char *url, const char *auth_header, const char *body, char **response_buf,
@@ -50,14 +71,17 @@ int agent_http_post(const char *url, const char *auth_header, const char *body, 
    (void)auth_header;
    (void)timeout_ms;
    (void)extra_headers;
-   if (body && strstr(body, "[Existing L3 Memories]") != NULL &&
-       strstr(body, "prefer_aimee_git") != NULL)
+   if (body && strstr(body, "[Existing L3 Memories]") != NULL)
       g_saw_existing_block = 1;
-   *response_buf = strdup("{\"choices\":[{\"message\":{\"content\":\"{\\\"memories\\\":["
-                          "{\\\"kind\\\":\\\"fact\\\",\\\"key\\\":\\\"xenosaga_iso_location\\\","
-                          "\\\"content\\\":\\\"Retail disc lives on local NAS\\\","
-                          "\\\"scope\\\":\\\"project\\\",\\\"confidence\\\":0.9}"
-                          "],\\\"reinforce\\\":[\\\"prefer_aimee_git\\\"]}\"}}]}");
+   *response_buf =
+       strdup("{\"choices\":[{\"message\":{\"content\":\"{\\\"memories\\\":["
+              "{\\\"kind\\\":\\\"fact\\\",\\\"key\\\":\\\"xenosaga_iso_location\\\","
+              "\\\"content\\\":\\\"Retail disc lives on local NAS\\\","
+              "\\\"scope\\\":\\\"project\\\",\\\"confidence\\\":0.9},"
+              "{\\\"kind\\\":\\\"preference\\\",\\\"key\\\":\\\"use_aimee_git_tool\\\","
+              "\\\"content\\\":\\\"Prefer /home/virant/.local/bin/aimee git for git operations in "
+              "this repo.\\\",\\\"scope\\\":\\\"user\\\",\\\"confidence\\\":0.8}"
+              "]}\"}}]}");
    return 200;
 }
 
@@ -70,6 +94,8 @@ cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
    const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "key"));
    const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "content"));
    const cJSON *jconf = cJSON_GetObjectItemCaseSensitive(req, "confidence");
+   if (key && strcmp(key, "use_aimee_git_tool") == 0)
+      g_saw_dup_key_written = 1;
    if (key && strcmp(key, "prefer_aimee_git") == 0)
    {
       g_reinforced_hit++;
@@ -264,7 +290,8 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
 
    assert(g_store_calls >= 2);
    assert(g_saw_project_field == 0);
-   assert(g_saw_existing_block == 1);
+   assert(g_saw_existing_block == 0);
+   assert(g_saw_dup_key_written == 0);
    assert(g_reinforced_hit >= 1);
    assert(g_reinforced_conf > 0.80 && g_reinforced_conf <= 0.99);
    assert(strstr(g_last_stored_content, "[saga] ") != NULL);
