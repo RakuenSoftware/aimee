@@ -9,8 +9,8 @@ int safe_exec_capture_cwd_env_fd_timeout(const char *const argv[], const char *c
                                          char *const envp[], char **out_buf, size_t max_out,
                                          int timeout_ms, int inherit_fd, int target_fd)
 {
-   int rc = ouro_exec_capture_argv(argv, cwd, envp, out_buf, max_out, timeout_ms, inherit_fd,
-                                   target_fd);
+   int rc =
+       ouro_exec_capture_argv(argv, cwd, envp, out_buf, max_out, timeout_ms, inherit_fd, target_fd);
    return rc == OURO_EXEC_TIMEOUT ? SAFE_EXEC_TIMEOUT : rc;
 }
 

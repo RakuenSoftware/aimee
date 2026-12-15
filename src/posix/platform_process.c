@@ -1,4 +1,5 @@
-/* platform_process.c: thin compatibility shim forwarding POSIX process helpers to ouroboros-platform. */
+/* platform_process.c: thin compatibility shim forwarding POSIX process helpers to
+ * ouroboros-platform. */
 #include "platform_process.h"
 
 #include <ouroboros/platform/process.h>
