@@ -285,21 +285,6 @@ def pam_registry_changed(role: str, inputs: Path) -> bool:
     return configuration.get('pam_account_registry') != pam_registry_policy()
 
 
-def operator_accounts(role: str, names: list[str], selection: dict | None) -> list[str]:
-    """Order accounts for operator_inputs.py.
-
-    operator_inputs.py assigns the namespace Operator (and therefore personal
-    typed-fact processing) to accounts[0]. On a Server with typed facts enabled,
-    put the first non-runtime human account first so personal typed-fact
-    processing runs on that user's memory rather than the service user's.
-    """
-    if role == 'server' and selection is not None:
-        primary = next((name for name in names if name != RUNTIME_USER), None)
-        if primary is not None:
-            return [primary, *[name for name in names if name != primary]]
-    return list(names)
-
-
 def desired_policy(role: str, recorded: dict | None, requested_accounts: str | None, health: dict | None,
                    requested_scopes: str | None = None) -> dict:
     """Accounts, shared scopes and embedding provider this run asks for; unspecified parts keep the recorded value."""
@@ -316,7 +301,11 @@ def desired_policy(role: str, recorded: dict | None, requested_accounts: str | N
     else:
         digest = recorded.get('embedding_provider_identity_digest') if recorded else None
     selection = typed_facts(role)
-    return {'accounts': operator_accounts(role, names, selection), 'shared_scopes': scopes,
+    if role == 'server' and selection is not None:
+        primary = next((name for name in names if name != RUNTIME_USER), None)
+        if primary is not None:
+            selection = dict(selection, account=primary)
+    return {'accounts': names, 'shared_scopes': scopes,
             'embedding_provider_identity_digest': digest, 'typed_facts': selection,
             'retrieval_health': retrieval_health(role)}
 
@@ -402,6 +391,57 @@ def policy_changes(recorded: dict, desired: dict) -> list[str]:
     return changes
 
 
+def retarget_server_processing_worker(inputs: Path, target_account: str) -> None:
+    """Target a Server's personal processing worker at target_account without
+    mutating accounts[0] (whose attribution policy in aims-db is immutable)."""
+    plan_path = inputs / 'processing-plan.json'
+    db_path = inputs / 'database.json'
+    front_path = inputs / 'frontend.json'
+    plan = json.loads(plan_path.read_text())
+    db = json.loads(db_path.read_text())
+    front = json.loads(front_path.read_text())
+
+    scope = plan.get('scope')
+    if not isinstance(scope, dict) or scope.get('kind') != 'user' or not isinstance(scope.get('principal'), dict):
+        return
+    scope['principal']['identity'] = target_account
+    worker_ref = plan.get('worker_ref')
+    admin_ref = plan.get('schema_admin_ref')
+
+    for worker in front.get('legacy', {}).get('processing_workers', []):
+        wscope = worker.get('scope')
+        if isinstance(wscope, dict) and wscope.get('kind') == 'user' and isinstance(wscope.get('principal'), dict):
+            wscope['principal']['identity'] = target_account
+
+    for grant in db.get('grants', []):
+        ref = grant.get('principal_ref')
+        if ref == worker_ref:
+            if isinstance(grant.get('writer', {}).get('accountable'), dict):
+                grant['writer']['accountable']['identity'] = target_account
+            access = grant.get('access', {})
+            if isinstance(access.get('principal'), dict):
+                access['principal']['identity'] = target_account
+            for key in ('read_scopes', 'write_scopes'):
+                for sc in access.get(key, []):
+                    if isinstance(sc, dict) and sc.get('kind') == 'user' and isinstance(sc.get('principal'), dict):
+                        sc['principal']['identity'] = target_account
+        elif ref == admin_ref:
+            access = grant.get('access', {})
+            for key in ('read_scopes', 'write_scopes'):
+                scopes = access.setdefault(key, [])
+                if scope not in scopes:
+                    scopes.append(json.loads(json.dumps(scope)))
+
+    pw = db.get('extraction', {}).get('producer_writer', {})
+    if isinstance(pw.get('accountable'), dict):
+        pw['accountable']['identity'] = target_account
+
+    for path, value in ((plan_path, plan), (db_path, db), (front_path, front)):
+        path.write_text(json.dumps(value, indent=2) + '\n')
+        path.chmod(0o600)
+        owned(path)
+
+
 def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, node: str | None, previous: Path | None = None) -> None:
     """Generate operator inputs into a directory that must not exist yet."""
     argv = [str(BUNDLE / 'provision/operator_inputs.py'), '--role', role, '--namespace-prefix', NAMESPACE_PREFIX,
@@ -449,6 +489,8 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
             if selection.get(key):
                 argv += ['--' + key.replace('_', '-'), selection[key]]
         as_runtime_user(*argv)
+        if role == 'server' and selection.get('account'):
+            retarget_server_processing_worker(inputs, selection['account'])
         record = inputs / 'TYPED_FACTS.json'
         record.write_text(json.dumps(selection, indent=2) + '\n')
         record.chmod(0o600)
