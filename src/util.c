@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include <ouroboros/codec/opt.h>
 #include <ouroboros/codec/shlex.h>
 #include <ouroboros/codec/time.h>
 /* util.c: core utilities (normalization, option parsing, security, path helpers) */
@@ -24,46 +25,7 @@ extern char **environ;
 
 char *read_stream_limited(FILE *stream, size_t maximum, size_t *length)
 {
-   if (length)
-      *length = 0;
-   if (!stream || !maximum || maximum == (size_t)-1)
-      return NULL;
-   size_t capacity = maximum < 16384 ? maximum + 1 : 16384;
-   size_t used = 0;
-   char *buffer = malloc(capacity);
-   if (!buffer)
-      return NULL;
-   for (;;)
-   {
-      if (used == maximum)
-      {
-         if (fgetc(stream) != EOF || ferror(stream))
-            goto fail;
-         break;
-      }
-      if (used == capacity - 1)
-      {
-         size_t next = capacity > (maximum + 1) / 2 ? maximum + 1 : capacity * 2;
-         char *grown = realloc(buffer, next);
-         if (!grown)
-            goto fail;
-         buffer = grown;
-         capacity = next;
-      }
-      size_t n = fread(buffer + used, 1, capacity - used - 1, stream);
-      used += n;
-      if (ferror(stream))
-         goto fail;
-      if (feof(stream))
-         break;
-   }
-   buffer[used] = 0;
-   if (length)
-      *length = used;
-   return buffer;
-fail:
-   free(buffer);
-   return NULL;
+   return ouro_read_stream_limited(stream, maximum, length);
 }
 
 char *safe_strdup(const char *s)
@@ -543,103 +505,36 @@ int extract_paths_shlex(const char *command, char **out, int max_paths)
 
 /* --- Option parsing --- */
 
-static int is_bool_flag(const char *name, const char **bool_flags)
-{
-   if (!bool_flags)
-      return 0;
-   for (int i = 0; bool_flags[i]; i++)
-   {
-      if (strcmp(name, bool_flags[i]) == 0)
-         return 1;
-   }
-   return 0;
-}
+_Static_assert(sizeof(opt_parsed_t) == sizeof(ouro_opt_parsed_t), "opt_parsed_t layout mismatch");
 
 void opt_parse(int argc, char **argv, const char **bool_flags, opt_parsed_t *out)
 {
-   memset(out, 0, sizeof(*out));
-
-   for (int i = 0; i < argc; i++)
-   {
-      if (strncmp(argv[i], "--", 2) == 0 && argv[i][2] != '\0')
-      {
-         const char *flag = argv[i] + 2;
-         const char *eq = strchr(flag, '=');
-
-         if (out->flag_count >= OPT_MAX_FLAGS)
-            continue;
-
-         opt_flag_t *f = &out->flags[out->flag_count];
-         if (eq)
-         {
-            /* --flag=value: name includes chars up to '=' */
-            f->name = flag;
-            f->value = eq + 1;
-            f->is_bool = 0;
-         }
-         else if (is_bool_flag(flag, bool_flags))
-         {
-            f->name = flag;
-            f->value = "";
-            f->is_bool = 1;
-         }
-         else if (i + 1 < argc && argv[i + 1][0] != '-')
-         {
-            /* --flag value */
-            f->name = flag;
-            f->value = argv[++i];
-            f->is_bool = 0;
-         }
-         else
-         {
-            /* Treat as bool */
-            f->name = flag;
-            f->value = "";
-            f->is_bool = 1;
-         }
-         out->flag_count++;
-      }
-      else
-      {
-         if (out->pos_count < OPT_MAX_POSITIONAL)
-            out->positional[out->pos_count++] = argv[i];
-      }
-   }
+   ouro_opt_parse(argc, argv, bool_flags, (ouro_opt_parsed_t *)out);
 }
 
 const char *opt_get(const opt_parsed_t *opts, const char *name)
 {
-   size_t nlen = strlen(name);
-   for (int i = 0; i < opts->flag_count; i++)
-   {
-      const char *fn = opts->flags[i].name;
-      if (strncmp(fn, name, nlen) == 0 && (fn[nlen] == '\0' || fn[nlen] == '='))
-         return opts->flags[i].value;
-   }
-   return NULL;
+   return ouro_opt_get((const ouro_opt_parsed_t *)opts, name);
 }
 
 int opt_has(const opt_parsed_t *opts, const char *name)
 {
-   return opt_get(opts, name) != NULL;
+   return ouro_opt_has((const ouro_opt_parsed_t *)opts, name);
 }
 
 const char *opt_pos(const opt_parsed_t *opts, int index)
 {
-   if (index < 0 || index >= opts->pos_count)
-      return NULL;
-   return opts->positional[index];
+   return ouro_opt_pos((const ouro_opt_parsed_t *)opts, index);
 }
 
 int opt_get_int(const opt_parsed_t *opts, const char *name, int default_val)
 {
-   const char *v = opt_get(opts, name);
-   return v ? atoi(v) : default_val;
+   return ouro_opt_get_int((const ouro_opt_parsed_t *)opts, name, default_val);
 }
 
 int opt_get_flag(const opt_parsed_t *opts, const char *name)
 {
-   return opt_has(opts, name);
+   return ouro_opt_get_flag((const ouro_opt_parsed_t *)opts, name);
 }
 
 /* --- Command execution --- */
