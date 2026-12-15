@@ -2,10 +2,12 @@
 
 package main
 
-import "errors"
+import "github.com/RakuenSoftware/ouroboros-ring/go/ring"
 
 func installModuleNetworkGuard() error {
-	return errors.New("module network isolation is unavailable on this platform")
+	return ring.InstallModuleNetworkGuard()
 }
 
-func hardenEgressCredentialOwner() error { return nil }
+func hardenEgressCredentialOwner() error {
+	return ring.HardenProcessNonDumpable()
+}
