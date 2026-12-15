@@ -1,4 +1,6 @@
 #include <aimee/core/codec/base64.h>
+#include <ouroboros/codec/shlex.h>
+#include <ouroboros/codec/time.h>
 /* util.c: core utilities (normalization, option parsing, security, path helpers) */
 #include "aimee.h"
 #include "headers/util.h"
@@ -269,45 +271,12 @@ void fatal(const char *fmt, ...)
 
 void now_utc(char *buf, size_t len)
 {
-   time_t t = time(NULL);
-   struct tm tm;
-   gmtime_r(&t, &tm);
-   strftime(buf, len, "%Y-%m-%dT%H:%M:%SZ", &tm);
+   ouro_now_utc(buf, len);
 }
 
 time_t parse_utc_ts(const char *s)
 {
-   if (!s || !s[0])
-      return 0;
-
-   /* Read the separator as a character rather than matching a literal, so the
-    * ISO 'T' and the canonical form's space are the same parse. This is the
-    * shape canonical_index.c already uses; the parsers that hard-coded one
-    * spelling were the ones that silently returned the epoch for the other. */
-   int year = 0, mon = 0, day = 0, hour = 0, min = 0, sec = 0;
-   char sep = 0;
-   int n = sscanf(s, "%d-%d-%d%c%d:%d:%d", &year, &mon, &day, &sep, &hour, &min, &sec);
-   if (n == 3)
-      hour = min = sec = 0; /* a date alone is midnight */
-   else if (n != 7 || (sep != 'T' && sep != ' '))
-      return 0;
-   if (year < 1970 || mon < 1 || mon > 12 || day < 1 || day > 31)
-      return 0;
-
-   struct tm tmv;
-   memset(&tmv, 0, sizeof(tmv));
-   tmv.tm_year = year - 1900;
-   tmv.tm_mon = mon - 1;
-   tmv.tm_mday = day;
-   tmv.tm_hour = hour;
-   tmv.tm_min = min;
-   tmv.tm_sec = sec;
-   tmv.tm_isdst = 0;
-#if defined(_WIN32) || defined(_WIN64)
-   return _mkgmtime(&tmv);
-#else
-   return timegm(&tmv);
-#endif
+   return ouro_parse_utc_ts(s);
 }
 
 /* --- Filler words for normalization --- */
@@ -522,123 +491,7 @@ int is_noise_utterance(const char *text)
 
 int shlex_split(const char *command, char **out, int max_tokens)
 {
-   if (!command || !out || max_tokens <= 0)
-      return 0;
-
-   int count = 0;
-   const char *p = command;
-
-   while (*p && count < max_tokens)
-   {
-      /* Skip whitespace */
-      while (*p == ' ' || *p == '\t')
-         p++;
-      if (!*p)
-         break;
-
-      /* Check for digit-prefixed redirections like 2> */
-      if (*p == '2' && p[1] == '>')
-      {
-         char op[4] = {'2', '>', '\0', '\0'};
-         if (p[2] == '>')
-         {
-            op[2] = '>';
-            p += 3;
-         }
-         else
-         {
-            p += 2;
-         }
-         out[count] = strdup(op);
-         if (!out[count])
-            break;
-         count++;
-         continue;
-      }
-
-      /* Check for shell operators */
-      if (*p == '|' || *p == '>' || *p == '<' || *p == '&' || *p == ';')
-      {
-         char op[4] = {*p, '\0', '\0', '\0'};
-         if (p[1] == p[0]) /* ||, >>, &&, etc. */
-         {
-            op[1] = p[1];
-            p += 2;
-         }
-         else if (*p == '>' && p[1] == '&')
-         {
-            op[1] = '&';
-            p += 2;
-         }
-         else
-         {
-            p++;
-         }
-         out[count] = strdup(op);
-         if (!out[count])
-            break;
-         count++;
-         continue;
-      }
-
-      /* Build token */
-      char token[MAX_PATH_LEN];
-      size_t ti = 0;
-      char quote = 0;
-
-      while (*p && ti < sizeof(token) - 1)
-      {
-         if (quote)
-         {
-            if (*p == quote)
-            {
-               quote = 0;
-               p++;
-            }
-            else if (*p == '\\' && quote == '"' && p[1])
-            {
-               p++;
-               token[ti++] = *p++;
-            }
-            else
-            {
-               token[ti++] = *p++;
-            }
-         }
-         else
-         {
-            if (*p == '\'' || *p == '"')
-            {
-               quote = *p++;
-            }
-            else if (*p == '\\' && p[1])
-            {
-               p++;
-               token[ti++] = *p++;
-            }
-            else if (*p == ' ' || *p == '\t' || *p == '|' || *p == '>' || *p == '<' || *p == '&' ||
-                     *p == ';')
-            {
-               break;
-            }
-            else
-            {
-               token[ti++] = *p++;
-            }
-         }
-      }
-      token[ti] = '\0';
-
-      if (ti > 0)
-      {
-         out[count] = strdup(token);
-         if (!out[count])
-            break;
-         count++;
-      }
-   }
-
-   return count;
+   return ouro_shlex_split(command, out, max_tokens);
 }
 
 /* --- is_likely_path --- */
@@ -1063,62 +916,14 @@ int git_net_exec(const char *cwd, const char *const *git_argv, char **out_buf, s
 
 int has_shell_metachar(const char *s)
 {
-   if (!s)
-      return 0;
-   for (; *s; s++)
-   {
-      switch (*s)
-      {
-      case ';':
-      case '|':
-      case '&':
-      case '$':
-      case '`':
-      case '(':
-      case ')':
-      case '{':
-      case '}':
-      case '<':
-      case '>':
-      case '\n':
-      case '\r':
-      case '\'':
-      case '"':
-      case '\\':
-         return 1;
-      }
-   }
-   return 0;
+   return ouro_has_shell_metachar(s);
 }
 
 char *shell_quote(const char *raw)
 {
-   if (!raw)
-      return strdup("''");
-   size_t len = strlen(raw);
-   if (len > (SIZE_MAX - 3) / 4)
-      return NULL;
-   char *esc = malloc(len * 4 + 3);
+   char *esc = ouro_shell_quote(raw);
    if (!esc)
       abort();
-   size_t j = 0;
-   esc[j++] = '\'';
-   for (size_t i = 0; i < len; i++)
-   {
-      if (raw[i] == '\'')
-      {
-         esc[j++] = '\'';
-         esc[j++] = '\\';
-         esc[j++] = '\'';
-         esc[j++] = '\'';
-      }
-      else
-      {
-         esc[j++] = raw[i];
-      }
-   }
-   esc[j++] = '\'';
-   esc[j] = '\0';
    return esc;
 }
 
@@ -1140,27 +945,12 @@ int str_appendf(char *buf, int pos, int cap, const char *fmt, ...)
 
 void sanitize_shell_token(char *s)
 {
-   if (!s)
-      return;
-   for (; *s; s++)
-   {
-      if (isalnum((unsigned char)*s) || *s == '-' || *s == '_' || *s == '.')
-         continue;
-      *s = '_';
-   }
+   ouro_sanitize_shell_token(s);
 }
 
 int is_safe_id(const char *s)
 {
-   if (!s || !s[0] || strlen(s) > 128)
-      return 0;
-   for (const char *p = s; *p; p++)
-   {
-      if (isalnum((unsigned char)*p) || *p == '-' || *p == '_')
-         continue;
-      return 0;
-   }
-   return 1;
+   return ouro_is_safe_id(s);
 }
 
 /* delegation_error_guidance: append actionable fix guidance for known delegation errors.
