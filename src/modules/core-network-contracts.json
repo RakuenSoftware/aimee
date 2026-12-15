@@ -158,21 +158,6 @@
       "matches": [
         {
           "primitive": "inet_socket",
-          "path": "src/aimee_forwarder.c",
-          "count": 1
-        },
-        {
-          "primitive": "inet_socket",
-          "path": "src/kb/http/kb_http_listener.c",
-          "count": 1
-        },
-        {
-          "primitive": "inet_socket",
-          "path": "src/kb/http/kb_tls_serve.c",
-          "count": 1
-        },
-        {
-          "primitive": "inet_socket",
           "path": "src/modules/webuser/webuser_editor.c",
           "count": 2
         },
@@ -193,11 +178,6 @@
       "audit_disposition": "owning protocol records outcomes; resolution and handshake do not persist addresses or credentials",
       "review_boundary": "new resolution/handshake sites require connection-core and Runtime Security review",
       "matches": [
-        {
-          "primitive": "dns",
-          "path": "src/kb/http/kb_http_resolver.c",
-          "count": 1
-        },
         {
           "primitive": "dns",
           "path": "src/kb/http/kb_metrics_listener.c",

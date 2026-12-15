@@ -442,6 +442,8 @@ OURO_PLATFORM_LIB := build/deps/ouroboros-ring/current/lib/libouroboros-platform
 $(OURO_AUDIT_LIB) $(OURO_CODEC_LIB) $(OURO_CONNECTION_LIB) $(OURO_PLATFORM_LIB): ;
 else
 OURO_RING_PKGCONFIG := $(shell OURO_RING_CC='$(CC)' OURO_RING_CFLAGS='$(PIC_FLAGS) $(EXTRA_C_FLAGS)' \
+                         OURO_WITH_PAM='$(WITH_PAM)' OURO_WITH_LIBSECRET='$(WITH_LIBSECRET)' \
+                         OURO_WITH_PKCS11='$(WITH_PKCS11)' OURO_WITH_TPM2='$(WITH_TPM2)' \
                          python3 ../scripts/provide_ouroboros_ring.py build/deps/ouroboros-ring)
 ifeq ($(strip $(OURO_RING_PKGCONFIG)),)
 $(error could not provide an ouroboros ring in the range dependencies/ouroboros-ring.json names; see the message above)
@@ -955,8 +957,8 @@ all: retire-obsolete-binaries $(BINARY) $(ALL_RUNTIME_WEB) $(DELEGATE_EGRESS) $(
 
 # The forwarder is a standalone static binary (libc only, no aimee objects); it is
 # shipped in the aimee-server image and docker-cp'd into a delegate sandbox.
-$(FORWARDER): aimee_forwarder.c
-	$(CC) -static -O2 -Wall -Wextra -Werror -o $@ $<
+$(FORWARDER): aimee_forwarder.c $(OURO_PLATFORM_LIB)
+	$(CC) -static -O2 -Wall -Wextra -Werror $(OURO_RING_CFLAGS_PC) -o $@ aimee_forwarder.c $(OURO_PLATFORM_LIB)
 ifneq ($(HAVE_GO),1)
 	@echo "aimee: NOTE - 'go' not found on PATH; skipped aimee-runtime-web (browser UI)."
 	@echo "aimee:        Install Go (>=1.25, see runtime-web/go.mod) and re-run to build it,"
@@ -1122,7 +1124,7 @@ WITNESS_VERIFY_OBJS = $(OBJDIR)/tools/witness_verify.o \
   $(OBJDIR)/modules/vault/vault_witness_record.o $(OBJDIR)/modules/vault/vault_witness_merkle.o \
   $(OBJDIR)/modules/vault/vault_witness_checkpoint.o $(OBJDIR)/modules/vault/vault_witness_export.o \
   $(OBJDIR)/modules/vault/vault_witness_proof.o
-$(WITNESS_VERIFY): $(WITNESS_VERIFY_OBJS)
+$(WITNESS_VERIFY): $(WITNESS_VERIFY_OBJS) $(OURO_AUDIT_LIB) $(OURO_CODEC_LIB)
 	$(CC) $(CFLAGS) -o $@ $^ -lcrypto
 witness-verify: $(WITNESS_VERIFY)
 
@@ -1450,9 +1452,9 @@ $(KB_WORM): $(KB_WORM_OBJS)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	$(CC) -o $@ $^ $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lcrypto -lpthread $(EXTRA_L_FLAGS)
 
-$(KB_RESOLVER): kb/http/kb_http_resolver.c kb/http/kb_http_resolver_protocol.h
+$(KB_RESOLVER): kb/http/kb_http_resolver.c kb/http/kb_http_resolver_protocol.h $(OURO_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(CC) -O2 -Wall -Wextra -Werror -I. -o $@ kb/http/kb_http_resolver.c
+	$(CC) -O2 -Wall -Wextra -Werror -I. $(OURO_RING_CFLAGS_PC) $(EXTRA_C_FLAGS) -o $@ kb/http/kb_http_resolver.c $(OURO_CONNECTION_LIB) $(EXTRA_L_FLAGS)
 
 $(KB_STATUS_PROVISIONER): $(STATUS_PROVISIONER_OBJS) $(STATUS_PROVISIONER_VAULT_OBJS) \
                           $(STATUS_PROVISIONER_PLATFORM_OBJS) \

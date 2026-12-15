@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #endif
 #include "kb_tls.h"
+#include <ouroboros/connection/tcp_listener.h>
 
 /* --- serve one mTLS connection (handshake + request + scoped routing) --- */
 
@@ -1244,12 +1245,6 @@ done:
 #include <sys/socket.h>
 #include <unistd.h>
 
-static int g_mtls_listen_fd = -1;
-static int g_mtls_port = 0;
-static volatile int g_mtls_running = 0;
-static pthread_t g_mtls_thread;
-static SSL_CTX *g_mtls_ctx = NULL;
-
 #define KB_MTLS_CONNECTIONS_MAX   64
 #define KB_MTLS_QUEUE_CAP         64
 #define KB_MTLS_WORKER_STACK_SIZE (16 * 1024 * 1024)
@@ -1263,90 +1258,15 @@ static SSL_CTX *g_mtls_ctx = NULL;
  * what actually exhausted the old 4 MiB. */
 _Static_assert(KB_MTLS_WORKER_STACK_SIZE >= 8 * 1024 * 1024,
                "kb mTLS worker stack must keep headroom for nested route + TLS/libpq frames");
-static pthread_t g_mtls_workers[KB_MTLS_CONNECTIONS_MAX];
-static int g_mtls_workers_started = 0;
-static int g_mtls_connection_limit = KB_MTLS_CONNECTIONS_MAX;
-static int g_mtls_connections_live = 0;
-static int g_mtls_queue[KB_MTLS_QUEUE_CAP];
-static size_t g_mtls_queue_head = 0;
-static size_t g_mtls_queue_len = 0;
-static pthread_mutex_t g_mtls_queue_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_mtls_queue_cv = PTHREAD_COND_INITIALIZER;
+static ouro_tcp_listener_t *g_mtls_listener = NULL;
+static SSL_CTX *g_mtls_ctx = NULL;
 
-static void *mtls_worker_thread(void *arg)
+static void mtls_conn_handler(int fd, const char *peer_ip, void *user_ctx)
 {
-   (void)arg;
-   for (;;)
-   {
-      pthread_mutex_lock(&g_mtls_queue_mu);
-      while (g_mtls_queue_len == 0 && g_mtls_running)
-         pthread_cond_wait(&g_mtls_queue_cv, &g_mtls_queue_mu);
-      if (g_mtls_queue_len == 0 && !g_mtls_running)
-      {
-         pthread_mutex_unlock(&g_mtls_queue_mu);
-         break;
-      }
-      int fd = g_mtls_queue[g_mtls_queue_head];
-      g_mtls_queue_head = (g_mtls_queue_head + 1) % KB_MTLS_QUEUE_CAP;
-      g_mtls_queue_len--;
-      pthread_mutex_unlock(&g_mtls_queue_mu);
-
-      int one = 1;
-      (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-      kb_tls_serve_conn(fd, g_mtls_ctx);
-      kb_store_lease_release_idle();
-      close(fd);
-      pthread_mutex_lock(&g_mtls_queue_mu);
-      if (g_mtls_connections_live > 0)
-         g_mtls_connections_live--;
-      pthread_mutex_unlock(&g_mtls_queue_mu);
-   }
-   return NULL;
-}
-
-static int mtls_queue_conn(int fd)
-{
-   int queued = 0;
-   pthread_mutex_lock(&g_mtls_queue_mu);
-   if (g_mtls_running && g_mtls_connections_live < g_mtls_connection_limit &&
-       g_mtls_queue_len < KB_MTLS_QUEUE_CAP)
-   {
-      size_t tail = (g_mtls_queue_head + g_mtls_queue_len) % KB_MTLS_QUEUE_CAP;
-      g_mtls_queue[tail] = fd;
-      g_mtls_queue_len++;
-      g_mtls_connections_live++;
-      queued = 1;
-      pthread_cond_signal(&g_mtls_queue_cv);
-   }
-   pthread_mutex_unlock(&g_mtls_queue_mu);
-   return queued ? 0 : -1;
-}
-
-static void *mtls_listener_thread(void *arg)
-{
-   (void)arg;
-   while (g_mtls_running)
-   {
-      int fd = accept(g_mtls_listen_fd, NULL, NULL);
-      if (fd < 0)
-      {
-         if (g_mtls_running)
-            continue;
-         break;
-      }
-      /* Close-on-exec, as the plaintext listener already does (kb_http_listener.c).
-       * This process forks constantly — a curator sidecar per symbol, pdf and
-       * normalize helpers — and a child that inherits a client's socket holds it
-       * open past our close(), leaving that client blocked reading a response we
-       * already finished. In the managed topology this listener carries the
-       * aimee-server -> aimee-kb traffic, so the stall lands on the server. */
-      fcntl(fd, F_SETFD, FD_CLOEXEC);
-      /* Bound both concurrent handshakes and queued sockets. Saturation is
-       * fail-closed: the accepted socket is dropped before reading a request. */
-      if (mtls_queue_conn(fd) != 0)
-         close(fd);
-   }
-   return NULL;
+   (void)peer_ip;
+   SSL_CTX *ctx = (SSL_CTX *)user_ctx;
+   kb_tls_serve_conn(fd, ctx);
+   kb_store_lease_release_idle();
 }
 
 int kb_mtls_start(int port, const char *data_dir, const char *host)
@@ -1364,7 +1284,7 @@ int kb_mtls_start(int port, const char *data_dir, const char *host)
    if (port < 0 || !data_dir || !data_dir[0] || !host || !host[0])
       return -1;
 
-   g_mtls_connection_limit = KB_MTLS_CONNECTIONS_MAX;
+   int limit = KB_MTLS_CONNECTIONS_MAX;
    const char *limit_text = getenv("AIMEE_KB_MTLS_MAX_CONNECTIONS");
    if (limit_text && limit_text[0])
    {
@@ -1372,10 +1292,9 @@ int kb_mtls_start(int port, const char *data_dir, const char *host)
       long configured = strtol(limit_text, &end, 10);
       if (!end || *end || configured < 1 || configured > KB_MTLS_CONNECTIONS_MAX)
          return -1;
-      g_mtls_connection_limit = (int)configured;
+      limit = (int)configured;
    }
 
-   /* CA (persistent) + a fresh server cert signed by it. */
    char ca_dir[1024];
    if (snprintf(ca_dir, sizeof(ca_dir), "%s/kb-ca", data_dir) >= (int)sizeof(ca_dir))
       return -1;
@@ -1396,132 +1315,50 @@ int kb_mtls_start(int port, const char *data_dir, const char *host)
    if (!g_mtls_ctx)
       return -1;
 
-   g_mtls_listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-   if (g_mtls_listen_fd < 0)
-      goto fail;
-   int opt = 1;
-   setsockopt(g_mtls_listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-   struct sockaddr_in sa;
-   memset(&sa, 0, sizeof(sa));
-   sa.sin_family = AF_INET;
-   sa.sin_addr.s_addr = htonl(INADDR_ANY); /* distributed mode: remote peers */
-   sa.sin_port = htons((uint16_t)port);
-   if (bind(g_mtls_listen_fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 ||
-       listen(g_mtls_listen_fd, KB_MTLS_CONNECTIONS_MAX) < 0)
-      goto fail;
-
-   /* Resolve the actually-bound port (when started with 0). */
-   struct sockaddr_in bound;
-   socklen_t blen = sizeof(bound);
-   if (getsockname(g_mtls_listen_fd, (struct sockaddr *)&bound, &blen) == 0)
-      g_mtls_port = ntohs(bound.sin_port);
-   else
-      g_mtls_port = port;
-
-   pthread_mutex_lock(&g_mtls_queue_mu);
-   g_mtls_queue_head = 0;
-   g_mtls_queue_len = 0;
-   g_mtls_connections_live = 0;
-   g_mtls_running = 1;
-   pthread_mutex_unlock(&g_mtls_queue_mu);
-   pthread_attr_t worker_attr;
-   pthread_attr_t *worker_attr_ptr = NULL;
-   int worker_attr_initialized = pthread_attr_init(&worker_attr) == 0;
-   if (worker_attr_initialized)
-   {
-      if (pthread_attr_setstacksize(&worker_attr, KB_MTLS_WORKER_STACK_SIZE) == 0)
-         worker_attr_ptr = &worker_attr;
-   }
-   for (int i = 0; i < g_mtls_connection_limit; i++)
-   {
-      if (pthread_create(&g_mtls_workers[i], worker_attr_ptr, mtls_worker_thread, NULL) != 0)
-      {
-         if (worker_attr_initialized)
-            pthread_attr_destroy(&worker_attr);
-         pthread_mutex_lock(&g_mtls_queue_mu);
-         g_mtls_running = 0;
-         pthread_cond_broadcast(&g_mtls_queue_cv);
-         pthread_mutex_unlock(&g_mtls_queue_mu);
-         for (int j = 0; j < i; j++)
-            pthread_join(g_mtls_workers[j], NULL);
-         g_mtls_workers_started = 0;
-         goto fail;
-      }
-      g_mtls_workers_started++;
-   }
-   if (worker_attr_initialized)
-      pthread_attr_destroy(&worker_attr);
-   if (pthread_create(&g_mtls_thread, NULL, mtls_listener_thread, NULL) != 0)
-   {
-      pthread_mutex_lock(&g_mtls_queue_mu);
-      g_mtls_running = 0;
-      pthread_cond_broadcast(&g_mtls_queue_cv);
-      pthread_mutex_unlock(&g_mtls_queue_mu);
-      for (int i = 0; i < g_mtls_workers_started; i++)
-         pthread_join(g_mtls_workers[i], NULL);
-      g_mtls_workers_started = 0;
-      goto fail;
-   }
-   LOG_INFO("kb_mtls", "mTLS listening on 0.0.0.0:%d (host %s, max connections %d)", g_mtls_port,
-            host, g_mtls_connection_limit);
-   return 0;
-
-fail:
-   if (g_mtls_listen_fd >= 0)
-   {
-      close(g_mtls_listen_fd);
-      g_mtls_listen_fd = -1;
-   }
-   if (g_mtls_ctx)
+   ouro_tcp_listener_config_t cfg = {
+       .port = port,
+       .bind_any = 1,
+       .backlog = KB_MTLS_CONNECTIONS_MAX,
+       .max_workers = limit,
+       .queue_cap = KB_MTLS_QUEUE_CAP,
+       .worker_stack_size = KB_MTLS_WORKER_STACK_SIZE,
+       .io_timeout_s = 0,
+       .tcp_nodelay = 1,
+       .mode = OURO_TCP_MODE_QUEUED_POOL,
+       .handler = mtls_conn_handler,
+       .user_ctx = g_mtls_ctx,
+   };
+   if (ouro_tcp_listener_start(&cfg, &g_mtls_listener) != OURO_TCP_LISTEN_OK)
    {
       SSL_CTX_free(g_mtls_ctx);
       g_mtls_ctx = NULL;
+      return -1;
    }
-   g_mtls_port = 0;
-   return -1;
+   LOG_INFO("kb_mtls", "mTLS listening on 0.0.0.0:%d (host %s, max connections %d)",
+            ouro_tcp_listener_bound_port(g_mtls_listener), host, limit);
+   return 0;
 }
 
 int kb_mtls_bound_port(void)
 {
-   return g_mtls_running ? g_mtls_port : 0;
+   return ouro_tcp_listener_bound_port(g_mtls_listener);
 }
 
 void kb_mtls_connection_stats(int *limit_out, int *live_out, int *queued_out)
 {
-   pthread_mutex_lock(&g_mtls_queue_mu);
-   if (limit_out)
-      *limit_out = g_mtls_connection_limit;
-   if (live_out)
-      *live_out = g_mtls_connections_live;
-   if (queued_out)
-      *queued_out = (int)g_mtls_queue_len;
-   pthread_mutex_unlock(&g_mtls_queue_mu);
+   ouro_tcp_listener_stats(g_mtls_listener, limit_out, live_out, queued_out);
 }
 
 void kb_mtls_stop(void)
 {
-   if (!g_mtls_running)
-      return;
-   pthread_mutex_lock(&g_mtls_queue_mu);
-   g_mtls_running = 0;
-   pthread_mutex_unlock(&g_mtls_queue_mu);
-   if (g_mtls_listen_fd >= 0)
+   if (g_mtls_listener)
    {
-      shutdown(g_mtls_listen_fd, SHUT_RDWR);
-      close(g_mtls_listen_fd);
-      g_mtls_listen_fd = -1;
+      ouro_tcp_listener_stop(g_mtls_listener);
+      g_mtls_listener = NULL;
    }
-   pthread_join(g_mtls_thread, NULL);
-   pthread_mutex_lock(&g_mtls_queue_mu);
-   pthread_cond_broadcast(&g_mtls_queue_cv);
-   pthread_mutex_unlock(&g_mtls_queue_mu);
-   for (int i = 0; i < g_mtls_workers_started; i++)
-      pthread_join(g_mtls_workers[i], NULL);
-   g_mtls_workers_started = 0;
    if (g_mtls_ctx)
    {
       SSL_CTX_free(g_mtls_ctx);
       g_mtls_ctx = NULL;
    }
-   g_mtls_port = 0;
 }
