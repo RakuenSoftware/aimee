@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <assert.h>
 #include <stdarg.h>
@@ -464,6 +465,68 @@ static void test_gemini_host_bridge(void)
    printf("  test_gemini_host_bridge: ok\n");
 }
 
+static void test_gemini_large_prompt_via_stdin(void)
+{
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-gemini-stdin-XXXXXX", base);
+   assert(mkdtemp(dir) != NULL);
+
+   char fake_agy[320];
+   snprintf(fake_agy, sizeof(fake_agy), "%s/fake-agy", dir);
+   FILE *f = fopen(fake_agy, "w");
+   assert(f != NULL);
+   fputs("#!/bin/sh\n"
+         "saw_in=0\n"
+         "while [ $# -gt 0 ]; do\n"
+         "  if [ \"$1\" = \"--input-format\" ] && [ \"$2\" = \"text\" ]; then saw_in=1; fi\n"
+         "  shift\n"
+         "done\n"
+         "n=$(wc -c | tr -d ' ')\n"
+         "printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"in=%s "
+         "bytes=%s\"}}\\n' \"$saw_in\" \"$n\"\n",
+         f);
+   fclose(f);
+   assert(chmod(fake_agy, 0700) == 0);
+
+   /* Exceed Linux MAX_ARG_STRLEN (128 KiB) so -p <prompt> on argv would fail with E2BIG (127). */
+   const size_t prompt_len = 150000;
+   char *big_prompt = malloc(prompt_len + 1);
+   assert(big_prompt != NULL);
+   memset(big_prompt, 'A', prompt_len);
+   big_prompt[prompt_len] = '\0';
+
+   agent_t agent = {0};
+   snprintf(agent.provider, sizeof(agent.provider), "gemini");
+   snprintf(agent.model, sizeof(agent.model), "gemini-4-neon");
+   snprintf(agent.api_key, sizeof(agent.api_key), "test-key");
+   snprintf(agent.cli_cmd, sizeof(agent.cli_cmd), "%s", fake_agy);
+   agent.timeout_ms = 10000;
+
+   provider_cli_cfg_t cfg = {0};
+   cfg.agent = &agent;
+   cfg.user_prompt = big_prompt;
+
+   agent_result_t res = {0};
+   int rc = gemini_headless_run(&cfg, &res);
+   assert(rc == 0);
+   assert(res.canonical_response.n_content == 1);
+   assert(res.canonical_response.content != NULL);
+   assert(res.canonical_response.content[0].text != NULL);
+   assert(strstr(res.canonical_response.content[0].text, "in=1 bytes=150000") != NULL);
+
+   free(res.canonical_response.role);
+   free(res.canonical_response.model);
+   free(res.canonical_response.content[0].text);
+   free(res.canonical_response.content);
+   free(big_prompt);
+   unlink(fake_agy);
+   rmdir(dir);
+   printf("  test_gemini_large_prompt_via_stdin: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -474,6 +537,7 @@ int main(void)
    test_claude_token_is_fresh();
    test_gemini_token_and_stream_json();
    test_gemini_host_bridge();
+   test_gemini_large_prompt_via_stdin();
    printf("all tests passed\n");
    return 0;
 }
