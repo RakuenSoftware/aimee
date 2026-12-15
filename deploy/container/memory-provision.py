@@ -285,6 +285,21 @@ def pam_registry_changed(role: str, inputs: Path) -> bool:
     return configuration.get('pam_account_registry') != pam_registry_policy()
 
 
+def operator_accounts(role: str, names: list[str], selection: dict | None) -> list[str]:
+    """Order accounts for operator_inputs.py.
+
+    operator_inputs.py assigns the namespace Operator (and therefore personal
+    typed-fact processing) to accounts[0]. On a Server with typed facts enabled,
+    put the first non-runtime human account first so personal typed-fact
+    processing runs on that user's memory rather than the service user's.
+    """
+    if role == 'server' and selection is not None:
+        primary = next((name for name in names if name != RUNTIME_USER), None)
+        if primary is not None:
+            return [primary, *[name for name in names if name != primary]]
+    return list(names)
+
+
 def desired_policy(role: str, recorded: dict | None, requested_accounts: str | None, health: dict | None,
                    requested_scopes: str | None = None) -> dict:
     """Accounts, shared scopes and embedding provider this run asks for; unspecified parts keep the recorded value."""
@@ -300,8 +315,10 @@ def desired_policy(role: str, recorded: dict | None, requested_accounts: str | N
         digest = health['embedding_identity_digest']
     else:
         digest = recorded.get('embedding_provider_identity_digest') if recorded else None
-    return {'accounts': names, 'shared_scopes': scopes, 'embedding_provider_identity_digest': digest,
-            'typed_facts': typed_facts(role), 'retrieval_health': retrieval_health(role)}
+    selection = typed_facts(role)
+    return {'accounts': operator_accounts(role, names, selection), 'shared_scopes': scopes,
+            'embedding_provider_identity_digest': digest, 'typed_facts': selection,
+            'retrieval_health': retrieval_health(role)}
 
 
 def retrieval_health(role: str) -> dict | None:

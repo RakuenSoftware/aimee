@@ -198,6 +198,14 @@ class Policy(unittest.TestCase):
                 recorded = dict(self.RECORDED, typed_facts=None)
                 desired = module.desired_policy('kb', recorded, None, None)
                 self.assertEqual(module.policy_changes(recorded, desired), ['typed facts'])
+                # On a Server with typed facts enabled, the primary human account leads
+                # so the namespace Operator processes that account's personal memory.
+                server_desired = module.desired_policy('server', recorded, 'aimee,alice', None)
+                self.assertEqual(server_desired['accounts'], ['alice', 'aimee'])
+                self.assertEqual(module.policy_changes(recorded, server_desired), ['accounts', 'typed facts'])
+                # With only the runtime user present, it stays first.
+                solo_desired = module.desired_policy('server', None, 'aimee', None)
+                self.assertEqual(solo_desired['accounts'], ['aimee'])
         finally:
             module.log = log
 
