@@ -1035,8 +1035,7 @@ static int process_one_queued_file(const char *qdir)
          {
             unlink(chosen);
          }
-         LOG_WARN("chatlog.synth",
-                  "quarantined session %s after %d unparseable synthesis attempts",
+         LOG_WARN("chatlog.synth", "quarantined session %s after %d unparseable synthesis attempts",
                   sid ? sid : "unknown", attempts);
          cJSON_Delete(job);
          return 1;
