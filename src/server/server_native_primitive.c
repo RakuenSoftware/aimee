@@ -1,15 +1,68 @@
 #include "server_native_primitive.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Normalize a native typed-fact recall row (`native_source` + `text`) into the
+ * standard primitive row shape (`version` + `content`) so Radiance native banks
+ * can ingest typed facts alongside ordinary L3 records with full version pinning. */
+static cJSON *normalize_native_typed_row(const cJSON *row)
+{
+   const cJSON *ns = cJSON_GetObjectItemCaseSensitive(row, "native_source");
+   const cJSON *text = cJSON_GetObjectItemCaseSensitive(row, "text");
+   if (!cJSON_IsObject(ns) || !cJSON_IsString(text) || !text->valuestring || !text->valuestring[0])
+      return NULL;
+   const cJSON *entity = cJSON_GetObjectItemCaseSensitive(ns, "entity");
+   const cJSON *field = cJSON_GetObjectItemCaseSensitive(ns, "field");
+   const cJSON *ver = cJSON_GetObjectItemCaseSensitive(ns, "version");
+   if (!cJSON_IsString(entity) || !entity->valuestring || !entity->valuestring[0] ||
+       !cJSON_IsString(field) || !field->valuestring || !field->valuestring[0] ||
+       !cJSON_IsObject(ver))
+      return NULL;
+   const cJSON *commit = cJSON_GetObjectItemCaseSensitive(ver, "commit");
+   const cJSON *op = cJSON_GetObjectItemCaseSensitive(ver, "operation");
+   const cJSON *belief = cJSON_GetObjectItemCaseSensitive(ver, "belief");
+   if (!cJSON_IsString(commit) || !commit->valuestring || !commit->valuestring[0] ||
+       !cJSON_IsNumber(op) || !cJSON_IsNumber(belief))
+      return NULL;
+
+   char rev[160];
+   snprintf(rev, sizeof(rev), "%s/%lld@%lld", commit->valuestring, (long long)op->valuedouble,
+            (long long)belief->valuedouble);
+
+   cJSON *copy = cJSON_Duplicate(row, 1);
+   if (!copy)
+      return NULL;
+   cJSON *version = cJSON_AddObjectToObject(copy, "version");
+   if (!version || !cJSON_AddNumberToObject(version, "schema_version", 1) ||
+       !cJSON_AddStringToObject(version, "owner_id", field->valuestring) ||
+       !cJSON_AddStringToObject(version, "record_id", entity->valuestring) ||
+       !cJSON_AddStringToObject(version, "record_revision", rev) ||
+       !cJSON_AddStringToObject(copy, "content", text->valuestring))
+   {
+      cJSON_Delete(copy);
+      return NULL;
+   }
+   return copy;
+}
 
 static int append_validated_row(cJSON *rows, const cJSON *row)
 {
    if (!cJSON_IsObject(row))
       return -1;
+   cJSON *normalized = NULL;
+   const cJSON *src = row;
    const cJSON *version = cJSON_GetObjectItemCaseSensitive(row, "version");
    const cJSON *content = cJSON_GetObjectItemCaseSensitive(row, "content");
    if (!cJSON_IsObject(version) || !cJSON_IsString(content))
-      return -1;
+   {
+      normalized = normalize_native_typed_row(row);
+      if (!normalized)
+         return -1;
+      src = normalized;
+      version = cJSON_GetObjectItemCaseSensitive(src, "version");
+      content = cJSON_GetObjectItemCaseSensitive(src, "content");
+   }
    const cJSON *owner = cJSON_GetObjectItemCaseSensitive(version, "owner_id");
    const cJSON *record = cJSON_GetObjectItemCaseSensitive(version, "record_id");
    const cJSON *existing = NULL;
@@ -19,13 +72,14 @@ static int append_validated_row(cJSON *rows, const cJSON *row)
       if (cJSON_Compare(owner, cJSON_GetObjectItemCaseSensitive(prior, "owner_id"), 1) &&
           cJSON_Compare(record, cJSON_GetObjectItemCaseSensitive(prior, "record_id"), 1))
       {
-         if (!cJSON_Compare(version, prior, 1) ||
-             !cJSON_Compare(content, cJSON_GetObjectItemCaseSensitive(existing, "content"), 1))
-            return -1;
-         return 0; /* exact duplicate */
+         int conflict =
+             !cJSON_Compare(version, prior, 1) ||
+             !cJSON_Compare(content, cJSON_GetObjectItemCaseSensitive(existing, "content"), 1);
+         cJSON_Delete(normalized);
+         return conflict ? -1 : 0; /* exact duplicate or conflict */
       }
    }
-   cJSON *copy = cJSON_Duplicate(row, 1);
+   cJSON *copy = normalized ? normalized : cJSON_Duplicate(row, 1);
    if (!copy || !cJSON_AddItemToArray(rows, copy))
    {
       cJSON_Delete(copy);

@@ -114,6 +114,49 @@ int main(void)
    cJSON_Delete(p_rows);
    cJSON_Delete(k_rows);
 
+   /* Native typed-fact rows (`native_source` + `text`) normalize with version pinning,
+    * deduplicate exact repeats, and fail closed on conflicting revisions/content. */
+   {
+      cJSON *tr = view();
+      add(tr, "preferences", "owner", "1", "1", "ordinary L3 memory");
+      cJSON *tf =
+          cJSON_Parse("{\"native_source\":{\"entity\":\"00000000-0000-0000-0000-000000000001\","
+                      "\"field\":\"memory/fact\",\"selector\":\"\","
+                      "\"version\":{\"commit\":\"00000000-0000-0000-0000-0000000000aa\","
+                      "\"operation\":1,\"belief\":42}},"
+                      "\"kind\":\"fact\",\"text\":\"Source-bound Model interpretation: Virant "
+                      "works_for RakuenSoftware.\"}");
+      assert(tf);
+      cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(tr, "active_context"), tf);
+      /* Exact duplicate in another section deduplicates cleanly. */
+      cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(tr, "identity"),
+                           cJSON_Duplicate(tf, 1));
+      cJSON *out = server_native_primitive_rows(tr);
+      assert(out && cJSON_GetArraySize(out) == 2);
+      const cJSON *r0 = cJSON_GetArrayItem(out, 0);
+      const cJSON *v0 = cJSON_GetObjectItemCaseSensitive(r0, "version");
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "owner_id")->valuestring, "memory/fact") ==
+             0);
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "record_id")->valuestring,
+                    "00000000-0000-0000-0000-000000000001") == 0);
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "record_revision")->valuestring,
+                    "00000000-0000-0000-0000-0000000000aa/1@42") == 0);
+      assert(strstr(cJSON_GetObjectItemCaseSensitive(r0, "content")->valuestring,
+                    "Virant works_for RakuenSoftware") != NULL);
+      cJSON_Delete(out);
+
+      /* Conflicting revision for the same entity must fail closed. */
+      cJSON *tf_conflict =
+          cJSON_Parse("{\"native_source\":{\"entity\":\"00000000-0000-0000-0000-000000000001\","
+                      "\"field\":\"memory/fact\",\"selector\":\"\","
+                      "\"version\":{\"commit\":\"00000000-0000-0000-0000-0000000000bb\","
+                      "\"operation\":2,\"belief\":43}},"
+                      "\"kind\":\"fact\",\"text\":\"Changed\"}");
+      cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(tr, "open_commitments"), tf_conflict);
+      assert(server_native_primitive_rows(tr) == NULL);
+      cJSON_Delete(tr);
+   }
+
    /* Prioritized persona + role instruction budgeting (first up to 4k tokens). */
    {
       int used = -1;
