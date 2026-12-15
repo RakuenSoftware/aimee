@@ -1,5 +1,7 @@
 /* platform_path.c: Windows path and filesystem utilities — shim over ouroboros/platform/path.h */
 #include "platform_path.h"
+#include "aimee_home.h"
+
 #include <ouroboros/platform/path.h>
 
 const char *platform_home_dir(void)
@@ -9,7 +11,7 @@ const char *platform_home_dir(void)
 
 const char *platform_config_dir(void)
 {
-   return ouro_config_dir("aimee");
+   return aimee_home();
 }
 
 char platform_path_sep(void)
