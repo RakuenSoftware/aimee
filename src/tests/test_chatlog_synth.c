@@ -15,6 +15,7 @@ static char g_tmp_home[256];
 static int g_store_calls = 0;
 static int g_saw_project_field = 0;
 static int g_saw_existing_block = 0;
+static int g_saw_transcript_tags = 0;
 static int g_reinforced_hit = 0;
 static int g_saw_dup_key_written = 0;
 static int g_saw_saga_prefix = 0;
@@ -73,6 +74,8 @@ int agent_http_post(const char *url, const char *auth_header, const char *body, 
    (void)extra_headers;
    if (body && strstr(body, "[Existing L3 Memories]") != NULL)
       g_saw_existing_block = 1;
+   if (body && strstr(body, "<transcript>") != NULL && strstr(body, "</transcript>") != NULL)
+      g_saw_transcript_tags = 1;
    *response_buf =
        strdup("{\"choices\":[{\"message\":{\"content\":\"{\\\"memories\\\":["
               "{\\\"kind\\\":\\\"fact\\\",\\\"key\\\":\\\"xenosaga_iso_location\\\","
@@ -297,6 +300,7 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
    assert(g_store_calls >= 2);
    assert(g_saw_project_field == 0);
    assert(g_saw_existing_block == 0);
+   assert(g_saw_transcript_tags == 1);
    assert(g_saw_dup_key_written == 0);
    assert(g_reinforced_hit >= 1);
    assert(g_reinforced_conf > 0.80 && g_reinforced_conf <= 0.99);
