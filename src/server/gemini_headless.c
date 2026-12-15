@@ -1,7 +1,8 @@
-/* gemini_headless.c: `agy -p` print-mode lifecycle and stream-json parser.
+/* gemini_headless.c: `agy` headless lifecycle and stream-json parser.
  *
  * Mirrors claude_headless.c for Google Antigravity CLI (`agy`): runs
- * `agy -p <prompt> --output-format stream-json` argv-only (no shell),
+ * `agy --input-format text --output-format stream-json` argv-only (no shell)
+ * with the prompt staged on stdin (avoiding Linux's 128 KiB MAX_ARG_STRLEN),
  * materializes Vault-sealed Google OAuth credentials into a per-turn 0700
  * runtime HOME (`$HOME/.gemini/antigravity-cli/antigravity-oauth-token`) when
  * auth_type is "gemini-oauth", disables D-Bus keyring lookups, scrubs and
@@ -632,11 +633,71 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    char exe[512];
    gemini_resolve_exe(cfg->agent, exe, sizeof(exe));
 
+   /* Pass the prompt via an unlinked temp fd on stdin (`--input-format text`)
+    * rather than `-p <prompt>` on argv: Linux enforces MAX_ARG_STRLEN (128 KiB)
+    * per argv element, so long sessions fail execvp() with E2BIG (exit 127).
+    * Using an unlinked regular file avoids both E2BIG and pipe-buffer deadlock. */
+   const char *pdir = own_home ? tmp_home : getenv("TMPDIR");
+   if (!pdir || !pdir[0])
+      pdir = "/tmp";
+   char prompt_path[576];
+   snprintf(prompt_path, sizeof(prompt_path), "%s/agy-prompt.XXXXXX", pdir);
+   int prompt_fd = mkstemp(prompt_path);
+   if (prompt_fd >= 0)
+      unlink(prompt_path);
+   if (prompt_fd < 0)
+   {
+      if (host_bridge.active && gemini_host_bridge_stop)
+         gemini_host_bridge_stop(&host_bridge);
+      gemini_scrub_file(mcp_cfg_path);
+      free(bridged_prompt);
+      free(owned_prompt);
+      gemini_scrub_file(cred_path);
+      gemini_scrub_file(legacy_cred_path);
+      if (own_home)
+         rmdir(tmp_home);
+      snprintf(out->error, sizeof(out->error), "failed to stage prompt input");
+      return -1;
+   }
+   {
+      size_t plen = strlen(prompt);
+      size_t off = 0;
+      while (off < plen)
+      {
+         ssize_t w = write(prompt_fd, prompt + off, plen - off);
+         if (w < 0)
+         {
+            if (errno == EINTR)
+               continue;
+            close(prompt_fd);
+            prompt_fd = -1;
+            break;
+         }
+         off += (size_t)w;
+      }
+      if (prompt_fd < 0 || lseek(prompt_fd, 0, SEEK_SET) != 0)
+      {
+         if (prompt_fd >= 0)
+            close(prompt_fd);
+         if (host_bridge.active && gemini_host_bridge_stop)
+            gemini_host_bridge_stop(&host_bridge);
+         gemini_scrub_file(mcp_cfg_path);
+         free(bridged_prompt);
+         free(owned_prompt);
+         gemini_scrub_file(cred_path);
+         gemini_scrub_file(legacy_cred_path);
+         if (own_home)
+            rmdir(tmp_home);
+         snprintf(out->error, sizeof(out->error), "failed to write prompt input");
+         return -1;
+      }
+   }
+
    const char *argv[16];
    int ai = 0;
    argv[ai++] = exe;
-   argv[ai++] = "-p";
-   argv[ai++] = prompt;
+   argv[ai++] = "--input-format";
+   argv[ai++] = "text";
    argv[ai++] = "--output-format";
    argv[ai++] = "stream-json";
    argv[ai++] = "--dangerously-skip-permissions";
@@ -656,6 +717,7 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    int pipefd[2];
    if (pipe(pipefd) != 0)
    {
+      close(prompt_fd);
       if (host_bridge.active && gemini_host_bridge_stop)
          gemini_host_bridge_stop(&host_bridge);
       gemini_scrub_file(mcp_cfg_path);
@@ -672,6 +734,7 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    pid_t pid = fork();
    if (pid < 0)
    {
+      close(prompt_fd);
       if (host_bridge.active && gemini_host_bridge_stop)
          gemini_host_bridge_stop(&host_bridge);
       gemini_scrub_file(mcp_cfg_path);
@@ -692,12 +755,8 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
       close(pipefd[0]);
       dup2(pipefd[1], STDOUT_FILENO);
       dup2(pipefd[1], STDERR_FILENO);
-      int devnull = open("/dev/null", O_RDWR);
-      if (devnull >= 0)
-      {
-         dup2(devnull, STDIN_FILENO);
-         close(devnull);
-      }
+      dup2(prompt_fd, STDIN_FILENO);
+      close(prompt_fd);
       close(pipefd[1]);
       if (cfg->cwd && cfg->cwd[0])
          (void)chdir(cfg->cwd);
@@ -712,6 +771,7 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
       _exit(127);
    }
 
+   close(prompt_fd);
    close(pipefd[1]);
    int flags = fcntl(pipefd[0], F_GETFL, 0);
    if (flags >= 0)
