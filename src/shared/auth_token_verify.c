@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include <ouroboros/connection/jwt_rsa.h>
 #include "server/server_mgmt_token.h"
 
 #include "server_identity_token.h"
@@ -40,27 +41,7 @@ static int decode_segment(const char *s, size_t n, unsigned char *out, size_t ca
 
 static int decoded_nul_escape(const unsigned char *raw, size_t n)
 {
-   int quoted = 0;
-   for (size_t i = 0; i < n; ++i)
-   {
-      if (!quoted)
-      {
-         quoted = raw[i] == '"';
-         continue;
-      }
-      if (raw[i] == '"')
-      {
-         quoted = 0;
-         continue;
-      }
-      if (raw[i] != '\\' || i + 1 >= n)
-         continue;
-      if (raw[i + 1] == 'u' && i + 5 < n && raw[i + 2] == '0' && raw[i + 3] == '0' &&
-          raw[i + 4] == '0' && raw[i + 5] == '0')
-         return 1;
-      ++i;
-   }
-   return 0;
+   return ouro_json_has_nul_escape(raw, n);
 }
 
 static void json_cleanse(cJSON *item)
@@ -135,71 +116,9 @@ static int exact_object(const cJSON *object, const char *const *names, size_t co
    return seen == count;
 }
 
-static size_t skip_space(const unsigned char *raw, size_t n, size_t i)
-{
-   while (i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n'))
-      ++i;
-   return i;
-}
-
-/* cJSON stores numbers as doubles. Locate a named top-level member in the raw
- * object and require its original spelling to be canonical unsigned decimal. */
 static int raw_uint(const unsigned char *raw, size_t n, const char *name, int64_t *out)
 {
-   size_t want = strlen(name);
-   int depth = 0;
-   unsigned matches = 0;
-   int64_t result = 0;
-   for (size_t i = 0; i < n; ++i)
-   {
-      /* Consume a complete JSON string, including escapes, before considering
-       * structural bytes. Braces and brackets in claim text never affect depth. */
-      if (raw[i] != '"')
-      {
-         if (raw[i] == '{' || raw[i] == '[')
-            ++depth;
-         else if (raw[i] == '}' || raw[i] == ']')
-            --depth;
-         continue;
-      }
-      size_t begin = ++i;
-      int escaped = 0;
-      while (i < n && (escaped || raw[i] != '"'))
-      {
-         if (escaped)
-            escaped = 0;
-         else if (raw[i] == '\\')
-            escaped = 1;
-         ++i;
-      }
-      if (i >= n)
-         return 0;
-      size_t after = skip_space(raw, n, i + 1);
-      if (depth != 1 || after >= n || raw[after] != ':' || i - begin != want ||
-          memcmp(raw + begin, name, want) != 0)
-         continue;
-      size_t p = skip_space(raw, n, after + 1);
-      if (p >= n || raw[p] < '0' || raw[p] > '9' ||
-          (raw[p] == '0' && p + 1 < n && raw[p + 1] >= '0' && raw[p + 1] <= '9'))
-         return 0;
-      int64_t v = 0;
-      do
-      {
-         int digit = raw[p++] - '0';
-         if (v > (JSON_INT_MAX - digit) / 10)
-            return 0;
-         v = v * 10 + digit;
-      } while (p < n && raw[p] >= '0' && raw[p] <= '9');
-      p = skip_space(raw, n, p);
-      if (p >= n || (raw[p] != ',' && raw[p] != '}'))
-         return 0;
-      ++matches;
-      result = v;
-   }
-   if (matches != 1)
-      return 0;
-   *out = result;
-   return 1;
+   return ouro_json_raw_uint(raw, n, name, out);
 }
 
 static int ascii_token(const char *s, size_t min, size_t max)
@@ -371,30 +290,9 @@ static EVP_PKEY *rsa_from_jwk(const cJSON *key)
    size_t ns = strlen(nj->valuestring), es = strlen(ej->valuestring), nn = 0, en = 0;
    unsigned char nb[1024], eb[8];
    if (!b64_decode(nj->valuestring, ns, nb, sizeof(nb), &nn) ||
-       !b64_decode(ej->valuestring, es, eb, sizeof(eb), &en) || nn < 256 || nn > 1024 || !en ||
-       nb[0] == 0 || (en > 1 && eb[0] == 0))
+       !b64_decode(ej->valuestring, es, eb, sizeof(eb), &en))
       return NULL;
-   BIGNUM *n = BN_bin2bn(nb, (int)nn, NULL);
-   BIGNUM *e = BN_bin2bn(eb, (int)en, NULL);
-   EVP_PKEY *result = NULL;
-   OSSL_PARAM_BLD *bld = OSSL_PARAM_BLD_new();
-   EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL);
-   if (!n || !e || BN_num_bits(n) < 2048 || BN_num_bits(n) > 8192 || !BN_is_odd(n) ||
-       BN_num_bits(e) > 31 || BN_get_word(e) < 3 || !BN_is_odd(e))
-      goto done;
-   if (bld && ctx && OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_N, n) &&
-       OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_E, e))
-   {
-      OSSL_PARAM *params = OSSL_PARAM_BLD_to_param(bld);
-      if (params && EVP_PKEY_fromdata_init(ctx) > 0)
-         EVP_PKEY_fromdata(ctx, &result, EVP_PKEY_PUBLIC_KEY, params);
-      OSSL_PARAM_free(params);
-   }
-done:
-   EVP_PKEY_CTX_free(ctx);
-   OSSL_PARAM_BLD_free(bld);
-   BN_free(n);
-   BN_free(e);
+   EVP_PKEY *result = ouro_jwk_rsa_public_key_from_bin(nb, nn, eb, en);
    OPENSSL_cleanse(nb, sizeof(nb));
    OPENSSL_cleanse(eb, sizeof(eb));
    return result;

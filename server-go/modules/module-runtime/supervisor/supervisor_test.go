@@ -115,14 +115,20 @@ func TestWaitForBusRestartAndBoundedStop(t *testing.T) {
 
 func TestCancellationKillsStalledProcessGroup(t *testing.T) {
 	t.Parallel()
-	home, _, executable := fixture(t, "server")
+	home, manifest, executable := fixture(t, "server")
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\ntrap 'exit 0' TERM\nsleep 60 &\nwait\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	sock := filepath.Join(t.TempDir(), "bus.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_ = child(ctx, executable, "/unused", "server", home)
+	_ = Run(ctx, home, "server", sock, manifest)
 	if time.Since(started) > 2*time.Second {
 		t.Fatal("process group failed to stop")
 	}

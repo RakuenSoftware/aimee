@@ -143,11 +143,6 @@
           "primitive": "http",
           "path": "src/posix/web_egress.c",
           "count": 1
-        },
-        {
-          "primitive": "dns",
-          "path": "src/posix/web_egress.c",
-          "count": 2
         }
       ]
     },

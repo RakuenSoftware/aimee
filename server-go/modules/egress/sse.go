@@ -1,7 +1,6 @@
 package egress
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+	ourosse "github.com/RakuenSoftware/ouroboros-ring/go/sse"
 )
 
 type SSELimits struct {
@@ -306,46 +306,13 @@ func (t *networkSSE) auth(req *http.Request) {
 	}
 }
 
-func readBoundedLine(reader *bufio.Reader, max int) ([]byte, error) {
-	var line []byte
-	for {
-		part, err := reader.ReadSlice('\n')
-		if len(line)+len(part) > max {
-			return nil, fmt.Errorf("SSE line exceeds %d bytes", max)
-		}
-		line = append(line, part...)
-		if err == nil {
-			return line, nil
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return line, err
-		}
-	}
-}
-
 func (t *networkSSE) resolveEndpoint(value string) string {
-	base, err := url.Parse(t.baseURL)
-	if err != nil {
-		return ""
-	}
-	ref, err := url.Parse(value)
-	if err != nil {
-		return ""
-	}
-	resolved := base.ResolveReference(ref)
-	if resolved.Scheme != base.Scheme || !strings.EqualFold(resolved.Host, base.Host) {
-		return ""
-	}
-	return resolved.String()
+	return ourosse.SameOriginResolve(t.baseURL, value)
 }
 
 func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- string) {
 	defer cancel()
 	defer close(t.frames)
-	reader := bufio.NewReaderSize(t.body, min(t.limits.MaxLineBytes, 64<<10))
-	var eventName string
-	var data bytes.Buffer
-	var connectionBytes int64
 	idle := time.AfterFunc(time.Duration(t.limits.IdleTimeoutMS)*time.Millisecond, func() { _ = t.body.Close() })
 	defer idle.Stop()
 	report := func(err error) {
@@ -354,70 +321,34 @@ func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- strin
 		default:
 		}
 	}
-	dispatch := func() error {
-		if data.Len() == 0 {
-			eventName = ""
-			return nil
+	reader := ourosse.NewReader(t.body, ourosse.Limits{
+		MaxLineBytes:       t.limits.MaxLineBytes,
+		MaxEventBytes:      t.limits.MaxEventBytes,
+		MaxConnectionBytes: t.limits.MaxConnectionBytes,
+	}, func(int) {
+		idle.Reset(time.Duration(t.limits.IdleTimeoutMS) * time.Millisecond)
+	})
+	for {
+		ev, err := reader.Next()
+		if err != nil {
+			report(err)
+			return
 		}
-		payload := strings.TrimRight(data.String(), "\n")
-		data.Reset()
-		name := eventName
-		eventName = ""
-		if name == "endpoint" {
-			resolved := t.resolveEndpoint(strings.TrimSpace(payload))
+		if ev.Name == "endpoint" {
+			resolved := t.resolveEndpoint(strings.TrimSpace(ev.Data))
 			if resolved == "" {
-				return errors.New("endpoint must retain the SSE origin")
+				report(errors.New("endpoint must retain the SSE origin"))
+				return
 			}
 			select {
 			case endpointCh <- resolved:
 			default:
 			}
-			return nil
+			continue
 		}
 		select {
-		case t.frames <- []byte(payload):
+		case t.frames <- []byte(ev.Data):
 		case <-t.closed:
-		}
-		return nil
-	}
-	for {
-		lineBytes, err := readBoundedLine(reader, t.limits.MaxLineBytes)
-		connectionBytes += int64(len(lineBytes))
-		if connectionBytes > t.limits.MaxConnectionBytes {
-			report(errors.New("SSE connection byte limit exceeded"))
-			return
-		}
-		if len(lineBytes) > 0 {
-			idle.Reset(time.Duration(t.limits.IdleTimeoutMS) * time.Millisecond)
-		}
-		line := strings.TrimRight(string(lineBytes), "\r\n")
-		switch {
-		case line == "":
-			if dispatchErr := dispatch(); dispatchErr != nil {
-				report(dispatchErr)
-				return
-			}
-		case strings.HasPrefix(line, ":"):
-		case strings.HasPrefix(line, "event:"):
-			eventName = strings.TrimSpace(line[len("event:"):])
-		case strings.HasPrefix(line, "data:"):
-			value := strings.TrimPrefix(line[len("data:"):], " ")
-			additional := len(value)
-			if data.Len() > 0 {
-				additional++
-			}
-			if data.Len()+additional > t.limits.MaxEventBytes {
-				report(errors.New("SSE event byte limit exceeded"))
-				return
-			}
-			if data.Len() > 0 {
-				data.WriteByte('\n')
-			}
-			data.WriteString(value)
-		}
-		if err != nil {
-			report(err)
-			return
 		}
 	}
 }
