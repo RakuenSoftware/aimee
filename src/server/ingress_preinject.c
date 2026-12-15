@@ -1313,7 +1313,7 @@ static char *ingress_local_grade_envelope(void)
    cJSON_AddStringToObject(assembly, "project", project);
    cJSON_AddStringToObject(assembly, "workspace", workspace);
    int budget = config_ingress_preinject_assembly_budget();
-   cJSON_AddNumberToObject(assembly, "budget", budget > 0 ? budget : 16384);
+   cJSON_AddNumberToObject(assembly, "budget", budget > 0 ? budget : 6144);
    cJSON_AddItemToObject(assembly, "execution_test_grades", projection);
    cJSON_AddBoolToObject(assembly, "prepare_source_release", 1);
    ingress_release_context(assembly, owner);
@@ -1487,8 +1487,7 @@ char *ingress_preinject_build(const char *query, int request_disabled)
    cJSON_AddBoolToObject(request, "preview_enabled", config_ingress_preinject_enabled());
    cJSON_AddBoolToObject(request, "task_requirements", g_task_requirements[0] != '\0');
    cJSON_AddStringToObject(request, "mode", mode ? mode : "");
-   int budget = config_ingress_preinject_assembly_budget();
-   cJSON_AddNumberToObject(request, "budget", budget > 0 ? budget : 16384);
+   cJSON_AddNumberToObject(request, "budget", config_ingress_preinject_assembly_budget());
    cJSON_AddBoolToObject(request, "compress", config_ingress_compress_enabled());
    cJSON_AddBoolToObject(request, "compress_disabled", rctx && rctx->compress_disabled);
    cJSON_AddNumberToObject(request, "compress_min", config_ingress_compress_min_chars());
