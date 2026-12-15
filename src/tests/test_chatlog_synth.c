@@ -13,6 +13,9 @@
 static char g_tmp_home[256];
 static int g_store_calls = 0;
 static int g_saw_project_field = 0;
+static int g_saw_existing_block = 0;
+static int g_reinforced_hit = 0;
+static double g_reinforced_conf = 0.0;
 static char g_last_stored_content[512] = "";
 static char g_last_typed_op[64] = "";
 
@@ -27,19 +30,34 @@ int config_synth_chat_endpoint_current(char *out, size_t out_len)
    return 1;
 }
 
+cJSON *memory_list_command(const cJSON *req)
+{
+   const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "kind"));
+   if (kind && strcmp(kind, "preference") == 0)
+   {
+      return cJSON_CreateRaw(
+          "{\"status\":\"ok\",\"store\":\"user\",\"memories\":[{"
+          "\"tier\":\"L3\",\"kind\":\"preference\",\"key\":\"prefer_aimee_git\","
+          "\"content\":\"Prefer aimee git for git operations.\",\"confidence\":0.80}]}");
+   }
+   return cJSON_CreateRaw("{\"status\":\"ok\",\"store\":\"user\",\"memories\":[]}");
+}
+
 int agent_http_post(const char *url, const char *auth_header, const char *body, char **response_buf,
                     int timeout_ms, const char *extra_headers)
 {
    (void)url;
    (void)auth_header;
-   (void)body;
    (void)timeout_ms;
    (void)extra_headers;
+   if (body && strstr(body, "[Existing L3 Memories]") != NULL &&
+       strstr(body, "prefer_aimee_git") != NULL)
+      g_saw_existing_block = 1;
    *response_buf = strdup("{\"choices\":[{\"message\":{\"content\":\"{\\\"memories\\\":["
                           "{\\\"kind\\\":\\\"fact\\\",\\\"key\\\":\\\"xenosaga_iso_location\\\","
                           "\\\"content\\\":\\\"Retail disc lives on local NAS\\\","
                           "\\\"scope\\\":\\\"project\\\",\\\"confidence\\\":0.9}"
-                          "]}\"}}]}");
+                          "],\\\"reinforce\\\":[\\\"prefer_aimee_git\\\"]}\"}}]}");
    return 200;
 }
 
@@ -49,9 +67,19 @@ cJSON *memory_store_command(const cJSON *req, memory_authority_t authority)
    g_store_calls++;
    if (cJSON_GetObjectItemCaseSensitive(req, "project") != NULL)
       g_saw_project_field = 1;
+   const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "key"));
    const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "content"));
-   if (content)
+   const cJSON *jconf = cJSON_GetObjectItemCaseSensitive(req, "confidence");
+   if (key && strcmp(key, "prefer_aimee_git") == 0)
+   {
+      g_reinforced_hit++;
+      if (cJSON_IsNumber(jconf))
+         g_reinforced_conf = jconf->valuedouble;
+   }
+   else if (content)
+   {
       snprintf(g_last_stored_content, sizeof(g_last_stored_content), "%s", content);
+   }
    /* Mirror user_memory_owner_command_as(), which returns a cJSON_Raw node on success. */
    return cJSON_CreateRaw("{\"status\":\"ok\",\"store\":\"user\",\"id\":822901}");
 }
@@ -234,9 +262,15 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
    }
    server_chatlog_synth_shutdown();
 
-   assert(g_store_calls >= 1);
+   assert(g_store_calls >= 2);
    assert(g_saw_project_field == 0);
+   assert(g_saw_existing_block == 1);
+   assert(g_reinforced_hit >= 1);
+   assert(g_reinforced_conf > 0.80 && g_reinforced_conf <= 0.99);
    assert(strstr(g_last_stored_content, "[saga] ") != NULL);
+   st = server_chatlog_synth_handle_http("{\"action\":\"status\"}", resp, sizeof(resp));
+   assert(st == 200);
+   assert(strstr(resp, "\"memories_reinforced\":") != NULL);
    st = server_chatlog_synth_handle_http("{\"action\":\"check\",\"session_id\":\"sess-raw\"}", resp,
                                          sizeof(resp));
    assert(st == 200);
