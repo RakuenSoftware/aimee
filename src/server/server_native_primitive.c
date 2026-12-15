@@ -84,30 +84,46 @@ static cJSON *normalize_native_typed_row(const cJSON *row)
 
    const char *sel =
        (cJSON_IsString(selector) && selector->valuestring) ? selector->valuestring : "";
+   /* Mask to 53-bit positive integers so record_id/record_revision fit cleanly in
+    * signed i64, unsigned u64, and IEEE-754 double (JSON id) without overflow. */
    uint64_t rid =
        fnv1a64_update(fnv1a64_update(fnv1a64_update(14695981039346656037ULL, field->valuestring),
                                      entity->valuestring),
                       sel);
-   rid |= 1ULL;
+   rid = (rid & 0x1fffffffffffffULL) | 1ULL;
    char rec_id[32];
    snprintf(rec_id, sizeof(rec_id), "%llu", (unsigned long long)rid);
 
    char rev_src[160];
    snprintf(rev_src, sizeof(rev_src), "%s/%lld@%lld", commit->valuestring,
             (long long)op->valuedouble, (long long)belief->valuedouble);
-   uint64_t rev_num = fnv1a64_update(14695981039346656037ULL, rev_src) | 1ULL;
+   uint64_t rev_num =
+       (fnv1a64_update(14695981039346656037ULL, rev_src) & 0x1fffffffffffffULL) | 1ULL;
    char rev_id[32];
    snprintf(rev_id, sizeof(rev_id), "%llu", (unsigned long long)rev_num);
 
-   cJSON *copy = cJSON_Duplicate(row, 1);
+   const cJSON *jkind = cJSON_GetObjectItemCaseSensitive(row, "kind");
+   const char *kind = (cJSON_IsString(jkind) && jkind->valuestring && jkind->valuestring[0])
+                          ? jkind->valuestring
+                          : "fact";
+   char key_buf[64];
+   snprintf(key_buf, sizeof(key_buf), "typed_fact:%s", rec_id);
+
+   /* Emit a compact, schema-identical L3 record object (no source_bundle / native_source
+    * proof bloat) so Radiance validates and caches typed facts identically to L3 rows. */
+   cJSON *copy = cJSON_CreateObject();
    if (!copy)
       return NULL;
    cJSON *version = cJSON_AddObjectToObject(copy, "version");
-   if (!version || !cJSON_AddNumberToObject(version, "schema_version", 1) ||
+   if (!version || !cJSON_AddNumberToObject(copy, "id", (double)rid) ||
+       !cJSON_AddStringToObject(copy, "tier", "L3") ||
+       !cJSON_AddStringToObject(copy, "kind", kind) ||
+       !cJSON_AddStringToObject(copy, "key", key_buf) ||
+       !cJSON_AddStringToObject(copy, "content", text->valuestring) ||
+       !cJSON_AddNumberToObject(version, "schema_version", 1) ||
        !cJSON_AddStringToObject(version, "owner_id", owner_uuid) ||
        !cJSON_AddStringToObject(version, "record_id", rec_id) ||
-       !cJSON_AddStringToObject(version, "record_revision", rev_id) ||
-       !cJSON_AddStringToObject(copy, "content", text->valuestring))
+       !cJSON_AddStringToObject(version, "record_revision", rev_id))
    {
       cJSON_Delete(copy);
       return NULL;

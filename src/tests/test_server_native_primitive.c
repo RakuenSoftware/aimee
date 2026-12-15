@@ -139,13 +139,20 @@ int main(void)
       const char *rid = cJSON_GetObjectItemCaseSensitive(v0, "record_id")->valuestring;
       const char *rev = cJSON_GetObjectItemCaseSensitive(v0, "record_revision")->valuestring;
       assert(strcmp(oid, "00000000-0000-0000-0000-000000000001") == 0);
-      /* record_id and record_revision must satisfy ^[1-9][0-9]*$ for Radiance. */
+      /* record_id and record_revision must satisfy ^[1-9][0-9]*$ and fit in signed 53-bit int. */
       assert(rid && rid[0] >= '1' && rid[0] <= '9');
       for (const char *p = rid; *p; ++p)
          assert(*p >= '0' && *p <= '9');
+      assert(strtoull(rid, NULL, 10) <= 0x1fffffffffffffULL);
       assert(rev && rev[0] >= '1' && rev[0] <= '9');
       for (const char *p = rev; *p; ++p)
          assert(*p >= '0' && *p <= '9');
+      assert(strtoull(rev, NULL, 10) <= 0x1fffffffffffffULL);
+      /* Clean L3-compatible shape: id/tier/kind/key/content/version, no native_source bloat. */
+      assert(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(r0, "id")));
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(r0, "tier")->valuestring, "L3") == 0);
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(r0, "kind")->valuestring, "fact") == 0);
+      assert(cJSON_GetObjectItemCaseSensitive(r0, "native_source") == NULL);
       assert(strstr(cJSON_GetObjectItemCaseSensitive(r0, "content")->valuestring,
                     "Virant works_for RakuenSoftware") != NULL);
       cJSON_Delete(out);
