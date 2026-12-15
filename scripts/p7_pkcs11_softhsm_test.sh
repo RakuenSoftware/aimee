@@ -74,7 +74,7 @@ pkcs11-tool --module "$MODULE" --login --pin "$PIN" \
   --write-object "$WORK/kek.bin" --type data --label "$LABEL" >/dev/null
 
 log "building harness"
-make -C "$REPO_ROOT/src" "$HARNESS_REL" >/dev/null
+make -C "$REPO_ROOT/src" WITH_PKCS11=1 "$HARNESS_REL" >/dev/null
 
 log "running provider assertions"
 AIMEE_VAULT_PKCS11_MODULE="$MODULE" \

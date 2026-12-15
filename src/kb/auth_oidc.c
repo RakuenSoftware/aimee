@@ -14,6 +14,7 @@
  * Signature verification uses public keys only, so a kb compromise cannot forge
  * another tenant's identity. */
 #include "kb_auth_oidc.h"
+#include <ouroboros/connection/jwt_rsa.h>
 
 #include "cJSON.h"
 
@@ -111,28 +112,8 @@ static EVP_PKEY *jwks_pubkey_for_kid(const char *jwks_json, const char *kid)
    unsigned char nbuf[1024], ebuf[16];
    size_t nlen = b64url_decode(nj->valuestring, strlen(nj->valuestring), nbuf, sizeof(nbuf));
    size_t elen = b64url_decode(ej->valuestring, strlen(ej->valuestring), ebuf, sizeof(ebuf));
-   if (nlen == (size_t)-1 || elen == (size_t)-1 || nlen == 0 || elen == 0)
-   {
-      cJSON_Delete(root);
-      return NULL;
-   }
-
-   BIGNUM *n = BN_bin2bn(nbuf, (int)nlen, NULL);
-   BIGNUM *e = BN_bin2bn(ebuf, (int)elen, NULL);
-   OSSL_PARAM_BLD *bld = OSSL_PARAM_BLD_new();
-   EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL);
-   if (n && e && bld && pctx && OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_N, n) &&
-       OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_E, e))
-   {
-      OSSL_PARAM *params = OSSL_PARAM_BLD_to_param(bld);
-      if (params && EVP_PKEY_fromdata_init(pctx) > 0)
-         EVP_PKEY_fromdata(pctx, &pkey, EVP_PKEY_PUBLIC_KEY, params);
-      OSSL_PARAM_free(params);
-   }
-   EVP_PKEY_CTX_free(pctx);
-   OSSL_PARAM_BLD_free(bld);
-   BN_free(n);
-   BN_free(e);
+   if (nlen != (size_t)-1 && elen != (size_t)-1 && nlen > 0 && elen > 0)
+      pkey = ouro_jwk_rsa_public_key_from_bin(nbuf, nlen, ebuf, elen);
    cJSON_Delete(root);
    return pkey;
 }
@@ -141,16 +122,7 @@ static EVP_PKEY *jwks_pubkey_for_kid(const char *jwks_json, const char *kid)
 static int rs256_verify(EVP_PKEY *pkey, const char *signing_input, size_t signing_len,
                         const unsigned char *sig, size_t siglen)
 {
-   EVP_MD_CTX *md = EVP_MD_CTX_new();
-   if (!md)
-      return 0;
-   int ok = 0;
-   if (EVP_DigestVerifyInit(md, NULL, EVP_sha256(), NULL, pkey) == 1 &&
-       EVP_DigestVerifyUpdate(md, signing_input, signing_len) == 1 &&
-       EVP_DigestVerifyFinal(md, sig, siglen) == 1)
-      ok = 1;
-   EVP_MD_CTX_free(md);
-   return ok;
+   return ouro_jwt_verify_rs256(pkey, signing_input, signing_len, sig, siglen);
 }
 
 /* --- aud match: equals cfg->audience as a string, or contained in the array --- */

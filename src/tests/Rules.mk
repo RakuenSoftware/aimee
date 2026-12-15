@@ -3906,7 +3906,7 @@ $(TESTPREFIX)/unit-test-vault-reseal-receipt: $(OBJDIR)/tests/test_vault_reseal_
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-vault-witness-checkpoint: $(OBJDIR)/tests/support/suites/suite_dom_vault_witness.o $(OBJDIR)/tests/subtests/test_vault_witness_checkpoint.o $(OBJDIR)/tests/subtests/test_vault_witness_export.o $(OBJDIR)/tests/subtests/test_vault_witness_merkle.o $(OBJDIR)/tests/subtests/test_vault_witness_proof.o $(OBJDIR)/tests/subtests/test_vault_witness_record.o $(OBJDIR)/tests/subtests/test_vault_witness_signer.o $(OBJDIR)/tests/subtests/test_vault_witness_verify.o $(OBJDIR)/modules/vault/vault_witness_checkpoint.o $(OBJDIR)/modules/vault/vault_witness_export.o $(OBJDIR)/modules/vault/vault_witness_merkle.o $(OBJDIR)/modules/vault/vault_witness_proof.o $(OBJDIR)/modules/vault/vault_witness_record.o $(OBJDIR)/modules/vault/vault_witness_signer.o $(OBJDIR)/modules/vault/vault_witness_verify.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
+	$(TESTLINK_MIN) -o $@ $^ $(OURO_AUDIT_LIB) $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-witness-gate-race: $(OBJDIR)/tests/test_witness_gate_race.o \
                               $(OBJDIR)/kb/kb_witness_gate_state.o
@@ -3920,7 +3920,7 @@ $(TESTPREFIX)/unit-test-vault-witness-offline: $(OBJDIR)/tests/support/suites/su
                               $(OBJDIR)/modules/vault/vault_witness_checkpoint.o \
                               $(OBJDIR)/modules/vault/vault_witness_export.o \
                               $(OBJDIR)/modules/vault/vault_witness_proof.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
+	$(TESTLINK_MIN) -o $@ $^ $(OURO_AUDIT_LIB) $(L_MINIMAL) -lcrypto
 
 # Deterministic mutation property test over the offline verifier: 60k fixed-seed
 # bit-flips of a VALID stream must never verify clean and must never crash. Kept as
