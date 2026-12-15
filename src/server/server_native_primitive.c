@@ -1,11 +1,60 @@
 #include "server_native_primitive.h"
+#include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+static uint64_t fnv1a64_update(uint64_t h, const char *s)
+{
+   for (const unsigned char *p = (const unsigned char *)s; *p; ++p)
+   {
+      h ^= (uint64_t)*p;
+      h *= 1099511628211ULL;
+   }
+   h ^= 0xffULL;
+   h *= 1099511628211ULL;
+   return h;
+}
+
+static int is_uuid_string(const char *s)
+{
+   if (!s || strlen(s) != 36)
+      return 0;
+   for (int i = 0; i < 36; ++i)
+   {
+      if (i == 8 || i == 13 || i == 18 || i == 23)
+      {
+         if (s[i] != '-')
+            return 0;
+      }
+      else if (!isxdigit((unsigned char)s[i]))
+      {
+         return 0;
+      }
+   }
+   return 1;
+}
+
+static void derive_uuid(const char *a, const char *b, char out[37])
+{
+   uint64_t hi = fnv1a64_update(fnv1a64_update(14695981039346656037ULL, a), b);
+   uint64_t lo = fnv1a64_update(fnv1a64_update(14695981039346656037ULL, b), a);
+   hi = (hi & 0xffffffffffff0fffULL) | 0x0000000000004000ULL;
+   lo = (lo & 0x3fffffffffffffffULL) | 0x8000000000000000ULL;
+   snprintf(out, 37, "%08x-%04x-%04x-%04x-%04x%08x", (unsigned)(hi >> 32),
+            (unsigned)((hi >> 16) & 0xffffU), (unsigned)(hi & 0xffffU),
+            (unsigned)((lo >> 48) & 0xffffU), (unsigned)((lo >> 32) & 0xffffU),
+            (unsigned)(lo & 0xffffffffU));
+}
+
 /* Normalize a native typed-fact recall row (`native_source` + `text`) into the
- * standard primitive row shape (`version` + `content`) so Radiance native banks
- * can ingest typed facts alongside ordinary L3 records with full version pinning. */
+ * standard primitive row shape (`version` + `content`) matching the strict
+ * Radiance / native-memory contract:
+ *   version.schema_version = 1
+ *   version.owner_id       = UUID string
+ *   version.record_id      = ^[1-9][0-9]*$
+ *   version.record_revision= ^[1-9][0-9]*$ */
 static cJSON *normalize_native_typed_row(const cJSON *row)
 {
    const cJSON *ns = cJSON_GetObjectItemCaseSensitive(row, "native_source");
@@ -14,6 +63,7 @@ static cJSON *normalize_native_typed_row(const cJSON *row)
       return NULL;
    const cJSON *entity = cJSON_GetObjectItemCaseSensitive(ns, "entity");
    const cJSON *field = cJSON_GetObjectItemCaseSensitive(ns, "field");
+   const cJSON *selector = cJSON_GetObjectItemCaseSensitive(ns, "selector");
    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(ns, "version");
    if (!cJSON_IsString(entity) || !entity->valuestring || !entity->valuestring[0] ||
        !cJSON_IsString(field) || !field->valuestring || !field->valuestring[0] ||
@@ -26,18 +76,37 @@ static cJSON *normalize_native_typed_row(const cJSON *row)
        !cJSON_IsNumber(op) || !cJSON_IsNumber(belief))
       return NULL;
 
-   char rev[160];
-   snprintf(rev, sizeof(rev), "%s/%lld@%lld", commit->valuestring, (long long)op->valuedouble,
-            (long long)belief->valuedouble);
+   char owner_uuid[37];
+   if (is_uuid_string(entity->valuestring))
+      snprintf(owner_uuid, sizeof(owner_uuid), "%s", entity->valuestring);
+   else
+      derive_uuid(entity->valuestring, field->valuestring, owner_uuid);
+
+   const char *sel =
+       (cJSON_IsString(selector) && selector->valuestring) ? selector->valuestring : "";
+   uint64_t rid =
+       fnv1a64_update(fnv1a64_update(fnv1a64_update(14695981039346656037ULL, field->valuestring),
+                                     entity->valuestring),
+                      sel);
+   rid |= 1ULL;
+   char rec_id[32];
+   snprintf(rec_id, sizeof(rec_id), "%llu", (unsigned long long)rid);
+
+   char rev_src[160];
+   snprintf(rev_src, sizeof(rev_src), "%s/%lld@%lld", commit->valuestring,
+            (long long)op->valuedouble, (long long)belief->valuedouble);
+   uint64_t rev_num = fnv1a64_update(14695981039346656037ULL, rev_src) | 1ULL;
+   char rev_id[32];
+   snprintf(rev_id, sizeof(rev_id), "%llu", (unsigned long long)rev_num);
 
    cJSON *copy = cJSON_Duplicate(row, 1);
    if (!copy)
       return NULL;
    cJSON *version = cJSON_AddObjectToObject(copy, "version");
    if (!version || !cJSON_AddNumberToObject(version, "schema_version", 1) ||
-       !cJSON_AddStringToObject(version, "owner_id", field->valuestring) ||
-       !cJSON_AddStringToObject(version, "record_id", entity->valuestring) ||
-       !cJSON_AddStringToObject(version, "record_revision", rev) ||
+       !cJSON_AddStringToObject(version, "owner_id", owner_uuid) ||
+       !cJSON_AddStringToObject(version, "record_id", rec_id) ||
+       !cJSON_AddStringToObject(version, "record_revision", rev_id) ||
        !cJSON_AddStringToObject(copy, "content", text->valuestring))
    {
       cJSON_Delete(copy);

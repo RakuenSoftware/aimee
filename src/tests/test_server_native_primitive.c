@@ -135,15 +135,32 @@ int main(void)
       assert(out && cJSON_GetArraySize(out) == 2);
       const cJSON *r0 = cJSON_GetArrayItem(out, 0);
       const cJSON *v0 = cJSON_GetObjectItemCaseSensitive(r0, "version");
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "owner_id")->valuestring, "memory/fact") ==
-             0);
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "record_id")->valuestring,
-                    "00000000-0000-0000-0000-000000000001") == 0);
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v0, "record_revision")->valuestring,
-                    "00000000-0000-0000-0000-0000000000aa/1@42") == 0);
+      const char *oid = cJSON_GetObjectItemCaseSensitive(v0, "owner_id")->valuestring;
+      const char *rid = cJSON_GetObjectItemCaseSensitive(v0, "record_id")->valuestring;
+      const char *rev = cJSON_GetObjectItemCaseSensitive(v0, "record_revision")->valuestring;
+      assert(strcmp(oid, "00000000-0000-0000-0000-000000000001") == 0);
+      /* record_id and record_revision must satisfy ^[1-9][0-9]*$ for Radiance. */
+      assert(rid && rid[0] >= '1' && rid[0] <= '9');
+      for (const char *p = rid; *p; ++p)
+         assert(*p >= '0' && *p <= '9');
+      assert(rev && rev[0] >= '1' && rev[0] <= '9');
+      for (const char *p = rev; *p; ++p)
+         assert(*p >= '0' && *p <= '9');
       assert(strstr(cJSON_GetObjectItemCaseSensitive(r0, "content")->valuestring,
                     "Virant works_for RakuenSoftware") != NULL);
       cJSON_Delete(out);
+
+      /* Distinct selector on the same entity/field produces a distinct record_id. */
+      cJSON *tf_sel =
+          cJSON_Parse("{\"native_source\":{\"entity\":\"00000000-0000-0000-0000-000000000001\","
+                      "\"field\":\"memory/fact\",\"selector\":\"fact-2\","
+                      "\"version\":{\"commit\":\"00000000-0000-0000-0000-0000000000aa\","
+                      "\"operation\":1,\"belief\":42}},"
+                      "\"kind\":\"fact\",\"text\":\"Second fact on same entity.\"}");
+      cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(tr, "active_context"), tf_sel);
+      cJSON *out_sel = server_native_primitive_rows(tr);
+      assert(out_sel && cJSON_GetArraySize(out_sel) == 3);
+      cJSON_Delete(out_sel);
 
       /* Conflicting revision for the same entity must fail closed. */
       cJSON *tf_conflict =
