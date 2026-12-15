@@ -198,70 +198,15 @@ class Policy(unittest.TestCase):
                 recorded = dict(self.RECORDED, typed_facts=None)
                 desired = module.desired_policy('kb', recorded, None, None)
                 self.assertEqual(module.policy_changes(recorded, desired), ['typed facts'])
-                # On a Server with typed facts enabled, accounts[0] stays RUNTIME_USER
-                # (immutable aims-db attribution policy) while typed_facts records the
-                # primary human account for retargeting only the processing worker.
+                # Multi-account Server keeps accounts[0] == RUNTIME_USER (immutable
+                # aims-db attribution policy); aims-db provisions per-account workers
+                # for every served account directly.
                 server_desired = module.desired_policy('server', recorded, 'aimee,alice', None)
                 self.assertEqual(server_desired['accounts'], ['aimee', 'alice'])
-                self.assertEqual(server_desired['typed_facts']['account'], 'alice')
+                self.assertNotIn('account', server_desired['typed_facts'])
                 self.assertEqual(module.policy_changes(recorded, server_desired), ['typed facts'])
-                # With only the runtime user present, no retarget account is recorded.
-                solo_desired = module.desired_policy('server', None, 'aimee', None)
-                self.assertEqual(solo_desired['accounts'], ['aimee'])
-                self.assertNotIn('account', solo_desired['typed_facts'])
         finally:
             module.log = log
-
-    def test_retarget_server_processing_worker_keeps_attribution_policy_immutable(self):
-        saved_owned = module.owned
-        module.owned = lambda path: None
-        try:
-            with tempfile.TemporaryDirectory() as work:
-                inputs = Path(work)
-                aimee_p = {'kind': 'pam', 'identity': 'aimee', 'verified_by': 'n1'}
-                aimee_scope = {'kind': 'user', 'principal': dict(aimee_p)}
-                plan = {'schema_version': 1, 'namespace': 'aimee-personal', 'scope': dict(aimee_scope),
-                        'worker_ref': 193, 'schema_admin_ref': 182}
-                db = {
-                    'grants': [
-                        {'principal_ref': 182, 'authority': 40,
-                         'writer': {'accountable': dict(aimee_p)},
-                         'access': {'principal': dict(aimee_p), 'read_scopes': [dict(aimee_scope)],
-                                    'write_scopes': [dict(aimee_scope)], 'policy_admin': True}},
-                        {'principal_ref': 193, 'authority': 40,
-                         'writer': {'accountable': dict(aimee_p)},
-                         'access': {'principal': dict(aimee_p), 'read_scopes': [dict(aimee_scope)],
-                                    'write_scopes': [dict(aimee_scope)], 'policy_admin': True}},
-                    ],
-                    'host_grant': {'writer': {'accountable': dict(aimee_p)}},
-                    'maintenance': {'accountable': dict(aimee_p)},
-                    'extraction': {'producer_writer': {'accountable': dict(aimee_p)}},
-                }
-                front = {'legacy': {'processing_workers': [{'scope': dict(aimee_scope)}]}}
-                (inputs / 'processing-plan.json').write_text(json.dumps(plan))
-                (inputs / 'database.json').write_text(json.dumps(db))
-                (inputs / 'frontend.json').write_text(json.dumps(front))
-
-                module.retarget_server_processing_worker(inputs, 'virant')
-
-                new_plan = json.loads((inputs / 'processing-plan.json').read_text())
-                new_db = json.loads((inputs / 'database.json').read_text())
-                new_front = json.loads((inputs / 'frontend.json').read_text())
-                self.assertEqual(new_plan['scope']['principal']['identity'], 'virant')
-                self.assertEqual(new_front['legacy']['processing_workers'][0]['scope']['principal']['identity'], 'virant')
-                # Immutable attribution policy stays aimee:
-                self.assertEqual(new_db['grants'][0]['writer']['accountable']['identity'], 'aimee')
-                self.assertEqual(new_db['host_grant']['writer']['accountable']['identity'], 'aimee')
-                self.assertEqual(new_db['maintenance']['accountable']['identity'], 'aimee')
-                # Schema admin gains virant's scope for producer receipt:
-                self.assertEqual([s['principal']['identity'] for s in new_db['grants'][0]['access']['write_scopes']],
-                                 ['aimee', 'virant'])
-                # Processing worker & extraction target virant:
-                self.assertEqual(new_db['grants'][1]['writer']['accountable']['identity'], 'virant')
-                self.assertEqual(new_db['grants'][1]['access']['write_scopes'][0]['principal']['identity'], 'virant')
-                self.assertEqual(new_db['extraction']['producer_writer']['accountable']['identity'], 'virant')
-        finally:
-            module.owned = saved_owned
 
 
 class Placeholder(unittest.TestCase):
