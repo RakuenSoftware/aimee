@@ -133,7 +133,7 @@ CONFIG_NUMBER(ingress_cache_placement_enabled, int, "ingress_cache_placement_ena
 CONFIG_NUMBER(ingress_compress_enabled, int, "ingress_compress_enabled", 0)
 CONFIG_NUMBER(ingress_compress_min_chars, int, "ingress_compress_min_chars", 0)
 CONFIG_NUMBER(ingress_preinject_anthropic_enabled, int, "ingress_preinject_anthropic_enabled", 0)
-CONFIG_NUMBER(ingress_preinject_assembly_budget, int, "ingress_preinject_assembly_budget", 0)
+CONFIG_NUMBER(ingress_preinject_assembly_budget, int, "ingress_preinject_assembly_budget", 16384)
 CONFIG_NUMBER(ingress_preinject_enabled, int, "ingress_preinject_enabled", 0)
 CONFIG_NUMBER(integrity_dry_run, int, "integrity_dry_run", 0)
 CONFIG_NUMBER(integrity_enabled, int, "integrity_enabled", 1)
