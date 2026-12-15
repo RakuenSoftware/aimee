@@ -1,21 +1,8 @@
 #include "server_native_primitive.h"
 #include <ctype.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-static uint64_t fnv1a64_update(uint64_t h, const char *s)
-{
-   for (const unsigned char *p = (const unsigned char *)s; *p; ++p)
-   {
-      h ^= (uint64_t)*p;
-      h *= 1099511628211ULL;
-   }
-   h ^= 0xffULL;
-   h *= 1099511628211ULL;
-   return h;
-}
 
 static int is_uuid_string(const char *s)
 {
@@ -36,25 +23,10 @@ static int is_uuid_string(const char *s)
    return 1;
 }
 
-static void derive_uuid(const char *a, const char *b, char out[37])
-{
-   uint64_t hi = fnv1a64_update(fnv1a64_update(14695981039346656037ULL, a), b);
-   uint64_t lo = fnv1a64_update(fnv1a64_update(14695981039346656037ULL, b), a);
-   hi = (hi & 0xffffffffffff0fffULL) | 0x0000000000004000ULL;
-   lo = (lo & 0x3fffffffffffffffULL) | 0x8000000000000000ULL;
-   snprintf(out, 37, "%08x-%04x-%04x-%04x-%04x%08x", (unsigned)(hi >> 32),
-            (unsigned)((hi >> 16) & 0xffffU), (unsigned)(hi & 0xffffU),
-            (unsigned)((lo >> 48) & 0xffffU), (unsigned)((lo >> 32) & 0xffffU),
-            (unsigned)(lo & 0xffffffffU));
-}
-
-/* Normalize a native typed-fact recall row (`native_source` + `text`) into the
- * standard primitive row shape (`version` + `content`) matching the strict
- * Radiance / native-memory contract:
- *   version.schema_version = 1
- *   version.owner_id       = UUID string
- *   version.record_id      = ^[1-9][0-9]*$
- *   version.record_revision= ^[1-9][0-9]*$ */
+/* Normalize a native typed-fact recall row (`native_source` + `text`) into a
+ * compact primitive row (`version` + `content`) using the real native identity
+ * (`entity` UUID, `field[:selector]`, `<commit>/<operation>@<belief>`) with no
+ * synthetic hashed IDs and no proof-bundle bloat. */
 static cJSON *normalize_native_typed_row(const cJSON *row)
 {
    const cJSON *ns = cJSON_GetObjectItemCaseSensitive(row, "native_source");
@@ -65,9 +37,8 @@ static cJSON *normalize_native_typed_row(const cJSON *row)
    const cJSON *field = cJSON_GetObjectItemCaseSensitive(ns, "field");
    const cJSON *selector = cJSON_GetObjectItemCaseSensitive(ns, "selector");
    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(ns, "version");
-   if (!cJSON_IsString(entity) || !entity->valuestring || !entity->valuestring[0] ||
-       !cJSON_IsString(field) || !field->valuestring || !field->valuestring[0] ||
-       !cJSON_IsObject(ver))
+   if (!cJSON_IsString(entity) || !is_uuid_string(entity->valuestring) || !cJSON_IsString(field) ||
+       !field->valuestring || !field->valuestring[0] || !cJSON_IsObject(ver))
       return NULL;
    const cJSON *commit = cJSON_GetObjectItemCaseSensitive(ver, "commit");
    const cJSON *op = cJSON_GetObjectItemCaseSensitive(ver, "operation");
@@ -77,37 +48,33 @@ static cJSON *normalize_native_typed_row(const cJSON *row)
       return NULL;
 
    char owner_uuid[37];
-   if (is_uuid_string(entity->valuestring))
-      snprintf(owner_uuid, sizeof(owner_uuid), "%s", entity->valuestring);
-   else
-      derive_uuid(entity->valuestring, field->valuestring, owner_uuid);
+   for (int i = 0; i < 36; ++i)
+      owner_uuid[i] = (char)tolower((unsigned char)entity->valuestring[i]);
+   owner_uuid[36] = '\0';
 
    const char *sel =
        (cJSON_IsString(selector) && selector->valuestring) ? selector->valuestring : "";
-   uint64_t rid =
-       fnv1a64_update(fnv1a64_update(fnv1a64_update(14695981039346656037ULL, field->valuestring),
-                                     entity->valuestring),
-                      sel);
-   rid |= 1ULL;
-   char rec_id[32];
-   snprintf(rec_id, sizeof(rec_id), "%llu", (unsigned long long)rid);
+   char rec_id[256];
+   int rec_n = sel[0] ? snprintf(rec_id, sizeof(rec_id), "%s:%s", field->valuestring, sel)
+                      : snprintf(rec_id, sizeof(rec_id), "%s", field->valuestring);
+   if (rec_n <= 0 || (size_t)rec_n >= sizeof(rec_id))
+      return NULL;
 
-   char rev_src[160];
-   snprintf(rev_src, sizeof(rev_src), "%s/%lld@%lld", commit->valuestring,
-            (long long)op->valuedouble, (long long)belief->valuedouble);
-   uint64_t rev_num = fnv1a64_update(14695981039346656037ULL, rev_src) | 1ULL;
-   char rev_id[32];
-   snprintf(rev_id, sizeof(rev_id), "%llu", (unsigned long long)rev_num);
+   char rev_id[160];
+   int rev_n = snprintf(rev_id, sizeof(rev_id), "%s/%lld@%lld", commit->valuestring,
+                        (long long)op->valuedouble, (long long)belief->valuedouble);
+   if (rev_n <= 0 || (size_t)rev_n >= sizeof(rev_id))
+      return NULL;
 
-   cJSON *copy = cJSON_Duplicate(row, 1);
+   cJSON *copy = cJSON_CreateObject();
    if (!copy)
       return NULL;
    cJSON *version = cJSON_AddObjectToObject(copy, "version");
-   if (!version || !cJSON_AddNumberToObject(version, "schema_version", 1) ||
+   if (!version || !cJSON_AddStringToObject(copy, "content", text->valuestring) ||
+       !cJSON_AddNumberToObject(version, "schema_version", 1) ||
        !cJSON_AddStringToObject(version, "owner_id", owner_uuid) ||
        !cJSON_AddStringToObject(version, "record_id", rec_id) ||
-       !cJSON_AddStringToObject(version, "record_revision", rev_id) ||
-       !cJSON_AddStringToObject(copy, "content", text->valuestring))
+       !cJSON_AddStringToObject(version, "record_revision", rev_id))
    {
       cJSON_Delete(copy);
       return NULL;

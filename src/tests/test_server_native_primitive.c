@@ -139,13 +139,9 @@ int main(void)
       const char *rid = cJSON_GetObjectItemCaseSensitive(v0, "record_id")->valuestring;
       const char *rev = cJSON_GetObjectItemCaseSensitive(v0, "record_revision")->valuestring;
       assert(strcmp(oid, "00000000-0000-0000-0000-000000000001") == 0);
-      /* record_id and record_revision must satisfy ^[1-9][0-9]*$ for Radiance. */
-      assert(rid && rid[0] >= '1' && rid[0] <= '9');
-      for (const char *p = rid; *p; ++p)
-         assert(*p >= '0' && *p <= '9');
-      assert(rev && rev[0] >= '1' && rev[0] <= '9');
-      for (const char *p = rev; *p; ++p)
-         assert(*p >= '0' && *p <= '9');
+      assert(strcmp(rid, "memory/fact") == 0);
+      assert(strcmp(rev, "00000000-0000-0000-0000-0000000000aa/1@42") == 0);
+      assert(cJSON_GetObjectItemCaseSensitive(r0, "native_source") == NULL);
       assert(strstr(cJSON_GetObjectItemCaseSensitive(r0, "content")->valuestring,
                     "Virant works_for RakuenSoftware") != NULL);
       cJSON_Delete(out);
@@ -160,6 +156,9 @@ int main(void)
       cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(tr, "active_context"), tf_sel);
       cJSON *out_sel = server_native_primitive_rows(tr);
       assert(out_sel && cJSON_GetArraySize(out_sel) == 3);
+      const cJSON *v2 = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(out_sel, 2), "version");
+      assert(strcmp(cJSON_GetObjectItemCaseSensitive(v2, "record_id")->valuestring,
+                    "memory/fact:fact-2") == 0);
       cJSON_Delete(out_sel);
 
       /* Conflicting revision for the same entity must fail closed. */
