@@ -261,14 +261,14 @@ int server_tls_peer_identity(SSL *ssl, char *cn_out, size_t cn_len, char *serial
 static int exact_management_common_name(X509 *cert)
 {
    static const unsigned char expected[] = "p5-kb-management";
-   const X509_NAME *subject = X509_get_subject_name(cert);
+   X509_NAME *subject = X509_get_subject_name(cert);
    if (!subject)
       return 0;
    int pos = X509_NAME_get_index_by_NID(subject, NID_commonName, -1);
    if (pos < 0 || X509_NAME_get_index_by_NID(subject, NID_commonName, pos) >= 0)
       return 0;
-   const X509_NAME_ENTRY *entry = X509_NAME_get_entry(subject, pos);
-   const ASN1_STRING *value = entry ? X509_NAME_ENTRY_get_data(entry) : NULL;
+   X509_NAME_ENTRY *entry = X509_NAME_get_entry(subject, pos);
+   ASN1_STRING *value = entry ? X509_NAME_ENTRY_get_data(entry) : NULL;
 #if OPENSSL_VERSION_NUMBER >= 0x40100000L
    int len = value ? (int)ASN1_STRING_get_length(value) : -1;
 #else
@@ -285,8 +285,8 @@ static int exact_management_marker(X509 *cert)
    if (!oid)
       return 0;
    int pos = X509_get_ext_by_OBJ(cert, oid, -1);
-   const X509_EXTENSION *ext = pos >= 0 ? X509_get_ext(cert, pos) : NULL;
-   const ASN1_OCTET_STRING *value = ext ? X509_EXTENSION_get_data(ext) : NULL;
+   X509_EXTENSION *ext = pos >= 0 ? X509_get_ext(cert, pos) : NULL;
+   ASN1_OCTET_STRING *value = ext ? X509_EXTENSION_get_data(ext) : NULL;
 #if OPENSSL_VERSION_NUMBER >= 0x40100000L
    int len = value ? (int)ASN1_STRING_get_length(value) : -1;
 #else

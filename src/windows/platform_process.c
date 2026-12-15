@@ -22,7 +22,7 @@ int platform_exec_capture(const char *cmd, char **out, size_t *out_len, int time
 int platform_exec_pipe(const char *cmd, const char *input, size_t input_len, char **out,
                        size_t *out_len)
 {
-   return ouro_exec_pipe(cmd, input, input_len, out, out_len);
+   return ouro_exec_pipe(cmd, input, input_len, out, out_len, 0);
 }
 
 int platform_get_exe_path(char *buf, size_t size)
