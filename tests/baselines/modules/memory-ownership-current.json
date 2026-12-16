@@ -2494,7 +2494,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "dc0b9b7bdd1a16224b7aa7feb58fa04ac49a0861d4972297b7c57ef4db851f11",
+      "sha256": "2cfd55b505d61ebf7b0bbc6d0fddd54b85fc99ddca8405fbedd9da6ad8622d9e",
       "boundary_review": "Receipt inspection asks whether the WORM ledger has passed a full verification (audit_worm_verified) instead of re-verifying the whole chain per call; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
@@ -3164,7 +3164,7 @@
         "kb_client_memory_audit_note",
         "memory_stats"
       ],
-      "sha256": "6c492fa28b171793a921f1d867d333b4bab3bc94cfc9a80ae3518453da76b4b8",
+      "sha256": "83cce2385663d5d9f1c42fef14429b20f330e30fafea0e2a2dbe621702a295eb",
       "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged. 2026-12-07 (2): dashboard_local_memory_stats asks the personal runtime for the account's statistics through memory_stats_command (user-stats, the owner `aimee memory stats` uses) instead of the memory data stage, which has no stats operation and refused every poll as 'unsupported memory data operation'. server_module_memory_data is no longer called here. Actor checks and ownership are unchanged; the user-stats call carries the request's account context.",
       "source_revisions": [
         {
@@ -3228,7 +3228,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "6d2b609de41b308285109bda321f53fda95c4cea137859ffc849fb6065fd1932",
+      "sha256": "d896a507975d35a3c215ccbd4ae5dfc43b07bd757de64679ba7df1d3cf35a95e",
       "boundary_review": "Replay receipt test moves to the receipt-order binary CI runs, with a test-only owner stub that asserts the ledger rows, replay inputs and deletions the host hands the memory owner; the owner's interpretation stays tested in aims-db. No memory symbol, policy, route or fallback added.",
       "current_source_revisions": [
         {
@@ -3312,7 +3312,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "4c246de2c9a0a131e9f4a0bfb83546cdf98d90f51cc1b1861c759163599dff7c",
+      "sha256": "9a8e6100d2bd81cf5d6738850b342388be2a855e2f18b1a56d1867ce1fbb750c",
       "boundary_change": "Canonical gateway_policy view and descending catalog paths; the fixture calls the real Go memory owner for namespace policy. C retains host schema data and validates/applies the returned patch; no C memory or shell-selection policy is introduced.",
       "boundary_review": "PR #3091 native SDK repair: add optional unselected owner versus selected disabled/error/malformed response assertions; retain all selected required-plan refusal and actual frozen Go namespace policy assertions. A no-factory NULL-context transport fixture forwards the current canonical dispatch API; no memory policy or authenticated owner is fabricated.",
       "source_revisions": [

@@ -80,6 +80,7 @@ DB1_ONLY_TABLES = {
     "clarify_qa",
     "clarify_sessions",
     "checkpoints",
+    "chatlog_turns",
     "coord_job_tasks",
     "coord_jobs",
     "context_cache",

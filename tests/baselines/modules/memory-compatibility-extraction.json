@@ -84,7 +84,7 @@
     {
       "target": "unit-test-ingress-preinject",
       "source": "src/tests/test_ingress_preinject.c",
-      "sha256": "6d2b609de41b308285109bda321f53fda95c4cea137859ffc849fb6065fd1932",
+      "sha256": "d896a507975d35a3c215ccbd4ae5dfc43b07bd757de64679ba7df1d3cf35a95e",
       "assert_calls": 332,
       "test_functions": [
         "test_task_context_mode_and_first_turn_gate",
@@ -306,7 +306,7 @@
     {
       "target": "unit-test-ir-module-plan",
       "source": "src/tests/test_ir_module_plan.c",
-      "sha256": "4c246de2c9a0a131e9f4a0bfb83546cdf98d90f51cc1b1861c759163599dff7c",
+      "sha256": "9a8e6100d2bd81cf5d6738850b342388be2a855e2f18b1a56d1867ce1fbb750c",
       "assert_calls": 98,
       "test_functions": [
         "test_ir_stage_appends_system_block",

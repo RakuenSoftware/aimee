@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryPanel, toDashData, fmtDuration, fmtCompact, fmtUsd, loadLayout } from './Dashboard';
+import { AlertsBanner, MemoryPanel, toDashData, fmtDuration, fmtCompact, fmtUsd, loadLayout } from './Dashboard';
 import live from './__fixtures__/dashboard-all.json';
 
 /**
@@ -207,5 +207,45 @@ describe('native memory statistics', () => {
   it('handles unavailable and known-empty native kind arrays', () => {
     expect(toDashData({ memory_stats: { tier_kinds: null, kinds: null } }).memory).toEqual([]);
     expect(toDashData({ memory_stats: { kinds: [] } }).memory).toEqual([]);
+  });
+});
+
+describe('memory offline alerts', () => {
+  it('synthesizes a memory_offline alert when memory_stats reports an error', () => {
+    const data = toDashData({
+      memory_stats: { error: 'local memory statistics unavailable: connection refused' },
+    });
+    expect(data.memoryError).toBe('local memory statistics unavailable: connection refused');
+    expect(data.alerts).toHaveLength(1);
+    expect(data.alerts[0].id).toBe('memory_offline');
+    expect(data.alerts[0].severity).toBe('warning');
+
+    const bannerHtml = renderToStaticMarkup(createElement(AlertsBanner, { alerts: data.alerts }));
+    expect(bannerHtml).toContain('Memory module offline');
+    expect(bannerHtml).toContain('PostgreSQL');
+    expect(bannerHtml).toContain('connection refused');
+
+    const panelHtml = renderToStaticMarkup(createElement(MemoryPanel, { data: data.memory, error: data.memoryError }));
+    expect(panelHtml).toContain('Memory module offline');
+    expect(panelHtml).not.toContain('No memories recorded');
+  });
+
+  it('does not duplicate memory_offline when server already provides it in alerts', () => {
+    const data = toDashData({
+      memory_stats: { error: 'memory down' },
+      alerts: [{
+        id: 'memory_offline',
+        severity: 'warning',
+        component: 'memory',
+        title: 'Memory module offline',
+        message: 'Running without memory recall or injection. Chatlogs are still saved to PostgreSQL.',
+        detail: 'memory down',
+      }],
+    });
+    expect(data.alerts).toHaveLength(1);
+  });
+
+  it('renders no banner when alerts array is empty', () => {
+    expect(renderToStaticMarkup(createElement(AlertsBanner, { alerts: [] }))).toBe('');
   });
 });

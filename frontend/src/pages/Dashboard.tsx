@@ -147,6 +147,15 @@ interface CodeStats {
   embeddings: number;
 }
 
+export interface DashboardAlert {
+  id: string;
+  severity: 'warning' | 'error' | 'info' | string;
+  component: string;
+  title: string;
+  message: string;
+  detail?: string;
+}
+
 interface DashData {
   codeIndex: CodeStats | null;
   graphFusion: boolean | null;
@@ -154,6 +163,8 @@ interface DashData {
   metrics: Metric[];
   traces: Trace[];
   memory: MemoryStat[];
+  memoryError: string | null;
+  alerts: DashboardAlert[];
   plans: Plan[];
   logs: LogEntry[];
   lsp: LspStatus | null;
@@ -177,6 +188,7 @@ interface RawMemoryStats {
   kinds?: { kind: string; count: number }[] | null;
   tiers?: unknown;
   scopes?: unknown;
+  error?: string;
 }
 
 interface RawDashboard {
@@ -184,6 +196,7 @@ interface RawDashboard {
   metrics?: Metric[];
   traces?: Trace[];
   memory_stats?: RawMemoryStats | MemoryStat[];
+  alerts?: DashboardAlert[];
   plans?: Plan[];
   logs?: LogEntry[];
   lsp?: LspStatus;
@@ -257,6 +270,20 @@ export function toDashData(raw: RawDashboard | null | undefined): DashData {
     : arr<{ kind: string; count: number }>(memRaw?.kinds).map(row => ({
       kind: row.kind, count: row.count, tier: null,
     }));
+  const memoryError = !Array.isArray(memRaw) && typeof memRaw?.error === 'string' && memRaw.error.trim()
+    ? memRaw.error.trim()
+    : null;
+  const alerts = [...arr<DashboardAlert>(r.alerts)];
+  if (memoryError && !alerts.some(a => a.id === 'memory_offline')) {
+    alerts.push({
+      id: 'memory_offline',
+      severity: 'warning',
+      component: 'memory',
+      title: 'Memory module offline',
+      message: 'Running without memory recall or injection. Chatlogs are still saved to PostgreSQL.',
+      detail: memoryError,
+    });
+  }
   // Only a real onboard report (with a `steps` array) is renderable; the
   // server's `{error: …}` stub falls back to null.
   const onboard = r.onboard;
@@ -265,6 +292,8 @@ export function toDashData(raw: RawDashboard | null | undefined): DashData {
     metrics: arr<Metric>(r.metrics),
     traces: arr<Trace>(r.traces),
     memory,
+    memoryError,
+    alerts,
     codeIndex: !Array.isArray(memRaw) ? memRaw?.code_index ?? null : null,
     graphFusion: !Array.isArray(memRaw) ? memRaw?.graph_fusion_enabled ?? null : null,
     plans: arr<Plan>(r.plans),
@@ -379,10 +408,48 @@ function CodeIndexPanel({ data }: { data: DashData }) {
   </Panel>;
 }
 
-export function MemoryPanel({ data }: { data: MemoryStat[] }) {
+export function AlertsBanner({ alerts }: { alerts: DashboardAlert[] }) {
+  if (!alerts.length) return null;
+  return (
+    <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 16px 0', flexShrink: 0 }}>
+      {alerts.map(a => {
+        const isError = a.severity === 'error';
+        const border = isError ? 'var(--sg-danger)' : 'var(--sg-warning)';
+        return (
+          <div
+            key={a.id}
+            style={{
+              display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 12px',
+              borderRadius: 6, border: `1px solid ${border}`, background: 'var(--sg-surface)',
+              fontSize: 12,
+            }}
+          >
+            <Badge label={isError ? 'ERROR' : 'DEGRADED'} variant={isError ? 'error' : 'warning'} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: 600, color: 'var(--sg-text)' }}>{a.title}</div>
+              <div style={{ color: 'var(--sg-text-muted)', marginTop: 2 }}>{a.message}</div>
+              {a.detail ? (
+                <div style={{ color: 'var(--sg-text-pale)', marginTop: 2, fontFamily: 'monospace', fontSize: 11, wordBreak: 'break-word' }}>
+                  {a.detail}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function MemoryPanel({ data, error }: { data: MemoryStat[]; error?: string | null }) {
   return (
     <Panel title="Memory">
-      {data.length === 0 ? (
+      {error ? (
+        <div style={{ padding: '12px', color: 'var(--sg-warning)', fontSize: '12px' }}>
+          <div style={{ fontWeight: 600 }}>Memory module offline</div>
+          <div style={{ color: 'var(--sg-text-pale)', marginTop: 4 }}>{error}</div>
+        </div>
+      ) : data.length === 0 ? (
         <div style={{ padding: '12px', color: 'var(--sg-text-pale)', fontSize: '12px' }}>
           No memories recorded
         </div>
@@ -889,7 +956,7 @@ const PANELS: PanelDef[] = [
   { id: 'provider',    title: 'Provider Mix',     defaultOn: false, render: d => <ProviderMixPanel data={d.agents} /> },
   { id: 'confidence',  title: 'Confidence',       defaultOn: false, render: d => <ConfidenceByRolePanel data={d.delegations} /> },
   { id: 'code-index', title: 'Code index', defaultOn: true, render: d => <CodeIndexPanel data={d} /> },
-  { id: 'memory',      title: 'Memory',           defaultOn: false, render: d => <MemoryPanel data={d.memory} /> },
+  { id: 'memory',      title: 'Memory',           defaultOn: false, render: d => <MemoryPanel data={d.memory} error={d.memoryError} /> },
   { id: 'lsp',         title: 'LSP Health',       defaultOn: false, render: d => <LspPanel data={d.lsp ?? { errors: 0, warnings: 0, active_servers: 0 }} /> },
 ];
 
@@ -1016,6 +1083,8 @@ export default function Dashboard() {
       </div>
 
       {customizing && <CustomizePopover layout={layout} setLayout={setLayout} onClose={() => setCustomizing(false)} />}
+
+      {data && <AlertsBanner alerts={data.alerts} />}
 
       {/* Grid: 3 columns that never overflow horizontally (minmax(0,1fr)); rows are
           at least 200px and grow to fill. Few panels fill the viewport with no
