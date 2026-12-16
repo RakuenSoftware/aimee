@@ -699,8 +699,15 @@ static int messages_thinking_is_enabled(const aimee_request_t *request)
 
 static int messages_is_short_utility_request(const aimee_request_t *request)
 {
-   return request && !messages_thinking_is_enabled(request) && request->n_tools == 0 &&
-          request->has_max_tokens && request->max_tokens > 0 && request->max_tokens <= 512;
+   if (!request || messages_thinking_is_enabled(request) || request->n_tools != 0 ||
+       !request->has_max_tokens || request->max_tokens <= 0 || request->max_tokens > 512)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+      for (int j = 0; j < request->messages[i].n_blocks; j++)
+         if (request->messages[i].blocks[j].kind == AIMEE_BLK_TOOL_USE ||
+             request->messages[i].blocks[j].kind == AIMEE_BLK_TOOL_RESULT)
+            return 0;
+   return 1;
 }
 
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
