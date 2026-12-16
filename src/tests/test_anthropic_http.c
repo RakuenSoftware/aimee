@@ -2357,6 +2357,44 @@ static void test_messages_tokcal_and_headroom(void)
    PASS("messages_tokcal_and_headroom");
 }
 
+static void test_short_utility_request_skips_host_policy_and_memory_stages(void)
+{
+   agent_t ag = {0};
+   snprintf(ag.name, sizeof(ag.name), "qwen4");
+   snprintf(ag.model, sizeof(ag.model), "qwen4-unbound-iq6r");
+   ag.max_tokens = 8192;
+
+   char error[128] = {0};
+   aimee_request_t classifier = {0};
+   const char *classifier_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":64,"
+                                 "\"system\":\"You are a security classifier.\","
+                                 "\"messages\":[{\"role\":\"user\",\"content\":\"ls\"}]}";
+   assert(!messages_prepare_request(classifier_body, &ag, 0, &classifier, error, sizeof error));
+   assert(messages_is_short_utility_request(&classifier));
+   assert(classifier.reasoning_effort == AIMEE_EFFORT_NONE);
+   assert(classifier.n_system == 1);
+   aimee_request_free(&classifier);
+
+   aimee_request_t with_tools = {0};
+   const char *tools_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":64,"
+                            "\"tools\":[{\"name\":\"bash\",\"description\":\"run\",\"input_"
+                            "schema\":{\"type\":\"object\"}}],"
+                            "\"messages\":[{\"role\":\"user\",\"content\":\"ls\"}]}";
+   assert(!messages_prepare_request(tools_body, &ag, 0, &with_tools, error, sizeof error));
+   assert(!messages_is_short_utility_request(&with_tools));
+   aimee_request_free(&with_tools);
+
+   aimee_request_t normal = {0};
+   const char *normal_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":2048,"
+                             "\"system\":\"You are a coding assistant.\","
+                             "\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}";
+   assert(!messages_prepare_request(normal_body, &ag, 0, &normal, error, sizeof error));
+   assert(!messages_is_short_utility_request(&normal));
+   aimee_request_free(&normal);
+
+   PASS("short_utility_request_skips_host_policy_and_memory_stages");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2401,6 +2439,7 @@ int main(void)
    test_messages_gemini_oauth_uses_headless();
    test_messages_returns_400_prompt_too_long_on_overflow();
    test_messages_tokcal_and_headroom();
+   test_short_utility_request_skips_host_policy_and_memory_stages();
    printf("anthropic_http: OK\n");
    return 0;
 }
