@@ -414,6 +414,7 @@ add_executable(aimee
     ${AIMEE_SRC_DIR}/code_collect.c
     ${AIMEE_SRC_DIR}/codex_auth.c
     ${AIMEE_SRC_DIR}/artifact_trust.c
+    ${AIMEE_SRC_DIR}/dstr.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
     ${AIMEE_SRC_DIR}/yaml.c
     ${AIMEE_SRC_DIR}/modules/workflows/wfe_iface.c

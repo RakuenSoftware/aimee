@@ -1,10 +1,9 @@
-/* dstr.h: lightweight dynamic string library (forwarded to ouroboros-codec) */
+/* dstr.h: lightweight dynamic string library */
 #ifndef DEC_DSTR_H
 #define DEC_DSTR_H 1
 
-#include <ouroboros/codec/dstr.h>
-#include <stdarg.h>
 #include <stddef.h>
+#include <stdarg.h>
 #include <stdio.h>
 
 typedef struct
@@ -14,79 +13,50 @@ typedef struct
    size_t cap;
 } dstr_t;
 
-_Static_assert(sizeof(dstr_t) == sizeof(ouro_dstr_t), "dstr_t size mismatch");
-_Static_assert(offsetof(dstr_t, data) == offsetof(ouro_dstr_t, data), "dstr_t.data offset");
-_Static_assert(offsetof(dstr_t, len) == offsetof(ouro_dstr_t, len), "dstr_t.len offset");
-_Static_assert(offsetof(dstr_t, cap) == offsetof(ouro_dstr_t, cap), "dstr_t.cap offset");
+/* Initialize a dynamic string (empty, no allocation). */
+void dstr_init(dstr_t *s);
 
-static inline void dstr_init(dstr_t *s)
-{
-   ouro_dstr_init((ouro_dstr_t *)s);
-}
+/* Free the backing buffer and reset to empty. */
+void dstr_free(dstr_t *s);
 
-static inline void dstr_free(dstr_t *s)
-{
-   ouro_dstr_free((ouro_dstr_t *)s);
-}
+/* Append raw bytes. */
+void dstr_append(dstr_t *s, const char *data, size_t len);
 
-static inline void dstr_append(dstr_t *s, const char *data, size_t len)
-{
-   ouro_dstr_append((ouro_dstr_t *)s, data, len);
-}
+/* Append a NUL-terminated string. */
+void dstr_append_str(dstr_t *s, const char *str);
 
-static inline void dstr_append_str(dstr_t *s, const char *str)
-{
-   ouro_dstr_append_str((ouro_dstr_t *)s, str);
-}
+/* Append a single character. */
+void dstr_append_char(dstr_t *s, char c);
 
-static inline void dstr_append_char(dstr_t *s, char c)
-{
-   ouro_dstr_append_char((ouro_dstr_t *)s, c);
-}
+/* Append formatted output (printf-style). */
+__attribute__((format(printf, 2, 3))) void dstr_appendf(dstr_t *s, const char *fmt, ...);
 
-__attribute__((format(printf, 2, 3))) static inline void dstr_appendf(dstr_t *s, const char *fmt,
-                                                                      ...)
-{
-   va_list ap;
-   va_start(ap, fmt);
-   ouro_dstr_vappendf((ouro_dstr_t *)s, fmt, ap);
-   va_end(ap);
-}
+/* Append formatted output (va_list variant). */
+void dstr_vappendf(dstr_t *s, const char *fmt, va_list ap);
 
-static inline void dstr_vappendf(dstr_t *s, const char *fmt, va_list ap)
-{
-   ouro_dstr_vappendf((ouro_dstr_t *)s, fmt, ap);
-}
+/* Reset length to 0 without freeing (reuse buffer). */
+void dstr_reset(dstr_t *s);
 
-static inline void dstr_reset(dstr_t *s)
-{
-   ouro_dstr_reset((ouro_dstr_t *)s);
-}
+/* Ensure at least `additional` bytes of free capacity. */
+void dstr_reserve(dstr_t *s, size_t additional);
 
-static inline void dstr_reserve(dstr_t *s, size_t additional)
-{
-   ouro_dstr_reserve((ouro_dstr_t *)s, additional);
-}
+/* Steal the backing buffer. Caller owns the returned pointer (must free()).
+ * The dstr is reset to empty after this call. Returns NULL if empty. */
+char *dstr_steal(dstr_t *s);
 
-static inline char *dstr_steal(dstr_t *s)
-{
-   return ouro_dstr_steal((ouro_dstr_t *)s);
-}
+/* Read the entire contents of an open FILE* stream and append to `s`.
+ * Returns 0 on success, -1 on read error. The stream is not closed. */
+int dstr_read_stream(dstr_t *s, FILE *fp);
 
-static inline int dstr_read_stream(dstr_t *s, FILE *fp)
-{
-   return ouro_dstr_read_stream((ouro_dstr_t *)s, fp);
-}
+/* Read the entire contents of a file at `path` and replace `s` with them.
+ * Returns 0 on success, -1 if the file cannot be opened or read. Existing
+ * contents of `s` are cleared before reading. */
+int dstr_read_file(dstr_t *s, const char *path);
 
-static inline int dstr_read_file(dstr_t *s, const char *path)
-{
-   return ouro_dstr_read_file((ouro_dstr_t *)s, path);
-}
-
-static inline int dstr_equals_cstr(const dstr_t *s, const char *cstr)
-{
-   return ouro_dstr_equals_cstr((const ouro_dstr_t *)s, cstr);
-}
+/* Compare against a NUL-terminated C string. Returns 1 if equal, 0 otherwise.
+ * Treats embedded NULs as distinguishing (mismatch if `s` contains NULs
+ * before its end). */
+int dstr_equals_cstr(const dstr_t *s, const char *cstr);
 
 /* Return the string data (always NUL-terminated, never NULL). */
 static inline const char *dstr_cstr(const dstr_t *s)
