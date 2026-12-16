@@ -207,6 +207,7 @@ int rh_dispatch_op(const route_req_t *rq, char *resp, int cap);
 int rh_command_invoke(const route_req_t *rq, char *resp, int cap);
 int rh_dispatch_op_async(const route_req_t *rq, char *resp, int cap);
 int rh_cli_manifest(const route_req_t *rq, char *resp, int cap);
+int rh_native_tools(const route_req_t *rq, char *resp, int cap);
 
 /* First slab for a request body. Bodies are overwhelmingly small, so this is the
  * only allocation most requests ever make; http_body_reserve (server_http_body.c)

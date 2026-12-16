@@ -10,6 +10,8 @@
 #include "cli_dispatch_defs.h" /* cmd/verb -> method rows, served alongside it */
 #include "cli_marshal_defs.h"  /* which methods need no request body */
 #include "cli_argspec_defs.h"  /* how words after the command become fields */
+#include "server_native_tools.h"
+#include "server_native_runtime_helpers.h"
 #include "server_http.h"
 #include "server.h"         /* CAP_* / CAPS_* capability bits, server_capability_for_method */
 #include "server_conn_io.h" /* transport-aware fd I/O (native-TLS phase 1) */
@@ -1149,10 +1151,83 @@ int rh_server_forensics(const route_req_t *rq, char *resp, int cap)
  *
  * The body is the command's argument object, passed to its handler unchanged;
  * shaping it is the surface's job, not the handler's. */
+static int emit_for_model_cli_error(const char *method_id, int http_status, const char *err_msg,
+                                    char *resp, int cap)
+{
+   char group[96] = "";
+   char verb[96] = "";
+   if (method_id && method_id[0])
+   {
+      const char *dot = strchr(method_id, '.');
+      if (dot)
+      {
+         size_t gl = (size_t)(dot - method_id);
+         if (gl >= sizeof(group))
+            gl = sizeof(group) - 1;
+         memcpy(group, method_id, gl);
+         group[gl] = '\0';
+         snprintf(verb, sizeof(verb), "%s", dot + 1);
+      }
+      else
+      {
+         snprintf(group, sizeof(group), "%s", method_id);
+      }
+   }
+
+   cJSON *commands = cli_command_defs_to_json();
+   cJSON *dispatch = cli_dispatch_defs_to_json();
+   cJSON *req = cJSON_CreateObject();
+   int st = 502;
+   cJSON *proj = (commands && dispatch && req)
+                     ? server_native_tools_project(commands, dispatch, NULL, req,
+                                                   aimee_command_registry_generation(),
+                                                   server_capability_for_method, &st)
+                     : NULL;
+   cJSON *receipt = server_native_format_cli_error(
+       group, verb, err_msg, proj ? cJSON_GetObjectItemCaseSensitive(proj, "commands") : NULL);
+   cJSON_Delete(proj);
+   cJSON_Delete(req);
+   cJSON_Delete(dispatch);
+   cJSON_Delete(commands);
+   if (!receipt)
+      return err_json(resp, cap, http_status, err_msg);
+   char *wire = cJSON_PrintUnformatted(receipt);
+   cJSON_Delete(receipt);
+   if (!wire || (int)strlen(wire) >= cap)
+   {
+      free(wire);
+      return err_json(resp, cap, http_status, err_msg);
+   }
+   snprintf(resp, (size_t)cap, "%s", wire);
+   free(wire);
+   return http_status;
+}
+
 int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
 {
    if (!rq->id || !rq->id[0])
       return err_json(resp, cap, 400, "missing command method");
+
+   cJSON *args = NULL;
+   int for_model = 0;
+   int max_result_tokens = AIMEE_NATIVE_RESULT_DEFAULT_MAX_TOKENS;
+   if (rq->body && rq->body_len > 0)
+   {
+      args = cJSON_ParseWithLength(rq->body, (size_t)rq->body_len);
+      if (!args)
+         return err_json(resp, cap, 400, "invalid JSON body");
+      if (cJSON_IsObject(args))
+      {
+         cJSON *jfm = cJSON_GetObjectItemCaseSensitive(args, "for_model");
+         if (cJSON_IsTrue(jfm))
+            for_model = 1;
+         cJSON *jmt = cJSON_GetObjectItemCaseSensitive(args, "max_result_tokens");
+         if (cJSON_IsNumber(jmt) && jmt->valuedouble >= 16.0 && jmt->valuedouble <= 8192.0)
+            max_result_tokens = (int)jmt->valuedouble;
+         cJSON_DeleteItemFromObjectCaseSensitive(args, "for_model");
+         cJSON_DeleteItemFromObjectCaseSensitive(args, "max_result_tokens");
+      }
+   }
 
    /* A plugin instance may have attached since the last refresh; converge before
     * deciding a command does not exist. */
@@ -1160,16 +1235,17 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
 
    const aimee_command_t *cmd = aimee_command_find_method(rq->id);
    if (!cmd || !cmd->fn)
-      return err_json(resp, cap, 404, "no such command");
-   if (!(cmd->surfaces & AIMEE_SURFACE_RPC))
-      return err_json(resp, cap, 404, "command is not on the RPC surface");
-
-   cJSON *args = NULL;
-   if (rq->body && rq->body_len > 0)
    {
-      args = cJSON_ParseWithLength(rq->body, (size_t)rq->body_len);
-      if (!args)
-         return err_json(resp, cap, 400, "invalid JSON body");
+      cJSON_Delete(args);
+      return for_model ? emit_for_model_cli_error(rq->id, 404, "no such command", resp, cap)
+                       : err_json(resp, cap, 404, "no such command");
+   }
+   if (!(cmd->surfaces & AIMEE_SURFACE_RPC))
+   {
+      cJSON_Delete(args);
+      return for_model ? emit_for_model_cli_error(rq->id, 404, "command is not on the RPC surface",
+                                                  resp, cap)
+                       : err_json(resp, cap, 404, "command is not on the RPC surface");
    }
 
    const char *account = server_request_account();
@@ -1193,7 +1269,18 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
       result = cmd->fn(args, cmd->ud);
    cJSON_Delete(args);
    if (!result)
-      return err_json(resp, cap, 502, "command handler failed");
+      return for_model ? emit_for_model_cli_error(rq->id, 502, "command handler failed", resp, cap)
+                       : err_json(resp, cap, 502, "command handler failed");
+
+   int truncated = 0;
+   if (for_model)
+   {
+      cJSON *shaped = server_native_shape_tool_output(result, max_result_tokens, &truncated);
+      cJSON_Delete(result);
+      result = shaped;
+      if (!result)
+         return err_json(resp, cap, 500, "out of memory");
+   }
 
    cJSON *root = cJSON_CreateObject();
    if (!root)
@@ -1202,6 +1289,8 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
       return err_json(resp, cap, 500, "out of memory");
    }
    cJSON_AddStringToObject(root, "status", "ok");
+   if (for_model)
+      cJSON_AddBoolToObject(root, "truncated", truncated);
    cJSON_AddItemToObject(root, "result", result);
    return emit(resp, cap, root);
 }
@@ -1331,6 +1420,66 @@ int rh_cli_manifest(const route_req_t *rq, char *resp, int cap)
    cJSON_Delete(root);
    if (n <= 0 || n >= cap)
       return err_json(resp, cap, 500, "cli manifest too large");
+   return 200;
+}
+
+/* POST /v1/native/tools -- export a 16k-budgeted, CLI-surface Native Tool Bank
+ * for aimee-native model plugins (Radiance + vLLM). No MCP dependency: derives
+ * directly from cli_command_defs, cli_dispatch_defs, command_registry.h, and
+ * server_capability_for_method(). */
+int rh_native_tools(const route_req_t *rq, char *resp, int cap)
+{
+   cJSON *body = rq->body ? cJSON_Parse(rq->body) : NULL;
+   if (!cJSON_IsObject(body))
+   {
+      cJSON_Delete(body);
+      return err_json(resp, cap, 400, "native tools requires a JSON object");
+   }
+
+   aimee_module_commands_refresh(2000);
+   cJSON *commands = cli_command_defs_to_json();
+   cJSON *dispatch = cli_dispatch_defs_to_json();
+   cJSON *reg_cmds = cJSON_CreateArray();
+   if (reg_cmds)
+   {
+      for (size_t i = 0; i < aimee_command_count(); i++)
+      {
+         const aimee_command_t *c = aimee_command_at(i);
+         if (!c || !(c->surfaces & AIMEE_SURFACE_CLI))
+            continue;
+         cJSON *row = cJSON_CreateObject();
+         if (!row)
+            continue;
+         cJSON_AddStringToObject(row, "group", c->group ? c->group : "");
+         cJSON_AddStringToObject(row, "verb", c->verb ? c->verb : "");
+         if (c->summary && c->summary[0])
+            cJSON_AddStringToObject(row, "summary", c->summary);
+         cJSON_AddItemToArray(reg_cmds, row);
+      }
+   }
+
+   int status = 502;
+   cJSON *out = server_native_tools_project(commands, dispatch, reg_cmds, body,
+                                            aimee_command_registry_generation(),
+                                            server_capability_for_method, &status);
+   cJSON_Delete(body);
+   cJSON_Delete(commands);
+   cJSON_Delete(dispatch);
+   cJSON_Delete(reg_cmds);
+
+   if (!out)
+      return err_json(resp, cap, status == 400 ? 400 : 502,
+                      status == 400 ? "invalid native tools request" : "native tools unavailable");
+
+   char *wire = cJSON_PrintUnformatted(out);
+   cJSON_Delete(out);
+   if (!wire || (int)strlen(wire) >= cap)
+   {
+      free(wire);
+      return err_json(resp, cap, 502, "native tools response too large");
+   }
+   snprintf(resp, (size_t)cap, "%s", wire);
+   free(wire);
    return 200;
 }
 
