@@ -287,3 +287,100 @@ char *server_native_primitive_budget_instructions(const char *persona_text, cons
    }
    return combined;
 }
+
+static int ascii_strcasecmp(const char *a, const char *b)
+{
+   if (!a || !b)
+      return a == b ? 0 : (a ? 1 : -1);
+   while (*a && *b)
+   {
+      int ca = tolower((unsigned char)*a++);
+      int cb = tolower((unsigned char)*b++);
+      if (ca != cb)
+         return ca - cb;
+   }
+   return tolower((unsigned char)*a) - tolower((unsigned char)*b);
+}
+
+static int is_generic_bracket_tag(const char *tag)
+{
+   static const char *const kGeneric[] = {"note", "rule",    "policy",  "todo",     "info",
+                                          "warn", "warning", "error",   "prefetch", "memory",
+                                          "user", "global",  "general", "shared",   "all"};
+   for (size_t i = 0; i < sizeof(kGeneric) / sizeof(kGeneric[0]); ++i)
+      if (ascii_strcasecmp(tag, kGeneric[i]) == 0)
+         return 1;
+   return 0;
+}
+
+/* Extract a leading `[tag]` project marker from `text` into `out` (returns 1
+ * when a plausible project tag is found, 0 otherwise). */
+static int extract_leading_project_tag(const char *text, char *out, size_t cap)
+{
+   if (!text || !out || cap < 2u)
+      return 0;
+   while (*text && isspace((unsigned char)*text))
+      ++text;
+   if (*text != '[')
+      return 0;
+   ++text;
+   size_t n = 0;
+   while (text[n] && text[n] != ']')
+   {
+      unsigned char ch = (unsigned char)text[n];
+      if (!(isalnum(ch) || ch == '-' || ch == '_' || ch == '.'))
+         return 0;
+      if (n + 1u >= cap || n >= 32u)
+         return 0;
+      out[n] = (char)ch;
+      ++n;
+   }
+   if (n < 2u || text[n] != ']')
+      return 0;
+   out[n] = '\0';
+   if (is_generic_bracket_tag(out))
+      return 0;
+   return 1;
+}
+
+static int row_belongs_to_other_project(const cJSON *row, const char *project)
+{
+   if (!cJSON_IsObject(row) || !project || !project[0])
+      return 0;
+   const cJSON *scope = cJSON_GetObjectItemCaseSensitive(row, "scope");
+   if (cJSON_IsObject(scope))
+   {
+      const cJSON *sp = cJSON_GetObjectItemCaseSensitive(scope, "project");
+      if (cJSON_IsString(sp) && sp->valuestring && sp->valuestring[0])
+         return ascii_strcasecmp(sp->valuestring, project) != 0;
+   }
+   const cJSON *attrs = cJSON_GetObjectItemCaseSensitive(row, "attributes");
+   if (cJSON_IsObject(attrs))
+   {
+      const cJSON *ap = cJSON_GetObjectItemCaseSensitive(attrs, "project");
+      if (cJSON_IsString(ap) && ap->valuestring && ap->valuestring[0])
+         return ascii_strcasecmp(ap->valuestring, project) != 0;
+   }
+   char tag[40];
+   const cJSON *key = cJSON_GetObjectItemCaseSensitive(row, "key");
+   if (cJSON_IsString(key) && key->valuestring &&
+       extract_leading_project_tag(key->valuestring, tag, sizeof(tag)))
+      return ascii_strcasecmp(tag, project) != 0;
+   const cJSON *content = cJSON_GetObjectItemCaseSensitive(row, "content");
+   if (cJSON_IsString(content) && content->valuestring &&
+       extract_leading_project_tag(content->valuestring, tag, sizeof(tag)))
+      return ascii_strcasecmp(tag, project) != 0;
+   return 0;
+}
+
+void server_native_primitive_filter_project(cJSON *rows, const char *project)
+{
+   if (!cJSON_IsArray(rows) || !project || !project[0])
+      return;
+   for (int i = cJSON_GetArraySize(rows) - 1; i >= 0; --i)
+   {
+      const cJSON *row = cJSON_GetArrayItem(rows, i);
+      if (row_belongs_to_other_project(row, project))
+         cJSON_DeleteItemFromArray(rows, i);
+   }
+}
