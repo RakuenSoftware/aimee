@@ -124,7 +124,16 @@ int main(void)
           strstr(gram->valuestring, "\"git\"") != NULL &&
           strstr(gram->valuestring, "\"wm set\"") == NULL);
    const cJSON *ex = cJSON_GetObjectItemCaseSensitive(out, "exemplars");
-   assert(cJSON_IsArray(ex) && cJSON_GetArraySize(ex) == 3);
+   assert(cJSON_IsArray(ex) && cJSON_GetArraySize(ex) == 4);
+   int found_mem_store_ex = 0;
+   const cJSON *ex_item = NULL;
+   cJSON_ArrayForEach(ex_item, ex)
+   {
+      const cJSON *ecmd = cJSON_GetObjectItemCaseSensitive(ex_item, "cmd");
+      if (cJSON_IsString(ecmd) && strcmp(ecmd->valuestring, "aimee memory store") == 0)
+         found_mem_store_ex = 1;
+   }
+   assert(found_mem_store_ex);
    const cJSON *lp = cJSON_GetObjectItemCaseSensitive(out, "loop_policy");
    assert(cJSON_IsObject(lp) &&
           cJSON_GetObjectItemCaseSensitive(lp, "native_bank_budget_tokens")->valueint == 16384 &&
