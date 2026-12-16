@@ -14,6 +14,7 @@
     "server-go/modules/observability/metrics_server.go",
     "server-go/modules/observability/observability.go",
     "server-go/modules/observability/otlp_config.go",
+    "server-go/modules/observability/otlpexport.go",
     "server-go/modules/observability/ringtelemetry.go"
   ],
   "go_tests": [

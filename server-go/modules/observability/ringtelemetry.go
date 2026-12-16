@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/RakuenSoftware/ouroboros-ring/go/otlpexport"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 )
@@ -63,7 +62,7 @@ func RunRingTelemetry(ctx context.Context, socket, serviceVersion string) error 
 	defer client.Detach()
 	defer reader.Close()
 	report := func(err error) { logger.Warn("ring telemetry: " + err.Error()) }
-	err = otlpexport.New(out, res).Run(ctx, reader, report)
+	err = newRingOTLPExporter(out, res).Run(ctx, reader, report)
 	if errors.Is(err, ring.ErrEpoch) {
 		// The supervisor restarts this process, which attaches to the new host.
 		return errors.New("ring telemetry: the host went away")

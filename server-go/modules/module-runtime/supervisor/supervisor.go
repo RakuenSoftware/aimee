@@ -13,10 +13,7 @@ import (
 	"strings"
 
 	"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"
-	ourosupervisor "github.com/RakuenSoftware/ouroboros-ring/go/supervisor"
 )
-
-type Module = ourosupervisor.Module
 
 var moduleID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -73,7 +70,7 @@ func Run(ctx context.Context, home, role, socket, manifest string) error {
 	if err != nil {
 		return err
 	}
-	return ourosupervisor.Run(ctx, ourosupervisor.Config{
+	return runModules(ctx, runnerConfig{
 		Socket: socket,
 		Label:  "composition:" + role,
 		EnvOverrides: map[string]string{
