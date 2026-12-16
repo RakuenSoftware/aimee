@@ -51,4 +51,24 @@ cJSON *server_native_extract_prefetch_hints(const char *prompt, int max_hints);
 cJSON *server_native_loop_check(const cJSON *prior_calls, const char *cmd, const char *args_json,
                                 int max_hops);
 
+/* 5. Native primitive preflight + response enrichment:
+ *    Validates optional `native_budget_tokens` (default 16384), `slot0_tokens`,
+ *    `slot1_tokens`, `limit_tokens`, and `prefetch` fields on a `/v1/native/primitive`
+ *    request object. Returns 0 on success (populating *ctx_out), or -1 on invalid
+ *    request (writing a concise error message to err_buf). */
+typedef struct
+{
+   int native_budget_tokens;
+   int slot0_tokens;
+   int slot1_tokens;
+   int limit_tokens;
+   int remaining_tokens;
+   cJSON *prefetch_hints; /* owned; freed by server_native_primitive_enrich_response */
+} server_native_primitive_ctx_t;
+
+int server_native_primitive_preflight(const cJSON *req_body, server_native_primitive_ctx_t *ctx_out,
+                                      char *err_buf, size_t err_cap);
+void server_native_primitive_enrich_response(server_native_primitive_ctx_t *ctx, int http_status,
+                                             char *resp, int cap);
+
 #endif

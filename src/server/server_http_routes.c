@@ -594,108 +594,27 @@ static int rh_native_primitive(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 400, "native primitive requires a JSON object");
    }
-
-   int native_budget_tokens = AIMEE_NATIVE_DEFAULT_BUDGET_TOKENS;
-   int slot0_tokens = 0;
-   int slot1_tokens = 0;
-   int limit_tokens = 1024;
-   int native_remaining_tokens = 0;
-   int prefetch_enabled = 1;
-
-   const cJSON *jnb = cJSON_GetObjectItemCaseSensitive(body, "native_budget_tokens");
-   const cJSON *js0 = cJSON_GetObjectItemCaseSensitive(body, "slot0_tokens");
-   const cJSON *js1 = cJSON_GetObjectItemCaseSensitive(body, "slot1_tokens");
-   const cJSON *jl = cJSON_GetObjectItemCaseSensitive(body, "limit_tokens");
-   const cJSON *jpf = cJSON_GetObjectItemCaseSensitive(body, "prefetch");
-   if (jnb)
-   {
-      if (!cJSON_IsNumber(jnb) || jnb->valuedouble < 512.0 || jnb->valuedouble > 262144.0)
-      {
-         cJSON_Delete(body);
-         return err_json(resp, cap, 400, "invalid native_budget_tokens");
-      }
-      native_budget_tokens = (int)jnb->valuedouble;
-   }
-   if (js0)
-   {
-      if (!cJSON_IsNumber(js0) || js0->valuedouble < 0.0)
-      {
-         cJSON_Delete(body);
-         return err_json(resp, cap, 400, "invalid slot0_tokens");
-      }
-      slot0_tokens = (int)js0->valuedouble;
-   }
-   if (js1)
-   {
-      if (!cJSON_IsNumber(js1) || js1->valuedouble < 0.0)
-      {
-         cJSON_Delete(body);
-         return err_json(resp, cap, 400, "invalid slot1_tokens");
-      }
-      slot1_tokens = (int)js1->valuedouble;
-   }
-   if (cJSON_IsNumber(jl) && jl->valuedouble >= 1.0 && jl->valuedouble <= 32768.0)
-      limit_tokens = (int)jl->valuedouble;
-   if (jpf && cJSON_IsBool(jpf))
-      prefetch_enabled = cJSON_IsTrue(jpf) ? 1 : 0;
-
-   if (!server_native_budget_check(native_budget_tokens, slot0_tokens, slot1_tokens, limit_tokens,
-                                   0, &native_remaining_tokens))
+   server_native_primitive_ctx_t pctx;
+   char perr[128] = "";
+   if (server_native_primitive_preflight(body, &pctx, perr, sizeof(perr)) != 0)
    {
       cJSON_Delete(body);
-      return err_json(resp, cap, 400,
-                      "combined aimee-native slots exceed configured native_budget_tokens");
+      return err_json(resp, cap, 400, perr);
    }
-
-   const cJSON *jh = cJSON_GetObjectItemCaseSensitive(body, "task_hint");
-   if (!cJSON_IsString(jh) || !jh->valuestring[0])
-      jh = cJSON_GetObjectItemCaseSensitive(body, "query");
-   cJSON *prefetch_hints =
-       (prefetch_enabled && cJSON_IsString(jh) && jh->valuestring && jh->valuestring[0])
-           ? server_native_extract_prefetch_hints(jh->valuestring, 4)
-           : NULL;
-
    cJSON_DeleteItemFromObjectCaseSensitive(body, "native_primitive");
    cJSON_AddBoolToObject(body, "native_primitive", 1);
    char *wire = cJSON_PrintUnformatted(body);
    cJSON_Delete(body);
    if (!wire)
    {
-      cJSON_Delete(prefetch_hints);
+      server_native_primitive_enrich_response(&pctx, 500, resp, cap);
       return err_json(resp, cap, 500, "native primitive unavailable");
    }
    route_req_t projected = *rq;
    projected.body = wire;
    int status = rh_memory_recall(&projected, resp, cap);
    free(wire);
-
-   if (status == 200)
-   {
-      cJSON *out = cJSON_Parse(resp);
-      if (cJSON_IsObject(out))
-      {
-         cJSON *nb = cJSON_AddObjectToObject(out, "native_budget");
-         if (nb)
-         {
-            cJSON_AddNumberToObject(nb, "configured_tokens", native_budget_tokens);
-            cJSON_AddNumberToObject(nb, "slot0_tokens", slot0_tokens);
-            cJSON_AddNumberToObject(nb, "slot1_tokens", slot1_tokens);
-            cJSON_AddNumberToObject(nb, "slot2_budget_tokens", limit_tokens);
-            cJSON_AddNumberToObject(nb, "remaining_tokens", native_remaining_tokens);
-         }
-         if (prefetch_hints && cJSON_GetArraySize(prefetch_hints) > 0)
-         {
-            cJSON_AddItemToObject(out, "prefetch_hints", prefetch_hints);
-            prefetch_hints = NULL;
-         }
-         char *enriched = cJSON_PrintUnformatted(out);
-         if (enriched && (int)strlen(enriched) < cap)
-            snprintf(resp, (size_t)cap, "%s", enriched);
-         free(enriched);
-      }
-      cJSON_Delete(out);
-   }
-   cJSON_Delete(prefetch_hints);
+   server_native_primitive_enrich_response(&pctx, status, resp, cap);
    return status;
 }
 static int rh_notes_search(const route_req_t *rq, char *resp, int cap)

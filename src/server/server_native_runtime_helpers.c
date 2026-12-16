@@ -465,3 +465,98 @@ cJSON *server_native_loop_check(const cJSON *prior_calls, const char *cmd, const
    cJSON_AddBoolToObject(out, "allow", 1);
    return out;
 }
+
+int server_native_primitive_preflight(const cJSON *req_body, server_native_primitive_ctx_t *ctx_out,
+                                      char *err_buf, size_t err_cap)
+{
+   memset(ctx_out, 0, sizeof(*ctx_out));
+   ctx_out->native_budget_tokens = AIMEE_NATIVE_DEFAULT_BUDGET_TOKENS;
+   ctx_out->limit_tokens = 1024;
+   int prefetch_enabled = 1;
+
+   const cJSON *jnb = cJSON_GetObjectItemCaseSensitive(req_body, "native_budget_tokens");
+   const cJSON *js0 = cJSON_GetObjectItemCaseSensitive(req_body, "slot0_tokens");
+   const cJSON *js1 = cJSON_GetObjectItemCaseSensitive(req_body, "slot1_tokens");
+   const cJSON *jl = cJSON_GetObjectItemCaseSensitive(req_body, "limit_tokens");
+   const cJSON *jpf = cJSON_GetObjectItemCaseSensitive(req_body, "prefetch");
+   if (jnb)
+   {
+      if (!cJSON_IsNumber(jnb) || jnb->valuedouble < 512.0 || jnb->valuedouble > 262144.0)
+      {
+         snprintf(err_buf, err_cap, "invalid native_budget_tokens");
+         return -1;
+      }
+      ctx_out->native_budget_tokens = (int)jnb->valuedouble;
+   }
+   if (js0)
+   {
+      if (!cJSON_IsNumber(js0) || js0->valuedouble < 0.0)
+      {
+         snprintf(err_buf, err_cap, "invalid slot0_tokens");
+         return -1;
+      }
+      ctx_out->slot0_tokens = (int)js0->valuedouble;
+   }
+   if (js1)
+   {
+      if (!cJSON_IsNumber(js1) || js1->valuedouble < 0.0)
+      {
+         snprintf(err_buf, err_cap, "invalid slot1_tokens");
+         return -1;
+      }
+      ctx_out->slot1_tokens = (int)js1->valuedouble;
+   }
+   if (cJSON_IsNumber(jl) && jl->valuedouble >= 1.0 && jl->valuedouble <= 32768.0)
+      ctx_out->limit_tokens = (int)jl->valuedouble;
+   if (jpf && cJSON_IsBool(jpf))
+      prefetch_enabled = cJSON_IsTrue(jpf) ? 1 : 0;
+
+   if (!server_native_budget_check(ctx_out->native_budget_tokens, ctx_out->slot0_tokens,
+                                   ctx_out->slot1_tokens, ctx_out->limit_tokens, 0,
+                                   &ctx_out->remaining_tokens))
+   {
+      snprintf(err_buf, err_cap,
+               "combined aimee-native slots exceed configured native_budget_tokens");
+      return -1;
+   }
+
+   const cJSON *jh = cJSON_GetObjectItemCaseSensitive(req_body, "task_hint");
+   if (!cJSON_IsString(jh) || !jh->valuestring[0])
+      jh = cJSON_GetObjectItemCaseSensitive(req_body, "query");
+   if (prefetch_enabled && cJSON_IsString(jh) && jh->valuestring && jh->valuestring[0])
+      ctx_out->prefetch_hints = server_native_extract_prefetch_hints(jh->valuestring, 4);
+   return 0;
+}
+
+void server_native_primitive_enrich_response(server_native_primitive_ctx_t *ctx, int http_status,
+                                             char *resp, int cap)
+{
+   if (http_status == 200)
+   {
+      cJSON *out = cJSON_Parse(resp);
+      if (cJSON_IsObject(out))
+      {
+         cJSON *nb = cJSON_AddObjectToObject(out, "native_budget");
+         if (nb)
+         {
+            cJSON_AddNumberToObject(nb, "configured_tokens", ctx->native_budget_tokens);
+            cJSON_AddNumberToObject(nb, "slot0_tokens", ctx->slot0_tokens);
+            cJSON_AddNumberToObject(nb, "slot1_tokens", ctx->slot1_tokens);
+            cJSON_AddNumberToObject(nb, "slot2_budget_tokens", ctx->limit_tokens);
+            cJSON_AddNumberToObject(nb, "remaining_tokens", ctx->remaining_tokens);
+         }
+         if (ctx->prefetch_hints && cJSON_GetArraySize(ctx->prefetch_hints) > 0)
+         {
+            cJSON_AddItemToObject(out, "prefetch_hints", ctx->prefetch_hints);
+            ctx->prefetch_hints = NULL;
+         }
+         char *enriched = cJSON_PrintUnformatted(out);
+         if (enriched && (int)strlen(enriched) < cap)
+            snprintf(resp, (size_t)cap, "%s", enriched);
+         free(enriched);
+      }
+      cJSON_Delete(out);
+   }
+   cJSON_Delete(ctx->prefetch_hints);
+   ctx->prefetch_hints = NULL;
+}
