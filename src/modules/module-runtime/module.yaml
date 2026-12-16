@@ -20,6 +20,9 @@
   ],
   "go_sources": [
     "server-go/modules/module-runtime/identity/identity.go",
+    "server-go/modules/module-runtime/supervisor/child_unix.go",
+    "server-go/modules/module-runtime/supervisor/child_windows.go",
+    "server-go/modules/module-runtime/supervisor/runner.go",
     "server-go/modules/module-runtime/supervisor/supervisor.go",
     "server-go/modules/module-runtime/wire/fields.go"
   ],
