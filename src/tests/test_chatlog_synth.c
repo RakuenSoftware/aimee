@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 static char g_tmp_home[256];
@@ -21,6 +22,61 @@ static int g_saw_dup_key_written = 0;
 static int g_saw_saga_prefix = 0;
 static double g_reinforced_conf = 0.0;
 static char g_last_typed_op[64] = "";
+static int g_db1_append_calls = 0;
+static int g_db1_append_fail = 0;
+static int g_db1_delete_calls = 0;
+static char g_db1_session[128] = "";
+static char g_db1_turns_json[1024] = "";
+static int g_memory_degraded = 0;
+
+int ingress_preinject_memory_degraded(char *reason_buf, size_t cap, time_t *since_out)
+{
+   if (reason_buf && cap > 0)
+      snprintf(reason_buf, cap, "%s", g_memory_degraded ? "memory offline" : "");
+   if (since_out)
+      *since_out = g_memory_degraded ? 1 : 0;
+   return g_memory_degraded;
+}
+
+int db1_chatlog_turn_append(const char *session_id, const char *project, const char *account,
+                            const char *principal, const char *user_text,
+                            const char *assistant_text)
+{
+   (void)account;
+   (void)principal;
+   g_db1_append_calls++;
+   if (g_db1_append_fail)
+      return -1;
+   snprintf(g_db1_session, sizeof(g_db1_session), "%s", session_id ? session_id : "");
+   snprintf(g_db1_turns_json, sizeof(g_db1_turns_json),
+            "[{\"user\":\"%s\",\"assistant\":\"%s\",\"project\":\"%s\"}]",
+            user_text ? user_text : "", assistant_text ? assistant_text : "",
+            project ? project : "");
+   return 0;
+}
+
+int db1_chatlog_session_pick_idle(int idle_secs, char *session_out, size_t session_cap,
+                                  char **turns_json_out)
+{
+   (void)idle_secs;
+   if (!g_db1_session[0] || !g_db1_turns_json[0])
+      return 1;
+   snprintf(session_out, session_cap, "%s", g_db1_session);
+   *turns_json_out = strdup(g_db1_turns_json);
+   return *turns_json_out ? 0 : -1;
+}
+
+int db1_chatlog_session_delete(const char *session_id)
+{
+   if (session_id && strcmp(session_id, g_db1_session) == 0)
+   {
+      g_db1_delete_calls++;
+      g_db1_session[0] = '\0';
+      g_db1_turns_json[0] = '\0';
+      return 0;
+   }
+   return -1;
+}
 
 const char *aimee_home(void)
 {
@@ -314,6 +370,47 @@ static void test_worker_handles_raw_store_reply_and_omits_project_field(void)
    assert(strstr(resp, "\"mined\":true") != NULL);
 }
 
+static void test_postgres_chatlog_persists_while_memory_offline(void)
+{
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   snprintf(g_tmp_home, sizeof(g_tmp_home), "%s/aimee-test-chatlog-pg-XXXXXX", base);
+   assert(mkdtemp(g_tmp_home) != NULL);
+
+   g_db1_append_calls = 0;
+   g_db1_append_fail = 0;
+   g_db1_delete_calls = 0;
+   g_db1_session[0] = '\0';
+   g_db1_turns_json[0] = '\0';
+   g_store_calls = 0;
+   g_memory_degraded = 1;
+
+   /* While memory is offline, chatlog turns still persist to PostgreSQL (db1). */
+   server_chatlog_synth_record_turn("sess-pg-offline", "saga", "Where is the retail disc stored?",
+                                    "On the local NAS.");
+   assert(g_db1_append_calls == 1);
+   assert(strcmp(g_db1_session, "sess-pg-offline") == 0);
+
+   /* Background worker pauses mining while memory is offline and preserves the DB1 row. */
+   server_chatlog_synth_init();
+   usleep(150000);
+   assert(g_db1_delete_calls == 0);
+   assert(strcmp(g_db1_session, "sess-pg-offline") == 0);
+   server_chatlog_synth_shutdown();
+
+   /* Once memory recovers, worker mines the PostgreSQL chatlog and deletes it on success. */
+   g_memory_degraded = 0;
+   server_chatlog_synth_init();
+   for (int i = 0; i < 40 && g_db1_delete_calls == 0; i++)
+      usleep(50000);
+   server_chatlog_synth_shutdown();
+
+   assert(g_db1_delete_calls == 1);
+   assert(g_db1_session[0] == '\0');
+   assert(g_store_calls >= 2);
+}
+
 int main(void)
 {
    const char *base = getenv("TMPDIR");
@@ -326,6 +423,7 @@ int main(void)
    test_parse_output();
    test_http_enqueue_and_status();
    test_worker_handles_raw_store_reply_and_omits_project_field();
+   test_postgres_chatlog_persists_while_memory_offline();
    printf("test_chatlog_synth: OK\n");
    return 0;
 }

@@ -52,6 +52,14 @@ extern const char *server_request_account(void) __attribute__((weak));
 extern const char *request_context_principal(void) __attribute__((weak));
 extern void request_context_set(const request_context_t *ctx) __attribute__((weak));
 extern void request_context_clear(void) __attribute__((weak));
+extern int ingress_preinject_memory_degraded(char *reason_buf, size_t cap, time_t *since_out)
+    __attribute__((weak));
+extern int db1_chatlog_turn_append(const char *session_id, const char *project, const char *account,
+                                   const char *principal, const char *user_text,
+                                   const char *assistant_text) __attribute__((weak));
+extern int db1_chatlog_session_pick_idle(int idle_secs, char *session_out, size_t session_cap,
+                                         char **turns_json_out) __attribute__((weak));
+extern int db1_chatlog_session_delete(const char *session_id) __attribute__((weak));
 
 static pthread_mutex_t g_synth_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_synth_cv = PTHREAD_COND_INITIALIZER;
@@ -1166,6 +1174,93 @@ static int process_one_idle_live_session(const char *dir)
    return rc >= 0 ? 1 : -1;
 }
 
+static int process_one_idle_db1_session(void)
+{
+   if (!db1_chatlog_session_pick_idle || !db1_chatlog_session_delete)
+      return 0;
+   char sid[256] = "";
+   char *turns_json = NULL;
+   int pick_rc =
+       db1_chatlog_session_pick_idle(CHATLOG_SYNTH_IDLE_SECS, sid, sizeof(sid), &turns_json);
+   if (pick_rc != 0 || !sid[0] || !turns_json)
+   {
+      free(turns_json);
+      return 0;
+   }
+
+   cJSON *turns = cJSON_Parse(turns_json);
+   free(turns_json);
+   if (!cJSON_IsArray(turns))
+   {
+      cJSON_Delete(turns);
+      (void)db1_chatlog_session_delete(sid);
+      return 0;
+   }
+
+   char project[256] = "";
+   char account[128] = "";
+   char principal[128] = "";
+   const cJSON *row = NULL;
+   cJSON_ArrayForEach(row, turns)
+   {
+      if (!cJSON_IsObject(row))
+         continue;
+      if (!project[0])
+      {
+         const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "project"));
+         if (p && p[0])
+            snprintf(project, sizeof(project), "%s", p);
+      }
+      if (!account[0])
+      {
+         const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "account"));
+         if (a && a[0])
+            snprintf(account, sizeof(account), "%s", a);
+      }
+      if (!principal[0])
+      {
+         const char *pr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "principal"));
+         if (pr && pr[0])
+            snprintf(principal, sizeof(principal), "%s", pr);
+      }
+   }
+
+   int kept = 0;
+   char *transcript =
+       server_chatlog_synth_render_turns(turns, project, CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES, &kept);
+   cJSON_Delete(turns);
+   if (!transcript || kept == 0)
+   {
+      free(transcript);
+      (void)db1_chatlog_session_delete(sid);
+      return 0;
+   }
+
+   char hash[65];
+   sha256_hex_string(transcript, strlen(transcript), hash);
+   if (synth_ledger_has(sid, hash))
+   {
+      free(transcript);
+      (void)db1_chatlog_session_delete(sid);
+      return 0;
+   }
+
+   pthread_mutex_lock(&g_synth_mu);
+   g_synth_running_job = 1;
+   pthread_mutex_unlock(&g_synth_mu);
+
+   int rc = synthesize_session_transcript(sid, project, account, principal, transcript, 0);
+
+   pthread_mutex_lock(&g_synth_mu);
+   g_synth_running_job = 0;
+   pthread_mutex_unlock(&g_synth_mu);
+
+   free(transcript);
+   if (rc >= 0)
+      (void)db1_chatlog_session_delete(sid);
+   return rc >= 0 ? 1 : -1;
+}
+
 static void *synth_worker_main(void *arg)
 {
    (void)arg;
@@ -1179,13 +1274,18 @@ static void *synth_worker_main(void *arg)
       }
       pthread_mutex_unlock(&g_synth_mu);
 
+      int memory_offline =
+          ingress_preinject_memory_degraded ? ingress_preinject_memory_degraded(NULL, 0, NULL) : 0;
       char url[600] = "", model[128] = "";
       int did_work = 0;
-      if (resolve_synth_endpoint_and_model(url, sizeof(url), model, sizeof(model)))
+      if (!memory_offline &&
+          resolve_synth_endpoint_and_model(url, sizeof(url), model, sizeof(model)))
       {
          char qdir[1024], dir[1024];
          if (chatlogs_dir(qdir, sizeof(qdir), 1) == 0)
             did_work = process_one_queued_file(qdir);
+         if (!did_work)
+            did_work = process_one_idle_db1_session();
          if (!did_work && chatlogs_dir(dir, sizeof(dir), 0) == 0)
             did_work = process_one_idle_live_session(dir);
       }
@@ -1239,6 +1339,20 @@ void server_chatlog_synth_record_turn(const char *session_id, const char *projec
 {
    if (!session_id || !session_id[0] || server_chatlog_synth_is_noise(user_text))
       return;
+   const char *acct = server_request_account ? server_request_account() : "";
+   const char *princ = request_context_principal ? request_context_principal() : "";
+   const char *clean_assistant =
+       (assistant_text && assistant_text[0] && !server_chatlog_synth_is_noise(assistant_text))
+           ? assistant_text
+           : "";
+
+   /* Persist turns directly to PostgreSQL (db1) so chatlogs survive even while
+    * the memory module is offline. Fall back to local JSONL when db1 is absent. */
+   if (db1_chatlog_turn_append &&
+       db1_chatlog_turn_append(session_id, project ? project : "", acct ? acct : "",
+                               princ ? princ : "", user_text, clean_assistant) == 0)
+      return;
+
    char dir[1024];
    if (chatlogs_dir(dir, sizeof(dir), 0) != 0)
       return;
@@ -1252,12 +1366,10 @@ void server_chatlog_synth_record_turn(const char *session_id, const char *projec
    if (!row)
       return;
    cJSON_AddStringToObject(row, "user", user_text);
-   if (assistant_text && assistant_text[0] && !server_chatlog_synth_is_noise(assistant_text))
-      cJSON_AddStringToObject(row, "assistant", assistant_text);
+   if (clean_assistant[0])
+      cJSON_AddStringToObject(row, "assistant", clean_assistant);
    if (project && project[0])
       cJSON_AddStringToObject(row, "project", project);
-   const char *acct = server_request_account ? server_request_account() : "";
-   const char *princ = request_context_principal ? request_context_principal() : "";
    if (acct && acct[0])
       cJSON_AddStringToObject(row, "account", acct);
    if (princ && princ[0])

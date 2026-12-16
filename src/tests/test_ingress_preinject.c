@@ -1700,12 +1700,17 @@ static void test_required_assembly_refusal_reaches_dispatch(void)
 {
    request_context_t context = {0};
    g_context_mode = "observe";
+   /* Memory module offline / transport failure degrades gracefully: execution
+    * proceeds without memory injection and dashboard alert state is raised. */
    for (int failure = 1; failure <= 3; failure++)
    {
       request_context_set(&context);
       g_runtime_failure = failure;
       assert(!ingress_preinject_build("deployment matrix", 0));
-      assert_context_dispatch_refused("unavailable");
+      assert(!request_context_get()->context_refused);
+      char reason[256] = "";
+      assert(ingress_preinject_memory_degraded(reason, sizeof(reason), NULL) == 1);
+      assert(reason[0] != '\0');
    }
    g_runtime_failure = 0;
    for (int failure = 1; failure <= 3; failure++)
@@ -1713,7 +1718,13 @@ static void test_required_assembly_refusal_reaches_dispatch(void)
       request_context_set(&context);
       g_assembly_failure = failure;
       assert(!ingress_preinject_build("deployment matrix", 0));
-      assert_context_dispatch_refused(failure == 2 ? "protected_context_overflow" : "unavailable");
+      if (failure == 2)
+         assert_context_dispatch_refused("protected_context_overflow");
+      else
+      {
+         assert(!request_context_get()->context_refused);
+         assert(ingress_preinject_memory_degraded(NULL, 0, NULL) == 1);
+      }
    }
    g_assembly_failure = 0;
    request_context_set(&context);
@@ -1722,11 +1733,13 @@ static void test_required_assembly_refusal_reaches_dispatch(void)
    assert(!ingress_preinject_build("deployment matrix", 0));
    assert_context_dispatch_refused("invalid_argument"); /* decision from real Go owner */
    g_assembly_budget = saved_budget;
-   /* A later successful build cannot erase a refusal in the same request. */
+   /* A later successful build cannot erase a refusal in the same request,
+    * but does clear the memory-offline degraded alert once memory responds. */
    char *text = ingress_preinject_build("deployment matrix", 0);
    assert(text);
    free(text);
    assert_context_dispatch_refused("invalid_argument");
+   assert(ingress_preinject_memory_degraded(NULL, 0, NULL) == 0);
    request_context_set(&context);
    assert(!ingress_preinject_build("deployment matrix", 1));
    assert(!request_context_get()->context_refused); /* explicit successful opt-out */

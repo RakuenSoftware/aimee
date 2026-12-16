@@ -1208,3 +1208,59 @@ db1_session_original_input_delivery_ack(const char *delivery_id, const char *rec
                          6, values, caps, 1, &filled);
    return status == AIMEE_DB1_STATUS_OK && filled == 1 && !strcmp(version, "1") ? 0 : -1;
 }
+
+int db1_chatlog_turn_append(const char *session_id, const char *project, const char *account,
+                            const char *principal, const char *user_text,
+                            const char *assistant_text)
+{
+   if (!session_id || !session_id[0] || !user_text || !user_text[0])
+      return -1;
+   const char *fields[] = {session_id,
+                           project ? project : "",
+                           account ? account : "",
+                           principal ? principal : "",
+                           user_text,
+                           assistant_text ? assistant_text : ""};
+   int status = db1_call(&family, AIMEE_DB1_OP_CHATLOG_TURN_APPEND, fields, 6, NULL, NULL, 0, NULL);
+   return status == AIMEE_DB1_STATUS_OK ? 0 : -1;
+}
+
+int db1_chatlog_session_pick_idle(int idle_secs, char *session_out, size_t session_cap,
+                                  char **turns_json_out)
+{
+   if (idle_secs < 0 || !session_out || session_cap == 0 || !turns_json_out)
+      return -1;
+   session_out[0] = '\0';
+   *turns_json_out = NULL;
+   char idle_buf[32];
+   snprintf(idle_buf, sizeof(idle_buf), "%d", idle_secs);
+   const char *fields[] = {idle_buf};
+   char **cells = NULL;
+   uint32_t filled = 0;
+   int status = primary_read(AIMEE_DB1_OP_CHATLOG_SESSION_PICK_IDLE, fields, 1, &cells, &filled);
+   if (status == AIMEE_DB1_STATUS_MISSING)
+   {
+      primary_cells_free(cells, filled);
+      return 1;
+   }
+   if (status != AIMEE_DB1_STATUS_OK || filled != 2 || !cells[0] || !cells[0][0] || !cells[1])
+   {
+      primary_cells_free(cells, filled);
+      return -1;
+   }
+   snprintf(session_out, session_cap, "%s", cells[0]);
+   *turns_json_out = cells[1];
+   cells[1] = NULL;
+   primary_cells_free(cells, filled);
+   return 0;
+}
+
+int db1_chatlog_session_delete(const char *session_id)
+{
+   if (!session_id || !session_id[0])
+      return -1;
+   const char *fields[] = {session_id};
+   int status =
+       db1_call(&family, AIMEE_DB1_OP_CHATLOG_SESSION_DELETE, fields, 1, NULL, NULL, 0, NULL);
+   return status == AIMEE_DB1_STATUS_OK ? 0 : -1;
+}

@@ -752,5 +752,8 @@ static inline uint32_t aimee_db1_get_u32(const uint8_t *p)
 #define AIMEE_DB1_OP_SESSION_ORIGINAL_INPUT_PLAN_RESERVE           63u
 #define AIMEE_DB1_OP_SESSION_ORIGINAL_INPUT_BEGIN_PLANNED_DELIVERY 64u
 #define AIMEE_DB1_OP_SESSION_ORIGINAL_INPUT_PLAN_TERMINAL          65u
+#define AIMEE_DB1_OP_CHATLOG_TURN_APPEND                           66u
+#define AIMEE_DB1_OP_CHATLOG_SESSION_PICK_IDLE                     67u
+#define AIMEE_DB1_OP_CHATLOG_SESSION_DELETE                        68u
 
 #endif /* AIMEE_DB1_MODULE_API_H */

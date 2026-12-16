@@ -709,15 +709,19 @@ static void test_required_plan_failure_is_request_scoped(void)
       mk_user_ir(&ir, "deploy matrix");
       assert(apply_context(&ir, NULL) == 0 && ir.n_system == 0);
       aimee_request_free(&ir);
-      assert(request_context_get()->context_refused == (scenario != 2));
-      if (scenario != 2)
+      /* Explicit policy refusals (scenario 0) and malformed plans from an online
+       * module (scenario 1) still refuse; valid empty plans (scenario 2) and an
+       * offline/unreachable memory module (scenario 3) allow execution to proceed. */
+      int expect_refused = (scenario == 0 || scenario == 1);
+      assert(request_context_get()->context_refused == expect_refused);
+      if (expect_refused)
          assert(!strcmp(request_context_get()->context_refusal_kind,
-                        scenario == 0 ? "protected_context_overflow" : "unavailable"));
+                        scenario == 0 ? "protected_context_overflow" : "invalid_plan"));
       request_context_clear();
    }
    fixture_gate = NULL;
    fixture_transport_result = 1;
-   puts("required plan failures preserve owner kind; successful empty plans remain valid");
+   puts("policy/malformed plan failures refuse; empty plans and offline memory degrade gracefully");
 }
 static const char *opaque_payload;
 static cJSON *payload_binding(const cJSON *args, void *context)
