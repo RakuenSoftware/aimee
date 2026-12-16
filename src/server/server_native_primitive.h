@@ -20,6 +20,13 @@ cJSON *server_native_primitive_rows_from_envelope(const cJSON *envelope);
  * `secondary_rows` may be NULL (graceful degrade to primary-only). */
 cJSON *server_native_primitive_merge_rows(const cJSON *primary_rows, const cJSON *secondary_rows);
 
+/* Filter a validated row array in place to exclude records explicitly scoped
+ * or tagged for a different project (via `scope.project`, `attributes.project`,
+ * or a leading `[project]` bracket tag in `key`/`content`). Untagged general
+ * user records and records matching `project` (case-insensitive) are kept.
+ * No-op when `project` is NULL or empty. */
+void server_native_primitive_filter_project(cJSON *rows, const char *project);
+
 /* Maximum token budget reserved at the front of a native memory bank for
  * active persona + role instructions. */
 #define AIMEE_NATIVE_INSTRUCTIONS_MAX_TOKENS 4096

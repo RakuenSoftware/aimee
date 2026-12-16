@@ -206,7 +206,40 @@ int main(void)
       free(huge);
    }
 
+   /* Project-scoped filtering excludes cross-project records while keeping
+    * matching project records and untagged general user memories. */
+   {
+      cJSON *rows =
+          cJSON_Parse("["
+                      "{\"content\":\"[wol] Wolf takes priority over ComfyUI on "
+                      "5080\",\"version\":{\"schema_version\":1,\"owner_id\":\"00000000-0000-0000-"
+                      "0000-000000000001\",\"record_id\":\"1\",\"record_revision\":\"1\"}},"
+                      "{\"content\":\"[earthbound] Equip table at "
+                      "$D5:7B68\",\"version\":{\"schema_version\":1,\"owner_id\":\"00000000-0000-"
+                      "0000-0000-000000000001\",\"record_id\":\"2\",\"record_revision\":\"1\"}},"
+                      "{\"content\":\"Prefer concise "
+                      "answers\",\"version\":{\"schema_version\":1,\"owner_id\":\"00000000-0000-"
+                      "0000-0000-000000000001\",\"record_id\":\"3\",\"record_revision\":\"1\"}},"
+                      "{\"content\":\"Scoped to "
+                      "aimee\",\"scope\":{\"project\":\"aimee\"},\"version\":{\"schema_version\":1,"
+                      "\"owner_id\":\"00000000-0000-0000-0000-000000000001\",\"record_id\":\"4\","
+                      "\"record_revision\":\"1\"}}"
+                      "]");
+      assert(rows);
+      server_native_primitive_filter_project(rows, NULL);
+      assert(cJSON_GetArraySize(rows) == 4);
+      server_native_primitive_filter_project(rows, "earthbound");
+      assert(cJSON_GetArraySize(rows) == 2);
+      assert(strstr(cJSON_GetStringValue(
+                        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(rows, 0), "content")),
+                    "earthbound") != NULL);
+      assert(strstr(cJSON_GetStringValue(
+                        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(rows, 1), "content")),
+                    "Prefer concise") != NULL);
+      cJSON_Delete(rows);
+   }
+
    puts("native primitive projection: overlap, exact IDs, conflicts, cap, envelope, merge, "
-        "instructions budget and malformed views pass");
+        "instructions budget, project filtering and malformed views pass");
    return 0;
 }
