@@ -2330,6 +2330,17 @@ int main(void)
       server_http_set_memory_recall_handler(NULL);
    }
 
+   /* Native CLI tool bank route: 5-family condensed floor, grammar, and 400 on non-object. */
+   {
+      int st = server_http_route("POST", "/v1/native/tools", "{}", 2, resp, sizeof(resp));
+      assert(st == 200);
+      assert(strstr(resp, "\"surface\":\"cli\"") != NULL);
+      assert(strstr(resp, "\"profile\":\"agent\"") != NULL);
+      assert(strstr(resp, "\"grammar_ebnf\"") != NULL);
+      st = server_http_route("POST", "/v1/native/tools", "[]", 2, resp, sizeof(resp));
+      assert(st == 400);
+   }
+
    /* --- POST /v1/notes/search: 503 until a handler is wired, then dispatches --- */
    {
       int st = server_http_route("POST", "/v1/notes/search", "{\"query\":\"x\"}", 13, resp,

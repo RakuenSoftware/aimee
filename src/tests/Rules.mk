@@ -6113,7 +6113,7 @@ $(TESTPREFIX)/unit-test-mcp-native-surface: \
 $(OBJDIR)/tests/support/store_module_fixture.o: C_FLAGS += $(PQ_CFLAGS)
 $(TESTPREFIX)/unit-test-kb-store $(TESTPREFIX)/unit-test-schema-subst: $(OBJDIR)/kb_store/index_observer.o
 $(TESTPREFIX)/unit-test-delegate-result-envelope: $(OBJDIR)/server/server_compute_owner.o
-$(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/server_http_owned_source.o $(OBJDIR)/server/server_http_module_console.o
+$(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/server_http_owned_source.o $(OBJDIR)/server/server_http_module_console.o $(OBJDIR)/server/server_native_tools.o $(OBJDIR)/server/server_native_runtime_helpers.o
 
 $(TESTPREFIX)/unit-test-module-json-call: $(OBJDIR)/aimee_sha256.o
 $(TESTPREFIX)/unit-test-server-chat-ir: $(OBJDIR)/server/host_original_submission.o
