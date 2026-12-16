@@ -1,4 +1,5 @@
 #include "server_native_history.h"
+#include "aimee_sha256.h"
 #include "db1_client/primary_sessions.h"
 #include "server_tool_source_unavailable.h"
 #include <aimee/ir/session_event.h>
@@ -354,7 +355,6 @@ static int request_source_bounds(const aimee_request_t *request, size_t *count)
 /* Deployment classification is DENY-only. It never turns a tool name or text
  * into source authority; real owner verification still handles every receipt. */
 extern int aimee_module_tool_source_mode(const char *) __attribute__((weak));
-extern int aimee_sha256_hex(const void *, size_t, char[65]) __attribute__((weak));
 typedef struct
 {
    const char *id;
@@ -528,11 +528,6 @@ static int required_tool_sources_preserved(const aimee_request_t *canonical,
    {
       free(ids);
       return failed ? -1 : 0;
-   }
-   if (!aimee_sha256_hex)
-   {
-      free(ids);
-      return -1;
    }
    qsort(ids, count, sizeof *ids, required_id_compare);
    for (size_t i = 0; i < count; i++)

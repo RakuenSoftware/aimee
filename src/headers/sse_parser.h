@@ -1,11 +1,10 @@
-/* sse_parser.h: incremental SSE line parser with dynamic buffer */
+/* sse_parser.h: incremental SSE line parser forwarded to ouroboros-codec */
 #ifndef SSE_PARSER_H
 #define SSE_PARSER_H 1
 
+#include <ouroboros/codec/sse.h>
 #include <stddef.h>
 
-/* Callback invoked for each complete SSE line (without trailing newline/CRLF).
- * Return non-zero to abort further processing for this feed call. */
 typedef int (*sse_line_cb)(const char *line, size_t len, void *userdata);
 
 typedef struct
@@ -15,24 +14,33 @@ typedef struct
    size_t buf_cap;
 } sse_parser_t;
 
-/* Initialise an sse_parser_t. Does not allocate; first feed() does. */
-void sse_parser_init(sse_parser_t *p);
+_Static_assert(sizeof(sse_parser_t) == sizeof(ouro_sse_parser_t), "sse_parser_t size mismatch");
+_Static_assert(offsetof(sse_parser_t, buf) == offsetof(ouro_sse_parser_t, buf), "buf offset");
+_Static_assert(offsetof(sse_parser_t, buf_len) == offsetof(ouro_sse_parser_t, buf_len),
+               "buf_len offset");
+_Static_assert(offsetof(sse_parser_t, buf_cap) == offsetof(ouro_sse_parser_t, buf_cap),
+               "buf_cap offset");
 
-/* Release internal buffer. Safe to call on an uninitialised-or-freed parser. */
-void sse_parser_free(sse_parser_t *p);
+static inline void sse_parser_init(sse_parser_t *p)
+{
+   ouro_sse_parser_init((ouro_sse_parser_t *)p);
+}
 
-/* Feed raw bytes into the parser.
- * Calls cb(line, len, userdata) for every complete line extracted from the
- * accumulated buffer.  Handles frames split across arbitrary read() boundaries.
- * Both LF and CRLF line endings are accepted.
- *
- * Returns 0 on success, -1 on allocation failure, or the first non-zero
- * return value from cb (remaining data is discarded on abort). */
-int sse_parser_feed(sse_parser_t *p, const char *chunk, size_t chunk_len, sse_line_cb cb,
-                    void *userdata);
+static inline void sse_parser_free(sse_parser_t *p)
+{
+   ouro_sse_parser_free((ouro_sse_parser_t *)p);
+}
 
-/* Reset the parser between turns (discards any buffered partial line).
- * Does not free the internal buffer so it can be reused. */
-void sse_parser_reset(sse_parser_t *p);
+static inline int sse_parser_feed(sse_parser_t *p, const char *chunk, size_t chunk_len,
+                                  sse_line_cb cb, void *userdata)
+{
+   return ouro_sse_parser_feed((ouro_sse_parser_t *)p, chunk, chunk_len, (ouro_sse_line_cb)cb,
+                               userdata);
+}
+
+static inline void sse_parser_reset(sse_parser_t *p)
+{
+   ouro_sse_parser_reset((ouro_sse_parser_t *)p);
+}
 
 #endif /* SSE_PARSER_H */

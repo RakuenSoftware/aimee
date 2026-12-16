@@ -1,22 +1,25 @@
 /*
  * platform_random.h: portable cryptographic random number generation.
- *
- * Linux/macOS: /dev/urandom
- * Windows: BCryptGenRandom (future)
  */
 #ifndef DEC_PLATFORM_RANDOM_H
 #define DEC_PLATFORM_RANDOM_H 1
 
 #include "platform.h"
+#include <ouroboros/platform/random.h>
 #include <stddef.h>
 
-/* Fill |buf| with |len| cryptographically random bytes.
- * Returns 0 on success, -1 on error. */
+#ifdef AIMEE_WINDOWS
+static inline int platform_random_bytes(void *buf, size_t len)
+{
+   return ouro_random_bytes(buf, len);
+}
+#else
 int platform_random_bytes(void *buf, size_t len);
+#endif
 
-/* Generate a hex-encoded random string of |hex_len| characters (must be even).
- * |out| must have room for hex_len + 1 bytes.
- * Returns 0 on success, -1 on error. */
-int platform_random_hex(char *out, size_t hex_len);
+static inline int platform_random_hex(char *out, size_t hex_len)
+{
+   return ouro_random_hex(out, hex_len);
+}
 
 #endif /* DEC_PLATFORM_RANDOM_H */
