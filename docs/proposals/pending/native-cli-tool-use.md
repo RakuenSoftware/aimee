@@ -12,7 +12,7 @@ In Aimee, the CLI is the capability floor (`src/headers/command_registry.h`): ev
 
 Using the CLI surface instead of MCP solves two structural constraints at once:
 
-1. **16k token budget:** The Tier-0 MCP tool surface is ~20.6 KB (~5,150 tokens) raw JSON Schema before any conversation or memory. A compact CLI command bank (`aimee <group> <verb>` + concise summary + execution mode) fits cleanly under `<= 1,536` tokens (hard cap `2,048`), leaving room for persona, native memory, multi-turn history, and generation inside a **16,384-token** total window.
+1. **16k token budget:** The Tier-0 MCP tool surface is ~20.6 KB (~5,150 tokens) raw JSON Schema before any conversation or memory. Auditing Aimee's 79 CLI groups / 240 dispatch rows showed that 94% are aliases, operator/install plumbing, or capabilities already handled natively by Slot 0 (rules/skills/persona) and Slot 2 (native memory). Condensing the default `"agent"` profile to **5 families / 14 verbs** brings Slot 1 down to **`<= 768` tokens** on the wire (~350–450 tokens rendered per model) — reclaiming ~768–1,000 tokens for the active turn window inside **16,384 tokens**.
 2. **Zero MCP dependency on the inference host:** An enrolled `aimee-native` host already holds a thin-client profile (`aimee remote set` / `connect-aimee`) and invokes Aimee directly over CLI / typed `/v1` routes without running an MCP bridge or carrying MCP JSON-Schema bloat.
 
 ## Hard 16,384-token budget contract
@@ -22,82 +22,85 @@ Everything — static conditioning, CLI tool bank, native memory bank, active tu
 | Prefix / Window Slot | Hard Cap (tokens) | Lifecycle & Caching |
 | --- | ---: | --- |
 | **Slot 0 — System + Persona / Role bank** | `<= 1,024` | Static; warm-cached across turns |
-| **Slot 1 — Native CLI Tool Bank** (`POST /v1/native/tools`) | `<= 2,048` (default `1,536`) | Static; invalidated only when `generation` or `digest` changes |
+| **Slot 1 — Native CLI Tool Bank** (`POST /v1/native/tools`) | `<= 768` default (`<= 2,048` hard max for opt-in profiles) | Static; invalidated only when `generation` or `digest` changes |
 | **Slot 2 — Native Memory Bank** (`POST /v1/native/primitive`) | `<= 1,536` (default `1,024`, max 32 rows) | Dynamic per-turn / per-query |
-| **Active conversation + hybrid `runtime_read` rounds** | `~9,728` | Active turn window; each in-runtime read result capped (`<= 1,024` tokens, max 3 hops) |
+| **Active conversation + hybrid `runtime_read` rounds** | `~11,008` | Active turn window; each in-runtime read result capped (`<= 1,024` tokens, max 3 hops); completed hop `<think>` blocks pruned from live context |
 | **Reasoning + Output / `tool_calls` headroom** | `2,048` | Model reasoning + final answer or pass-through tool call |
 | **Total** | **16,384** | Enforced end-to-end across KV and recurrent state |
 
-### Prefix ordering for hybrid recurrent models
+### Model-level requirements (Qwen4, Qwen3.8, Gemma4)
 
-Qwen4 (Gated DeltaNet + Qwen Sparse Attention) and Qwen3.8 (hybrid attention + recurrent) maintain order-dependent recurrent state. Placing the rarely changing **Persona (Slot 0) + CLI Tool Bank (Slot 1)** *ahead* of the dynamic **Memory Bank (Slot 2)** allows Radiance and vLLM adapters to reuse the prepared static recurrent + KV prefix across turns and only re-prefill the Memory Bank and active turn.
+1. **In-distribution tool emission (1 native tool + CLI bank):** Each model adapter declares **one** native tool function (`aimee_cli(command, args)`, ~90 tokens) in its native special-token tool envelope (`<tool_call>` for Qwen4/Qwen3.8; `<|tool_call>` for Gemma4) and places the condensed CLI catalog in Slot 1. The server emits only minimal structured JSON (`cmd`, `group`, `verb`, `usage`, `summary`, `execution`) — zero pre-rendered prose — so each model adapter renders the optimal layout for its own chat template and attention geometry.
+2. **Qwen4 3:1 hybrid stack (Gated DeltaNet + QSA):**
+   - 75% GDN layers hold fixed-size gated recurrent state; placing **Slot 0 → Slot 1 → Slot 2** lets Radiance/vLLM checkpoint `(GDN_state, QSA_KV)` at the end of Slot 1 and reuse it across turns with zero re-prefill.
+   - 25% QSA layers use 4-token micro-blocks with top-K sparse block selection (~512 blocks). At ~400 tokens (~100 micro-blocks), Slot 1's QSA KV blocks should be **pinned / always-attended** so sparse selection never drops CLI flag syntax when user phrasing does not lexically match a flag name.
+3. **Gemma4 sliding-window parity:** Local layers stop seeing Slot 1 once active turns exceed the local window; keeping Slot 1 under 512 tokens prevents global-layer attention dilution across E2B/E4B/12B/26B.
+4. **Loop hygiene:** Decode internally with `skip_special_tokens=False`, stop immediately on `</tool_call>` / `<tool_call|>`, prune completed hop `<think>` / `<|channel>thought` blocks from live context (preserving full reasoning in Aimee's trajectory log), and project/cap `runtime_read` `--json` stdout to `<= 1,024` tokens.
 
-## Hybrid execution split (server-declared)
+## Condensed 5-family / 14-verb `"agent"` floor
 
-Aimee classifies every exported CLI command from its authoritative method capability table (`server_capability_for_method` in `src/server/server_auth.c` against `CAPS_READ_ONLY` in `src/headers/server.h`) and stamps each entry with an explicit `execution` mode so the inference runtime never guesses:
+| Family | Verbs & `usage` | Execution | Rationale |
+| --- | --- | --- | --- |
+| **`index`** | `find <symbol>`, `hybrid "<phrase>"`, `callers <symbol>`, `structure <file>`, `span <file> [start] [end]`, `blast-radius <file>` | All 6 `runtime_read` | Exact symbol lookup, phrase search, call graph, file outline, bounded line-range read, and blast radius without shell grep bloat. |
+| **`memory`** | `search <query>`, `get <id>`, `store <key> <value>`, `supersede <id>` | `search`, `get`: `runtime_read`<br>`store`, `supersede`: `passthrough` | Slot 2 already handles per-turn recall; drops 18 ops/alias verbs (`read`, `recall`, `show`, `benchmark`, `embed`, `hygiene`, etc.). |
+| **`git`** | `<status\|diff\|log\|add\|commit\|push\|sync\|branch\|switch\|merge\|rebase\|pr\|verify> [args]` | `passthrough` | Works identically to today's server/session-worktree `aimee git` surface (including `verify`). |
+| **`delegate`** | `<role> "<prompt>"`, `status <job_id>` | `<role>`: `passthrough`<br>`status`: `runtime_read` | Offloads heavy/long-context work to specialist delegates and polls status; drops `jobs`/`job`/`agent`/`model`/`roles`. |
+| **`help`** | `<group>` | `runtime_read` | Escape hatch to inspect any non-floor group (`kb`, `notes`, `skill`, `roundtable`, `workflow`, etc.) on demand. |
 
-- **`runtime_read`** — strictly read-only, side-effect-free CLI commands whose required capabilities are a subset of `CAPS_READ_ONLY` (for example `aimee memory search`, `aimee memory get`, `aimee memory list`, `aimee index find`, `aimee index hybrid`, `aimee index callers`, `aimee index structure`, `aimee index span`, `aimee notes search`, `aimee rules list`, `aimee skill list`).
-  - `aimee-native-runtime` may execute these directly via the enrolled `aimee` CLI (with `--json`) or the matching `/v1` route in a bounded loop (max 3 hops, `<= 1,024` tokens per result, live 16k budget check before every hop).
-  - Every invocation is still re-authorized by `aimee-server` using the enrolled thin-client credential.
-- **`passthrough`** — all mutating, execution, delegation, git, workspace, session-control, or admin commands (anything requiring capabilities outside `CAPS_READ_ONLY`, or routed through `mcp.call` / `tool.execute`).
-  - `aimee-native-runtime` never executes these locally; it emits them as structured native tool calls back to Aimee / the caller so Aimee's session/worktree guards, `fsnap` turn snapshots, and governed action verification remain authoritative.
+## Hybrid execution split & authority invariant
 
-### Authority invariant
-
-The Native CLI Tool Bank only encodes command syntax and summaries; **it never grants execution authority**. Revoking a capability on `aimee-server` immediately denies subsequent `runtime_read` calls and changes the exported catalog digest on the next selection.
+Aimee classifies every exported CLI command from `server_capability_for_method()` against `CAPS_READ_ONLY` (`src/headers/server.h`):
+- **`runtime_read`** — strictly side-effect-free read-only commands executed by `aimee-native-runtime` via enrolled `aimee ... --json` (bounded hops, bounded stdout, re-authorized on every call by `aimee-server`).
+- **`passthrough`** — all mutating, execution, delegation, and `git` commands returned as native `tool_calls` to Aimee / the caller so worktree guards, `fsnap` turn snapshots, and governed action verification remain authoritative.
+- **Authority invariant:** The Native CLI Tool Bank only teaches command syntax and summaries; **it never grants execution authority**.
 
 ## Aimee server wire contract (`POST /v1/native/tools`)
 
 Implemented in `src/server/server_native_tools.{h,c}` and wired at `POST /v1/native/tools` (`CAP_SESSION_READ`):
 
 - **Request JSON (all fields optional, must be a JSON object):**
-  - `tier`: `"core"` (default) or `"all"` (includes `advanced` tier; `admin` tier is excluded from native tool banks by default to protect the 16k budget and least-privilege posture).
-  - `groups`: optional array of CLI group names (e.g. `["memory", "index", "notes"]`) to scope the bank further.
-  - `limit_tokens`: integer in `[1, 2048]`, default `1536` (hard cap `AIMEE_NATIVE_TOOLS_MAX_TOKENS = 2048`).
-  - `include_passthrough`: boolean, default `true` (`false` exports only `runtime_read` commands for autonomous read-only chat profiles).
+  - `profile`: `"agent"` (default when `tier`/`groups` omitted), `"core"`, or `"all"`.
+  - `tier`: `"core"` or `"all"` (optional explicit tier selector; `admin` excluded).
+  - `groups`: optional array of CLI group names to scope the bank.
+  - `limit_tokens`: integer in `[1, 2048]`, default `768` for `"agent"` and `1536` otherwise.
+  - `include_passthrough`: boolean, default `true`.
 - **Response JSON (`200 OK`):**
   ```json
   {
     "schema": 1,
     "surface": "cli",
+    "profile": "agent",
     "generation": 12,
     "digest": "sha256:...",
-    "budget_tokens": 1536,
-    "token_estimate": 612,
+    "budget_tokens": 768,
+    "token_estimate": 620,
     "truncated": false,
     "commands": [
       {
-        "cmd": "aimee memory search",
-        "group": "memory",
-        "verb": "search",
-        "method": "memory.search",
-        "summary": "Search stored memory",
-        "tier": "core",
+        "cmd": "aimee index span",
+        "group": "index",
+        "verb": "span",
+        "method": "index.span",
+        "usage": "<file> [start] [end]",
+        "summary": "Read line range",
+        "tier": "agent",
         "execution": "runtime_read"
       }
     ]
   }
   ```
-- **Fail-closed validation:**
-  - Non-object request body, unknown `tier`, non-string `groups` entries, or out-of-range `limit_tokens` return `400`.
-  - Conflicting duplicate `(group, verb)` definitions refuse export (`502`).
-  - Entries are deduplicated deterministically and budgeted strictly within `limit_tokens` (4 bytes/token ceiling, UTF-8 safe).
+- **Fail-closed validation:** Non-object body, unknown `profile`/`tier`, malformed `groups`, or out-of-range `limit_tokens` return `400`. Conflicting duplicate `(group, verb)` entries in the underlying dispatch table refuse export (`502`).
 
 ## Engine & model-plugin deliverables (`aimee-native` / Radiance + vLLM)
 
-1. **Engine backend parity (Radiance + vLLM):**
-   - Implement the 3-slot prefix bank lifecycle (`persona` → `cli_tools` → `memory`) behind a shared engine backend trait covering **Radiance** and **vLLM** (Linux x86-64, CPython 3.12, glibc 2.39+, ROCm and CUDA stacks already qualified by `aimee-native`).
-   - Account for real KV + recurrent state sizes (e.g., Qwen4 Gated DeltaNet + QSA, Qwen3.8 recurrent, Gemma4 KV-only) against the 16k token and device memory budgets.
-2. **Qwen4 native adapter (`aimee-qwen4-*`):**
-   - Render the canonical `commands[]` list from `POST /v1/native/tools` into Qwen4's native tool-declaration template paired with `--enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4`.
-   - Parse emitted native CLI tool calls into `{cmd, argv}` invocations; dispatch `runtime_read` calls through the enrolled `aimee` CLI (`--json`) with bounded output and hop limits; return `passthrough` calls directly to Aimee / the caller.
-3. **Existing `aimee-native` model parity:**
-   - Reuse the exact same `/v1/native/tools` export and hybrid dispatcher for `aimee-qwen3-8-27b` and `aimee-gemma4-{e2b,e4b,12b,26b}`, differing only in each adapter's native tool-declaration template and state-capture layout.
+1. **Engine backend parity (Radiance + vLLM):** 3-slot prefix bank lifecycle (`persona` → `cli_tools` → `memory`) behind a shared engine backend trait covering Radiance and vLLM on the existing `aimee-native` Linux x86-64 / CPython 3.12 / glibc 2.39+ / ROCm + CUDA stacks.
+2. **Qwen4 native adapter (`aimee-qwen4-*`):** Single `aimee_cli` native tool declaration + QSA Slot 1 pinning + GDN/QSA Slot 1 checkpointing + `qwen4` tool/reasoning parsing + bounded `runtime_read` CLI loop.
+3. **Existing `aimee-native` model parity:** Same `/v1/native/tools` contract and hybrid dispatcher for `aimee-qwen3-8-27b` and `aimee-gemma4-{e2b,e4b,12b,26b}`, differing only in each adapter's native tool template and state-capture layout.
 
 ## Acceptance criteria
 
-- `POST /v1/native/tools` returns a deterministic, SHA-256-digested, generation-stamped CLI catalog strictly within `limit_tokens <= 2048`, with zero MCP tool schemas and accurate `runtime_read` vs `passthrough` classification derived from `server_capability_for_method`.
-- Cold and warm Tool Bank reuse passes on **Radiance + vLLM** for Qwen4 without re-prefilling Slot 0/1 when only Slot 2 (Memory Bank) or the user prompt changes.
-- End-to-end 16k budget enforcement: persona + CLI tool bank + memory bank + up to 3 `runtime_read` CLI hops + 2,048-token output headroom never exceeds 16,384 tokens.
-- Mutating/exec/delegation CLI calls are never executed inside `aimee-native-runtime`; they are returned cleanly as `passthrough` tool calls to Aimee.
+- `POST /v1/native/tools` with `{}` returns the 5-family / 14-verb `"agent"` profile strictly within `768` wire tokens (`truncated: false`), with `usage` hints, `git` as `passthrough`, zero MCP schemas, and deterministic `sha256:` digest.
+- Cold and warm Slot 1 Tool Bank reuse passes on **Radiance + vLLM** for Qwen4 without re-prefilling Slot 0/1 when only Slot 2 (Memory Bank) or the user prompt changes.
+- End-to-end 16k budget enforcement across persona + CLI tool bank + memory bank + up to 3 `runtime_read` CLI hops + 2,048-token output headroom.
+- Mutating, delegation, and `git` calls are never executed inside `aimee-native-runtime`; they pass through cleanly to Aimee.
 - Revoking a capability on `aimee-server` causes in-runtime `runtime_read` execution to fail closed with zero silent fallback.

@@ -22,6 +22,10 @@ static uint32_t test_cap_lookup(const char *method)
       return CAP_INDEX_ADMIN;
    if (strncmp(method, "index.", 6) == 0)
       return CAP_INDEX_READ;
+   if (strcmp(method, "delegate.status") == 0)
+      return CAP_SESSION_READ;
+   if (strcmp(method, "delegate.run") == 0)
+      return CAP_DELEGATE;
    if (strcmp(method, "rules.delete") == 0)
       return CAP_RULES_ADMIN;
    if (strncmp(method, "rules.", 6) == 0)
@@ -53,19 +57,22 @@ int main(void)
    cJSON *cli_disp = cli_dispatch_defs_to_json();
    assert(cli_cmds && cli_disp);
 
-   /* 1. Default projection against the real compiled CLI tables. */
+   /* 1. Default "{}" request returns the condensed 5-family / 14-verb "agent"
+    * profile, strictly inside 512 tokens with usage hints and git as passthrough. */
    int status = 0;
-   cJSON *req = cJSON_Parse("{\"groups\":[\"memory\",\"index\"]}");
-   cJSON *out = server_native_tools_project(cli_cmds, cli_disp, NULL, req, 7, test_cap_lookup,
-                                            &status);
+   cJSON *req = cJSON_Parse("{}");
+   cJSON *out =
+       server_native_tools_project(cli_cmds, cli_disp, NULL, req, 7, test_cap_lookup, &status);
    assert(out && status == 200);
    assert(cJSON_GetObjectItemCaseSensitive(out, "schema")->valueint == 1);
    assert(strcmp(cJSON_GetObjectItemCaseSensitive(out, "surface")->valuestring, "cli") == 0);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(out, "profile")->valuestring, "agent") == 0);
    assert(cJSON_GetObjectItemCaseSensitive(out, "generation")->valueint == 7);
    assert(cJSON_GetObjectItemCaseSensitive(out, "budget_tokens")->valueint ==
-          AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS);
-   assert(cJSON_GetObjectItemCaseSensitive(out, "token_estimate")->valueint <=
-          AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS);
+          AIMEE_NATIVE_TOOLS_AGENT_DEFAULT_TOKENS);
+   int agent_tokens = cJSON_GetObjectItemCaseSensitive(out, "token_estimate")->valueint;
+   assert(agent_tokens > 0 && agent_tokens <= AIMEE_NATIVE_TOOLS_AGENT_DEFAULT_TOKENS);
+   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(out, "truncated")));
 
    const char *digest_g7 = cJSON_GetObjectItemCaseSensitive(out, "digest")->valuestring;
    assert(digest_g7 && strncmp(digest_g7, "sha256:", 7) == 0 && strlen(digest_g7) == 71);
@@ -73,25 +80,42 @@ int main(void)
    snprintf(saved_digest, sizeof(saved_digest), "%s", digest_g7);
 
    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(out, "commands");
-   assert(cJSON_IsArray(cmds) && cJSON_GetArraySize(cmds) > 0);
+   assert(cJSON_IsArray(cmds) && cJSON_GetArraySize(cmds) == 14);
 
-   const cJSON *mem_search = find_cmd(cmds, "memory", "search");
-   assert(mem_search);
-   assert(strcmp(cJSON_GetObjectItemCaseSensitive(mem_search, "cmd")->valuestring,
-                 "aimee memory search") == 0);
-   assert(strcmp(cJSON_GetObjectItemCaseSensitive(mem_search, "execution")->valuestring,
+   const cJSON *idx_span = find_cmd(cmds, "index", "span");
+   assert(idx_span);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(idx_span, "cmd")->valuestring,
+                 "aimee index span") == 0);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(idx_span, "usage")->valuestring,
+                 "<file> [start] [end]") == 0);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(idx_span, "execution")->valuestring,
                  "runtime_read") == 0);
-   assert(cJSON_GetObjectItemCaseSensitive(mem_search, "inputSchema") == NULL);
+   assert(cJSON_GetObjectItemCaseSensitive(idx_span, "inputSchema") == NULL);
 
-   const cJSON *mem_store = find_cmd(cmds, "memory", "store");
-   assert(mem_store);
-   assert(strcmp(cJSON_GetObjectItemCaseSensitive(mem_store, "execution")->valuestring,
+   const cJSON *git_entry = find_cmd(cmds, "git", "");
+   assert(git_entry);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(git_entry, "cmd")->valuestring, "aimee git") ==
+          0);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(git_entry, "execution")->valuestring,
                  "passthrough") == 0);
+   assert(strstr(cJSON_GetObjectItemCaseSensitive(git_entry, "usage")->valuestring, "verify") !=
+          NULL);
 
-   const cJSON *idx_ast = find_cmd(cmds, "index", "ast-grep");
-   if (idx_ast)
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(idx_ast, "execution")->valuestring,
-                    "passthrough") == 0);
+   const cJSON *del_run = find_cmd(cmds, "delegate", "");
+   const cJSON *del_st = find_cmd(cmds, "delegate", "status");
+   const cJSON *help_cmd = find_cmd(cmds, "help", "");
+   assert(del_run && strcmp(cJSON_GetObjectItemCaseSensitive(del_run, "execution")->valuestring,
+                            "passthrough") == 0);
+   assert(del_st && strcmp(cJSON_GetObjectItemCaseSensitive(del_st, "execution")->valuestring,
+                           "runtime_read") == 0);
+   assert(help_cmd && strcmp(cJSON_GetObjectItemCaseSensitive(help_cmd, "execution")->valuestring,
+                             "runtime_read") == 0);
+
+   /* Dropped groups must not appear in default agent floor. */
+   assert(find_cmd(cmds, "wm", "set") == NULL);
+   assert(find_cmd(cmds, "rules", "list") == NULL);
+   assert(find_cmd(cmds, "skill", "list") == NULL);
+   assert(find_cmd(cmds, "memory", "benchmark") == NULL);
    cJSON_Delete(out);
 
    /* 2. Bumping generation changes the SHA-256 digest deterministically. */
@@ -101,25 +125,41 @@ int main(void)
    cJSON_Delete(out);
    cJSON_Delete(req);
 
-   /* 3. include_passthrough=false exports only runtime_read CLI commands. */
-   req = cJSON_Parse("{\"groups\":[\"memory\",\"index\"],\"include_passthrough\":false}");
+   /* 3. Default agent profile with include_passthrough=false keeps only the 10
+    * runtime_read verbs (6 index + 2 memory + delegate status + help). */
+   req = cJSON_Parse("{\"include_passthrough\":false}");
    out = server_native_tools_project(cli_cmds, cli_disp, NULL, req, 7, test_cap_lookup, &status);
    assert(out && status == 200);
    cmds = cJSON_GetObjectItemCaseSensitive(out, "commands");
-   assert(cJSON_GetArraySize(cmds) > 0);
+   assert(cJSON_GetArraySize(cmds) == 10);
    const cJSON *it = NULL;
    cJSON_ArrayForEach(it, cmds)
    {
       assert(strcmp(cJSON_GetObjectItemCaseSensitive(it, "execution")->valuestring,
                     "runtime_read") == 0);
    }
+   assert(find_cmd(cmds, "git", "") == NULL);
    assert(find_cmd(cmds, "memory", "store") == NULL);
    assert(find_cmd(cmds, "memory", "search") != NULL);
    cJSON_Delete(out);
    cJSON_Delete(req);
 
-   /* 4. Tight limit_tokens truncates cleanly within budget. */
-   req = cJSON_Parse("{\"groups\":[\"memory\",\"index\"],\"limit_tokens\":128}");
+   /* 4. Explicit groups[] scans the full CLI dispatch table and extracts usage. */
+   req = cJSON_Parse("{\"groups\":[\"memory\",\"index\"]}");
+   out = server_native_tools_project(cli_cmds, cli_disp, NULL, req, 7, test_cap_lookup, &status);
+   assert(out && status == 200);
+   assert(strcmp(cJSON_GetObjectItemCaseSensitive(out, "profile")->valuestring, "core") == 0);
+   cmds = cJSON_GetObjectItemCaseSensitive(out, "commands");
+   assert(find_cmd(cmds, "memory", "store") != NULL);
+   const cJSON *full_span = find_cmd(cmds, "index", "span");
+   assert(full_span &&
+          strcmp(cJSON_GetObjectItemCaseSensitive(full_span, "usage")->valuestring,
+                 "<file> [start] [end]") == 0);
+   cJSON_Delete(out);
+   cJSON_Delete(req);
+
+   /* 5. Tight limit_tokens truncates cleanly within budget. */
+   req = cJSON_Parse("{\"limit_tokens\":128}");
    out = server_native_tools_project(cli_cmds, cli_disp, NULL, req, 7, test_cap_lookup, &status);
    assert(out && status == 200);
    assert(cJSON_GetObjectItemCaseSensitive(out, "token_estimate")->valueint <= 128);
@@ -127,7 +167,7 @@ int main(void)
    cJSON_Delete(out);
    cJSON_Delete(req);
 
-   /* 5. Invalid requests fail closed with 400. */
+   /* 6. Invalid requests fail closed with 400. */
    assert(server_native_tools_project(cli_cmds, cli_disp, NULL, NULL, 1, test_cap_lookup,
                                       &status) == NULL &&
           status == 400);
@@ -136,13 +176,13 @@ int main(void)
               NULL &&
           status == 400);
    cJSON_Delete(req);
-   req = cJSON_Parse("{\"tier\":\"admin\"}");
+   req = cJSON_Parse("{\"profile\":\"admin\"}");
    assert(server_native_tools_project(cli_cmds, cli_disp, NULL, req, 1, test_cap_lookup, &status) ==
               NULL &&
           status == 400);
    cJSON_Delete(req);
 
-   /* 6. Dynamic registry commands merge cleanly; conflicts fail closed with 502. */
+   /* 7. Dynamic registry commands merge cleanly; conflicts fail closed with 502. */
    cJSON *reg = cJSON_Parse("[{\"group\":\"custom\",\"verb\":\"read\",\"summary\":\"Read custom\"}]");
    req = cJSON_Parse("{\"groups\":[\"custom\"]}");
    out = server_native_tools_project(cli_cmds, cli_disp, reg, req, 9, test_cap_lookup, &status);
@@ -156,11 +196,11 @@ int main(void)
    cJSON_Delete(reg);
    cJSON_Delete(req);
 
-   /* Conflicting duplicate (group, verb) with different method must fail closed. */
+   /* Conflicting duplicate (group, verb) in dispatch must fail closed even for "agent" profile. */
    cJSON *bad_disp =
        cJSON_Parse("[{\"cmd\":\"memory\",\"sub\":\"search\",\"method\":\"memory.search\"},"
                    "{\"cmd\":\"memory\",\"sub\":\"search\",\"method\":\"memory.store\"}]");
-   req = cJSON_Parse("{\"limit_tokens\":16}");
+   req = cJSON_Parse("{}");
    assert(server_native_tools_project(cli_cmds, bad_disp, NULL, req, 1, test_cap_lookup, &status) ==
               NULL &&
           status == 502);
@@ -169,6 +209,7 @@ int main(void)
 
    cJSON_Delete(cli_cmds);
    cJSON_Delete(cli_disp);
-   printf("native CLI tools projection: hybrid split, 16k budget, digest, and fail-closed checks pass\n");
+   printf("native CLI tools projection (5-family agent floor, %d tokens): all checks pass\n",
+          agent_tokens);
    return 0;
 }

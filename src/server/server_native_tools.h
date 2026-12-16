@@ -5,9 +5,15 @@
 #include <stdint.h>
 
 /* Default and hard-ceiling token budgets for the Native CLI Tool Bank (Slot 1
- * inside the 16,384-token total native envelope). */
-#define AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS 1536
-#define AIMEE_NATIVE_TOOLS_MAX_TOKENS     2048
+ * inside the 16,384-token total native envelope).
+ *
+ * The default "agent" profile condenses Aimee's CLI to 5 families / 14 verbs
+ * (~275-450 tokens), so Slot 1 defaults to 512 tokens and gives ~1,024 tokens
+ * back to the active conversation / runtime_read hop window. Callers requesting
+ * broader profiles ("core" / "all" / explicit groups) may budget up to 2048. */
+#define AIMEE_NATIVE_TOOLS_AGENT_DEFAULT_TOKENS 768
+#define AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS       1536
+#define AIMEE_NATIVE_TOOLS_MAX_TOKENS           2048
 
 /* Callback resolving the required capability bitmask for a CLI method (wired
  * to server_capability_for_method in aimee-server). */
@@ -25,6 +31,13 @@ const char *server_native_tools_classify_execution(const char *method, const cha
  * optional dynamic `registry_commands` from command_registry.h) into a compact,
  * SHA-256-digested, generation-stamped Native CLI Tool Bank bounded to
  * `limit_tokens <= 2048`.
+ *
+ * Request fields (all optional, req must be a JSON object):
+ *   - profile: "agent" (default when tier/groups omitted), "core", or "all"
+ *   - tier: "core" or "all" (legacy/explicit selector; implies profile=tier)
+ *   - groups: string[] filter (implies full scan of those groups unless profile="agent")
+ *   - limit_tokens: int in [1, 2048] (default 512 for "agent", 1536 otherwise)
+ *   - include_passthrough: bool (default true)
  *
  * Returns an owned cJSON response object on success (and sets *http_status_out
  * to 200), or NULL on error (setting *http_status_out to 400 on invalid

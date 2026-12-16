@@ -15,13 +15,16 @@ static int is_explicit_read_method(const char *method)
 {
    if (!method || !method[0])
       return 0;
-   return strcmp(method, "server.health") == 0 || strcmp(method, "server.info") == 0;
+   return strcmp(method, "server.health") == 0 || strcmp(method, "server.info") == 0 ||
+          strcmp(method, "help.get") == 0;
 }
 
 const char *server_native_tools_classify_execution(const char *method, const char *server_method,
                                                    server_native_tools_cap_fn cap_fn)
 {
    if (!method || !method[0])
+      return "passthrough";
+   if (strcmp(method, "git.cli") == 0 || strncmp(method, "git.", 4) == 0)
       return "passthrough";
    if (server_method && server_method[0])
    {
@@ -41,6 +44,44 @@ const char *server_native_tools_classify_execution(const char *method, const cha
    return "passthrough";
 }
 
+/* Curated 5-family / 14-verb condensed agent CLI floor. Every verb earns its
+ * Slot 1 tokens with zero overlap against Slot 0 (rules/skills/persona) or
+ * Slot 2 (native memory recall). `git` stays a single passthrough entry
+ * preserving Aimee's exact existing session-worktree git behavior. */
+typedef struct
+{
+   const char *group;
+   const char *verb;
+   const char *method;
+   const char *usage;
+   const char *summary;
+   int force_passthrough;
+} agent_cli_entry_t;
+
+static const agent_cli_entry_t g_agent_floor[] = {
+    /* 1. Code navigation & bounded reading (all runtime_read) */
+    {"index", "find", "index.find", "<symbol>", "Find symbol definition", 0},
+    {"index", "hybrid", "index.hybrid", "\"<phrase>\"", "Search code by phrase", 0},
+    {"index", "callers", "index.find_callers", "<symbol>", "Find symbol callers", 0},
+    {"index", "structure", "index.structure", "<file>", "Show file outline", 0},
+    {"index", "span", "index.span", "<file> [start] [end]", "Read line range", 0},
+    {"index", "blast-radius", "index.blast_radius", "<file>", "Files affected by edit", 0},
+    /* 2. Active memory beyond Slot 2 automatic recall */
+    {"memory", "search", "memory.search", "<query>", "Search stored memory", 0},
+    {"memory", "get", "memory.get", "<id>", "Read memory by id", 0},
+    {"memory", "store", "memory.store", "<key> <value>", "Store a memory", 1},
+    {"memory", "supersede", "memory.supersede", "<id>", "Supersede a memory", 1},
+    /* 3. Unchanged Aimee server-side git surface (always passthrough) */
+    {"git", "", "git.cli",
+     "<status|diff|log|add|commit|push|sync|branch|switch|merge|rebase|pr|verify> [args]",
+     "Git and GitHub ops on session worktree", 1},
+    /* 4. Sub-agent delegation */
+    {"delegate", "", "delegate.run", "<role> \"<prompt>\"", "Run specialist sub-agent", 1},
+    {"delegate", "status", "delegate.status", "<job_id>", "Check delegate job status", 0},
+    /* 5. On-demand discovery escape hatch for non-floor groups */
+    {"help", "", "help.get", "<group>", "Inspect any non-floor CLI group", 0},
+};
+
 static const cJSON *find_command_meta(const cJSON *cli_commands, const char *group)
 {
    if (!cJSON_IsArray(cli_commands) || !group || !group[0])
@@ -55,13 +96,16 @@ static const cJSON *find_command_meta(const cJSON *cli_commands, const char *gro
    return NULL;
 }
 
-/* Extract the one-line description for `verb` from a command group's
- * newline-delimited `subcommands` help block (e.g. "  search   Search stored memory\n").
- * Falls back to the group's top-level summary when no subcommand line matches. */
-static void extract_summary(const cJSON *meta, const char *verb, char *out, size_t out_cap)
+/* Extract both the compact usage signature (e.g. "<file> [start] [end]") and
+ * one-line description for `verb` from a command group's `subcommands` block. */
+static void extract_usage_and_summary(const cJSON *meta, const char *verb, char *usage_out,
+                                      size_t usage_cap, char *sum_out, size_t sum_cap)
 {
-   out[0] = '\0';
-   if (!meta || out_cap == 0)
+   if (usage_out && usage_cap > 0)
+      usage_out[0] = '\0';
+   if (sum_out && sum_cap > 0)
+      sum_out[0] = '\0';
+   if (!meta)
       return;
 
    if (verb && verb[0])
@@ -81,31 +125,40 @@ static void extract_summary(const cJSON *meta, const char *verb, char *out, size
             if ((size_t)(p + line_len - s) >= vlen && strncmp(s, verb, vlen) == 0 &&
                 (s + vlen == p + line_len || s[vlen] == ' ' || s[vlen] == '\t'))
             {
-               const char *d = s + vlen;
-               /* Skip optional placeholder args like "<id>" or "[opt]" until a
-                * double-space separator or end of line. */
-               const char *sep = strstr(d, "  ");
+               const char *after = s + vlen;
+               const char *sep = strstr(after, "  ");
                if (sep && sep < p + line_len)
                {
-                  d = sep;
+                  /* Text between verb and double-space (if any) is the usage hint. */
+                  const char *u = after;
+                  while (u < sep && (*u == ' ' || *u == '\t'))
+                     u++;
+                  const char *ue = sep;
+                  while (ue > u && (ue[-1] == ' ' || ue[-1] == '\t'))
+                     ue--;
+                  if (usage_out && usage_cap > 0 && ue > u)
+                  {
+                     size_t ulen = (size_t)(ue - u);
+                     if (ulen >= usage_cap)
+                        ulen = usage_cap - 1;
+                     memcpy(usage_out, u, ulen);
+                     usage_out[ulen] = '\0';
+                  }
+                  const char *d = sep;
                   while (d < p + line_len && (*d == ' ' || *d == '\t'))
                      d++;
-               }
-               else
-               {
-                  while (d < p + line_len && (*d == ' ' || *d == '\t'))
-                     d++;
-               }
-               size_t dlen = (size_t)(p + line_len - d);
-               while (dlen > 0 && (d[dlen - 1] == ' ' || d[dlen - 1] == '\t' || d[dlen - 1] == '\r'))
-                  dlen--;
-               if (dlen > 0)
-               {
-                  if (dlen >= out_cap)
-                     dlen = out_cap - 1;
-                  memcpy(out, d, dlen);
-                  out[dlen] = '\0';
-                  return;
+                  size_t dlen = (size_t)(p + line_len - d);
+                  while (dlen > 0 &&
+                         (d[dlen - 1] == ' ' || d[dlen - 1] == '\t' || d[dlen - 1] == '\r'))
+                     dlen--;
+                  if (sum_out && sum_cap > 0 && dlen > 0)
+                  {
+                     if (dlen >= sum_cap)
+                        dlen = sum_cap - 1;
+                     memcpy(sum_out, d, dlen);
+                     sum_out[dlen] = '\0';
+                     return;
+                  }
                }
             }
             if (!eol)
@@ -116,8 +169,8 @@ static void extract_summary(const cJSON *meta, const char *verb, char *out, size
    }
 
    const cJSON *summary = cJSON_GetObjectItemCaseSensitive(meta, "summary");
-   if (cJSON_IsString(summary) && summary->valuestring)
-      snprintf(out, out_cap, "%s", summary->valuestring);
+   if (sum_out && sum_cap > 0 && cJSON_IsString(summary) && summary->valuestring)
+      snprintf(sum_out, sum_cap, "%s", summary->valuestring);
 }
 
 static int group_allowed(const cJSON *groups_filter, const char *group)
@@ -149,8 +202,8 @@ static int tier_allowed(const char *entry_tier, int include_all)
 /* Append a candidate command entry into `all_entries`, deduplicating exact
  * matches on (group, verb) and returning -1 on conflicting method/execution. */
 static int append_checked_entry(cJSON *all_entries, const char *group, const char *verb,
-                                const char *method, const char *summary, const char *tier,
-                                const char *execution)
+                                const char *method, const char *usage, const char *summary,
+                                const char *tier, const char *execution)
 {
    if (!group || !group[0] || !method || !method[0] || !execution || !execution[0])
       return -1;
@@ -184,6 +237,7 @@ static int append_checked_entry(cJSON *all_entries, const char *group, const cha
    if (!cJSON_AddStringToObject(row, "cmd", cmd) || !cJSON_AddStringToObject(row, "group", group) ||
        !cJSON_AddStringToObject(row, "verb", v) ||
        !cJSON_AddStringToObject(row, "method", method) ||
+       (usage && usage[0] && !cJSON_AddStringToObject(row, "usage", usage)) ||
        !cJSON_AddStringToObject(row, "summary", summary ? summary : "") ||
        !cJSON_AddStringToObject(row, "tier", (tier && tier[0]) ? tier : "core") ||
        !cJSON_AddStringToObject(row, "execution", execution) ||
@@ -192,6 +246,46 @@ static int append_checked_entry(cJSON *all_entries, const char *group, const cha
       cJSON_Delete(row);
       return -1;
    }
+   return 0;
+}
+
+static int validate_dispatch_conflicts(const cJSON *cli_dispatch, server_native_tools_cap_fn cap_fn)
+{
+   cJSON *seen = cJSON_CreateArray();
+   if (!seen)
+      return -1;
+   const cJSON *d = NULL;
+   cJSON_ArrayForEach(d, cli_dispatch)
+   {
+      if (!cJSON_IsObject(d))
+      {
+         cJSON_Delete(seen);
+         return -1;
+      }
+      const cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(d, "cmd");
+      const cJSON *jsub = cJSON_GetObjectItemCaseSensitive(d, "sub");
+      const cJSON *jmethod = cJSON_GetObjectItemCaseSensitive(d, "method");
+      const cJSON *jsmethod = cJSON_GetObjectItemCaseSensitive(d, "server_method");
+      if (!cJSON_IsString(jcmd) || !jcmd->valuestring || !jcmd->valuestring[0] ||
+          !cJSON_IsString(jmethod) || !jmethod->valuestring || !jmethod->valuestring[0])
+      {
+         cJSON_Delete(seen);
+         return -1;
+      }
+      const char *verb =
+          (cJSON_IsString(jsub) && jsub->valuestring) ? jsub->valuestring : "*";
+      const char *smethod =
+          (cJSON_IsString(jsmethod) && jsmethod->valuestring) ? jsmethod->valuestring : NULL;
+      const char *exec_mode =
+          server_native_tools_classify_execution(jmethod->valuestring, smethod, cap_fn);
+      if (append_checked_entry(seen, jcmd->valuestring, verb, jmethod->valuestring, NULL, "",
+                               "core", exec_mode) != 0)
+      {
+         cJSON_Delete(seen);
+         return -1;
+      }
+   }
+   cJSON_Delete(seen);
    return 0;
 }
 
@@ -210,9 +304,33 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       return NULL;
    }
 
-   int include_all = 0;
+   const cJSON *jprofile = cJSON_GetObjectItemCaseSensitive(req, "profile");
    const cJSON *jtier = cJSON_GetObjectItemCaseSensitive(req, "tier");
-   if (jtier)
+   const cJSON *jgroups = cJSON_GetObjectItemCaseSensitive(req, "groups");
+
+   int profile_mode = 0; /* 0 = agent (condensed 5-family), 1 = core, 2 = all */
+   if (jprofile)
+   {
+      if (!cJSON_IsString(jprofile) || !jprofile->valuestring)
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+      if (strcmp(jprofile->valuestring, "agent") == 0)
+         profile_mode = 0;
+      else if (strcmp(jprofile->valuestring, "core") == 0)
+         profile_mode = 1;
+      else if (strcmp(jprofile->valuestring, "all") == 0)
+         profile_mode = 2;
+      else
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+   }
+   else if (jtier)
    {
       if (!cJSON_IsString(jtier) || !jtier->valuestring)
       {
@@ -221,9 +339,9 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
          return NULL;
       }
       if (strcmp(jtier->valuestring, "core") == 0)
-         include_all = 0;
+         profile_mode = 1;
       else if (strcmp(jtier->valuestring, "all") == 0)
-         include_all = 1;
+         profile_mode = 2;
       else
       {
          if (http_status_out)
@@ -231,8 +349,23 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
          return NULL;
       }
    }
+   else if (jgroups)
+   {
+      /* Explicit groups without profile="agent" scans the full CLI dispatch table. */
+      profile_mode = 1;
+   }
 
-   const cJSON *jgroups = cJSON_GetObjectItemCaseSensitive(req, "groups");
+   if (jtier && jprofile)
+   {
+      if (!cJSON_IsString(jtier) || !jtier->valuestring ||
+          (strcmp(jtier->valuestring, "core") != 0 && strcmp(jtier->valuestring, "all") != 0))
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+   }
+
    if (jgroups)
    {
       if (!cJSON_IsArray(jgroups))
@@ -253,7 +386,8 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       }
    }
 
-   int limit_tokens = AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS;
+   int limit_tokens = (profile_mode == 0) ? AIMEE_NATIVE_TOOLS_AGENT_DEFAULT_TOKENS
+                                          : AIMEE_NATIVE_TOOLS_DEFAULT_TOKENS;
    const cJSON *jlimit = cJSON_GetObjectItemCaseSensitive(req, "limit_tokens");
    if (jlimit)
    {
@@ -287,60 +421,89 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       return NULL;
    }
 
+   /* Always validate the underlying dispatch table for conflicts before
+    * projecting any profile so a corrupted catalog fails closed. */
+   if (validate_dispatch_conflicts(cli_dispatch, cap_fn) != 0)
+   {
+      if (http_status_out)
+         *http_status_out = 502;
+      return NULL;
+   }
+
    cJSON *all_entries = cJSON_CreateArray();
    if (!all_entries)
       return NULL;
 
-   /* 1. Project static CLI dispatch rows joined with cli_command_defs metadata. */
-   const cJSON *d = NULL;
-   cJSON_ArrayForEach(d, cli_dispatch)
+   if (profile_mode == 0)
    {
-      if (!cJSON_IsObject(d))
-         goto fail_source;
-      const cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(d, "cmd");
-      const cJSON *jsub = cJSON_GetObjectItemCaseSensitive(d, "sub");
-      const cJSON *jmethod = cJSON_GetObjectItemCaseSensitive(d, "method");
-      const cJSON *jsmethod = cJSON_GetObjectItemCaseSensitive(d, "server_method");
-      if (!cJSON_IsString(jcmd) || !jcmd->valuestring || !jcmd->valuestring[0] ||
-          !cJSON_IsString(jmethod) || !jmethod->valuestring || !jmethod->valuestring[0])
-         goto fail_source;
-
-      const char *group = jcmd->valuestring;
-      const char *verb = (cJSON_IsString(jsub) && jsub->valuestring) ? jsub->valuestring : "";
-      const char *method = jmethod->valuestring;
-      const char *smethod =
-          (cJSON_IsString(jsmethod) && jsmethod->valuestring) ? jsmethod->valuestring : NULL;
-
-      if (!group_allowed(jgroups, group))
-         continue;
-
-      const cJSON *meta = find_command_meta(cli_commands, group);
-      const char *tier = "core";
-      int hidden = 0;
-      if (meta)
+      /* Condensed 5-family / 14-verb agent floor. */
+      for (size_t i = 0; i < sizeof(g_agent_floor) / sizeof(g_agent_floor[0]); i++)
       {
-         const cJSON *mt = cJSON_GetObjectItemCaseSensitive(meta, "tier");
-         if (cJSON_IsString(mt) && mt->valuestring)
-            tier = mt->valuestring;
-         hidden = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(meta, "hidden_default")) ? 1 : 0;
+         const agent_cli_entry_t *e = &g_agent_floor[i];
+         if (!group_allowed(jgroups, e->group))
+            continue;
+         const char *exec_mode =
+             e->force_passthrough
+                 ? "passthrough"
+                 : server_native_tools_classify_execution(e->method, NULL, cap_fn);
+         if (!include_passthrough && strcmp(exec_mode, "passthrough") == 0)
+            continue;
+         if (append_checked_entry(all_entries, e->group, e->verb, e->method, e->usage, e->summary,
+                                  "agent", exec_mode) != 0)
+            goto fail_source;
       }
-      if (hidden && !include_all && !jgroups)
-         continue;
-      if (!tier_allowed(tier, include_all))
-         continue;
+   }
+   else
+   {
+      int include_all = (profile_mode == 2);
+      const cJSON *d = NULL;
+      cJSON_ArrayForEach(d, cli_dispatch)
+      {
+         const cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(d, "cmd");
+         const cJSON *jsub = cJSON_GetObjectItemCaseSensitive(d, "sub");
+         const cJSON *jmethod = cJSON_GetObjectItemCaseSensitive(d, "method");
+         const cJSON *jsmethod = cJSON_GetObjectItemCaseSensitive(d, "server_method");
 
-      const char *exec_mode = server_native_tools_classify_execution(method, smethod, cap_fn);
-      if (!include_passthrough && strcmp(exec_mode, "passthrough") == 0)
-         continue;
+         const char *group = jcmd->valuestring;
+         const char *verb = (cJSON_IsString(jsub) && jsub->valuestring) ? jsub->valuestring : "";
+         const char *method = jmethod->valuestring;
+         const char *smethod =
+             (cJSON_IsString(jsmethod) && jsmethod->valuestring) ? jsmethod->valuestring : NULL;
 
-      char summary[160];
-      extract_summary(meta, verb, summary, sizeof(summary));
+         if (!group_allowed(jgroups, group))
+            continue;
 
-      if (append_checked_entry(all_entries, group, verb, method, summary, tier, exec_mode) != 0)
-         goto fail_source;
+         const cJSON *meta = find_command_meta(cli_commands, group);
+         const char *tier = "core";
+         int hidden = 0;
+         if (meta)
+         {
+            const cJSON *mt = cJSON_GetObjectItemCaseSensitive(meta, "tier");
+            if (cJSON_IsString(mt) && mt->valuestring)
+               tier = mt->valuestring;
+            hidden =
+                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(meta, "hidden_default")) ? 1 : 0;
+         }
+         if (hidden && !include_all && !jgroups)
+            continue;
+         if (!tier_allowed(tier, include_all))
+            continue;
+
+         const char *exec_mode = server_native_tools_classify_execution(method, smethod, cap_fn);
+         if (!include_passthrough && strcmp(exec_mode, "passthrough") == 0)
+            continue;
+
+         char usage[96];
+         char summary[160];
+         extract_usage_and_summary(meta, verb, usage, sizeof(usage), summary, sizeof(summary));
+
+         if (append_checked_entry(all_entries, group, verb, method, usage, summary, tier,
+                                  exec_mode) != 0)
+            goto fail_source;
+      }
    }
 
-   /* 2. Merge optional dynamic CLI commands from command_registry.h. */
+   /* Merge optional dynamic CLI commands from command_registry.h. */
    if (registry_commands)
    {
       if (!cJSON_IsArray(registry_commands))
@@ -370,13 +533,13 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
          if (!include_passthrough && strcmp(exec_mode, "passthrough") == 0)
             continue;
          const char *summary = (cJSON_IsString(js) && js->valuestring) ? js->valuestring : "";
-         if (append_checked_entry(all_entries, jg->valuestring, jv->valuestring, method, summary,
-                                  "core", exec_mode) != 0)
+         if (append_checked_entry(all_entries, jg->valuestring, jv->valuestring, method, NULL,
+                                  summary, "core", exec_mode) != 0)
             goto fail_source;
       }
    }
 
-   /* 3. Enforce the hard token budget strictly after full conflict validation. */
+   /* Enforce the hard token budget strictly after full conflict validation. */
    cJSON *bounded = cJSON_CreateArray();
    if (!bounded)
       goto fail_source;
@@ -413,7 +576,9 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
    cJSON_Delete(all_entries);
    all_entries = NULL;
 
-   /* 4. Compute deterministic SHA-256 digest over (generation + canonical commands JSON). */
+   const char *profile_name = (profile_mode == 0) ? "agent" : (profile_mode == 1 ? "core" : "all");
+
+   /* Deterministic SHA-256 digest over (profile + generation + canonical commands JSON). */
    char *cmds_wire = cJSON_PrintUnformatted(bounded);
    if (!cmds_wire)
    {
@@ -421,7 +586,7 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       return NULL;
    }
    size_t cmds_len = strlen(cmds_wire);
-   size_t dig_cap = cmds_len + 64;
+   size_t dig_cap = cmds_len + 80;
    char *dig_input = malloc(dig_cap);
    if (!dig_input)
    {
@@ -429,7 +594,7 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       cJSON_Delete(bounded);
       return NULL;
    }
-   int dig_n = snprintf(dig_input, dig_cap, "v1:cli:%lu:%s", generation, cmds_wire);
+   int dig_n = snprintf(dig_input, dig_cap, "v1:cli:%s:%lu:%s", profile_name, generation, cmds_wire);
    free(cmds_wire);
    if (dig_n <= 0 || (size_t)dig_n >= dig_cap)
    {
@@ -458,6 +623,7 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
    }
    if (!cJSON_AddNumberToObject(out, "schema", 1) ||
        !cJSON_AddStringToObject(out, "surface", "cli") ||
+       !cJSON_AddStringToObject(out, "profile", profile_name) ||
        !cJSON_AddNumberToObject(out, "generation", (double)generation) ||
        !cJSON_AddStringToObject(out, "digest", digest) ||
        !cJSON_AddNumberToObject(out, "budget_tokens", limit_tokens) ||
