@@ -29,6 +29,52 @@ typedef struct
 } platform_peer_cred_t;
 #endif
 
+#ifdef AIMEE_WINDOWS
+#include <ouroboros/platform/ipc.h>
+
+static inline int platform_ipc_listen(const char *path, int backlog)
+{
+   return ouro_ipc_listen(path, backlog);
+}
+
+static inline int platform_ipc_accept(int listen_fd)
+{
+   return ouro_ipc_accept(listen_fd);
+}
+
+static inline int platform_ipc_connect(const char *path, int timeout_ms)
+{
+   return ouro_ipc_connect(path, timeout_ms);
+}
+
+static inline int platform_ipc_probe(const char *path)
+{
+   return ouro_ipc_probe(path);
+}
+
+static inline void platform_ipc_close(int fd)
+{
+   ouro_ipc_close(fd);
+}
+
+static inline int platform_ipc_peer_cred(int fd, platform_peer_cred_t *out)
+{
+   if (!out)
+      return -1;
+   ouro_peer_cred_t cred;
+   if (ouro_ipc_peer_cred(fd, &cred) != 0)
+      return -1;
+   out->pid = cred.pid;
+   out->uid = cred.uid;
+   out->gid = cred.gid;
+   return 0;
+}
+
+static inline void platform_ipc_cleanup_stale(const char *path)
+{
+   ouro_ipc_cleanup_stale(path);
+}
+#else
 /* Create a listening IPC endpoint at |path|.
  * On POSIX: creates a Unix domain socket.
  * On Windows: creates a named pipe (future).
@@ -57,5 +103,6 @@ int platform_ipc_peer_cred(int fd, platform_peer_cred_t *out);
 
 /* Check if a socket file exists and remove it if stale. */
 void platform_ipc_cleanup_stale(const char *path);
+#endif
 
 #endif /* DEC_PLATFORM_IPC_H */

@@ -10,9 +10,18 @@
 #include "platform.h"
 #include <stddef.h>
 
+#ifdef AIMEE_WINDOWS
+#include <ouroboros/platform/random.h>
+
+static inline int platform_random_bytes(void *buf, size_t len)
+{
+   return ouro_random_bytes(buf, len);
+}
+#else
 /* Fill |buf| with |len| cryptographically random bytes.
  * Returns 0 on success, -1 on error. */
 int platform_random_bytes(void *buf, size_t len);
+#endif
 
 /* Generate a hex-encoded random string of |hex_len| characters (must be even).
  * |out| must have room for hex_len + 1 bytes.
