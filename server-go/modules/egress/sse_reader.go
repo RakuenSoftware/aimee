@@ -1,3 +1,4 @@
+// Bounded streaming Server-Sent Events (SSE) reader and same-origin endpoint resolver.
 package egress
 
 import (
