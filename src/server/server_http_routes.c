@@ -1648,6 +1648,7 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/kb/search", NULL, RM_EXACT, NULL, CAP_INDEX_READ, rh_kb_search},
     {"POST", "/v1/memory/recall", NULL, RM_EXACT, "memory.recall", 0, rh_memory_recall},
     {"POST", "/v1/native/primitive", NULL, RM_EXACT, NULL, CAP_MEMORY_READ, rh_native_primitive},
+    {"POST", "/v1/native/tools", NULL, RM_EXACT, NULL, CAP_SESSION_READ, rh_native_tools},
     {"POST", "/v1/notes/search", NULL, RM_EXACT, NULL, CAP_SESSION_READ, rh_notes_search},
 
     /* Memory read family (hub-migration P1), dispatch-backed; caps derived from

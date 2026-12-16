@@ -10,6 +10,7 @@
 #include "cli_dispatch_defs.h" /* cmd/verb -> method rows, served alongside it */
 #include "cli_marshal_defs.h"  /* which methods need no request body */
 #include "cli_argspec_defs.h"  /* how words after the command become fields */
+#include "server_native_tools.h"
 #include "server_http.h"
 #include "server.h"         /* CAP_* / CAPS_* capability bits, server_capability_for_method */
 #include "server_conn_io.h" /* transport-aware fd I/O (native-TLS phase 1) */
@@ -1331,6 +1332,66 @@ int rh_cli_manifest(const route_req_t *rq, char *resp, int cap)
    cJSON_Delete(root);
    if (n <= 0 || n >= cap)
       return err_json(resp, cap, 500, "cli manifest too large");
+   return 200;
+}
+
+/* POST /v1/native/tools -- export a 16k-budgeted, CLI-surface Native Tool Bank
+ * for aimee-native model plugins (Radiance + vLLM). No MCP dependency: derives
+ * directly from cli_command_defs, cli_dispatch_defs, command_registry.h, and
+ * server_capability_for_method(). */
+int rh_native_tools(const route_req_t *rq, char *resp, int cap)
+{
+   cJSON *body = rq->body ? cJSON_Parse(rq->body) : NULL;
+   if (!cJSON_IsObject(body))
+   {
+      cJSON_Delete(body);
+      return err_json(resp, cap, 400, "native tools requires a JSON object");
+   }
+
+   aimee_module_commands_refresh(2000);
+   cJSON *commands = cli_command_defs_to_json();
+   cJSON *dispatch = cli_dispatch_defs_to_json();
+   cJSON *reg_cmds = cJSON_CreateArray();
+   if (reg_cmds)
+   {
+      for (size_t i = 0; i < aimee_command_count(); i++)
+      {
+         const aimee_command_t *c = aimee_command_at(i);
+         if (!c || !(c->surfaces & AIMEE_SURFACE_CLI))
+            continue;
+         cJSON *row = cJSON_CreateObject();
+         if (!row)
+            continue;
+         cJSON_AddStringToObject(row, "group", c->group ? c->group : "");
+         cJSON_AddStringToObject(row, "verb", c->verb ? c->verb : "");
+         if (c->summary && c->summary[0])
+            cJSON_AddStringToObject(row, "summary", c->summary);
+         cJSON_AddItemToArray(reg_cmds, row);
+      }
+   }
+
+   int status = 502;
+   cJSON *out = server_native_tools_project(commands, dispatch, reg_cmds, body,
+                                            aimee_command_registry_generation(),
+                                            server_capability_for_method, &status);
+   cJSON_Delete(body);
+   cJSON_Delete(commands);
+   cJSON_Delete(dispatch);
+   cJSON_Delete(reg_cmds);
+
+   if (!out)
+      return err_json(resp, cap, status == 400 ? 400 : 502,
+                      status == 400 ? "invalid native tools request" : "native tools unavailable");
+
+   char *wire = cJSON_PrintUnformatted(out);
+   cJSON_Delete(out);
+   if (!wire || (int)strlen(wire) >= cap)
+   {
+      free(wire);
+      return err_json(resp, cap, 502, "native tools response too large");
+   }
+   snprintf(resp, (size_t)cap, "%s", wire);
+   free(wire);
    return 200;
 }
 
