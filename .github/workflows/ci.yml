@@ -718,7 +718,7 @@ jobs:
         # the unified embedding column type) and the contrib modules incl. pg_trgm
         # (the memories_code_fts trigram index); postgres:*-alpine shipped neither.
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -870,7 +870,7 @@ jobs:
         # required check. max_connections is raised because each of the parallel
         # test processes opens its own clone AND a provider-managed connection pool.
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -984,7 +984,7 @@ jobs:
           cache-dependency-path: server-go/go.sum
       - name: Start Postgres (pgvector) with pull retry
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -1278,7 +1278,7 @@ jobs:
         # ship. A container has no postgres OS account and no peer socket, which is
         # why the harness takes AIMEE_TEST_PG_SUPERUSER_URL.
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -1332,7 +1332,7 @@ jobs:
           docker run --rm --network host --ulimit memlock=-1 \
             -e AIMEE_TEST_PG_SUPERUSER_URL=postgres://aimee:aimee@127.0.0.1:5432/aimee_mint_ci \
             -v "$PWD:/src" -v /tmp/mint-job.sh:/tmp/mint-job.sh:ro \
-            ubuntu:24.04 bash /tmp/mint-job.sh
+            mirror.gcr.io/library/ubuntu:24.04 bash /tmp/mint-job.sh
 
   # The live authorization rigs: write-tier enforcement, PAM login, the §11
   # residual criteria, and the OIDC login against a real identity provider.
@@ -1355,7 +1355,7 @@ jobs:
         uses: ./.github/actions/install-audit-sqlite
       - name: Start Postgres (pgvector) with pull retry
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -1523,7 +1523,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Start Postgres (pgvector) with pull retry
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -1593,7 +1593,7 @@ jobs:
       # fail a required check for a reason that has nothing to do with the code.
       - name: Start Postgres (pgvector) with pull retry
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
@@ -1997,7 +1997,20 @@ jobs:
       AIMEE_POSTGRES_STORAGE: ${{ matrix.storage }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      # The legs load the application, PostgreSQL and embedder images and then
+      - name: Configure Docker Hub mirror
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path('/etc/docker/daemon.json')
+          cfg = json.loads(p.read_text()) if p.exists() and p.read_text().strip() else {}
+          mirrors = cfg.get('registry-mirrors', [])
+          if 'https://mirror.gcr.io' not in mirrors:
+              mirrors.insert(0, 'https://mirror.gcr.io')
+          cfg['registry-mirrors'] = mirrors
+          pathlib.Path('/tmp/daemon.json').write_text(json.dumps(cfg, indent=2) + '\n')
+          PY
+          sudo mv /tmp/daemon.json /etc/docker/daemon.json
+          sudo systemctl restart docker
       # boot a KB and a Server stack; T2-luks ran the runner down to 2 MB free
       # and the Server never became healthy. Drop toolchains this job never
       # uses, and print free space so a disk shortfall names itself.
@@ -2136,7 +2149,7 @@ jobs:
         uses: ./.github/actions/install-audit-sqlite
       - name: Start Postgres (pgvector) with pull retry
         run: |
-          img=pgvector/pgvector:pg18
+          img=mirror.gcr.io/pgvector/pgvector:pg18
           for attempt in 1 2 3 4 5; do
             docker pull "$img" && break
             echo "docker pull $img failed (attempt $attempt/5); backing off"
