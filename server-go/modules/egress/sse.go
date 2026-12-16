@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
-	ourosse "github.com/RakuenSoftware/ouroboros-ring/go/sse"
 )
 
 type SSELimits struct {
@@ -307,7 +306,7 @@ func (t *networkSSE) auth(req *http.Request) {
 }
 
 func (t *networkSSE) resolveEndpoint(value string) string {
-	return ourosse.SameOriginResolve(t.baseURL, value)
+	return sameOriginResolve(t.baseURL, value)
 }
 
 func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- string) {
@@ -321,7 +320,7 @@ func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- strin
 		default:
 		}
 	}
-	reader := ourosse.NewReader(t.body, ourosse.Limits{
+	reader := newSSEReader(t.body, sseFrameLimits{
 		MaxLineBytes:       t.limits.MaxLineBytes,
 		MaxEventBytes:      t.limits.MaxEventBytes,
 		MaxConnectionBytes: t.limits.MaxConnectionBytes,
