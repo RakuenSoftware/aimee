@@ -2425,6 +2425,15 @@
       "handler": "rh_native_primitive"
     },
     {
+      "verb": "POST",
+      "path": "/v1/native/tools",
+      "suffix": null,
+      "match": "exact",
+      "op": null,
+      "caps": "CAP_SESSION_READ",
+      "handler": "rh_native_tools"
+    },
+    {
       "verb": "GET",
       "path": "/v1/notes",
       "suffix": null,

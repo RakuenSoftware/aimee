@@ -407,8 +407,7 @@ static int validate_dispatch_conflicts(const cJSON *cli_dispatch, server_native_
          cJSON_Delete(seen);
          return -1;
       }
-      const char *verb =
-          (cJSON_IsString(jsub) && jsub->valuestring) ? jsub->valuestring : "*";
+      const char *verb = (cJSON_IsString(jsub) && jsub->valuestring) ? jsub->valuestring : "*";
       const char *smethod =
           (cJSON_IsString(jsmethod) && jsmethod->valuestring) ? jsmethod->valuestring : NULL;
       const char *exec_mode =
@@ -617,9 +616,8 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
          if (!group_allowed(jgroups, e->group))
             continue;
          const char *exec_mode =
-             e->force_passthrough
-                 ? "passthrough"
-                 : server_native_tools_classify_execution(e->method, NULL, cap_fn);
+             e->force_passthrough ? "passthrough"
+                                  : server_native_tools_classify_execution(e->method, NULL, cap_fn);
          if (!include_passthrough && strcmp(exec_mode, "passthrough") == 0)
             continue;
          if (append_checked_entry(all_entries, e->group, e->verb, e->method, e->usage, e->summary,
@@ -655,8 +653,7 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
             const cJSON *mt = cJSON_GetObjectItemCaseSensitive(meta, "tier");
             if (cJSON_IsString(mt) && mt->valuestring)
                tier = mt->valuestring;
-            hidden =
-                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(meta, "hidden_default")) ? 1 : 0;
+            hidden = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(meta, "hidden_default")) ? 1 : 0;
          }
          if (hidden && !include_all && !jgroups)
             continue;
@@ -690,8 +687,8 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
          const cJSON *jg = cJSON_GetObjectItemCaseSensitive(r, "group");
          const cJSON *jv = cJSON_GetObjectItemCaseSensitive(r, "verb");
          const cJSON *js = cJSON_GetObjectItemCaseSensitive(r, "summary");
-         if (!cJSON_IsString(jg) || !jg->valuestring || !jg->valuestring[0] || !cJSON_IsString(jv) ||
-             !jv->valuestring)
+         if (!cJSON_IsString(jg) || !jg->valuestring || !jg->valuestring[0] ||
+             !cJSON_IsString(jv) || !jv->valuestring)
             goto fail_source;
          if (!group_allowed(jgroups, jg->valuestring))
             continue;
@@ -768,7 +765,8 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       cJSON_Delete(bounded);
       return NULL;
    }
-   int dig_n = snprintf(dig_input, dig_cap, "v1:cli:%s:%lu:%s", profile_name, generation, cmds_wire);
+   int dig_n =
+       snprintf(dig_input, dig_cap, "v1:cli:%s:%lu:%s", profile_name, generation, cmds_wire);
    free(cmds_wire);
    if (dig_n <= 0 || (size_t)dig_n >= dig_cap)
    {

@@ -132,9 +132,8 @@ int main(void)
 
    /* Self-correcting CLI error receipt: exact usage + typo suggestion. */
    cJSON *err_exact = server_native_format_cli_error("index", "span", "missing file", cmds);
-   assert(err_exact &&
-          strstr(cJSON_GetObjectItemCaseSensitive(err_exact, "usage")->valuestring,
-                 "aimee index span <file>") != NULL);
+   assert(err_exact && strstr(cJSON_GetObjectItemCaseSensitive(err_exact, "usage")->valuestring,
+                              "aimee index span <file>") != NULL);
    cJSON_Delete(err_exact);
 
    cJSON *err_typo = server_native_format_cli_error("index", "spna", "unknown verb", cmds);
@@ -150,9 +149,8 @@ int main(void)
       cJSON *bout =
           server_native_tools_project(cli_cmds, cli_disp, NULL, breq, 7, test_cap_lookup, &status);
       assert(bout && status == 200);
-      assert(cJSON_GetObjectItemCaseSensitive(
-                 cJSON_GetObjectItemCaseSensitive(bout, "loop_policy"),
-                 "native_bank_budget_tokens")
+      assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(bout, "loop_policy"),
+                                              "native_bank_budget_tokens")
                  ->valueint == 32768);
       cJSON_Delete(bout);
       cJSON_Delete(breq);
@@ -192,9 +190,8 @@ int main(void)
    cmds = cJSON_GetObjectItemCaseSensitive(out, "commands");
    assert(find_cmd(cmds, "memory", "store") != NULL);
    const cJSON *full_span = find_cmd(cmds, "index", "span");
-   assert(full_span &&
-          strcmp(cJSON_GetObjectItemCaseSensitive(full_span, "usage")->valuestring,
-                 "<file> [start] [end]") == 0);
+   assert(full_span && strcmp(cJSON_GetObjectItemCaseSensitive(full_span, "usage")->valuestring,
+                              "<file> [start] [end]") == 0);
    cJSON_Delete(out);
    cJSON_Delete(req);
 
@@ -223,7 +220,8 @@ int main(void)
    cJSON_Delete(req);
 
    /* 7. Dynamic registry commands merge cleanly; conflicts fail closed with 502. */
-   cJSON *reg = cJSON_Parse("[{\"group\":\"custom\",\"verb\":\"read\",\"summary\":\"Read custom\"}]");
+   cJSON *reg =
+       cJSON_Parse("[{\"group\":\"custom\",\"verb\":\"read\",\"summary\":\"Read custom\"}]");
    req = cJSON_Parse("{\"groups\":[\"custom\"]}");
    out = server_native_tools_project(cli_cmds, cli_disp, reg, req, 9, test_cap_lookup, &status);
    assert(out && status == 200);
@@ -287,22 +285,24 @@ int main(void)
           "ignore https://example.com/foo.c plus MyHandlerClass",
           4);
       assert(hints && cJSON_GetArraySize(hints) == 3);
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 0), "value")
-                        ->valuestring,
-                    "server_native_tools_project") == 0);
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 1), "kind")
-                        ->valuestring,
-                    "path") == 0);
-      assert(strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 2), "value")
-                        ->valuestring,
-                    "MyHandlerClass") == 0);
+      assert(
+          strcmp(
+              cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 0), "value")->valuestring,
+              "server_native_tools_project") == 0);
+      assert(
+          strcmp(
+              cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 1), "kind")->valuestring,
+              "path") == 0);
+      assert(
+          strcmp(
+              cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hints, 2), "value")->valuestring,
+              "MyHandlerClass") == 0);
       cJSON_Delete(hints);
    }
 
    /* 11. Hybrid runtime_read loop dedup + max_hops guardrail. */
    {
-      cJSON *prior = cJSON_Parse(
-          "[{\"cmd\":\"aimee index find\",\"args\":\"[\\\"foo\\\"]\"}]");
+      cJSON *prior = cJSON_Parse("[{\"cmd\":\"aimee index find\",\"args\":\"[\\\"foo\\\"]\"}]");
       cJSON *dup = server_native_loop_check(prior, "aimee index find", "[\"foo\"]", 3);
       assert(dup && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dup, "allow")) &&
              strcmp(cJSON_GetObjectItemCaseSensitive(dup, "reason")->valuestring,

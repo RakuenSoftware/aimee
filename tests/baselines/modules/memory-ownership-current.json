@@ -2822,7 +2822,7 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "f13054dacbbfadc2fcdb21016e7a8818453ae0f626667d02fc42e3f84e95ddc1",
+      "sha256": "c5d19fa9c899d38288ad4c9b59fb801f3af73fe3bb45fc438ce304343d05c081",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
       "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
       "source_revisions": [
@@ -3934,10 +3934,10 @@
         "AIMEE_MEMORY_HEALTH_ENABLED",
         "memory_stats"
       ],
-      "sha256": "c2b7248e780ebb6ca0720ab2574537868f91790e4d387f1a70599af1f015373f",
+      "sha256": "1c0bb035160fb41e0e900ff9f62f54ce12b79e3f4afaa07865c61e1a8204be0c",
       "inputs": {
         "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
-        "api/openapi-server-v1.yaml": "776ea45f16a5ca39cbbbda464a2f93c32bfa7e28e8406677852c230687c68aaa"
+        "api/openapi-server-v1.yaml": "46b55ad6aa779dcbe2e927fa5c61f496de21394944185071dd1628fafe10a414"
       },
       "boundary_review": "2026-12-06 feat/local-code-index: reviewed only the added /index/history documentation path, a read of a published file's retained revisions by digest and size served by the aims-db memory module's code index. Regenerated with the unchanged pinned generator; the previous spec reproduces the previously pinned output exactly. Memory routes, symbols and Go ownership are unchanged.",
       "source_revisions": [

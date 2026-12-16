@@ -1243,10 +1243,9 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
    if (!(cmd->surfaces & AIMEE_SURFACE_RPC))
    {
       cJSON_Delete(args);
-      return for_model
-                 ? emit_for_model_cli_error(rq->id, 404, "command is not on the RPC surface", resp,
-                                            cap)
-                 : err_json(resp, cap, 404, "command is not on the RPC surface");
+      return for_model ? emit_for_model_cli_error(rq->id, 404, "command is not on the RPC surface",
+                                                  resp, cap)
+                       : err_json(resp, cap, 404, "command is not on the RPC surface");
    }
 
    const char *account = server_request_account();

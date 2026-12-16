@@ -7,7 +7,7 @@
  * tools, native memory, speculative prefetch, etc.) — separate from the LLM's
  * own conversation context window. Configurable per deployment; defaults to
  * 16,384 tokens and combined native usage can never exceed the configured cap. */
-#define AIMEE_NATIVE_DEFAULT_BUDGET_TOKENS     16384
+#define AIMEE_NATIVE_DEFAULT_BUDGET_TOKENS 16384
 
 /* Default cap for a single shaped runtime_read CLI tool response (tokens). */
 #define AIMEE_NATIVE_RESULT_DEFAULT_MAX_TOKENS 1024

@@ -324,8 +324,8 @@ static int looks_like_path(const char *tok)
       return 1;
    if (dot && dot > tok && dot[1] != '\0')
    {
-      static const char *const EXTS[] = {".c",  ".h",  ".go", ".py",  ".rs",  ".ts",
-                                         ".js", ".md", ".sh", ".json", ".yaml", ".toml", NULL};
+      static const char *const EXTS[] = {".c",  ".h",  ".go",   ".py",   ".rs",   ".ts", ".js",
+                                         ".md", ".sh", ".json", ".yaml", ".toml", NULL};
       for (int i = 0; EXTS[i]; i++)
       {
          if (strcmp(dot, EXTS[i]) == 0)
@@ -454,8 +454,9 @@ cJSON *server_native_loop_check(const cJSON *prior_calls, const char *cmd, const
          {
             cJSON_AddBoolToObject(out, "allow", 0);
             cJSON_AddStringToObject(out, "reason", "duplicate_call");
-            cJSON_AddStringToObject(out, "redirect",
-                                    "identical call already ran this turn; broaden query or answer directly");
+            cJSON_AddStringToObject(
+                out, "redirect",
+                "identical call already ran this turn; broaden query or answer directly");
             return out;
          }
       }

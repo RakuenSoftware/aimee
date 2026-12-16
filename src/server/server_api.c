@@ -9,7 +9,6 @@
  * proxied from aimee-kb via kb_client. */
 #include "server_http.h"
 #include "server_native_primitive.h"
-#include "server_native_runtime_helpers.h"
 #include "server_http_internal.h" /* request capability context */
 #include "server.h"               /* server_active_project_from_cwd */
 #pragma weak server_memory_ingest_turn
@@ -341,67 +340,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       return 400;
    }
 
-   int native_budget_tokens = AIMEE_NATIVE_DEFAULT_BUDGET_TOKENS;
-   int slot0_tokens = 0;
-   int slot1_tokens = 0;
-   int native_remaining_tokens = 0;
-   int prefetch_enabled = 1;
-   if (primitive)
-   {
-      const cJSON *jnb = cJSON_GetObjectItemCaseSensitive(req, "native_budget_tokens");
-      const cJSON *js0 = cJSON_GetObjectItemCaseSensitive(req, "slot0_tokens");
-      const cJSON *js1 = cJSON_GetObjectItemCaseSensitive(req, "slot1_tokens");
-      const cJSON *jpf = cJSON_GetObjectItemCaseSensitive(req, "prefetch");
-      if (jnb)
-      {
-         if (!cJSON_IsNumber(jnb) || jnb->valuedouble < 512.0 || jnb->valuedouble > 262144.0)
-         {
-            cJSON_Delete(req);
-            snprintf(resp, (size_t)cap,
-                     "{\"error\":{\"message\":\"invalid native_budget_tokens\","
-                     "\"type\":\"invalid_request_error\"}}");
-            return 400;
-         }
-         native_budget_tokens = (int)jnb->valuedouble;
-      }
-      if (js0)
-      {
-         if (!cJSON_IsNumber(js0) || js0->valuedouble < 0.0)
-         {
-            cJSON_Delete(req);
-            snprintf(resp, (size_t)cap,
-                     "{\"error\":{\"message\":\"invalid slot0_tokens\","
-                     "\"type\":\"invalid_request_error\"}}");
-            return 400;
-         }
-         slot0_tokens = (int)js0->valuedouble;
-      }
-      if (js1)
-      {
-         if (!cJSON_IsNumber(js1) || js1->valuedouble < 0.0)
-         {
-            cJSON_Delete(req);
-            snprintf(resp, (size_t)cap,
-                     "{\"error\":{\"message\":\"invalid slot1_tokens\","
-                     "\"type\":\"invalid_request_error\"}}");
-            return 400;
-         }
-         slot1_tokens = (int)js1->valuedouble;
-      }
-      if (jpf && cJSON_IsBool(jpf))
-         prefetch_enabled = cJSON_IsTrue(jpf) ? 1 : 0;
-
-      if (!server_native_budget_check(native_budget_tokens, slot0_tokens, slot1_tokens,
-                                      limit_tokens, 0, &native_remaining_tokens))
-      {
-         cJSON_Delete(req);
-         snprintf(resp, (size_t)cap,
-                  "{\"error\":{\"message\":\"combined aimee-native slots exceed configured "
-                  "native_budget_tokens\",\"type\":\"invalid_request_error\"}}");
-         return 400;
-      }
-   }
-
    if (primitive && (primitive_store == 0 || primitive_store == 2))
    {
       char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
@@ -473,8 +411,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
             free(kj);
          }
       }
-      cJSON *prefetch_hints =
-          (prefetch_enabled && hint[0]) ? server_native_extract_prefetch_hints(hint, 4) : NULL;
       cJSON_Delete(req);
 
       cJSON *rows = kb_rows ? server_native_primitive_merge_rows(user_rows, kb_rows) : user_rows;
@@ -492,20 +428,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          cJSON_AddNumberToObject(out, "schema", 1);
          cJSON_AddItemToObject(out, "records", rows);
          rows = NULL;
-         cJSON *nb = cJSON_AddObjectToObject(out, "native_budget");
-         if (nb)
-         {
-            cJSON_AddNumberToObject(nb, "configured_tokens", native_budget_tokens);
-            cJSON_AddNumberToObject(nb, "slot0_tokens", slot0_tokens);
-            cJSON_AddNumberToObject(nb, "slot1_tokens", slot1_tokens);
-            cJSON_AddNumberToObject(nb, "slot2_budget_tokens", limit_tokens);
-            cJSON_AddNumberToObject(nb, "remaining_tokens", native_remaining_tokens);
-         }
-         if (prefetch_hints && cJSON_GetArraySize(prefetch_hints) > 0)
-         {
-            cJSON_AddItemToObject(out, "prefetch_hints", prefetch_hints);
-            prefetch_hints = NULL;
-         }
          char *wire = cJSON_PrintUnformatted(out);
          if (wire && strlen(wire) < (size_t)cap)
             snprintf(resp, (size_t)cap, "%s", wire);
@@ -513,7 +435,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
             valid = 0;
          free(wire);
       }
-      cJSON_Delete(prefetch_hints);
       cJSON_Delete(rows);
       cJSON_Delete(out);
       if (!valid)

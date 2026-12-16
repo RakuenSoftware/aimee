@@ -845,6 +845,7 @@ $(TESTPREFIX)/unit-test-server-native-replay: $(OBJDIR)/tests/test_server_native
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-tool-admission
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-runtime
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-launch
+TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-tools
 $(TESTPREFIX)/unit-test-server-native-launch: $(OBJDIR)/tests/test_server_native_launch.o \
     $(OBJDIR)/server/server_native_launch.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
@@ -5624,7 +5625,6 @@ $(TESTPREFIX)/unit-test-server-native-primitive: $(OBJDIR)/tests/test_server_nat
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Model-neutral CLI projection for the Native Tool Bank + runtime helpers.
-TEST_TARGETS += $(TESTPREFIX)/unit-test-server-native-tools
 $(TESTPREFIX)/unit-test-server-native-tools: $(OBJDIR)/tests/test_server_native_tools.o $(OBJDIR)/server/server_native_tools.o $(OBJDIR)/server/server_native_runtime_helpers.o $(OBJDIR)/server/cli_command_defs.o $(OBJDIR)/server/cli_dispatch_defs.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CODEC_LIB) $(EXTRA_L_FLAGS) -lcrypto
 
