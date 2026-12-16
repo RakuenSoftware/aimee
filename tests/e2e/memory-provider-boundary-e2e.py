@@ -459,14 +459,14 @@ def inside(output, budget_benchmark=False):
             for name, path, body in outage_cases:
                 before_outage = len(captures)
                 status, response = api(path, body)
-                check(name + ' paused memory owner reports explicit failure',
-                      status == (200 if body['stream'] else 503) and
-                      'unavailable' in list(strings(response)) and
-                      not any('MEMORY_BOUNDARY_OK' in text for text in strings(response)) and
-                      not any(e.get('type') in ('message_stop', 'response.completed')
-                              for e in response.get('events', [])))
-                check(name + ' paused memory owner sends zero provider requests',
-                      len(captures) == before_outage)
+                check(name + ' paused memory owner degrades gracefully without memory',
+                      status == 200 and
+                      any('MEMORY_BOUNDARY_OK' in text for text in strings(response)))
+                captured_raw = captures[-1][1] if len(captures) > before_outage else ''
+                captured_text = captured_raw.decode('utf-8', 'replace') if isinstance(captured_raw, bytes) else str(captured_raw)
+                check(name + ' paused memory owner dispatches provider request once without memory',
+                      len(captures) == before_outage + 1 and
+                      content not in captured_text)
         finally:
             os.kill(owner_pid, signal.SIGCONT)
             os.kill(owner_pid, signal.SIGTERM)
