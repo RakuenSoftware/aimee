@@ -179,12 +179,7 @@ endif()
 
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/windows/platform_ipc.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
-        ${AIMEE_SRC_DIR}/windows/platform_path.c
-        ${AIMEE_SRC_DIR}/windows/platform_process.c
-        # cli_mcp_serve mints the session id when none is published yet.
-        ${AIMEE_SRC_DIR}/windows/platform_random.c
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
@@ -202,7 +197,6 @@ elseif(APPLE)
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
-        ${AIMEE_SRC_DIR}/mac/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
