@@ -114,12 +114,22 @@ static cJSON *build_canonical_exemplars(int include_passthrough)
    {
       cJSON *e3 = cJSON_CreateObject();
       cJSON *a3 = cJSON_CreateArray();
-      cJSON_AddItemToArray(a3, cJSON_CreateString("status"));
-      cJSON_AddStringToObject(e3, "intent", "inspect or mutate repo via session git");
-      cJSON_AddStringToObject(e3, "cmd", "aimee git");
+      cJSON_AddItemToArray(a3, cJSON_CreateString("build_target_note"));
+      cJSON_AddItemToArray(a3, cJSON_CreateString("Concise durable fact or decision"));
+      cJSON_AddStringToObject(e3, "intent", "persist a durable project fact or decision");
+      cJSON_AddStringToObject(e3, "cmd", "aimee memory store");
       cJSON_AddItemToObject(e3, "args", a3);
       cJSON_AddStringToObject(e3, "execution", "passthrough");
       cJSON_AddItemToArray(arr, e3);
+
+      cJSON *e4 = cJSON_CreateObject();
+      cJSON *a4 = cJSON_CreateArray();
+      cJSON_AddItemToArray(a4, cJSON_CreateString("status"));
+      cJSON_AddStringToObject(e4, "intent", "inspect or mutate repo via session git");
+      cJSON_AddStringToObject(e4, "cmd", "aimee git");
+      cJSON_AddItemToObject(e4, "args", a4);
+      cJSON_AddStringToObject(e4, "execution", "passthrough");
+      cJSON_AddItemToArray(arr, e4);
    }
    return arr;
 }

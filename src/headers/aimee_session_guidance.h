@@ -126,7 +126,16 @@
    "narrows scope. Do not list known matching defects as optional follow-up or ask whether "       \
    "to fix them; fix and validate them before completing.\n"
 
+#define AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE                                                     \
+   "memory-store: when you establish a durable project fact, architectural decision, "             \
+   "verified root cause, user preference, or environment detail worth keeping across "             \
+   "sessions, persist it with `aimee memory store <key> \"<concise self-contained "                \
+   "fact>\"` (or the equivalent Aimee MCP capability when CLI is unavailable). "                   \
+   "Skip ephemeral command output and do not duplicate facts already in memory.\n"
+
 /* The whole standing block, in the order an agent reads it. */
-#define AIMEE_GUIDANCE_BLOCK AIMEE_GUIDANCE_EXPLORE_WITH_LINE AIMEE_GUIDANCE_FIX_SCOPE_LINE
+#define AIMEE_GUIDANCE_BLOCK                                                                       \
+   AIMEE_GUIDANCE_EXPLORE_WITH_LINE AIMEE_GUIDANCE_FIX_SCOPE_LINE                                  \
+       AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE
 
 #endif /* DEC_AIMEE_SESSION_GUIDANCE_H */
