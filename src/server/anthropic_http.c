@@ -697,6 +697,19 @@ static int messages_thinking_is_enabled(const aimee_request_t *request)
    return t && strcmp(t, "disabled") != 0;
 }
 
+static int messages_is_short_utility_request(const aimee_request_t *request)
+{
+   if (!request || messages_thinking_is_enabled(request) || request->n_tools != 0 ||
+       !request->has_max_tokens || request->max_tokens <= 0 || request->max_tokens > 512)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+      for (int j = 0; j < request->messages[i].n_blocks; j++)
+         if (request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_USE ||
+             request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_RESULT)
+            return 0;
+   return 1;
+}
+
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
                                     aimee_request_t *request, char *error, size_t capacity)
 {
@@ -726,11 +739,18 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
    }
    gateway_policy_apply_ir(request);
    router_advise_ir(request);
-   if (agent_request_append_host_policy(request, gw_ir_request_tool_system_prompt(request, NULL)) ||
-       agent_request_append_host_policy(request,
-                                        gw_ir_request_completion_system_prompt(request, NULL)))
-      return -1;
-   aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
+   /* Short non-thinking, no-tool requests (such as Claude Code's auto-mode
+    * classifier) must not have persona, memory, or host tool/completion policy
+    * injected into their prompt. */
+   if (!messages_is_short_utility_request(request))
+   {
+      if (agent_request_append_host_policy(request,
+                                           gw_ir_request_tool_system_prompt(request, NULL)) ||
+          agent_request_append_host_policy(request,
+                                           gw_ir_request_completion_system_prompt(request, NULL)))
+         return -1;
+      aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
+   }
    return aimee_ir_request_admit(request);
 }
 
