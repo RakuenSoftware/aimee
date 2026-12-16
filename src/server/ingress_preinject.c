@@ -6,6 +6,7 @@
  * THROUGH Aimee (symbol-scoped, graph-aware) instead of raw-grepping the tree.
  */
 #include "ingress_preinject.h"
+#include "memory_degraded.h"
 #include "config.h"
 #include "kb_client.h"
 #include "retrieval_outcome_bridge.h"
@@ -407,6 +408,7 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
    strcpy(scope.principal, context->principal);
    strcpy(scope.caller_subject, context->caller_subject);
    volatile int accepted = 0;
+   volatile int release_missing = 0;
    int prior_cancel;
    /* Match the existing writer style: no cancellation between a confirmed
     * reply and installing/cleaning its known ticket. Restore with cleanup live. */
@@ -436,7 +438,10 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
       }
       scope.released = ingress_command(request, 1);
       if (!scope.released)
+      {
+         release_missing = 1;
          break;
+      }
       const char *ticket = cJSON_GetStringValue(
           cJSON_GetObjectItemCaseSensitive(scope.released, "source_release_ticket"));
       if (!ticket || !ticket[0] || strcmp(scope.ticket, context->memory_source_release) ||
@@ -449,7 +454,6 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
       scope.envelope = NULL;
       accepted = 1;
    } while (0);
-   int release_missing = !scope.released;
    if (!accepted)
       ingress_deferred_cleanup(&scope);
    pthread_setcancelstate(prior_cancel, NULL);

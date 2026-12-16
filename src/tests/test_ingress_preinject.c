@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ingress_preinject.h"
+#include "server/memory_degraded.h"
 #include "cJSON.h"
 #include "config.h"
 #include "kb_client.h"

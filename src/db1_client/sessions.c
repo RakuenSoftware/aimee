@@ -26,6 +26,7 @@
  * catalog permanently one reformat apart. */
 /* clang-format off */
 #include "primary_sessions.h"
+#include "chatlog_turns.h"
 #include "db1_client/server_sessions.h"
 #include "session_paths.h"
 #include "webchat_live.h"
