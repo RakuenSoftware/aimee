@@ -11,6 +11,141 @@ static int estimate_tokens_bytes(size_t bytes)
    return (int)((bytes + 3u) / 4u);
 }
 
+char *server_native_tools_grammar_ebnf(const cJSON *commands)
+{
+   if (!cJSON_IsArray(commands) || cJSON_GetArraySize(commands) == 0)
+      return NULL;
+
+   size_t cap = 512;
+   size_t len = 0;
+   char *buf = malloc(cap);
+   if (!buf)
+      return NULL;
+
+   const char *hdr = "root ::= aimee-cmd\naimee-cmd ::= ( ";
+   size_t hlen = strlen(hdr);
+   memcpy(buf, hdr, hlen);
+   len = hlen;
+
+   int emitted = 0;
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, commands)
+   {
+      const cJSON *g = cJSON_GetObjectItemCaseSensitive(item, "group");
+      const cJSON *v = cJSON_GetObjectItemCaseSensitive(item, "verb");
+      if (!cJSON_IsString(g) || !g->valuestring || !g->valuestring[0])
+         continue;
+      const char *verb = (cJSON_IsString(v) && v->valuestring) ? v->valuestring : "";
+
+      char token[160];
+      int tn = verb[0] ? snprintf(token, sizeof(token), "%s\"%s %s\"", emitted ? " | " : "",
+                                  g->valuestring, verb)
+                       : snprintf(token, sizeof(token), "%s\"%s\"", emitted ? " | " : "",
+                                  g->valuestring);
+      if (tn <= 0 || (size_t)tn >= sizeof(token))
+      {
+         free(buf);
+         return NULL;
+      }
+      if (len + (size_t)tn + 128 > cap)
+      {
+         cap = (len + (size_t)tn + 256) * 2;
+         char *next = realloc(buf, cap);
+         if (!next)
+         {
+            free(buf);
+            return NULL;
+         }
+         buf = next;
+      }
+      memcpy(buf + len, token, (size_t)tn);
+      len += (size_t)tn;
+      emitted++;
+   }
+
+   if (emitted == 0)
+   {
+      free(buf);
+      return NULL;
+   }
+
+   const char *ftr = " ) ( \" \" args )?\nargs ::= [^\\n\\r<>]{1,512}\n";
+   size_t flen = strlen(ftr);
+   if (len + flen + 1 > cap)
+   {
+      char *next = realloc(buf, len + flen + 1);
+      if (!next)
+      {
+         free(buf);
+         return NULL;
+      }
+      buf = next;
+   }
+   memcpy(buf + len, ftr, flen + 1);
+   return buf;
+}
+
+static cJSON *build_canonical_exemplars(int include_passthrough)
+{
+   cJSON *arr = cJSON_CreateArray();
+   if (!arr)
+      return NULL;
+
+   cJSON *e1 = cJSON_CreateObject();
+   cJSON *a1 = cJSON_CreateArray();
+   cJSON_AddItemToArray(a1, cJSON_CreateString("auth token"));
+   cJSON_AddStringToObject(e1, "intent", "find code then read bounded span");
+   cJSON_AddStringToObject(e1, "cmd", "aimee index hybrid");
+   cJSON_AddItemToObject(e1, "args", a1);
+   cJSON_AddStringToObject(e1, "then", "aimee index span");
+   cJSON_AddStringToObject(e1, "execution", "runtime_read");
+   cJSON_AddItemToArray(arr, e1);
+
+   cJSON *e2 = cJSON_CreateObject();
+   cJSON *a2 = cJSON_CreateArray();
+   cJSON_AddItemToArray(a2, cJSON_CreateString("deployment target"));
+   cJSON_AddStringToObject(e2, "intent", "targeted memory lookup beyond Slot 2");
+   cJSON_AddStringToObject(e2, "cmd", "aimee memory search");
+   cJSON_AddItemToObject(e2, "args", a2);
+   cJSON_AddStringToObject(e2, "execution", "runtime_read");
+   cJSON_AddItemToArray(arr, e2);
+
+   if (include_passthrough)
+   {
+      cJSON *e3 = cJSON_CreateObject();
+      cJSON *a3 = cJSON_CreateArray();
+      cJSON_AddItemToArray(a3, cJSON_CreateString("status"));
+      cJSON_AddStringToObject(e3, "intent", "inspect or mutate repo via session git");
+      cJSON_AddStringToObject(e3, "cmd", "aimee git");
+      cJSON_AddItemToObject(e3, "args", a3);
+      cJSON_AddStringToObject(e3, "execution", "passthrough");
+      cJSON_AddItemToArray(arr, e3);
+   }
+   return arr;
+}
+
+static cJSON *build_loop_policy(int native_budget_tokens)
+{
+   cJSON *p = cJSON_CreateObject();
+   if (!p)
+      return NULL;
+   /* Combined aimee-native bank budget (default 16,384, configurable),
+    * separate from the LLM's own live conversation context window. */
+   cJSON_AddNumberToObject(p, "native_bank_budget_tokens", native_budget_tokens);
+   cJSON_AddNumberToObject(p, "max_hops", 3);
+   cJSON_AddNumberToObject(p, "max_result_tokens", 1024);
+   cJSON_AddBoolToObject(p, "dedup_identical_calls", 1);
+   cJSON_AddBoolToObject(p, "prune_completed_think", 1);
+   cJSON *stops = cJSON_AddObjectToObject(p, "stop_tokens");
+   if (stops)
+   {
+      cJSON_AddStringToObject(stops, "qwen4", "</tool_call>");
+      cJSON_AddStringToObject(stops, "qwen3_8", "</tool_call>");
+      cJSON_AddStringToObject(stops, "gemma4", "<tool_call|>");
+   }
+   return p;
+}
+
 static int is_explicit_read_method(const char *method)
 {
    if (!method || !method[0])
@@ -414,6 +549,45 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
       include_passthrough = cJSON_IsTrue(jpt) ? 1 : 0;
    }
 
+   int native_budget_tokens = 16384;
+   const cJSON *jnbud = cJSON_GetObjectItemCaseSensitive(req, "native_budget_tokens");
+   if (jnbud)
+   {
+      if (!cJSON_IsNumber(jnbud) || jnbud->valuedouble < 512.0 || jnbud->valuedouble > 262144.0)
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+      native_budget_tokens = (int)jnbud->valuedouble;
+   }
+
+   int include_grammar = (profile_mode == 0) ? 1 : 0;
+   const cJSON *jgram = cJSON_GetObjectItemCaseSensitive(req, "include_grammar");
+   if (jgram)
+   {
+      if (!cJSON_IsBool(jgram))
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+      include_grammar = cJSON_IsTrue(jgram) ? 1 : 0;
+   }
+
+   int include_exemplars = (profile_mode == 0) ? 1 : 0;
+   const cJSON *jex = cJSON_GetObjectItemCaseSensitive(req, "include_exemplars");
+   if (jex)
+   {
+      if (!cJSON_IsBool(jex))
+      {
+         if (http_status_out)
+            *http_status_out = 400;
+         return NULL;
+      }
+      include_exemplars = cJSON_IsTrue(jex) ? 1 : 0;
+   }
+
    if (!cJSON_IsArray(cli_dispatch))
    {
       if (http_status_out)
@@ -633,6 +807,28 @@ cJSON *server_native_tools_project(const cJSON *cli_commands, const cJSON *cli_d
    {
       cJSON_Delete(out);
       return NULL;
+   }
+
+   cJSON *policy = build_loop_policy(native_budget_tokens);
+   if (policy)
+      cJSON_AddItemToObject(out, "loop_policy", policy);
+
+   if (include_exemplars)
+   {
+      cJSON *ex = build_canonical_exemplars(include_passthrough);
+      if (ex)
+         cJSON_AddItemToObject(out, "exemplars", ex);
+   }
+
+   if (include_grammar)
+   {
+      const cJSON *out_cmds = cJSON_GetObjectItemCaseSensitive(out, "commands");
+      char *ebnf = server_native_tools_grammar_ebnf(out_cmds);
+      if (ebnf)
+      {
+         cJSON_AddStringToObject(out, "grammar_ebnf", ebnf);
+         free(ebnf);
+      }
    }
 
    if (http_status_out)

@@ -27,6 +27,12 @@ typedef uint32_t (*server_native_tools_cap_fn)(const char *method);
 const char *server_native_tools_classify_execution(const char *method, const char *server_method,
                                                    server_native_tools_cap_fn cap_fn);
 
+/* Build a deterministic EBNF/GBNF grammar string constraining `aimee_cli`
+ * commands strictly to the projected `commands` array (for triggered/lazy
+ * constrained decoding after `<tool_call>` / `<|tool_call>` in Radiance +
+ * vLLM). Caller frees the returned string. Returns NULL on empty/invalid input. */
+char *server_native_tools_grammar_ebnf(const cJSON *commands);
+
 /* Project Aimee's CLI command catalogue (`cli_commands`, `cli_dispatch`, and
  * optional dynamic `registry_commands` from command_registry.h) into a compact,
  * SHA-256-digested, generation-stamped Native CLI Tool Bank bounded to
@@ -36,8 +42,10 @@ const char *server_native_tools_classify_execution(const char *method, const cha
  *   - profile: "agent" (default when tier/groups omitted), "core", or "all"
  *   - tier: "core" or "all" (legacy/explicit selector; implies profile=tier)
  *   - groups: string[] filter (implies full scan of those groups unless profile="agent")
- *   - limit_tokens: int in [1, 2048] (default 512 for "agent", 1536 otherwise)
+ *   - limit_tokens: int in [1, 2048] (default 768 for "agent", 1536 otherwise)
  *   - include_passthrough: bool (default true)
+ *   - include_grammar: bool (default true for "agent", false otherwise)
+ *   - include_exemplars: bool (default true for "agent", false otherwise)
  *
  * Returns an owned cJSON response object on success (and sets *http_status_out
  * to 200), or NULL on error (setting *http_status_out to 400 on invalid
