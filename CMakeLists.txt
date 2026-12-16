@@ -179,7 +179,12 @@ endif()
 
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
+        ${AIMEE_SRC_DIR}/windows/platform_ipc.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
+        ${AIMEE_SRC_DIR}/windows/platform_path.c
+        ${AIMEE_SRC_DIR}/windows/platform_process.c
+        # cli_mcp_serve mints the session id when none is published yet.
+        ${AIMEE_SRC_DIR}/windows/platform_random.c
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
@@ -194,8 +199,10 @@ if(WIN32)
     )
 elseif(APPLE)
     set(CLIENT_SUPPORT_SRCS
+        ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
+        ${AIMEE_SRC_DIR}/mac/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
@@ -209,8 +216,10 @@ elseif(APPLE)
     )
 else()
     set(CLIENT_SUPPORT_SRCS
+        ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
+        ${AIMEE_SRC_DIR}/linux/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
@@ -240,6 +249,9 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_main.c
     ${AIMEE_SRC_DIR}/cli_agent_setup.c
     ${AIMEE_SRC_DIR}/cli_session_start.c
+    # hook_session_token_mint uses the portable hex wrapper; the platform
+    # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
+    ${AIMEE_SRC_DIR}/platform_random.c
     # cli_session_start renders the degraded-dependency notice from here; the
     # CLI links it directly, so it must be listed in BOTH build systems.
     ${AIMEE_SRC_DIR}/session_degraded_notice.c
@@ -584,6 +596,7 @@ add_library(aimee-client SHARED
     ${CLIENT_TRANSPORT_SRCS}
     ${AIMEE_SRC_DIR}/cli_chat_stream.c
     ${AIMEE_SRC_DIR}/aimee_home.c
+    ${AIMEE_SRC_DIR}/aimee_sha256.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
     ${IR_BASE_SRCS})
 target_include_directories(aimee-client PUBLIC ${AIMEE_SRC_DIR}/headers

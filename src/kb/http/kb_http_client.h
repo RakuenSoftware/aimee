@@ -1,9 +1,7 @@
-/* kb_http_client.h -- strict, one-shot, binary-safe HTTPS/1.1 client forwarded to
- * ouroboros-connection. */
+/* kb_http_client.h -- strict, one-shot, binary-safe HTTPS/1.1 client for kb egress. */
 #ifndef DEC_KB_HTTP_CLIENT_H
 #define DEC_KB_HTTP_CLIENT_H 1
 
-#include <ouroboros/connection/http_client.h>
 #include <stddef.h>
 
 #define KB_HTTP_HEADER_BLOCK_MAX    (32U * 1024U)
@@ -57,8 +55,9 @@ typedef struct
    char content_type[128];
 } kb_http_response_t;
 
+/* Callbacks execute synchronously on the exchange thread. They must not block,
+ * retain borrowed pointers, or re-enter the exchange; return promptly. */
 typedef kb_http_gate_t (*kb_http_headers_fn)(const kb_http_response_t *response, void *context);
-
 typedef enum
 {
    KB_HTTP_BODY_CONTINUE = 0,
@@ -70,7 +69,7 @@ typedef kb_http_body_action_t (*kb_http_body_fn)(const unsigned char *bytes, siz
 
 typedef struct
 {
-   const char *authority;
+   const char *authority; /* DNS destination, Host, SNI, and verification name; port is 443. */
    const char *method;
    const char *target;
    const kb_http_header_t *headers;
@@ -80,76 +79,50 @@ typedef struct
    size_t response_body_max;
    int connect_timeout_ms;
    int total_timeout_ms;
+   /* Deliver the response body even when the status is not 2xx.
+    *
+    * OFF BY DEFAULT, and that default is the right one: for ordinary egress an error
+    * body is attacker-influenced content nobody reads, so the parser discards it
+    * rather than buffering it.
+    *
+    * The exception is a protocol where the error body IS the protocol. RFC 6749 §5.2
+    * specifies the OAuth token endpoint's failure as a 400 carrying
+    * {"error":"invalid_grant", ...}; discarding it leaves a caller unable to tell "the
+    * IdP rejected this code" from "the IdP sent us something unparseable". Set only by
+    * the token exchange, and found to be necessary by running against a real
+    * identity provider — the discard silently made that distinction unreachable. */
    int deliver_error_body;
 } kb_http_request_t;
 
-_Static_assert(sizeof(kb_http_header_t) == sizeof(ouro_http_header_t), "http_header layout");
-_Static_assert(sizeof(kb_http_response_t) == sizeof(ouro_http_response_t), "http_response layout");
-_Static_assert(sizeof(kb_http_request_t) == sizeof(ouro_http_request_t), "http_request layout");
+/* Pure request validation used by exchange and focused tests. */
+kb_http_result_t kb_http_request_validate(const kb_http_request_t *request);
 
+/* Opaque strict response parser. Exposed so framing can be exhaustively tested without I/O.
+ * feed returns KB_HTTP_MORE until EOF, or a terminal error/abort. finish_eof succeeds only
+ * after exact Content-Length or the complete zero-chunk + empty-trailer terminator. */
 typedef struct kb_http_response_parser kb_http_response_parser_t;
+/* Opt the parser into delivering a non-2xx body (see
+ * kb_http_request_t.deliver_error_body). Set by kb_http_tls_exchange from the
+ * request; exposed so the framing tests can exercise both settings without I/O. */
+void kb_http_response_parser_deliver_error_body(kb_http_response_parser_t *parser, int deliver);
 
-static inline kb_http_result_t kb_http_request_validate(const kb_http_request_t *request)
-{
-   return (kb_http_result_t)ouro_http_request_validate((const ouro_http_request_t *)request);
-}
+kb_http_result_t kb_http_response_parser_init(kb_http_response_parser_t **parser, size_t body_max,
+                                              kb_http_headers_fn headers_cb,
+                                              kb_http_body_fn body_cb, void *context);
+kb_http_result_t kb_http_response_parser_feed(kb_http_response_parser_t *parser,
+                                              const unsigned char *bytes, size_t length);
+kb_http_result_t kb_http_response_parser_finish_eof(kb_http_response_parser_t *parser);
+void kb_http_response_parser_free(kb_http_response_parser_t **parser);
 
-static inline void kb_http_response_parser_deliver_error_body(kb_http_response_parser_t *parser,
-                                                              int deliver)
-{
-   ouro_http_response_parser_deliver_error_body((ouro_http_response_parser_t *)parser, deliver);
-}
+/* Performs exactly one HTTPS POST exchange. `response` is zero on every failure. */
+kb_http_result_t kb_http_tls_exchange(const kb_http_request_t *request,
+                                      kb_http_response_t *response, kb_http_headers_fn headers_cb,
+                                      kb_http_body_fn body_cb, void *context);
 
-static inline kb_http_result_t kb_http_response_parser_init(kb_http_response_parser_t **parser,
-                                                            size_t body_max,
-                                                            kb_http_headers_fn headers_cb,
-                                                            kb_http_body_fn body_cb, void *context)
-{
-   return (kb_http_result_t)ouro_http_response_parser_init(
-       (ouro_http_response_parser_t **)parser, body_max, (ouro_http_headers_fn)headers_cb,
-       (ouro_http_body_fn)body_cb, context);
-}
-
-static inline kb_http_result_t kb_http_response_parser_feed(kb_http_response_parser_t *parser,
-                                                            const unsigned char *bytes,
-                                                            size_t length)
-{
-   return (kb_http_result_t)ouro_http_response_parser_feed((ouro_http_response_parser_t *)parser,
-                                                           bytes, length);
-}
-
-static inline kb_http_result_t kb_http_response_parser_finish_eof(kb_http_response_parser_t *parser)
-{
-   return (kb_http_result_t)ouro_http_response_parser_finish_eof(
-       (ouro_http_response_parser_t *)parser);
-}
-
-static inline void kb_http_response_parser_free(kb_http_response_parser_t **parser)
-{
-   ouro_http_response_parser_free((ouro_http_response_parser_t **)parser);
-}
-
-static inline kb_http_result_t kb_http_tls_exchange(const kb_http_request_t *request,
-                                                    kb_http_response_t *response,
-                                                    kb_http_headers_fn headers_cb,
-                                                    kb_http_body_fn body_cb, void *context)
-{
-   ouro_http_client_set_resolver_helper("aimee-kb-resolver");
-   return (kb_http_result_t)ouro_http_tls_exchange(
-       (const ouro_http_request_t *)request, (ouro_http_response_t *)response,
-       (ouro_http_headers_fn)headers_cb, (ouro_http_body_fn)body_cb, context);
-}
-
+/* Private, hidden implementation test hooks.  These are not production ABI. */
 #ifdef KB_HTTP_CLIENT_TESTING
-static inline int kb_http_client_test__nosigpipe_bio_write(int fd)
-{
-   return ouro_http_client_nosigpipe_bio_write(fd);
-}
-
-static inline int kb_http_client_test__nosigpipe_ssl_fd(int fd)
-{
-   return ouro_http_client_nosigpipe_ssl_fd(fd);
-}
+int kb_http_client_test__nosigpipe_bio_write(int fd);
+int kb_http_client_test__nosigpipe_ssl_fd(int fd);
 #endif
 
 #endif
