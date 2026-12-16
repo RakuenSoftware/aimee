@@ -1998,6 +1998,7 @@ jobs:
       AIMEE_APPLICATION_IMAGE: aimee:e2e
       AIMEE_POSTGRES_IMAGE: aimee-postgres:e2e
       AIMEE_POSTGRES_STORAGE: ${{ matrix.storage }}
+      AIMEE_QDRANT_IMAGE: mirror.gcr.io/qdrant/qdrant:v1.19.2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Configure Docker Hub mirror
@@ -2014,6 +2015,8 @@ jobs:
           PY
           sudo mv /tmp/daemon.json /etc/docker/daemon.json
           sudo systemctl restart docker
+          docker pull mirror.gcr.io/library/postgres:18-bookworm
+          docker tag mirror.gcr.io/library/postgres:18-bookworm postgres:18-bookworm
       # boot a KB and a Server stack; T2-luks ran the runner down to 2 MB free
       # and the Server never became healthy. Drop toolchains this job never
       # uses, and print free space so a disk shortfall names itself.
