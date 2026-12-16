@@ -1593,10 +1593,13 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    dstr_init(&text);
    snprintf(path, sizeof path, "%s/.config/opencode/plugins/aimee-worktrees.js", tmpdir);
    assert(dstr_read_file(&text, path) == 0);
+   assert(strstr(dstr_cstr(&text), "export default") != NULL);
+   assert(strstr(dstr_cstr(&text), "id: 'aimee-worktrees'") != NULL);
+   assert(strstr(dstr_cstr(&text), "async setup(ctx)") != NULL);
    assert(strstr(dstr_cstr(&text), "session.created") != NULL);
    assert(strstr(dstr_cstr(&text), "session.deleted") != NULL);
    assert(strstr(dstr_cstr(&text), "session-end") != NULL);
-   assert(strstr(dstr_cstr(&text), "tool.execute.before") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.tool.hook('execute.before'") != NULL);
    assert(strstr(dstr_cstr(&text), "attention-guard") != NULL);
    assert(strstr(dstr_cstr(&text), "new TextEncoder().encode(JSON.stringify(payload))") != NULL);
    dstr_free(&text);
