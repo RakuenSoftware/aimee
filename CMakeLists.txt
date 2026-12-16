@@ -249,7 +249,6 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_main.c
     ${AIMEE_SRC_DIR}/cli_agent_setup.c
     ${AIMEE_SRC_DIR}/cli_session_start.c
-    ${AIMEE_SRC_DIR}/hook_session_token.c
     # hook_session_token_mint uses the portable hex wrapper; the platform
     # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
     ${AIMEE_SRC_DIR}/platform_random.c
@@ -435,8 +434,7 @@ if(NOT WIN32)
     target_sources(aimee PRIVATE
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_identity.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_manifest.c
-        ${AIMEE_SRC_DIR}/report_enrichment.c
-        ${AIMEE_SRC_DIR}/util_url.c)
+        ${AIMEE_SRC_DIR}/report_enrichment.c)
 endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}
@@ -538,11 +536,9 @@ if(AIMEE_TREESITTER)
 endif()
 find_package(ZLIB QUIET)
 if(ZLIB_FOUND)
-    target_sources(aimee PRIVATE ${AIMEE_SRC_DIR}/http_content_encoding.c)
     target_link_libraries(aimee PRIVATE Threads::Threads ZLIB::ZLIB)
 else()
     message(STATUS "zlib unavailable: building thin client without HTTP gzip")
-    target_sources(aimee PRIVATE ${AIMEE_SRC_DIR}/http_content_encoding_stub.c)
     target_link_libraries(aimee PRIVATE Threads::Threads)
 endif()
 if(NOT WIN32)
