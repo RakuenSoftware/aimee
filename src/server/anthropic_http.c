@@ -704,8 +704,8 @@ static int messages_is_short_utility_request(const aimee_request_t *request)
       return 0;
    for (int i = 0; i < request->n_messages; i++)
       for (int j = 0; j < request->messages[i].n_blocks; j++)
-         if (request->messages[i].blocks[j].kind == AIMEE_BLK_TOOL_USE ||
-             request->messages[i].blocks[j].kind == AIMEE_BLK_TOOL_RESULT)
+         if (request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_USE ||
+             request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_RESULT)
             return 0;
    return 1;
 }
