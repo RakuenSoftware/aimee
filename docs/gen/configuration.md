@@ -755,6 +755,7 @@ Beyond the config store, aimee reads a few standalone JSON/policy files (paths u
 | `price_out_per_mtok` | Output price, USD per million tokens. Overrides the catalog price. |
 | `primary_only` | Restrict this agent to primary sessions; do not use it for delegates. |
 | `provider` | Provider name. |
+| `reasoning_effort` | Default reasoning effort when a request omits effort (none, minimal, low, medium, high, xhigh, max). |
 | `recommended_sampling` | Provider-recommended sampling parameters. |
 | `reconnect_delay` | Delay between reconnects (ms). |
 | `registration` | Name of the provider registration this agent was expanded from. Set automatically; used to prefer same-provider peers during fallback. |

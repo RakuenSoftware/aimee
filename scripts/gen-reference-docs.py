@@ -1502,6 +1502,7 @@ AGENT_FIELD_DESC = {
     "is_server_hosted": "Whether the provider session is hosted by the aimee server.",
     "primary_only": "Restrict this agent to primary sessions; do not use it for delegates.",
     "native_memory": "Use Aimee native memory (prioritizing persona/role in the native bank and omitting them from prompts).",
+    "reasoning_effort": "Default reasoning effort when a request omits effort (none, minimal, low, medium, high, xhigh, max).",
     "cli_idle_timeout_ms": "Idle timeout (ms) for a CLI agent.",
     "ssh_entry": "SSH entry point (ssh backend).",
     "ssh_key": "SSH key path (ssh backend).",
