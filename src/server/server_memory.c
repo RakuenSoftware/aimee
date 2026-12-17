@@ -3,6 +3,10 @@
 #include "aimee.h"
 #include "server.h"
 #include "server_native_primitive.h"
+#pragma weak server_code_index_recall_enter
+#pragma weak server_code_index_recall_leave
+extern void server_code_index_recall_enter(void);
+extern void server_code_index_recall_leave(void);
 #include "server_internal.h"
 #include "server_error_kind.h"
 #include "headers/module_commands.h"
@@ -947,8 +951,12 @@ static char *user_memory_recall_json(const char *hint, int limit_tokens, int ses
    if (native_bytes)
       cJSON_AddNumberToObject(request, "native_context_bytes", (double)*native_bytes);
    cJSON_AddBoolToObject(request, "session_start", session_start != 0);
+   if (server_code_index_recall_enter)
+      server_code_index_recall_enter();
    cJSON *response = server_invoke_module_caller_operation(
        "memory.runtime", "personal-recall", request, "user memory module unavailable");
+   if (server_code_index_recall_leave)
+      server_code_index_recall_leave();
    cJSON_Delete(request);
    const char *body = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "json"));
    char *json = body ? strdup(body) : NULL;

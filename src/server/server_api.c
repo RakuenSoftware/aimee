@@ -259,6 +259,29 @@ static int kb_search_handler(const char *body, char *resp, int cap)
    return 200;
 }
 
+static char *recall_user_memory_with_retry(const char *hint, int limit_tokens, int session_start,
+                                           int *status_out)
+{
+   static const useconds_t kBackoffUs[] = {200000, 400000};
+   char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
+   int status = local ? server_http_declared_status(local) : 502;
+   for (size_t i = 0; i < sizeof(kBackoffUs) / sizeof(kBackoffUs[0]); ++i)
+   {
+      if (local && (status == 200 || strstr(local, "user memory request refused") == NULL))
+         break;
+      /* Snapshot churn during concurrent background ingestion can cause
+       * aimee-memory to refuse a selection pass transiently. Retry with
+       * backoff while the recall gate holds off code-index writes. */
+      free(local);
+      usleep(kBackoffUs[i]);
+      local = server_user_memory_recall_json(hint, limit_tokens, session_start);
+      status = local ? server_http_declared_status(local) : 502;
+   }
+   if (status_out)
+      *status_out = status;
+   return local;
+}
+
 /* Recall from the selected memory module: personal by default, shared on an
  * explicit store=kb request. Session start does not require a task hint. */
 static int memory_recall_handler(const char *body, char *resp, int cap)
@@ -416,18 +439,9 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       }
 
       const char *effective_hint = (hint[0] || !project[0]) ? hint : project;
-      char *local = server_user_memory_recall_json(effective_hint, limit_tokens, session_start);
-      int status = local ? server_http_declared_status(local) : 502;
-      if (!local || (status != 200 && strstr(local, "user memory request refused") != NULL))
-      {
-         /* Snapshot churn during concurrent background ingestion can cause
-          * aimee-memory to refuse a selection pass transiently. Retry once
-          * after a brief pause before degrading gracefully. */
-         free(local);
-         usleep(150000);
-         local = server_user_memory_recall_json(effective_hint, limit_tokens, session_start);
-         status = local ? server_http_declared_status(local) : 502;
-      }
+      int status = 502;
+      char *local =
+          recall_user_memory_with_retry(effective_hint, limit_tokens, session_start, &status);
       if (!local)
       {
          cJSON_Delete(req);
@@ -521,7 +535,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
 
    if (!store_selection)
    {
-      char *local = server_user_memory_recall_json(hint, limit_tokens, session_start);
+      int status = 502;
+      char *local = recall_user_memory_with_retry(hint, limit_tokens, session_start, &status);
       cJSON_Delete(req);
       if (!local)
       {
@@ -529,7 +544,6 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                   "{\"status\":\"error\",\"message\":\"user memory module unavailable\"}");
          return 502;
       }
-      int status = server_http_declared_status(local);
       if (status == 200)
       {
          cJSON *env = cJSON_Parse(local);

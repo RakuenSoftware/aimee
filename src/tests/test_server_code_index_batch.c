@@ -427,6 +427,74 @@ static void test_an_unanswered_project_is_an_outage_not_a_shorter_list(void)
    g_down = NULL;
 }
 
+static atomic_int g_gate_writer_ran;
+
+static void *gate_writer_thread(void *arg)
+{
+   (void)arg;
+   code_write_gate_enter();
+   atomic_store(&g_gate_writer_ran, 1);
+   code_write_gate_leave();
+   return NULL;
+}
+
+static void test_recall_gate_and_published_state_persistence(void)
+{
+   /* A personal-recall read holds off code-index write frames until done. */
+   atomic_store(&g_gate_writer_ran, 0);
+   server_code_index_recall_enter();
+   pthread_t th;
+   assert(pthread_create(&th, NULL, gate_writer_thread, NULL) == 0);
+   usleep(80000);
+   assert(atomic_load(&g_gate_writer_ran) == 0);
+   server_code_index_recall_leave();
+   assert(pthread_join(th, NULL) == 0);
+   assert(atomic_load(&g_gate_writer_ran) == 1);
+
+   /* Published (root, sha) state persists across server restarts. */
+   const char *tmp_base = getenv("TMPDIR");
+   if (!tmp_base || !tmp_base[0])
+      tmp_base = "/tmp";
+   char tmpdir[4096];
+   snprintf(tmpdir, sizeof(tmpdir), "%s/aimee-code-idx-state-XXXXXX", tmp_base);
+   assert(mkdtemp(tmpdir) != NULL);
+   const char *prev_home = getenv("AIMEE_HOME");
+   char saved_home[4096] = "";
+   if (prev_home)
+      snprintf(saved_home, sizeof(saved_home), "%s", prev_home);
+   assert(setenv("AIMEE_HOME", tmpdir, 1) == 0);
+
+   scanned_count = 1;
+   memset(&scanned_repos[0], 0, sizeof(scanned_repos[0]));
+   snprintf(scanned_repos[0].root, sizeof(scanned_repos[0].root), "/var/lib/ws/rakuen/aimee");
+   snprintf(scanned_repos[0].sha, sizeof(scanned_repos[0].sha),
+            "0123456789abcdef0123456789abcdef01234567");
+   scanned_repos[0].published = 1;
+   code_index_state_save();
+
+   /* Simulate fresh restart: clear in-memory table and reload from disk. */
+   scanned_count = 0;
+   scanned_state_loaded = 0;
+   memset(scanned_repos, 0, sizeof(scanned_repos));
+   code_index_state_load();
+   assert(scanned_count == 1);
+   assert(scanned_repos[0].published == 1);
+   assert(scanned_repos[0].inode == 0);
+   assert(strcmp(scanned_repos[0].root, "/var/lib/ws/rakuen/aimee") == 0);
+   assert(strcmp(scanned_repos[0].sha, "0123456789abcdef0123456789abcdef01234567") == 0);
+
+   char state_file[4200];
+   snprintf(state_file, sizeof(state_file), "%s/code-index-published.tsv", tmpdir);
+   (void)unlink(state_file);
+   (void)rmdir(tmpdir);
+   if (prev_home)
+      setenv("AIMEE_HOME", saved_home, 1);
+   else
+      unsetenv("AIMEE_HOME");
+   scanned_count = 0;
+   scanned_state_loaded = 0;
+}
+
 int main(void)
 {
    test_every_file_is_staged_without_vectors();
@@ -437,7 +505,9 @@ int main(void)
    test_a_pending_delete_is_asked_again_until_done();
    test_projects_are_listed_one_project_at_a_time();
    test_an_unanswered_project_is_an_outage_not_a_shorter_list();
+   test_recall_gate_and_published_state_persistence();
    printf("server code index: batch stages source without vectors, stops on refusal or "
-          "failure; pending delete repeated; projects listed per registered project\n");
+          "failure; pending delete repeated; projects listed per registered project; "
+          "recall gate and published state persistence pass\n");
    return 0;
 }
