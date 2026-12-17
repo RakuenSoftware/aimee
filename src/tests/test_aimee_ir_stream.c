@@ -270,7 +270,7 @@ int main(void)
       assert(openai_stream_finish(&st, d, 8) == 1 && d[0].type == AIMEE_DELTA_TURN_STOP);
       cJSON_Delete(c2);
 
-      /* Explicit invalid index still fails closed. */
+      /* Explicit invalid index (negative or non-integer) still fails closed. */
       openai_stream_state_init(&st);
       cJSON *bad = cJSON_Parse("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,"
                                "\"id\":\"call_bad\",\"function\":{\"name\":\"x\"}}]}}]}");
