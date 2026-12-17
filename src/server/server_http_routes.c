@@ -477,6 +477,30 @@ static int rh_models(const route_req_t *rq, char *resp, int cap)
    (void)rq;
    return route_models(resp, cap);
 }
+static int rh_model_get(const route_req_t *rq, char *resp, int cap)
+{
+   const char *id = rq && rq->path ? rq->path + strlen("/v1/models/") : "";
+   if (!server_http_model_exists(id))
+   {
+      char msg[256];
+      snprintf(msg, sizeof(msg), "The model '%s' does not exist", id);
+      openai_format_error(resp, cap, "invalid_request_error", msg);
+      return 404;
+   }
+   cJSON *m = cJSON_CreateObject();
+   if (!m)
+      return err_json(resp, cap, 500, "oom");
+   cJSON_AddStringToObject(m, "id", id);
+   cJSON_AddStringToObject(m, "object", "model");
+   cJSON_AddStringToObject(m, "owned_by", "aimee");
+   char *s = cJSON_PrintUnformatted(m);
+   cJSON_Delete(m);
+   if (!s)
+      return err_json(resp, cap, 500, "oom");
+   int len = snprintf(resp, (size_t)cap, "%s", s);
+   free(s);
+   return (len < 0 || len >= cap) ? err_json(resp, cap, 500, "model response overflow") : 200;
+}
 static int rh_openapi(const route_req_t *rq, char *resp, int cap)
 {
    (void)rq;
@@ -1627,6 +1651,7 @@ const http_route_t g_v1_routes[] = {
     {"GET", "/v1/version", NULL, RM_EXACT, NULL, 0, rh_version},
     {"GET", "/v1/capabilities", NULL, RM_EXACT, NULL, 0, rh_capabilities},
     {"GET", "/v1/models", NULL, RM_EXACT, NULL, 0, rh_models},
+    {"GET", "/v1/models/", NULL, RM_PREFIX, NULL, 0, rh_model_get},
     {"GET", "/v1/openapi.json", NULL, RM_EXACT, NULL, 0, rh_openapi},
     /* The client's route map. Public for the same reason the OpenAPI document
      * is: it describes the surface, it grants nothing, and a client that cannot

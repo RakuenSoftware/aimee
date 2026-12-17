@@ -420,7 +420,9 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
    out->raw = cJSON_Duplicate(req, 1);
    out->model = dupstr(ostr(req, "model"));
 
-   const cJSON *mt = cJSON_GetObjectItemCaseSensitive((cJSON *)req, "max_tokens");
+   const cJSON *mt = cJSON_GetObjectItemCaseSensitive((cJSON *)req, "max_completion_tokens");
+   if (!mt || !cJSON_IsNumber(mt))
+      mt = cJSON_GetObjectItemCaseSensitive((cJSON *)req, "max_tokens");
    if (mt && cJSON_IsNumber(mt))
    {
       out->max_tokens = mt->valueint;
@@ -492,7 +494,7 @@ int openai_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, siz
       {
          const char *role = ostr(m, "role");
          const cJSON *content = cJSON_GetObjectItemCaseSensitive((cJSON *)m, "content");
-         if (leading && role && strcmp(role, "system") == 0)
+         if (leading && role && (strcmp(role, "system") == 0 || strcmp(role, "developer") == 0))
          {
             const char *s = cJSON_IsString(content) ? content->valuestring : NULL;
             int empty = s && s[strspn(s, " \t\r\n")] == '\0'; /* whitespace-only */

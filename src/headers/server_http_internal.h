@@ -53,6 +53,7 @@ void send_rate_limited(int fd, int retry_after, const char *request_id);
 void send_response(int fd, int status, const char *body, const char *request_id);
 void handle_session_events(int fd, const char *id_in, const char *request_id);
 void server_http_sse_live_run(int fd, const char *body, server_http_responses_stream_fn handler);
+void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_fn handler);
 
 extern atomic_int g_conn_live;
 extern atomic_int g_management_conn_live;
@@ -88,6 +89,7 @@ int route_health(char *resp, int cap);
 int route_ready(char *resp, int cap);
 int route_json_provider(server_http_json_provider fn, char *resp, int cap, const char *what);
 int route_models(char *resp, int cap);
+int server_http_model_exists(const char *id);
 int route_native_post(server_http_completion_fn fn, const char *body, char *resp, int cap,
                       const char *unavailable_msg);
 int route_runs_get(const char *id, char *resp, int cap);
