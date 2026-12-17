@@ -2392,6 +2392,25 @@ static int client_command_installed(const char *name)
    return 0;
 }
 
+static void client_integrations_fingerprint(char *out, size_t cap)
+{
+   const char *bin = resolved_aimee_bin_path();
+   struct stat st;
+   if (bin && bin[0] && stat(bin, &st) == 0)
+      snprintf(out, cap, "%s:%lld:%lld\n", bin, (long long)st.st_mtime, (long long)st.st_size);
+   else
+      snprintf(out, cap, "%s\n", (bin && bin[0]) ? bin : "aimee");
+}
+
+static void client_integrations_stamp_path(char *out, size_t cap)
+{
+   const char *dir = aimee_home();
+   if (dir && dir[0])
+      snprintf(out, cap, "%s/client-integrations.stamp", dir);
+   else
+      out[0] = '\0';
+}
+
 void ensure_client_integrations(void)
 {
    if (!client_integrations_allowed())
@@ -2440,4 +2459,35 @@ void ensure_client_integrations(void)
    if ((stat(hermes_dir, &st) == 0 && S_ISDIR(st.st_mode)) || client_command_installed("hermes") ||
        client_command_installed("hermes-agent"))
       ensure_hermes_worktree_integration(home);
+
+   char stamp_path[MAX_PATH_LEN];
+   client_integrations_stamp_path(stamp_path, sizeof stamp_path);
+   if (stamp_path[0])
+   {
+      char fp[MAX_PATH_LEN + 64];
+      client_integrations_fingerprint(fp, sizeof fp);
+      (void)write_text_file(stamp_path, fp, 0600);
+   }
+}
+
+void ensure_client_integrations_if_needed(void)
+{
+   if (!client_integrations_allowed())
+      return;
+
+   char stamp_path[MAX_PATH_LEN];
+   client_integrations_stamp_path(stamp_path, sizeof stamp_path);
+   if (stamp_path[0])
+   {
+      char want[MAX_PATH_LEN + 64];
+      client_integrations_fingerprint(want, sizeof want);
+      dstr_t have;
+      dstr_init(&have);
+      int match = (dstr_read_file(&have, stamp_path) == 0 && dstr_equals_cstr(&have, want));
+      dstr_free(&have);
+      if (match)
+         return;
+   }
+
+   ensure_client_integrations();
 }

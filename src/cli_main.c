@@ -2095,7 +2095,7 @@ int main(int argc, char **argv)
       if (!hook_callback)
       {
          client_integrations_set_delegate_probe(cli_delegate_probe);
-         ensure_client_integrations();
+         ensure_client_integrations_if_needed();
       }
    }
 
