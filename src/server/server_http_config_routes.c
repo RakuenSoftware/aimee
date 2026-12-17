@@ -43,8 +43,6 @@
 #include "aimee_version.h"
 #include "openai_shape.h"
 #include "ingress_preinject.h"
-#include "index.h"
-#include "kb_client.h"
 #include "openapi_server_data.h" /* AIMEE_OPENAPI_SERVER_YAML_STR (generated from api/openapi-server-v1.yaml) */
 #include "openai_runs_store.h"
 #if AIMEE_WITH_ROUNDTABLE
@@ -1373,40 +1371,43 @@ static void normalize_builtin_command_args(const char *method, cJSON *req)
 /* Match a short repo/project name (e.g. "aimee" or "project-zenogias") or a
  * remote client cwd (e.g. "/home/user/dev/aimee/.aimee/worktrees/<id>/main")
  * to a unique registered index project name (e.g. "rakuensoftware/aimee"). */
-static int match_unique_index_project(const char *cand, const project_info_t *projects, int count,
-                                      char *out, size_t out_cap)
+static int match_unique_index_project_json(const char *cand, const cJSON *projects, char *out,
+                                           size_t out_cap)
 {
-   if (!cand || !cand[0] || !projects || count <= 0 || !out || out_cap == 0)
+   if (!cand || !cand[0] || !cJSON_IsArray(projects) || !out || out_cap == 0)
       return -1;
    /* 1. Exact project name match always wins. */
-   for (int i = 0; i < count; i++)
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, projects)
    {
-      if (projects[i].name[0] && strcmp(projects[i].name, cand) == 0)
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (cJSON_IsString(jn) && jn->valuestring && strcmp(jn->valuestring, cand) == 0)
       {
-         snprintf(out, out_cap, "%s", projects[i].name);
+         snprintf(out, out_cap, "%s", jn->valuestring);
          return 0;
       }
    }
    /* 2. Unique "/<cand>" repo-suffix match (case-insensitive). */
    size_t clen = strlen(cand);
-   int match_idx = -1;
+   const char *matched_name = NULL;
    int matches = 0;
-   for (int i = 0; i < count; i++)
+   cJSON_ArrayForEach(item, projects)
    {
-      const char *name = projects[i].name;
-      if (!name[0])
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (!cJSON_IsString(jn) || !jn->valuestring || !jn->valuestring[0])
          continue;
+      const char *name = jn->valuestring;
       const char *slash = strrchr(name, '/');
       const char *repo = slash ? slash + 1 : name;
       if (strlen(repo) == clen && strcasecmp(repo, cand) == 0)
       {
-         match_idx = i;
+         matched_name = name;
          matches++;
       }
    }
-   if (matches == 1 && match_idx >= 0)
+   if (matches == 1 && matched_name)
    {
-      snprintf(out, out_cap, "%s", projects[match_idx].name);
+      snprintf(out, out_cap, "%s", matched_name);
       return 0;
    }
    return -1;
@@ -1423,17 +1424,29 @@ static void resolve_builtin_index_project(cJSON *req)
    if (!proj[0] && !cwd[0])
       return;
 
-   project_info_t projects[128];
-   int count = kb_client_index_list(projects, (int)(sizeof(projects) / sizeof(projects[0])));
-   if (count <= 0)
+   char *list_buf = malloc(SHTTP_RESP_MAX);
+   if (!list_buf)
       return;
+   list_buf[0] = '\0';
+   static const char list_req[] = "{\"method\":\"index.list\"}";
+   int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
+                          g_rpc_conn_caps);
+   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
+   free(list_buf);
+   const cJSON *projects =
+       list_resp ? cJSON_GetObjectItemCaseSensitive(list_resp, "projects") : NULL;
+   if (!cJSON_IsArray(projects) || cJSON_GetArraySize(projects) <= 0)
+   {
+      cJSON_Delete(list_resp);
+      return;
+   }
 
    char resolved[MAX_PATH_LEN] = "";
-   if (proj[0] &&
-       match_unique_index_project(proj, projects, count, resolved, sizeof(resolved)) == 0)
+   if (proj[0] && match_unique_index_project_json(proj, projects, resolved, sizeof(resolved)) == 0)
    {
       if (strcmp(proj, resolved) != 0)
          cJSON_ReplaceItemInObjectCaseSensitive(req, "project", cJSON_CreateString(resolved));
+      cJSON_Delete(list_resp);
       return;
    }
 
@@ -1455,10 +1468,11 @@ static void resolve_builtin_index_project(cJSON *req)
          char *slash = strrchr(pathbuf, '/');
          const char *seg = slash ? slash + 1 : pathbuf;
          if (seg[0] &&
-             match_unique_index_project(seg, projects, count, resolved, sizeof(resolved)) == 0)
+             match_unique_index_project_json(seg, projects, resolved, sizeof(resolved)) == 0)
          {
             cJSON_DeleteItemFromObjectCaseSensitive(req, "project");
             cJSON_AddStringToObject(req, "project", resolved);
+            cJSON_Delete(list_resp);
             return;
          }
          if (!slash)
@@ -1467,6 +1481,7 @@ static void resolve_builtin_index_project(cJSON *req)
          plen = (size_t)(slash - pathbuf);
       }
    }
+   cJSON_Delete(list_resp);
 }
 
 /* Fallback for built-in synchronous dispatch-backed commands (`g_v1_routes` rows
