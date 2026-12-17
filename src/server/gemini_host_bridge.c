@@ -195,7 +195,29 @@ static void bridge_send_http(int fd, int status, const char *reason, const char 
       (void)bridge_send_all(fd, body, blen);
 }
 
-static pthread_mutex_t g_bridge_tx_mu = PTHREAD_MUTEX_INITIALIZER;
+/* Stripe host-bridge serialization across 16 buckets keyed by runner channel so
+ * concurrent agy sessions on different runner channels never block each other,
+ * while same-channel calls stay serialized for the single-in-flight queue. */
+#define BRIDGE_TX_BUCKETS 16
+static pthread_mutex_t g_bridge_tx_mu[BRIDGE_TX_BUCKETS] = {
+    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+    PTHREAD_MUTEX_INITIALIZER,
+};
+
+static size_t bridge_channel_bucket(const char *channel)
+{
+   uint32_t h = 2166136261u;
+   for (const unsigned char *p = (const unsigned char *)channel; *p; p++)
+   {
+      h ^= *p;
+      h *= 16777619u;
+   }
+   return (size_t)(h % BRIDGE_TX_BUCKETS);
+}
 
 static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
 {
@@ -215,12 +237,10 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
       *response = NULL;
       return -1;
    }
-   /* The workspace runner queue is single-in-flight per channel; serialize
-    * host bridge submits so concurrent agy sessions wait cleanly instead of
-    * failing with "local host runner unavailable". */
-   pthread_mutex_lock(&g_bridge_tx_mu);
+   size_t bucket = bridge_channel_bucket(channel);
+   pthread_mutex_lock(&g_bridge_tx_mu[bucket]);
    int rc = tx_fn(q, request, response);
-   pthread_mutex_unlock(&g_bridge_tx_mu);
+   pthread_mutex_unlock(&g_bridge_tx_mu[bucket]);
    return rc;
 }
 

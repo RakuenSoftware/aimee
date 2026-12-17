@@ -367,6 +367,17 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
 
       const char *effective_hint = (hint[0] || !project[0]) ? hint : project;
       char *local = server_user_memory_recall_json(effective_hint, limit_tokens, session_start);
+      int status = local ? server_http_declared_status(local) : 502;
+      if (!local || (status != 200 && strstr(local, "user memory request refused") != NULL))
+      {
+         /* Snapshot churn during concurrent background ingestion can cause
+          * aimee-memory to refuse a selection pass transiently. Retry once
+          * after a brief pause before degrading gracefully. */
+         free(local);
+         usleep(150000);
+         local = server_user_memory_recall_json(effective_hint, limit_tokens, session_start);
+         status = local ? server_http_declared_status(local) : 502;
+      }
       if (!local)
       {
          cJSON_Delete(req);
@@ -374,9 +385,17 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                   "{\"status\":\"error\",\"message\":\"user memory module unavailable\"}");
          return 502;
       }
-      int status = server_http_declared_status(local);
       if (status != 200)
       {
+         if (strstr(local, "user memory request refused") != NULL)
+         {
+            /* Degrade cleanly to an empty Slot 2 recall instead of 502 so
+             * native clients keep their warm Slot 0+1 bank without failing. */
+            free(local);
+            cJSON_Delete(req);
+            snprintf(resp, (size_t)cap, "{\"schema\":1,\"records\":[],\"degraded\":true}");
+            return 200;
+         }
          cJSON_Delete(req);
          snprintf(resp, (size_t)cap, "%s", local);
          free(local);
