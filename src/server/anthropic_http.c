@@ -1790,10 +1790,13 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    else
    {
       const aimee_response_t *resp = &pc.assembled.response;
+      long emit_in = resp->usage_in;
+      if (resp->usage_cache_read > 0 && emit_in >= resp->usage_cache_read)
+         emit_in -= resp->usage_cache_read;
       if (!pc.frontend.started)
       {
          aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START,
-                                .usage_in = resp->usage_in,
+                                .usage_in = emit_in,
                                 .usage_cache_read = resp->usage_cache_read,
                                 .usage_cache_write = resp->usage_cache_write};
          anthropic_delta_emit(&start, &pc.frontend, msg_id, model, emit, ctx);
@@ -1802,7 +1805,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
                             .stop_reason = resp->stop_reason,
                             .raw_stop_reason = resp->raw_stop_reason,
                             .refusal = resp->refusal,
-                            .usage_in = resp->usage_in,
+                            .usage_in = emit_in,
                             .usage_out = resp->usage_out,
                             .usage_cache_read = resp->usage_cache_read,
                             .usage_cache_write = resp->usage_cache_write,
