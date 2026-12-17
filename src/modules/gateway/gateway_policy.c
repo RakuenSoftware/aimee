@@ -18,6 +18,11 @@ static int is_subagent_tool_name(const char *name)
    return name && name[0] && strcmp(guardrails_canonical_tool_name(name), "Subagent") == 0;
 }
 
+int gateway_is_subagent_tool_name(const char *name)
+{
+   return is_subagent_tool_name(name);
+}
+
 /* Enforce-delegate-only: the server registers a provider that reports whether
  * usable aimee delegates exist (this CORE module must not read agent state, and
  * is linked into the client + tests without the server, so it can't call agent_*

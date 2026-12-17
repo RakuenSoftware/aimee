@@ -63,17 +63,18 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
 {
    /* Completion repair may append a governed tool call after the answer. Its
     * existing owner requires buffering before any response is projected. */
-   int can_stream =
-       !server_model_governance_enabled() && !gateway_prevent_subagents_enabled() &&
-       !gw_ir_response_completion_armed(request) &&
+   int base_can_stream =
+       !server_model_governance_enabled() && !gw_ir_response_completion_armed(request) &&
        !agent_tools_module_native_requires_buffered_v1(request->tools, (size_t)request->n_tools);
-   int incremental =
-       stream && options && options->stream_post && wire == AIMEE_WIRE_RESPONSES && can_stream;
+   int incremental = stream && options && options->stream_post && wire == AIMEE_WIRE_RESPONSES &&
+                     base_can_stream && !gateway_prevent_subagents_enabled();
    int chat_incremental = !incremental && options && options->chat_stream &&
                           options->chat_stream_post &&
                           (wire == AIMEE_WIRE_OPENAI_CHAT || wire == AIMEE_WIRE_ANTHROPIC ||
                            wire == AIMEE_WIRE_RESPONSES) &&
-                          can_stream;
+                          base_can_stream;
+   if (chat_incremental && gateway_prevent_subagents_enabled())
+      options->chat_stream->suppress_tool = gateway_is_subagent_tool_name;
    if (incremental || chat_incremental)
       request->stream = 1;
    char *body = agent_render_gateway_request_ir(agent, request, wire);
@@ -264,6 +265,11 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       server_chat_stream_t *chat_stream = options ? options->chat_stream : NULL;
       int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
                                         error, capacity, options, stream, out);
+      if (chat_stream && !chat_stream->used && chat_stream->fallback_body)
+      {
+         reply = chat_stream->fallback_body;
+         chat_stream->fallback_body = NULL;
+      }
       int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
       if (!streamed_post && status != HTTP_RETRY_ADMISSION_REFUSED &&
           status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&

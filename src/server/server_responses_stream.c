@@ -305,7 +305,10 @@ typedef struct
    char event[128];
    char *data;
    size_t data_len;
+   char *raw;
+   size_t raw_len, raw_cap;
    size_t bytes;
+   int saw_sse;
    int failed;
    int terminal;
 } chat_transport_t;
@@ -320,6 +323,12 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
    server_chat_stream_t *stream = transport->client;
    if (value->type == AIMEE_DELTA_BLOCK_START && value->kind == AIMEE_BLK_TOOL_USE)
    {
+      if (stream->suppress_tool && value->tool_name && stream->suppress_tool(value->tool_name))
+      {
+         if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS)
+            stream->tool_block_to_idx[value->block_id] = -2;
+         return 0;
+      }
       int tidx = stream->next_tool_idx++;
       if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS)
          stream->tool_block_to_idx[value->block_id] = tidx;
@@ -355,6 +364,9 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
       else if (value->kind == AIMEE_BLK_TOOL_USE && value->tool_args_delta &&
                value->tool_args_delta[0])
       {
+         if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS &&
+             stream->tool_block_to_idx[value->block_id] == -2)
+            return 0;
          int tidx = (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS &&
                      stream->tool_block_to_idx[value->block_id] >= 0)
                         ? stream->tool_block_to_idx[value->block_id]
@@ -449,6 +461,7 @@ static int chat_line(const char *text, size_t length, void *context)
          return chat_flush_event(transport);
       if (length >= 6 && strncmp(text, "event:", 6) == 0)
       {
+         transport->saw_sse = 1;
          size_t offset = length > 6 && text[6] == ' ' ? 7 : 6;
          if (length - offset >= sizeof transport->event || transport->event[0])
             return -1;
@@ -457,6 +470,7 @@ static int chat_line(const char *text, size_t length, void *context)
       }
       else if (length >= 5 && strncmp(text, "data:", 5) == 0)
       {
+         transport->saw_sse = 1;
          size_t offset = length > 5 && text[5] == ' ' ? 6 : 5;
          size_t size = length - offset, sep = transport->data_len ? 1 : 0;
          if (size + sep > RESPONSE_FRAME_LIMIT ||
@@ -476,6 +490,7 @@ static int chat_line(const char *text, size_t length, void *context)
    }
    if (length < 5 || strncmp(text, "data:", 5) != 0)
       return 0;
+   transport->saw_sse = 1;
    const char *p = text + 5;
    size_t n = length - 5;
    if (n > 0 && *p == ' ')
@@ -537,7 +552,33 @@ static int chat_chunk(const char *data, size_t length, void *context)
       return -1;
    }
    transport->bytes += length;
+   if (!transport->saw_sse)
+   {
+      if (transport->raw_len + length + 1 > transport->raw_cap)
+      {
+         size_t ncap = transport->raw_cap ? transport->raw_cap * 2 : 4096;
+         while (ncap < transport->raw_len + length + 1)
+            ncap *= 2;
+         char *grown = realloc(transport->raw, ncap);
+         if (!grown)
+         {
+            transport->failed = 1;
+            return -1;
+         }
+         transport->raw = grown;
+         transport->raw_cap = ncap;
+      }
+      memcpy(transport->raw + transport->raw_len, data, length);
+      transport->raw_len += length;
+      transport->raw[transport->raw_len] = 0;
+   }
    int rc = sse_parser_feed(&transport->parser, data, length, chat_line, transport);
+   if (transport->saw_sse && transport->raw)
+   {
+      free(transport->raw);
+      transport->raw = NULL;
+      transport->raw_len = transport->raw_cap = 0;
+   }
    if (rc)
       transport->failed = 1;
    return rc;
@@ -569,6 +610,18 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
                                                              : WIRE_FENCE_OPENAI_CHAT;
    int status = wire_fence_post_stream(url, auth, body, length, chat_chunk, &transport, timeout_ms,
                                        headers, provider, model, route);
+   if (status == 200 && !transport.saw_sse && !transport.failed && transport.raw &&
+       transport.raw_len > 0)
+   {
+      stream->used = 0;
+      stream->fallback_body = transport.raw;
+      transport.raw = NULL;
+      sse_parser_free(&transport.parser);
+      free(transport.data);
+      aimee_responses_stream_free(transport.rst);
+      aimee_ir_response_builder_free(&transport.assembled);
+      return 200;
+   }
    if (wire == AIMEE_WIRE_OPENAI_CHAT)
    {
       if (status == 200 && !transport.failed && !transport.ost.stopped)
@@ -607,6 +660,7 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
    else
       status = -1;
    sse_parser_free(&transport.parser);
+   free(transport.raw);
    free(transport.data);
    aimee_responses_stream_free(transport.rst);
    aimee_ir_response_builder_free(&transport.assembled);
