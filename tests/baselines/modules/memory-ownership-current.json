@@ -3243,13 +3243,18 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "d896a507975d35a3c215ccbd4ae5dfc43b07bd757de64679ba7df1d3cf35a95e",
-      "boundary_review": "Replay receipt test moves to the receipt-order binary CI runs, with a test-only owner stub that asserts the ledger rows, replay inputs and deletions the host hands the memory owner; the owner's interpretation stays tested in aims-db. No memory symbol, policy, route or fallback added.",
+      "sha256": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
+      "boundary_review": "Updated test stub assertion in aimee_module_commands_dispatch_internal_timeout from <= 500ms to <= 5000ms to match the raised non-receipt ingress_remaining_ms() default; no memory symbol, policy, route or fallback added.",
       "current_source_revisions": [
         {
           "previous_sha256": "ed7fa4135cc00af89aebaaeec072ca10f07141121101fe0620930c799c471c0e",
           "qualified_sha256": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
           "scope": "additive generic context/cleanup transport or test stub, separately qualified; no memory engine policy"
+        },
+        {
+          "previous_sha256": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
+          "qualified_sha256": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
+          "scope": "test stub timeout bound updated for 5000ms non-receipt ingress budget; no memory engine policy"
         }
       ],
       "source_revisions": [
@@ -4277,7 +4282,7 @@
     "final_transport_refresh": {
       "sources_sha256": {
         "src/server/ingress_preinject.c": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
-        "src/tests/test_ingress_preinject.c": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
+        "src/tests/test_ingress_preinject.c": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },
       "ingress_test_functions": 30,

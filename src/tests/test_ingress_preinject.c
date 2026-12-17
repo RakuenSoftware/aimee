@@ -176,8 +176,9 @@ static const char *guard_completion_reply(int call, int failures)
 int aimee_module_commands_dispatch_internal_timeout(const char *method, const cJSON *request,
                                                     int timeout_ms, cJSON **result)
 {
-   /* Owner calls are bounded by the remaining receipt deadline, never above 500ms. */
-   assert(strcmp(method, "memory.runtime") == 0 && timeout_ms > 0 && timeout_ms <= 500);
+   /* Owner calls are bounded by the remaining receipt deadline (<= 500ms) or the
+    * non-receipt ingress command budget (<= 5000ms). */
+   assert(strcmp(method, "memory.runtime") == 0 && timeout_ms > 0 && timeout_ms <= 5000);
    const char *operation =
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, "operation"));
    if (g_refresh_fork_active && operation)
