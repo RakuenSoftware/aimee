@@ -1580,12 +1580,19 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    char path[768];
    snprintf(path, sizeof path, "%s/.config/opencode", tmpdir);
    assert(platform_mkdir_p(path, 0700) == 0);
+   snprintf(path, sizeof path, "%s/.config/opencode/opencode.json", tmpdir);
+   assert(write_text_file(
+              path, "{\"model\":\"aimee/aimee\",\"provider\":{\"aimee\":{\"name\":\"Aimee\"}}}\n",
+              0600) == 0);
    snprintf(path, sizeof path, "%s/.hermes", tmpdir);
    assert(platform_mkdir_p(path, 0700) == 0);
    snprintf(path, sizeof path, "%s/.hermes/config.yaml", tmpdir);
    assert(write_text_file(path, "model: test\nplugins:\n  enabled: [existing]\n", 0600) == 0);
 
    ensure_opencode_worktree_integration(tmpdir);
+   snprintf(path, sizeof path, "%s/.config/opencode/opencode.json", tmpdir);
+   ensure_opencode_mcp_entry(path, "/usr/local/bin/aimee", NULL);
+   ensure_opencode_mcp_entry(path, "/usr/local/bin/aimee", NULL); /* idempotent */
    ensure_hermes_worktree_integration(tmpdir);
    ensure_hermes_worktree_integration(tmpdir); /* idempotent config merge */
 
@@ -1598,11 +1605,48 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "async setup(ctx)") != NULL);
    assert(strstr(dstr_cstr(&text), "session.created") != NULL);
    assert(strstr(dstr_cstr(&text), "session.deleted") != NULL);
+   assert(strstr(dstr_cstr(&text), "session-start") != NULL);
    assert(strstr(dstr_cstr(&text), "session-end") != NULL);
    assert(strstr(dstr_cstr(&text), "ctx.tool.hook('execute.before'") != NULL);
-   assert(strstr(dstr_cstr(&text), "attention-guard") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.tool.hook('execute.after'") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.session.hook('prompt'") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.session.hook('context'") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.session.hook('compaction'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'hooks', 'pre'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'hooks', 'post'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'subagent-guard'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'user-prompt-submit'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'pre-compact'") != NULL);
    assert(strstr(dstr_cstr(&text), "new TextEncoder().encode(JSON.stringify(payload))") != NULL);
    dstr_free(&text);
+
+   /* Verify OpenCode opencode.json MCP registration preserves existing keys. */
+   snprintf(path, sizeof path, "%s/.config/opencode/opencode.json", tmpdir);
+   cJSON *oc_root = read_json_file(path);
+   assert(cJSON_IsObject(oc_root));
+   assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oc_root, "model")),
+                 "aimee/aimee") == 0);
+   cJSON *oc_mcp = cJSON_GetObjectItemCaseSensitive(oc_root, "mcp");
+   cJSON *oc_servers = cJSON_GetObjectItemCaseSensitive(oc_mcp, "servers");
+   cJSON *oc_aimee = cJSON_GetObjectItemCaseSensitive(oc_servers, "aimee");
+   assert(cJSON_IsObject(oc_aimee));
+   assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oc_aimee, "type")),
+                 "local") == 0);
+   cJSON *oc_cmd = cJSON_GetObjectItemCaseSensitive(oc_aimee, "command");
+   assert(cJSON_IsArray(oc_cmd) && cJSON_GetArraySize(oc_cmd) == 2);
+   assert(strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(oc_cmd, 0)), "/usr/local/bin/aimee") == 0);
+   assert(strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(oc_cmd, 1)), "mcp-serve") == 0);
+   cJSON_Delete(oc_root);
+
+   remove_opencode_mcp(path);
+   oc_root = read_json_file(path);
+   assert(cJSON_IsObject(oc_root));
+   oc_mcp = cJSON_GetObjectItemCaseSensitive(oc_root, "mcp");
+   oc_servers = cJSON_GetObjectItemCaseSensitive(oc_mcp, "servers");
+   assert(cJSON_GetObjectItemCaseSensitive(oc_servers, "aimee") == NULL);
+   assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oc_root, "model")),
+                 "aimee/aimee") == 0);
+   cJSON_Delete(oc_root);
 
    dstr_init(&text);
    snprintf(path, sizeof path, "%s/.hermes/plugins/aimee-worktrees/__init__.py", tmpdir);

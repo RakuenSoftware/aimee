@@ -855,7 +855,7 @@ static int cli_hook_client_uses_pretool_json(void)
    if (client)
       return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
              strcmp(client, "copilot") == 0 || strcmp(client, "minimax-code") == 0 ||
-             cli_hook_client_is_antigravity();
+             strcmp(client, "opencode") == 0 || cli_hook_client_is_antigravity();
    return getenv("CODEX_THREAD_ID") || getenv("CODEX_SANDBOX") || getenv("CODEX_HOME") ||
           getenv("CODEX_CWD") || getenv("CLAUDE_SESSION_ID");
 }
@@ -865,7 +865,8 @@ static int cli_hook_client_supports_updated_input(void)
    const char *client = getenv("AIMEE_HOOK_CLIENT");
    if (client)
       return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
-             strcmp(client, "minimax-code") == 0 || cli_hook_client_is_antigravity();
+             strcmp(client, "minimax-code") == 0 || strcmp(client, "opencode") == 0 ||
+             cli_hook_client_is_antigravity();
    return getenv("CLAUDE_SESSION_ID") != NULL || getenv("CODEX_THREAD_ID") != NULL ||
           getenv("CODEX_HOME") != NULL;
 }
