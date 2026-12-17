@@ -75,16 +75,20 @@ int cli_proxy_cmd(int argc, char **argv)
                       "automatic setup\n");
       return 1;
    }
-   cli_proxy_t *proxy = cli_proxy_start(port, token, NULL, &port);
-   if (!proxy)
-   {
-      fprintf(stderr, "aimee: could not start local proxy; check remote configuration and port\n");
-      return 1;
-   }
 #ifndef AIMEE_WINDOWS
    if (cli_workspace_proxy_runner_start)
       (void)cli_workspace_proxy_runner_start();
 #endif
+   cli_proxy_t *proxy = cli_proxy_start(port, token, NULL, &port);
+   if (!proxy)
+   {
+#ifndef AIMEE_WINDOWS
+      if (cli_workspace_proxy_runner_stop)
+         cli_workspace_proxy_runner_stop();
+#endif
+      fprintf(stderr, "aimee: could not start local proxy; check remote configuration and port\n");
+      return 1;
+   }
    platform_signal_term(proxy_signal);
    platform_signal_int(proxy_signal);
    fprintf(stderr, "aimee: model proxy listening at http://127.0.0.1:%u/v1\n", port);
@@ -336,17 +340,21 @@ int cli_proxy_launch(char *const argv[], const char *session_id)
       return 1;
    for (size_t i = 0; i < sizeof(random); i++)
       snprintf(token + 2 * i, 3, "%02x", random[i]);
-   unsigned port;
-   cli_proxy_t *proxy = cli_proxy_start(0, token, session_id, &port);
-   if (!proxy)
-   {
-      fprintf(stderr, "aimee: could not start the local model proxy; configure an Aimee remote\n");
-      return 1;
-   }
 #ifndef AIMEE_WINDOWS
    if (cli_workspace_proxy_runner_start)
       (void)cli_workspace_proxy_runner_start();
 #endif
+   unsigned port;
+   cli_proxy_t *proxy = cli_proxy_start(0, token, session_id, &port);
+   if (!proxy)
+   {
+#ifndef AIMEE_WINDOWS
+      if (cli_workspace_proxy_runner_stop)
+         cli_workspace_proxy_runner_stop();
+#endif
+      fprintf(stderr, "aimee: could not start the local model proxy; configure an Aimee remote\n");
+      return 1;
+   }
    snprintf(origin, sizeof(origin), "http://127.0.0.1:%u", port);
    snprintf(base, sizeof(base), "%s/v1", origin);
    int status = 1;

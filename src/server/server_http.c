@@ -982,7 +982,8 @@ static void sse_emit(void *ctx, const char *frame_json)
    int fd = *(int *)ctx;
    if (!frame_json)
       return;
-   write_all_fd(fd, "data: ", 6);
+   if (frame_json[0] != ':')
+      write_all_fd(fd, "data: ", 6);
    write_all_fd(fd, frame_json, (int)strlen(frame_json));
    write_all_fd(fd, "\n\n", 2);
 }
