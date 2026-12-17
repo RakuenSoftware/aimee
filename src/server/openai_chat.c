@@ -19,6 +19,7 @@
 #include "server_native_primitive.h"
 #include "openai_shape.h"
 #pragma weak server_memory_ingest_turn
+#pragma weak server_memory_ingest_turn_scoped
 #pragma weak server_chatlog_synth_record_turn
 extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
                                              const char *user_text, const char *assistant_text);
@@ -239,9 +240,64 @@ static int openai_admit_completion(const char *body, int chat, aimee_request_t *
    return 0;
 }
 
+static void chat_extract_project_from_system(const cJSON *msgs, char *out, size_t cap)
+{
+   if (!out || cap < 2u)
+      return;
+   out[0] = '\0';
+   if (!cJSON_IsArray(msgs))
+      return;
+   static const char *const kMarkers[] = {
+       "Working directory:",
+       "working directory:",
+       "Project root:",
+       "project root:",
+       "Workspace:",
+       "workspace:",
+   };
+   const cJSON *m = NULL;
+   cJSON_ArrayForEach(m, msgs)
+   {
+      const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+      if (!role || (strcmp(role, "system") != 0 && strcmp(role, "developer") != 0))
+         continue;
+      const char *txt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
+      if (!txt || !txt[0])
+         continue;
+      for (size_t i = 0; i < sizeof(kMarkers) / sizeof(kMarkers[0]); ++i)
+      {
+         const char *hit = strstr(txt, kMarkers[i]);
+         if (!hit)
+            continue;
+         hit += strlen(kMarkers[i]);
+         while (*hit == ' ' || *hit == '\t')
+            ++hit;
+         const char *end = hit;
+         while (*end && *end != '\n' && *end != '\r' && *end != ' ' && *end != '\t')
+            ++end;
+         while (end > hit && end[-1] == '/')
+            --end;
+         const char *base = hit;
+         for (const char *p = hit; p < end; ++p)
+            if (*p == '/')
+               base = p + 1;
+         size_t blen = (size_t)(end - base);
+         if (blen >= 2u && blen < cap && !(blen == 4u && strncmp(base, "home", 4) == 0) &&
+             !(blen == 4u && strncmp(base, "root", 4) == 0) &&
+             !(blen == 3u && strncmp(base, "tmp", 3) == 0) &&
+             !(blen == 3u && strncmp(base, "var", 3) == 0))
+         {
+            memcpy(out, base, blen);
+            out[blen] = '\0';
+            return;
+         }
+      }
+   }
+}
+
 static void chat_ingest_completed_turn(const char *body, const aimee_response_t *response)
 {
-   if (!body || !response || !server_memory_ingest_turn)
+   if (!body || !response || (!server_memory_ingest_turn_scoped && !server_memory_ingest_turn))
       return;
    cJSON *parsed = cJSON_Parse(body);
    const cJSON *msgs = parsed ? cJSON_GetObjectItemCaseSensitive(parsed, "messages") : NULL;
@@ -266,10 +322,16 @@ static void chat_ingest_completed_turn(const char *body, const aimee_response_t 
       if (!server_memory_text_is_ephemeral(last_user) &&
           !server_memory_text_is_ephemeral(assistant))
       {
+         char project[64] = "";
+         chat_extract_project_from_system(msgs, project, sizeof(project));
          const char *sid = server_http_identity_session_hdr();
-         (void)server_memory_ingest_turn("chat", sid, last_user, assistant);
+         /* Only auto-ingest chat turns when scoped to a known project so
+          * unattributed transcripts cannot bleed across sessions. */
+         if (project[0] && server_memory_ingest_turn_scoped)
+            (void)server_memory_ingest_turn_scoped("chat", sid, project, last_user, assistant);
          if (server_chatlog_synth_record_turn && sid && sid[0])
-            server_chatlog_synth_record_turn(sid, NULL, last_user, assistant);
+            server_chatlog_synth_record_turn(sid, project[0] ? project : NULL, last_user,
+                                             assistant);
       }
       free(assistant);
    }
