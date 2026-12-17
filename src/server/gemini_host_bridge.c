@@ -237,10 +237,33 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
       *response = NULL;
       return -1;
    }
+   /* Retry transiently failed submits (e.g. CAPABILITY_ABSENT during the brief
+    * gap between a client's POST /v1/runner/respond and its next /v1/runner/poll,
+    * or right after a server restart before the runner re-registers). Because
+    * tx_fn consumes its request argument, duplicate on retryable attempts. */
+   static const unsigned int retry_delays_ms[] = {250u, 500u, 1000u};
+   const int max_attempts = 1 + (int)(sizeof(retry_delays_ms) / sizeof(retry_delays_ms[0]));
    size_t bucket = bridge_channel_bucket(channel);
-   pthread_mutex_lock(&g_bridge_tx_mu[bucket]);
-   int rc = tx_fn(q, request, response);
-   pthread_mutex_unlock(&g_bridge_tx_mu[bucket]);
+   int rc = -1;
+   for (int attempt = 0; attempt < max_attempts; attempt++)
+   {
+      cJSON *wire = (attempt + 1 < max_attempts) ? cJSON_Duplicate(request, 1) : request;
+      if (attempt + 1 == max_attempts)
+         request = NULL;
+      if (!wire)
+         break;
+      *response = NULL;
+      pthread_mutex_lock(&g_bridge_tx_mu[bucket]);
+      rc = tx_fn(q, wire, response);
+      pthread_mutex_unlock(&g_bridge_tx_mu[bucket]);
+      if (rc == 0 && *response)
+         break;
+      cJSON_Delete(*response);
+      *response = NULL;
+      if (attempt + 1 < max_attempts)
+         usleep(retry_delays_ms[attempt] * 1000u);
+   }
+   cJSON_Delete(request);
    return rc;
 }
 
