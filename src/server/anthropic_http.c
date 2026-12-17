@@ -1778,6 +1778,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
          pc.ir_failed = 1;
    }
    if (pc.ir_failed || ir_status != 200 || !pc.assembled.complete ||
+       pc.assembled.response.usage_unobserved ||
        messages_response_projection(&pc.assembled.response))
    {
       aimee_delta_t error = {
@@ -1805,7 +1806,8 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
                             .usage_out = resp->usage_out,
                             .usage_cache_read = resp->usage_cache_read,
                             .usage_cache_write = resp->usage_cache_write,
-                            .usage_reasoning = resp->usage_reasoning};
+                            .usage_reasoning = resp->usage_reasoning,
+                            .usage_unobserved = resp->usage_unobserved};
       if (anthropic_delta_emit(&stop, &pc.frontend, msg_id, model, emit, ctx) < 0)
       {
          aimee_delta_t error = {
