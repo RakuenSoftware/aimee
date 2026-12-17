@@ -20,6 +20,7 @@
 #include <aimee/ir/session_event.h>
 #include <aimee/tools/agent_tools.h>
 #include "provider_cli_adapter.h"
+#include "gemini_headless.h"
 #include "cJSON.h"
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,9 @@
  * or aimee_ir_serve.o. */
 extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
     __attribute__((weak));
+extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                      const gemini_headless_stream_cb_t *stream,
+                                      agent_result_t *out) __attribute__((weak));
 extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
                                            const char *role) __attribute__((weak));
@@ -198,7 +202,9 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       cJSON_Delete(container);
       gw_mutate_ctx_free(&mutation);
       int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
-      if (!run_fn)
+      int (*const run_stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
+                                 agent_result_t *) = gemini_headless_run_stream;
+      if (!run_fn && !run_stream_fn)
       {
          snprintf(error, capacity, "gemini headless runtime is unavailable");
          return SERVER_MODEL_CONNECTION_UNAVAILABLE;
@@ -207,7 +213,19 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       agent_result_t cli_out = {0};
       cli_cfg.agent = agent;
       cli_cfg.canonical_request = request;
-      if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success)
+      int run_rc;
+      if (options && options->on_keepalive && run_stream_fn)
+      {
+         gemini_headless_stream_cb_t gstream = {0};
+         gstream.on_keepalive = options->on_keepalive;
+         gstream.ctx = options->keepalive_context;
+         run_rc = run_stream_fn(&cli_cfg, &gstream, &cli_out);
+      }
+      else if (run_fn)
+         run_rc = run_fn(&cli_cfg, &cli_out);
+      else
+         run_rc = run_stream_fn(&cli_cfg, NULL, &cli_out);
+      if (run_rc != 0 || !cli_out.success)
       {
          snprintf(error, capacity, "%s",
                   cli_out.error[0] ? cli_out.error : "gemini headless execution failed");

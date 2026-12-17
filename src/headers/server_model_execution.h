@@ -29,6 +29,8 @@ typedef struct
    void *raw_reply_context;
    int (*before_send)(void *);
    void *before_send_context;
+   void (*on_keepalive)(void *);
+   void *keepalive_context;
 } server_model_execution_options_t;
 enum
 {

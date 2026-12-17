@@ -185,10 +185,27 @@ static int openai_prepare_ir_request(aimee_request_t *request, const agent_t *ag
 static int openai_admit_completion(const char *body, int chat, aimee_request_t *request,
                                    char *error, size_t capacity);
 
+typedef struct
+{
+   server_http_emit_fn emit;
+   void *ctx;
+} openai_sse_keepalive_t;
+
+static void openai_sse_keepalive(void *ctx)
+{
+   const openai_sse_keepalive_t *ka = (const openai_sse_keepalive_t *)ctx;
+   if (ka && ka->emit)
+      ka->emit(ka->ctx, ": keepalive");
+}
+
 /* Owned execution helpers are defined below the client render boundary. */
 static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
                                     double temperature, aimee_response_t *out, char *error,
                                     size_t capacity, int preserve_messages);
+static int agent_execute_ir_request_ka(const agent_t *agent, aimee_request_t *request,
+                                       int max_tokens, double temperature, aimee_response_t *out,
+                                       char *error, size_t capacity, int preserve_messages,
+                                       void (*on_keepalive)(void *), void *keepalive_context);
 
 /* Shared body for both endpoints. chat != 0 selects the chat.completion shape
  * (and chat-request parse); otherwise the legacy text_completion shape. */
@@ -879,9 +896,11 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
       goto failure;
    }
    int preserve = chat && openai_request_preserves_messages(body);
-   if (agent_execute_ir_request(
+   openai_sse_keepalive_t ka = {.emit = emit, .ctx = ctx};
+   if (agent_execute_ir_request_ka(
            &agent, &request, request.has_max_tokens ? request.max_tokens : OPENAI_CHAT_MAX_TOKENS,
-           OPENAI_CHAT_TEMPERATURE, &response, error, sizeof error, preserve))
+           OPENAI_CHAT_TEMPERATURE, &response, error, sizeof error, preserve, openai_sse_keepalive,
+           &ka))
       goto failure;
    if (!chat && aimee_ir_response_tool_count(&response))
    {
@@ -917,11 +936,11 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    }
    goto cleanup;
 failure:
-{
-   char failure[1024];
-   openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
-   emit(ctx, failure);
-}
+   {
+      char failure[1024];
+      openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
+      emit(ctx, failure);
+   }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
    free(model);
@@ -1150,10 +1169,12 @@ static void openai_cache_write(const agent_t *agent, const aimee_response_t *out
       }
    }
 }
-static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request_t *request,
-                                             aimee_response_t *out, char *error, size_t capacity,
-                                             int preserve_messages, openai_ir_cache_t *cache,
-                                             server_responses_stream_t *stream)
+static int agent_execute_prepared_ir_request_ka(const agent_t *agent, aimee_request_t *request,
+                                                aimee_response_t *out, char *error, size_t capacity,
+                                                int preserve_messages, openai_ir_cache_t *cache,
+                                                server_responses_stream_t *stream,
+                                                void (*on_keepalive)(void *),
+                                                void *keepalive_context)
 {
    server_model_execution_options_t options = {
        .preserve_messages = preserve_messages,
@@ -1167,12 +1188,23 @@ static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request
        .cache_read = cache ? openai_cache_read : NULL,
        .cache_write = cache ? openai_cache_write : NULL,
        .cache_invalidate = cache ? openai_cache_invalidate : NULL,
-       .cache_context = cache};
+       .cache_context = cache,
+       .on_keepalive = on_keepalive,
+       .keepalive_context = keepalive_context};
    return server_model_execute_prepared(agent, request, out, error, capacity, &options);
 }
-static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
-                                    double temperature, aimee_response_t *out, char *error,
-                                    size_t capacity, int preserve_messages)
+static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request_t *request,
+                                             aimee_response_t *out, char *error, size_t capacity,
+                                             int preserve_messages, openai_ir_cache_t *cache,
+                                             server_responses_stream_t *stream)
+{
+   return agent_execute_prepared_ir_request_ka(agent, request, out, error, capacity,
+                                               preserve_messages, cache, stream, NULL, NULL);
+}
+static int agent_execute_ir_request_ka(const agent_t *agent, aimee_request_t *request,
+                                       int max_tokens, double temperature, aimee_response_t *out,
+                                       char *error, size_t capacity, int preserve_messages,
+                                       void (*on_keepalive)(void *), void *keepalive_context)
 {
    memset(out, 0, sizeof *out);
    if (!agent || !request ||
@@ -1181,8 +1213,16 @@ static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *reque
       snprintf(error, capacity, "canonical provider request failed");
       return -1;
    }
-   return agent_execute_prepared_ir_request(agent, request, out, error, capacity, preserve_messages,
-                                            NULL, NULL);
+   return agent_execute_prepared_ir_request_ka(agent, request, out, error, capacity,
+                                               preserve_messages, NULL, NULL, on_keepalive,
+                                               keepalive_context);
+}
+static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
+                                    double temperature, aimee_response_t *out, char *error,
+                                    size_t capacity, int preserve_messages)
+{
+   return agent_execute_ir_request_ka(agent, request, max_tokens, temperature, out, error, capacity,
+                                      preserve_messages, NULL, NULL);
 }
 /* POST /v1/responses executes one canonical provider step. Responses-speaking
  * providers stream through the canonical adapter; other wires and response-policy
