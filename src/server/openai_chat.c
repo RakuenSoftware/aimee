@@ -959,6 +959,7 @@ failure:
 }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
+   free(chat_stream.fallback_body);
    free(model);
    aimee_request_free(&request);
    aimee_response_free(&response);

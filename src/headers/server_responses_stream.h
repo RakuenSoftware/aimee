@@ -31,6 +31,7 @@ typedef struct
    int tool_block_to_idx[AIMEE_STREAM_MAX_TOOLS];
    int next_tool_idx;
    int (*suppress_tool)(const char *tool_name);
+   char *fallback_body;
 } server_chat_stream_t;
 
 void server_chat_stream_init(server_chat_stream_t *stream,

@@ -265,6 +265,11 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       server_chat_stream_t *chat_stream = options ? options->chat_stream : NULL;
       int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
                                         error, capacity, options, stream, out);
+      if (chat_stream && !chat_stream->used && chat_stream->fallback_body)
+      {
+         reply = chat_stream->fallback_body;
+         chat_stream->fallback_body = NULL;
+      }
       int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
       if (!streamed_post && status != HTTP_RETRY_ADMISSION_REFUSED &&
           status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&
