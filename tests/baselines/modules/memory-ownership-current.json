@@ -2768,7 +2768,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
+      "sha256": "d79a7bf15bee45a802fafc445d2543892276d0b70f6c38dd77f338e8a844b340",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2801,6 +2801,11 @@
           "previous_sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
           "qualified_sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
           "scope": "isolate project-scoped turns and strip ephemeral harness/verdict payloads in /v1/memory/recall and /v1/native/primitive; no memory engine policy"
+        },
+        {
+          "previous_sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
+          "qualified_sha256": "d79a7bf15bee45a802fafc445d2543892276d0b70f6c38dd77f338e8a844b340",
+          "scope": "retry transient personal-recall snapshot-churn refusals with backoff on both /v1/native/primitive and /v1/memory/recall; no memory engine policy"
         }
       ]
     },
@@ -3051,8 +3056,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "dcd097a9e44e7ba32643d5dfad7f1cc7d6298043a7af2c4194703b5dce2d4aa0",
-      "boundary_review": "fix/memory-project-isolation: adds server_memory_ingest_turn_scoped to tag ingested turns with [<project>] and reject ephemeral harness notifications (<task-notification>, <system-reminder>) and goal-evaluator JSON verdicts. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
+      "sha256": "8ade3449278f7f506f9fe20a9604cec7d88122e85f340c89ec6a70c0305f028e",
+      "boundary_review": "fix/memory-recall-snapshot-churn: brackets personal-recall transport calls with weak server_code_index_recall_enter/leave coordination gate so background code-index writes pause while personal recall reads aims-db. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3887,8 +3892,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "a31bdb1410378f47173bcac53f96a8214e207daa7b622d20bb930d314df75a2e",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "1e03041b30a176d47fbcb92133afe6401dddf46516d49dd255cc1b9c150bc777",
+      "boundary_review": "fix/memory-recall-snapshot-churn: persists published (root, sha) code-index scan state in $AIMEE_HOME/code-index-published.tsv to skip unchanged repos on restart and adds a read-preferred recall gate around code-index write frames. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3905,8 +3910,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "ab40daee309ee50d26fb7ad2adb3104b75d853b5016dfa75d14cdcb7a69c0f35",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "1c46d9cc9b39dce76357bbcb8ba986d84b5fec7e2e6a882b66aff834117b4ca8",
+      "boundary_review": "fix/memory-recall-snapshot-churn: adds unit test for the read-preferred recall gate and published (root, sha) state persistence across restarts; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
