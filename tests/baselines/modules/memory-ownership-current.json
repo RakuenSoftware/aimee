@@ -2854,7 +2854,7 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "b2c9c858f2ec9c78e1fc94d14d0e152cc37f189fd954666d0bd2eebbb227d0e0",
+      "sha256": "147e83116ca9bdfda24507fe87484ca82d3c93ae8392066b75f582c750834430",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
       "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
       "source_revisions": [

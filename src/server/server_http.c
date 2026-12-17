@@ -617,11 +617,8 @@ int route_ready(char *resp, int cap)
    return status;
 }
 
-/* GET /v1/models — OpenAI-compatible model discovery. Always advertises the
- * local `aimee` model; when the server has registered a models provider, the
- * configured agent names are appended (the (provider,model) bindings a client
- * can target via the `model` field). The provider seam keeps the agent/config
- * dependency out of this unit and its test. */
+/* GET /v1/models — OpenAI-compatible model discovery. Always advertises `aimee`
+ * plus any configured agent names from the registered models provider. */
 static server_http_models_fn g_models_fn = NULL;
 static server_http_models_raw_fn g_models_raw_fn = NULL;
 
@@ -629,7 +626,6 @@ void server_http_set_models_provider(server_http_models_fn fn)
 {
    g_models_fn = fn;
 }
-
 void server_http_set_models_raw_provider(server_http_models_raw_fn fn)
 {
    g_models_raw_fn = fn;
@@ -671,10 +667,8 @@ int server_http_model_exists(const char *id)
       return 0;
    if (strcmp(id, "aimee") == 0)
       return 1;
-   if (!g_models_fn)
-      return 0;
    char extra[SHTTP_MODELS_MAX][SERVER_HTTP_MODEL_ID_MAX];
-   int n_extra = g_models_fn(extra, SHTTP_MODELS_MAX - 1);
+   int n_extra = g_models_fn ? g_models_fn(extra, SHTTP_MODELS_MAX - 1) : 0;
    for (int i = 0; i < n_extra; i++)
       if (strcmp(extra[i], id) == 0)
          return 1;
