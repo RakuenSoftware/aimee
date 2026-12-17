@@ -15,7 +15,10 @@ static inline int server_memory_text_is_ephemeral(const char *text)
    if (strstr(text, "<memory_data") != NULL || strstr(text, "<approved_procedures") != NULL ||
        strstr(text, "<task-notification") != NULL || strstr(text, "<system-reminder") != NULL ||
        strstr(text, "<command-message") != NULL || strstr(text, "<local-command-stdout") != NULL ||
-       strstr(text, "<user-prompt-submit-hook") != NULL)
+       strstr(text, "<user-prompt-submit-hook") != NULL ||
+       strstr(text, "<untrusted_objective") != NULL || strstr(text, "<background-result") != NULL ||
+       strstr(text, "<system-update") != NULL ||
+       strstr(text, "You are a subagent spawned by another session.") != NULL)
       return 1;
    if (strstr(text, "{\"verdict\":") != NULL)
       return 1;

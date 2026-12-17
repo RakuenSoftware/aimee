@@ -361,8 +361,11 @@ static int is_turn_episode_id(const char *id)
    return strncmp(id, "turn:", 5) == 0 || strstr(id, ":turn:") != NULL;
 }
 
-static int row_is_turn_episode(const cJSON *row)
+static int row_is_turn_episode(const cJSON *row, const char *text)
 {
+   const cJSON *kind = cJSON_GetObjectItemCaseSensitive(row, "kind");
+   if (cJSON_IsString(kind) && kind->valuestring && strcmp(kind->valuestring, "episode") == 0)
+      return 1;
    const cJSON *key = cJSON_GetObjectItemCaseSensitive(row, "key");
    if (cJSON_IsString(key) && is_turn_episode_id(key->valuestring))
       return 1;
@@ -380,6 +383,8 @@ static int row_is_turn_episode(const cJSON *row)
       if (cJSON_IsString(sel) && is_turn_episode_id(sel->valuestring))
          return 1;
    }
+   if (text && strncmp(text, "User: ", 6) == 0 && strstr(text, "\nAssistant: ") != NULL)
+      return 1;
    return 0;
 }
 
@@ -413,7 +418,7 @@ static int row_belongs_to_other_project(const cJSON *row, const char *project)
       return ascii_strcasecmp(tag, project) != 0;
    if (text && extract_leading_project_tag(text, tag, sizeof(tag)))
       return ascii_strcasecmp(tag, project) != 0;
-   if (row_is_turn_episode(row))
+   if (row_is_turn_episode(row, text))
       return 1;
    return 0;
 }
