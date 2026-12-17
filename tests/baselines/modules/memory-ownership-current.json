@@ -2494,13 +2494,18 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "2cfd55b505d61ebf7b0bbc6d0fddd54b85fc99ddca8405fbedd9da6ad8622d9e",
-      "boundary_review": "Receipt inspection asks whether the WORM ledger has passed a full verification (audit_worm_verified) instead of re-verifying the whole chain per call; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "sha256": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
+      "boundary_review": "Raised default non-receipt ingress_remaining_ms() transport timeout from 500ms to 5000ms (preserving the 500ms receipt-admission window in ingress_receipt_plan); no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
           "qualified_sha256": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
           "scope": "additive generic context/cleanup transport or test stub, separately qualified; no memory engine policy"
+        },
+        {
+          "previous_sha256": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
+          "qualified_sha256": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
+          "scope": "transport timeout adjustment in ingress_remaining_ms() for non-receipt ingress commands; no memory engine policy"
         }
       ],
       "source_revisions": [
@@ -4271,7 +4276,7 @@
     "functional_claim": "public external transport ownership only; selected memory functionality unavailable until separately implemented and qualified",
     "final_transport_refresh": {
       "sources_sha256": {
-        "src/server/ingress_preinject.c": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
+        "src/server/ingress_preinject.c": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
         "src/tests/test_ingress_preinject.c": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },

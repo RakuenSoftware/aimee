@@ -192,7 +192,7 @@ static uint64_t ingress_monotonic_ns(void)
 static int ingress_remaining_ms(void)
 {
    if (!ingress_receipt_deadline_ns)
-      return 500;
+      return 5000;
    uint64_t now = ingress_monotonic_ns();
    if (!now || now >= ingress_receipt_deadline_ns)
       return 0;
