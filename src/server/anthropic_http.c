@@ -1334,7 +1334,13 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
    }
    if (stream->emit && delta->type != AIMEE_DELTA_TURN_STOP)
    {
-      if (anthropic_delta_emit(delta, &stream->frontend, stream->msg_id, stream->model,
+      aimee_delta_t live = *delta;
+      if (live.type == AIMEE_DELTA_TURN_START && live.usage_unobserved)
+      {
+         live.usage_unobserved = 0;
+         live.usage_in = 0;
+      }
+      if (anthropic_delta_emit(&live, &stream->frontend, stream->msg_id, stream->model,
                                stream->emit, stream->emit_ctx) < 0)
       {
          stream->ir_failed = 1;

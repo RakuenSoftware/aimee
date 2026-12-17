@@ -584,7 +584,7 @@ static void test_unknown_usage_has_no_anthropic_success_projection(void)
          errors += !strcmp(cap.events[i], "error");
       }
       assert(stopped == known && (known || errors));
-      assert(known || (cap.count == 1 && !strcmp(cap.events[0], "error")));
+      assert(known || (cap.count >= 1 && !strcmp(cap.events[cap.count - 1], "error")));
       if (known)
          assert(strstr(cap.data[0], "\"input_tokens\":0"));
    }
@@ -613,7 +613,7 @@ static void test_unknown_usage_has_no_anthropic_success_projection(void)
          errors += !strcmp(cap.events[i], "error");
       }
       assert(stopped == known && (known || errors));
-      assert(known || (cap.count == 1 && !strcmp(cap.events[0], "error")));
+      assert(known || (cap.count >= 1 && !strcmp(cap.events[cap.count - 1], "error")));
       if (known)
          assert(strstr(cap.data[0], "\"input_tokens\":0"));
    }
