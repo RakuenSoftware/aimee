@@ -18,6 +18,11 @@ int gateway_policy_apply_ir(aimee_request_t *request);
  * incremental relay/translator runs unchanged. */
 int gateway_prevent_subagents_enabled(void);
 
+/* True when tool_name canonicalizes to a provider-native sub-agent tool
+ * (Task / Agent / spawn_agent / RemoteTrigger). Used by streaming frontends to
+ * suppress disallowed tool blocks inline without buffering the whole turn. */
+int gateway_is_subagent_tool_name(const char *name);
+
 /* Register a provider reporting whether usable aimee delegates exist (the server
  * owns the agent roster; this CORE module must not read agent state). When it
  * returns nonzero, sub-agent prevention is active regardless of the config flag —

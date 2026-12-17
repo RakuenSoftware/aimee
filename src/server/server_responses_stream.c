@@ -320,6 +320,12 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
    server_chat_stream_t *stream = transport->client;
    if (value->type == AIMEE_DELTA_BLOCK_START && value->kind == AIMEE_BLK_TOOL_USE)
    {
+      if (stream->suppress_tool && value->tool_name && stream->suppress_tool(value->tool_name))
+      {
+         if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS)
+            stream->tool_block_to_idx[value->block_id] = -2;
+         return 0;
+      }
       int tidx = stream->next_tool_idx++;
       if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS)
          stream->tool_block_to_idx[value->block_id] = tidx;
@@ -355,6 +361,9 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
       else if (value->kind == AIMEE_BLK_TOOL_USE && value->tool_args_delta &&
                value->tool_args_delta[0])
       {
+         if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS &&
+             stream->tool_block_to_idx[value->block_id] == -2)
+            return 0;
          int tidx = (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS &&
                      stream->tool_block_to_idx[value->block_id] >= 0)
                         ? stream->tool_block_to_idx[value->block_id]
