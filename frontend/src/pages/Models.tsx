@@ -35,6 +35,7 @@ interface ModelCfg {
   price_cached_declared?: boolean;
   roles?: string[];
   personas?: string[];
+  reasoning_effort?: string;
 }
 
 // GET /api/models/stats -> per-model run stats (agent_log JOIN token_audit).
@@ -304,6 +305,9 @@ function ModelCard({
             <KeyValue label="max turns" value={String(cfg.max_turns)} />
           )}
           <KeyValue label="tools" value={cfg.tools_enabled ? "enabled" : "disabled"} />
+          {cfg.reasoning_effort && (
+            <KeyValue label="effort" value={cfg.reasoning_effort} />
+          )}
           <StaticChips label="roles" values={cfg.roles || []} />
           <StaticChips label="personas" values={cfg.personas || []} emptyHint="(none = all)" />
         </div>
@@ -420,6 +424,7 @@ function ModelEditModal({
   const [primaryOnly, setPrimaryOnly] = useState(!!cfg.primary_only);
   const [roles, setRoles] = useState<string[]>(cfg.roles || []);
   const [personas, setPersonas] = useState<string[]>(cfg.personas || []);
+  const [effort, setEffort] = useState(cfg.reasoning_effort || "");
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -449,6 +454,7 @@ function ModelEditModal({
       "--primary-only", primaryOnly ? "on" : "off",
       "--roles", roles.join(","),
       "--personas", personas.join(","),
+      "--effort", effort || "default",
     ];
     if (!cfg.registration && apiKey.trim()) args.push("--key", apiKey.trim());
     try {
@@ -532,6 +538,18 @@ function ModelEditModal({
         </L>
         <L label="max output (tokens, blank = auto)">
           <input type="number" min={0} value={maxOutput} onChange={e => setMaxOutput(e.target.value)} style={inp} disabled={busy} />
+        </L>
+        <L label="reasoning effort" title="Default reasoning effort sent when a request does not specify one.">
+          <select value={effort} onChange={(e) => setEffort(e.target.value)} style={inp} disabled={busy}>
+            <option value="">default (model/server)</option>
+            <option value="none">none</option>
+            <option value="minimal">minimal</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+            <option value="max">max</option>
+          </select>
         </L>
         <L label="input price ($/Mtok, blank = not stated)">
           <input type="number" min={0} step="any" value={priceIn} onChange={e => setPriceIn(e.target.value)} style={inp} disabled={busy} />

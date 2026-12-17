@@ -33,5 +33,7 @@ void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona
 /* Per-agent native-memory flag (loaded from/saved to agents.json "native_memory"). */
 int agent_uses_native_memory(const void *agent);
 void agent_set_native_memory(const char *agent_name, int enabled);
+const char *agent_reasoning_effort(const void *agent);
+void agent_set_reasoning_effort(const char *agent_name, const char *effort);
 
 #endif /* DEC_AIMEE_IR_SERVE_H */

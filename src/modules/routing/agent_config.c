@@ -49,6 +49,69 @@ static pthread_mutex_t g_native_memory_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_native_memory_agents[MAX_AGENTS][MAX_AGENT_NAME];
 static int g_native_memory_count = 0;
 
+static pthread_mutex_t g_reasoning_effort_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_reasoning_effort_agents[MAX_AGENTS][MAX_AGENT_NAME];
+static char g_reasoning_effort_values[MAX_AGENTS][16];
+static int g_reasoning_effort_count = 0;
+
+void agent_set_reasoning_effort(const char *agent_name, const char *effort)
+{
+   if (!agent_name || !agent_name[0])
+      return;
+   pthread_mutex_lock(&g_reasoning_effort_lock);
+   int idx = -1;
+   for (int i = 0; i < g_reasoning_effort_count; i++)
+   {
+      if (strcmp(g_reasoning_effort_agents[i], agent_name) == 0)
+      {
+         idx = i;
+         break;
+      }
+   }
+   if (effort && effort[0])
+   {
+      if (idx < 0 && g_reasoning_effort_count < MAX_AGENTS)
+      {
+         idx = g_reasoning_effort_count++;
+         snprintf(g_reasoning_effort_agents[idx], MAX_AGENT_NAME, "%s", agent_name);
+      }
+      if (idx >= 0)
+         snprintf(g_reasoning_effort_values[idx], sizeof(g_reasoning_effort_values[idx]), "%s",
+                  effort);
+   }
+   else if (idx >= 0)
+   {
+      for (int i = idx; i + 1 < g_reasoning_effort_count; i++)
+      {
+         memcpy(g_reasoning_effort_agents[i], g_reasoning_effort_agents[i + 1], MAX_AGENT_NAME);
+         memcpy(g_reasoning_effort_values[i], g_reasoning_effort_values[i + 1],
+                sizeof(g_reasoning_effort_values[i]));
+      }
+      g_reasoning_effort_count--;
+   }
+   pthread_mutex_unlock(&g_reasoning_effort_lock);
+}
+
+const char *agent_reasoning_effort(const void *agent_ptr)
+{
+   const agent_t *agent = (const agent_t *)agent_ptr;
+   if (!agent || !agent->name[0])
+      return NULL;
+   static _Thread_local char out[16];
+   out[0] = '\0';
+   pthread_mutex_lock(&g_reasoning_effort_lock);
+   for (int i = 0; i < g_reasoning_effort_count; i++)
+   {
+      if (strcmp(g_reasoning_effort_agents[i], agent->name) == 0)
+      {
+         snprintf(out, sizeof(out), "%s", g_reasoning_effort_values[i]);
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_reasoning_effort_lock);
+   return out[0] ? out : NULL;
+}
+
 void agent_set_native_memory(const char *agent_name, int enabled)
 {
    if (!agent_name || !agent_name[0])
@@ -744,6 +807,8 @@ int agent_load_config(agent_config_t *cfg)
             ag->is_server_hosted = cJSON_IsTrue(v);
          ag->primary_only = cJSON_IsTrue(cJSON_GetObjectItem(a, "primary_only"));
          agent_set_native_memory(ag->name, cJSON_IsTrue(cJSON_GetObjectItem(a, "native_memory")));
+         v = cJSON_GetObjectItem(a, "reasoning_effort");
+         agent_set_reasoning_effort(ag->name, (v && cJSON_IsString(v)) ? v->valuestring : NULL);
          cfg->agent_count++;
       }
    }
@@ -998,6 +1063,9 @@ static int agent_save_config_impl(agent_config_t *cfg, int emptied_by_removal)
       cJSON_AddBoolToObject(a, "primary_only", ag->primary_only);
       if (agent_uses_native_memory(ag))
          cJSON_AddBoolToObject(a, "native_memory", 1);
+      const char *effort = agent_reasoning_effort(ag);
+      if (effort && effort[0])
+         cJSON_AddStringToObject(a, "reasoning_effort", effort);
 
       /* Middleware config: only write if any non-zero field is set */
       {
