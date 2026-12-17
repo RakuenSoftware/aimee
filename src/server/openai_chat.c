@@ -187,7 +187,7 @@ static int openai_admit_completion(const char *body, int chat, aimee_request_t *
 
 typedef struct
 {
-   server_http_emit_fn emit;
+   server_http_sse_emit emit;
    void *ctx;
 } openai_sse_keepalive_t;
 
@@ -936,11 +936,11 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    }
    goto cleanup;
 failure:
-   {
-      char failure[1024];
-      openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
-      emit(ctx, failure);
-   }
+{
+   char failure[1024];
+   openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
+   emit(ctx, failure);
+}
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
    free(model);
