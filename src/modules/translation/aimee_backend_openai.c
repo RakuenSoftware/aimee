@@ -354,14 +354,21 @@ cJSON *openai_backend_build(const aimee_request_t *ir)
 
    cJSON *msgs = cJSON_AddArrayToObject(out, "messages");
    /* system blocks -> leading system messages, one per block (round-trip stable
-    * with the frontend's leading-system lift). */
+    * with the frontend's leading-system lift). Skip Anthropic-only per-request
+    * billing headers (cch=<hash>) that would bust non-Anthropic KV caches. */
    for (int i = 0; i < ir->n_system; i++)
    {
       if (ir->system[i].type != AIMEE_BLK_TEXT)
          continue;
+      const char *stext = ir->system[i].text ? ir->system[i].text : "";
+      const char *p = stext;
+      while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+         p++;
+      if (strncmp(p, "x-anthropic-billing-header:", 27) == 0 && !strchr(p, '\n'))
+         continue;
       cJSON *sm = cJSON_CreateObject();
       cJSON_AddStringToObject(sm, "role", "system");
-      cJSON_AddStringToObject(sm, "content", ir->system[i].text ? ir->system[i].text : "");
+      cJSON_AddStringToObject(sm, "content", stext);
       cJSON_AddItemToArray(msgs, sm);
    }
    for (int i = 0; i < ir->n_messages; i++)

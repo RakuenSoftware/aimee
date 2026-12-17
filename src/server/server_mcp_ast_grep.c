@@ -186,6 +186,7 @@ cJSON *tool_ast_grep_search(cJSON *args)
 
    /* Parse NDJSON output: each line is a JSON object with file, range, text */
    char result[AST_GREP_MAX_OUTPUT];
+   char err_line[512] = "";
    int rpos = 0;
    int match_count = 0;
 
@@ -236,6 +237,11 @@ cJSON *tool_ast_grep_search(cJSON *args)
             cJSON_Delete(m);
          }
       }
+      else if (!err_line[0] &&
+               (strncasecmp(line, "ERROR:", 6) == 0 || strncasecmp(line, "error:", 6) == 0))
+      {
+         snprintf(err_line, sizeof(err_line), "%s", line);
+      }
 
       if (!end)
          break;
@@ -259,6 +265,13 @@ cJSON *tool_ast_grep_search(cJSON *args)
     * non-empty output that parses to zero matches is not a negative result, it
     * is a format we do not understand -- and saying so is the difference between
     * a bug that gets fixed and a bug that gets believed. */
+   if (match_count == 0 && had_output && err_line[0])
+   {
+      char msg[600];
+      snprintf(msg, sizeof(msg), "error: ast-grep failed: %s", err_line);
+      return text_content(msg);
+   }
+
    if (match_count == 0 && had_output)
       return text_content(
           "error: ast-grep produced output this tool could not parse -- expected one JSON "
