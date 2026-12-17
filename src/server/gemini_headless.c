@@ -831,7 +831,8 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          continue;
       if (pr <= 0)
          continue;
-      last_keepalive = gemini_mono_ms();
+      if (stream && (stream->on_text || stream->on_thinking))
+         last_keepalive = gemini_mono_ms();
       char chunk[4096];
       ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
       if (n < 0)
