@@ -1560,10 +1560,10 @@ static void test_messages_stream_openai_family_translates(void)
    assert(cap.count >= 2);
    assert(strcmp(cap.events[0], "message_start") == 0);
    assert(!strcmp(cap.events[cap.count - 1], "message_stop"));
-   assert(!g_provider_emits); /* No fabricated initial usage before terminal observation. */
-   assert(strstr(cap.data[0], "\"input_tokens\":8") &&
-          strstr(cap.data[0], "\"cache_read_input_tokens\":12"));
-   assert(strstr(cap.data[cap.count - 2], "\"output_tokens\":2"));
+   assert(g_provider_emits > 0); /* Live incremental SSE deltas before stream completion. */
+   assert(strstr(cap.data[cap.count - 2], "\"input_tokens\":8") &&
+          strstr(cap.data[cap.count - 2], "\"cache_read_input_tokens\":12") &&
+          strstr(cap.data[cap.count - 2], "\"output_tokens\":2"));
    cJSON_Delete(sent);
    memset(&cap, 0, sizeof cap);
    g_stream_payload = "data: {\"choices\":[{\"delta\":{\"content\":\"incomplete\"}}]}\n\n";

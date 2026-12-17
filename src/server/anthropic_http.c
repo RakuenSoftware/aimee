@@ -1285,8 +1285,12 @@ typedef struct
 {
    sse_parser_t parser;
    openai_stream_state_t ir_ost;
+   anthropic_stream_state_t frontend;
    aimee_ir_response_builder_t assembled;
+   server_http_sse_event_emit emit;
+   void *emit_ctx;
    const char *msg_id;
+   const char *model;
    int ir_failed;
 } prov_stream_ctx_t;
 
@@ -1315,8 +1319,10 @@ static int messages_publish_delta(const char *message_id, const aimee_delta_t *d
    return aimee_ir_session_emit(&event);
 }
 
-/* Preserve original source deltas, but defer this wire's required numeric usage
- * until the canonical assembler has the completed provider observation. */
+/* Stream canonical deltas live to the Anthropic SSE client as they arrive; hold
+ * only the terminal message_delta + message_stop until projection completes so
+ * observed usage (input_tokens, output_tokens, cache tokens) is delivered on
+ * message_delta per the Anthropic streaming specification. */
 static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *delta)
 {
    if (aimee_ir_response_builder_apply(&stream->assembled, delta) ||
@@ -1325,6 +1331,15 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
       aimee_ir_session_fail_capture();
       stream->ir_failed = 1;
       return -1;
+   }
+   if (stream->emit && delta->type != AIMEE_DELTA_TURN_STOP)
+   {
+      if (anthropic_delta_emit(delta, &stream->frontend, stream->msg_id, stream->model,
+                               stream->emit, stream->emit_ctx) < 0)
+      {
+         stream->ir_failed = 1;
+         return -1;
+      }
    }
    return 0;
 }
@@ -1730,7 +1745,10 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    memset(&pc, 0, sizeof pc);
    sse_parser_init(&pc.parser);
    openai_stream_state_init(&pc.ir_ost);
+   pc.emit = emit;
+   pc.emit_ctx = ctx;
    pc.msg_id = msg_id;
+   pc.model = model;
    int ir_status = wire_fence_post_stream(url, auth, prov_body, prov_body_len, prov_chunk_cb, &pc,
                                           ag->timeout_ms, extra[0] ? extra : NULL, ag->provider,
                                           ag->model, WIRE_FENCE_OPENAI_CHAT);
@@ -1741,7 +1759,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
       aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
-   if (defer_400_error && (ir_status == 400 || ir_status == 413))
+   if (defer_400_error && !pc.frontend.started && (ir_status == 400 || ir_status == 413))
    {
       aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
@@ -1754,15 +1772,43 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
          pc.ir_failed = 1;
    }
    if (pc.ir_failed || ir_status != 200 || !pc.assembled.complete ||
-       messages_response_projection(&pc.assembled.response) ||
-       messages_emit_response_ex(&pc.assembled.response, msg_id, model, emit, ctx, 1))
+       messages_response_projection(&pc.assembled.response))
    {
       aimee_delta_t error = {
           .type = AIMEE_DELTA_ERROR,
           .error_message = "Provider stream failed canonical admission or has no observed usage"};
-      anthropic_stream_state_t state = {0};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
       ir_status = -1;
+   }
+   else
+   {
+      const aimee_response_t *resp = &pc.assembled.response;
+      if (!pc.frontend.started)
+      {
+         aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START,
+                                .usage_in = resp->usage_in,
+                                .usage_cache_read = resp->usage_cache_read,
+                                .usage_cache_write = resp->usage_cache_write};
+         anthropic_delta_emit(&start, &pc.frontend, msg_id, model, emit, ctx);
+      }
+      aimee_delta_t stop = {.type = AIMEE_DELTA_TURN_STOP,
+                            .stop_reason = resp->stop_reason,
+                            .raw_stop_reason = resp->raw_stop_reason,
+                            .refusal = resp->refusal,
+                            .usage_in = resp->usage_in,
+                            .usage_out = resp->usage_out,
+                            .usage_cache_read = resp->usage_cache_read,
+                            .usage_cache_write = resp->usage_cache_write,
+                            .usage_reasoning = resp->usage_reasoning};
+      if (anthropic_delta_emit(&stop, &pc.frontend, msg_id, model, emit, ctx) < 0)
+      {
+         aimee_delta_t error = {
+             .type = AIMEE_DELTA_ERROR,
+             .error_message =
+                 "Provider stream failed canonical admission or has no observed usage"};
+         anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
+         ir_status = -1;
+      }
    }
    if (ir_status == 200 && pc.assembled.complete && pc.assembled.response.usage_in > 0 &&
        !pc.assembled.response.usage_unobserved)
