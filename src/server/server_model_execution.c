@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <unistd.h>
 
 /* Standalone unit tests may link server_model_execution.o without gemini_headless.o
  * or aimee_ir_serve.o. */
@@ -114,16 +115,42 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
    int attempts = options && options->retry_attempts > 0 ? options->retry_attempts : 1;
    int base = options ? options->retry_base_ms : 0;
    int maximum = options ? options->retry_max_ms : 0;
-   int status =
-       incremental ? options->stream_post(stream, url, auth, bytes.data, bytes.len, headers,
-                                          agent->provider, agent->model, agent->timeout_ms,
-                                          streamed_response)
-       : chat_incremental
-           ? options->chat_stream_post(options->chat_stream, wire, url, auth, bytes.data, bytes.len,
-                                       headers, agent->provider, agent->model, agent->timeout_ms,
-                                       streamed_response)
-           : wire_fence_post(url, auth, bytes.data, bytes.len, reply, agent->timeout_ms, headers,
-                             attempts, base, maximum, agent->provider, agent->model, NULL, route);
+   int status = -1;
+   if (incremental)
+   {
+      status =
+          options->stream_post(stream, url, auth, bytes.data, bytes.len, headers, agent->provider,
+                               agent->model, agent->timeout_ms, streamed_response);
+   }
+   else if (chat_incremental)
+   {
+      int delay_ms = base > 0 ? base : 500;
+      int max_ms = maximum > 0 ? maximum : 8000;
+      for (int attempt = 0; attempt < attempts; ++attempt)
+      {
+         if (attempt > 0)
+         {
+            free(options->chat_stream->fallback_body);
+            options->chat_stream->fallback_body = NULL;
+            usleep((useconds_t)delay_ms * 1000u);
+            delay_ms *= 2;
+            if (delay_ms > max_ms)
+               delay_ms = max_ms;
+         }
+         status = options->chat_stream_post(options->chat_stream, wire, url, auth, bytes.data,
+                                            bytes.len, headers, agent->provider, agent->model,
+                                            agent->timeout_ms, streamed_response);
+         int retryable =
+             (status <= 0 || status == 429 || status == 502 || status == 503 || status == 504);
+         if (!retryable || options->chat_stream->used)
+            break;
+      }
+   }
+   else
+   {
+      status = wire_fence_post(url, auth, bytes.data, bytes.len, reply, agent->timeout_ms, headers,
+                               attempts, base, maximum, agent->provider, agent->model, NULL, route);
+   }
    wire_fence_destroy(snapshot);
    free(body);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)

@@ -3892,8 +3892,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "a31bdb1410378f47173bcac53f96a8214e207daa7b622d20bb930d314df75a2e",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "1e03041b30a176d47fbcb92133afe6401dddf46516d49dd255cc1b9c150bc777",
+      "boundary_review": "fix/memory-recall-snapshot-churn: persists published (root, sha) code-index scan state in $AIMEE_HOME/code-index-published.tsv to skip unchanged repos on restart and adds a read-preferred recall gate around code-index write frames. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3910,8 +3910,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "ab40daee309ee50d26fb7ad2adb3104b75d853b5016dfa75d14cdcb7a69c0f35",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "1c46d9cc9b39dce76357bbcb8ba986d84b5fec7e2e6a882b66aff834117b4ca8",
+      "boundary_review": "fix/memory-recall-snapshot-churn: adds unit test for the read-preferred recall gate and published (root, sha) state persistence across restarts; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
