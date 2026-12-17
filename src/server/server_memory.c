@@ -1065,8 +1065,25 @@ static int turn_dedup_seen_or_insert(uint64_t hash)
    return 0;
 }
 
-int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
-                              const char *assistant_text)
+static int turn_project_tag_valid(const char *project)
+{
+   if (!project || !project[0])
+      return 0;
+   size_t n = 0;
+   for (; project[n]; ++n)
+   {
+      unsigned char ch = (unsigned char)project[n];
+      if (!(isalnum(ch) || ch == '-' || ch == '_' || ch == '.'))
+         return 0;
+      if (n >= 63u)
+         return 0;
+   }
+   return n >= 2u;
+}
+
+int server_memory_ingest_turn_scoped(const char *source, const char *session_id,
+                                     const char *project, const char *user_text,
+                                     const char *assistant_text)
 {
    int enabled = g_turn_ingest_enabled_override >= 0 ? (g_turn_ingest_enabled_override != 0)
                                                      : (!config_memory_turn_ingest_enabled ||
@@ -1081,21 +1098,32 @@ int server_memory_ingest_turn(const char *source, const char *session_id, const 
       return 0;
    if (turn_count_non_ws(u_start, u_len) < TURN_INGEST_MIN_CHARS)
       return 0;
-   /* Never re-ingest Aimee's own memory/procedure projection envelopes. */
-   if (strstr(u_start, "<memory_data") != NULL || strstr(u_start, "<approved_procedures") != NULL)
+   /* Never ingest Aimee envelopes, harness notifications, or goal-evaluator JSON. */
+   if (server_memory_text_is_ephemeral(u_start))
       return 0;
 
    const char *a_start = "";
    size_t a_len = turn_trim_span(assistant_text, &a_start);
+   if (a_len > 0 && server_memory_text_is_ephemeral(a_start))
+      return 0;
 
-   char formatted[TURN_INGEST_MAX_TOTAL + 64];
+   char prefix[72] = "";
+   size_t prefix_len = 0;
+   if (turn_project_tag_valid(project) && u_start[0] != '[')
+   {
+      int pn = snprintf(prefix, sizeof(prefix), "[%s] ", project);
+      if (pn > 0 && (size_t)pn < sizeof(prefix))
+         prefix_len = (size_t)pn;
+   }
+
+   char formatted[TURN_INGEST_MAX_TOTAL + 144];
    size_t f_len = 0;
    if (a_len > 0)
    {
       size_t u_keep = turn_utf8_clamp(u_start, u_len, TURN_INGEST_MAX_USER);
       size_t a_keep = turn_utf8_clamp(a_start, a_len, TURN_INGEST_MAX_ASSISTANT);
-      int n = snprintf(formatted, sizeof(formatted), "User: %.*s\nAssistant: %.*s", (int)u_keep,
-                       u_start, (int)a_keep, a_start);
+      int n = snprintf(formatted, sizeof(formatted), "%sUser: %.*s\nAssistant: %.*s", prefix,
+                       (int)u_keep, u_start, (int)a_keep, a_start);
       if (n <= 0)
          return 0;
       f_len = (size_t)n < sizeof(formatted) ? (size_t)n : sizeof(formatted) - 1;
@@ -1103,9 +1131,11 @@ int server_memory_ingest_turn(const char *source, const char *session_id, const 
    else
    {
       size_t u_keep = turn_utf8_clamp(u_start, u_len, TURN_INGEST_MAX_TOTAL);
-      memcpy(formatted, u_start, u_keep);
-      formatted[u_keep] = '\0';
-      f_len = u_keep;
+      if (prefix_len > 0)
+         memcpy(formatted, prefix, prefix_len);
+      memcpy(formatted + prefix_len, u_start, u_keep);
+      formatted[prefix_len + u_keep] = '\0';
+      f_len = prefix_len + u_keep;
    }
 
    uint64_t h = 14695981039346656037ULL;
@@ -1138,4 +1168,10 @@ int server_memory_ingest_turn(const char *source, const char *session_id, const 
    int ok = reply != NULL;
    cJSON_Delete(reply);
    return ok;
+}
+
+int server_memory_ingest_turn(const char *source, const char *session_id, const char *user_text,
+                              const char *assistant_text)
+{
+   return server_memory_ingest_turn_scoped(source, session_id, NULL, user_text, assistant_text);
 }

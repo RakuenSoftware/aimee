@@ -16,10 +16,9 @@
  * the selected registration and complete canonical input; its bounded live
  * records expose the durable session reference. */
 #include "server_http.h"
+#include "server_native_primitive.h"
 #include "openai_shape.h"
 #pragma weak server_memory_ingest_turn
-extern int server_memory_ingest_turn(const char *source, const char *session_id,
-                                     const char *user_text, const char *assistant_text);
 #pragma weak server_chatlog_synth_record_turn
 extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
                                              const char *user_text, const char *assistant_text);
@@ -264,10 +263,14 @@ static void chat_ingest_completed_turn(const char *body, const aimee_response_t 
    if (last_user && last_user[0])
    {
       char *assistant = aimee_ir_response_text_alloc(response);
-      const char *sid = server_http_identity_session_hdr();
-      (void)server_memory_ingest_turn("chat", sid, last_user, assistant);
-      if (server_chatlog_synth_record_turn && sid && sid[0])
-         server_chatlog_synth_record_turn(sid, NULL, last_user, assistant);
+      if (!server_memory_text_is_ephemeral(last_user) &&
+          !server_memory_text_is_ephemeral(assistant))
+      {
+         const char *sid = server_http_identity_session_hdr();
+         (void)server_memory_ingest_turn("chat", sid, last_user, assistant);
+         if (server_chatlog_synth_record_turn && sid && sid[0])
+            server_chatlog_synth_record_turn(sid, NULL, last_user, assistant);
+      }
       free(assistant);
    }
    cJSON_Delete(parsed);
@@ -952,11 +955,11 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    }
    goto cleanup;
 failure:
-{
-   char failure[1024];
-   openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
-   emit(ctx, failure);
-}
+   {
+      char failure[1024];
+      openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
+      emit(ctx, failure);
+   }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
    free(chat_stream.fallback_body);

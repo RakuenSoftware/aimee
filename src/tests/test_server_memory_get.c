@@ -1346,12 +1346,39 @@ static void test_turn_ingest_pipeline(void)
    assert(content && strstr(content, "User: What is the best Radiance quant") != NULL);
    assert(content && strstr(content, "\nAssistant: IQ6R with BF16 n-grams") != NULL);
 
+   /* Ephemeral harness notifications and goal-evaluator JSON verdicts are rejected. */
+   assert(server_memory_ingest_turn(
+              "session", "sess-42",
+              "<task-notification><task-id>bh4tpvtm0</task-id><status>completed</status>"
+              "</task-notification>",
+              NULL) == 0);
+   assert(server_memory_ingest_turn(
+              "session", "sess-42",
+              "<system-reminder>Background task completed in wol-saga</system-reminder>",
+              NULL) == 0);
+   assert(server_memory_ingest_turn(
+              "chat", "chat-8", "Evaluate whether PR #56 is complete",
+              "{\"verdict\":\"continue\",\"reason\":\"13 OpenAPI mismatches remain\","
+              "\"next_step\":\"Fix mismatches and re-run tests.\"}") == 0);
+   assert(store_calls == before + 2);
+
+   /* Scoped turn ingestion tags content with `[<project>] ` so cross-project
+    * filtering isolates project turns while preserving existing tags. */
+   assert(server_memory_ingest_turn_scoped(
+              "session", "sess-43", "wol-wildside",
+              "Check field 13 band tile TexturePage consumption in FieldHost.Screen.cs",
+              NULL) == 1);
+   assert(store_calls == before + 3);
+   content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   assert(content && strncmp(content, "[wol-wildside] Check field 13", 29) == 0);
+
    /* Opt-out disables ingestion. */
    server_memory_ingest_set_enabled_override(0);
    assert(server_memory_ingest_turn("session", "sess-99",
                                     "This substantive turn should not be ingested when disabled.",
                                     NULL) == 0);
-   assert(store_calls == before + 2);
+   assert(store_calls == before + 3);
    server_memory_ingest_set_enabled_override(-1);
    expected_confidence = 1.0;
 }

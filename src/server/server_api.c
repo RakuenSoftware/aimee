@@ -12,6 +12,7 @@
 #include "server_http_internal.h" /* request capability context */
 #include "server.h"               /* server_active_project_from_cwd */
 #pragma weak server_memory_ingest_turn
+#pragma weak server_memory_ingest_turn_scoped
 #pragma weak server_http_identity_session_hdr
 extern const char *server_http_identity_session_hdr(void);
 #include "kb_client.h"
@@ -287,6 +288,55 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
                           ? (int)jl->valuedouble
                           : 1024;
 
+   /* Resolve caller project/workspace for user-memory scoping and turn ingest.
+    * When the caller's cwd is on a remote host (not present on this server's
+    * filesystem), fall back to the cwd basename for user-memory isolation. */
+   char user_project[MAX_PATH_LEN] = "";
+   char user_workspace[MAX_PATH_LEN] = "";
+   {
+      const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "project");
+      const cJSON *jw = cJSON_GetObjectItemCaseSensitive(req, "workspace");
+      const cJSON *jc = cJSON_GetObjectItemCaseSensitive(req, "cwd");
+      if (cJSON_IsString(jp))
+         snprintf(user_project, sizeof(user_project), "%s", jp->valuestring);
+      if (cJSON_IsString(jw))
+         snprintf(user_workspace, sizeof(user_workspace), "%s", jw->valuestring);
+      if ((!user_project[0] || !user_workspace[0]) && cJSON_IsString(jc) && jc->valuestring[0])
+      {
+         char rp[MAX_PATH_LEN] = "";
+         char rw[MAX_PATH_LEN] = "";
+         if (workspace_repo_identity(jc->valuestring, rp, sizeof(rp), rw, sizeof(rw)) == 0)
+         {
+            if (!user_project[0])
+               snprintf(user_project, sizeof(user_project), "%s", rp);
+            if (!user_workspace[0])
+               snprintf(user_workspace, sizeof(user_workspace), "%s", rw);
+         }
+         else if (!user_project[0])
+         {
+            const char *p = jc->valuestring;
+            size_t len = strlen(p);
+            while (len > 1 && p[len - 1] == '/')
+               --len;
+            const char *slash = NULL;
+            for (size_t i = 0; i < len; ++i)
+               if (p[i] == '/')
+                  slash = p + i;
+            const char *base = slash ? slash + 1 : p;
+            size_t blen = (size_t)((p + len) - base);
+            if (blen >= 2 && blen < sizeof(user_project) &&
+                !(blen == 4 && strncmp(base, "home", 4) == 0) &&
+                !(blen == 4 && strncmp(base, "root", 4) == 0) &&
+                !(blen == 3 && strncmp(base, "tmp", 3) == 0) &&
+                !(blen == 3 && strncmp(base, "var", 3) == 0))
+            {
+               memcpy(user_project, base, blen);
+               user_project[blen] = '\0';
+            }
+         }
+      }
+   }
+
    /* Learn how to work with THIS user from their own turns: the UserPromptSubmit
     * hook posts each turn's prompt here as task_hint, and this handler runs in the
     * DB1-owning aimee-server, so it is the right seam to observe interaction
@@ -294,16 +344,16 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
     * profile. Personal and strictly local — nothing leaves for the shared KB.
     * Only real user turns (not the session-start context fetch); best-effort, and
     * never affects the recall response. Gated by the working-profile switch. */
-   if (!session_start && !primitive)
+   if (!session_start && !primitive && !server_memory_text_is_ephemeral(hint))
    {
       if (config_identity_working_profile_injection_enabled())
          (void)working_profile_autoobserve_from_feedback(hint);
-      if (server_memory_ingest_turn)
-      {
-         const char *sid =
-             server_http_identity_session_hdr ? server_http_identity_session_hdr() : NULL;
+      const char *sid =
+          server_http_identity_session_hdr ? server_http_identity_session_hdr() : NULL;
+      if (server_memory_ingest_turn_scoped)
+         (void)server_memory_ingest_turn_scoped("session", sid, user_project, hint, NULL);
+      else if (server_memory_ingest_turn)
          (void)server_memory_ingest_turn("session", sid, hint, NULL);
-      }
    }
 
    /* For /v1/native/primitive, accept store="user" (default), "kb", or "all".
@@ -441,8 +491,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          cJSON_Delete(user_rows);
          cJSON_Delete(kb_rows);
       }
-      if (rows && project[0])
-         server_native_primitive_filter_project(rows, project);
+      if (rows)
+         server_native_primitive_filter_project(rows, project[0] ? project : user_project);
       int valid = rows != NULL;
       cJSON *out = valid ? cJSON_CreateObject() : NULL;
       if (!out)
@@ -480,6 +530,24 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
          return 502;
       }
       int status = server_http_declared_status(local);
+      if (status == 200)
+      {
+         cJSON *env = cJSON_Parse(local);
+         if (env)
+         {
+            server_native_primitive_filter_recall_envelope(env, user_project);
+            char *filtered = cJSON_PrintUnformatted(env);
+            cJSON_Delete(env);
+            if (filtered && strlen(filtered) < (size_t)cap)
+            {
+               snprintf(resp, (size_t)cap, "%s", filtered);
+               free(filtered);
+               free(local);
+               return 200;
+            }
+            free(filtered);
+         }
+      }
       snprintf(resp, (size_t)cap, "%s", local);
       free(local);
       return status ? status : 502;
@@ -547,6 +615,8 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       cJSON *rows = server_native_primitive_rows_from_envelope(envelope);
       cJSON_Delete(envelope);
       free(j);
+      if (rows)
+         server_native_primitive_filter_project(rows, project);
       int valid = rows != NULL;
       cJSON *out = valid ? cJSON_CreateObject() : NULL;
       if (!out)

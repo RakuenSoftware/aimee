@@ -2768,7 +2768,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
+      "sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2790,12 +2790,17 @@
           "boundary_review": "PR #3192: extends /v1/native/primitive with store=user|kb|all (graceful personal-only degrade when no peer KB is attached) and wires non-primitive recall turns into server_memory_ingest_turn; memory ownership and KB transport symbols are unchanged."
         }
       ],
-      "boundary_review": "PR #3259: resolves request project/workspace/cwd before /v1/native/primitive personal recall, biases empty baseline hints to project, and filters cross-project records via server_native_primitive_filter_project; memory ownership and KB transport symbols are unchanged.",
+      "boundary_review": "fix/memory-project-isolation: resolves caller project/workspace/cwd (with remote cwd basename fallback) before user recall and turn ingest, skips ephemeral harness/verdict payloads, and filters both /v1/native/primitive and /v1/memory/recall envelopes via server_native_primitive_filter_project/recall_envelope; memory ownership and KB transport symbols are unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "3e024560fba81244d6efe3dcaa8e8feb3fbaf23a54d8099cb6c34d2dc80aa261",
           "qualified_sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
           "scope": "retry once and degrade gracefully to empty records on transient personal-recall refusal in /v1/native/primitive; no memory engine policy"
+        },
+        {
+          "previous_sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
+          "qualified_sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
+          "scope": "isolate project-scoped turns and strip ephemeral harness/verdict payloads in /v1/memory/recall and /v1/native/primitive; no memory engine policy"
         }
       ]
     },
@@ -3046,8 +3051,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "0fc49faf617d7665d97020f3948cd08b6f540591e6023297526a3c4a2babf920",
-      "boundary_review": "PR #3098: `memory read` on a Server assembles context from the existing personal recall host adapter (server_user_memory_recall_json) instead of always asking a KB; `--store kb` keeps the KB path. The recall task_hint is clamped to the module's 4096-byte limit. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
+      "sha256": "dcd097a9e44e7ba32643d5dfad7f1cc7d6298043a7af2c4194703b5dce2d4aa0",
+      "boundary_review": "fix/memory-project-isolation: adds server_memory_ingest_turn_scoped to tag ingested turns with [<project>] and reject ephemeral harness notifications (<task-notification>, <system-reminder>) and goal-evaluator JSON verdicts. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3606,8 +3611,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "fae9b0b82f5988f43280f9564dcae00c590626d7ff6a1d8b2edcc21a03328381",
-      "boundary_review": "PR #3098: fixtures for personal `memory read` routing and the task_hint clamp; test-only.",
+      "sha256": "4a5854d4378379f9955f8ac4d0eeaa9dc1dbccf8ac19d7f7faedcb30c3b77046",
+      "boundary_review": "fix/memory-project-isolation: adds unit test assertions for rejecting ephemeral harness/verdict payloads and tagging project-scoped turn ingestion; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
