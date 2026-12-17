@@ -659,7 +659,7 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
    }
    else
       status = -1;
-   if (status != 200 && !stream->emitted_role)
+   if (status != 200 && !stream->role_sent)
    {
       stream->used = 0;
       free(stream->fallback_body);
