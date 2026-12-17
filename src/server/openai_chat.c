@@ -248,12 +248,8 @@ static void chat_extract_project_from_system(const cJSON *msgs, char *out, size_
    if (!cJSON_IsArray(msgs))
       return;
    static const char *const kMarkers[] = {
-       "Working directory:",
-       "working directory:",
-       "Project root:",
-       "project root:",
-       "Workspace:",
-       "workspace:",
+       "Working directory:", "working directory:", "Project root:",
+       "project root:",      "Workspace:",         "workspace:",
    };
    const cJSON *m = NULL;
    cJSON_ArrayForEach(m, msgs)
