@@ -665,6 +665,22 @@ int route_models(char *resp, int cap)
    return 200;
 }
 
+int server_http_model_exists(const char *id)
+{
+   if (!id || !id[0])
+      return 0;
+   if (strcmp(id, "aimee") == 0)
+      return 1;
+   if (!g_models_fn)
+      return 0;
+   char extra[SHTTP_MODELS_MAX][SERVER_HTTP_MODEL_ID_MAX];
+   int n_extra = g_models_fn(extra, SHTTP_MODELS_MAX - 1);
+   for (int i = 0; i < n_extra; i++)
+      if (strcmp(extra[i], id) == 0)
+         return 1;
+   return 0;
+}
+
 /* ── OpenAI completion seam (handlers registered by the server at startup) ── */
 
 server_http_completion_fn g_chat_handler = NULL;
@@ -976,18 +992,6 @@ int write_all_fd(int fd, const char *buf, int len)
 
 /* ── SSE streaming for /v1/chat/completions ─────────────────────────────── */
 
-/* emit context: the connection fd, threaded through the stream handler. */
-static void sse_emit(void *ctx, const char *frame_json)
-{
-   int fd = *(int *)ctx;
-   if (!frame_json)
-      return;
-   if (frame_json[0] != ':')
-      write_all_fd(fd, "data: ", 6);
-   write_all_fd(fd, frame_json, (int)strlen(frame_json));
-   write_all_fd(fd, "\n\n", 2);
-}
-
 /* Write the SSE response headers (echoing X-Request-ID when present). */
 void write_sse_headers(int fd, const char *request_id)
 {
@@ -995,10 +999,11 @@ void write_sse_headers(int fd, const char *request_id)
    request_id_header(rid, sizeof(rid), request_id);
    char reh[80];
    retrieval_event_header(reh, sizeof(reh));
-   char head[336];
+   char head[384];
    int hlen = snprintf(head, sizeof(head),
                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                       "Cache-Control: no-cache\r\n%s%sConnection: close\r\n\r\n",
+                       "Cache-Control: no-cache\r\nX-Accel-Buffering: no\r\n%s%s"
+                       "Connection: close\r\n\r\n",
                        rid, reh);
    write_all_fd(fd, head, hlen);
 }
@@ -1010,7 +1015,7 @@ static void handle_stream(int fd, const char *body, server_http_stream_fn fn,
                           const char *request_id)
 {
    write_sse_headers(fd, request_id);
-   fn(body ? body : "", sse_emit, &fd);
+   server_http_sse_chat_live_run(fd, body, fn);
    write_all_fd(fd, "data: [DONE]\n\n", 14);
 }
 
