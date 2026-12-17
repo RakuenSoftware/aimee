@@ -192,14 +192,35 @@ int openai_chunk_to_deltas(const cJSON *chunk, openai_stream_state_t *st, aimee_
    if (tcs && cJSON_IsArray(tcs))
    {
       const cJSON *tc = NULL;
+      int arr_i = 0;
       cJSON_ArrayForEach(tc, tcs)
       {
          const cJSON *jidx = cJSON_GetObjectItemCaseSensitive((cJSON *)tc, "index");
-         if (!cJSON_IsNumber(jidx) || !isfinite(jidx->valuedouble) || jidx->valuedouble < 0 ||
-             jidx->valuedouble >= AIMEE_STREAM_MAX_TOOLS ||
-             (double)jidx->valueint != jidx->valuedouble)
-            return -1;
-         int idx = jidx->valueint;
+         int idx = arr_i;
+         if (jidx != NULL)
+         {
+            if (!cJSON_IsNumber(jidx) || !isfinite(jidx->valuedouble) || jidx->valuedouble < 0 ||
+                jidx->valuedouble >= AIMEE_STREAM_MAX_TOOLS ||
+                (double)jidx->valueint != jidx->valuedouble)
+               return -1;
+            idx = jidx->valueint;
+         }
+         else
+         {
+            /* Some OpenAI-compatible servers (e.g. Radiance) omit `index` on
+             * delta.tool_calls items. Fall back to the array position, and if
+             * a later chunk carries a fresh tool `id` while that slot is
+             * already open, advance to the next unused tool slot. */
+            const char *tc_id = ostr(tc, "id");
+            if (tc_id && tc_id[0])
+            {
+               while (idx < AIMEE_STREAM_MAX_TOOLS && st->tool_block[idx] >= 0)
+                  idx++;
+            }
+            if (idx < 0 || idx >= AIMEE_STREAM_MAX_TOOLS)
+               return -1;
+         }
+         arr_i++;
          const cJSON *fn = cJSON_GetObjectItemCaseSensitive((cJSON *)tc, "function");
          if (st->tool_block[idx] < 0)
          {
