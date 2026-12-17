@@ -34,6 +34,7 @@ extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
 extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
+extern const char *agent_reasoning_effort(const void *agent) __attribute__((weak));
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
                                            const char *role) __attribute__((weak));
 
@@ -129,6 +130,12 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
    snprintf(error, capacity, "canonical provider request failed");
    if (!agent || aimee_ir_request_admit(request))
       return -1;
+   if (request->reasoning_effort == AIMEE_EFFORT_UNSET && agent_reasoning_effort)
+   {
+      const char *default_effort = agent_reasoning_effort(agent);
+      if (default_effort && default_effort[0])
+         (void)aimee_ir_effort_parse(default_effort, &request->reasoning_effort);
+   }
    int gemini_headless = agent_uses_gemini_headless(agent);
    const delegate_driver_t *driver = NULL;
    char url[MAX_ENDPOINT_LEN + 64] = "", auth[MAX_API_KEY_LEN + 32] = "", headers[2048] = "";

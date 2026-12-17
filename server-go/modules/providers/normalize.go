@@ -174,6 +174,16 @@ func normalizeModel(model object) error {
 	if scope := str(model, "max_scope"); scope != "" && scope != "bounded" && scope != "whole_task" {
 		return errors.New("unknown max_scope; use bounded or whole_task")
 	}
+	if effort := strings.ToLower(strings.TrimSpace(str(model, "reasoning_effort"))); effort != "" {
+		switch effort {
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+			model["reasoning_effort"] = effort
+		default:
+			return errors.New("unknown reasoning_effort; use none, minimal, low, medium, high, xhigh, or max")
+		}
+	} else {
+		delete(model, "reasoning_effort")
+	}
 	if _, ok := model["inject_respond_tool"]; !ok {
 		p := str(model, "provider")
 		model["inject_respond_tool"] = boolean(model, "tools_enabled", true) && (p == "ollama" || p == "llama_native" || p == "llama-eval" || str(model, "auth_type") == "none" && localEndpoint(str(model, "endpoint")))
