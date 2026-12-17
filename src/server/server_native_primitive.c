@@ -330,7 +330,7 @@ static int extract_leading_project_tag(const char *text, char *out, size_t cap)
       unsigned char ch = (unsigned char)text[n];
       if (!(isalnum(ch) || ch == '-' || ch == '_' || ch == '.'))
          return 0;
-      if (n + 1u >= cap || n >= 32u)
+      if (n + 1u >= cap || n >= 63u)
          return 0;
       out[n] = (char)ch;
       ++n;
@@ -343,9 +343,54 @@ static int extract_leading_project_tag(const char *text, char *out, size_t cap)
    return 1;
 }
 
+static const char *row_text_value(const cJSON *row)
+{
+   const cJSON *content = cJSON_GetObjectItemCaseSensitive(row, "content");
+   if (cJSON_IsString(content) && content->valuestring && content->valuestring[0])
+      return content->valuestring;
+   const cJSON *text = cJSON_GetObjectItemCaseSensitive(row, "text");
+   if (cJSON_IsString(text) && text->valuestring && text->valuestring[0])
+      return text->valuestring;
+   return NULL;
+}
+
+static int is_turn_episode_id(const char *id)
+{
+   if (!id || !id[0])
+      return 0;
+   return strncmp(id, "turn:", 5) == 0 || strstr(id, ":turn:") != NULL;
+}
+
+static int row_is_turn_episode(const cJSON *row)
+{
+   const cJSON *key = cJSON_GetObjectItemCaseSensitive(row, "key");
+   if (cJSON_IsString(key) && is_turn_episode_id(key->valuestring))
+      return 1;
+   const cJSON *ver = cJSON_GetObjectItemCaseSensitive(row, "version");
+   if (cJSON_IsObject(ver))
+   {
+      const cJSON *rid = cJSON_GetObjectItemCaseSensitive(ver, "record_id");
+      if (cJSON_IsString(rid) && is_turn_episode_id(rid->valuestring))
+         return 1;
+   }
+   const cJSON *ns = cJSON_GetObjectItemCaseSensitive(row, "native_source");
+   if (cJSON_IsObject(ns))
+   {
+      const cJSON *sel = cJSON_GetObjectItemCaseSensitive(ns, "selector");
+      if (cJSON_IsString(sel) && is_turn_episode_id(sel->valuestring))
+         return 1;
+   }
+   return 0;
+}
+
 static int row_belongs_to_other_project(const cJSON *row, const char *project)
 {
-   if (!cJSON_IsObject(row) || !project || !project[0])
+   if (!cJSON_IsObject(row))
+      return 0;
+   const char *text = row_text_value(row);
+   if (server_memory_text_is_ephemeral(text))
+      return 1;
+   if (!project || !project[0])
       return 0;
    const cJSON *scope = cJSON_GetObjectItemCaseSensitive(row, "scope");
    if (cJSON_IsObject(scope))
@@ -361,21 +406,21 @@ static int row_belongs_to_other_project(const cJSON *row, const char *project)
       if (cJSON_IsString(ap) && ap->valuestring && ap->valuestring[0])
          return ascii_strcasecmp(ap->valuestring, project) != 0;
    }
-   char tag[40];
+   char tag[64];
    const cJSON *key = cJSON_GetObjectItemCaseSensitive(row, "key");
    if (cJSON_IsString(key) && key->valuestring &&
        extract_leading_project_tag(key->valuestring, tag, sizeof(tag)))
       return ascii_strcasecmp(tag, project) != 0;
-   const cJSON *content = cJSON_GetObjectItemCaseSensitive(row, "content");
-   if (cJSON_IsString(content) && content->valuestring &&
-       extract_leading_project_tag(content->valuestring, tag, sizeof(tag)))
+   if (text && extract_leading_project_tag(text, tag, sizeof(tag)))
       return ascii_strcasecmp(tag, project) != 0;
+   if (row_is_turn_episode(row))
+      return 1;
    return 0;
 }
 
 void server_native_primitive_filter_project(cJSON *rows, const char *project)
 {
-   if (!cJSON_IsArray(rows) || !project || !project[0])
+   if (!cJSON_IsArray(rows))
       return;
    for (int i = cJSON_GetArraySize(rows) - 1; i >= 0; --i)
    {
@@ -383,4 +428,29 @@ void server_native_primitive_filter_project(cJSON *rows, const char *project)
       if (row_belongs_to_other_project(row, project))
          cJSON_DeleteItemFromArray(rows, i);
    }
+}
+
+void server_native_primitive_filter_recall_envelope(cJSON *envelope, const char *project)
+{
+   if (!cJSON_IsObject(envelope))
+      return;
+   cJSON *recall = cJSON_GetObjectItemCaseSensitive(envelope, "recall");
+   if (cJSON_IsObject(recall))
+   {
+      static const char *const kGroups[] = {"always_on_rules", "identity",         "preferences",
+                                            "active_context",  "open_commitments", "reminders",
+                                            "directives"};
+      for (size_t i = 0; i < sizeof(kGroups) / sizeof(kGroups[0]); ++i)
+      {
+         cJSON *group = cJSON_GetObjectItemCaseSensitive(recall, kGroups[i]);
+         if (cJSON_IsArray(group))
+            server_native_primitive_filter_project(group, project);
+      }
+   }
+   cJSON *records = cJSON_GetObjectItemCaseSensitive(envelope, "records");
+   if (cJSON_IsArray(records))
+      server_native_primitive_filter_project(records, project);
+   cJSON *facts = cJSON_GetObjectItemCaseSensitive(envelope, "facts");
+   if (cJSON_IsArray(facts))
+      server_native_primitive_filter_project(facts, project);
 }

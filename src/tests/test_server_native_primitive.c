@@ -239,6 +239,45 @@ int main(void)
       cJSON_Delete(rows);
    }
 
+   /* Ephemeral harness/verdict payloads are stripped even when project is NULL,
+    * and untagged `turn:*` episodes are isolated when project is set. */
+   {
+      cJSON *env = cJSON_Parse(
+          "{\"recall\":{"
+          "\"identity\":[{\"content\":\"Prefer concise answers\",\"key\":\"pref:style\"}],"
+          "\"active_context\":["
+          "{\"content\":\"<task-notification><task-id>abc</task-id></task-notification>\","
+          "\"key\":\"turn:session:111\"},"
+          "{\"content\":\"{\\\"verdict\\\":\\\"continue\\\",\\\"reason\\\":\\\"PR #56 open\\\","
+          "\\\"next_step\\\":\\\"Fix routes\\\"}\",\"key\":\"turn:chat:222\"},"
+          "{\"content\":\"Untagged smoothllm PR #56 turn\",\"key\":\"turn:session:333\"},"
+          "{\"content\":\"[wol-wildside] Field 13 band tile\",\"key\":\"turn:session:444\"},"
+          "{\"content\":\"[wol-saga] Xenosaga ep1 note\",\"key\":\"turn:session:555\"}"
+          "]}}");
+      assert(env);
+      server_native_primitive_filter_recall_envelope(env, "wol-wildside");
+      const cJSON *recall = cJSON_GetObjectItemCaseSensitive(env, "recall");
+      const cJSON *id = cJSON_GetObjectItemCaseSensitive(recall, "identity");
+      const cJSON *ac = cJSON_GetObjectItemCaseSensitive(recall, "active_context");
+      assert(cJSON_GetArraySize(id) == 1);
+      assert(cJSON_GetArraySize(ac) == 1);
+      assert(strstr(cJSON_GetStringValue(
+                        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(ac, 0), "content")),
+                    "[wol-wildside]") != NULL);
+      cJSON_Delete(env);
+
+      /* Even without a project, ephemeral harness/verdict rows are dropped. */
+      cJSON *unscoped = cJSON_Parse(
+          "[{\"content\":\"<task-notification>x</task-notification>\",\"key\":\"turn:session:1\"},"
+          "{\"content\":\"{\\\"verdict\\\":\\\"continue\\\",\\\"reason\\\":\\\"x\\\"}\","
+          "\"key\":\"turn:chat:2\"},"
+          "{\"content\":\"Prefer concise answers\",\"key\":\"pref:style\"}]");
+      assert(unscoped);
+      server_native_primitive_filter_project(unscoped, NULL);
+      assert(cJSON_GetArraySize(unscoped) == 1);
+      cJSON_Delete(unscoped);
+   }
+
    puts("native primitive projection: overlap, exact IDs, conflicts, cap, envelope, merge, "
         "instructions budget, project filtering and malformed views pass");
    return 0;
