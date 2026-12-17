@@ -12,6 +12,10 @@ typedef struct
    server_responses_stream_t *stream;
    int (*stream_post)(server_responses_stream_t *, const char *, const char *, const void *, size_t,
                       const char *, const char *, const char *, int, aimee_response_t *);
+   server_chat_stream_t *chat_stream;
+   int (*chat_stream_post)(server_chat_stream_t *, aimee_wire_t, const char *, const char *,
+                           const void *, size_t, const char *, const char *, const char *, int,
+                           aimee_response_t *);
    int (*connection)(const agent_t *, aimee_wire_t, char *, size_t, char *, size_t);
    void (*upstream_error)(int, const char *, char *, size_t);
    void (*native_error)(int, const char *, void *);
@@ -29,6 +33,8 @@ typedef struct
    void *raw_reply_context;
    int (*before_send)(void *);
    void *before_send_context;
+   void (*on_text)(const char *, void *);
+   void (*on_thinking)(const char *, void *);
    void (*on_keepalive)(void *);
    void *keepalive_context;
 } server_model_execution_options_t;

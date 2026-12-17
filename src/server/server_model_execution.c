@@ -63,12 +63,18 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
 {
    /* Completion repair may append a governed tool call after the answer. Its
     * existing owner requires buffering before any response is projected. */
-   int incremental =
-       stream && options->stream_post && wire == AIMEE_WIRE_RESPONSES &&
+   int can_stream =
        !server_model_governance_enabled() && !gateway_prevent_subagents_enabled() &&
        !gw_ir_response_completion_armed(request) &&
        !agent_tools_module_native_requires_buffered_v1(request->tools, (size_t)request->n_tools);
-   if (incremental)
+   int incremental =
+       stream && options && options->stream_post && wire == AIMEE_WIRE_RESPONSES && can_stream;
+   int chat_incremental = !incremental && options && options->chat_stream &&
+                          options->chat_stream_post &&
+                          (wire == AIMEE_WIRE_OPENAI_CHAT || wire == AIMEE_WIRE_ANTHROPIC ||
+                           wire == AIMEE_WIRE_RESPONSES) &&
+                          can_stream;
+   if (incremental || chat_incremental)
       request->stream = 1;
    char *body = agent_render_gateway_request_ir(agent, request, wire);
    if (body && options && options->request_body_patch)
@@ -107,12 +113,16 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
    int attempts = options && options->retry_attempts > 0 ? options->retry_attempts : 1;
    int base = options ? options->retry_base_ms : 0;
    int maximum = options ? options->retry_max_ms : 0;
-   int status = incremental ? options->stream_post(stream, url, auth, bytes.data, bytes.len,
-                                                   headers, agent->provider, agent->model,
-                                                   agent->timeout_ms, streamed_response)
-                            : wire_fence_post(url, auth, bytes.data, bytes.len, reply,
-                                              agent->timeout_ms, headers, attempts, base, maximum,
-                                              agent->provider, agent->model, NULL, route);
+   int status =
+       incremental ? options->stream_post(stream, url, auth, bytes.data, bytes.len, headers,
+                                          agent->provider, agent->model, agent->timeout_ms,
+                                          streamed_response)
+       : chat_incremental
+           ? options->chat_stream_post(options->chat_stream, wire, url, auth, bytes.data, bytes.len,
+                                       headers, agent->provider, agent->model, agent->timeout_ms,
+                                       streamed_response)
+           : wire_fence_post(url, auth, bytes.data, bytes.len, reply, agent->timeout_ms, headers,
+                             attempts, base, maximum, agent->provider, agent->model, NULL, route);
    wire_fence_destroy(snapshot);
    free(body);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)
@@ -221,9 +231,12 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       cli_cfg.agent = agent;
       cli_cfg.canonical_request = request;
       int run_rc;
-      if (options && options->on_keepalive && run_stream_fn)
+      if (options && (options->on_keepalive || options->on_text || options->on_thinking) &&
+          run_stream_fn)
       {
          gemini_headless_stream_cb_t gstream = {0};
+         gstream.on_text = options->on_text;
+         gstream.on_thinking = options->on_thinking;
          gstream.on_keepalive = options->on_keepalive;
          gstream.ctx = options->keepalive_context;
          run_rc = run_stream_fn(&cli_cfg, &gstream, &cli_out);
@@ -248,9 +261,11 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
    {
       char *reply = NULL;
       aimee_anthropic_replay_t replay = {0};
+      server_chat_stream_t *chat_stream = options ? options->chat_stream : NULL;
       int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
                                         error, capacity, options, stream, out);
-      if (!(stream && stream->used) && status != HTTP_RETRY_ADMISSION_REFUSED &&
+      int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      if (!streamed_post && status != HTTP_RETRY_ADMISSION_REFUSED &&
           status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&
           container &&
           gw_buffered_after_status(container, "messages", status, &mutation) == GW_POST_RESEND)
@@ -264,10 +279,11 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
             goto refused;
          status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
                                        error, capacity, options, stream, out);
+         streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
       }
       cJSON_Delete(container);
       gw_mutate_ctx_free(&mutation);
-      if (status != 200 || (!reply && !(stream && stream->used)))
+      if (status != 200 || (!reply && !streamed_post))
       {
          int terminal_local = status == HTTP_RETRY_ADMISSION_REFUSED ||
                               status == SERVER_MODEL_RENDER_REFUSED ||
@@ -284,10 +300,10 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          free(reply);
          return terminal_local ? status : -1;
       }
-      rc = stream && stream->used
+      rc = streamed_post
                ? 0
                : aimee_backend_parse_wire(reply, strlen(reply), wire, out, error, capacity);
-      if (!rc && !(stream && stream->used) && reply && options && options->raw_reply)
+      if (!rc && !streamed_post && reply && options && options->raw_reply)
          options->raw_reply(reply, wire, options->raw_reply_context);
       free(reply);
       if (!rc && wire == AIMEE_WIRE_ANTHROPIC && aimee_anthropic_bind_response(&replay, out))
