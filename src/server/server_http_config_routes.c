@@ -1419,11 +1419,11 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
    cJSON *parsed = rpc_buf[0] ? cJSON_Parse(rpc_buf) : NULL;
    free(rpc_buf);
    if (!parsed)
-      return for_model ? emit_for_model_cli_error(method, rc >= 400 ? rc : 502,
-                                                  "built-in command returned invalid response",
-                                                  resp, cap)
-                       : err_json(resp, cap, rc >= 400 ? rc : 502,
-                                  "built-in command returned invalid response");
+      return for_model
+                 ? emit_for_model_cli_error(method, rc >= 400 ? rc : 502,
+                                            "built-in command returned invalid response", resp, cap)
+                 : err_json(resp, cap, rc >= 400 ? rc : 502,
+                            "built-in command returned invalid response");
 
    const cJSON *jst = cJSON_GetObjectItemCaseSensitive(parsed, "status");
    int is_err = (rc >= 400) || (cJSON_IsString(jst) && strcmp(jst->valuestring, "error") == 0);
@@ -1432,10 +1432,9 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
       const cJSON *jmsg = cJSON_GetObjectItemCaseSensitive(parsed, "message");
       if (!cJSON_IsString(jmsg))
          jmsg = cJSON_GetObjectItemCaseSensitive(parsed, "error");
-      const char *msg =
-          (cJSON_IsString(jmsg) && jmsg->valuestring && jmsg->valuestring[0])
-              ? jmsg->valuestring
-              : "built-in command failed";
+      const char *msg = (cJSON_IsString(jmsg) && jmsg->valuestring && jmsg->valuestring[0])
+                            ? jmsg->valuestring
+                            : "built-in command failed";
       int st = rc >= 400 ? rc : 400;
       int out_rc = for_model ? emit_for_model_cli_error(method, st, msg, resp, cap)
                              : err_json(resp, cap, st, msg);
