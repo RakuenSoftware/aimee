@@ -1413,6 +1413,48 @@ static int match_unique_index_project_json(const char *cand, const cJSON *projec
    return -1;
 }
 
+static pthread_mutex_t g_index_projects_cache_mu = PTHREAD_MUTEX_INITIALIZER;
+static cJSON *g_index_projects_cache = NULL;
+static time_t g_index_projects_cache_at = 0;
+
+static cJSON *get_cached_index_projects(void)
+{
+   time_t now = time(NULL);
+   pthread_mutex_lock(&g_index_projects_cache_mu);
+   if (g_index_projects_cache && now - g_index_projects_cache_at < 60)
+   {
+      cJSON *copy = cJSON_Duplicate(g_index_projects_cache, 1);
+      pthread_mutex_unlock(&g_index_projects_cache_mu);
+      return copy;
+   }
+   pthread_mutex_unlock(&g_index_projects_cache_mu);
+
+   char *list_buf = malloc(SHTTP_RESP_MAX);
+   if (!list_buf)
+      return NULL;
+   list_buf[0] = '\0';
+   static const char list_req[] = "{\"method\":\"index.list\"}";
+   int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
+                          g_rpc_conn_caps);
+   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
+   free(list_buf);
+   cJSON *projects =
+       list_resp ? cJSON_DetachItemFromObjectCaseSensitive(list_resp, "projects") : NULL;
+   cJSON_Delete(list_resp);
+   if (!cJSON_IsArray(projects) || cJSON_GetArraySize(projects) <= 0)
+   {
+      cJSON_Delete(projects);
+      return NULL;
+   }
+
+   pthread_mutex_lock(&g_index_projects_cache_mu);
+   cJSON_Delete(g_index_projects_cache);
+   g_index_projects_cache = cJSON_Duplicate(projects, 1);
+   g_index_projects_cache_at = time(NULL);
+   pthread_mutex_unlock(&g_index_projects_cache_mu);
+   return projects;
+}
+
 static void resolve_builtin_index_project(cJSON *req)
 {
    if (!req || !cJSON_IsObject(req))
@@ -1424,29 +1466,16 @@ static void resolve_builtin_index_project(cJSON *req)
    if (!proj[0] && !cwd[0])
       return;
 
-   char *list_buf = malloc(SHTTP_RESP_MAX);
-   if (!list_buf)
+   cJSON *projects = get_cached_index_projects();
+   if (!projects)
       return;
-   list_buf[0] = '\0';
-   static const char list_req[] = "{\"method\":\"index.list\"}";
-   int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
-                          g_rpc_conn_caps);
-   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
-   free(list_buf);
-   const cJSON *projects =
-       list_resp ? cJSON_GetObjectItemCaseSensitive(list_resp, "projects") : NULL;
-   if (!cJSON_IsArray(projects) || cJSON_GetArraySize(projects) <= 0)
-   {
-      cJSON_Delete(list_resp);
-      return;
-   }
 
    char resolved[MAX_PATH_LEN] = "";
    if (proj[0] && match_unique_index_project_json(proj, projects, resolved, sizeof(resolved)) == 0)
    {
       if (strcmp(proj, resolved) != 0)
          cJSON_ReplaceItemInObjectCaseSensitive(req, "project", cJSON_CreateString(resolved));
-      cJSON_Delete(list_resp);
+      cJSON_Delete(projects);
       return;
    }
 
@@ -1472,7 +1501,7 @@ static void resolve_builtin_index_project(cJSON *req)
          {
             cJSON_DeleteItemFromObjectCaseSensitive(req, "project");
             cJSON_AddStringToObject(req, "project", resolved);
-            cJSON_Delete(list_resp);
+            cJSON_Delete(projects);
             return;
          }
          if (!slash)
@@ -1481,7 +1510,7 @@ static void resolve_builtin_index_project(cJSON *req)
          plen = (size_t)(slash - pathbuf);
       }
    }
-   cJSON_Delete(list_resp);
+   cJSON_Delete(projects);
 }
 
 /* Fallback for built-in synchronous dispatch-backed commands (`g_v1_routes` rows

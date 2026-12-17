@@ -247,10 +247,13 @@ static cJSON *ingress_command_result(cJSON *response, int handled, int required_
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
          const char *msg =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
-         int capacity_degraded = kind && strcmp(kind, "source_release_refused") == 0 && msg &&
-                                 strstr(msg, "capacity exceeded") != NULL;
-         if (!handled || ingress_kind_is_unavailable(kind) || capacity_degraded)
+         int transient_release = kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+                                 (strstr(msg, "capacity exceeded") != NULL ||
+                                  strstr(msg, "missing, changed or expired") != NULL);
+         if (!handled || ingress_kind_is_unavailable(kind) || transient_release)
          {
+            if (transient_release)
+               (void)request_context_set_source_release("");
             ingress_preinject_note_memory_degraded(!handled ? "memory module offline or unreachable"
                                                    : (msg && msg[0]) ? msg
                                                                      : "memory module unavailable");
@@ -645,7 +648,21 @@ static int ingress_revalidate_sources(void **guard_state)
       {
          const char *kind =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
-         (void)request_context_refuse_assembly(kind);
+         const char *msg =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
+         int transient_release = kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+                                 (strstr(msg, "capacity exceeded") != NULL ||
+                                  strstr(msg, "missing, changed or expired") != NULL);
+         if (transient_release)
+         {
+            (void)request_context_set_source_release("");
+            ingress_preinject_note_memory_degraded(msg);
+            admitted = 1;
+         }
+         else
+         {
+            (void)request_context_refuse_assembly(kind);
+         }
       }
       cJSON_Delete(response);
       if (!retry)
