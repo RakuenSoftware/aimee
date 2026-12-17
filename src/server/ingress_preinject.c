@@ -245,10 +245,12 @@ static cJSON *ingress_command_result(cJSON *response, int handled, int required_
       {
          const char *kind =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
-         if (!handled || ingress_kind_is_unavailable(kind))
+         const char *msg =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
+         int capacity_degraded = kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+                                 strstr(msg, "capacity exceeded") != NULL;
+         if (!handled || ingress_kind_is_unavailable(kind) || capacity_degraded)
          {
-            const char *msg =
-                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
             ingress_preinject_note_memory_degraded(!handled ? "memory module offline or unreachable"
                                                    : (msg && msg[0]) ? msg
                                                                      : "memory module unavailable");
@@ -1810,6 +1812,15 @@ char *ingress_preinject_build(const char *query, int request_disabled)
          free(result);
          result = NULL;
       }
+   }
+   else if (rctx)
+   {
+      /* Release any ticket issued for an empty or parked envelope immediately
+       * so unused tickets never accumulate against aims-db's 128-entry cap. */
+      const char *ticket =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "source_release_ticket"));
+      if (ticket && ticket[0] && request_context_set_source_release(ticket) == 0)
+         ingress_preinject_finish_sources();
    }
    if (result)
       (void)policy_prepare_exploration(
