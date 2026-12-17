@@ -43,6 +43,8 @@
 #include "aimee_version.h"
 #include "openai_shape.h"
 #include "ingress_preinject.h"
+#include "index.h"
+#include "kb_client.h"
 #include "openapi_server_data.h" /* AIMEE_OPENAPI_SERVER_YAML_STR (generated from api/openapi-server-v1.yaml) */
 #include "openai_runs_store.h"
 #if AIMEE_WITH_ROUNDTABLE
@@ -1368,6 +1370,105 @@ static void normalize_builtin_command_args(const char *method, cJSON *req)
    cJSON_DeleteItemFromObjectCaseSensitive(req, "args");
 }
 
+/* Match a short repo/project name (e.g. "aimee" or "project-zenogias") or a
+ * remote client cwd (e.g. "/home/user/dev/aimee/.aimee/worktrees/<id>/main")
+ * to a unique registered index project name (e.g. "rakuensoftware/aimee"). */
+static int match_unique_index_project(const char *cand, const project_info_t *projects, int count,
+                                      char *out, size_t out_cap)
+{
+   if (!cand || !cand[0] || !projects || count <= 0 || !out || out_cap == 0)
+      return -1;
+   /* 1. Exact project name match always wins. */
+   for (int i = 0; i < count; i++)
+   {
+      if (projects[i].name[0] && strcmp(projects[i].name, cand) == 0)
+      {
+         snprintf(out, out_cap, "%s", projects[i].name);
+         return 0;
+      }
+   }
+   /* 2. Unique "/<cand>" repo-suffix match (case-insensitive). */
+   size_t clen = strlen(cand);
+   int match_idx = -1;
+   int matches = 0;
+   for (int i = 0; i < count; i++)
+   {
+      const char *name = projects[i].name;
+      if (!name[0])
+         continue;
+      const char *slash = strrchr(name, '/');
+      const char *repo = slash ? slash + 1 : name;
+      if (strlen(repo) == clen && strcasecmp(repo, cand) == 0)
+      {
+         match_idx = i;
+         matches++;
+      }
+   }
+   if (matches == 1 && match_idx >= 0)
+   {
+      snprintf(out, out_cap, "%s", projects[match_idx].name);
+      return 0;
+   }
+   return -1;
+}
+
+static void resolve_builtin_index_project(cJSON *req)
+{
+   if (!req || !cJSON_IsObject(req))
+      return;
+   const cJSON *jproj = cJSON_GetObjectItemCaseSensitive(req, "project");
+   const cJSON *jcwd = cJSON_GetObjectItemCaseSensitive(req, "cwd");
+   const char *proj = (cJSON_IsString(jproj) && jproj->valuestring) ? jproj->valuestring : "";
+   const char *cwd = (cJSON_IsString(jcwd) && jcwd->valuestring) ? jcwd->valuestring : "";
+   if (!proj[0] && !cwd[0])
+      return;
+
+   project_info_t projects[128];
+   int count = kb_client_index_list(projects, (int)(sizeof(projects) / sizeof(projects[0])));
+   if (count <= 0)
+      return;
+
+   char resolved[MAX_PATH_LEN] = "";
+   if (proj[0] &&
+       match_unique_index_project(proj, projects, count, resolved, sizeof(resolved)) == 0)
+   {
+      if (strcmp(proj, resolved) != 0)
+         cJSON_ReplaceItemInObjectCaseSensitive(req, "project", cJSON_CreateString(resolved));
+      return;
+   }
+
+   /* Walk cwd components from leaf to root so worktree paths like
+    * /home/user/dev/aimee/.aimee/worktrees/<id>/main match "rakuensoftware/aimee". */
+   if (cwd[0])
+   {
+      char pathbuf[MAX_PATH_LEN];
+      snprintf(pathbuf, sizeof(pathbuf), "%s", cwd);
+      /* Strip "/.aimee/worktrees/..." if present so the repo directory is the leaf. */
+      char *wt = strstr(pathbuf, "/.aimee/worktrees/");
+      if (wt)
+         *wt = '\0';
+      size_t plen = strlen(pathbuf);
+      while (plen > 1 && pathbuf[plen - 1] == '/')
+         pathbuf[--plen] = '\0';
+      while (plen > 0)
+      {
+         char *slash = strrchr(pathbuf, '/');
+         const char *seg = slash ? slash + 1 : pathbuf;
+         if (seg[0] &&
+             match_unique_index_project(seg, projects, count, resolved, sizeof(resolved)) == 0)
+         {
+            cJSON_DeleteItemFromObjectCaseSensitive(req, "project");
+            cJSON_AddStringToObject(req, "project", resolved);
+            return;
+         }
+         if (!slash)
+            break;
+         *slash = '\0';
+         plen = (size_t)(slash - pathbuf);
+      }
+   }
+}
+
 /* Fallback for built-in synchronous dispatch-backed commands (`g_v1_routes` rows
  * routed via `rh_dispatch_op`, such as `index.find`, `index.structure`, `index.span`,
  * `index.hybrid`, `index.find_callers`, `index.blast_radius`, `delegate.status`,
@@ -1398,6 +1499,8 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
    if (!req)
       return err_json(resp, cap, 500, "out of memory");
    normalize_builtin_command_args(method, req);
+   if (strncmp(method, "index.", 6) == 0)
+      resolve_builtin_index_project(req);
    cJSON_DeleteItemFromObjectCaseSensitive(req, "method");
    cJSON_AddStringToObject(req, "method", method);
 
