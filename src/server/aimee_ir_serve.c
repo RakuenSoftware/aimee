@@ -212,7 +212,7 @@ static void ir_apply_request_stages_internal(aimee_request_t *ir, int memory_ena
    const aimee_ir_transform_t stages[] = {
        {"context_authority", ir_stage_context_authority, NULL, 1},
        {"knowledge_freshness", ir_stage_knowledge_freshness, NULL, 1},
-       {"memory", aimee_ir_stage_module_plan, &context_plan, memory_enabled > 0},
+       {"memory", aimee_ir_stage_module_plan, &context_plan, memory_enabled > 0 && !native_memory},
        /* Runs AFTER memory, so the opening turn already carries the guidance that
         * names what replaces the shell it is about to lose. A selected owner
         * retains this phase even when context injection is disabled. No owner
