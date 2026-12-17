@@ -1368,6 +1368,122 @@ static void normalize_builtin_command_args(const char *method, cJSON *req)
    cJSON_DeleteItemFromObjectCaseSensitive(req, "args");
 }
 
+/* Match a short repo/project name (e.g. "aimee" or "project-zenogias") or a
+ * remote client cwd (e.g. "/home/user/dev/aimee/.aimee/worktrees/<id>/main")
+ * to a unique registered index project name (e.g. "rakuensoftware/aimee"). */
+static int match_unique_index_project_json(const char *cand, const cJSON *projects, char *out,
+                                           size_t out_cap)
+{
+   if (!cand || !cand[0] || !cJSON_IsArray(projects) || !out || out_cap == 0)
+      return -1;
+   /* 1. Exact project name match always wins. */
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, projects)
+   {
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (cJSON_IsString(jn) && jn->valuestring && strcmp(jn->valuestring, cand) == 0)
+      {
+         snprintf(out, out_cap, "%s", jn->valuestring);
+         return 0;
+      }
+   }
+   /* 2. Unique "/<cand>" repo-suffix match (case-insensitive). */
+   size_t clen = strlen(cand);
+   const char *matched_name = NULL;
+   int matches = 0;
+   cJSON_ArrayForEach(item, projects)
+   {
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (!cJSON_IsString(jn) || !jn->valuestring || !jn->valuestring[0])
+         continue;
+      const char *name = jn->valuestring;
+      const char *slash = strrchr(name, '/');
+      const char *repo = slash ? slash + 1 : name;
+      if (strlen(repo) == clen && strcasecmp(repo, cand) == 0)
+      {
+         matched_name = name;
+         matches++;
+      }
+   }
+   if (matches == 1 && matched_name)
+   {
+      snprintf(out, out_cap, "%s", matched_name);
+      return 0;
+   }
+   return -1;
+}
+
+static void resolve_builtin_index_project(cJSON *req)
+{
+   if (!req || !cJSON_IsObject(req))
+      return;
+   const cJSON *jproj = cJSON_GetObjectItemCaseSensitive(req, "project");
+   const cJSON *jcwd = cJSON_GetObjectItemCaseSensitive(req, "cwd");
+   const char *proj = (cJSON_IsString(jproj) && jproj->valuestring) ? jproj->valuestring : "";
+   const char *cwd = (cJSON_IsString(jcwd) && jcwd->valuestring) ? jcwd->valuestring : "";
+   if (!proj[0] && !cwd[0])
+      return;
+
+   char *list_buf = malloc(SHTTP_RESP_MAX);
+   if (!list_buf)
+      return;
+   list_buf[0] = '\0';
+   static const char list_req[] = "{\"method\":\"index.list\"}";
+   int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
+                          g_rpc_conn_caps);
+   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
+   free(list_buf);
+   const cJSON *projects =
+       list_resp ? cJSON_GetObjectItemCaseSensitive(list_resp, "projects") : NULL;
+   if (!cJSON_IsArray(projects) || cJSON_GetArraySize(projects) <= 0)
+   {
+      cJSON_Delete(list_resp);
+      return;
+   }
+
+   char resolved[MAX_PATH_LEN] = "";
+   if (proj[0] && match_unique_index_project_json(proj, projects, resolved, sizeof(resolved)) == 0)
+   {
+      if (strcmp(proj, resolved) != 0)
+         cJSON_ReplaceItemInObjectCaseSensitive(req, "project", cJSON_CreateString(resolved));
+      cJSON_Delete(list_resp);
+      return;
+   }
+
+   /* Walk cwd components from leaf to root so worktree paths like
+    * /home/user/dev/aimee/.aimee/worktrees/<id>/main match "rakuensoftware/aimee". */
+   if (cwd[0])
+   {
+      char pathbuf[MAX_PATH_LEN];
+      snprintf(pathbuf, sizeof(pathbuf), "%s", cwd);
+      /* Strip "/.aimee/worktrees/..." if present so the repo directory is the leaf. */
+      char *wt = strstr(pathbuf, "/.aimee/worktrees/");
+      if (wt)
+         *wt = '\0';
+      size_t plen = strlen(pathbuf);
+      while (plen > 1 && pathbuf[plen - 1] == '/')
+         pathbuf[--plen] = '\0';
+      while (plen > 0)
+      {
+         char *slash = strrchr(pathbuf, '/');
+         const char *seg = slash ? slash + 1 : pathbuf;
+         if (seg[0] &&
+             match_unique_index_project_json(seg, projects, resolved, sizeof(resolved)) == 0)
+         {
+            cJSON_DeleteItemFromObjectCaseSensitive(req, "project");
+            cJSON_AddStringToObject(req, "project", resolved);
+            cJSON_Delete(list_resp);
+            return;
+         }
+         if (!slash)
+            break;
+         *slash = '\0';
+         plen = (size_t)(slash - pathbuf);
+      }
+   }
+   cJSON_Delete(list_resp);
+}
+
 /* Fallback for built-in synchronous dispatch-backed commands (`g_v1_routes` rows
  * routed via `rh_dispatch_op`, such as `index.find`, `index.structure`, `index.span`,
  * `index.hybrid`, `index.find_callers`, `index.blast_radius`, `delegate.status`,
@@ -1398,6 +1514,8 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
    if (!req)
       return err_json(resp, cap, 500, "out of memory");
    normalize_builtin_command_args(method, req);
+   if (strncmp(method, "index.", 6) == 0)
+      resolve_builtin_index_project(req);
    cJSON_DeleteItemFromObjectCaseSensitive(req, "method");
    cJSON_AddStringToObject(req, "method", method);
 
