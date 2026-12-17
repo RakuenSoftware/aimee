@@ -14,6 +14,13 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 int aimee_core_credential_equal(const char *left, const char *right)
 {
@@ -235,6 +242,36 @@ int aimee_core_socket_connect(const char *host, const char *port, int timeout_ms
 
 int aimee_core_socket_listen_loopback(unsigned port, unsigned *bound_port)
 {
+#ifndef _WIN32
+   if (port > 0 && port <= 65535 && bound_port)
+   {
+      /* Set SO_REUSEADDR for explicit loopback ports (e.g. `aimee proxy --port 8911`)
+       * so restarting the local proxy rebinds immediately across TIME_WAIT instead of
+       * failing for 60s. Active LISTEN sockets still collide with EADDRINUSE. */
+      int fd = socket(AF_INET, SOCK_STREAM, 0);
+      if (fd < 0)
+         return -1;
+      int one = 1;
+      struct sockaddr_in addr;
+      memset(&addr, 0, sizeof(addr));
+      addr.sin_family = AF_INET;
+      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      addr.sin_port = htons((unsigned short)port);
+      socklen_t length = sizeof(addr);
+      int flags = fcntl(fd, F_GETFL, 0);
+      if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) != 0 ||
+          fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 || flags < 0 ||
+          fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0 ||
+          bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 32) != 0 ||
+          getsockname(fd, (struct sockaddr *)&addr, &length) != 0)
+      {
+         close(fd);
+         return -1;
+      }
+      *bound_port = ntohs(addr.sin_port);
+      return fd;
+   }
+#endif
    return ouro_socket_listen_loopback(port, bound_port);
 }
 
