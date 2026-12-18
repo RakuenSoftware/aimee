@@ -14,6 +14,7 @@ typedef struct
    aimee_responses_stream_t *backend;
    sse_parser_t parser;
    char event[128];
+   char last_event[128];
    char *data;
    size_t length, bytes;
    int failed, terminal;
@@ -304,6 +305,7 @@ typedef struct
    aimee_ir_response_builder_t assembled;
    sse_parser_t parser;
    char event[128];
+   char last_event[128];
    char *data;
    size_t data_len;
    char *raw;
@@ -443,13 +445,22 @@ static int chat_flush_event(chat_transport_t *transport)
       if (!rc && ev && (!strcmp(ev, "response.completed") || !strcmp(ev, "response.incomplete")))
          transport->terminal = 1;
    }
+   if (rc)
+   {
+      const char *ev =
+          transport->event[0]
+              ? transport->event
+              : (frame ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(frame, "type"))
+                       : NULL);
+      if (ev && !transport->last_event[0])
+         snprintf(transport->last_event, sizeof transport->last_event, "%s", ev);
+      transport->failed = 1;
+   }
    cJSON_Delete(frame);
    free(transport->data);
    transport->data = NULL;
    transport->data_len = 0;
    transport->event[0] = 0;
-   if (rc)
-      transport->failed = 1;
    return rc ? -1 : 0;
 }
 
@@ -687,7 +698,8 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
                    "failed=%d buf_len=%zu data_len=%zu event=%s role_sent=%d",
                    provider ? provider : "?", model ? model : "?", transport.bytes,
                    transport.saw_sse, transport.failed, transport.parser.buf_len,
-                   transport.data_len, transport.event, stream->role_sent);
+                   transport.data_len, transport.event[0] ? transport.event : transport.last_event,
+                   stream->role_sent);
          status = -1;
       }
    }
