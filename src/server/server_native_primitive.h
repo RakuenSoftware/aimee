@@ -85,6 +85,5 @@ int server_memory_ingest_turn(const char *source, const char *session_id, const 
                               const char *assistant_text);
 void server_memory_ingest_set_enabled_override(int override_state);
 void server_memory_ingest_reset_dedup_for_test(void);
-void server_memory_ingest_set_retention_for_test(size_t max_retained, size_t prune_interval);
 
 #endif

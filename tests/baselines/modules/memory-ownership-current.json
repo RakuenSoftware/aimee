@@ -3056,8 +3056,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "4e07b05770548c451935c43211bc176d73baca0c361867caf88139e007cfa1fc",
-      "boundary_review": "fix/turn-ingest-retention-cap: bounds auto-ingested L2 turn:* episode payload size and periodically prunes excess oldest turn:* episodes through existing user-list and user-delete owner commands. Non-turn memories are untouched; no C memory engine or fallback store is introduced.",
+      "sha256": "2286fbcf8ff538379a088a4258e0ac46c3eb30d0825f10eff1c34627f5afb279",
+      "boundary_review": "fix(memory): default raw turn-to-episode ingestion off so raw transcripts are not dumped into user episode memory (turns are mined at ingest by memory-processing-operator); no C memory engine or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3616,8 +3616,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "663f2f9dfbf3c05daaef8eef9fa61f7d735dcc411db6a35f1ce882a22e53ca16",
-      "boundary_review": "fix/turn-ingest-retention-cap: adds unit test coverage verifying bounded turn-ingest retention prunes only oldest turn:* episodes via user-list/user-delete; test-only.",
+      "sha256": "7860b9a7b17e84f4da78109082dfd870c54f63cc301feb54c17f1cacfad7fbef",
+      "boundary_review": "fix(memory): adds unit test verifying raw turn-to-episode ingestion is disabled by default; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
