@@ -5732,7 +5732,7 @@ $(TESTPREFIX)/unit-test-server-native-tool-admission: \
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-server-responses-stream: $(OBJDIR)/tests/test_server_responses_stream.o \
-    $(OBJDIR)/server/server_responses_stream.o \
+    $(OBJDIR)/server/server_responses_stream.o $(OBJDIR)/log.o \
     $(OBJDIR)/modules/translation/aimee_ir_stream.o \
     $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
