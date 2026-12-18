@@ -158,6 +158,80 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
    return status;
 }
 
+static int server_model_error_is_unreadable_media(const char *reply)
+{
+   if (!reply || !reply[0])
+      return 0;
+   return strstr(reply, "the media could not be used") != NULL ||
+          strstr(reply, "could not read the stream headers") != NULL ||
+          strstr(reply, "Could not process image") != NULL ||
+          strstr(reply, "invalid_image") != NULL || strstr(reply, "image data is invalid") != NULL;
+}
+
+static int server_model_strip_media_blocks(aimee_request_t *request)
+{
+   if (!request || !request->messages || request->n_messages <= 0)
+      return 0;
+   int replaced = 0;
+   for (int i = 0; i < request->n_messages; ++i)
+   {
+      aimee_message_t *m = &request->messages[i];
+      int msg_changed = 0;
+      for (int j = 0; j < m->n_blocks; ++j)
+      {
+         aimee_block_t *b = &m->blocks[j];
+         if (b->type == AIMEE_BLK_IMAGE || b->type == AIMEE_BLK_DOCUMENT)
+         {
+            free(b->media_type);
+            b->media_type = NULL;
+            free(b->media_ref);
+            b->media_ref = NULL;
+            cJSON_Delete(b->raw);
+            b->raw = NULL;
+            free(b->text);
+            b->text = strdup("[unreadable media attachment omitted]");
+            b->type = AIMEE_BLK_TEXT;
+            replaced++;
+            msg_changed = 1;
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
+         {
+            int n = cJSON_GetArraySize(b->tool_result);
+            for (int k = 0; k < n; ++k)
+            {
+               cJSON *el = cJSON_GetArrayItem(b->tool_result, k);
+               if (!cJSON_IsObject(el))
+                  continue;
+               const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(el, "type"));
+               if (!t)
+                  continue;
+               if (strcmp(t, "image") == 0 || strcmp(t, "image_url") == 0 ||
+                   strcmp(t, "file") == 0 || strcmp(t, "document") == 0 ||
+                   strcmp(t, "input_image") == 0 || strcmp(t, "input_audio") == 0)
+               {
+                  cJSON *note = cJSON_CreateObject();
+                  if (!note)
+                     continue;
+                  cJSON_AddStringToObject(note, "type", "text");
+                  cJSON_AddStringToObject(note, "text", "[unreadable media attachment omitted]");
+                  cJSON_ReplaceItemInArray(b->tool_result, k, note);
+                  cJSON_Delete(b->raw);
+                  b->raw = NULL;
+                  replaced++;
+                  msg_changed = 1;
+               }
+            }
+         }
+      }
+      if (msg_changed)
+      {
+         cJSON_Delete(m->raw);
+         m->raw = NULL;
+      }
+   }
+   return replaced;
+}
+
 int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request,
                                   aimee_response_t *out, char *error, size_t capacity,
                                   const server_model_execution_options_t *options)
@@ -298,6 +372,28 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          chat_stream->fallback_body = NULL;
       }
       int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      if (!streamed_post && status == 400 && reply &&
+          server_model_error_is_unreadable_media(reply) &&
+          server_model_strip_media_blocks(request) > 0)
+      {
+         if (options && options->cache_invalidate)
+            options->cache_invalidate(options->cache_context);
+         free(reply);
+         reply = NULL;
+         if (chat_stream)
+         {
+            free(chat_stream->fallback_body);
+            chat_stream->fallback_body = NULL;
+         }
+         status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
+                                       error, capacity, options, stream, out);
+         if (chat_stream && !chat_stream->used && chat_stream->fallback_body)
+         {
+            reply = chat_stream->fallback_body;
+            chat_stream->fallback_body = NULL;
+         }
+         streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      }
       if (!streamed_post && status != HTTP_RETRY_ADMISSION_REFUSED &&
           status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&
           container &&
