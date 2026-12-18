@@ -200,7 +200,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-          filter: blob:none
+          filter: blob:limit=5m
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
@@ -247,7 +247,8 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
-          filter: blob:none
+          filter: blob:limit=5m
+          sparse-checkout: .github
       - name: Classify changed files
         id: classify
         shell: bash
@@ -1069,7 +1070,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-          filter: blob:none
+          filter: blob:limit=5m
       - name: Install fixed audit runtime
         uses: ./.github/actions/install-audit-sqlite
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
