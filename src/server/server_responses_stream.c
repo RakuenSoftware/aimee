@@ -1,4 +1,5 @@
 #include "server_responses_stream.h"
+#include "log.h"
 #include "wire_fence.h"
 #include "sse_parser.h"
 #include <aimee/ir/session_event.h>
@@ -610,6 +611,14 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
                                                              : WIRE_FENCE_OPENAI_CHAT;
    int status = wire_fence_post_stream(url, auth, body, length, chat_chunk, &transport, timeout_ms,
                                        headers, provider, model, route);
+   if (status <= 0)
+   {
+      aimee_log(LOG_WARN, "chat_stream",
+                "wire_fence_post_stream failed: status=%d wire=%d provider=%s model=%s bytes=%zu "
+                "saw_sse=%d failed=%d role_sent=%d",
+                status, (int)wire, provider ? provider : "?", model ? model : "?", transport.bytes,
+                transport.saw_sse, transport.failed, stream->role_sent);
+   }
    if (status == 200 && !transport.saw_sse && !transport.failed && transport.raw &&
        transport.raw_len > 0)
    {
@@ -632,7 +641,15 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
             transport.failed = 1;
       }
       if (status == 200 && (transport.failed || !transport.assembled.complete))
+      {
+         aimee_log(LOG_WARN, "chat_stream",
+                   "openai_chat stream degraded to -1: provider=%s model=%s bytes=%zu saw_sse=%d "
+                   "failed=%d stopped=%d complete=%d role_sent=%d buf_len=%zu",
+                   provider ? provider : "?", model ? model : "?", transport.bytes,
+                   transport.saw_sse, transport.failed, transport.ost.stopped,
+                   transport.assembled.complete, stream->role_sent, transport.parser.buf_len);
          status = -1;
+      }
       if (status == 200)
       {
          *response = transport.assembled.response;
@@ -643,7 +660,16 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
    {
       if (status == 200 && (transport.failed || transport.parser.buf_len || transport.data_len ||
                             !transport.ast.terminal_emitted || !transport.assembled.complete))
+      {
+         aimee_log(LOG_WARN, "chat_stream",
+                   "anthropic stream degraded to -1: provider=%s model=%s bytes=%zu saw_sse=%d "
+                   "failed=%d buf_len=%zu data_len=%zu terminal=%d complete=%d role_sent=%d",
+                   provider ? provider : "?", model ? model : "?", transport.bytes,
+                   transport.saw_sse, transport.failed, transport.parser.buf_len,
+                   transport.data_len, transport.ast.terminal_emitted,
+                   transport.assembled.complete, stream->role_sent);
          status = -1;
+      }
       if (status == 200)
       {
          *response = transport.assembled.response;
@@ -655,7 +681,15 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
       if (status == 200 &&
           (transport.failed || transport.parser.buf_len || transport.data_len ||
            transport.event[0] || aimee_responses_stream_take(transport.rst, response)))
+      {
+         aimee_log(LOG_WARN, "chat_stream",
+                   "responses stream degraded to -1: provider=%s model=%s bytes=%zu saw_sse=%d "
+                   "failed=%d buf_len=%zu data_len=%zu event=%s role_sent=%d",
+                   provider ? provider : "?", model ? model : "?", transport.bytes,
+                   transport.saw_sse, transport.failed, transport.parser.buf_len,
+                   transport.data_len, transport.event, stream->role_sent);
          status = -1;
+      }
    }
    else
       status = -1;
