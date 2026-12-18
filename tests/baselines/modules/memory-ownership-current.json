@@ -2494,8 +2494,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
-      "boundary_review": "Release unused source_release_ticket immediately on empty/parked envelopes and degrade gracefully on source release capacity exceeded instead of failing POST /v1/messages with 502; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
+      "boundary_review": "Degrade gracefully on source_release_refused budget exceeded alongside capacity exceeded and missing/changed/expired instead of hard-refusing LLM turns; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
@@ -4315,7 +4315,7 @@
     "functional_claim": "public external transport ownership only; selected memory functionality unavailable until separately implemented and qualified",
     "final_transport_refresh": {
       "sources_sha256": {
-        "src/server/ingress_preinject.c": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
+        "src/server/ingress_preinject.c": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
         "src/tests/test_ingress_preinject.c": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },
