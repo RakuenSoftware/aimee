@@ -3056,8 +3056,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "8ade3449278f7f506f9fe20a9604cec7d88122e85f340c89ec6a70c0305f028e",
-      "boundary_review": "fix/memory-recall-snapshot-churn: brackets personal-recall transport calls with weak server_code_index_recall_enter/leave coordination gate so background code-index writes pause while personal recall reads aims-db. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
+      "sha256": "4e07b05770548c451935c43211bc176d73baca0c361867caf88139e007cfa1fc",
+      "boundary_review": "fix/turn-ingest-retention-cap: bounds auto-ingested L2 turn:* episode payload size and periodically prunes excess oldest turn:* episodes through existing user-list and user-delete owner commands. Non-turn memories are untouched; no C memory engine or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3616,8 +3616,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "4a5854d4378379f9955f8ac4d0eeaa9dc1dbccf8ac19d7f7faedcb30c3b77046",
-      "boundary_review": "fix/memory-project-isolation: adds unit test assertions for rejecting ephemeral harness/verdict payloads and tagging project-scoped turn ingestion; test-only.",
+      "sha256": "663f2f9dfbf3c05daaef8eef9fa61f7d735dcc411db6a35f1ce882a22e53ca16",
+      "boundary_review": "fix/turn-ingest-retention-cap: adds unit test coverage verifying bounded turn-ingest retention prunes only oldest turn:* episodes via user-list/user-delete; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",

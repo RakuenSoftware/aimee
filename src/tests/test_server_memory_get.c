@@ -71,6 +71,9 @@ cJSON *server_error_kind_json(const char *kind, const char *message, const char 
 }
 
 static int user_calls, user_result, store_calls;
+static const char *prune_list_reply;
+static int64_t prune_deleted_ids[8];
+static size_t prune_deleted_count;
 static const char *private_command_reply, *private_command_operation;
 static cJSON *materialize_reply(cJSON *reply);
 static cJSON *private_envelope(const char *json)
@@ -170,6 +173,15 @@ cJSON *server_invoke_module_operation(const char *method, const char *operation,
                  : server_error_kind_json(SERVER_ERR_UNAVAILABLE, unavailable_message, NULL);
    }
 
+   if (strcmp(operation, "user-list") == 0 && prune_list_reply)
+      return private_envelope(prune_list_reply);
+   if (strcmp(operation, "user-delete") == 0 && prune_list_reply)
+   {
+      cJSON *id_item = cJSON_GetObjectItemCaseSensitive(request, "id");
+      if (id_item && prune_deleted_count < sizeof(prune_deleted_ids) / sizeof(prune_deleted_ids[0]))
+         prune_deleted_ids[prune_deleted_count++] = (int64_t)id_item->valuedouble;
+      return private_envelope("{\"status\":\"ok\",\"store\":\"user\",\"deleted\":true}");
+   }
    if (strcmp(operation, "user-stats") == 0)
       return private_envelope("{\"status\":\"ok\",\"store\":\"user\",\"stats\":{\"total\":3}}");
    if (strcmp(operation, "user-store") == 0)
@@ -1373,12 +1385,32 @@ static void test_turn_ingest_pipeline(void)
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
    assert(content && strncmp(content, "[wol-wildside] Check field 13", 29) == 0);
 
+   /* Bounded retention prunes oldest `turn:*` L2 episodes while preserving
+    * non-turn episodes and the newest `max_retained` turns. */
+   prune_list_reply = "{\"status\":\"ok\",\"store\":\"user\",\"memories\":["
+                      "{\"id\":50,\"key\":\"manual:note\",\"kind\":\"episode\"},"
+                      "{\"id\":105,\"key\":\"turn:chat:eee\",\"kind\":\"episode\"},"
+                      "{\"id\":101,\"key\":\"turn:session:aaa\",\"kind\":\"episode\"},"
+                      "{\"id\":104,\"key\":\"turn:chat:ddd\",\"kind\":\"episode\"},"
+                      "{\"id\":102,\"key\":\"turn:session:bbb\",\"kind\":\"episode\"}"
+                      "]}";
+   prune_deleted_count = 0;
+   server_memory_ingest_set_retention_for_test(2, 1);
+   assert(server_memory_ingest_turn_scoped(
+              "session", "sess-44", "aimee",
+              "Verify bounded retention prunes only the oldest turn episodes.", NULL) == 1);
+   assert(prune_deleted_count == 2);
+   assert(prune_deleted_ids[0] == 101);
+   assert(prune_deleted_ids[1] == 102);
+   prune_list_reply = NULL;
+   server_memory_ingest_reset_dedup_for_test();
+
    /* Opt-out disables ingestion. */
    server_memory_ingest_set_enabled_override(0);
    assert(server_memory_ingest_turn("session", "sess-99",
                                     "This substantive turn should not be ingested when disabled.",
                                     NULL) == 0);
-   assert(store_calls == before + 3);
+   assert(store_calls == before + 4);
    server_memory_ingest_set_enabled_override(-1);
    expected_confidence = 1.0;
 }

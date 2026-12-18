@@ -981,21 +981,36 @@ char *server_user_memory_recall_native_json(const char *hint, int limit_tokens, 
    return user_memory_recall_json(hint, limit_tokens, session_start, &native_bytes);
 }
 
-#define TURN_INGEST_MIN_CHARS     24
-#define TURN_INGEST_MAX_TOTAL     1500
-#define TURN_INGEST_MAX_USER      750
-#define TURN_INGEST_MAX_ASSISTANT 700
-#define TURN_INGEST_DEDUP_RING    256
+#define TURN_INGEST_MIN_CHARS        24
+#define TURN_INGEST_MAX_TOTAL        800
+#define TURN_INGEST_MAX_USER         400
+#define TURN_INGEST_MAX_ASSISTANT    360
+#define TURN_INGEST_DEDUP_RING       256
+#define TURN_INGEST_MAX_RETAINED     200u
+#define TURN_INGEST_PRUNE_INTERVAL   25u
+#define TURN_INGEST_PRUNE_LIST_LIMIT 500
+#define TURN_INGEST_PRUNE_BATCH      50u
 
 static pthread_mutex_t g_turn_ingest_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_turn_ingest_ring[TURN_INGEST_DEDUP_RING];
 static size_t g_turn_ingest_pos = 0;
 static size_t g_turn_ingest_count = 0;
+static size_t g_turn_ingest_stored_count = 0;
+static size_t g_turn_ingest_max_retained_override = 0;
+static size_t g_turn_ingest_prune_interval_override = 0;
 static int g_turn_ingest_enabled_override = -1;
 
 void server_memory_ingest_set_enabled_override(int override_state)
 {
    g_turn_ingest_enabled_override = override_state;
+}
+
+void server_memory_ingest_set_retention_for_test(size_t max_retained, size_t prune_interval)
+{
+   pthread_mutex_lock(&g_turn_ingest_mu);
+   g_turn_ingest_max_retained_override = max_retained;
+   g_turn_ingest_prune_interval_override = prune_interval;
+   pthread_mutex_unlock(&g_turn_ingest_mu);
 }
 
 void server_memory_ingest_reset_dedup_for_test(void)
@@ -1004,6 +1019,9 @@ void server_memory_ingest_reset_dedup_for_test(void)
    memset(g_turn_ingest_ring, 0, sizeof(g_turn_ingest_ring));
    g_turn_ingest_pos = 0;
    g_turn_ingest_count = 0;
+   g_turn_ingest_stored_count = 0;
+   g_turn_ingest_max_retained_override = 0;
+   g_turn_ingest_prune_interval_override = 0;
    pthread_mutex_unlock(&g_turn_ingest_mu);
 }
 
@@ -1087,6 +1105,108 @@ static int turn_project_tag_valid(const char *project)
          return 0;
    }
    return n >= 2u;
+}
+
+static int turn_ingest_cmp_i64(const void *a, const void *b)
+{
+   int64_t va = *(const int64_t *)a;
+   int64_t vb = *(const int64_t *)b;
+   return (va > vb) - (va < vb);
+}
+
+/* Keep auto-ingested L2 `turn:*` episodes bounded so personal memory never
+ * grows unboundedly into aims-db's query budget. Only rows whose key starts
+ * with `turn:` are eligible; facts, preferences, identities, procedures, and
+ * user-authored episodes are never touched. */
+static void turn_ingest_prune_excess(size_t max_retained)
+{
+   if (max_retained == 0)
+      return;
+   cJSON *list_req = cJSON_CreateObject();
+   if (!list_req)
+      return;
+   cJSON_AddStringToObject(list_req, "store", "user");
+   cJSON_AddStringToObject(list_req, "tier", "L2");
+   cJSON_AddStringToObject(list_req, "kind", "episode");
+   cJSON_AddNumberToObject(list_req, "limit", TURN_INGEST_PRUNE_LIST_LIMIT);
+
+   cJSON *list_reply = memory_list_command(list_req);
+   cJSON_Delete(list_req);
+   if (!list_reply)
+      return;
+
+   cJSON *parsed = NULL;
+   const cJSON *root = list_reply;
+   if (cJSON_IsRaw(list_reply) && list_reply->valuestring)
+   {
+      parsed = cJSON_Parse(list_reply->valuestring);
+      root = parsed;
+   }
+   const cJSON *memories = root ? cJSON_GetObjectItemCaseSensitive(root, "memories") : NULL;
+   if (!cJSON_IsArray(memories))
+   {
+      cJSON_Delete(parsed);
+      cJSON_Delete(list_reply);
+      return;
+   }
+
+   size_t total = (size_t)cJSON_GetArraySize(memories);
+   if (total <= max_retained)
+   {
+      cJSON_Delete(parsed);
+      cJSON_Delete(list_reply);
+      return;
+   }
+
+   int64_t *ids = calloc(total, sizeof(*ids));
+   if (!ids)
+   {
+      cJSON_Delete(parsed);
+      cJSON_Delete(list_reply);
+      return;
+   }
+
+   size_t n_turns = 0;
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, memories)
+   {
+      const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "key"));
+      if (!key || strncmp(key, "turn:", 5) != 0)
+         continue;
+      const cJSON *id_item = cJSON_GetObjectItemCaseSensitive(item, "id");
+      int64_t id = 0;
+      if (cJSON_IsNumber(id_item) && id_item->valuedouble > 0)
+         id = (int64_t)id_item->valuedouble;
+      else if (cJSON_IsString(id_item) && id_item->valuestring)
+         id = strtoll(id_item->valuestring, NULL, 10);
+      if (id > 0)
+         ids[n_turns++] = id;
+   }
+
+   cJSON_Delete(parsed);
+   cJSON_Delete(list_reply);
+
+   if (n_turns > max_retained)
+   {
+      qsort(ids, n_turns, sizeof(*ids), turn_ingest_cmp_i64);
+      size_t to_delete = n_turns - max_retained;
+      if (to_delete > TURN_INGEST_PRUNE_BATCH)
+         to_delete = TURN_INGEST_PRUNE_BATCH;
+      for (size_t i = 0; i < to_delete; i++)
+      {
+         cJSON *del_req = cJSON_CreateObject();
+         if (!del_req)
+            break;
+         cJSON_AddStringToObject(del_req, "store", "user");
+         cJSON_AddNumberToObject(del_req, "id", (double)ids[i]);
+         cJSON_AddStringToObject(del_req, "reason", "turn-ingest retention cap");
+         cJSON *del_reply =
+             user_memory_owner_command_as("user-delete", del_req, MEMORY_AUTHORITY_MODEL);
+         cJSON_Delete(del_req);
+         cJSON_Delete(del_reply);
+      }
+   }
+   free(ids);
 }
 
 int server_memory_ingest_turn_scoped(const char *source, const char *session_id,
@@ -1174,7 +1294,25 @@ int server_memory_ingest_turn_scoped(const char *source, const char *session_id,
    cJSON *reply = memory_store_command(req, MEMORY_AUTHORITY_MODEL);
    cJSON_Delete(req);
    int ok = reply != NULL;
+   int stored_ok = reply != NULL && cJSON_IsRaw(reply);
    cJSON_Delete(reply);
+   if (stored_ok)
+   {
+      size_t max_retained = TURN_INGEST_MAX_RETAINED;
+      size_t prune_interval = TURN_INGEST_PRUNE_INTERVAL;
+      int should_prune = 0;
+      pthread_mutex_lock(&g_turn_ingest_mu);
+      if (g_turn_ingest_max_retained_override > 0)
+         max_retained = g_turn_ingest_max_retained_override;
+      if (g_turn_ingest_prune_interval_override > 0)
+         prune_interval = g_turn_ingest_prune_interval_override;
+      g_turn_ingest_stored_count++;
+      if (prune_interval > 0 && (g_turn_ingest_stored_count % prune_interval) == 0)
+         should_prune = 1;
+      pthread_mutex_unlock(&g_turn_ingest_mu);
+      if (should_prune)
+         turn_ingest_prune_excess(max_retained);
+   }
    return ok;
 }
 
