@@ -1618,6 +1618,7 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "'user-prompt-submit'") != NULL);
    assert(strstr(dstr_cstr(&text), "'pre-compact'") != NULL);
    assert(strstr(dstr_cstr(&text), "new TextEncoder().encode(JSON.stringify(payload))") != NULL);
+   assert(strstr(dstr_cstr(&text), "safeCwd(directory)") != NULL);
    dstr_free(&text);
 
    /* Verify OpenCode opencode.json MCP registration preserves existing keys. */

@@ -1379,7 +1379,13 @@ static void test_turn_ingest_pipeline(void)
                                     "This substantive turn should not be ingested when disabled.",
                                     NULL) == 0);
    assert(store_calls == before + 3);
+   /* Default (override == -1, config unset) does NOT dump raw turns into user
+    * episode memory; turns are mined at ingest by memory-processing-operator. */
    server_memory_ingest_set_enabled_override(-1);
+   assert(server_memory_ingest_turn("session", "sess-default-off",
+                                    "Substantive turn should not be dumped verbatim by default.",
+                                    NULL) == 0);
+   assert(store_calls == before + 3);
    expected_confidence = 1.0;
 }
 

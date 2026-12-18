@@ -982,9 +982,9 @@ char *server_user_memory_recall_native_json(const char *hint, int limit_tokens, 
 }
 
 #define TURN_INGEST_MIN_CHARS     24
-#define TURN_INGEST_MAX_TOTAL     1500
-#define TURN_INGEST_MAX_USER      750
-#define TURN_INGEST_MAX_ASSISTANT 700
+#define TURN_INGEST_MAX_TOTAL     800
+#define TURN_INGEST_MAX_USER      400
+#define TURN_INGEST_MAX_ASSISTANT 360
 #define TURN_INGEST_DEDUP_RING    256
 
 static pthread_mutex_t g_turn_ingest_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -1093,8 +1093,11 @@ int server_memory_ingest_turn_scoped(const char *source, const char *session_id,
                                      const char *project, const char *user_text,
                                      const char *assistant_text)
 {
+   /* Raw turn-to-episode storage is opt-in only; normal turn mining runs at
+    * ingest time through memory-processing-operator so raw transcripts never
+    * pollute user recall or bloat the personal store. */
    int enabled = g_turn_ingest_enabled_override >= 0 ? (g_turn_ingest_enabled_override != 0)
-                                                     : (!config_memory_turn_ingest_enabled ||
+                                                     : (config_memory_turn_ingest_enabled &&
                                                         config_memory_turn_ingest_enabled() != 0);
    if (!enabled)
       return 0;

@@ -2494,8 +2494,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
-      "boundary_review": "Release unused source_release_ticket immediately on empty/parked envelopes and degrade gracefully on source release capacity exceeded instead of failing POST /v1/messages with 502; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
+      "boundary_review": "Degrade gracefully on source_release_refused budget exceeded alongside capacity exceeded and missing/changed/expired instead of hard-refusing LLM turns; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
@@ -3056,8 +3056,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "8ade3449278f7f506f9fe20a9604cec7d88122e85f340c89ec6a70c0305f028e",
-      "boundary_review": "fix/memory-recall-snapshot-churn: brackets personal-recall transport calls with weak server_code_index_recall_enter/leave coordination gate so background code-index writes pause while personal recall reads aims-db. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
+      "sha256": "2286fbcf8ff538379a088a4258e0ac46c3eb30d0825f10eff1c34627f5afb279",
+      "boundary_review": "fix(memory): default raw turn-to-episode ingestion off so raw transcripts are not dumped into user episode memory (turns are mined at ingest by memory-processing-operator); no C memory engine or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3616,8 +3616,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "4a5854d4378379f9955f8ac4d0eeaa9dc1dbccf8ac19d7f7faedcb30c3b77046",
-      "boundary_review": "fix/memory-project-isolation: adds unit test assertions for rejecting ephemeral harness/verdict payloads and tagging project-scoped turn ingestion; test-only.",
+      "sha256": "7860b9a7b17e84f4da78109082dfd870c54f63cc301feb54c17f1cacfad7fbef",
+      "boundary_review": "fix(memory): adds unit test verifying raw turn-to-episode ingestion is disabled by default; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
@@ -4315,7 +4315,7 @@
     "functional_claim": "public external transport ownership only; selected memory functionality unavailable until separately implemented and qualified",
     "final_transport_refresh": {
       "sources_sha256": {
-        "src/server/ingress_preinject.c": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
+        "src/server/ingress_preinject.c": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
         "src/tests/test_ingress_preinject.c": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },
