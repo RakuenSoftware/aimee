@@ -4,6 +4,7 @@
 #include "sse_parser.h"
 #include <aimee/ir/session_event.h>
 #include "cJSON.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,7 +15,6 @@ typedef struct
    aimee_responses_stream_t *backend;
    sse_parser_t parser;
    char event[128];
-   char last_event[128];
    char *data;
    size_t length, bytes;
    int failed, terminal;
