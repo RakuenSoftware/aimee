@@ -666,8 +666,8 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
                    "failed=%d buf_len=%zu data_len=%zu terminal=%d complete=%d role_sent=%d",
                    provider ? provider : "?", model ? model : "?", transport.bytes,
                    transport.saw_sse, transport.failed, transport.parser.buf_len,
-                   transport.data_len, transport.ast.terminal_emitted,
-                   transport.assembled.complete, stream->role_sent);
+                   transport.data_len, transport.ast.terminal_emitted, transport.assembled.complete,
+                   stream->role_sent);
          status = -1;
       }
       if (status == 200)
