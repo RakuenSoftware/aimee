@@ -344,5 +344,48 @@ class RunningApplicationProvision(unittest.TestCase):
         self.assertEqual(self.prepared, [])
 
 
+class RetiredQdrantPruning(unittest.TestCase):
+    def test_prunes_only_retired_namespace_collections(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            old_db = root / 'old.json'
+            new_db = root / 'new.json'
+            old_db.write_text(json.dumps({'qdrant': {'endpoint_env': 'AIMEE_QDRANT_URL', 'namespace': '11111111-2222-3333-4444-555555555555'}}))
+            new_db.write_text(json.dumps({'qdrant': {'endpoint_env': 'AIMEE_QDRANT_URL', 'namespace': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'}}))
+            deleted_urls = []
+
+            class FakeResp:
+                def __init__(self, body, status=200):
+                    self._body = body
+                    self.status = status
+                def read(self):
+                    return self._body
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+
+            def fake_urlopen(req, timeout=10):
+                if req.get_method() == 'DELETE':
+                    deleted_urls.append(req.full_url)
+                    return FakeResp(b'{"result":true}')
+                payload = {'result': {'collections': [
+                    {'name': 'aims_11111111222233334444555555555555_receipts_v1'},
+                    {'name': 'aims_11111111222233334444555555555555_g_abc'},
+                    {'name': 'aims_aaaaaaaabbbbccccddddeeeeeeeeeeee_receipts_v1'},
+                    {'name': 'unrelated_collection'},
+                ]}}
+                return FakeResp(json.dumps(payload).encode())
+
+            with patch.dict(os.environ, {'AIMEE_QDRANT_URL': 'http://qdrant.local:6333'}), \
+                 patch('urllib.request.urlopen', side_effect=fake_urlopen):
+                count = module.prune_retired_qdrant_collections(old_db, new_db)
+            self.assertEqual(count, 2)
+            self.assertEqual(deleted_urls, [
+                'http://qdrant.local:6333/collections/aims_11111111222233334444555555555555_receipts_v1',
+                'http://qdrant.local:6333/collections/aims_11111111222233334444555555555555_g_abc',
+            ])
+
+
 if __name__ == '__main__':
     unittest.main()
