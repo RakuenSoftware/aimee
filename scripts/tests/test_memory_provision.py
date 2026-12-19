@@ -386,6 +386,27 @@ class RetiredQdrantPruning(unittest.TestCase):
                 'http://qdrant.local:6333/collections/aims_11111111222233334444555555555555_g_abc',
             ])
 
+    def test_preserves_qdrant_namespace_when_embedder_unchanged(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            prev, fresh = root / 'prev', root / 'fresh'
+            prev.mkdir(); fresh.mkdir()
+            (prev / 'OPERATOR_POLICY_SAFE.json').write_text(json.dumps({
+                'accounts': ['aimee'], 'embedding_provider_identity_digest': 'sha256:same', 'node': 'n'}))
+            (prev / 'database.json').write_text(json.dumps({'qdrant': {'namespace': '11111111-2222-3333-4444-555555555555'}}))
+            (fresh / 'database.json').write_text(json.dumps({'qdrant': {'namespace': '99999999-8888-7777-6666-555555555555'}}))
+            with patch.object(module, 'owned', lambda path: None):
+                kept = module.preserve_qdrant_namespace(fresh, prev, {'embedding_provider_identity_digest': 'sha256:same'})
+                self.assertTrue(kept)
+                self.assertEqual(json.loads((fresh / 'database.json').read_text())['qdrant']['namespace'],
+                                 '11111111-2222-3333-4444-555555555555')
+                # When embedder digest changes, keep the newly minted namespace.
+                (fresh / 'database.json').write_text(json.dumps({'qdrant': {'namespace': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'}}))
+                kept_changed = module.preserve_qdrant_namespace(fresh, prev, {'embedding_provider_identity_digest': 'sha256:new'})
+                self.assertFalse(kept_changed)
+                self.assertEqual(json.loads((fresh / 'database.json').read_text())['qdrant']['namespace'],
+                                 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+
 
 if __name__ == '__main__':
     unittest.main()

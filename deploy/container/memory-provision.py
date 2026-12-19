@@ -386,6 +386,29 @@ def policy_changes(recorded: dict, desired: dict) -> list[str]:
     return changes
 
 
+def preserve_qdrant_namespace(inputs: Path, previous: Path | None, desired: dict) -> bool:
+    """Keep the existing Qdrant namespace across policy regenerations when the embedder did not change."""
+    if previous is None:
+        return False
+    prev_policy = recorded_policy(previous)
+    if not prev_policy or prev_policy.get('embedding_provider_identity_digest') != desired.get('embedding_provider_identity_digest'):
+        return False
+    prev_db, new_db = previous / 'database.json', inputs / 'database.json'
+    if not prev_db.is_file() or not new_db.is_file():
+        return False
+    prev_ns = (json.loads(prev_db.read_text()).get('qdrant') or {}).get('namespace')
+    if not isinstance(prev_ns, str) or not prev_ns:
+        return False
+    configured = json.loads(new_db.read_text())
+    if not isinstance(configured.get('qdrant'), dict) or configured['qdrant'].get('namespace') == prev_ns:
+        return False
+    configured['qdrant']['namespace'] = prev_ns
+    new_db.write_text(json.dumps(configured, indent=2) + '\n')
+    new_db.chmod(0o600)
+    owned(new_db)
+    return True
+
+
 def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, node: str | None, previous: Path | None = None) -> None:
     """Generate operator inputs into a directory that must not exist yet."""
     argv = [str(BUNDLE / 'provision/operator_inputs.py'), '--role', role, '--namespace-prefix', NAMESPACE_PREFIX,
@@ -418,6 +441,7 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         database.write_text(json.dumps(configured, indent=2) + '\n')
         database.chmod(0o600)
         owned(database)
+    preserve_qdrant_namespace(inputs, previous, desired)
     selection = desired.get('typed_facts')
     if selection is not None:
         argv = [str(BUNDLE / 'provision/processing_kb_inputs.py'), '--inputs', str(inputs),
