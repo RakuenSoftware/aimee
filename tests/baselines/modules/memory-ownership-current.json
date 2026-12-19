@@ -1748,7 +1748,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "e0d6cf8848e0c71701972e0e76e52fc880878e75d25cf067db5c1674355090af",
+      "sha256": "30739e548f99c43f90473b653515e38daa5bb338e6f301c8fa7ab41db9d66435",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -2708,7 +2708,7 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "d9d7bdec71b242b19f16ba70c2a37c6db3c1500a70c9a16f84bff4fdb4c1ca37",
+      "sha256": "3f6ec2cbdd3237242f610e46e0b4386091146b7558cfc1a815304282723c1602",
       "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added.",
       "source_revisions": [
         {
@@ -2768,7 +2768,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "d79a7bf15bee45a802fafc445d2543892276d0b70f6c38dd77f338e8a844b340",
+      "sha256": "e85d44fb1c6882a8554214f77ed8515a1291836bc8736ab1dc16d1d079bad248",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3863,7 +3863,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_COMMAND"
       ],
-      "sha256": "44db1fdbc168edcbe068d91d423c80692e4a8cbc241da943a75241fb7c2774f1",
+      "sha256": "8cefc39d425e2a6e0a51147bb8f6063953d6235a79b940dad1bf9dc8a881ba9a",
       "reason": "Host Vault intake converts freeform ordinary memory command data before its first bus frame. Native memory admission, source/projection proofs, scope authority and response ownership remain with the selected Native owner; signed internal source operations are excluded. The screen DTO reports host redaction when the selected owner permits only the already protected text; it grants no custody capability. Native memory-query arguments are protected before the selected owner constructs their source-bearing result and receipt; signed downstream projection/source operations remain excluded.",
       "evidence": [
         "src/tests/test_vault_content_privacy.c"
