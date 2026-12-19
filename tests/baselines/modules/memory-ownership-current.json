@@ -3892,8 +3892,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "1e03041b30a176d47fbcb92133afe6401dddf46516d49dd255cc1b9c150bc777",
-      "boundary_review": "fix/memory-recall-snapshot-churn: persists published (root, sha) code-index scan state in $AIMEE_HOME/code-index-published.tsv to skip unchanged repos on restart and adds a read-preferred recall gate around code-index write frames. Memory routing and authority are unchanged.",
+      "sha256": "8dde30840762c83d8e3355bbae7de49632158c535d71bd76f2ea05e3747f937e",
+      "boundary_review": "fix/code-index-frame-budget: lowers CODE_FRAME_FILES (64->16) and CODE_FRAME_BYTES (4 MiB->384 KiB) so serialized /v1/code/scan stage frames stay under aimee-memory's 1 MiB frontend request_bytes cap. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3901,6 +3901,14 @@
             "server_module_memory_data"
           ],
           "sha256": "78e43c44492a25eea032a395e5d4b9cbbbad613b7ae2dd8656210dc6642ea6db"
+        },
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "server_module_memory_data",
+            "server_module_memory_ready"
+          ],
+          "sha256": "1e03041b30a176d47fbcb92133afe6401dddf46516d49dd255cc1b9c150bc777"
         }
       ]
     },
@@ -3910,8 +3918,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "1c46d9cc9b39dce76357bbcb8ba986d84b5fec7e2e6a882b66aff834117b4ca8",
-      "boundary_review": "fix/memory-recall-snapshot-churn: adds unit test for the read-preferred recall gate and published (root, sha) state persistence across restarts; test-only.",
+      "sha256": "be0126d71a935c0c89a788fad0ca684e1b5c9dc2a212a941cab715e3af069923",
+      "boundary_review": "fix/code-index-frame-budget: updates frame-count assertions for CODE_FRAME_FILES=16 and CODE_FRAME_BYTES=384 KiB; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
@@ -3919,6 +3927,14 @@
             "server_module_memory_data"
           ],
           "sha256": "74484aeae3fb353e1c67dd51bd45f80c6b536156fa3a2909d3c038d6f04bd219"
+        },
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "server_module_memory_data",
+            "server_module_memory_ready"
+          ],
+          "sha256": "1c46d9cc9b39dce76357bbcb8ba986d84b5fec7e2e6a882b66aff834117b4ca8"
         }
       ]
     }
