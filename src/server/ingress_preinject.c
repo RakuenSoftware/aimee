@@ -197,7 +197,7 @@ static int ingress_remaining_ms(void)
    if (!now || now >= ingress_receipt_deadline_ns)
       return 0;
    uint64_t remaining = (ingress_receipt_deadline_ns - now) / UINT64_C(1000000);
-   return remaining > 500 ? 500 : (int)remaining;
+   return remaining > 2500 ? 2500 : (int)remaining;
 }
 
 /* Host transport only. The supplied request is consumed; source policy belongs
@@ -1005,7 +1005,7 @@ static cJSON *ingress_receipt_plan(cJSON *request)
    uint64_t now = ingress_monotonic_ns();
    if (now)
    {
-      uint64_t deadline = now + UINT64_C(500000000);
+      uint64_t deadline = now + UINT64_C(2500000000);
       if (!ingress_receipt_deadline_ns || deadline < ingress_receipt_deadline_ns)
          ingress_receipt_deadline_ns = deadline;
       extern int aimee_module_ingress_receipt_retry_requested(const cJSON *) __attribute__((weak));

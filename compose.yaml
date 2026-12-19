@@ -64,6 +64,7 @@ services:
       # shared memory, through the managed sidecar identity its own client uses.
       # A Server never processes shared memory, so these change nothing there.
       AIMEE_MODEL_SERVICES_ENABLED: '1'
+      AIMEE_MEMORY_TYPED_FACTS: ${AIMEE_MEMORY_TYPED_FACTS:-on}
       SYNTHESIS_MODEL: ${SYNTHESIS_MODEL:-}
       SYNTHESIS_ENDPOINT: ${SYNTHESIS_ENDPOINT:-}
     volumes:

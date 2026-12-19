@@ -2494,8 +2494,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
-      "boundary_review": "Degrade gracefully on source_release_refused budget exceeded alongside capacity exceeded and missing/changed/expired instead of hard-refusing LLM turns; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+      "boundary_review": "Raise receipt plan transport deadline from 500ms to 2500ms in ingress_remaining_ms() and ingress_receipt_plan() so provider-receipt-plan does not time out under concurrent recall load; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
@@ -2516,6 +2516,11 @@
           "previous_sha256": "f338f8a41f8d4877f1564707e36fb7b6237a9662dd567df7114aa3c27d60ec02",
           "qualified_sha256": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
           "scope": "degrade gracefully on expired/missing source_release_refused and clear ticket before finish; no memory engine policy"
+        },
+        {
+          "previous_sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
+          "qualified_sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+          "scope": "transport timeout adjustment in ingress_remaining_ms() and ingress_receipt_plan() from 500ms to 2500ms; no memory engine policy"
         }
       ],
       "source_revisions": [
@@ -4339,7 +4344,7 @@
     "functional_claim": "public external transport ownership only; selected memory functionality unavailable until separately implemented and qualified",
     "final_transport_refresh": {
       "sources_sha256": {
-        "src/server/ingress_preinject.c": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
+        "src/server/ingress_preinject.c": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
         "src/tests/test_ingress_preinject.c": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },

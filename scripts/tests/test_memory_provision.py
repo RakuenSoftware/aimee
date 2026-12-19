@@ -399,6 +399,27 @@ class RetiredQdrantPruning(unittest.TestCase):
                                  '11111111-2222-3333-4444-555555555555')
                 self.assertFalse(module.preserve_qdrant_namespace(fresh, None))
 
+    def test_saved_embedding_health_reuses_recorded_embedder_identity_for_plain_reprepare(self):
+        with tempfile.TemporaryDirectory() as work:
+            prev = Path(work) / 'prev'
+            prev.mkdir()
+            identity = {'schema_version': 1, 'model': 'bekko-a25m', 'dimensions': 384}
+            (prev / 'OPERATOR_POLICY_SAFE.json').write_text(json.dumps({
+                'embedding_provider_identity_digest': 'sha256:abc',
+            }))
+            (prev / 'database.json').write_text(json.dumps({
+                'embeddings': {'expected_identity': identity},
+            }))
+            reconstructed = module.saved_embedding_health(prev, 'sha256:abc')
+            self.assertEqual(reconstructed, {
+                'status': 'ok',
+                'dim': 384,
+                'embedding_identity': identity,
+                'embedding_identity_digest': 'sha256:abc',
+            })
+            self.assertIsNone(module.saved_embedding_health(prev, 'sha256:different'))
+            self.assertIsNone(module.saved_embedding_health(None, 'sha256:abc'))
+
 
 if __name__ == '__main__':
     unittest.main()

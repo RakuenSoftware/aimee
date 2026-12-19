@@ -406,6 +406,31 @@ def preserve_qdrant_namespace(inputs: Path, previous: Path | None) -> bool:
     return True
 
 
+def saved_embedding_health(previous: Path | None, expected_digest: str) -> dict | None:
+    """Reconstruct the verified embedding health document from previous inputs when the embedder did not change."""
+    if previous is None:
+        return None
+    prev_db, prev_policy = previous / 'database.json', previous / 'OPERATOR_POLICY_SAFE.json'
+    if not prev_db.is_file() or not prev_policy.is_file():
+        return None
+    try:
+        recorded_digest = json.loads(prev_policy.read_text()).get('embedding_provider_identity_digest')
+        identity = (json.loads(prev_db.read_text()).get('embeddings') or {}).get('expected_identity')
+    except (OSError, ValueError, TypeError):
+        return None
+    if recorded_digest != expected_digest or not isinstance(identity, dict):
+        return None
+    dims = identity.get('dimensions')
+    if type(dims) is not int or dims <= 0:
+        return None
+    return {
+        'status': 'ok',
+        'dim': dims,
+        'embedding_identity': identity,
+        'embedding_identity_digest': expected_digest,
+    }
+
+
 def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, node: str | None, previous: Path | None = None) -> None:
     """Generate operator inputs into a directory that must not exist yet."""
     argv = [str(BUNDLE / 'provision/operator_inputs.py'), '--role', role, '--namespace-prefix', NAMESPACE_PREFIX,
@@ -418,11 +443,14 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         argv += ['--node', node]
     handed = None
     if desired['embedding_provider_identity_digest'] is not None:
-        if health is None:
+        effective_health = health
+        if effective_health is None:
+            effective_health = saved_embedding_health(previous, desired['embedding_provider_identity_digest'])
+        if effective_health is None:
             raise Refused('the embedding provider identity is needed to regenerate the memory configuration; '
                           'start through scripts/compose-local.sh so it can be read from the embedder image')
         handed = inputs.parent / f'.embedding-health-{role}.json'
-        handed.write_text(json.dumps(health))
+        handed.write_text(json.dumps(effective_health))
         handed.chmod(0o600)
         owned(handed)
         argv += ['--embedding-health', str(handed)]
