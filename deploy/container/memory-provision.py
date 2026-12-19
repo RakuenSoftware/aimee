@@ -386,12 +386,9 @@ def policy_changes(recorded: dict, desired: dict) -> list[str]:
     return changes
 
 
-def preserve_qdrant_namespace(inputs: Path, previous: Path | None, desired: dict) -> bool:
-    """Keep the existing Qdrant namespace across policy regenerations when the embedder did not change."""
+def preserve_qdrant_namespace(inputs: Path, previous: Path | None) -> bool:
+    """Keep the instance's Qdrant namespace across policy regenerations (like node)."""
     if previous is None:
-        return False
-    prev_policy = recorded_policy(previous)
-    if not prev_policy or prev_policy.get('embedding_provider_identity_digest') != desired.get('embedding_provider_identity_digest'):
         return False
     prev_db, new_db = previous / 'database.json', inputs / 'database.json'
     if not prev_db.is_file() or not new_db.is_file():
@@ -441,7 +438,7 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         database.write_text(json.dumps(configured, indent=2) + '\n')
         database.chmod(0o600)
         owned(database)
-    preserve_qdrant_namespace(inputs, previous, desired)
+    preserve_qdrant_namespace(inputs, previous)
     selection = desired.get('typed_facts')
     if selection is not None:
         argv = [str(BUNDLE / 'provision/processing_kb_inputs.py'), '--inputs', str(inputs),
