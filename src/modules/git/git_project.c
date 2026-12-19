@@ -657,7 +657,13 @@ int git_project_clone(const char *principal, const char *url, const char *name, 
        * never resolves an attacker-influencable path string. */
       char cwd[64];
       snprintf(cwd, sizeof(cwd), "/proc/self/fd/%d", tmpfd);
-      const char *argv[] = {"git", "clone", "--", clone_url, ".", NULL};
+      int is_remote = strncmp(clone_url, "http://", 7) == 0 ||
+                      strncmp(clone_url, "https://", 8) == 0 ||
+                      strncmp(clone_url, "ssh://", 6) == 0 ||
+                      strncmp(clone_url, "git://", 6) == 0 || util_url_is_ssh(clone_url);
+      const char *argv_filtered[] = {"git", "clone", "--filter=blob:limit=10m", "--", clone_url,
+                                     ".",   NULL};
+      const char *argv_plain[] = {"git", "clone", "--", clone_url, ".", NULL};
       char *out = NULL;
       /* Defense in depth: an SSH clone authenticates via the agent, so the HTTPS
        * token memfd has no business in that child — git only consults GIT_ASKPASS
@@ -665,8 +671,16 @@ int git_project_clone(const char *principal, const char *url, const char *name, 
        * real fd is still closed below); the HTTPS path passes it as before. */
       int child_token_fd = ssh_clone ? -1 : token_fd;
       int rc = safe_exec_capture_cwd_env_fd_timeout(
-          argv, cwd, envp ? envp : environ, &out, 1 << 16, 300000, child_token_fd,
-          child_token_fd >= 0 ? GIT_CRED_TOKEN_TARGET_FD : -1);
+          is_remote ? argv_filtered : argv_plain, cwd, envp ? envp : environ, &out, 1 << 16, 300000,
+          child_token_fd, child_token_fd >= 0 ? GIT_CRED_TOKEN_TARGET_FD : -1);
+      if (rc != 0 && is_remote)
+      {
+         free(out);
+         out = NULL;
+         rc = safe_exec_capture_cwd_env_fd_timeout(
+             argv_plain, cwd, envp ? envp : environ, &out, 1 << 16, 300000, child_token_fd,
+             child_token_fd >= 0 ? GIT_CRED_TOKEN_TARGET_FD : -1);
+      }
       if (token_fd >= 0)
          close(token_fd);
       free(clone_url_norm);

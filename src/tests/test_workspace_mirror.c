@@ -81,7 +81,7 @@ int main(void)
    g_clone_rc = 0;
    assert(workspace_mirror_ensure(mock_git, NULL, "https://host/r.git",
                                   "/nonexistent/mirror/dir") == 0);
-   assert(strstr(g_last_cmd, "clone --mirror https://host/r.git") != NULL);
+   assert(strstr(g_last_cmd, "clone --mirror --filter=blob:limit=10m https://host/r.git") != NULL);
 
    /* --- ensure on an existing mirror: re-point origin, then fetch ---
     * A mirror keeps the URL it was cloned with; the runner swaps in the
