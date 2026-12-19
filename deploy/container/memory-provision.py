@@ -386,6 +386,26 @@ def policy_changes(recorded: dict, desired: dict) -> list[str]:
     return changes
 
 
+def preserve_qdrant_namespace(inputs: Path, previous: Path | None) -> bool:
+    """Keep the instance's Qdrant namespace across policy regenerations (like node)."""
+    if previous is None:
+        return False
+    prev_db, new_db = previous / 'database.json', inputs / 'database.json'
+    if not prev_db.is_file() or not new_db.is_file():
+        return False
+    prev_ns = (json.loads(prev_db.read_text()).get('qdrant') or {}).get('namespace')
+    if not isinstance(prev_ns, str) or not prev_ns:
+        return False
+    configured = json.loads(new_db.read_text())
+    if not isinstance(configured.get('qdrant'), dict) or configured['qdrant'].get('namespace') == prev_ns:
+        return False
+    configured['qdrant']['namespace'] = prev_ns
+    new_db.write_text(json.dumps(configured, indent=2) + '\n')
+    new_db.chmod(0o600)
+    owned(new_db)
+    return True
+
+
 def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, node: str | None, previous: Path | None = None) -> None:
     """Generate operator inputs into a directory that must not exist yet."""
     argv = [str(BUNDLE / 'provision/operator_inputs.py'), '--role', role, '--namespace-prefix', NAMESPACE_PREFIX,
@@ -418,6 +438,7 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         database.write_text(json.dumps(configured, indent=2) + '\n')
         database.chmod(0o600)
         owned(database)
+    preserve_qdrant_namespace(inputs, previous)
     selection = desired.get('typed_facts')
     if selection is not None:
         argv = [str(BUNDLE / 'provision/processing_kb_inputs.py'), '--inputs', str(inputs),
@@ -453,6 +474,45 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         owned(record)
 
 
+def prune_retired_qdrant_collections(old_db: Path, new_db: Path) -> int:
+    """Best-effort cleanup of orphaned Qdrant collections when a re-prepare rotates namespace."""
+    try:
+        old_cfg = json.loads(old_db.read_text()).get('qdrant') or {}
+        new_cfg = json.loads(new_db.read_text()).get('qdrant') or {}
+    except (OSError, ValueError):
+        return 0
+    old_ns = old_cfg.get('namespace')
+    new_ns = new_cfg.get('namespace')
+    if not isinstance(old_ns, str) or not old_ns or not isinstance(new_ns, str) or old_ns == new_ns:
+        return 0
+    endpoint_env = new_cfg.get('endpoint_env') or old_cfg.get('endpoint_env') or 'AIMEE_QDRANT_URL'
+    url = (os.environ.get(endpoint_env) or '').rstrip('/')
+    if not url:
+        return 0
+    key_env = new_cfg.get('api_key_env') or old_cfg.get('api_key_env') or ''
+    key = os.environ.get(key_env, '') if key_env else ''
+    headers = {'api-key': key} if key else {}
+    old_prefix = f"aims_{old_ns.replace('-', '')}_"
+    deleted = 0
+    try:
+        import urllib.request
+        req = urllib.request.Request(f'{url}/collections', headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            cols = [c['name'] for c in json.loads(resp.read()).get('result', {}).get('collections', [])]
+        for name in cols:
+            if name.startswith(old_prefix):
+                dreq = urllib.request.Request(f'{url}/collections/{name}', headers=headers, method='DELETE')
+                with urllib.request.urlopen(dreq, timeout=15) as dresp:
+                    if dresp.status == 200:
+                        deleted += 1
+    except Exception as exc:
+        log(f'warning: could not prune retired Qdrant collections for namespace {old_ns}: {exc}')
+        return deleted
+    if deleted:
+        log(f'pruned {deleted} retired Qdrant collection(s) for namespace {old_ns}')
+    return deleted
+
+
 def switch_configuration(prefix: Path, installed: Path) -> None:
     """Point the kept state at the re-prepared configuration; the old one stays until this succeeds."""
     stamp = time.strftime('%Y%m%dT%H%M%S', time.gmtime())
@@ -474,6 +534,7 @@ def switch_configuration(prefix: Path, installed: Path) -> None:
     (installed / 'etc').rename(retired)
     fresh.rename(installed / 'etc')
     pending.rename(marker)
+    prune_retired_qdrant_collections(retired / 'database.json', installed / 'etc' / 'database.json')
     shutil.rmtree(retired)
 
 
