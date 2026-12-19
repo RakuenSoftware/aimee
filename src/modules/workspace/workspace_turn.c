@@ -277,7 +277,11 @@ void workspace_turn_prune_superseded_generations(const char *hashdir, const char
               (int)sizeof diff)
          continue;
       if (!generation_is_disposable(work))
+      {
+         LOG_DEBUG("workspace", "keeping superseded snapshot tree %s (active, dirty, or unpushed)",
+                   work);
          continue;
+      }
       if (nftw(work, unlink_tree_entry, 16, FTW_DEPTH | FTW_PHYS) != 0)
       {
          LOG_WARN("workspace", "could not remove superseded snapshot tree %s: %s", work,
@@ -295,6 +299,123 @@ void workspace_turn_prune_superseded_generations(const char *hashdir, const char
       (void)git_output_empty(prune);
       LOG_INFO("workspace", "removed %d superseded snapshot tree(s) under %s", removed, hashdir);
    }
+}
+
+#define WS_IDLE_WORK_TTL_SECS   ((time_t)7 * 24 * 3600)
+#define WS_IDLE_MIRROR_TTL_SECS ((time_t)14 * 24 * 3600)
+#define WS_IDLE_SWEEP_INTERVAL  ((time_t)3600)
+
+/* 1 iff `work` has no tracked uncommitted edits and no unpushed commits, so it
+ * can be safely reaped once idle beyond WS_IDLE_WORK_TTL_SECS even when
+ * untracked build artifacts remain. */
+static int idle_work_is_reapable(const char *work, time_t now)
+{
+   struct stat st;
+   if (stat(work, &st) != 0 || now - st.st_mtime < WS_IDLE_WORK_TTL_SECS)
+      return 0;
+   const char *diff_wt[] = {"git", "-C", work, "diff", "--quiet", NULL};
+   const char *diff_idx[] = {"git", "-C", work, "diff", "--cached", "--quiet", NULL};
+   if (!git_output_empty(diff_wt) || !git_output_empty(diff_idx))
+      return 0;
+   char gitdir[MAX_PATH_LEN];
+   snprintf(gitdir, sizeof gitdir, "%s/.git", work);
+   struct stat gst;
+   int is_clone = stat(gitdir, &gst) == 0 && S_ISDIR(gst.st_mode);
+   const char *unpushed_clone[] = {"git",         "-C",   work,    "log",       "-1",
+                                   "--format=%H", "HEAD", "--not", "--remotes", NULL};
+   const char *unpushed_wt[] = {"git",  "-C",    work,         "log",       "-1",     "--format=%H",
+                                "HEAD", "--not", "--branches", "--remotes", "--tags", NULL};
+   return git_output_empty(is_clone ? unpushed_clone : unpushed_wt);
+}
+
+static int is_hex_hash_dir(const char *name)
+{
+   if (!name || strlen(name) != 8)
+      return 0;
+   for (int i = 0; i < 8; i++)
+   {
+      char c = name[i];
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+         return 0;
+   }
+   return 1;
+}
+
+static void workspace_turn_gc_idle_workspaces(const char *workspaces_root)
+{
+   static time_t g_last_sweep = 0;
+   time_t now = time(NULL);
+   if (!workspaces_root || !workspaces_root[0])
+      return;
+   if (g_last_sweep != 0 && now - g_last_sweep < WS_IDLE_SWEEP_INTERVAL)
+      return;
+   g_last_sweep = now;
+
+   DIR *root = opendir(workspaces_root);
+   if (!root)
+      return;
+   int reaped_works = 0, reaped_mirrors = 0;
+   struct dirent *he;
+   while ((he = readdir(root)) != NULL)
+   {
+      if (!is_hex_hash_dir(he->d_name))
+         continue;
+      char hashdir[MAX_PATH_LEN], mirror_dir[MAX_PATH_LEN];
+      if (snprintf(hashdir, sizeof hashdir, "%s/%s", workspaces_root, he->d_name) >=
+              (int)sizeof hashdir ||
+          snprintf(mirror_dir, sizeof mirror_dir, "%s/mirror", hashdir) >= (int)sizeof mirror_dir)
+         continue;
+      DIR *hd = opendir(hashdir);
+      if (!hd)
+         continue;
+      int remaining_works = 0, removed_here = 0;
+      struct dirent *we;
+      while ((we = readdir(hd)) != NULL)
+      {
+         unsigned long long generation = 0;
+         char digest[65] = "";
+         int consumed = 0;
+         if (sscanf(we->d_name, "work-%llu-%64[a-f0-9]%n", &generation, digest, &consumed) != 2 ||
+             we->d_name[consumed] != '\0' || strlen(digest) != 64)
+            continue;
+         char work[MAX_PATH_LEN], diff[MAX_PATH_LEN];
+         if (snprintf(work, sizeof work, "%s/%s", hashdir, we->d_name) >= (int)sizeof work ||
+             snprintf(diff, sizeof diff, "%s/client.diff-%llu-%s", hashdir, generation, digest) >=
+                 (int)sizeof diff)
+         {
+            remaining_works++;
+            continue;
+         }
+         if (idle_work_is_reapable(work, now) &&
+             nftw(work, unlink_tree_entry, 16, FTW_DEPTH | FTW_PHYS) == 0)
+         {
+            (void)unlink(diff);
+            removed_here++;
+            reaped_works++;
+         }
+         else
+         {
+            remaining_works++;
+         }
+      }
+      closedir(hd);
+      if (removed_here)
+      {
+         const char *prune[] = {"git", "-C", mirror_dir, "worktree", "prune", NULL};
+         (void)git_output_empty(prune);
+      }
+      if (remaining_works == 0)
+      {
+         struct stat mst;
+         if (stat(mirror_dir, &mst) == 0 && now - mst.st_mtime >= WS_IDLE_MIRROR_TTL_SECS &&
+             nftw(hashdir, unlink_tree_entry, 16, FTW_DEPTH | FTW_PHYS) == 0)
+            reaped_mirrors++;
+      }
+   }
+   closedir(root);
+   if (reaped_works || reaped_mirrors)
+      LOG_INFO("workspace", "idle GC removed %d worktree(s) and %d idle mirror(s) under %s",
+               reaped_works, reaped_mirrors, workspaces_root);
 }
 
 static int ws_mirror_git_runner(void *ctx, const char *const args[], char *out, size_t out_cap)
@@ -574,6 +695,16 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
    if (current_generation)
       workspace_turn_prune_superseded_generations(hashdir, mirror_dir, current_generation);
    close(lock_fd);
+   {
+      char ws_root[MAX_PATH_LEN];
+      snprintf(ws_root, sizeof ws_root, "%s", hashdir);
+      char *slash = strrchr(ws_root, '/');
+      if (slash && slash > ws_root)
+      {
+         *slash = '\0';
+         workspace_turn_gc_idle_workspaces(ws_root);
+      }
+   }
 
    /* Map the cwd suffix below the workspace root into the reconstructed tree:
     * <root>/src/x  ->  <work_dir>/src/x. */

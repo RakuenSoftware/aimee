@@ -304,11 +304,35 @@ void server_ready_sample_now(void)
    if (audit_home && audit_home[0])
    {
       struct statvfs fs;
-      s.audit_capacity_failed =
-          statvfs(audit_home, &fs) != 0 ||
-          (unsigned long long)fs.f_bavail * fs.f_frsize < AIMEE_MIN_FREE_BYTES;
-      if (s.audit_capacity_failed)
+      if (statvfs(audit_home, &fs) != 0)
+      {
+         s.audit_capacity_failed = 1;
          snprintf(s.failed_boundary, sizeof(s.failed_boundary), "audit_capacity");
+      }
+      else
+      {
+         unsigned long long free_bytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
+         unsigned long long total_bytes = (unsigned long long)fs.f_blocks * fs.f_frsize;
+         unsigned long long free_pct = total_bytes > 0 ? (free_bytes * 100ULL) / total_bytes : 100;
+         s.audit_capacity_failed = free_bytes < AIMEE_MIN_FREE_BYTES;
+         if (s.audit_capacity_failed)
+            snprintf(s.failed_boundary, sizeof(s.failed_boundary), "audit_capacity");
+         static time_t g_last_disk_warn = 0;
+         time_t now_disk = time(NULL);
+         if ((s.audit_capacity_failed || free_bytes < (5ULL << 30) || free_pct < 10) &&
+             (g_last_disk_warn == 0 || now_disk - g_last_disk_warn >= 600))
+         {
+            g_last_disk_warn = now_disk;
+            if (s.audit_capacity_failed)
+               LOG_ERROR("disk",
+                         "CRITICAL: %s has only %llu MiB free (%llu%% of %llu GiB); audit "
+                         "capacity degraded",
+                         audit_home, free_bytes >> 20, free_pct, total_bytes >> 30);
+            else
+               LOG_WARN("disk", "LOW DISK SPACE: %s has %llu MiB free (%llu%% of %llu GiB)",
+                        audit_home, free_bytes >> 20, free_pct, total_bytes >> 30);
+         }
+      }
    }
    /* Dependency probes must all describe one registry generation. */
    s.sampled_at = s.slot_fingerprint == obs_bus_slot_fingerprint() ? (long)time(NULL) : 0;
