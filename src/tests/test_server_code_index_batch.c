@@ -76,7 +76,7 @@ cJSON *server_module_memory_data(const cJSON *wire)
    g_stages++;
    const cJSON *files = cJSON_GetObjectItemCaseSensitive(req, "files");
    int in_frame = cJSON_GetArraySize(files);
-   assert(in_frame >= 1 && in_frame <= 64);
+   assert(in_frame >= 1 && in_frame <= 16);
    g_staged_files += in_frame;
    if (in_frame > g_largest_frame)
       g_largest_frame = in_frame;
@@ -307,14 +307,14 @@ static void test_a_large_batch_goes_in_bounded_frames(void)
    int status = 0;
    char *reply = local_code("/v1/code/scan", body, &status);
    assert(status == 200);
-   assert(g_stages == 3 && g_staged_files == 130 && g_largest_frame == 64);
+   assert(g_stages == 9 && g_staged_files == 130 && g_largest_frame == 16);
    cJSON *out = cJSON_Parse(reply);
    assert(cJSON_GetObjectItemCaseSensitive(out, "files")->valueint == 130);
    cJSON_Delete(out);
    free(reply);
    cJSON_Delete(body);
 
-   /* Three 3 MiB files: no two fit one frame's 4 MiB. */
+   /* Three 3 MiB files: no two fit one frame's 384 KiB budget. */
    reset();
    body = batch();
    files = cJSON_GetObjectItemCaseSensitive(body, "files");

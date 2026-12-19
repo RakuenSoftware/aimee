@@ -171,10 +171,12 @@ static cJSON *code_reply_or_failure(cJSON *reply, const char *route, const cJSON
 /* A stage frame carries up to this many files, and no more source than this
  * unless one file alone is larger. Memory keeps every write for good, and a
  * frame is the unit it records which unchanged files a scan saw: one file per
- * frame cost a record per file on every rescan. The bounds keep a frame far
- * inside the ring's 16 MiB message and its writes inside one request's time. */
-#define CODE_FRAME_FILES 64
-#define CODE_FRAME_BYTES ((size_t)4 * 1024 * 1024)
+ * frame cost a record per file on every rescan. The bounds keep a serialized
+ * frame (source + JSON escaping + extracted definitions/calls/imports) inside
+ * aimee-memory's 1 MiB frontend request_bytes cap and inside one request's
+ * time budget. */
+#define CODE_FRAME_FILES 16
+#define CODE_FRAME_BYTES ((size_t)384 * 1024)
 
 static cJSON *call_code(const char *route, const cJSON *body, const cJSON *const *frame,
                         int frame_files)
