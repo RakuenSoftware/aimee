@@ -369,7 +369,8 @@ int main(void)
    char ds[256];
    assert(workspace_mirror_session_setup(mock_git, NULL, "https://host/r.git", "abc123", "/m", "/w",
                                          NULL, /*already=*/0, ds, sizeof(ds), &v) == 0);
-   assert(strstr(g_cmd_log, "clone --mirror https://host/r.git /m") != NULL);
+   assert(strstr(g_cmd_log, "clone --mirror --filter=blob:limit=10m https://host/r.git /m") !=
+          NULL);
    assert(strstr(g_cmd_log, "worktree add --detach --force /w abc123") != NULL);
    assert(v == WS_MIRROR_IN_SYNC);
 
