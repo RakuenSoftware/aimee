@@ -127,7 +127,7 @@ extern server_http_json_provider g_roadmap_provider;
 extern _Thread_local uint32_t g_rpc_conn_caps;
 extern server_http_json_provider g_rules_provider;
 extern server_http_completion_fn g_runs_handler;
-#define SHTTP_RESP_MAX (256 * 1024)
+#define SHTTP_RESP_MAX (2 * 1024 * 1024)
 
 /* Per-request context handed to a /v1 route handler (shared so route handlers can
  * live in their own translation unit, e.g. server_ci_route.c). `id` holds the

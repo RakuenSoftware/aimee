@@ -112,7 +112,7 @@ int server_ir_plan_enabled(const char *method, const char *operation, const char
       cJSON_Delete(args);
       return 1;
    }
-   int rc = aimee_module_commands_dispatch_internal_timeout(method, args, 500, &reply);
+   int rc = aimee_module_commands_dispatch_internal_timeout(method, args, 2500, &reply);
    cJSON_Delete(args);
    if (rc == 0)
    {

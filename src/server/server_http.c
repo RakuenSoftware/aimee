@@ -205,15 +205,13 @@ const char *server_http_delegate_block(const char *session_id, const char *role,
 int emit(char *resp, int cap, cJSON *obj)
 {
    char *s = cJSON_PrintUnformatted(obj);
-   if (s)
-   {
-      snprintf(resp, (size_t)cap, "%s", s);
-      free(s);
-   }
-   else
-      snprintf(resp, (size_t)cap, "{}");
    cJSON_Delete(obj);
-   return 200;
+   if (!s)
+      return snprintf(resp, (size_t)cap, "{}"), 200;
+   int n = snprintf(resp, (size_t)cap, "%s", s);
+   free(s);
+   return (n < 0 || n >= cap) ? err_json(resp, cap, 502, "response exceeds server buffer limit")
+                              : 200;
 }
 
 int err_json(char *resp, int cap, int status, const char *msg)
@@ -896,11 +894,11 @@ int route_json_provider(server_http_json_provider fn, char *resp, int cap, const
       return err_json(resp, cap, 502, msg);
    }
    int status = server_http_declared_status(j);
-   if (!status)
-      status = 200;
-   snprintf(resp, (size_t)cap, "%s", j);
+   int n = snprintf(resp, (size_t)cap, "%s", j);
    free(j);
-   return status;
+   if (n < 0 || n >= cap)
+      return err_json(resp, cap, 502, "response exceeds server buffer limit");
+   return status ? status : 200;
 }
 
 /* Dispatch a POST /v1/{chat/completions,completions} body to the registered

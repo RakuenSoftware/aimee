@@ -254,8 +254,15 @@ static int kb_search_handler(const char *body, char *resp, int cap)
                "error\"}}");
       return 502;
    }
-   snprintf(resp, (size_t)cap, "%s", j);
+   int n = snprintf(resp, (size_t)cap, "%s", j);
    free(j);
+   if (n < 0 || n >= cap)
+   {
+      snprintf(resp, (size_t)cap,
+               "{\"error\":{\"message\":\"knowledge response exceeds server buffer limit\","
+               "\"type\":\"response_too_large\"}}");
+      return 502;
+   }
    return 200;
 }
 
@@ -552,18 +559,31 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
             server_native_primitive_filter_recall_envelope(env, user_project);
             char *filtered = cJSON_PrintUnformatted(env);
             cJSON_Delete(env);
-            if (filtered && strlen(filtered) < (size_t)cap)
+            if (filtered)
             {
-               snprintf(resp, (size_t)cap, "%s", filtered);
+               int fn = snprintf(resp, (size_t)cap, "%s", filtered);
                free(filtered);
                free(local);
+               if (fn < 0 || fn >= cap)
+               {
+                  snprintf(resp, (size_t)cap,
+                           "{\"error\":{\"message\":\"memory recall response exceeds server buffer "
+                           "limit\",\"type\":\"response_too_large\"}}");
+                  return 502;
+               }
                return 200;
             }
-            free(filtered);
          }
       }
-      snprintf(resp, (size_t)cap, "%s", local);
+      int ln = snprintf(resp, (size_t)cap, "%s", local);
       free(local);
+      if (ln < 0 || ln >= cap)
+      {
+         snprintf(resp, (size_t)cap,
+                  "{\"error\":{\"message\":\"memory recall response exceeds server buffer limit\","
+                  "\"type\":\"response_too_large\"}}");
+         return 502;
+      }
       return status ? status : 502;
    }
 
@@ -656,8 +676,15 @@ static int memory_recall_handler(const char *body, char *resp, int cap)
       }
       return 200;
    }
-   snprintf(resp, (size_t)cap, "%s", j);
+   int sn = snprintf(resp, (size_t)cap, "%s", j);
    free(j);
+   if (sn < 0 || sn >= cap)
+   {
+      snprintf(resp, (size_t)cap,
+               "{\"error\":{\"message\":\"memory recall response exceeds server buffer limit\","
+               "\"type\":\"response_too_large\"}}");
+      return 502;
+   }
    return status ? status : 502;
 }
 
@@ -689,8 +716,15 @@ static int notes_search_handler(const char *body, char *resp, int cap)
                "error\"}}");
       return 502;
    }
-   snprintf(resp, (size_t)cap, "%s", j);
+   int nn = snprintf(resp, (size_t)cap, "%s", j);
    free(j);
+   if (nn < 0 || nn >= cap)
+   {
+      snprintf(resp, (size_t)cap,
+               "{\"error\":{\"message\":\"notes response exceeds server buffer limit\","
+               "\"type\":\"response_too_large\"}}");
+      return 502;
+   }
    return 200;
 }
 

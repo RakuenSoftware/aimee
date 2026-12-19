@@ -12,11 +12,10 @@
 #include "server_http_internal.h" /* SHTTP_RESP_MAX */
 #include "server_job_reply.h"
 
-/* A job reply must fit the HTTP relay (SHTTP_RESP_MAX). A delegate's prompt and
- * result can each reach 1 MiB, so `aimee jobs show` on a remote CLI answered
- * "rpc response exceeds the 262144-byte relay limit" for exactly the failed jobs
- * an operator needs to read. Leave room for the envelope and JSON escaping. */
-#define JOB_REPLY_BUDGET ((size_t)SHTTP_RESP_MAX - 16u * 1024u)
+/* A job reply must fit the HTTP relay (SHTTP_RESP_MAX) and stay compact for
+ * operators reading `aimee jobs show` (240 KiB cap, leaving room for envelope
+ * and JSON escaping). */
+#define JOB_REPLY_BUDGET (256u * 1024u - 16u * 1024u)
 
 /* Back n up to the start of a UTF-8 sequence so a cut never splits a character. */
 static size_t utf8_floor(const char *s, size_t n)

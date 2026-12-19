@@ -397,6 +397,9 @@ COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed
 COPY scripts/embedders.json /opt/aimee/embedders.json
 
 ENV AIMEE_HOME=/var/lib/aimee
+# Cap glibc per-thread malloc arenas to prevent multi-hundred-MiB RSS inflation
+# across aimee-server and aims-db-module worker threads.
+ENV MALLOC_ARENA_MAX=2
 # On-demand-installed OAuth CLI agents (claude-code / codex / agy) install under
 # the persistent home volume so non-secret CLI binaries survive container
 # recreate. OAuth credentials live only in Vault; per-session compatibility files

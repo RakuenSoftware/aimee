@@ -1559,6 +1559,23 @@ static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
    return NULL;
 }
 
+static int capture_skip_bulk_amod(uint32_t kind)
+{
+   /* Bulk config, code-index, storage, and telemetry AMOD payloads saturate the
+    * 256 MiB capture file within minutes while audit_replay only replays action
+    * records. Keep LEDGER_EVENT_KINDS and audit/guardrail frames in capture by
+    * default; operators can opt into bulk AMOD capture via AIMEE_CAPTURE_AMOD=1. */
+   const char *opt = getenv("AIMEE_CAPTURE_AMOD");
+   if (opt && strcmp(opt, "1") == 0)
+      return 0;
+   if (kind == 50177u) /* aims-db storage module */
+      return 1;
+   for (size_t i = 0; i < sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0]; ++i)
+      if (SAMPLED_EVENT_KINDS[i].kind == kind)
+         return 1;
+   return 0;
+}
+
 /* Structural module audit seam. It sees C and Go callers alike, so a
  * module-to-module authorization request cannot bypass the ledger merely by
  * avoiding the C convenience wrapper. Request bodies stay in the bounded
@@ -1585,7 +1602,7 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
                              frame->event_kind == 11792u || frame->event_kind == 11266u ||
                              frame->event_kind == 7428u || frame->event_kind == 12547u ||
                              (frame->event_kind >= 12290u && frame->event_kind <= 12294u);
-   if (!sensitive_transport &&
+   if (!sensitive_transport && !capture_skip_bulk_amod(frame->event_kind) &&
        atomic_load_explicit(&g.capture_state, memory_order_acquire) == CAPTURE_OK &&
        !g.capture.broken)
       ouro_capture_tap(&g.capture, frame, payload, payload_len);

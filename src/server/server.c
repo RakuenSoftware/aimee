@@ -122,6 +122,8 @@ static void server_park_sleep(int timeout_ms)
 #include <unistd.h>
 #include <string.h>
 extern int hooks_ensure_cwd_worktree(session_state_t *state, const char *sid, const char *cwd);
+extern int server_session_pools_active_count(server_ctx_t *ctx);
+extern int server_session_pools_reap_idle(server_ctx_t *ctx, int idle_sec);
 
 typedef int (*server_method_handler_t)(server_ctx_t *, server_conn_t *, cJSON *);
 typedef struct
@@ -130,7 +132,7 @@ typedef struct
    server_method_handler_t handler;
 } server_method_dispatch_t;
 #define SERVER_REQUEST_POOL_MAX_THREADS   4
-#define SERVER_ORCHESTRATION_POOL_THREADS 16
+#define SERVER_ORCHESTRATION_POOL_THREADS 8
 static const server_method_dispatch_t server_dispatch_table[];
 int handle_toolset_list(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_toolset_resolve(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
@@ -2353,12 +2355,13 @@ int server_run(server_ctx_t *ctx)
       int timeout_ms = -1;
       if (reconcile_failed)
          timeout_ms = 1000;
-      else if (webuser_editor_running() > 0)
+      else if (webuser_editor_running() > 0 || server_session_pools_active_count(ctx) > 0)
          timeout_ms = WEBUSER_EDITOR_REAP_EVERY_SECS * 1000;
       server_park_sleep(timeout_ms);
       if (!ctx->running)
          break;
       webuser_editor_reap_tick();
+      (void)server_session_pools_reap_idle(ctx, 300);
       reconcile_failed = server_delegate_startup_reconcile() != 0;
       /* SIGHUP requested a config reload (live-config-reload P1b): do it here, off the
        * signal path, since config_reload takes a mutex and does file I/O. */
