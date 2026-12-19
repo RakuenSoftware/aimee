@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/RakuenSoftware/ouroboros-ring",
-  "compatible": "0.16.0",
-  "release": "v0.16.0",
-  "release_tree_sha256": "d43ced9f4c7a89008aa44c2dd0f215f50477a8676ca4676cc103cc6a4ecd2e95"
+  "compatible": "0.16.1",
+  "release": "v0.16.1",
+  "release_tree_sha256": "82c2172f7704b0bc5e56ff8cf2aee10989f1f4444c0f535f4d16ba8b532beb73"
 }
