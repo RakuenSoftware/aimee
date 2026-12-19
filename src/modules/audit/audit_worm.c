@@ -66,7 +66,7 @@ static void worm_prune_sealed_archives(const char *seal_dir)
    while ((e = readdir(d)) != NULL && count < 256)
    {
       size_t len = strlen(e->d_name);
-      if (strncmp(e->d_name, "worm-sealed-", 12) == 0 && len > 15 &&
+      if (strncmp(e->d_name, "audit-sealed-", 13) == 0 && len > 16 &&
           strcmp(e->d_name + len - 3, ".db") == 0)
       {
          char *dup = strdup(e->d_name);
