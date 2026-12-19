@@ -1,18 +1,29 @@
 # Proposal: cumulative model usage and reporting completeness
 
-- **State:** PENDING; removed from the IR/browser migration as separate work.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Origin:** Removed from the IR/browser migration as separate work (see [`IR_MIGRATION_HANDOFF.md`](../../IR_MIGRATION_HANDOFF.md)); preserved at pre-removal commit `9d257322da116facd5c9590d531dbd781d633916` on branch `proposal/deferred-execution-and-accounting`.
 
-The migration branch added cumulative retry accounting and aggregate
-unknown-usage/completeness reporting in storage, API results and the UI. These
-change accounting behavior, rather than merely translating provider messages.
+## Problem
 
-Review how known usage from failed attempts combines with a final response,
-which calls count as unknown, and how uncertainty affects cost totals. Define
-one accounting owner and backwards-compatible reporting before changing SQL,
-DTOs or dashboards. Canonical IR must continue to preserve absent versus zero
-usage regardless of whether this reporting feature is accepted.
+The IR migration branch introduced cumulative retry accounting and aggregate unknown-usage/completeness reporting across storage, API results, and UI views. Those changes alter accounting semantics rather than merely translating provider messages, so they were separated from the IR migration for independent design and schema review.
 
-The implementation is preserved at pre-removal commit
-`9d257322da116facd5c9590d531dbd781d633916` and is preserved on branch
-`proposal/deferred-execution-and-accounting`. Acceptance needs dedicated accounting tests and an explicit
-schema/rollout plan; it is not a prerequisite for the IR migration.
+Regardless of whether this reporting proposal is accepted, canonical IR (`src/modules/ir/`) already preserves and must continue to preserve absent-versus-zero usage observations.
+
+## Ownership and Module Doctrine alignment
+
+- **`src/modules/ir/`:** owns canonical per-response usage observations (preserving absent vs zero fields without inventing estimates).
+- **`server-go/modules/aimee/` (`aimee-telemetry`, `aimee-sessions`) & `server-go/modules/economizer/` (`task-cost`):** own durable usage persistence and cost projection; this proposal must designate one accounting owner before modifying SQL schemas, DTOs, or dashboards.
+- **`server-go/modules/runtime-web/` & frontend:** render declared completeness/accounting DTOs without recomputing provider-specific usage totals.
+
+## Deliverables
+
+1. **Accounting semantics specification:** Define how known usage from failed/retried attempts combines with a final response, which calls count as unknown/incomplete, and how missing usage affects cost totals and rollups.
+2. **Single accounting owner & backwards-compatible contract:** Designate one runtime owner for cumulative usage aggregation and define backwards-compatible SQL migrations, bus DTOs, and `/v1` API fields before changing storage or UI dashboards.
+3. **Explicit schema & rollout plan:** Provide a migration and rollout plan compatible with existing `aimee` store migrations (no checksum waivers or destructive history changes).
+
+## Acceptance criteria
+
+- Canonical IR continues to distinguish absent vs zero usage across all supported providers.
+- Dedicated accounting tests verify retry accumulation, partial/unknown usage flagging, cost-total bounds, and backwards compatibility for historical sessions without completeness metadata.
+- Earlier tests from commit `9d257322da116facd5c9590d531dbd781d633916` do not qualify a future revised patch; this work is not a prerequisite for the IR migration.

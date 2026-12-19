@@ -1,4 +1,7 @@
 #include <aimee/core/codec/base64.h>
+#include <ouroboros/codec/opt.h>
+#include <ouroboros/codec/shlex.h>
+#include <ouroboros/codec/time.h>
 /* util.c: core utilities (normalization, option parsing, security, path helpers) */
 #include "aimee.h"
 #include "headers/util.h"
@@ -22,46 +25,7 @@ extern char **environ;
 
 char *read_stream_limited(FILE *stream, size_t maximum, size_t *length)
 {
-   if (length)
-      *length = 0;
-   if (!stream || !maximum || maximum == (size_t)-1)
-      return NULL;
-   size_t capacity = maximum < 16384 ? maximum + 1 : 16384;
-   size_t used = 0;
-   char *buffer = malloc(capacity);
-   if (!buffer)
-      return NULL;
-   for (;;)
-   {
-      if (used == maximum)
-      {
-         if (fgetc(stream) != EOF || ferror(stream))
-            goto fail;
-         break;
-      }
-      if (used == capacity - 1)
-      {
-         size_t next = capacity > (maximum + 1) / 2 ? maximum + 1 : capacity * 2;
-         char *grown = realloc(buffer, next);
-         if (!grown)
-            goto fail;
-         buffer = grown;
-         capacity = next;
-      }
-      size_t n = fread(buffer + used, 1, capacity - used - 1, stream);
-      used += n;
-      if (ferror(stream))
-         goto fail;
-      if (feof(stream))
-         break;
-   }
-   buffer[used] = 0;
-   if (length)
-      *length = used;
-   return buffer;
-fail:
-   free(buffer);
-   return NULL;
+   return ouro_read_stream_limited(stream, maximum, length);
 }
 
 char *safe_strdup(const char *s)
@@ -269,45 +233,12 @@ void fatal(const char *fmt, ...)
 
 void now_utc(char *buf, size_t len)
 {
-   time_t t = time(NULL);
-   struct tm tm;
-   gmtime_r(&t, &tm);
-   strftime(buf, len, "%Y-%m-%dT%H:%M:%SZ", &tm);
+   ouro_now_utc(buf, len);
 }
 
 time_t parse_utc_ts(const char *s)
 {
-   if (!s || !s[0])
-      return 0;
-
-   /* Read the separator as a character rather than matching a literal, so the
-    * ISO 'T' and the canonical form's space are the same parse. This is the
-    * shape canonical_index.c already uses; the parsers that hard-coded one
-    * spelling were the ones that silently returned the epoch for the other. */
-   int year = 0, mon = 0, day = 0, hour = 0, min = 0, sec = 0;
-   char sep = 0;
-   int n = sscanf(s, "%d-%d-%d%c%d:%d:%d", &year, &mon, &day, &sep, &hour, &min, &sec);
-   if (n == 3)
-      hour = min = sec = 0; /* a date alone is midnight */
-   else if (n != 7 || (sep != 'T' && sep != ' '))
-      return 0;
-   if (year < 1970 || mon < 1 || mon > 12 || day < 1 || day > 31)
-      return 0;
-
-   struct tm tmv;
-   memset(&tmv, 0, sizeof(tmv));
-   tmv.tm_year = year - 1900;
-   tmv.tm_mon = mon - 1;
-   tmv.tm_mday = day;
-   tmv.tm_hour = hour;
-   tmv.tm_min = min;
-   tmv.tm_sec = sec;
-   tmv.tm_isdst = 0;
-#if defined(_WIN32) || defined(_WIN64)
-   return _mkgmtime(&tmv);
-#else
-   return timegm(&tmv);
-#endif
+   return ouro_parse_utc_ts(s);
 }
 
 /* --- Filler words for normalization --- */
@@ -522,123 +453,7 @@ int is_noise_utterance(const char *text)
 
 int shlex_split(const char *command, char **out, int max_tokens)
 {
-   if (!command || !out || max_tokens <= 0)
-      return 0;
-
-   int count = 0;
-   const char *p = command;
-
-   while (*p && count < max_tokens)
-   {
-      /* Skip whitespace */
-      while (*p == ' ' || *p == '\t')
-         p++;
-      if (!*p)
-         break;
-
-      /* Check for digit-prefixed redirections like 2> */
-      if (*p == '2' && p[1] == '>')
-      {
-         char op[4] = {'2', '>', '\0', '\0'};
-         if (p[2] == '>')
-         {
-            op[2] = '>';
-            p += 3;
-         }
-         else
-         {
-            p += 2;
-         }
-         out[count] = strdup(op);
-         if (!out[count])
-            break;
-         count++;
-         continue;
-      }
-
-      /* Check for shell operators */
-      if (*p == '|' || *p == '>' || *p == '<' || *p == '&' || *p == ';')
-      {
-         char op[4] = {*p, '\0', '\0', '\0'};
-         if (p[1] == p[0]) /* ||, >>, &&, etc. */
-         {
-            op[1] = p[1];
-            p += 2;
-         }
-         else if (*p == '>' && p[1] == '&')
-         {
-            op[1] = '&';
-            p += 2;
-         }
-         else
-         {
-            p++;
-         }
-         out[count] = strdup(op);
-         if (!out[count])
-            break;
-         count++;
-         continue;
-      }
-
-      /* Build token */
-      char token[MAX_PATH_LEN];
-      size_t ti = 0;
-      char quote = 0;
-
-      while (*p && ti < sizeof(token) - 1)
-      {
-         if (quote)
-         {
-            if (*p == quote)
-            {
-               quote = 0;
-               p++;
-            }
-            else if (*p == '\\' && quote == '"' && p[1])
-            {
-               p++;
-               token[ti++] = *p++;
-            }
-            else
-            {
-               token[ti++] = *p++;
-            }
-         }
-         else
-         {
-            if (*p == '\'' || *p == '"')
-            {
-               quote = *p++;
-            }
-            else if (*p == '\\' && p[1])
-            {
-               p++;
-               token[ti++] = *p++;
-            }
-            else if (*p == ' ' || *p == '\t' || *p == '|' || *p == '>' || *p == '<' || *p == '&' ||
-                     *p == ';')
-            {
-               break;
-            }
-            else
-            {
-               token[ti++] = *p++;
-            }
-         }
-      }
-      token[ti] = '\0';
-
-      if (ti > 0)
-      {
-         out[count] = strdup(token);
-         if (!out[count])
-            break;
-         count++;
-      }
-   }
-
-   return count;
+   return ouro_shlex_split(command, out, max_tokens);
 }
 
 /* --- is_likely_path --- */
@@ -690,103 +505,36 @@ int extract_paths_shlex(const char *command, char **out, int max_paths)
 
 /* --- Option parsing --- */
 
-static int is_bool_flag(const char *name, const char **bool_flags)
-{
-   if (!bool_flags)
-      return 0;
-   for (int i = 0; bool_flags[i]; i++)
-   {
-      if (strcmp(name, bool_flags[i]) == 0)
-         return 1;
-   }
-   return 0;
-}
+_Static_assert(sizeof(opt_parsed_t) == sizeof(ouro_opt_parsed_t), "opt_parsed_t layout mismatch");
 
 void opt_parse(int argc, char **argv, const char **bool_flags, opt_parsed_t *out)
 {
-   memset(out, 0, sizeof(*out));
-
-   for (int i = 0; i < argc; i++)
-   {
-      if (strncmp(argv[i], "--", 2) == 0 && argv[i][2] != '\0')
-      {
-         const char *flag = argv[i] + 2;
-         const char *eq = strchr(flag, '=');
-
-         if (out->flag_count >= OPT_MAX_FLAGS)
-            continue;
-
-         opt_flag_t *f = &out->flags[out->flag_count];
-         if (eq)
-         {
-            /* --flag=value: name includes chars up to '=' */
-            f->name = flag;
-            f->value = eq + 1;
-            f->is_bool = 0;
-         }
-         else if (is_bool_flag(flag, bool_flags))
-         {
-            f->name = flag;
-            f->value = "";
-            f->is_bool = 1;
-         }
-         else if (i + 1 < argc && argv[i + 1][0] != '-')
-         {
-            /* --flag value */
-            f->name = flag;
-            f->value = argv[++i];
-            f->is_bool = 0;
-         }
-         else
-         {
-            /* Treat as bool */
-            f->name = flag;
-            f->value = "";
-            f->is_bool = 1;
-         }
-         out->flag_count++;
-      }
-      else
-      {
-         if (out->pos_count < OPT_MAX_POSITIONAL)
-            out->positional[out->pos_count++] = argv[i];
-      }
-   }
+   ouro_opt_parse(argc, argv, bool_flags, (ouro_opt_parsed_t *)out);
 }
 
 const char *opt_get(const opt_parsed_t *opts, const char *name)
 {
-   size_t nlen = strlen(name);
-   for (int i = 0; i < opts->flag_count; i++)
-   {
-      const char *fn = opts->flags[i].name;
-      if (strncmp(fn, name, nlen) == 0 && (fn[nlen] == '\0' || fn[nlen] == '='))
-         return opts->flags[i].value;
-   }
-   return NULL;
+   return ouro_opt_get((const ouro_opt_parsed_t *)opts, name);
 }
 
 int opt_has(const opt_parsed_t *opts, const char *name)
 {
-   return opt_get(opts, name) != NULL;
+   return ouro_opt_has((const ouro_opt_parsed_t *)opts, name);
 }
 
 const char *opt_pos(const opt_parsed_t *opts, int index)
 {
-   if (index < 0 || index >= opts->pos_count)
-      return NULL;
-   return opts->positional[index];
+   return ouro_opt_pos((const ouro_opt_parsed_t *)opts, index);
 }
 
 int opt_get_int(const opt_parsed_t *opts, const char *name, int default_val)
 {
-   const char *v = opt_get(opts, name);
-   return v ? atoi(v) : default_val;
+   return ouro_opt_get_int((const ouro_opt_parsed_t *)opts, name, default_val);
 }
 
 int opt_get_flag(const opt_parsed_t *opts, const char *name)
 {
-   return opt_has(opts, name);
+   return ouro_opt_get_flag((const ouro_opt_parsed_t *)opts, name);
 }
 
 /* --- Command execution --- */
@@ -1063,62 +811,14 @@ int git_net_exec(const char *cwd, const char *const *git_argv, char **out_buf, s
 
 int has_shell_metachar(const char *s)
 {
-   if (!s)
-      return 0;
-   for (; *s; s++)
-   {
-      switch (*s)
-      {
-      case ';':
-      case '|':
-      case '&':
-      case '$':
-      case '`':
-      case '(':
-      case ')':
-      case '{':
-      case '}':
-      case '<':
-      case '>':
-      case '\n':
-      case '\r':
-      case '\'':
-      case '"':
-      case '\\':
-         return 1;
-      }
-   }
-   return 0;
+   return ouro_has_shell_metachar(s);
 }
 
 char *shell_quote(const char *raw)
 {
-   if (!raw)
-      return strdup("''");
-   size_t len = strlen(raw);
-   if (len > (SIZE_MAX - 3) / 4)
-      return NULL;
-   char *esc = malloc(len * 4 + 3);
+   char *esc = ouro_shell_quote(raw);
    if (!esc)
       abort();
-   size_t j = 0;
-   esc[j++] = '\'';
-   for (size_t i = 0; i < len; i++)
-   {
-      if (raw[i] == '\'')
-      {
-         esc[j++] = '\'';
-         esc[j++] = '\\';
-         esc[j++] = '\'';
-         esc[j++] = '\'';
-      }
-      else
-      {
-         esc[j++] = raw[i];
-      }
-   }
-   esc[j++] = '\'';
-   esc[j] = '\0';
    return esc;
 }
 
@@ -1140,27 +840,12 @@ int str_appendf(char *buf, int pos, int cap, const char *fmt, ...)
 
 void sanitize_shell_token(char *s)
 {
-   if (!s)
-      return;
-   for (; *s; s++)
-   {
-      if (isalnum((unsigned char)*s) || *s == '-' || *s == '_' || *s == '.')
-         continue;
-      *s = '_';
-   }
+   ouro_sanitize_shell_token(s);
 }
 
 int is_safe_id(const char *s)
 {
-   if (!s || !s[0] || strlen(s) > 128)
-      return 0;
-   for (const char *p = s; *p; p++)
-   {
-      if (isalnum((unsigned char)*p) || *p == '-' || *p == '_')
-         continue;
-      return 0;
-   }
-   return 1;
+   return ouro_is_safe_id(s);
 }
 
 /* delegation_error_guidance: append actionable fix guidance for known delegation errors.

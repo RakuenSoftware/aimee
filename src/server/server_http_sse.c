@@ -211,6 +211,41 @@ void server_http_sse_live_run(int fd, const char *body, server_http_responses_st
    pthread_mutex_destroy(&live.mu);
 }
 
+static void sse_chat_emit(void *ctx, const char *frame_json)
+{
+   sse_live_ctx_t *live = (sse_live_ctx_t *)ctx;
+   if (!frame_json)
+      return;
+   pthread_mutex_lock(&live->mu);
+   if (frame_json[0] != ':')
+      (void)write_all_fd(live->fd, "data: ", 6);
+   (void)write_all_fd(live->fd, frame_json, (int)strlen(frame_json));
+   (void)write_all_fd(live->fd, "\n\n", 2);
+   pthread_mutex_unlock(&live->mu);
+}
+
+/* Keep long /v1/chat/completions and /v1/completions generations alive during
+ * slow TTFT or prefill with periodic SSE comments, matching Responses/Messages. */
+void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_fn handler)
+{
+   sse_live_ctx_t live = {.fd = fd};
+   pthread_mutex_init(&live.mu, NULL);
+   pthread_cond_init(&live.cv, NULL);
+   pthread_t keepalive;
+   int started = pthread_create(&keepalive, NULL, sse_keepalive_main, &live) == 0;
+   handler(body ? body : "", sse_chat_emit, &live);
+   if (started)
+   {
+      pthread_mutex_lock(&live.mu);
+      live.stop = 1;
+      pthread_cond_signal(&live.cv);
+      pthread_mutex_unlock(&live.mu);
+      pthread_join(keepalive, NULL);
+   }
+   pthread_cond_destroy(&live.cv);
+   pthread_mutex_destroy(&live.mu);
+}
+
 static void handle_session_ir_events(int fd, const char *input, const char *request_id)
 {
    char session[128], after[32] = "0";

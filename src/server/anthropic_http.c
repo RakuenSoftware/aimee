@@ -45,12 +45,40 @@
 #include "ingress_preinject.h"
 #include "json_fluent.h"
 #include "log.h"
+#include "provider_cli_adapter.h"
 #include "server_http.h"
+#include "gemini_headless.h"
 #include "session_compact.h"
 #include "sse_parser.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+/* Standalone unit tests may link anthropic_http.o without gemini_headless.o,
+ * agent_bridge.o, or session_compact.o. */
+extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+    __attribute__((weak));
+extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                      const gemini_headless_stream_cb_t *stream,
+                                      agent_result_t *out) __attribute__((weak));
+extern int agent_declared_context_window(const agent_t *agent) __attribute__((weak));
+extern int session_compact_pressure(int prompt_tokens, int completion_tokens, int context_window,
+                                    const session_compact_config_t *cfg) __attribute__((weak));
+extern int session_compact(cJSON *messages, const session_compact_config_t *cfg,
+                           session_compact_result_t *out) __attribute__((weak));
+extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
+                                             const char *user_text, const char *assistant_text)
+    __attribute__((weak));
+
+static int agent_uses_gemini_headless(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   if (strcmp(agent->auth_type, "gemini-oauth") == 0)
+      return 1;
+   return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
+          strcmp(agent->cli_kind, "gemini") == 0;
+}
 
 /* Apply the same standard `model` selector as OpenAI ingress. A concrete value
  * names one registered agent exactly; only `aimee`/empty uses the default. */
@@ -267,11 +295,13 @@ static const char *messages_stop_reason(const aimee_response_t *response)
 }
 
 static cJSON *messages_render_response(const aimee_response_t *response, const char *id,
-                                       const char *model)
+                                       const char *model, int subtract_cached)
 {
    aimee_response_t view = *response;
    view.id = (char *)id;
    view.model = (char *)model;
+   if (subtract_cached && view.usage_cache_read > 0 && view.usage_in >= view.usage_cache_read)
+      view.usage_in -= view.usage_cache_read;
    return anthropic_frontend_render(&view);
 }
 
@@ -290,8 +320,9 @@ static int messages_emit_json(server_http_sse_event_emit emit, void *context, co
 
 /* Buffered native output is replayed from typed blocks, without a fixed tool
  * array, truncated IDs, or flattening signed thinking into answer text. */
-static int messages_emit_response(const aimee_response_t *response, const char *id,
-                                  const char *model, server_http_sse_event_emit emit, void *context)
+static int messages_emit_response_ex(const aimee_response_t *response, const char *id,
+                                     const char *model, server_http_sse_event_emit emit,
+                                     void *context, int subtract_cached)
 {
    if (response->usage_unobserved)
       return -1; /* Anthropic requires numeric usage; absence is not measured zero. */
@@ -300,8 +331,11 @@ static int messages_emit_response(const aimee_response_t *response, const char *
         !aimee_refusal_details_valid(response->refusal)))
       return -1;
    anthropic_stream_state_t state = {0};
+   int64_t emit_in = response->usage_in;
+   if (subtract_cached && response->usage_cache_read > 0 && emit_in >= response->usage_cache_read)
+      emit_in -= response->usage_cache_read;
    aimee_delta_t delta = {.type = AIMEE_DELTA_TURN_START,
-                          .usage_in = response->usage_in,
+                          .usage_in = emit_in,
                           .usage_cache_read = response->usage_cache_read,
                           .usage_cache_write = response->usage_cache_write};
    if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
@@ -398,6 +432,12 @@ static int messages_emit_response(const aimee_response_t *response, const char *
    return messages_emit_json(emit, context, "message_stop", last);
 }
 
+static int messages_emit_response(const aimee_response_t *response, const char *id,
+                                  const char *model, server_http_sse_event_emit emit, void *context)
+{
+   return messages_emit_response_ex(response, id, model, emit, context, 0);
+}
+
 /* Request policy consumes admitted canonical fields. Native JSON is retained
  * only as an immutable replay sidecar for the explicit output boundary. */
 static int messages_resolve_model(aimee_request_t *request, const agent_t *agent, int parity)
@@ -414,6 +454,260 @@ static int messages_resolve_model(aimee_request_t *request, const agent_t *agent
       request->model = model;
    }
    return 0;
+}
+
+static int messages_estimate_tokens(const aimee_request_t *request);
+
+#define MESSAGES_TOKCAL_SLOTS 32
+typedef struct
+{
+   char agent_name[64];
+   char model[128];
+   double ratio; /* observed prompt_tokens / raw_estimate_tokens */
+   int samples;
+} messages_tokcal_slot_t;
+
+static pthread_mutex_t g_tokcal_mu = PTHREAD_MUTEX_INITIALIZER;
+static messages_tokcal_slot_t g_tokcal[MESSAGES_TOKCAL_SLOTS];
+static int g_tokcal_next = 0;
+
+static double messages_tokcal_ratio(const agent_t *agent, int *has_samples)
+{
+   /* Default 4/3 factor (~3 chars/token) before any real upstream observation. */
+   double ratio = 4.0 / 3.0;
+   if (has_samples)
+      *has_samples = 0;
+   if (!agent || !agent->name[0])
+      return ratio;
+   pthread_mutex_lock(&g_tokcal_mu);
+   for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+   {
+      if (g_tokcal[i].samples > 0 && strcmp(g_tokcal[i].agent_name, agent->name) == 0 &&
+          strcmp(g_tokcal[i].model, agent->model) == 0)
+      {
+         ratio = g_tokcal[i].ratio;
+         if (has_samples)
+            *has_samples = 1;
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_tokcal_mu);
+   return ratio;
+}
+
+static void messages_tokcal_observe(const agent_t *agent, int raw_est, int actual_tokens,
+                                    int is_overflow)
+{
+   if (!agent || !agent->name[0] || raw_est < 256 || actual_tokens < 256)
+      return;
+   double obs = (double)actual_tokens / (double)raw_est;
+   if (obs < 0.5)
+      obs = 0.5;
+   if (obs > 4.0)
+      obs = 4.0;
+   pthread_mutex_lock(&g_tokcal_mu);
+   int slot = -1;
+   for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+   {
+      if (g_tokcal[i].samples > 0 && strcmp(g_tokcal[i].agent_name, agent->name) == 0 &&
+          strcmp(g_tokcal[i].model, agent->model) == 0)
+      {
+         slot = i;
+         break;
+      }
+   }
+   if (slot < 0)
+   {
+      for (int i = 0; i < MESSAGES_TOKCAL_SLOTS; i++)
+      {
+         if (g_tokcal[i].samples == 0)
+         {
+            slot = i;
+            break;
+         }
+      }
+   }
+   if (slot < 0)
+   {
+      slot = g_tokcal_next % MESSAGES_TOKCAL_SLOTS;
+      g_tokcal_next++;
+      g_tokcal[slot].samples = 0;
+   }
+   if (g_tokcal[slot].samples == 0)
+   {
+      snprintf(g_tokcal[slot].agent_name, sizeof(g_tokcal[slot].agent_name), "%s", agent->name);
+      snprintf(g_tokcal[slot].model, sizeof(g_tokcal[slot].model), "%s", agent->model);
+      g_tokcal[slot].ratio = obs;
+      g_tokcal[slot].samples = 1;
+   }
+   else
+   {
+      double next = g_tokcal[slot].ratio * 0.7 + obs * 0.3;
+      if (is_overflow && obs > next)
+         next = obs;
+      g_tokcal[slot].ratio = next;
+      g_tokcal[slot].samples++;
+   }
+   pthread_mutex_unlock(&g_tokcal_mu);
+}
+
+static int messages_parse_overflow_prompt_tokens(const char *body)
+{
+   if (!body || !body[0])
+      return 0;
+   cJSON *doc = cJSON_Parse(body);
+   if (!doc)
+      return 0;
+   const cJSON *err = cJSON_GetObjectItemCaseSensitive(doc, "error");
+   const cJSON *npt =
+       cJSON_IsObject(err) ? cJSON_GetObjectItemCaseSensitive(err, "n_prompt_tokens") : NULL;
+   int val = (cJSON_IsNumber(npt) && npt->valuedouble > 0) ? (int)npt->valuedouble : 0;
+   cJSON_Delete(doc);
+   return val;
+}
+
+static int messages_calibrated_estimate(const aimee_request_t *request, const agent_t *agent,
+                                        int *out_raw)
+{
+   int raw = messages_estimate_tokens(request);
+   if (out_raw)
+      *out_raw = raw;
+   if (raw <= 0)
+      return raw;
+   double ratio = messages_tokcal_ratio(agent, NULL);
+   double scaled = (double)raw * ratio + 0.5;
+   return scaled > (double)INT_MAX ? INT_MAX : (int)scaled;
+}
+
+static int messages_raw_context_window(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   int ctx_window = agent->middleware.context_window;
+   int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+   if (ctx_window <= 0 && declared_ctx_fn)
+      ctx_window = declared_ctx_fn(agent);
+   return ctx_window;
+}
+
+static int messages_effective_context_window(const aimee_request_t *request, const agent_t *agent)
+{
+   int ctx_window = messages_raw_context_window(agent);
+   if (ctx_window <= 0)
+      return 0;
+   int reserved_out = (request && request->has_max_tokens && request->max_tokens > 0)
+                          ? request->max_tokens
+                          : agent->max_tokens;
+   if (reserved_out > 0 && reserved_out < ctx_window / 2)
+      ctx_window -= reserved_out;
+   return ctx_window;
+}
+
+static int messages_is_context_length_error(int status, const char *body)
+{
+   if (!body || !body[0])
+      return 0;
+   if (status != 400 && status != 413 && status != 500 && status != 502)
+      return 0;
+   return strstr(body, "context_length_exceeded") != NULL ||
+          strstr(body, "maximum context length") != NULL ||
+          strstr(body, "exceeds the available context size") != NULL ||
+          strstr(body, "no room in the context") != NULL;
+}
+
+/* Reserve output-generation headroom from the model's total context window
+ * when reporting or checking the maximum prompt input budget on non-Anthropic
+ * backends (where input + output share one n_ctx window). Without this reserve,
+ * Claude Code trims a compaction prompt to barely below n_ctx (e.g. 261977 /
+ * 262144), leaving only a few hundred tokens for reasoning + summary output,
+ * hitting finish=length and aborting automatic compaction. */
+static int messages_effective_input_max(const agent_t *agent, int max_ctx)
+{
+   if (max_ctx <= 0)
+      return 0;
+   int reserve = (agent && agent->max_tokens > 0) ? agent->max_tokens : 8192;
+   if (max_ctx >= 65536 && reserve < 16384)
+      reserve = 16384;
+   int max_reserve = max_ctx / 4;
+   if (reserve > max_reserve)
+      reserve = max_reserve;
+   return max_ctx - reserve;
+}
+
+static void messages_format_prompt_too_long(char *out, size_t cap, const aimee_request_t *request,
+                                            const agent_t *agent, const char *upstream_body)
+{
+   int n_tokens = messages_parse_overflow_prompt_tokens(upstream_body);
+   int max_ctx = 0;
+   if (upstream_body && upstream_body[0])
+   {
+      cJSON *doc = cJSON_Parse(upstream_body);
+      if (doc)
+      {
+         const cJSON *err = cJSON_GetObjectItemCaseSensitive(doc, "error");
+         const cJSON *nctx =
+             cJSON_IsObject(err) ? cJSON_GetObjectItemCaseSensitive(err, "n_ctx") : NULL;
+         if (cJSON_IsNumber(nctx) && nctx->valuedouble > 0)
+            max_ctx = (int)nctx->valuedouble;
+         cJSON_Delete(doc);
+      }
+   }
+   if (max_ctx <= 0 && agent)
+   {
+      max_ctx = agent->middleware.context_window;
+      int (*const declared_ctx_fn)(const agent_t *) = agent_declared_context_window;
+      if (max_ctx <= 0 && declared_ctx_fn)
+         max_ctx = declared_ctx_fn(agent);
+   }
+   if (n_tokens <= 0 && request)
+      n_tokens = messages_calibrated_estimate(request, agent, NULL);
+   int input_max = messages_effective_input_max(agent, max_ctx);
+   int reported_max = (input_max > 0 && n_tokens > input_max) ? input_max : max_ctx;
+   if (n_tokens > 0 && reported_max > 0)
+      snprintf(out, cap, "prompt is too long: %d tokens > %d maximum", n_tokens, reported_max);
+   else
+      snprintf(out, cap, "prompt is too long");
+}
+
+static void messages_emit_prompt_too_long_sse(server_http_sse_event_emit emit, void *ctx,
+                                              const aimee_request_t *request, const agent_t *agent,
+                                              const char *upstream_body)
+{
+   char msg[160];
+   messages_format_prompt_too_long(msg, sizeof(msg), request, agent, upstream_body);
+   cJSON *err_obj = cJSON_CreateObject();
+   cJSON *inner = err_obj ? cJSON_AddObjectToObject(err_obj, "error") : NULL;
+   if (err_obj && inner)
+   {
+      cJSON_AddStringToObject(err_obj, "type", "error");
+      cJSON_AddStringToObject(inner, "type", "invalid_request_error");
+      cJSON_AddStringToObject(inner, "message", msg);
+      (void)messages_emit_json(emit, ctx, "error", err_obj);
+   }
+   else
+      cJSON_Delete(err_obj);
+}
+
+static int messages_thinking_is_enabled(const aimee_request_t *request)
+{
+   if (!request || !request->thinking || !cJSON_IsObject(request->thinking))
+      return 0;
+   const char *t =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request->thinking, "type"));
+   return t && strcmp(t, "disabled") != 0;
+}
+
+static int messages_is_short_utility_request(const aimee_request_t *request)
+{
+   if (!request || messages_thinking_is_enabled(request) || request->n_tools != 0 ||
+       !request->has_max_tokens || request->max_tokens <= 0 || request->max_tokens > 512)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+      for (int j = 0; j < request->messages[i].n_blocks; j++)
+         if (request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_USE ||
+             request->messages[i].blocks[j].type == AIMEE_BLK_TOOL_RESULT)
+            return 0;
+   return 1;
 }
 
 static int messages_prepare_request(const char *frame, const agent_t *agent, int parity,
@@ -435,17 +729,28 @@ static int messages_prepare_request(const char *frame, const agent_t *agent, int
          request->temperature = 1.0;
          request->has_temperature = 1;
       }
+      /* Short non-thinking requests (e.g. Claude Code's auto-mode classifier)
+       * otherwise let reasoning-by-default OpenAI backends spend all max_tokens
+       * on reasoning_content and return an empty content string. */
+      if (request->reasoning_effort == AIMEE_EFFORT_UNSET &&
+          !messages_thinking_is_enabled(request) && request->has_max_tokens &&
+          request->max_tokens > 0 && request->max_tokens <= 512)
+         request->reasoning_effort = AIMEE_EFFORT_NONE;
    }
    gateway_policy_apply_ir(request);
    router_advise_ir(request);
-   if (agent_request_append_host_policy(request, gw_ir_request_tool_system_prompt(request, NULL)) ||
-       agent_request_append_host_policy(request,
-                                        gw_ir_request_completion_system_prompt(request, NULL)))
-      return -1;
-   if (parity)
-      aimee_ir_apply_native_request_stages(request);
-   else
-      aimee_ir_apply_gateway_request_stages(request);
+   /* Short non-thinking, no-tool requests (such as Claude Code's auto-mode
+    * classifier) must not have persona, memory, or host tool/completion policy
+    * injected into their prompt. */
+   if (!messages_is_short_utility_request(request))
+   {
+      if (agent_request_append_host_policy(request,
+                                           gw_ir_request_tool_system_prompt(request, NULL)) ||
+          agent_request_append_host_policy(request,
+                                           gw_ir_request_completion_system_prompt(request, NULL)))
+         return -1;
+      aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
+   }
    return aimee_ir_request_admit(request);
 }
 
@@ -502,6 +807,27 @@ static int messages_estimate_tokens(const aimee_request_t *request)
    }
    int tokens = session_compact_estimate_tokens(messages);
    cJSON_Delete(messages);
+   /* Include serialized tool schemas so requests with large tool catalogs
+    * (e.g. Claude Code) trigger compaction before overflowing upstream. */
+   size_t tool_chars = 0;
+   for (int i = 0; i < request->n_tools; i++)
+   {
+      if (request->tools[i].name)
+         tool_chars += strlen(request->tools[i].name);
+      if (request->tools[i].description)
+         tool_chars += strlen(request->tools[i].description);
+      if (request->tools[i].schema)
+      {
+         char *s = cJSON_PrintUnformatted(request->tools[i].schema);
+         if (s)
+         {
+            tool_chars += strlen(s);
+            free(s);
+         }
+      }
+   }
+   if (tool_chars > 0)
+      tokens += (int)((tool_chars + 3u) / 4u);
    return tokens;
 }
 
@@ -701,6 +1027,34 @@ static void anthropic_safeguard_emit_cb(void *ctx, const char *event, const char
 }
 
 /* Rendering never reimports a second native projection. */
+typedef struct
+{
+   const aimee_request_t *request;
+   const agent_t *agent;
+   char msg[160];
+} messages_preflight_ctx_t;
+
+/* Runs AFTER wire_fence_select() inside server_model_execute_prepared() so
+ * deployment request-byte ceilings (413 request_budget_exceeded) always take
+ * precedence over calibrated prompt-length headroom checks. */
+static int messages_buffered_preflight(void *ctx)
+{
+   messages_preflight_ctx_t *p = (messages_preflight_ctx_t *)ctx;
+   if (!p || !p->request || !p->agent)
+      return 0;
+   int has_cal = 0;
+   int cal_est = messages_calibrated_estimate(p->request, p->agent, &has_cal);
+   int max_ctx = messages_raw_context_window(p->agent);
+   int input_max = messages_effective_input_max(p->agent, max_ctx);
+   if (has_cal && input_max > 0 && cal_est > input_max)
+   {
+      snprintf(p->msg, sizeof(p->msg), "prompt is too long: %d tokens > %d maximum", cal_est,
+               input_max);
+      return 1;
+   }
+   return 0;
+}
+
 static int messages_buffered(const char *body, char *resp, int cap)
 {
    cJSON *req = cJSON_Parse((body && body[0]) ? body : "{}");
@@ -783,6 +1137,8 @@ static int messages_buffered(const char *body, char *resp, int cap)
                            "cannot admit canonical provider request", 0);
       goto cleanup;
    }
+   messages_preflight_ctx_t preflight = {.request = &policy, .agent = ag, .msg = ""};
+   int use_preflight = !parity && ag && strcmp(ag->provider, "anthropic") != 0;
    server_model_execution_options_t options = {
        .admitted = shadow_mirror_dispatch_admitted,
        .retry_attempts = 1,
@@ -795,9 +1151,24 @@ static int messages_buffered(const char *body, char *resp, int cap)
        .request_body_patch = parity ? messages_patch_anthropic_request : NULL,
        .request_body_patch_context = req,
        .raw_reply = parity ? messages_capture_anthropic_reply : NULL,
-       .raw_reply_context = &safeguard_results};
+       .raw_reply_context = &safeguard_results,
+       .before_send = use_preflight ? messages_buffered_preflight : NULL,
+       .before_send_context = use_preflight ? &preflight : NULL};
+   int raw_est = messages_estimate_tokens(&policy);
    rc = server_model_execute_prepared(ag, &policy, &parsed, policy_error, sizeof policy_error,
                                       &options);
+   if (rc && messages_is_context_length_error(upstream.status, upstream.body))
+   {
+      int overflow_toks = messages_parse_overflow_prompt_tokens(upstream.body);
+      if (overflow_toks > 0)
+         messages_tokcal_observe(ag, raw_est, overflow_toks, 1);
+      char ptl_msg[160];
+      messages_format_prompt_too_long(ptl_msg, sizeof(ptl_msg), &policy, ag, upstream.body);
+      status = write_error(resp, cap, 400, "invalid_request_error", ptl_msg, 0);
+      goto cleanup;
+   }
+   if (!rc && parsed.usage_in > 0 && !parsed.usage_unobserved)
+      messages_tokcal_observe(ag, raw_est, (int)parsed.usage_in, 0);
    if (rc)
    {
       if (rc == SERVER_MODEL_CONNECTION_UNAVAILABLE)
@@ -821,6 +1192,11 @@ static int messages_buffered(const char *body, char *resp, int cap)
          status = write_error(resp, cap, wire_fence_error_http_status(error),
                               wire_fence_error_type(error), error, AIMEE_ERR_REQUEST_PIPELINE);
       }
+      else if (rc == SERVER_MODEL_PREFLIGHT_REFUSED)
+      {
+         status = write_error(resp, cap, 400, "invalid_request_error",
+                              preflight.msg[0] ? preflight.msg : "prompt is too long", 0);
+      }
       else if (parity && upstream.body && (int)strlen(upstream.body) < cap)
       {
          memcpy(resp, upstream.body, strlen(upstream.body) + 1);
@@ -842,7 +1218,46 @@ static int messages_buffered(const char *body, char *resp, int cap)
                                 "anthropic-ingress", parsed.usage_unobserved ? "unobserved" : NULL);
 
    mint_msg_id(msg_id, sizeof(msg_id));
-   out = messages_render_response(&parsed, msg_id, model);
+   if (server_chatlog_synth_record_turn)
+   {
+      const char *sid = server_http_identity_session_hdr();
+      const cJSON *msgs = req ? cJSON_GetObjectItemCaseSensitive(req, "messages") : NULL;
+      const char *last_user = NULL;
+      if (sid && sid[0] && cJSON_IsArray(msgs))
+      {
+         const cJSON *m = NULL;
+         cJSON_ArrayForEach(m, msgs)
+         {
+            const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+            if (!role || strcmp(role, "user") != 0)
+               continue;
+            const cJSON *c = cJSON_GetObjectItemCaseSensitive(m, "content");
+            if (cJSON_IsString(c) && c->valuestring && c->valuestring[0])
+               last_user = c->valuestring;
+            else if (cJSON_IsArray(c))
+            {
+               const cJSON *b = NULL;
+               cJSON_ArrayForEach(b, c)
+               {
+                  const char *bt =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "type"));
+                  const char *txt =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "text"));
+                  if (bt && strcmp(bt, "text") == 0 && txt && txt[0])
+                     last_user = txt;
+               }
+            }
+         }
+      }
+      if (last_user && last_user[0])
+      {
+         char *asst = aimee_ir_response_text_alloc(&parsed);
+         if (asst && asst[0])
+            server_chatlog_synth_record_turn(sid, NULL, last_user, asst);
+         free(asst);
+      }
+   }
+   out = messages_render_response(&parsed, msg_id, model, !parity);
    if (out && safeguard_results)
    {
       cJSON_DeleteItemFromObjectCaseSensitive(out, "safeguard_results");
@@ -870,8 +1285,12 @@ typedef struct
 {
    sse_parser_t parser;
    openai_stream_state_t ir_ost;
+   anthropic_stream_state_t frontend;
    aimee_ir_response_builder_t assembled;
+   server_http_sse_event_emit emit;
+   void *emit_ctx;
    const char *msg_id;
+   const char *model;
    int ir_failed;
 } prov_stream_ctx_t;
 
@@ -900,8 +1319,10 @@ static int messages_publish_delta(const char *message_id, const aimee_delta_t *d
    return aimee_ir_session_emit(&event);
 }
 
-/* Preserve original source deltas, but defer this wire's required numeric usage
- * until the canonical assembler has the completed provider observation. */
+/* Stream canonical deltas live to the Anthropic SSE client as they arrive; hold
+ * only the terminal message_delta + message_stop until projection completes so
+ * observed usage (input_tokens, output_tokens, cache tokens) is delivered on
+ * message_delta per the Anthropic streaming specification. */
 static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *delta)
 {
    if (aimee_ir_response_builder_apply(&stream->assembled, delta) ||
@@ -910,6 +1331,21 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
       aimee_ir_session_fail_capture();
       stream->ir_failed = 1;
       return -1;
+   }
+   if (stream->emit && delta->type != AIMEE_DELTA_TURN_STOP)
+   {
+      aimee_delta_t live = *delta;
+      if (live.type == AIMEE_DELTA_TURN_START && live.usage_unobserved)
+      {
+         live.usage_unobserved = 0;
+         live.usage_in = 0;
+      }
+      if (anthropic_delta_emit(&live, &stream->frontend, stream->msg_id, stream->model,
+                               stream->emit, stream->emit_ctx) < 0)
+      {
+         stream->ir_failed = 1;
+         return -1;
+      }
    }
    return 0;
 }
@@ -1202,12 +1638,20 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
       anthropic_extract_safeguard_results(frame, &sg_emit.msg_delta_top);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)
       messages_stream_pipeline_error(emit, ctx);
+   else if (status != 200 && messages_is_context_length_error(status, frame))
+   {
+      int overflow_toks = messages_parse_overflow_prompt_tokens(frame);
+      if (overflow_toks > 0)
+         messages_tokcal_observe(ag, messages_estimate_tokens(policy), overflow_toks, 1);
+      messages_emit_prompt_too_long_sse(emit, ctx, policy, ag, frame);
+   }
    else if (status != 200 ||
             messages_decode_response(frame, driver, responses_wire, &replay, &response) ||
             agent_response_govern(&response, server_model_governance_enabled(),
                                   gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
             gw_ir_response_run_completion(&response, policy) < 0 ||
-            messages_emit_response(&response, msg_id, model, anthropic_safeguard_emit_cb, &sg_emit))
+            messages_emit_response_ex(&response, msg_id, model, anthropic_safeguard_emit_cb,
+                                      &sg_emit, route != WIRE_FENCE_ANTHROPIC_MESSAGES))
    {
       anthropic_stream_state_t state = {0};
       char reason[128];
@@ -1218,6 +1662,8 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
       aimee_delta_t error = {.type = AIMEE_DELTA_ERROR, .error_message = reason};
       anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
    }
+   if (status == 200 && response.usage_in > 0 && !response.usage_unobserved)
+      messages_tokcal_observe(ag, messages_estimate_tokens(policy), (int)response.usage_in, 0);
    if (status == 200 && response.role && agent_ingress_accounting_enabled())
       agent_ingress_record_cost(
           ag->name, ag->model, model, messages_stop_reason(&response), (int)response.usage_in,
@@ -1294,17 +1740,21 @@ static int messages_stream_native_ir(const char *url, const char *auth, const vo
  * replaying Anthropic SSE so its first frame carries observed input usage. */
 /* Returns the upstream HTTP status, so the caller can tell a payload the
  * provider rejected from a stream that merely ended. */
-static int messages_stream_ir_relay(const char *url, const char *auth, const void *prov_body,
-                                    size_t prov_body_len, const char *extra, agent_t *ag,
-                                    const char *model, const char *msg_id,
-                                    server_http_sse_event_emit emit, void *ctx)
+static int messages_stream_ir_relay_ex(const char *url, const char *auth, const void *prov_body,
+                                       size_t prov_body_len, const char *extra, agent_t *ag,
+                                       const char *model, const char *msg_id,
+                                       server_http_sse_event_emit emit, void *ctx,
+                                       int defer_400_error, int raw_est)
 {
    prov_stream_ctx_t pc;
    /* Native chunks enter the canonical delta model before client rendering. */
    memset(&pc, 0, sizeof pc);
    sse_parser_init(&pc.parser);
    openai_stream_state_init(&pc.ir_ost);
+   pc.emit = emit;
+   pc.emit_ctx = ctx;
    pc.msg_id = msg_id;
+   pc.model = model;
    int ir_status = wire_fence_post_stream(url, auth, prov_body, prov_body_len, prov_chunk_cb, &pc,
                                           ag->timeout_ms, extra[0] ? extra : NULL, ag->provider,
                                           ag->model, WIRE_FENCE_OPENAI_CHAT);
@@ -1312,6 +1762,11 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
    if (ir_status == HTTP_RETRY_ADMISSION_REFUSED)
    {
       messages_stream_pipeline_error(emit, ctx);
+      aimee_ir_response_builder_free(&pc.assembled);
+      return ir_status;
+   }
+   if (defer_400_error && !pc.frontend.started && (ir_status == 400 || ir_status == 413))
+   {
       aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
@@ -1323,16 +1778,52 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
          pc.ir_failed = 1;
    }
    if (pc.ir_failed || ir_status != 200 || !pc.assembled.complete ||
-       messages_response_projection(&pc.assembled.response) ||
-       messages_emit_response(&pc.assembled.response, msg_id, model, emit, ctx))
+       pc.assembled.response.usage_unobserved ||
+       messages_response_projection(&pc.assembled.response))
    {
       aimee_delta_t error = {
           .type = AIMEE_DELTA_ERROR,
           .error_message = "Provider stream failed canonical admission or has no observed usage"};
-      anthropic_stream_state_t state = {0};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
       ir_status = -1;
    }
+   else
+   {
+      const aimee_response_t *resp = &pc.assembled.response;
+      long emit_in = resp->usage_in;
+      if (resp->usage_cache_read > 0 && emit_in >= resp->usage_cache_read)
+         emit_in -= resp->usage_cache_read;
+      if (!pc.frontend.started)
+      {
+         aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START,
+                                .usage_in = emit_in,
+                                .usage_cache_read = resp->usage_cache_read,
+                                .usage_cache_write = resp->usage_cache_write};
+         anthropic_delta_emit(&start, &pc.frontend, msg_id, model, emit, ctx);
+      }
+      aimee_delta_t stop = {.type = AIMEE_DELTA_TURN_STOP,
+                            .stop_reason = resp->stop_reason,
+                            .raw_stop_reason = resp->raw_stop_reason,
+                            .refusal = resp->refusal,
+                            .usage_in = emit_in,
+                            .usage_out = resp->usage_out,
+                            .usage_cache_read = resp->usage_cache_read,
+                            .usage_cache_write = resp->usage_cache_write,
+                            .usage_reasoning = resp->usage_reasoning,
+                            .usage_unobserved = resp->usage_unobserved};
+      if (anthropic_delta_emit(&stop, &pc.frontend, msg_id, model, emit, ctx) < 0)
+      {
+         aimee_delta_t error = {
+             .type = AIMEE_DELTA_ERROR,
+             .error_message =
+                 "Provider stream failed canonical admission or has no observed usage"};
+         anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
+         ir_status = -1;
+      }
+   }
+   if (ir_status == 200 && pc.assembled.complete && pc.assembled.response.usage_in > 0 &&
+       !pc.assembled.response.usage_unobserved)
+      messages_tokcal_observe(ag, raw_est, (int)pc.assembled.response.usage_in, 0);
    if (agent_ingress_accounting_enabled())
    {
       const aimee_response_t *response = &pc.assembled.response;
@@ -1345,6 +1836,104 @@ static int messages_stream_ir_relay(const char *url, const char *auth, const voi
    }
    aimee_ir_response_builder_free(&pc.assembled);
    return ir_status;
+}
+
+static int messages_stream_ir_relay(const char *url, const char *auth, const void *prov_body,
+                                    size_t prov_body_len, const char *extra, agent_t *ag,
+                                    const char *model, const char *msg_id,
+                                    server_http_sse_event_emit emit, void *ctx)
+{
+   return messages_stream_ir_relay_ex(url, auth, prov_body, prov_body_len, extra, ag, model, msg_id,
+                                      emit, ctx, 0, 0);
+}
+
+typedef struct
+{
+   pthread_mutex_t mu;
+   anthropic_stream_state_t state;
+   const char *msg_id;
+   const char *model;
+   server_http_sse_event_emit emit;
+   void *emit_ctx;
+   int block_index;
+   int open_kind; /* 0 = none, 1 = thinking, 2 = text */
+} gemini_sse_ctx_t;
+
+static void gemini_sse_close_block_locked(gemini_sse_ctx_t *gs)
+{
+   if (!gs || !gs->open_kind)
+      return;
+   aimee_delta_t stop = {.type = AIMEE_DELTA_BLOCK_STOP,
+                         .block_id = gs->block_index,
+                         .kind = gs->open_kind == 1 ? AIMEE_BLK_THINKING : AIMEE_BLK_TEXT};
+   (void)anthropic_delta_emit(&stop, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   gs->block_index++;
+   gs->open_kind = 0;
+}
+
+static void gemini_sse_close_block(gemini_sse_ctx_t *gs)
+{
+   if (!gs)
+      return;
+   pthread_mutex_lock(&gs->mu);
+   gemini_sse_close_block_locked(gs);
+   pthread_mutex_unlock(&gs->mu);
+}
+
+static void gemini_sse_on_thinking(const char *text, void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (!gs || !text || !text[0])
+      return;
+   pthread_mutex_lock(&gs->mu);
+   if (gs->open_kind == 2)
+      gemini_sse_close_block_locked(gs);
+   if (gs->open_kind != 1)
+   {
+      aimee_delta_t start = {
+          .type = AIMEE_DELTA_BLOCK_START, .block_id = gs->block_index, .kind = AIMEE_BLK_THINKING};
+      (void)anthropic_delta_emit(&start, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+      gs->open_kind = 1;
+   }
+   aimee_delta_t delta = {.type = AIMEE_DELTA_BLOCK_DELTA,
+                          .block_id = gs->block_index,
+                          .kind = AIMEE_BLK_THINKING,
+                          .text_delta = text};
+   (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   pthread_mutex_unlock(&gs->mu);
+}
+
+static void gemini_sse_on_text(const char *text, void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (!gs || !text || !text[0])
+      return;
+   pthread_mutex_lock(&gs->mu);
+   if (gs->open_kind == 1)
+      gemini_sse_close_block_locked(gs);
+   if (gs->open_kind != 2)
+   {
+      aimee_delta_t start = {
+          .type = AIMEE_DELTA_BLOCK_START, .block_id = gs->block_index, .kind = AIMEE_BLK_TEXT};
+      (void)anthropic_delta_emit(&start, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+      gs->open_kind = 2;
+   }
+   aimee_delta_t delta = {.type = AIMEE_DELTA_BLOCK_DELTA,
+                          .block_id = gs->block_index,
+                          .kind = AIMEE_BLK_TEXT,
+                          .text_delta = text};
+   (void)anthropic_delta_emit(&delta, &gs->state, gs->msg_id, gs->model, gs->emit, gs->emit_ctx);
+   pthread_mutex_unlock(&gs->mu);
+}
+
+static void gemini_sse_on_keepalive(void *vctx)
+{
+   gemini_sse_ctx_t *gs = (gemini_sse_ctx_t *)vctx;
+   if (!gs || !gs->emit)
+      return;
+   pthread_mutex_lock(&gs->mu);
+   gs->emit(gs->emit_ctx, "ping", "{\"type\":\"ping\"}");
+   pthread_mutex_unlock(&gs->mu);
 }
 
 static int messages_stream(const char *body, server_http_sse_event_emit emit, void *ctx)
@@ -1416,10 +2005,114 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
    shadow_mirror_dispatch_admitted(&policy);
+   if (agent_uses_gemini_headless(ag))
+   {
+      int (*const stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
+                             agent_result_t *) = gemini_headless_run_stream;
+      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
+      if (!run_fn && !stream_fn)
+      {
+         anthropic_stream_state_t state = {0};
+         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                .error_message = "gemini headless runtime is unavailable"};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         stream_status = 503;
+         goto cleanup;
+      }
+      provider_cli_cfg_t cli_cfg = {0};
+      agent_result_t cli_out = {0};
+      cli_cfg.agent = ag;
+      cli_cfg.canonical_request = &policy;
+      if (stream_fn)
+      {
+         gemini_sse_ctx_t gs = {.msg_id = msg_id, .model = model, .emit = emit, .emit_ctx = ctx};
+         pthread_mutex_init(&gs.mu, NULL);
+         aimee_delta_t start = {.type = AIMEE_DELTA_TURN_START};
+         (void)anthropic_delta_emit(&start, &gs.state, msg_id, model, emit, ctx);
+         gemini_headless_stream_cb_t gcb = {.on_text = gemini_sse_on_text,
+                                            .on_thinking = gemini_sse_on_thinking,
+                                            .on_keepalive = gemini_sse_on_keepalive,
+                                            .ctx = &gs};
+         int rc = stream_fn(&cli_cfg, &gcb, &cli_out);
+         gemini_sse_close_block(&gs);
+         pthread_mutex_destroy(&gs.mu);
+         if (rc != 0 || !cli_out.success)
+         {
+            aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                   .error_message = cli_out.error[0]
+                                                        ? cli_out.error
+                                                        : "gemini headless execution failed"};
+            anthropic_delta_emit(&error, &gs.state, msg_id, model, emit, ctx);
+            stream_status = 502;
+         }
+         else
+         {
+            cJSON *last = cJSON_CreateObject();
+            cJSON *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
+            cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
+            if (last && stop && usage)
+            {
+               cJSON_AddStringToObject(last, "type", "message_delta");
+               cJSON_AddStringToObject(stop, "stop_reason",
+                                       messages_stop_reason(&cli_out.canonical_response));
+               cJSON_AddNullToObject(stop, "stop_sequence");
+               cJSON_AddNumberToObject(usage, "output_tokens",
+                                       (double)cli_out.canonical_response.usage_out);
+               (void)messages_emit_json(emit, ctx, "message_delta", last);
+            }
+            else
+               cJSON_Delete(last);
+            cJSON *mstop = cJSON_CreateObject();
+            if (mstop)
+            {
+               cJSON_AddStringToObject(mstop, "type", "message_stop");
+               (void)messages_emit_json(emit, ctx, "message_stop", mstop);
+            }
+            stream_status = 200;
+            if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
+               agent_ingress_record_cost(
+                   ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
+                   (int)cli_out.canonical_response.usage_in,
+                   (int)cli_out.canonical_response.usage_out,
+                   (int)cli_out.canonical_response.usage_cache_write,
+                   (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
+                   cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+         }
+      }
+      else if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success ||
+               agent_response_govern(&cli_out.canonical_response, server_model_governance_enabled(),
+                                     gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
+               gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0 ||
+               messages_emit_response(&cli_out.canonical_response, msg_id, model, emit, ctx) != 0)
+      {
+         anthropic_stream_state_t state = {0};
+         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                .error_message = cli_out.error[0]
+                                                     ? cli_out.error
+                                                     : "gemini headless execution failed"};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         stream_status = 502;
+      }
+      else
+      {
+         stream_status = 200;
+         if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
+            agent_ingress_record_cost(
+                ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
+                (int)cli_out.canonical_response.usage_in, (int)cli_out.canonical_response.usage_out,
+                (int)cli_out.canonical_response.usage_cache_write,
+                (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
+                cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+      }
+      aimee_response_free(&cli_out.canonical_response);
+      goto cleanup;
+   }
    if (delegate_build_url(driver, ag, url, sizeof(url)) != 0 ||
        native_beta_url(url, sizeof url, parity) ||
        agent_resolve_auth_headers(ag, auth, sizeof auth, extra, sizeof extra) != 0)
       goto cleanup;
+   if (agent_uses_native_memory(ag))
+      aimee_ir_append_native_headers(extra, sizeof extra, NULL, NULL);
    /* The Responses replay path is keyed off the actual upstream shape, not the
     * provider label, so Codex aliases that still resolve to /responses stay in
     * the buffered replay path too. */
@@ -1504,8 +2197,39 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
 
-   stream_status = messages_stream_ir_relay(url, auth, wire_prov_body, wire_prov_body_len, extra,
-                                            ag, model, msg_id, emit, ctx);
+   (void)messages_stream_ir_relay;
+   int stream_raw_est = messages_estimate_tokens(&policy);
+   {
+      int has_cal = 0;
+      int cal_est = messages_calibrated_estimate(&policy, ag, &has_cal);
+      int max_ctx = messages_raw_context_window(ag);
+      int input_max = messages_effective_input_max(ag, max_ctx);
+      if (has_cal && input_max > 0 && cal_est > input_max)
+      {
+         messages_emit_prompt_too_long_sse(emit, ctx, &policy, ag, NULL);
+         stream_status = -1;
+         goto cleanup;
+      }
+   }
+   stream_status = messages_stream_ir_relay_ex(url, auth, wire_prov_body, wire_prov_body_len, extra,
+                                               ag, model, msg_id, emit, ctx, 1, stream_raw_est);
+   if (stream_status == 400 || stream_status == 413)
+   {
+      int cal_est = messages_calibrated_estimate(&policy, ag, NULL);
+      int max_ctx = messages_effective_context_window(&policy, ag);
+      if (max_ctx > 0 && cal_est >= (max_ctx * 3) / 4)
+         messages_emit_prompt_too_long_sse(emit, ctx, &policy, ag, NULL);
+      else
+      {
+         aimee_delta_t error = {
+             .type = AIMEE_DELTA_ERROR,
+             .error_message =
+                 "Provider stream failed canonical admission or has no observed usage"};
+         anthropic_stream_state_t state = {0};
+         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      }
+      stream_status = -1;
+   }
 cleanup:
    /* THE STREAMING HALF OF THE SAFETY NET. Bytes are already with the client, so
     * nothing can be restored or resent -- the breaker is all that is left, and
@@ -1616,7 +2340,13 @@ static int count_tokens(const char *body, char *resp, int cap)
       }
    }
 
-   int n = messages_estimate_tokens(&policy);
+   agent_t cal_ag = {0};
+   int have_cal_ag = resolve_requested_agent(&cal_ag, model) == 0;
+   int has_cal_samples = 0;
+   if (have_cal_ag)
+      (void)messages_tokcal_ratio(&cal_ag, &has_cal_samples);
+   int n = (have_cal_ag && has_cal_samples) ? messages_calibrated_estimate(&policy, &cal_ag, NULL)
+                                            : messages_estimate_tokens(&policy);
    aimee_request_free(&policy);
    if (n < 0)
    {

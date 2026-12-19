@@ -143,6 +143,39 @@ static int valid_email(const char *s, size_t n)
    }
    return 1;
 }
+/* Pattern 9 matches capitalized word sequences as a bounded person-name
+ * heuristic. Require whole-word boundaries on both ends so CamelCase terms
+ * (e.g. GitHub Actions-side -> Git[[vault:v1:...]]-side), underscore
+ * identifiers, and hyphenated compounds (e.g. Pull Request-side) are not
+ * sliced mid-word into vault placeholders. */
+static int valid_name_bounds(const char *text, size_t n, size_t a, size_t b)
+{
+   if (a > 0)
+   {
+      unsigned char prev = (unsigned char)text[a - 1];
+      if (isalnum(prev) || prev == '_')
+         return 0;
+      if (prev == '-' && a >= 2)
+      {
+         unsigned char before = (unsigned char)text[a - 2];
+         if (isalnum(before) || before == '_')
+            return 0;
+      }
+   }
+   if (b < n)
+   {
+      unsigned char next = (unsigned char)text[b];
+      if (isalnum(next) || next == '_')
+         return 0;
+      if (next == '-' && b + 1 < n)
+      {
+         unsigned char after = (unsigned char)text[b + 1];
+         if (isalnum(after) || after == '_')
+            return 0;
+      }
+   }
+   return 1;
+}
 static int intake_principal(char out[VAULT_PRINCIPAL_MAX])
 {
    /* The KB owns verifier/scope resolution independently of the Server TLS
@@ -339,6 +372,8 @@ int vault_content_protect_text(const char *text, char **safe)
                valid = valid && digits >= 9 && digits <= 15 && !numbers[a] &&
                        (text[a] == '+' || separated);
             }
+            if (i == 9)
+               valid = valid && valid_name_bounds(text, n, a, b);
             if (valid && (a < first || (a == first && b > end)))
             {
                first = a;
@@ -346,6 +381,14 @@ int vault_content_protect_text(const char *text, char **safe)
             }
             if (valid || b <= offset)
                break;
+            if (i == 9)
+            {
+               size_t next = a + 1;
+               while (next < n && (isalnum((unsigned char)text[next]) || text[next] == '_'))
+                  ++next;
+               offset = next;
+               continue;
+            }
             offset = b;
          }
       }
@@ -556,4 +599,175 @@ fail:
    OPENSSL_cleanse(out, 16u * TEXT_MAX + 1);
    free(out);
    return -1;
+}
+
+int vault_content_resolve_text(const char *text, char **resolved)
+{
+   if (!resolved)
+      return -1;
+   *resolved = NULL;
+   if (!text || !strstr(text, REF_PREFIX))
+      return 0;
+   pthread_once(&once, initialize);
+   if (!ready)
+      return 0;
+   char principal[VAULT_PRINCIPAL_MAX];
+   if (intake_principal(principal) != 0)
+      return 0;
+   size_t n = strlen(text);
+   size_t cap = n + 256;
+   char *out = malloc(cap);
+   if (!out)
+      return -1;
+   size_t used = 0;
+   int changed = 0;
+   const size_t pfx_len = sizeof(REF_PREFIX) - 1;
+   const size_t tok_len = pfx_len + 36 + 2;
+   size_t i = 0;
+   while (i < n)
+   {
+      if (i + tok_len <= n && memcmp(text + i, REF_PREFIX, pfx_len) == 0 &&
+          text[i + pfx_len + 36] == ']' && text[i + pfx_len + 37] == ']')
+      {
+         char id[37];
+         memcpy(id, text + i + pfx_len, 36);
+         id[36] = '\0';
+         if (uuid(id))
+         {
+            char secret[VALUE_MAX + 1];
+            vault_status_t st =
+                vault_service_get_private_content(principal, id, secret, sizeof(secret));
+            if (st == VAULT_OK)
+            {
+               size_t slen = strlen(secret);
+               if (used + slen + 1 > cap)
+               {
+                  size_t ncap = (used + slen + 1) * 2;
+                  if (ncap > 16u * TEXT_MAX)
+                  {
+                     OPENSSL_cleanse(secret, sizeof(secret));
+                     goto fail;
+                  }
+                  char *grown = realloc(out, ncap);
+                  if (!grown)
+                  {
+                     OPENSSL_cleanse(secret, sizeof(secret));
+                     goto fail;
+                  }
+                  out = grown;
+                  cap = ncap;
+               }
+               memcpy(out + used, secret, slen);
+               used += slen;
+               OPENSSL_cleanse(secret, sizeof(secret));
+               changed = 1;
+               i += tok_len;
+               continue;
+            }
+         }
+      }
+      if (used + 2 > cap)
+      {
+         size_t ncap = cap * 2;
+         if (ncap > 16u * TEXT_MAX)
+            goto fail;
+         char *grown = realloc(out, ncap);
+         if (!grown)
+            goto fail;
+         out = grown;
+         cap = ncap;
+      }
+      out[used++] = text[i++];
+   }
+   if (!changed)
+   {
+      free(out);
+      return 0;
+   }
+   out[used] = '\0';
+   *resolved = out;
+   return 0;
+fail:
+   OPENSSL_cleanse(out, used);
+   free(out);
+   return -1;
+}
+
+static int resolve_json_node(cJSON *node, int *changed, int *blocked)
+{
+   if (!node)
+      return 0;
+   if (cJSON_IsString(node) && node->valuestring && strstr(node->valuestring, REF_PREFIX))
+   {
+      char *rep = NULL;
+      if (vault_content_resolve_text(node->valuestring, &rep) != 0)
+         return -1;
+      if (rep)
+      {
+         free(node->valuestring);
+         node->valuestring = rep;
+         *changed = 1;
+      }
+      if (strstr(node->valuestring, REF_PREFIX))
+         *blocked = 1;
+      return 0;
+   }
+   if (cJSON_IsArray(node))
+   {
+      cJSON *child = node->child;
+      while (child)
+      {
+         cJSON *next = child->next;
+         int elem_blocked = 0;
+         if (resolve_json_node(child, changed, &elem_blocked) != 0)
+            return -1;
+         if (elem_blocked)
+         {
+            cJSON_Delete(cJSON_DetachItemViaPointer(node, child));
+            *changed = 1;
+         }
+         child = next;
+      }
+      return 0;
+   }
+   for (cJSON *child = node->child; child; child = child->next)
+   {
+      if (resolve_json_node(child, changed, blocked) != 0)
+         return -1;
+   }
+   return 0;
+}
+
+int vault_content_resolve_json(const char *json, char **resolved)
+{
+   if (!resolved)
+      return -1;
+   *resolved = NULL;
+   if (!json || !strstr(json, REF_PREFIX))
+      return 0;
+   cJSON *doc = cJSON_Parse(json);
+   if (!doc)
+      return 0;
+   int changed = 0, blocked = 0;
+   if (resolve_json_node(doc, &changed, &blocked) != 0)
+   {
+      cJSON_Delete(doc);
+      return -1;
+   }
+   if (blocked)
+   {
+      cJSON_Delete(doc);
+      return 1;
+   }
+   if (!changed)
+   {
+      cJSON_Delete(doc);
+      return 0;
+   }
+   char *printed = cJSON_PrintUnformatted(doc);
+   cJSON_Delete(doc);
+   if (!printed)
+      return -1;
+   *resolved = printed;
+   return 0;
 }

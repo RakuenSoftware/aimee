@@ -113,19 +113,26 @@ commands. Keep a secure backup until the first successful provider probe.
 
 ### Local model proxy
 
-To route Codex through Aimee's model API, launch it with:
+To route Codex or OpenCode through Aimee's model API, launch them with:
 
 ```bash
 aimee launch --gateway -- codex
+aimee launch --gateway -- opencode
 ```
 
 The thin client starts an authenticated listener on an unused `127.0.0.1` port,
-selects the Aimee Responses provider in Codex, and disables the Aimee CLI/MCP
-plugin for that invocation. It selects the server's `aimee` primary-agent binding;
-use `codex -m <agent-name>` to select another binding advertised by `/v1/models`.
-Your global Codex configuration is preserved. The listener lives until the launched
-client exits; its exit status is returned by the launcher. Ordinary `aimee launch -- <client>` keeps
-the client's own provider connection.
+selects the server's `aimee` primary-agent binding by default, and owns the
+listener lifetime until the launched client exits (returning its exit status).
+For Codex, it selects the Aimee Responses provider and disables the Aimee
+CLI/MCP plugin for that invocation; use `codex -m <agent-name>` to select
+another binding advertised by `/v1/models`. For OpenCode, it injects an
+OpenAI-compatible `aimee` provider (`@ai-sdk/openai-compatible`) through
+`OPENCODE_CONFIG_CONTENT` referencing the per-launch `OPENAI_API_KEY`, selects
+`aimee/aimee` by default, and merges cleanly with any existing
+`OPENCODE_CONFIG_CONTENT`; use `opencode -m aimee/<agent-name>` to select
+another agent binding. Your global Codex and OpenCode configurations are
+preserved. Ordinary `aimee launch -- <client>` keeps the client's own provider
+connection.
 
 Codex 0.153.4 hook discovery ignores command-line plugin-disable overrides, so
 the launcher creates a private `aimee-proxy-*.config.toml` profile in `CODEX_HOME`
@@ -157,6 +164,9 @@ aimee proxy --port 8911
 Configure the consuming client with `http://127.0.0.1:8911/v1` and the same local
 token. For Codex, use a custom provider with `wire_api = "responses"` and
 `env_key = "AIMEE_PROXY_TOKEN"`; the variable must be available to both processes.
+For OpenCode, add an `@ai-sdk/openai-compatible` provider pointing `options.baseURL`
+at `http://127.0.0.1:8911/v1` with `options.apiKey = "{env:AIMEE_PROXY_TOKEN}"`
+and model `aimee`.
 Disable the Aimee plugin when using this standalone setup to avoid also invoking
 its tool integrations. The listener accepts Bearer authentication or Anthropic's
 `x-api-key` header, permits only model API routes, and supports up to eight

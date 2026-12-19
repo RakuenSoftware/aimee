@@ -69,6 +69,15 @@ def request_outcome(status, response, provider_requests):
         'upstream model credentials are unavailable': 'credentials_unavailable',
         'module tool input admission refused': 'tool_input_admission_refused',
         'canonical response persistence failed': 'canonical_capture_refused',
+        'the selected provider cannot represent the canonical request': 'provider_render_refused',
+        'request_pipeline_unavailable': 'request_pipeline_unavailable',
+        'source_release_refused': 'source_release_refused',
+        'stale_context': 'stale_context',
+        'unavailable': 'unavailable',
+        'rate_limit_exceeded': 'rate_limit_exceeded',
+        'primary provider call failed with status 0': 'provider_status_0',
+        'cannot bind native replay prefix': 'replay_prefix_refused',
+        'response composition unavailable': 'response_composition_unavailable',
     }
     encoded = message.encode('utf-8')
     return dict(http_status=status, provider_requests=provider_requests,
@@ -259,8 +268,7 @@ def inside(output, budget_benchmark=False):
                 name = frontend + ' to ' + protocol
                 for streaming in ([False, True] if frontend in ('chat', 'messages') else [body['stream']]):
                     outage_cases.append((name + (' streaming' if streaming else ' buffered'),
-                                         path, dict(body, stream=streaming),
-                                         not (frontend == 'messages' and protocol == 'anthropic')))
+                                         path, dict(body, stream=streaming)))
                 with lock:
                     before = len(captures)
                 status, response = api(path, body)
@@ -448,24 +456,17 @@ def inside(output, budget_benchmark=False):
         owner_pid = memory_pids[0]
         os.kill(owner_pid, signal.SIGSTOP)
         try:
-            for name, path, body, requires_memory in outage_cases:
+            for name, path, body in outage_cases:
                 before_outage = len(captures)
                 status, response = api(path, body)
-                if not requires_memory:
-                    # Native Anthropic passthrough has automatic memory off by
-                    # default. An outage must not introduce a new dependency
-                    # into a request that did not require memory assembly.
-                    check(name + ' memory-disabled passthrough retains provider dispatch',
-                          status == 200 and len(captures) == before_outage + 1)
-                    continue
-                check(name + ' paused memory owner reports explicit failure',
-                      status == (200 if body['stream'] else 503) and
-                      'unavailable' in list(strings(response)) and
-                      not any('MEMORY_BOUNDARY_OK' in text for text in strings(response)) and
-                      not any(e.get('type') in ('message_stop', 'response.completed')
-                              for e in response.get('events', [])))
-                check(name + ' paused memory owner sends zero provider requests',
-                      len(captures) == before_outage)
+                check(name + ' paused memory owner degrades gracefully without memory',
+                      status == 200 and
+                      any('MEMORY_BOUNDARY_OK' in text for text in strings(response)))
+                captured_raw = captures[-1][1] if len(captures) > before_outage else ''
+                captured_text = captured_raw.decode('utf-8', 'replace') if isinstance(captured_raw, bytes) else str(captured_raw)
+                check(name + ' paused memory owner dispatches provider request once without memory',
+                      len(captures) == before_outage + 1 and
+                      content not in captured_text)
         finally:
             os.kill(owner_pid, signal.SIGCONT)
             os.kill(owner_pid, signal.SIGTERM)
@@ -485,7 +486,7 @@ def inside(output, budget_benchmark=False):
                     raise RuntimeError('memory owner failed to recover after provider refusal fixture')
                 time.sleep(0.25)
         check('provider refusal fixture recovers committed memory after owner restart', True)
-        name, path, body, _ = outage_cases[0]
+        name, path, body = outage_cases[0]
         before_recovery = len(captures)
         status, response = api(path, body)
         check('new request after memory owner recovery dispatches exactly once',

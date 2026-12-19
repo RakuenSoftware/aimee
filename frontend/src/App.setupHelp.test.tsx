@@ -93,6 +93,7 @@ it('defers untouched Chat help behind automatic setup, then preserves a real hel
 it('Escape closes setup without acknowledging or consuming the deferred tutorial', async () => {
   mount();
   await screen.findByRole('dialog', { name: 'Setup wizard' });
+  await screen.findByRole('button', { name: 'Later', exact: true });
   expectSetupPriority();
   fireEvent.keyDown(window, { key: 'Escape' });
   await screen.findByRole('dialog', { name: 'Chat tab help' });

@@ -1312,6 +1312,32 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
          return -1;
       if (!strcmp(kind, "message"))
          stream->message_groups[index] = ++stream->groups;
+      else if (sink)
+      {
+         aimee_block_t block = {0};
+         if (!strcmp(kind, "reasoning"))
+         {
+            block.type = AIMEE_BLK_THINKING;
+            block.thinking_id = (char *)string(item, "id");
+            block.thinking_encrypted_content = (char *)string(item, "encrypted_content");
+            if (slot(stream, index, -1, &block, sink, context) < 0)
+               return -1;
+         }
+         else if (!strcmp(kind, "function_call"))
+         {
+            const char *cid = string(item, "call_id");
+            const char *name = string(item, "name");
+            if (cid && *cid && name && *name)
+            {
+               block.type = AIMEE_BLK_TOOL_USE;
+               block.tool_id = (char *)cid;
+               block.tool_name = (char *)name;
+               block.tool_namespace = (char *)string(item, "namespace");
+               if (slot(stream, index, -1, &block, sink, context) < 0)
+                  return -1;
+            }
+         }
+      }
       return 0;
    }
    if ((!strcmp(event, "response.output_text.delta") ||
@@ -1329,7 +1355,48 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       const cJSON *item = cJSON_GetObjectItemCaseSensitive(payload, "item");
       if (sink && (index < 0 || (stream->items[index] && !item_agrees(stream->items[index], item))))
          return -1;
-      return native_done(stream, payload);
+      if (native_done(stream, payload))
+         return -1;
+      if (sink && cJSON_IsObject(item))
+      {
+         const char *kind = string(item, "type");
+         if (kind && !strcmp(kind, "reasoning"))
+         {
+            aimee_block_t block = {.type = AIMEE_BLK_THINKING,
+                                   .thinking_id = (char *)string(item, "id"),
+                                   .thinking_encrypted_content =
+                                       (char *)string(item, "encrypted_content")};
+            if (slot(stream, index, -1, &block, sink, context) < 0)
+               return -1;
+         }
+         else if (kind && !strcmp(kind, "function_call"))
+         {
+            const char *cid = string(item, "call_id");
+            const char *name = string(item, "name");
+            if (cid && *cid && name && *name)
+            {
+               aimee_block_t block = {.type = AIMEE_BLK_TOOL_USE,
+                                      .tool_id = (char *)cid,
+                                      .tool_name = (char *)name,
+                                      .tool_namespace = (char *)string(item, "namespace")};
+               if (slot(stream, index, -1, &block, sink, context) < 0)
+                  return -1;
+            }
+         }
+         else if (kind && !strcmp(kind, "message"))
+         {
+            const cJSON *content = cJSON_GetObjectItemCaseSensitive(item, "content");
+            int parts = cJSON_IsArray(content) ? cJSON_GetArraySize(content) : 0;
+            for (int p = 0; p < parts; p++)
+            {
+               aimee_block_t block = {.type = AIMEE_BLK_TEXT,
+                                      .message_group = stream->message_groups[index]};
+               if (slot(stream, index, p, &block, sink, context) < 0)
+                  return -1;
+            }
+         }
+      }
+      return 0;
    }
    int completed = !strcmp(event, "response.completed"),
        incomplete = !strcmp(event, "response.incomplete");
@@ -1392,13 +1459,17 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       }
    }
    else if (sink && strcmp(event, "response.created") && strcmp(event, "response.in_progress") &&
-            strcmp(event, "response.content_part.added") &&
+            strcmp(event, "response.queued") && strcmp(event, "response.content_part.added") &&
             strcmp(event, "response.content_part.done") &&
-            strcmp(event, "response.output_text.done") && strcmp(event, "response.refusal.done") &&
+            strcmp(event, "response.output_text.done") &&
+            strcmp(event, "response.output_text.annotation.added") &&
+            strcmp(event, "response.refusal.done") &&
             strcmp(event, "response.function_call_arguments.done") &&
             strcmp(event, "response.reasoning_summary_part.added") &&
             strcmp(event, "response.reasoning_summary_part.done") &&
-            strcmp(event, "response.reasoning_summary_text.done"))
+            strcmp(event, "response.reasoning_summary_text.done") &&
+            strcmp(event, "response.reasoning_text.delta") &&
+            strcmp(event, "response.reasoning_text.done"))
       return -1;
    return 0;
 }

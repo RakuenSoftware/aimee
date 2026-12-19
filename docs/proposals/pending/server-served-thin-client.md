@@ -1,135 +1,65 @@
 # Proposal: the server serves its own thin client
 
-- **State:** PENDING. Design only, no code in this PR. Two of its three
-  preconditions already landed (see *Where this starts from*); the third
-  (release signing) does not exist yet and gates the final stage.
-- **Owns:** the distribution edge for the thin-client **binary**. How a client
-  obtains a build matched to the Runtime it talks to, and the trust model under
-  which a client may replace its own executable.
-- **Consumes (does not redefine):** the client↔Runtime registration edge and its
-  generation-stamped projection
-  ([`thin-client-capability-advertisement.md`](thin-client-capability-advertisement.md));
-  the existing self-update machinery (`cmd_self_update.c`, `update_mode:`); the
-  transport and principal classes of
-  [`mtls-client-identity.md`](../done/mtls-client-identity.md).
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Owns:** the distribution edge for the thin-client **binary** — how a client obtains a build matched to the Runtime it talks to, and the cryptographic trust model under which a client may replace its own executable.
+- **Consumes (does not redefine):** the server-driven CLI manifest ([`server-driven-thin-client.md`](server-driven-thin-client.md)); the existing self-update machinery (`src/cmd_self_update.c`, `update_mode`); the transport and principal classes of [`mtls-client-identity.md`](../done/mtls-client-identity.md).
 - **Author:** JBailes
 - **Date:** 2026-08-08
 
 ## Thesis
 
-A thin client and its Runtime are a 1:1 pair whose halves are released on
-different schedules, and nothing delivers the matching half. The client can now
-*notice* it is behind, and CI can now *publish* a current build, but the binary
-that would fix the drift already sits inside the server image and is never
-offered to the client that needs it.
+A thin client and its Runtime are a 1:1 pair whose halves are often upgraded on different schedules. Even as [`server-driven-thin-client.md`](server-driven-thin-client.md) reduces routine skew via `GET /v1/cli/manifest`, transport/wire upgrades and client-local changes still require delivering a matching `aimee` binary. Today `/usr/local/bin/aimee` already sits inside the server container image stamped with the exact server version, yet nothing serves it to outdated clients.
 
-This is not a hypothetical. On 2026-08-08 a client seven days behind its server
-rendered nothing at all for commands whose printers existed only server-side,
-`exit 0`, no output, no signal. It was diagnosed first as a vault gate bug and
-then as a remote read-scoping gap before anyone compared build dates. The whole
-time, `/usr/local/bin/aimee` **inside the server container** was the exact
-binary that would have fixed it.
+## Delivered preconditions vs. current gap
 
-## Where this starts from
+Two of three preconditions are already landed:
 
-Three things must be true for "the server keeps its clients current" to work.
-Two are already true:
+1. **Detection (landed, PR #2417):** Drift detection compares `commit_time` from `server.info` and warns at session start.
+2. **Obtainability (landed, PR #2418):** CI publishes Linux thin-client binaries on the same cadence as server images.
+3. **Delivery + cryptographic trust (pending — this proposal):** Neither `GET /v1/client/manifest`, `GET /v1/client/download`, `aimee self-update --from-server`, nor key-based release signing exists yet (`src/cmd_self_update.c` currently verifies only a keyless SHA-256 from the GitHub API).
 
-1. **Detection.** The drift check orders a non-semver `testing-<sha>` pair by
-   `commit_time` from `server.info`, and says so at session start. *(Landed,
-PR #2417.)*
-2. **Obtainability.** `publish-testing.yml` publishes a Linux thin client on the
-   same cadence as the images, so a current build exists between releases.
-   *(Landed, PR #2418.)*
-3. **Delivery + trust.** The server hands over a matched binary and the client
-   may install it. **This proposal.**
+## Security invariant: the server is a transport, never a signing authority
 
-The server image already carries a matched client, `Dockerfile.server` installs
-it at `/usr/local/bin/aimee`, stamped with the same version as the server. No
-new build pipeline is required for the common case; the artifact exists.
+A server that hands its clients executables would become remote code execution by design if clients trusted the server's word alone. Therefore:
 
-## The decision that actually matters
+- **The bundle is signed in CI** with a protected release-signing key the Runtime never holds.
+- **The client verifies against a compiled-in trusted public key set** before inspecting digests or replacing its binary.
+- A compromised Runtime can withhold or delay updates (DoS), never forge an executable. **Automatic replacement (P3) is strictly blocked on CI release signing and must not ship without it.**
 
-**A server that hands its clients executables is remote code execution by
-design.** Today a compromised Runtime can serve wrong data and read whatever the
-vault gates let it read. Under naive auto-replacement it additionally owns every
-machine that runs `aimee`, as that user, silently, on the next invocation. That
-is a categorical escalation of what compromising a Runtime is worth, and it is
-the whole design problem. The file transfer is trivial.
+## Design decisions
 
-Therefore:
-
-**The server is a transport, never an authority, over client binaries.**
-
-The bundle is signed in CI with a release key the Runtime never holds; the
-client verifies against a public key compiled into itself. A compromised server
-can then serve only genuine, signed builds. It can withhold or delay an update,
-which is a denial-of-service, not a takeover. Signing does not exist today
-(`cmd_self_update.c` verifies a SHA-256 published by the GitHub API, keyless,
-and explicitly noted there as pending a key-based signature), so **stage P3 is
-blocked on it and must not ship without it.**
-
-## Decisions
-
-1. **Serve what the image already has.** `GET /v1/client/manifest` returns
-   `{version, commit_time, platforms:{<asset>:{sha256,size}}, signature}`;
-   `GET /v1/client/download?platform=<asset>` streams the bytes. The manifest is
-   the authority on what is on offer; the download is dumb.
-2. **Signature before installation, always.** Verify the manifest signature
-   against the compiled-in public key, then the artifact's SHA-256 against the
-   manifest, then execute the fetched binary and require it to report the
-   expected version. Any failure aborts and leaves the running client untouched.
-   Order matters: the signature gates the digest, not the reverse.
-3. **Monotonic.** Refuse to install a build whose `commit_time` is older than
-   the running client's. Without this, "the server decides" includes "the server
-   decides you should go back to a version with a known hole."
-4. **Never escalate to install.** If the install path is not writable by the
-   invoking user, print the instruction and stop. A self-update that prompts for
-   privilege is a phishing lesson taught by our own tooling.
-5. **Staged, and the stages are separable:**
-   - **P2, `aimee self-update --from-server`.** Explicit, user-invoked, verified
-     against the manifest. No ambient authority; the user chose the moment. This
-     is shippable before signing exists, because the human is the gate.
-   - **P3, automatic under `update_mode: apply`.** Same path, no prompt.
-     **Requires signing.** Opt-in, never the default.
-6. **Platform honesty.** The image ships a Linux client of the image's own
-   architecture. The manifest advertises only what is actually present; a macOS
-   or Windows client asks, is told there is no artifact for it, and is pointed at
-   the release channel. Silently offering nothing and silently offering the wrong
-   architecture must not look the same.
+1. **Serve what the image carries (C `/v1` HTTP surface):**
+   - `GET /v1/client/manifest` returns `{version, commit_time, platforms: {<asset>: {sha256, size}}, signature}`.
+   - `GET /v1/client/download?platform=<asset>` streams the matched binary bytes from the server image.
+   - Under the Module Doctrine (`docs/ARCHITECTURE.md`), C owns the `/v1` HTTP streaming endpoints (`src/server/server_http_routes.c`), while any manifest/policy validation metadata stays declarative or in Go.
+2. **Signature before digest before exec:** Verify the manifest signature against the compiled-in public key set, then verify the downloaded artifact's SHA-256 against the signed manifest, then execute the staged binary to confirm it reports the expected version before atomic swap. Any failure aborts leaving the installed binary untouched.
+3. **Monotonicity:** Refuse any binary whose `commit_time` is older than the running client's to prevent downgrade attacks.
+4. **Never escalate privileges:** If the install path is not writable by the invoking user, print the manual instruction and exit without prompting for elevation.
+5. **Separable stages:**
+   - **P2 (`aimee self-update --from-server`):** Explicit user-invoked download and verification against the server manifest.
+   - **P3 (automatic under `update_mode: apply`):** Opt-in, non-default automatic replacement, gated strictly on CI release signing.
+6. **Platform honesty:** Advertise only platforms actually present in the image; a macOS or Windows client against a Linux server image receives an explicit "no artifact for your platform" response pointing to the release channel.
 
 ## Non-goals
 
-- Replacing the release channel. Releases stay the source of truth for tagged
-  versions and for the platforms the image does not carry.
-- Feature negotiation. Which *capabilities* a client may use is owned by
-  [`thin-client-capability-advertisement.md`](thin-client-capability-advertisement.md);
-  this proposal is only about the bytes of the binary.
-- Server self-update. Runtimes are deployed by their operator's image channel.
+- Replacing tagged GitHub releases for platforms the server image does not carry.
+- Runtime command/capability discovery (owned by [`server-driven-thin-client.md`](server-driven-thin-client.md) and [`runtime-control-product-boundary-residual.md`](runtime-control-product-boundary-residual.md); the superseded draft [`thin-client-capability-advertisement.md`](../rejected/thin-client-capability-advertisement.md) is retired).
+- Server self-update.
 
 ## Open questions
 
-1. **Where does the signing key live, and who can use it?** A release-signing key
-   usable by any CI job is a key an attacker with CI access can use. This likely
-   wants a protected environment mirroring the existing `release` gate.
-2. **Key rotation.** A public key compiled into old clients cannot be rotated by
-   fiat. Probably: ship a small trusted set, and treat rotation as a release
-   event with an overlap window.
-3. **Does P2 want the manifest at all, or just `server.info`?** `server.info`
-   already reports version and `commit_time`. The manifest earns its place only
-   when there is more than one artifact or a signature to carry, which is
-   exactly P3. P2 may be able to skip it.
-4. **Is `:testing` a legitimate update source?** A floating channel that moves on
-   every merge is not obviously something a client should chase automatically,
-   even when the operator pinned their server to it.
+1. **Signing key custody:** Keep the release-signing key in a protected CI environment mirroring the release gate so arbitrary PR jobs cannot sign client binaries.
+2. **Key rotation:** Ship a small compiled-in trusted key set so key rotation uses a release overlap window.
+3. **Floating `:testing` channel policy:** Decide whether automatic `update_mode: apply` is allowed on `:testing` or restricted to tagged releases by default.
 
 ## Acceptance criteria
 
-- A client older than its server can obtain and install the matched binary from
-  that server in one command, with the signature and digest verified, and can be
-  shown to refuse each of: a bad signature, a bad digest, an older
-  `commit_time`, and a non-writable install path.
-- The refusal paths are exercised by tests that fail when the corresponding check
-  is removed, mutation-verified, not merely present.
-- A macOS or Windows client against a Linux server image receives an explicit
-  "no artifact for your platform" and a pointer to the release channel.
+- `GET /v1/client/manifest` and `GET /v1/client/download?platform=<asset>` are registered in `src/server/server_http_routes.c` and documented in `api/openapi-server-v1.yaml`.
+- `aimee self-update --from-server` (`src/cmd_self_update.c`) downloads, verifies signature -> SHA-256 -> self-reported version, and atomically replaces the client binary in one command.
+- Automated tests (mutation-verified so removing any check fails the test) prove fail-closed refusal on:
+  - invalid or missing manifest signature;
+  - SHA-256 digest mismatch;
+  - older `commit_time` (downgrade attempt); and
+  - non-writable install path (no privilege escalation).
+- A macOS or Windows client querying a Linux server image receives an explicit platform-unavailable response directing it to the release channel.

@@ -1,50 +1,31 @@
 # Conversational memory and human interaction
 
-- **State:** pending.
-- **Scope:** durable, useful conversational memory for Aimee and the Discord bridge, independent of the selected retrieval backend. Bot-to-bot conversations remain unlimited, as requested for chaos/behavior testing.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Scope:** Durable, useful conversational memory for Aimee and the Discord bridge across all selectable memory backends (native PostgreSQL, Cognee, and Hillock). Bot-to-bot conversations remain unlimited for chaos and behavior testing.
 
-## Current gap and intended behavior
+## Completed baseline (PR #3020, PR #3024, v1.0.2)
 
-The bridge's live bot-chat and height correction fixes demonstrate conversation and exact-unit/source repair, but not a general conversational memory solution. The bridge has a short volatile history, archives turns separately from shared knowledge, uses a narrow lexical search and small custom context packer, and does not build a durable conversation projection or request the implemented served-memory views each turn. Its generated reply can influence whether an admitted human statement is captured. Existing MR-12 views, MR-13 projections and MR-04 lineage provide the foundation; inventing another canonical memory engine or another set of height regexes would not close these gaps.
+The optional `conversation-v2` Discord profile and reusable external conversation contract ([`integrations/memory/CONTRACT.md`](../../../integrations/memory/CONTRACT.md)) are implemented and qualified on native, Cognee, and Hillock (see [qualification evidence](../../validation/memory-backend-completion-2026-10-11/README.md)):
 
-## Deliverables
+- Admitted episodes are captured before inference and rebuilt from the selected memory owner (`server-go/modules/memory/`, with `backendstore/`, `cognee/`, and `hillock/`) after restart.
+- Raw text, authenticated speaker identity, and original measurement units are preserved; bot turns remain agent-authored evidence rather than world facts.
+- Prompt assembly uses the deployed chat template and tokenizer for exact final-prompt budgeting, with whole-turn/record omission receipts and model-usage equality checks.
+- Durable purpose, partner, decision, question, constraint, feedback, and preference pointers are rebuilt from canonical human episodes; source deletion invalidates revocation and resolution controls, and preferences carry finite scoped lifetimes.
+- Source revalidation (`source_revalidation.go`) and send barriers (`source_release.go`) protect delivery; capture/recall outages permit ordinary conversation with an explicit memory-unavailable notice.
+- Eight targeted trajectory checks and seven real E2B answer checks per backend cover topic return, pronouns, corrections, roleplay, expiry, privacy, deletion, and outage.
 
-1. Durable, speaker-attributed episodes and a rebuildable conversation projection: current purpose, partners, open questions, decisions and latest human constraints. Recover after restart, pronoun follow-up, topic changes and “what did we agree?”; recall original spans on request. Bound storage/context by explicit policy without limiting bot conversation turns.
-2. Distinguish speaker claims from verified facts, self-reports, third-party reports, quotes, jokes, fiction and test assertions. Capture authenticated speaker/message identity and source relation. A bot restating a human claim is not independent support. Preserve uncertainty in normal language and update current/historical claims on corrections before inference. Exact units apply to every measurement domain.
-3. Backend-neutral intent-aware context assembly using served views, episodes, claim cards and raw-source fallback. Prefer memories useful for the current reply; attach coverage/omission receipts and enforce the final token budget rather than a fixed 300-byte excerpt. Social chat should flow naturally; attribution and remembering requests should retrieve the relevant evidence.
-4. Capture eligible human input independently of generated wording, before generation or through the existing durable jobs with visible completion/failure. Bot turns may enrich episodes without being promoted to world facts. Separate remembering failure from ordinary conversational ability; never invent a remembered source during an outage.
-5. Provenance-bound human feedback and scoped preferences with explicit lifetime. Confirmed failures become reproducible trajectories. Feedback affects answer behavior without turning bot agreement, repetition or engagement into truth or reward.
+## Remaining deliverables
 
-## Acceptance
+1. **Full served-view and claim-card assembly:** Wire the existing Go MR-12 served views (`served_view.go`, `served_view_store.go`), MR-13 disposable task projections, and MR-04 lineage/claim cards directly into general conversational context assembly across both `store=user` (Server) and `store=kb` (KB), replacing any remaining narrow custom packers while keeping backend-neutral contracts.
+2. **General multi-speaker semantic and claim-type coverage:** Distinguish speaker claims, verified facts, self-reports, third-party reports, quotes, jokes, fiction, and test assertions across arbitrary measurement domains and multi-speaker threads. Preserve non-independence (a bot restating a human claim is never independent corroboration) and update current/historical claims on corrections before inference.
+3. **Complete before/after benefit evaluation:** Run a powered, frozen multi-speaker trajectory suite comparing before/after exact answer correctness, source attribution, unsupported-claim rate, useful context, latency, and token cost across native, Cognee, and Hillock (with each backend's declared candidate bounds).
+4. **Provenance-bound human feedback loop:** Connect confirmed conversational failures into reproducible regression trajectories and scoped human feedback that improves answer behavior without treating bot agreement, repetition, or engagement as truth or reward.
 
-Freeze multi-speaker conversational trajectories for: 69cm versus feet; mistaken human/mountain entity links; “who told you?”; conflicting reporters; jokes/roleplay then real correction; pronoun follow-ups; explicit preferences and expiry; topic return/restart; deleted/private memories; backend outage; and an unbounded multi-bot exchange. Compare before/after exact answers, source attribution, unsupported claims, useful context, latency and token cost. Run the same cases against native, Cognee and Hillock profiles with backend limits declared. Never claim memory benefit from retrieval counts alone or auto-promote a learned policy from this fixture.
+## Acceptance criteria
+
+- Frozen multi-speaker trajectories cover: exact unit preservation across domains (e.g., 69 cm vs feet); mistaken human/entity links; "who told you?" attribution; conflicting reporters; jokes/roleplay followed by real correction; pronoun follow-ups; explicit preferences and expiry; topic return after restart; deleted/private memories; backend outage; and an unbounded multi-bot exchange.
+- All trajectories run identically against native, Cognee, and Hillock profiles over the Go `memory` bus contract (with `egress` + Vault for external backends and zero direct SQL or HTTP from feature modules).
+- Before/after reports measure answer correctness, attribution accuracy, unsupported claims, latency, and exact token cost; retrieval counts alone are never accepted as proof of conversational benefit, and no learned policy is auto-promoted from these fixtures.
 
 Related producer work remains in [auto-population](memory-auto-population-phase4.md), while fitted ranking and activation are owned by [ranking/feedback](retrieval-ranking-feedback-and-promotion.md) and [MR promotion residuals](memory-reliability-promotion-and-adapter-residuals.md).
-
-
-## Implementation update, 2026-10-11
-
-The optional `conversation-v2` Discord profile now captures admitted episodes
-before inference and rebuilds context from the selected owner after restart.
-It preserves raw text, speaker identity and original units; bot turns remain agent
-evidence. Scoped served recall plus recent source admissions are packed as whole
-records with omission receipts. Current identity/content/version are checked and
-the owner send guard protects delivery. Capture/recall outages permit ordinary
-conversation with an explicit memory-unavailable notice. Public external listing
-now prioritizes the active project and latest admissions, while portable transfer
-keeps its cursor contract. See [qualification evidence](../../validation/memory-backend-completion-2026-10-11/README.md).
-
-The follow-up now uses the deployed chat template and tokenizer for the complete
-prompt, with whole-turn/record omission and model-usage equality checks. Durable
-purpose, partner, decision, question, constraint, feedback and preference pointers
-are rebuilt from canonical human episodes; source deletion also invalidates
-revocation and resolution controls. Preferences have finite, scoped lifetimes.
-Eight targeted trajectory checks and seven real E2B answer checks per owner cover
-topic return, pronouns, corrections, roleplay, expiry, privacy, deletion and outage.
-See the linked report for exact-token gateway and existing-channel live receipts.
-
-Keep this broader proposal pending: complete before/after benefit evaluation,
-full claim-card/served-view assembly and general multi-speaker semantic coverage
-remain beyond the four follow-up acceptance gaps. Protected main/release promotion
-also remains separate from the testing-branch PR. The existing Discord channel
-and earlier live bridge tests remain available; no new channel is required.

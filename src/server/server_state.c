@@ -44,6 +44,9 @@
 #include <sys/stat.h>
 #include <time.h>
 
+extern int ingress_preinject_memory_degraded(char *reason_buf, size_t cap, time_t *since_out)
+    __attribute__((weak));
+
 /* Send a response object and delete it. Returns send rc. */
 int send_and_free(server_conn_t *conn, cJSON *resp)
 {
@@ -1837,6 +1840,28 @@ static cJSON *dashboard_readiness(const cJSON *resp)
    readiness_add_step(steps, "lsp", lsp_err > 0 ? "warn" : "ok",
                       lsp_err > 0 ? "diagnostics present" : "no code diagnostics");
 
+   char mem_reason[256] = "";
+   int mem_degraded = ingress_preinject_memory_degraded
+                          ? ingress_preinject_memory_degraded(mem_reason, sizeof(mem_reason), NULL)
+                          : 0;
+   const cJSON *mem_stats = cJSON_GetObjectItemCaseSensitive(resp, "memory_stats");
+   const char *mem_stats_err =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(mem_stats, "error"));
+   if (mem_degraded || (mem_stats_err && mem_stats_err[0]))
+   {
+      const char *detail = (mem_stats_err && mem_stats_err[0]) ? mem_stats_err : mem_reason;
+      readiness_add_step(steps, "memory", "warn",
+                         detail[0] ? detail : "memory module offline; running without memory");
+      cJSON_AddItemToArray(
+          next, cJSON_CreateString(
+                    "Check the memory module service; execution continues without memory and "
+                    "chatlogs are saved to PostgreSQL"));
+   }
+   else
+   {
+      readiness_add_step(steps, "memory", "ok", "memory module reachable");
+   }
+
    cJSON_AddBoolToObject(report, "ready", ready);
    cJSON_AddNumberToObject(report, "elapsed_ms", 0);
    return report;
@@ -2001,6 +2026,40 @@ int handle_dashboard_all(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    cJSON_AddItemToObject(resp, "lsp", lsp);
 
    cJSON_AddItemToObject(resp, "onboard", dashboard_readiness(resp));
+
+   /* Operational alerts for degraded/offline subsystems that allow execution to continue. */
+   cJSON *alerts = cJSON_CreateArray();
+   if (alerts)
+   {
+      char mem_reason[256] = "";
+      int mem_degraded =
+          ingress_preinject_memory_degraded
+              ? ingress_preinject_memory_degraded(mem_reason, sizeof(mem_reason), NULL)
+              : 0;
+      const cJSON *mem_stats = cJSON_GetObjectItemCaseSensitive(resp, "memory_stats");
+      const char *mem_stats_err =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(mem_stats, "error"));
+      if (mem_degraded || (mem_stats_err && mem_stats_err[0]))
+      {
+         cJSON *alert = cJSON_CreateObject();
+         if (alert)
+         {
+            const char *detail = (mem_stats_err && mem_stats_err[0]) ? mem_stats_err : mem_reason;
+            cJSON_AddStringToObject(alert, "id", "memory_offline");
+            cJSON_AddStringToObject(alert, "severity", "warning");
+            cJSON_AddStringToObject(alert, "component", "memory");
+            cJSON_AddStringToObject(alert, "title", "Memory module offline");
+            cJSON_AddStringToObject(
+                alert, "message",
+                "Running without memory recall or injection. Chatlogs are still saved to "
+                "PostgreSQL.");
+            if (detail && detail[0])
+               cJSON_AddStringToObject(alert, "detail", detail);
+            cJSON_AddItemToArray(alerts, alert);
+         }
+      }
+      cJSON_AddItemToObject(resp, "alerts", alerts);
+   }
 
    /* Verdict-mix counts over the WHOLE ledger (the Guardrail Actions pane), so it
     * is no longer limited to a capped sample. The full row list is served,

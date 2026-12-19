@@ -1619,6 +1619,15 @@ int main(void)
    assert(server_http_declared_status("{\"status\":\"error\",\"http_status\":404}") == 404);
    assert(server_http_declared_status("{\"status\":\"ok\"}") == 200);
 
+   extern int server_http_private_content_route(const char *path);
+   assert(!server_http_private_content_route("/v1/messages"));
+   assert(!server_http_private_content_route("/v1/chat/completions"));
+   assert(!server_http_private_content_route("/v1/responses"));
+   assert(!server_http_private_content_route("/v1/completions"));
+   assert(server_http_private_content_route("/v1/memory/store"));
+   assert(server_http_private_content_route("/v1/runs"));
+   assert(server_http_private_content_route("/v1/chat/stream"));
+
    server_error_kind_register_http_status_provider(recall_fault_status);
    assert(server_http_declared_status(
               "{\"status\":\"error\",\"kind\":\"protected_context_overflow\"}") == 413);
@@ -2319,6 +2328,17 @@ int main(void)
       st = server_http_route("POST", "/v1/native/primitive", "[]", 2, resp, sizeof(resp));
       assert(st == 400);
       server_http_set_memory_recall_handler(NULL);
+   }
+
+   /* Native CLI tool bank route: 5-family condensed floor, grammar, and 400 on non-object. */
+   {
+      int st = server_http_route("POST", "/v1/native/tools", "{}", 2, resp, sizeof(resp));
+      assert(st == 200);
+      assert(strstr(resp, "\"surface\":\"cli\"") != NULL);
+      assert(strstr(resp, "\"profile\":\"agent\"") != NULL);
+      assert(strstr(resp, "\"grammar_ebnf\"") != NULL);
+      st = server_http_route("POST", "/v1/native/tools", "[]", 2, resp, sizeof(resp));
+      assert(st == 400);
    }
 
    /* --- POST /v1/notes/search: 503 until a handler is wired, then dispatches --- */
@@ -3522,6 +3542,18 @@ int main(void)
       assert(server_http_route("POST", "/v1/cron/add", with_ws, (int)strlen(with_ws), rb,
                                sizeof(rb)) == 200);
       assert(strcmp(g_disp_method, "cron.add") == 0);
+      /* Valid RFC 8259 \u0000 escapes inside JSON strings (e.g. binary tool
+       * output) must sanitize to \uFFFD on model proxy routes without touching
+       * escaped \\u0000, while hook/control routes still reject \u0000. */
+      char hook_nul[] = "{\"tool_name\":\"Read\\u0000Write\"}";
+      server_http_sanitize_json_nul_escapes("/v1/hooks/pre", hook_nul, (int)strlen(hook_nul));
+      assert(!server_http_json_body_is_single_value(hook_nul, (int)strlen(hook_nul)));
+      char nul_json[] = "{\"a\":\"hi\\u0000there\",\"b\":\"lit\\\\u0000ok\"}";
+      assert(!server_http_json_body_is_single_value(nul_json, (int)strlen(nul_json)));
+      server_http_sanitize_json_nul_escapes("/v1/messages", nul_json, (int)strlen(nul_json));
+      assert(strstr(nul_json, "hi\\uFFFDthere") != NULL);
+      assert(strstr(nul_json, "lit\\\\u0000ok") != NULL);
+      assert(server_http_json_body_is_single_value(nul_json, (int)strlen(nul_json)));
       /* A real route with no handler seam wired in this test returns 503, not 404
        * — proving the row matched and dispatched. */
       assert(server_http_route("GET", "/v1/rules", NULL, 0, rb, sizeof(rb)) == 503);
@@ -3946,6 +3978,20 @@ int main(void)
       request_context_override_caller_authorization("header.payload.signature");
       assert(strcmp(request_context_caller_authorization(), "header.payload.signature") == 0);
       assert(request_context_caller_subject()[0] == '\0');
+      request_context_clear();
+
+      /* Attested TCP client (e.g. mTLS / bearer webuser) populates principal
+       * and caller_subject from the attested vault_principal. */
+      request_context_t tcp_owner = {0};
+      tcp_owner.vault_transport = ATTEST_MTLS_CLIENT;
+      snprintf(tcp_owner.vault_principal, sizeof tcp_owner.vault_principal, "webuser:virant");
+      server_http_identity_bind_request_owner(&tcp_owner);
+      server_http_populate_request_context(-1, 1, "POST /v1/mcp/call HTTP/1.1\r\n\r\n", "ctx-mtls",
+                                           "POST", "/v1/mcp/call", CAPS_ALL);
+      const request_context_t *mtls_ctx = request_context_get();
+      assert(mtls_ctx && strcmp(mtls_ctx->principal, "webuser:virant") == 0);
+      assert(strcmp(request_context_caller_subject(), "virant") == 0);
+      server_http_identity_clear();
       request_context_clear();
    }
 

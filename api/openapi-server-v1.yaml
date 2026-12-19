@@ -384,6 +384,35 @@ paths:
         '400': {description: Invalid selection request}
         '403': {description: Memory read denied}
         '502': {description: Personal memory unavailable}
+  /native/tools:
+    post:
+      summary: Export a CLI-backed Native Tool Bank for local aimee-native plugins
+      description: >
+        Requires session-read capability. Exports a compact, generation-stamped,
+        SHA-256-digested CLI tool catalog (default 5-family agent floor),
+        optional triggered EBNF grammar, canonical exemplars, and configurable
+        combined aimee-native budget policy. Zero MCP dependency.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile: {type: string, enum: [agent, core, all]}
+                tier: {type: string, enum: [core, all]}
+                groups: {type: array, items: {type: string}}
+                limit_tokens: {type: integer, minimum: 1, maximum: 2048}
+                native_budget_tokens: {type: integer, minimum: 512, maximum: 262144}
+                include_passthrough: {type: boolean}
+                include_grammar: {type: boolean}
+                include_exemplars: {type: boolean}
+      responses:
+        '200': {description: Budgeted CLI tool catalog, digest, grammar, exemplars, and loop policy}
+        '400': {description: Invalid native tools request}
+        '403': {description: Session read denied}
+        '502': {description: Native tools catalog unavailable or conflicting}
   /health:
     get:
       summary: Liveness probe

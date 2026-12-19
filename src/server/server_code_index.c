@@ -16,6 +16,7 @@
 #include "log.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -27,6 +28,67 @@ static int scan_started;
 static atomic_int scan_stop;
 static pthread_mutex_t scan_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t scan_wake = PTHREAD_COND_INITIALIZER;
+
+/* Read-preferred gate between personal-recall reads and code-index writes so
+ * continuous background scans cannot advance the aims-db snapshot mid-recall. */
+static pthread_mutex_t recall_gate_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t recall_gate_cv = PTHREAD_COND_INITIALIZER;
+static int recall_inflight;
+static int code_write_inflight;
+
+void server_code_index_recall_enter(void)
+{
+   pthread_mutex_lock(&recall_gate_mu);
+   recall_inflight++;
+   if (code_write_inflight > 0)
+   {
+      struct timespec deadline;
+      clock_gettime(CLOCK_REALTIME, &deadline);
+      deadline.tv_sec += 2;
+      while (code_write_inflight > 0)
+      {
+         if (pthread_cond_timedwait(&recall_gate_cv, &recall_gate_mu, &deadline) != 0)
+            break;
+      }
+   }
+   pthread_mutex_unlock(&recall_gate_mu);
+}
+
+void server_code_index_recall_leave(void)
+{
+   pthread_mutex_lock(&recall_gate_mu);
+   if (recall_inflight > 0)
+      recall_inflight--;
+   pthread_cond_broadcast(&recall_gate_cv);
+   pthread_mutex_unlock(&recall_gate_mu);
+}
+
+static void code_write_gate_enter(void)
+{
+   pthread_mutex_lock(&recall_gate_mu);
+   if (recall_inflight > 0 && !atomic_load(&scan_stop))
+   {
+      struct timespec deadline;
+      clock_gettime(CLOCK_REALTIME, &deadline);
+      deadline.tv_sec += 5;
+      while (recall_inflight > 0 && !atomic_load(&scan_stop))
+      {
+         if (pthread_cond_timedwait(&recall_gate_cv, &recall_gate_mu, &deadline) != 0)
+            break;
+      }
+   }
+   code_write_inflight++;
+   pthread_mutex_unlock(&recall_gate_mu);
+}
+
+static void code_write_gate_leave(void)
+{
+   pthread_mutex_lock(&recall_gate_mu);
+   if (code_write_inflight > 0)
+      code_write_inflight--;
+   pthread_cond_broadcast(&recall_gate_cv);
+   pthread_mutex_unlock(&recall_gate_mu);
+}
 
 static cJSON *extract_file(const cJSON *file)
 {
@@ -109,10 +171,12 @@ static cJSON *code_reply_or_failure(cJSON *reply, const char *route, const cJSON
 /* A stage frame carries up to this many files, and no more source than this
  * unless one file alone is larger. Memory keeps every write for good, and a
  * frame is the unit it records which unchanged files a scan saw: one file per
- * frame cost a record per file on every rescan. The bounds keep a frame far
- * inside the ring's 16 MiB message and its writes inside one request's time. */
-#define CODE_FRAME_FILES 64
-#define CODE_FRAME_BYTES ((size_t)4 * 1024 * 1024)
+ * frame cost a record per file on every rescan. The bounds keep a serialized
+ * frame (source + JSON escaping + extracted definitions/calls/imports) inside
+ * aimee-memory's 1 MiB frontend request_bytes cap and inside one request's
+ * time budget. */
+#define CODE_FRAME_FILES 16
+#define CODE_FRAME_BYTES ((size_t)384 * 1024)
 
 static cJSON *call_code(const char *route, const cJSON *body, const cJSON *const *frame,
                         int frame_files)
@@ -154,7 +218,13 @@ static cJSON *call_code(const char *route, const cJSON *body, const cJSON *const
    }
    cJSON_AddStringToObject(request, "operation", "code-index");
    cJSON_AddItemToObject(request, "code_index", index);
+   int is_write = frame_files > 0 ||
+                  (route && (strstr(route, "/scan") != NULL || strstr(route, "/delete") != NULL));
+   if (is_write)
+      code_write_gate_enter();
    cJSON *reply = server_module_memory_data(request);
+   if (is_write)
+      code_write_gate_leave();
    cJSON_Delete(request);
    return code_reply_or_failure(reply, route, body);
 }
@@ -383,6 +453,75 @@ long code_index_retry_delay(int failures)
    return delay < SCAN_RETRY_MAX_S ? delay : SCAN_RETRY_MAX_S;
 }
 static int scanned_count;
+static int scanned_state_loaded;
+
+static int code_index_state_path(char *out, size_t cap)
+{
+   const char *home = getenv("AIMEE_HOME");
+   if (!home || !home[0])
+      return -1;
+   int n = snprintf(out, cap, "%s/code-index-published.tsv", home);
+   return (n > 0 && (size_t)n < cap) ? 0 : -1;
+}
+
+static void code_index_state_load(void)
+{
+   if (scanned_state_loaded)
+      return;
+   scanned_state_loaded = 1;
+   char path[4096];
+   if (code_index_state_path(path, sizeof(path)) != 0)
+      return;
+   FILE *fp = fopen(path, "r");
+   if (!fp)
+      return;
+   char line[4200];
+   while (scanned_count < 512 && fgets(line, sizeof(line), fp) != NULL)
+   {
+      size_t len = strlen(line);
+      while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+         line[--len] = '\0';
+      char *tab = strchr(line, '\t');
+      if (!tab || tab == line || !tab[1])
+         continue;
+      *tab = '\0';
+      const char *sha = line;
+      const char *root = tab + 1;
+      size_t sha_len = strlen(sha);
+      size_t root_len = strlen(root);
+      if (sha_len >= sizeof(scanned_repos[0].sha) || root_len >= sizeof(scanned_repos[0].root))
+         continue;
+      scanned_repo_t *repo = &scanned_repos[scanned_count++];
+      memset(repo, 0, sizeof(*repo));
+      memcpy(repo->root, root, root_len + 1);
+      memcpy(repo->sha, sha, sha_len + 1);
+      repo->published = 1;
+   }
+   fclose(fp);
+}
+
+static void code_index_state_save(void)
+{
+   char path[4096];
+   char tmp[4120];
+   if (code_index_state_path(path, sizeof(path)) != 0)
+      return;
+   int n = snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+   if (n <= 0 || (size_t)n >= sizeof(tmp))
+      return;
+   FILE *fp = fopen(tmp, "w");
+   if (!fp)
+      return;
+   for (int i = 0; i < scanned_count; ++i)
+   {
+      if (scanned_repos[i].published && scanned_repos[i].sha[0] && scanned_repos[i].root[0])
+         fprintf(fp, "%s\t%s\n", scanned_repos[i].sha, scanned_repos[i].root);
+   }
+   if (fclose(fp) == 0)
+      (void)rename(tmp, path);
+   else
+      (void)unlink(tmp);
+}
 
 static void scan_repo(const char *root, void *base_v)
 {
@@ -399,6 +538,15 @@ static void scan_repo(const char *root, void *base_v)
       if (strcmp(scanned_repos[i].root, root) == 0)
       {
          slot = i;
+         /* Entries restored from disk on restart carry inode==0 until the first
+          * stat confirms the default-branch commit still matches. */
+         if (stable && sha[0] && scanned_repos[i].published && scanned_repos[i].inode == 0 &&
+             strcmp(scanned_repos[i].sha, sha) == 0)
+         {
+            scanned_repos[i].inode = root_stat.st_ino;
+            scanned_repos[i].created = root_stat.st_ctime;
+            return;
+         }
          /* Without a default-branch commit to compare, the clone itself is
           * all that identifies what was scanned. */
          int same = scanned_repos[i].inode == root_stat.st_ino &&
@@ -446,6 +594,8 @@ static void scan_repo(const char *root, void *base_v)
          repo->retry_at = failed    ? now + code_index_retry_delay(repo->failures)
                           : !stable ? now + SCAN_RETRY_MAX_S
                                     : 0;
+         if (repo->published)
+            code_index_state_save();
       }
       if (failed)
          aimee_log(LOG_WARN, "code-index", "scan of '%s' did not publish (%s: %s); retry in %lds",
@@ -466,7 +616,10 @@ static void *scan_main(void *unused)
        * repository at once, before the database module had registered. */
       if (kb_client_local_code_enabled() && ws_reg_ready() && server_module_memory_ready() &&
           ws_scope_environment_root(base, sizeof(base)) == 0)
+      {
+         code_index_state_load();
          code_collect_discover_repos(base, scan_repo, base);
+      }
       pthread_mutex_lock(&scan_mutex);
       if (!atomic_load(&scan_stop))
       {

@@ -135,8 +135,8 @@ func normalizeModel(model object) error {
 	}
 	if str(model, "provider") == "gemini" && str(model, "auth_type") == "gemini-oauth" && str(model, "endpoint") == "" {
 		model["backend"], model["cli_kind"] = "provider-cli", "gemini"
-		if str(model, "cli_cmd") == "" {
-			model["cli_cmd"] = "gemini"
+		if cmd := str(model, "cli_cmd"); cmd == "" || cmd == "gemini" {
+			model["cli_cmd"] = "agy"
 		}
 		if _, present := model["session_reuse"]; !present {
 			model["session_reuse"] = true
@@ -145,14 +145,14 @@ func normalizeModel(model object) error {
 	if str(model, "backend") == "provider-cli" && (str(model, "cli_kind") == "gemini" || str(model, "cli_kind") == "gemini-oauth") {
 		wasOAuthAlias := str(model, "cli_kind") == "gemini-oauth"
 		model["cli_kind"] = "gemini"
-		if str(model, "cli_cmd") == "" {
-			model["cli_cmd"] = "gemini"
+		if wasOAuthAlias && str(model, "endpoint") == "" {
+			model["auth_type"] = "gemini-oauth"
+		}
+		if cmd := str(model, "cli_cmd"); cmd == "" || (cmd == "gemini" && str(model, "auth_type") == "gemini-oauth") {
+			model["cli_cmd"] = "agy"
 		}
 		if _, present := model["session_reuse"]; !present {
 			model["session_reuse"] = true
-		}
-		if wasOAuthAlias && str(model, "endpoint") == "" {
-			model["auth_type"] = "gemini-oauth"
 		}
 	}
 	if _, ok := model["primary_only"]; !ok {
@@ -173,6 +173,16 @@ func normalizeModel(model object) error {
 	}
 	if scope := str(model, "max_scope"); scope != "" && scope != "bounded" && scope != "whole_task" {
 		return errors.New("unknown max_scope; use bounded or whole_task")
+	}
+	if effort := strings.ToLower(strings.TrimSpace(str(model, "reasoning_effort"))); effort != "" {
+		switch effort {
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+			model["reasoning_effort"] = effort
+		default:
+			return errors.New("unknown reasoning_effort; use none, minimal, low, medium, high, xhigh, or max")
+		}
+	} else {
+		delete(model, "reasoning_effort")
 	}
 	if _, ok := model["inject_respond_tool"]; !ok {
 		p := str(model, "provider")

@@ -581,6 +581,16 @@ func (m *Manager) modelCommand(ctx context.Context, req Request, root object) (o
 				model[field] = v
 			}
 		}
+		for _, option := range []string{"effort", "reasoning-effort"} {
+			if v, ok := opts[option]; ok {
+				effort := strings.ToLower(strings.TrimSpace(v))
+				if effort == "" || effort == "default" || effort == "unset" {
+					delete(model, "reasoning_effort")
+				} else {
+					model["reasoning_effort"] = effort
+				}
+			}
+		}
 		for option, field := range map[string]string{"cost-tier": "cost_tier", "max-turns": "max_turns", "max-parallel": "max_parallel", "max-tokens": "max_tokens", "timeout": "timeout_ms", "context-window": "context_window", "ctx": "context_window", "max-output": "max_output"} {
 			if v, ok := opts[option]; ok {
 				n, _ := strconv.Atoi(v)

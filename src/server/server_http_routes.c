@@ -46,7 +46,8 @@
 #include "server_mgmt_audit.h"
 #include "server_runtime_identity.h"
 #include "kb_client_mtls.h"
-#include "server_workflow_api.h"  /* W7: /v1/workflow read+author handlers */
+#include "server_workflow_api.h" /* W7: /v1/workflow read+author handlers */
+#include "server_native_runtime_helpers.h"
 #include "workflow_control_bus.h" /* public workflow routes -> the workflows control stage */
 #include "cJSON.h"
 #include <arpa/inet.h>
@@ -476,6 +477,30 @@ static int rh_models(const route_req_t *rq, char *resp, int cap)
    (void)rq;
    return route_models(resp, cap);
 }
+static int rh_model_get(const route_req_t *rq, char *resp, int cap)
+{
+   const char *id = rq && rq->path ? rq->path + strlen("/v1/models/") : "";
+   if (!server_http_model_exists(id))
+   {
+      char msg[256];
+      snprintf(msg, sizeof(msg), "The model '%s' does not exist", id);
+      openai_format_error(resp, cap, "invalid_request_error", msg);
+      return 404;
+   }
+   cJSON *m = cJSON_CreateObject();
+   if (!m)
+      return err_json(resp, cap, 500, "oom");
+   cJSON_AddStringToObject(m, "id", id);
+   cJSON_AddStringToObject(m, "object", "model");
+   cJSON_AddStringToObject(m, "owned_by", "aimee");
+   char *s = cJSON_PrintUnformatted(m);
+   cJSON_Delete(m);
+   if (!s)
+      return err_json(resp, cap, 500, "oom");
+   int len = snprintf(resp, (size_t)cap, "%s", s);
+   free(s);
+   return (len < 0 || len >= cap) ? err_json(resp, cap, 500, "model response overflow") : 200;
+}
 static int rh_openapi(const route_req_t *rq, char *resp, int cap)
 {
    (void)rq;
@@ -593,16 +618,27 @@ static int rh_native_primitive(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 400, "native primitive requires a JSON object");
    }
+   server_native_primitive_ctx_t pctx;
+   char perr[128] = "";
+   if (server_native_primitive_preflight(body, &pctx, perr, sizeof(perr)) != 0)
+   {
+      cJSON_Delete(body);
+      return err_json(resp, cap, 400, perr);
+   }
    cJSON_DeleteItemFromObjectCaseSensitive(body, "native_primitive");
    cJSON_AddBoolToObject(body, "native_primitive", 1);
    char *wire = cJSON_PrintUnformatted(body);
    cJSON_Delete(body);
    if (!wire)
+   {
+      server_native_primitive_enrich_response(&pctx, 500, resp, cap);
       return err_json(resp, cap, 500, "native primitive unavailable");
+   }
    route_req_t projected = *rq;
    projected.body = wire;
    int status = rh_memory_recall(&projected, resp, cap);
    free(wire);
+   server_native_primitive_enrich_response(&pctx, status, resp, cap);
    return status;
 }
 static int rh_notes_search(const route_req_t *rq, char *resp, int cap)
@@ -1615,6 +1651,7 @@ const http_route_t g_v1_routes[] = {
     {"GET", "/v1/version", NULL, RM_EXACT, NULL, 0, rh_version},
     {"GET", "/v1/capabilities", NULL, RM_EXACT, NULL, 0, rh_capabilities},
     {"GET", "/v1/models", NULL, RM_EXACT, NULL, 0, rh_models},
+    {"GET", "/v1/models/", NULL, RM_PREFIX, NULL, 0, rh_model_get},
     {"GET", "/v1/openapi.json", NULL, RM_EXACT, NULL, 0, rh_openapi},
     /* The client's route map. Public for the same reason the OpenAPI document
      * is: it describes the surface, it grants nothing, and a client that cannot
@@ -1648,6 +1685,7 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/kb/search", NULL, RM_EXACT, NULL, CAP_INDEX_READ, rh_kb_search},
     {"POST", "/v1/memory/recall", NULL, RM_EXACT, "memory.recall", 0, rh_memory_recall},
     {"POST", "/v1/native/primitive", NULL, RM_EXACT, NULL, CAP_MEMORY_READ, rh_native_primitive},
+    {"POST", "/v1/native/tools", NULL, RM_EXACT, NULL, CAP_SESSION_READ, rh_native_tools},
     {"POST", "/v1/notes/search", NULL, RM_EXACT, NULL, CAP_SESSION_READ, rh_notes_search},
 
     /* Memory read family (hub-migration P1), dispatch-backed; caps derived from

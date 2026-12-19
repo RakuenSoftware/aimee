@@ -29499,6 +29499,142 @@
       }
     },
     {
+      "family": "sessions",
+      "id": 66,
+      "name": "chatlog_turn_append",
+      "c_name": "db1_chatlog_turn_append",
+      "c_params": [
+        "session_id",
+        "project",
+        "account",
+        "principal",
+        "user_text",
+        "assistant_text"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "append",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "project",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "account",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "user_text",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "assistant_text",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 1024
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 67,
+      "name": "chatlog_session_pick_idle",
+      "c_name": "db1_chatlog_session_pick_idle",
+      "c_params": [
+        "idle_secs",
+        "session_out",
+        "session_cap",
+        "turns_json_out"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "idle_secs",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text"
+          },
+          {
+            "name": "turns_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 1048576
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 68,
+      "name": "chatlog_session_delete",
+      "c_name": "db1_chatlog_session_delete",
+      "c_params": [
+        "session_id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 1024
+      }
+    },
+    {
       "family": "delegation",
       "id": 45,
       "name": "agent_job_canonical_observation",

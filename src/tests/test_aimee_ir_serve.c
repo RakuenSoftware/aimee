@@ -96,18 +96,16 @@ static void test_native_stage_replay(void)
    {
       aimee_request_t request = {0};
       char error[128];
+      ir_seam_test_session(enabled ? "native-cache-stage-1" : "native-cache-stage-0");
       ir_seam_test_native_preinject(enabled);
       assert(!aimee_frontend_parse_wire(frame, strlen(frame), AIMEE_WIRE_ANTHROPIC, &request, error,
                                         sizeof error));
       aimee_ir_apply_native_request_stages(&request);
-      assert(ir_seam_test_plan_calls("context") == enabled);
-      assert(ir_seam_test_plan_calls("tools") == enabled);
+      assert(ir_seam_test_plan_calls("context") == enabled + 1);
+      assert(ir_seam_test_plan_calls("tools") == enabled + 1);
       char *wire = aimee_backend_render_wire(&request, AIMEE_WIRE_ANTHROPIC);
       assert(wire && strstr(wire, "\"ttl\":\"1h\""));
-      if (enabled)
-         assert(strstr(wire, "NATIVE_STAGE_PERSONA") && !strcmp(ir_seam_test_query(), "hi"));
-      else
-         assert(!strcmp(wire, frame));
+      assert(strstr(wire, "NATIVE_STAGE_PERSONA") && !strcmp(ir_seam_test_query(), "hi"));
       free(wire);
       aimee_request_free(&request);
    }
@@ -259,6 +257,39 @@ int main(void)
          free(wire);
          aimee_request_free(&request);
       }
+      ir_seam_test_session(NULL);
+      ir_seam_test_persona(NULL);
+   }
+
+   /* When native_memory is enabled for the target agent, persona instructions
+    * must be omitted from the prompt (they live in the native memory bank). */
+   {
+      ir_seam_test_session("native-mem-session");
+      ir_seam_test_persona("PERSONA-BODY <aimee-persona name=engineer>");
+      const char *opening = "{\"model\":\"m\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\","
+                            "\"content\":\"hello\"}]}";
+      aimee_request_t request = {0};
+      char error[128];
+      assert(!aimee_frontend_parse_wire(opening, strlen(opening), AIMEE_WIRE_ANTHROPIC, &request,
+                                        error, sizeof error));
+      aimee_ir_apply_gateway_request_stages_for_agent(&request, 1);
+      char *wire = aimee_backend_render_wire(&request, AIMEE_WIRE_ANTHROPIC);
+      assert(wire);
+      assert(strstr(wire, "PERSONA-BODY") == NULL);
+      free(wire);
+      aimee_request_free(&request);
+
+      /* Same session on a non-native agent still receives the persona. */
+      memset(&request, 0, sizeof request);
+      assert(!aimee_frontend_parse_wire(opening, strlen(opening), AIMEE_WIRE_ANTHROPIC, &request,
+                                        error, sizeof error));
+      aimee_ir_apply_gateway_request_stages_for_agent(&request, 0);
+      wire = aimee_backend_render_wire(&request, AIMEE_WIRE_ANTHROPIC);
+      assert(wire);
+      assert(strstr(wire, "PERSONA-BODY") != NULL);
+      free(wire);
+      aimee_request_free(&request);
+
       ir_seam_test_session(NULL);
       ir_seam_test_persona(NULL);
    }

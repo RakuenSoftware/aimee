@@ -647,6 +647,31 @@ static int csw_normalize(const char *cwd, const char *path, char *out, size_t ca
    return 0;
 }
 
+static int csw_has_server_snapshot_segment(const char *path)
+{
+   if (!path)
+      return 0;
+   const char *p = path;
+   while ((p = strstr(p, "/work-")) != NULL)
+   {
+      const char *seg = p + 1;
+      unsigned long long gen = 0;
+      char digest[65] = "";
+      int consumed = 0;
+      if (sscanf(seg, "work-%llu-%64[a-f0-9]%n", &gen, digest, &consumed) == 2 &&
+          strlen(digest) == 64 && (seg[consumed] == '\0' || seg[consumed] == '/'))
+         return 1;
+      p += 6;
+   }
+   return 0;
+}
+
+static int csw_has_native_worktree_marker(const char *path)
+{
+   return path && (strstr(path, "/.claude/worktrees/") || strstr(path, "/.codex/worktrees/") ||
+                   strstr(path, "/wfe-worktrees/") || csw_has_server_snapshot_segment(path));
+}
+
 /* Resolve the primary checkout behind cwd. `git --show-toplevel` returns the
  * current linked worktree, so an Aimee worktree must be traced through its
  * common git dir to avoid nesting one session beneath another. */
@@ -681,9 +706,10 @@ static int csw_repo_context(const char *cwd, const char *sid, char *source, size
       return 0;
    }
 
-   /* Native client worktrees already provide a per-session process cwd. Keep
-    * them instead of creating a redundant Aimee tree inside their repository. */
-   if (strstr(top, "/.claude/worktrees/") || strstr(top, "/.codex/worktrees/"))
+   /* Native client worktrees and server-managed snapshot/WFE worktrees already
+    * provide an isolated process cwd. Keep them instead of creating a redundant
+    * nested .aimee/worktrees/ tree inside their repository. */
+   if (csw_has_native_worktree_marker(top))
    {
       *already_owned = 1;
       snprintf(source, source_cap, "%s", top);
@@ -940,11 +966,6 @@ static int csw_same_managed_tree(const char *path, const char *cwd)
    const char *ps = strchr(pk, '/');
    size_t n = (size_t)((ps ? ps : pk + strlen(pk)) - path);
    return strncmp(path, cwd, n) == 0 && (cwd[n] == '\0' || cwd[n] == '/');
-}
-
-static int csw_has_native_worktree_marker(const char *path)
-{
-   return path && (strstr(path, "/.claude/worktrees/") || strstr(path, "/.codex/worktrees/"));
 }
 
 /* Native client worktrees are valid isolation boundaries too, but a session may

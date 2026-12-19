@@ -90,9 +90,16 @@ const aimee_ir_plan_resource_t server_ir_plan_resources[] = {{"guidance", AIMEE_
 /* Lean plan consumers may have no HTTP request context. Production HTTP hosts
  * supply the request-scoped sink, including copied asynchronous workers. */
 extern int request_context_refuse_assembly(const char *kind) __attribute__((weak));
+extern void ingress_preinject_note_memory_degraded(const char *reason) __attribute__((weak));
 void server_ir_plan_refuse(const char *kind, void *context)
 {
    (void)context;
+   if (!kind || !kind[0] || strcmp(kind, "unavailable") == 0)
+   {
+      if (ingress_preinject_note_memory_degraded)
+         ingress_preinject_note_memory_degraded("memory module offline or unavailable");
+      return;
+   }
    if (request_context_refuse_assembly)
       (void)request_context_refuse_assembly(kind);
 }

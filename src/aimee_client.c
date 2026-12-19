@@ -286,6 +286,10 @@ static long io_read(int fd, aimee_tls_t *tls, void *buf, size_t len)
    return aimee_core_socket_read(fd, buf, len);
 }
 
+#ifndef AIMEE_WINDOWS
+extern const char *cli_workspace_proxy_runner_channel(void) __attribute__((weak));
+#endif
+
 int aimee_client_proxy_request(const char *method, const char *path, const char *headers,
                                const void *body, unsigned long body_len, const char *session_id,
                                int (*write_response)(const void *, unsigned long, void *),
@@ -318,13 +322,21 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
    if (endpoint.secure && !(tls = aimee_tls_connect(fd, endpoint.host)))
       goto done;
 #endif
+   const char *runner_ch = "";
+#ifndef AIMEE_WINDOWS
+   if (cli_workspace_proxy_runner_channel)
+      runner_ch = cli_workspace_proxy_runner_channel();
+#endif
+   char runner_hdr[192] = "";
+   if (runner_ch && runner_ch[0] && (!headers || !strstr(headers, "X-Aimee-Runner:")))
+      snprintf(runner_hdr, sizeof(runner_hdr), "X-Aimee-Runner: %s\r\n", runner_ch);
    char head[16384];
    int hlen = snprintf(head, sizeof(head),
                        "%s %s HTTP/1.1\r\nHost: %s%s%s:%s\r\nAuthorization: %s\r\n"
-                       "Content-Length: %lu\r\nConnection: close\r\n%s\r\n",
+                       "Content-Length: %lu\r\nConnection: close\r\n%s%s\r\n",
                        method, path, strchr(endpoint.host, ':') ? "[" : "", endpoint.host,
                        strchr(endpoint.host, ':') ? "]" : "", endpoint.port, authorization,
-                       body_len, headers ? headers : "");
+                       body_len, runner_hdr, headers ? headers : "");
    if (hlen <= 0 || hlen >= (int)sizeof(head) || io_write_all(fd, tls, head, (size_t)hlen) != 0 ||
        (body_len && io_write_all(fd, tls, body, body_len) != 0))
       goto done;

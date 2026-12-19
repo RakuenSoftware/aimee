@@ -198,6 +198,13 @@ class Policy(unittest.TestCase):
                 recorded = dict(self.RECORDED, typed_facts=None)
                 desired = module.desired_policy('kb', recorded, None, None)
                 self.assertEqual(module.policy_changes(recorded, desired), ['typed facts'])
+                # Multi-account Server keeps accounts[0] == RUNTIME_USER (immutable
+                # aims-db attribution policy); aims-db provisions per-account workers
+                # for every served account directly.
+                server_desired = module.desired_policy('server', recorded, 'aimee,alice', None)
+                self.assertEqual(server_desired['accounts'], ['aimee', 'alice'])
+                self.assertNotIn('account', server_desired['typed_facts'])
+                self.assertEqual(module.policy_changes(recorded, server_desired), ['typed facts'])
         finally:
             module.log = log
 
@@ -335,6 +342,62 @@ class RunningApplicationProvision(unittest.TestCase):
         with self.assertRaises(module.Refused):
             module.provision('server')
         self.assertEqual(self.prepared, [])
+
+
+class RetiredQdrantPruning(unittest.TestCase):
+    def test_prunes_only_retired_namespace_collections(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            old_db = root / 'old.json'
+            new_db = root / 'new.json'
+            old_db.write_text(json.dumps({'qdrant': {'endpoint_env': 'AIMEE_QDRANT_URL', 'namespace': '11111111-2222-3333-4444-555555555555'}}))
+            new_db.write_text(json.dumps({'qdrant': {'endpoint_env': 'AIMEE_QDRANT_URL', 'namespace': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'}}))
+            deleted_urls = []
+
+            class FakeResp:
+                def __init__(self, body, status=200):
+                    self._body = body
+                    self.status = status
+                def read(self):
+                    return self._body
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+
+            def fake_urlopen(req, timeout=10):
+                if req.get_method() == 'DELETE':
+                    deleted_urls.append(req.full_url)
+                    return FakeResp(b'{"result":true}')
+                payload = {'result': {'collections': [
+                    {'name': 'aims_11111111222233334444555555555555_receipts_v1'},
+                    {'name': 'aims_11111111222233334444555555555555_g_abc'},
+                    {'name': 'aims_aaaaaaaabbbbccccddddeeeeeeeeeeee_receipts_v1'},
+                    {'name': 'unrelated_collection'},
+                ]}}
+                return FakeResp(json.dumps(payload).encode())
+
+            with patch.dict(os.environ, {'AIMEE_QDRANT_URL': 'http://qdrant.local:6333'}), \
+                 patch('urllib.request.urlopen', side_effect=fake_urlopen):
+                count = module.prune_retired_qdrant_collections(old_db, new_db)
+            self.assertEqual(count, 2)
+            self.assertEqual(deleted_urls, [
+                'http://qdrant.local:6333/collections/aims_11111111222233334444555555555555_receipts_v1',
+                'http://qdrant.local:6333/collections/aims_11111111222233334444555555555555_g_abc',
+            ])
+
+    def test_preserves_qdrant_namespace_across_regenerations(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            prev, fresh = root / 'prev', root / 'fresh'
+            prev.mkdir(); fresh.mkdir()
+            (prev / 'database.json').write_text(json.dumps({'qdrant': {'namespace': '11111111-2222-3333-4444-555555555555'}}))
+            (fresh / 'database.json').write_text(json.dumps({'qdrant': {'namespace': '99999999-8888-7777-6666-555555555555'}}))
+            with patch.object(module, 'owned', lambda path: None):
+                self.assertTrue(module.preserve_qdrant_namespace(fresh, prev))
+                self.assertEqual(json.loads((fresh / 'database.json').read_text())['qdrant']['namespace'],
+                                 '11111111-2222-3333-4444-555555555555')
+                self.assertFalse(module.preserve_qdrant_namespace(fresh, None))
 
 
 if __name__ == '__main__':

@@ -102,6 +102,18 @@ int workspace_mirror_ensure(ws_git_runner_fn run, void *ctx, const char *remote_
       const char *fetch[] = {"-C", mirror_dir, "fetch", "--prune", "origin", NULL};
       return run(ctx, fetch, NULL, 0) == 0 ? 0 : -1;
    }
+   int is_remote = strncmp(remote_url, "http://", 7) == 0 ||
+                   strncmp(remote_url, "https://", 8) == 0 ||
+                   strncmp(remote_url, "ssh://", 6) == 0 || strncmp(remote_url, "git://", 6) == 0 ||
+                   (strchr(remote_url, '@') != NULL && strchr(remote_url, ':') != NULL &&
+                    strncmp(remote_url, "file://", 7) != 0);
+   if (is_remote)
+   {
+      const char *filtered[] = {"clone",    "--mirror", "--filter=blob:limit=10m",
+                                remote_url, mirror_dir, NULL};
+      if (run(ctx, filtered, NULL, 0) == 0)
+         return 0;
+   }
    const char *clone[] = {"clone", "--mirror", remote_url, mirror_dir, NULL};
    return run(ctx, clone, NULL, 0) == 0 ? 0 : -1;
 }

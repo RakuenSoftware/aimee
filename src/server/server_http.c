@@ -50,6 +50,7 @@
 #include "cJSON.h"
 extern int vault_content_protect_json(const char *, char **) __attribute__((weak));
 extern int server_http_private_content_route(const char *);
+extern int server_http_dispatch_route(const char *, const char *, const char *, int, char *, int);
 #include "server/host_original_submission.h"
 #include "server/owned_user_source.h"
 #include <aimee/ir/aimee_ir.h>
@@ -616,11 +617,8 @@ int route_ready(char *resp, int cap)
    return status;
 }
 
-/* GET /v1/models — OpenAI-compatible model discovery. Always advertises the
- * local `aimee` model; when the server has registered a models provider, the
- * configured agent names are appended (the (provider,model) bindings a client
- * can target via the `model` field). The provider seam keeps the agent/config
- * dependency out of this unit and its test. */
+/* GET /v1/models — OpenAI-compatible model discovery. Always advertises `aimee`
+ * plus any configured agent names from the registered models provider. */
 static server_http_models_fn g_models_fn = NULL;
 static server_http_models_raw_fn g_models_raw_fn = NULL;
 
@@ -628,7 +626,6 @@ void server_http_set_models_provider(server_http_models_fn fn)
 {
    g_models_fn = fn;
 }
-
 void server_http_set_models_raw_provider(server_http_models_raw_fn fn)
 {
    g_models_raw_fn = fn;
@@ -662,6 +659,20 @@ int route_models(char *resp, int cap)
    if (len < 0)
       return err_json(resp, cap, 500, "models list error");
    return 200;
+}
+
+int server_http_model_exists(const char *id)
+{
+   if (!id || !id[0])
+      return 0;
+   if (strcmp(id, "aimee") == 0)
+      return 1;
+   char extra[SHTTP_MODELS_MAX][SERVER_HTTP_MODEL_ID_MAX];
+   int n_extra = g_models_fn ? g_models_fn(extra, SHTTP_MODELS_MAX - 1) : 0;
+   for (int i = 0; i < n_extra; i++)
+      if (strcmp(extra[i], id) == 0)
+         return 1;
+   return 0;
 }
 
 /* ── OpenAI completion seam (handlers registered by the server at startup) ── */
@@ -975,17 +986,6 @@ int write_all_fd(int fd, const char *buf, int len)
 
 /* ── SSE streaming for /v1/chat/completions ─────────────────────────────── */
 
-/* emit context: the connection fd, threaded through the stream handler. */
-static void sse_emit(void *ctx, const char *frame_json)
-{
-   int fd = *(int *)ctx;
-   if (!frame_json)
-      return;
-   write_all_fd(fd, "data: ", 6);
-   write_all_fd(fd, frame_json, (int)strlen(frame_json));
-   write_all_fd(fd, "\n\n", 2);
-}
-
 /* Write the SSE response headers (echoing X-Request-ID when present). */
 void write_sse_headers(int fd, const char *request_id)
 {
@@ -993,10 +993,11 @@ void write_sse_headers(int fd, const char *request_id)
    request_id_header(rid, sizeof(rid), request_id);
    char reh[80];
    retrieval_event_header(reh, sizeof(reh));
-   char head[336];
+   char head[384];
    int hlen = snprintf(head, sizeof(head),
                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                       "Cache-Control: no-cache\r\n%s%sConnection: close\r\n\r\n",
+                       "Cache-Control: no-cache\r\nX-Accel-Buffering: no\r\n%s%s"
+                       "Connection: close\r\n\r\n",
                        rid, reh);
    write_all_fd(fd, head, hlen);
 }
@@ -1008,7 +1009,7 @@ static void handle_stream(int fd, const char *body, server_http_stream_fn fn,
                           const char *request_id)
 {
    write_sse_headers(fd, request_id);
-   fn(body ? body : "", sse_emit, &fd);
+   server_http_sse_chat_live_run(fd, body, fn);
    write_all_fd(fd, "data: [DONE]\n\n", 14);
 }
 
@@ -1921,6 +1922,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
    }
 
    /* Reject invalid JSON before streaming dispatch or completion mirroring. */
+   server_http_sanitize_json_nul_escapes(path, body, body_len);
    if (strcmp(method, "POST") == 0 &&
        (shadow_mirror_is_mirrorable_path(path) || strcmp(path, "/v1/chat/stream") == 0 ||
         strcmp(path, "/v1/modules/user-source") == 0 || server_http_private_content_route(path)) &&
@@ -2061,7 +2063,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
     * CAPS_ALL, TCP => bearer-scoped) so loopback_rpc / server_dispatch re-check
     * per-method capability. Reset to the read-only default afterward. */
    g_rpc_conn_caps = effective_caps;
-   int status = server_http_route(method, path, body, body_len, resp, SHTTP_RESP_MAX);
+   int status = server_http_dispatch_route(method, path, body, body_len, resp, SHTTP_RESP_MAX);
    g_rpc_conn_caps = CAPS_READ_ONLY;
    server_http_identity_clear();
    send_response(fd, status, resp, request_id);

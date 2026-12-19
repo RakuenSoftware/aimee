@@ -115,9 +115,13 @@ RUN python3 scripts/export_c_repositories.py --runtime-bundle /module-runtime \
          install -m 0755 "$module_bin" "/module-runtime/bin/aimee-module-$module_id"; \
        done < /module-runtime/go.modules
 
+# Pinned Node 20 runtime shared by the frontend build and the runtime stage
+# (@google/gemini-cli requires Node >= 20 for global WebIDL File).
+FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS node-runtime
+
 # --- webchat frontend: build the React SPA into a single index.html ---
 # vite-plugin-singlefile inlines all JS/CSS, so the runtime image ships one file.
-FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS frontend-build
+FROM node-runtime AS frontend-build
 WORKDIR /frontend
 # @rakuensoftware/smoothgui is vendored under frontend/vendor/ as a tarball and
 # referenced via a file: dependency, so `npm ci` resolves it from the build
@@ -240,11 +244,12 @@ RUN apt-get update \
 # image so repository verification does not fail merely because the
 # control-plane image was slimmed after its own build stage.
 #
-# tmux + nodejs + npm are enablers for server-hosted OAuth CLI agents
-# (`aimee agent add claude-oauth` / `codex-oauth`): the vendor CLI is installed on
-# demand into the home-volume npm prefix (NPM_CONFIG_PREFIX below) and its OAuth
-# login runs in a server-side tmux session. The vendor CLIs support the current
-# Debian Node release (Node >= 18).
+# tmux + Node 20 + npm are enablers for server-hosted OAuth CLI agents
+# (`claude-oauth`, `codex-oauth`, `gemini-oauth`): the vendor CLI is installed
+# on demand into the home-volume npm prefix (NPM_CONFIG_PREFIX below) and its
+# OAuth login runs in a server-side tmux session. Node 20 is copied from the
+# pinned node-runtime stage below because Debian bookworm's nodejs (v18) lacks
+# the global WebIDL File class required by @google/gemini-cli.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -264,8 +269,6 @@ RUN apt-get update \
         libssl-dev \
         libzstd1 \
         libzstd-dev \
-        nodejs \
-        npm \
         openssh-client \
         pkg-config \
         "postgresql-client-${VERIFY_PG_MAJOR}" \
@@ -282,6 +285,12 @@ RUN apt-get update \
 # Copy the exact Go toolchain used for the WFE build instead of installing
 # Debian bookworm's older golang-go package, which cannot load go 1.25 modules.
 COPY --from=wfe-build /usr/local/go/ /usr/local/go/
+
+# Copy the pinned Node 20 runtime + npm for server-hosted OAuth CLI agents.
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 # Docker CLI + compose plugin (static client binaries — no daemon). Lets
 # aimee-server orchestrate the managed sibling service (aimee-kb)
@@ -388,12 +397,13 @@ COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed
 COPY scripts/embedders.json /opt/aimee/embedders.json
 
 ENV AIMEE_HOME=/var/lib/aimee
-# On-demand-installed OAuth CLI agents (claude-code / codex) global-install here,
-# on the persistent home volume, so the non-secret CLI binaries survive container
+# On-demand-installed OAuth CLI agents (claude-code / codex / agy) install under
+# the persistent home volume so non-secret CLI binaries survive container
 # recreate. OAuth credentials live only in Vault; per-session compatibility files
 # are materialized beneath /run and removed with the session.
 ENV NPM_CONFIG_PREFIX=/var/lib/aimee/.npm-global
 ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
+ENV PATH=/var/lib/aimee/.local/bin:$PATH
 # A host can verify several workflow branches simultaneously. Bound each
 # verifier's native build and test fan-out so five workflows do not multiply the
 # visible CPU count into hundreds of competing compiler/test processes.

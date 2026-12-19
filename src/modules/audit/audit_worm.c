@@ -5,12 +5,15 @@
 #include <aimee/audit/audit_worm.h>
 #include <ouroboros/audit/worm.h>
 
+#include <dirent.h>
 #include <limits.h>
 #include <pthread.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "aimee_home.h"
 #include "audit_worm_sql.h"
@@ -42,6 +45,77 @@ static ouro_worm_t *worm_open_locked(const char *db_path)
    return g_worm;
 }
 
+#define AUDIT_WORM_DEFAULT_ROTATE_BYTES (512ULL * 1024ULL * 1024ULL)
+#define AUDIT_WORM_KEEP_SEALED          4
+
+static int cmp_str_asc(const void *a, const void *b)
+{
+   const char *const *sa = (const char *const *)a;
+   const char *const *sb = (const char *const *)b;
+   return strcmp(*sa, *sb);
+}
+
+static void worm_prune_sealed_archives(const char *seal_dir)
+{
+   DIR *d = opendir(seal_dir);
+   if (!d)
+      return;
+   char *names[256];
+   size_t count = 0;
+   struct dirent *e;
+   while ((e = readdir(d)) != NULL && count < 256)
+   {
+      size_t len = strlen(e->d_name);
+      if (strncmp(e->d_name, "worm-sealed-", 12) == 0 && len > 15 &&
+          strcmp(e->d_name + len - 3, ".db") == 0)
+      {
+         char *dup = strdup(e->d_name);
+         if (dup)
+            names[count++] = dup;
+      }
+   }
+   closedir(d);
+   if (count > AUDIT_WORM_KEEP_SEALED)
+   {
+      qsort(names, count, sizeof names[0], cmp_str_asc);
+      for (size_t i = 0; i < count - AUDIT_WORM_KEEP_SEALED; ++i)
+      {
+         char full[1280];
+         if (snprintf(full, sizeof full, "%s/%s", seal_dir, names[i]) < (int)sizeof full)
+            (void)unlink(full);
+      }
+   }
+   for (size_t i = 0; i < count; ++i)
+      free(names[i]);
+}
+
+static void worm_maybe_rotate_locked(const char *db_path)
+{
+   struct stat st;
+   if (stat(db_path, &st) != 0 || (unsigned long long)st.st_size < AUDIT_WORM_DEFAULT_ROTATE_BYTES)
+      return;
+   char key_path[1024], seal_dir[1024], sealed[1024] = "";
+   ouro_worm_config_t cfg;
+   fill_aimee_worm_config(&cfg, key_path, seal_dir);
+   ouro_worm_t *w = ouro_worm_open(db_path, &cfg);
+   if (!w)
+      return;
+   int imm = 0;
+   int rc = ouro_worm_seal(w, sealed, sizeof sealed, &imm);
+   ouro_worm_close(w);
+   if (rc != 0)
+      return;
+   char wal[1040], shm[1040];
+   snprintf(wal, sizeof wal, "%s-wal", db_path);
+   snprintf(shm, sizeof shm, "%s-shm", db_path);
+   (void)unlink(db_path);
+   (void)unlink(wal);
+   (void)unlink(shm);
+   worm_prune_sealed_archives(seal_dir);
+   fprintf(stderr, "audit_worm: rotated %s (%llu MiB) -> %s\n", db_path,
+           (unsigned long long)st.st_size >> 20, sealed);
+}
+
 static ouro_worm_t *worm_open_locked_default(void)
 {
    if (g_worm)
@@ -58,7 +132,10 @@ static ouro_worm_t *worm_open_locked_default(void)
       snprintf(path, sizeof path, "%s/audit/worm-recovery-%s.db", aimee_home(), epoch);
    }
    else
+   {
       snprintf(path, sizeof path, "%s/audit/worm-live.db", aimee_home());
+      worm_maybe_rotate_locked(path);
+   }
    return worm_open_locked(path);
 }
 

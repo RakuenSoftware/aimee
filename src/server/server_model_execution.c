@@ -19,10 +19,35 @@
 #include <aimee/translation/aimee_frontend.h>
 #include <aimee/ir/session_event.h>
 #include <aimee/tools/agent_tools.h>
+#include "provider_cli_adapter.h"
+#include "gemini_headless.h"
 #include "cJSON.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <unistd.h>
+
+/* Standalone unit tests may link server_model_execution.o without gemini_headless.o
+ * or aimee_ir_serve.o. */
+extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+    __attribute__((weak));
+extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                      const gemini_headless_stream_cb_t *stream,
+                                      agent_result_t *out) __attribute__((weak));
+extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
+extern const char *agent_reasoning_effort(const void *agent) __attribute__((weak));
+extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
+                                           const char *role) __attribute__((weak));
+
+static int agent_uses_gemini_headless(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   if (strcmp(agent->auth_type, "gemini-oauth") == 0)
+      return 1;
+   return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
+          strcmp(agent->cli_kind, "gemini") == 0;
+}
 
 int server_model_governance_enabled(void)
 {
@@ -39,12 +64,19 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
 {
    /* Completion repair may append a governed tool call after the answer. Its
     * existing owner requires buffering before any response is projected. */
-   int incremental =
-       stream && options->stream_post && wire == AIMEE_WIRE_RESPONSES &&
-       !server_model_governance_enabled() && !gateway_prevent_subagents_enabled() &&
-       !gw_ir_response_completion_armed(request) &&
+   int base_can_stream =
+       !server_model_governance_enabled() && !gw_ir_response_completion_armed(request) &&
        !agent_tools_module_native_requires_buffered_v1(request->tools, (size_t)request->n_tools);
-   if (incremental)
+   int incremental = stream && options && options->stream_post && wire == AIMEE_WIRE_RESPONSES &&
+                     base_can_stream && !gateway_prevent_subagents_enabled();
+   int chat_incremental = !incremental && options && options->chat_stream &&
+                          options->chat_stream_post &&
+                          (wire == AIMEE_WIRE_OPENAI_CHAT || wire == AIMEE_WIRE_ANTHROPIC ||
+                           wire == AIMEE_WIRE_RESPONSES) &&
+                          base_can_stream;
+   if (chat_incremental && gateway_prevent_subagents_enabled())
+      options->chat_stream->suppress_tool = gateway_is_subagent_tool_name;
+   if (incremental || chat_incremental)
       request->stream = 1;
    char *body = agent_render_gateway_request_ir(agent, request, wire);
    if (body && options && options->request_body_patch)
@@ -66,6 +98,12 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
       free(body);
       return HTTP_RETRY_ADMISSION_REFUSED;
    }
+   if (options && options->before_send && options->before_send(options->before_send_context))
+   {
+      wire_fence_destroy(snapshot);
+      free(body);
+      return SERVER_MODEL_PREFLIGHT_REFUSED;
+   }
    if (wire == AIMEE_WIRE_ANTHROPIC &&
        aimee_anthropic_replay_prepare(bytes.data, bytes.len, replay))
    {
@@ -77,17 +115,121 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
    int attempts = options && options->retry_attempts > 0 ? options->retry_attempts : 1;
    int base = options ? options->retry_base_ms : 0;
    int maximum = options ? options->retry_max_ms : 0;
-   int status = incremental ? options->stream_post(stream, url, auth, bytes.data, bytes.len,
-                                                   headers, agent->provider, agent->model,
-                                                   agent->timeout_ms, streamed_response)
-                            : wire_fence_post(url, auth, bytes.data, bytes.len, reply,
-                                              agent->timeout_ms, headers, attempts, base, maximum,
-                                              agent->provider, agent->model, NULL, route);
+   int status = -1;
+   if (incremental)
+   {
+      status =
+          options->stream_post(stream, url, auth, bytes.data, bytes.len, headers, agent->provider,
+                               agent->model, agent->timeout_ms, streamed_response);
+   }
+   else if (chat_incremental)
+   {
+      int delay_ms = base > 0 ? base : 500;
+      int max_ms = maximum > 0 ? maximum : 8000;
+      for (int attempt = 0; attempt < attempts; ++attempt)
+      {
+         if (attempt > 0)
+         {
+            free(options->chat_stream->fallback_body);
+            options->chat_stream->fallback_body = NULL;
+            usleep((useconds_t)delay_ms * 1000u);
+            delay_ms *= 2;
+            if (delay_ms > max_ms)
+               delay_ms = max_ms;
+         }
+         status = options->chat_stream_post(options->chat_stream, wire, url, auth, bytes.data,
+                                            bytes.len, headers, agent->provider, agent->model,
+                                            agent->timeout_ms, streamed_response);
+         int retryable =
+             (status <= 0 || status == 429 || status == 502 || status == 503 || status == 504);
+         if (!retryable || options->chat_stream->used)
+            break;
+      }
+   }
+   else
+   {
+      status = wire_fence_post(url, auth, bytes.data, bytes.len, reply, agent->timeout_ms, headers,
+                               attempts, base, maximum, agent->provider, agent->model, NULL, route);
+   }
    wire_fence_destroy(snapshot);
    free(body);
    if (status == HTTP_RETRY_ADMISSION_REFUSED)
       snprintf(error, capacity, "%s", wire_fence_last_error());
    return status;
+}
+
+static int server_model_error_is_unreadable_media(const char *reply)
+{
+   if (!reply || !reply[0])
+      return 0;
+   return strstr(reply, "the media could not be used") != NULL ||
+          strstr(reply, "could not read the stream headers") != NULL ||
+          strstr(reply, "Could not process image") != NULL ||
+          strstr(reply, "invalid_image") != NULL || strstr(reply, "image data is invalid") != NULL;
+}
+
+static int server_model_strip_media_blocks(aimee_request_t *request)
+{
+   if (!request || !request->messages || request->n_messages <= 0)
+      return 0;
+   int replaced = 0;
+   for (int i = 0; i < request->n_messages; ++i)
+   {
+      aimee_message_t *m = &request->messages[i];
+      int msg_changed = 0;
+      for (int j = 0; j < m->n_blocks; ++j)
+      {
+         aimee_block_t *b = &m->blocks[j];
+         if (b->type == AIMEE_BLK_IMAGE || b->type == AIMEE_BLK_DOCUMENT)
+         {
+            free(b->media_type);
+            b->media_type = NULL;
+            free(b->media_ref);
+            b->media_ref = NULL;
+            cJSON_Delete(b->raw);
+            b->raw = NULL;
+            free(b->text);
+            b->text = strdup("[unreadable media attachment omitted]");
+            b->type = AIMEE_BLK_TEXT;
+            replaced++;
+            msg_changed = 1;
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
+         {
+            int n = cJSON_GetArraySize(b->tool_result);
+            for (int k = 0; k < n; ++k)
+            {
+               cJSON *el = cJSON_GetArrayItem(b->tool_result, k);
+               if (!cJSON_IsObject(el))
+                  continue;
+               const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(el, "type"));
+               if (!t)
+                  continue;
+               if (strcmp(t, "image") == 0 || strcmp(t, "image_url") == 0 ||
+                   strcmp(t, "file") == 0 || strcmp(t, "document") == 0 ||
+                   strcmp(t, "input_image") == 0 || strcmp(t, "input_audio") == 0)
+               {
+                  cJSON *note = cJSON_CreateObject();
+                  if (!note)
+                     continue;
+                  cJSON_AddStringToObject(note, "type", "text");
+                  cJSON_AddStringToObject(note, "text", "[unreadable media attachment omitted]");
+                  cJSON_ReplaceItemInArray(b->tool_result, k, note);
+                  cJSON_Delete(b->raw);
+                  b->raw = NULL;
+                  replaced++;
+                  msg_changed = 1;
+               }
+            }
+         }
+      }
+      if (msg_changed)
+      {
+         cJSON_Delete(m->raw);
+         m->raw = NULL;
+      }
+   }
+   return replaced;
 }
 
 int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request,
@@ -100,31 +242,46 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
    snprintf(error, capacity, "canonical provider request failed");
    if (!agent || aimee_ir_request_admit(request))
       return -1;
-   delegate_drivers_init();
-   const delegate_driver_t *driver = delegate_driver_get(agent->provider);
-   char url[MAX_ENDPOINT_LEN + 64], auth[MAX_API_KEY_LEN + 32], headers[2048];
-   if (!driver || delegate_build_url(driver, agent, url, sizeof url))
+   if (request->reasoning_effort == AIMEE_EFFORT_UNSET && agent_reasoning_effort)
    {
-      snprintf(error, capacity, "upstream model provider or endpoint is unavailable");
-      return SERVER_MODEL_CONNECTION_UNAVAILABLE;
+      const char *default_effort = agent_reasoning_effort(agent);
+      if (default_effort && default_effort[0])
+         (void)aimee_ir_effort_parse(default_effort, &request->reasoning_effort);
    }
-   if (agent_resolve_auth_headers(agent, auth, sizeof auth, headers, sizeof headers))
+   int gemini_headless = agent_uses_gemini_headless(agent);
+   const delegate_driver_t *driver = NULL;
+   char url[MAX_ENDPOINT_LEN + 64] = "", auth[MAX_API_KEY_LEN + 32] = "", headers[2048] = "";
+   aimee_wire_t wire = AIMEE_WIRE_OPENAI_CHAT;
+   if (!gemini_headless)
    {
-      const char *why = agent_request_auth_error();
-      snprintf(error, capacity, "%s", why ? why : "upstream model credentials are unavailable");
-      return SERVER_MODEL_CONNECTION_UNAVAILABLE;
+      delegate_drivers_init();
+      driver = delegate_driver_get(agent->provider);
+      if (!driver || delegate_build_url(driver, agent, url, sizeof url))
+      {
+         snprintf(error, capacity, "upstream model provider or endpoint is unavailable");
+         return SERVER_MODEL_CONNECTION_UNAVAILABLE;
+      }
+      if (agent_resolve_auth_headers(agent, auth, sizeof auth, headers, sizeof headers))
+      {
+         const char *why = agent_request_auth_error();
+         snprintf(error, capacity, "%s", why ? why : "upstream model credentials are unavailable");
+         return SERVER_MODEL_CONNECTION_UNAVAILABLE;
+      }
+      if (agent_uses_native_memory && agent_uses_native_memory(agent) &&
+          aimee_ir_append_native_headers)
+         aimee_ir_append_native_headers(headers, sizeof headers, NULL, NULL);
+      wire = (driver->name && !strcmp(driver->name, "anthropic")) ? AIMEE_WIRE_ANTHROPIC
+             : strstr(url, "/responses")                          ? AIMEE_WIRE_RESPONSES
+                                                                  : AIMEE_WIRE_OPENAI_CHAT;
+      if (options && options->connection &&
+          options->connection(agent, wire, url, sizeof url, headers, sizeof headers))
+      {
+         snprintf(error, capacity, "upstream model transport metadata is unavailable");
+         return SERVER_MODEL_CONNECTION_UNAVAILABLE;
+      }
+      if (options && options->responses_stream)
+         request->stream = wire == AIMEE_WIRE_RESPONSES;
    }
-   aimee_wire_t wire = (driver->name && !strcmp(driver->name, "anthropic")) ? AIMEE_WIRE_ANTHROPIC
-                       : strstr(url, "/responses")                          ? AIMEE_WIRE_RESPONSES
-                                                   : AIMEE_WIRE_OPENAI_CHAT;
-   if (options && options->connection &&
-       options->connection(agent, wire, url, sizeof url, headers, sizeof headers))
-   {
-      snprintf(error, capacity, "upstream model transport metadata is unavailable");
-      return SERVER_MODEL_CONNECTION_UNAVAILABLE;
-   }
-   if (options && options->responses_stream)
-      request->stream = wire == AIMEE_WIRE_RESPONSES;
    gw_mutate_ctx_t mutation;
    gw_mutate_ctx_init(&mutation);
    cJSON *container = NULL;
@@ -158,57 +315,135 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          return cached > 0 ? 0 : -1;
       }
    }
-   char *reply = NULL;
-   aimee_anthropic_replay_t replay = {0};
-   int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
-                                     error, capacity, options, stream, out);
-   if (!(stream && stream->used) && status != HTTP_RETRY_ADMISSION_REFUSED &&
-       status != SERVER_MODEL_RENDER_REFUSED && container &&
-       gw_buffered_after_status(container, "messages", status, &mutation) == GW_POST_RESEND)
+   int rc = 0;
+   if (gemini_headless)
    {
-      if (options && options->cache_invalidate)
-         options->cache_invalidate(options->cache_context);
-      free(reply);
-      reply = NULL;
-      if (aimee_ir_request_history_replace(request,
-                                           cJSON_GetObjectItemCaseSensitive(container, "messages")))
-         goto refused;
-      status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
-                                    error, capacity, options, stream, out);
-   }
-   cJSON_Delete(container);
-   gw_mutate_ctx_free(&mutation);
-   if (status != 200 || (!reply && !(stream && stream->used)))
-   {
-      if (status != HTTP_RETRY_ADMISSION_REFUSED && status != SERVER_MODEL_RENDER_REFUSED)
+      cJSON_Delete(container);
+      gw_mutate_ctx_free(&mutation);
+      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
+      int (*const run_stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
+                                 agent_result_t *) = gemini_headless_run_stream;
+      if (!run_fn && !run_stream_fn)
       {
-         if (options && options->upstream_error)
-            options->upstream_error(status, reply, error, capacity);
-         else
-            snprintf(error, capacity, "primary provider call failed with status %d", status);
+         snprintf(error, capacity, "gemini headless runtime is unavailable");
+         return SERVER_MODEL_CONNECTION_UNAVAILABLE;
       }
-      if (options && options->native_error && status != 200 &&
-          status != HTTP_RETRY_ADMISSION_REFUSED && status != SERVER_MODEL_RENDER_REFUSED)
-         options->native_error(status, reply, options->error_context);
-      free(reply);
-      return status == HTTP_RETRY_ADMISSION_REFUSED || status == SERVER_MODEL_RENDER_REFUSED
-                 ? status
-                 : -1;
+      provider_cli_cfg_t cli_cfg = {0};
+      agent_result_t cli_out = {0};
+      cli_cfg.agent = agent;
+      cli_cfg.canonical_request = request;
+      int run_rc;
+      if (options && (options->on_keepalive || options->on_text || options->on_thinking) &&
+          run_stream_fn)
+      {
+         gemini_headless_stream_cb_t gstream = {0};
+         gstream.on_text = options->on_text;
+         gstream.on_thinking = options->on_thinking;
+         gstream.on_keepalive = options->on_keepalive;
+         gstream.ctx = options->keepalive_context;
+         run_rc = run_stream_fn(&cli_cfg, &gstream, &cli_out);
+      }
+      else if (run_fn)
+         run_rc = run_fn(&cli_cfg, &cli_out);
+      else
+         run_rc = run_stream_fn(&cli_cfg, NULL, &cli_out);
+      if (run_rc != 0 || !cli_out.success)
+      {
+         snprintf(error, capacity, "%s",
+                  cli_out.error[0] ? cli_out.error : "gemini headless execution failed");
+         if (options && options->native_error)
+            options->native_error(502, error, options->error_context);
+         aimee_response_free(&cli_out.canonical_response);
+         return -1;
+      }
+      *out = cli_out.canonical_response;
+      memset(&cli_out.canonical_response, 0, sizeof(cli_out.canonical_response));
    }
-   int rc = stream && stream->used
-                ? 0
-                : aimee_backend_parse_wire(reply, strlen(reply), wire, out, error, capacity);
-   if (!rc && !(stream && stream->used) && reply && options && options->raw_reply)
-      options->raw_reply(reply, wire, options->raw_reply_context);
-   free(reply);
-   if (!rc && wire == AIMEE_WIRE_ANTHROPIC && aimee_anthropic_bind_response(&replay, out))
+   else
    {
-      aimee_ir_session_fail_capture();
-      rc = -1;
-      snprintf(error, capacity, "cannot retain native replay binding");
+      char *reply = NULL;
+      aimee_anthropic_replay_t replay = {0};
+      server_chat_stream_t *chat_stream = options ? options->chat_stream : NULL;
+      int status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
+                                        error, capacity, options, stream, out);
+      if (chat_stream && !chat_stream->used && chat_stream->fallback_body)
+      {
+         reply = chat_stream->fallback_body;
+         chat_stream->fallback_body = NULL;
+      }
+      int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      if (!streamed_post && status == 400 && reply &&
+          server_model_error_is_unreadable_media(reply) &&
+          server_model_strip_media_blocks(request) > 0)
+      {
+         if (options && options->cache_invalidate)
+            options->cache_invalidate(options->cache_context);
+         free(reply);
+         reply = NULL;
+         if (chat_stream)
+         {
+            free(chat_stream->fallback_body);
+            chat_stream->fallback_body = NULL;
+         }
+         status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
+                                       error, capacity, options, stream, out);
+         if (chat_stream && !chat_stream->used && chat_stream->fallback_body)
+         {
+            reply = chat_stream->fallback_body;
+            chat_stream->fallback_body = NULL;
+         }
+         streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      }
+      if (!streamed_post && status != HTTP_RETRY_ADMISSION_REFUSED &&
+          status != SERVER_MODEL_RENDER_REFUSED && status != SERVER_MODEL_PREFLIGHT_REFUSED &&
+          container &&
+          gw_buffered_after_status(container, "messages", status, &mutation) == GW_POST_RESEND)
+      {
+         if (options && options->cache_invalidate)
+            options->cache_invalidate(options->cache_context);
+         free(reply);
+         reply = NULL;
+         if (aimee_ir_request_history_replace(
+                 request, cJSON_GetObjectItemCaseSensitive(container, "messages")))
+            goto refused;
+         status = server_model_post_ir(agent, request, wire, url, auth, headers, &reply, &replay,
+                                       error, capacity, options, stream, out);
+         streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
+      }
+      cJSON_Delete(container);
+      gw_mutate_ctx_free(&mutation);
+      if (status != 200 || (!reply && !streamed_post))
+      {
+         int terminal_local = status == HTTP_RETRY_ADMISSION_REFUSED ||
+                              status == SERVER_MODEL_RENDER_REFUSED ||
+                              status == SERVER_MODEL_PREFLIGHT_REFUSED;
+         if (!terminal_local)
+         {
+            if (options && options->upstream_error)
+               options->upstream_error(status, reply, error, capacity);
+            else
+               snprintf(error, capacity, "primary provider call failed with status %d", status);
+         }
+         if (options && options->native_error && status != 200 && !terminal_local)
+            options->native_error(status, reply, options->error_context);
+         free(reply);
+         return terminal_local ? status : -1;
+      }
+      rc = streamed_post
+               ? 0
+               : aimee_backend_parse_wire(reply, strlen(reply), wire, out, error, capacity);
+      if (!rc && !streamed_post && reply && options && options->raw_reply)
+         options->raw_reply(reply, wire, options->raw_reply_context);
+      free(reply);
+      if (!rc && wire == AIMEE_WIRE_ANTHROPIC && aimee_anthropic_bind_response(&replay, out))
+      {
+         aimee_ir_session_fail_capture();
+         rc = -1;
+         snprintf(error, capacity, "cannot retain native replay binding");
+      }
+      if (rc)
+         return -1;
    }
-   if (rc)
-      return -1;
    aimee_ir_capture_cause_t capture_cause = AIMEE_IR_CAPTURE_CAUSE_NONE;
    if (!(stream && stream->used) &&
        (!out->error_message || (options && options->capture_error_observations)) &&

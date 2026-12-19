@@ -12,14 +12,23 @@ import (
 	"time"
 )
 
-func child(ctx context.Context, executable, socket, role, home string) error {
+func runChild(ctx context.Context, executable, socket string, envOverrides map[string]string) error {
 	cmd := exec.Command(executable, socket)
 	for _, value := range os.Environ() {
-		if !strings.HasPrefix(value, "AIMEE_MODULE_PLACEMENT=") && !strings.HasPrefix(value, "AIMEE_HOME=") {
+		skip := false
+		for k := range envOverrides {
+			if strings.HasPrefix(value, k+"=") {
+				skip = true
+				break
+			}
+		}
+		if !skip {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
-	cmd.Env = append(cmd.Env, "AIMEE_MODULE_PLACEMENT="+role, "AIMEE_HOME="+home)
+	for k, v := range envOverrides {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -29,7 +38,6 @@ func child(ctx context.Context, executable, socket, role, home string) error {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
-		// Any orphan descendants are part of this failed module, too.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		return err
 	case <-ctx.Done():

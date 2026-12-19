@@ -1,145 +1,65 @@
 # Proposal: A Python module that seats LangGraph graphs on aimee's memory and delegates
 
-- **State:** PENDING. Design only, no code in this PR.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
 - **Author:** JBailes
 - **Date:** 2026-08-29
-- **Charter roles:** Execute (graph nodes dispatch through the existing
-  delegate-invocation stage), Persist (graph reads and writes cross the memory
-  module's write and recall gates), Review (the module adds no authorization
-  path of its own; it consumes the ones that exist).
+- **Companion contract:** [`docs/architecture/langgraph-module.md`](../../architecture/langgraph-module.md)
+- **Charter roles:** Execute (graph nodes dispatch through the existing `delegate-invocation` stage), Persist (graph reads and writes cross the `memory` module's write and recall gates), Review (the module adds no authorization path of its own; it consumes the ones that exist).
 
 ## Thesis
 
-LangGraph is good at graph execution and has an ecosystem. Its durable state is
-a checkpointer: a per-thread snapshot that exists to resume a run. It has no
-extraction, no contradiction detection, no decay, no PII recall gate, and no
-confidence tier. Bolting a vector store on does not produce those.
+LangGraph provides graph orchestration and a large ecosystem, but its built-in durable state is a per-thread checkpointer meant only to resume a run. It has no structured extraction, contradiction detection, decay, PII recall gate, or confidence tiering.
 
-aimee has all of them behind five bus stages and no reach into the frameworks
-people already run.
+Aimee already implements those capabilities behind supervised event-bus stages:
 
-A Python module trades one for the other. It is not new plumbing: `memory`
-already serves `write` 5890, `extract_index` 5889, `retrieve` 5892, `reranking`
-5893 and `embedding` 5891 to a supervised Go process, and `delegates` already
-serves a version-2 execution contract over `delegate-invocation` to the native
-WFE and roundtable. Both consumers are in-tree and neither is C. The module adds
-a second consumer of two contracts that already have one.
+- Go `memory` (`server-go/modules/memory/`, `docs/modules/memory.md`) serves `write` (`5890`), `extract_index` (`5889`), `retrieve` (`5892`), `reranking` (`5893`), and `embedding` (`5891`).
+- Go `delegates` (`server-go/modules/delegates/`, `docs/modules/delegates.md`) serves the version-2 `delegate-invocation` execution contract consumed by `aimee-wfe` and `roundtable`.
 
-The claim is reach, not capability. Nothing here lets aimee do something it
-cannot do today. It lets a graph someone already wrote do it.
+An optional Python process module trades one for the other: it adds no new core capability to Aimee, but lets existing LangGraph graphs run inside Aimee's memory, delegate, and audit boundaries.
 
-## The case for not doing this
+## Current codebase grounding and Module Doctrine alignment
 
-Two objections deserve their strongest form.
+Under the Module Doctrine ([`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md)):
 
-**The dependency tree.** aimee vets untrusted MCP packages and ships delegate
-sandboxes with no network and no credentials. LangChain's transitive
-dependencies are large and move fast. Putting that in the server path would be a
-governance event, and calling it a module does not change what it pulls in.
-
-The answer is placement, not assurance. The module is the process boundary. It
-holds no vault material, resolves no workspace, and reaches storage only through
-the stages below. Its blast radius is the grant its principal ref carries, which
-is the same containment argument every other module already makes. A deployment
-that does not want it sets `AIMEE_MODULE_LANGGRAPH=0` and the seam is absent
-rather than degraded.
-
-**Two orchestrators, two behaviours.** If the module owns tool loops, aimee has
-two of them. Two tool loops that derive arguments differently mean
-execution-policy authorizes different shapes depending on which one ran, and the
-ledger records calls that did not execute.
-
-That was true when this was first sketched. It is now false: argument shape is
-decided once, in `tool_args_canonicalize` (`headers/tool_args_coerce.h`), before
-any gate, and `src/posix/agent_runtime.c` rewrites the parsed call in place so
-every reader sees the same bytes. A second orchestrator calls the same function
-and cannot diverge. The precondition is met; that is why this proposal is
-reachable now and was not before.
+- **No direct sockets or external network calls:** A LangGraph module process must never bind an HTTP port or dial external endpoints directly. Every governed action crosses the local POSIX shared-memory event bus:
+  - memory recall/write/reranking/embedding via `memory` (`5890`–`5893`);
+  - agent execution via `delegates` (`delegate-invocation` v2);
+  - any direct outbound HTTP/LLM call (if a graph node invokes a model rather than a delegate) **must** traverse Go `egress` (principal `32`, event kinds `12289`–`12295`, `docs/modules/egress.md`), never Python `httpx`/`requests` to the open network.
+- **Process containment for Python dependencies:** LangGraph/LangChain's transitive dependency tree is large and fast-moving. Placing it in a supervised optional module process (`AIMEE_MODULE_LANGGRAPH=0|1`, default off) means it holds no Vault material, resolves no host workspace, opens no database, and has blast radius strictly bounded by its principal ref's event-kind grants.
+- **Single canonical tool-argument shape:** `tool_args_canonicalize` (`src/headers/tool_args_coerce.h`) is already the single canonicalizer used in `src/posix/agent_runtime.c` and `src/server/agent_runtime.c`. If a graph node runs a direct tool loop instead of calling `delegates`, it must canonicalize arguments identically before `execution-policy` authorization so policy and execution never see divergent shapes.
 
 ## What the module owns
 
-Graph definition, graph execution, and the translation between a LangGraph node
-and a bus call. Nothing else.
+Graph definition, graph execution, and translation between LangGraph nodes and Aimee event-bus calls. Nothing else.
 
-It does not own authorization, credentials, workspaces, worktrees, storage, or
-the audit path. A node that wants any of those makes a bus call and gets the
-answer the module that owns it returns, including that module's failure
-semantics: the typed-fact write gate defers rather than committing, and both
-halves of the PII recall gate withhold rather than expose. Inheriting those is
-the point. A LangGraph node talking to Postgres directly has none of them.
+It does **not** own authorization, credentials, workspaces, worktrees, storage, or audit persistence. Every refusal or failure semantic from `memory` (`write` deferral, `retrieve` fail-closed withholding, `reranking` missing-tier omission) and `delegates` (malformed handoff verdict) must surface to the node as an error rather than being swallowed as empty success.
 
-## State: two stores, one of them not memory
+## State split: checkpointer vs. memory
 
-The tempting design is to make aimee memory the checkpointer. One store, one
-answer to "what does this graph know."
-
-It is the wrong split, and the write gate is what shows it. A checkpoint is raw
-per-thread state: messages, node outputs, pending writes, retained so a run can
-resume. Curated memory is facts with evidence and decay. Routing checkpoints
-into `write` 5890 asks a gate whose job is deciding what may commit as a
-semantic edge to adjudicate transcript noise, at every superstep. It will
-correctly refuse most of it, and the refusals are not a signal anyone can act on.
-
-So:
-
-- **Resumption state** stays mechanical. `lifecycle_work_item` if the run is a
-  work item, LangGraph's own checkpointer otherwise. Uninteresting by design.
-- **Memory** is a node capability: recall through `retrieve` 5892 with the tier
-  from `reranking` 5893, writes through `write` 5890.
-
-The awkward consequence is that a graph has two places state can live and the
-module cannot decide which for the author. A node that stashes a summary in
-checkpoint state instead of writing a fact gets no curation, no decay, and no
-recall from another session, and nothing in the API stops it. That is a
-documentation and example burden the module carries permanently.
+- **Resumption state (mechanical):** `lifecycle_work_item` when invoked as a workflow item, or LangGraph's own checkpointer otherwise (holding per-thread messages, node outputs, and pending writes).
+- **Curated memory (node capability):** Explicit recall via `retrieve` (`5892`) + `reranking` (`5893`) and explicit fact writes via `write` (`5890`). Checkpoints must **never** be piped into `write` (`5890`), because the typed-fact write gate exists to adjudicate curated semantic facts, not superstep transcript snapshots.
 
 ## Attaching from Python
 
-The bus is not JSON over a socket. `src/core/README.md`: modules attach through
-a local `SOCK_SEQPACKET` handshake and then use only their shared-memory
-mappings, and external module repositories link the
-`aimee-core-event-bus-client` archive, which carries no host or routing code.
+The event bus is a POSIX shared-memory bus attached via a local `SOCK_SEQPACKET` handshake (`src/core/README.md`). External modules link the `aimee-core-event-bus-client` archive (attach, wire, region, and ring contracts without host-side routing or arena allocation).
 
-So the module is a cffi binding over that archive plus graph code on top. The
-archive already exists and was already carved out for out-of-tree consumers, so
-this is binding work rather than protocol work. It is the only genuinely new
-engineering in the proposal and the only line item I would not estimate from the
-existing modules, because every current provider is C or Go and none of them
-exercises the client archive from a foreign runtime.
-
-The rest is known cost:
-
-- A principal ref from `tests/baselines/modules/canonical-inventory.yaml`. Event
-  kinds are carved as `4096 + ref*256 + stage`, and a ref is retired rather than
-  recycled, so allocation is one-way.
-- Registration in Make and CMake, a `module.yaml` descriptor, test registration
-  pinned to `tests/baselines/refactor/module-test-registration.json`, and a
-  canonical document under `docs/modules/`.
-- Image packaging and supervision for a Python runtime, which
-  `module-runtime` has not supervised before.
+The Python module binds `aimee-core-event-bus-client` via `cffi`. Because every shipping module today is Go or C, **proving a clean `cffi` attach + single round-trip against an existing bus stage is Stage 1** and must succeed before allocating a permanent principal ref in `tests/baselines/modules/canonical-inventory.yaml`.
 
 ## Staging
 
-1. **Attach.** cffi binding over the client archive, one round trip against a
-   stage that already exists, no LangGraph. This retires the only unknown, and
-   it is worth building before the ref is allocated.
-2. **Memory as a node capability.** Recall and write through 5892/5890/5893,
-   with the gate failure semantics surfaced as node errors rather than swallowed.
-3. **Delegates as nodes.** A node that dispatches through `delegate-invocation`
-   and returns the bounded result.
-4. **Optional toggle and docs.** `AIMEE_MODULE_LANGGRAPH`, the module document,
-   and the examples that teach the state split above.
+1. **Stage 1 — Python bus attach spike (decision gate):** Build the `cffi` binding over `aimee-core-event-bus-client` and prove one authenticated round-trip against an existing bus stage with no LangGraph dependency and no principal-ref allocation yet.
+2. **Stage 2 — Memory node capabilities:** Expose LangGraph node helpers for `retrieve` (`5892`), `reranking` (`5893`), and `write` (`5890`) that preserve and surface each stage's failure/deferral semantics verbatim.
+3. **Stage 3 — Delegate node interop:** Expose a LangGraph node wrapper over `delegates` (`delegate-invocation` v2), keeping workflow/worktree lifecycle strictly caller-side.
+4. **Stage 4 — Registration, packaging, and toggle:** Allocate the principal ref in `tests/baselines/modules/canonical-inventory.yaml`, add `src/modules/langgraph/module.yaml`, `docs/modules/langgraph.md`, Make/CMake + `module-runtime` supervision for the Python runtime, `AIMEE_MODULE_LANGGRAPH=0|1` optional toggle, and examples demonstrating the checkpointer-vs-memory split.
 
-Stage 1 is the decision point. If attaching from Python is awkward, that is
-worth knowing before the ref is spent and before any LangGraph code exists.
+## What would invalidate this approach
 
-## What would make this the wrong call
+If real LangGraph workloads consistently require writable worktrees and Git source authority inside graph nodes rather than delegating bounded work through `delegate-invocation`, this module would risk becoming a second workflow engine competing with `aimee-wfe`. In that case, external LangGraph graphs should remain outside Aimee and invoke `/v1` or MCP APIs instead.
 
-If the graphs people actually bring turn out to need aimee's worktrees and
-write-authority model rather than just memory and a delegate call, the module
-becomes a second front door onto machinery whose contracts assume the WFE owns
-the run. The seam to watch is source authority: a graph node that wants a
-writable worktree is asking for something `delegate-invocation` deliberately
-keeps caller-side. If that request arrives early and often, the answer is
-probably to keep those graphs outside and let them call in, not to widen the
-module.
+## Acceptance criteria
+
+1. **Stage 1 proof:** A `cffi` Python client over `aimee-core-event-bus-client` attaches to the local bus host, completes a round-trip against an existing stage, handles timeout/cancellation/fragmentation cleanly, and passes under CI before any principal ref is allocated.
+2. **Fail-closed memory semantics:** Integration tests prove `write` (`5890`) deferral, `retrieve` (`5892`) fail-closed withholding, and `reranking` (`5893`) missing-tier omission are surfaced as explicit node errors, never silently converted to empty success or `low` confidence.
+3. **Delegate interop & boundary:** A LangGraph node invokes `delegates` (`delegate-invocation` v2) and returns the bounded result without accessing host credentials, workspaces, or direct sockets; outbound network calls from the Python process are blocked/verified to route only through `egress` (principal `32`) or `delegates`.
+4. **Optionality & registration:** With `AIMEE_MODULE_LANGGRAPH=0` (or omitted from build), no Python module process starts and all core Server/WFE journeys pass; when enabled, `module.yaml` (`ownership_complete: true`), `canonical-inventory.yaml`, `docs/modules/langgraph.md`, and `scripts/validate_module_process_contracts.py` pass cleanly.

@@ -141,6 +141,27 @@ int main(void)
               "FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6f\n",
               &safe) &&
           !safe);
+   assert(!vault_content_protect_text(
+              "That's the signature of a GitHub Actions-side or runner-availability problem "
+              "(e.g. actions minutes exhausted, or a GitHub incident), not a code problem. "
+              "My code builds for all 5 targets locally with 0 errors.",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "GitHub-Side MacBook Pro JavaScript Engine Foo BarBaz foo_Bar Baz Foo Bar_baz "
+              "pre-Bar Baz Pull Request-side",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text("GitHub Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "GitHub [[vault:v1:", 18) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Foo Bar-side Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "Foo Bar-side [[vault:v1:", 24) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
    assert(!vault_content_protect_text("call+12025550198ext42", &safe));
    assert(safe);
    check_custody("+12025550198", safe);
@@ -218,6 +239,29 @@ int main(void)
               "{\"key\":\"password\",\"content\":\"unguessable-fixture-value\"}", &safe) &&
           safe);
    assert(!strstr(safe, "unguessable-fixture-value"));
+   /* Authorized owner resolves [[vault:v1:...]] back to plaintext in JSON and text. */
+   char *resolved = NULL;
+   assert(!vault_content_resolve_json(safe, &resolved) && resolved);
+   assert(strstr(resolved, "unguessable-fixture-value") && !strstr(resolved, "[[vault:v1:"));
+   free(resolved);
+   resolved = NULL;
+   /* Different principal is blocked from single-record response (rc == 1) and
+    * has unauthorized items filtered out of arrays without leaking vault UUIDs. */
+   request_context_t other_ctx = {.vault_principal = "uid:2000",
+                                  .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&other_ctx);
+   assert(vault_content_resolve_json(safe, &resolved) == 1 && !resolved);
+   char list_json[1024];
+   snprintf(list_json, sizeof list_json,
+            "{\"status\":\"ok\",\"memories\":[{\"id\":1,\"content\":\"public\"},%s]}", safe);
+   assert(vault_content_resolve_json(list_json, &resolved) == 0 && resolved);
+   assert(strstr(resolved, "\"public\"") && !strstr(resolved, "[[vault:v1:") &&
+          !strstr(resolved, "unguessable-fixture-value"));
+   free(resolved);
+   resolved = NULL;
+   request_context_t orig_ctx = {.vault_principal = "uid:1000",
+                                 .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&orig_ctx);
    free(safe);
    safe = NULL;
    assert(vault_service_set_server_wrap("uid:1000", "retention-probe", "slot",

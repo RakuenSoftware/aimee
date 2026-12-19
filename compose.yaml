@@ -2,9 +2,16 @@
 # Standard single-user deployment. KB is an optional remote connection.
 # One application image contains both immutable role compositions; this stack
 # establishes Server identity on first boot. See compose.kb.yaml to host a KB.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   aimee-store-db:
     restart: unless-stopped
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile.postgres
@@ -34,6 +41,7 @@ services:
   # it before sealing startup credentials, and a plain `up` runs it here.
   aimee-memory-init:
     restart: 'no'
+    logging: *default-logging
     image: ${AIMEE_APPLICATION_IMAGE:-ghcr.io/rakuensoftware/aimee:${AIMEE_IMAGE_TAG:-latest}}
     user: root
     network_mode: none
@@ -64,6 +72,7 @@ services:
 
   aimee-server:
     restart: unless-stopped
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -138,6 +147,7 @@ services:
   # (AIMEE_DELEGATE_RUNTIME_PATHS=shared). Privileged: Docker-in-Docker needs it.
   aimee-delegate-runtime:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_DELEGATE_RUNTIME_IMAGE:-docker:27.5.1-dind}
     privileged: true
     # Socket only (no TCP listener), owned by gid 1000 so the unprivileged
@@ -161,6 +171,7 @@ services:
   # private store network.
   aimee-vectors:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_QDRANT_IMAGE:-qdrant/qdrant:v1.19.2}
     environment:
       QDRANT__TELEMETRY_DISABLED: 'true'
@@ -170,6 +181,7 @@ services:
     stop_grace_period: 30s
   aimee-embedder:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_EMBEDDER_IMAGE:-ghcr.io/rakuensoftware/aimee-embedder-${AIMEE_EMBEDDER_VARIANT:-a25m}:${AIMEE_IMAGE_TAG:-latest}}
     user: '1000:1000'
     depends_on:
@@ -185,6 +197,7 @@ services:
   aimee-llm:
     profiles: [synthesis]
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_LLM_IMAGE:-ghcr.io/rakuensoftware/aimee-llm-${AIMEE_LLM_VARIANT:-e2b}:${AIMEE_IMAGE_TAG:-latest}}
     user: '1000:1000'
     depends_on:

@@ -1,184 +1,83 @@
-# Proposal: Per-agent identity, delegation chains, fleet registry, and signed executable artifacts
+# Proposal: Per-agent identity, delegation chains, fleet registry, and Go-owned artifact trust policy
 
-- **State:** PENDING. Part 3 of the three-part governance arc
-  ([attestable enforcement](governance-attestable-enforcement.md) +
-  [governance posture & policy surface](governance-policy-surface-and-posture.md)
-  + this).
-- **Origin:** autonomous overnight governance deep-dive commissioned by JBailes,
-  2026-07-13.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Origin:** Governance arc Part 3 (commissioned 2026-07-13; refreshed 2026-12-11 for shipped controls and Go-module ownership).
+- **Arc companions:** [`governance-attestable-enforcement.md`](governance-attestable-enforcement.md) (Part 1), [`governance-policy-surface-and-posture.md`](governance-policy-surface-and-posture.md) (Part 2).
+- **Builds on:** [`mtls-client-identity.md`](../done/mtls-client-identity.md), [`tiered-llm-p8-thinclient-mtls.md`](../done/tiered-llm-p8-thinclient-mtls.md), [`cred-vault-consolidation.md`](../done/cred-vault-consolidation.md), [`auditable-worm-audit-store.md`](../done/auditable-worm-audit-store.md).
 - **Charter roles:** Enforce / Classify-Score / Gate-Promote.
-- **Builds on:** shipped mTLS client identity
-  ([mtls-client-identity](../done/mtls-client-identity.md)), the credential vault
-  ([cred-vault-consolidation](../done/cred-vault-consolidation.md)), and the WORM
-  structured actor model
-  ([auditable-worm-audit-store](../done/auditable-worm-audit-store.md) §1).
 
-## Thesis
+## Current codebase baseline (what already shipped)
 
-Parts 1 and 2 make enforcement attestable and posture coherent, but a chained
-verdict row is only as meaningful as its `actor`, and a policy is only as
-meaningful as the code it lets run. Both ends are currently soft:
+Two parts of the original 2026-07-13 specification have already landed in the codebase and must not be rebuilt:
 
-**Identity.** aimee has real transport attestation, UDS peercred → `uid:<n>`,
-mTLS → `cert:<CN>` (server-applied prefix, sanitized charset), webchat →
-`webuser:<name>`, but the *agent* layer above it collapses:
+1. **Authenticated hook channel (original C5 — shipped).** `src/hook_session_token.c`, `src/headers/hook_session_token.h`, `src/cli_session_start.c`, `src/cli_main.c`, and `src/server/server.c` mint, store, present, verify, and revoke session-scoped `hook_token` values bound to `(session_id, client, principal)`, covered by `src/tests/test_hook_session_token.c`.
+2. **Core artifact integrity verification (partial original C4 — shipped).** `src/artifact_trust.c`, `src/headers/artifact_trust.h`, and `src/tests/test_artifact_trust.c` implement content-digest/approval verification wired into project skills (`src/modules/skills/skill.c`), MCP plugin manifests (`src/modules/protocols/mcp/mcp_client_registry.c`), roundtable presets (`src/modules/roundtable/roundtable_preset.c`), and custom workflow blocks (`src/modules/workflows/wfe_custom.c`).
 
-- delegates and autonomous runs fall back to the **shared server principal**
-  (`docs/SECURITY.md` principal model; delegate launches resolve vault creds as
-  the server, not as themselves);
-- a networked bearer client is **anonymous** (all-or-nothing server principal,
-  pre-mTLS TOFU);
-- the governed-action audit actor is just the coarse role `primary|delegate`
-  (`src/modules/guardrails/guardrails_action_audit.c:119`);
-- cross-client memory scoping trusts an **unauthenticated env var**
-  (`AIMEE_HOOK_CLIENT`), a load-bearing boundary the memory-interception
-  close-out explicitly flagged for multi-principal use.
+## Remaining gaps
 
-So a chain row can prove *a delegate* did something, but not *which* delegate,
-on *whose behalf*, with *which* granted capabilities, the exact identity-abuse
-surface OWASP files as ASI03, and the layer the whole industry spent 2025–26
-building (per-agent principals as first-class IAM citizens, delegation expressed
-as nested actor claims, org-wide agent registries with ownership and lifecycle).
-aimee needs no new cryptography for this. The substrate exists; the identities
-just aren't minted, propagated, or required.
+The agent-identity and organizational-trust layer above transport authentication remains incomplete:
 
-**Artifact trust.** Plugins load from a `.aimee-plugin` manifest with **no
-signature, checksum, or pinning**; skills (`skills/*/SKILL.md`), ensemble
-templates (`ensemble_templates/*.json`), and saved workflow definitions execute
-equally unsigned. These artifacts steer agents that hold credentials and run
-default-on autonomous pipelines: they are the supply chain (ASI04), and today it
-is entirely trust-on-nothing. (Contrast: the vault refuses plaintext key writes
-over unattested transport. The *credential* chain is hardened while the *code*
-chain is open.)
+1. **Coarse delegate/autonomous principals (C1).** Delegates and autonomous trigger/workflow runs still resolve Vault credentials and emit action audit rows under the shared server principal or coarse `primary|delegate` role rather than distinct per-agent principals.
+2. **No server-assembled delegation chain (C2).** Audit rows cannot prove *who* ultimately authorized a sub-delegate's action across hops (`operator -> session -> delegate -> sub-delegate`).
+3. **No unified fleet registry (C3).** There is no single queryable inventory of armed workflows/triggers, registered delegates, hooked clients, and configured MCP/ingress clients, nor a check flagging gateway traffic from unhooked harnesses.
+4. **Artifact trust policy and operator signing UX remain C-local and partial (C4 residual).** While `src/artifact_trust.c` verifies digests/approvals, there is no Go-owned trust-key policy in `server-go/modules/governance`, no `aimee artifact sign <path>` CLI verb for Ed25519 signing under `hardened` posture, and no unified WORM `artifact.load` / `artifact.approve` evidence across all executable artifact classes.
 
-## Deltas
+## Module Doctrine ownership
+
+- **Go `governance`** (`server-go/modules/governance`) owns organizational trust-key policy, fleet registry queries/decision-record binding, and `hardened`-profile artifact signature requirements (optional module; core fail-closed enforcement remains intact when absent).
+- **Go `delegates`** (`server-go/modules/delegates`) owns per-invocation delegate principal minting and delegation-chain propagation over the event bus.
+- **Go `execution-policy`** (`server-go/modules/execution-policy`, principal `17`) evaluates per-agent principal and delegation-chain constraints at the action boundary.
+- **Core `vault`** (`src/modules/vault/`) owns per-principal capability/grant enforcement (`delegate:<name>` prefix grants) and Ed25519 signing key custody.
+- **Core `audit`** (`src/modules/audit/`) persists bounded, non-content WORM rows carrying `actor.principal_id` and `on_behalf_of`.
+
+## Remaining deliverables
 
 ### C1: Per-agent principals
 
-Mint a distinct principal at every delegate/autonomous launch:
-`delegate:<name>:<job-id>` (charset per the existing CN sanitizer), carried in
-the launch context and used (instead of the server principal) for:
+Mint a distinct principal at every delegate and autonomous launch:
 
-- vault credential resolution (the existing `resolve_token` precedence gains a
-  per-principal step; grants stay scoped, so "which delegates may touch the
-  forge token" becomes a vault capability question);
-- the WORM actor `principal_id` and lifecycle events;
-- scope-bound bearers for anything the delegate calls back (the
-  `scope:<kind>:<id>:<secret>` kind already exists, reuse it as the delegate's
-  session credential instead of an ambient server bearer).
+- Delegates: `delegate:<name>:<job-id>` (sanitized per the existing CN charset).
+- Autonomous trigger/workflow runs: `system:trigger:<rule>` or `system:workflow:<run-id>`.
 
-Autonomous runs get `system:trigger:<rule>` principals so "the watch-dir
-pipeline did X" is distinguishable from "the operator's session did X".
+Carry the minted principal in the server-side launch context (never agent-supplied) and use it for:
 
-### C2: Delegation chains in the audit actor
+- **Vault credential resolution:** attach stable Vault grants to `delegate:<name>` (avoiding per-job Vault entry explosion) while recording the full `delegate:<name>:<job-id>` in audit rows.
+- **Scope-bound callbacks:** issue `scope:<kind>:<id>:<secret>` session credentials rather than ambient server bearers.
+- **WORM attribution:** populate `actor.principal_id` on every governed-action and lifecycle row.
 
-A verdict row answers "who ultimately authorized this" by carrying the chain,
-not just the leaf: extend the audit actor with `on_behalf_of`, an ordered list
-assembled **server-side at dispatch** (never self-reported by the agent), e.g.
-`operator uid:1000 → primary session S → delegate:reviewer:J42`. This mirrors
-the nested-actor-claim pattern from token-exchange without new token formats:
-the server already knows every hop because it launched every hop. Sub-delegate
-dispatch appends; depth is bounded by the existing delegation limits. Rows stay
-within the 16 KB detail budget (principals are short ids).
+### C2: Server-assembled delegation chains (`on_behalf_of`)
 
-### C3: Fleet registry: no shadow agents
+Extend the WORM audit actor metadata with a bounded, server-assembled `on_behalf_of` list (e.g., `uid:1000 -> session:S -> delegate:reviewer:J42 -> delegate:verifier:J43`), appended at dispatch by the server/`delegates` module and capped by existing delegation-depth limits within the WORM detail size budget. Agent-supplied actor claims are ignored.
 
-One queryable inventory of everything that can act, so the *absence* of
-governance is visible:
+### C3: Fleet registry (visibility against shadow agents)
 
-- **armed workflows + trigger rules** (source, mode, workspace, last fire);
-- **registered delegates** (toolset, backend local/docker, credentials granted);
-- **hooked clients**: session-start already POSTs to the server; register
-  `{client, host, session, hook version}` so "which harnesses are actually
-  mediated" is a query, and an agent acting through the gateway *without*
-  registered hooks is flaggable (the observability answer to the un-mediated
-  channel, which runtime policy explicitly does not chase);
-- **configured MCP servers / ingress clients** per config.
+Provide one queryable read model (surfaced via `/v1/audit/activity` or `/v1/governance/fleet` and `aimee` CLI, coordinated with [`operator-audit-activity-residual.md`](operator-audit-activity-residual.md)) covering:
 
-Surface it through the pending
-[operator-audit-activity-surface](operator-audit-activity-residual.md) rendering
-work. Registry mutations (new trigger rule, new delegate, new plugin) write
-chain rows, and (for autonomous sources) require a `decision_log` entry naming
-the owner, tying fleet membership to the shipped decision-record machinery. The
-registry answers OWASP ASI10's first question: *how would you know a rogue agent
-exists?*
+- armed workflows and trigger rules (source, mode, workspace, owner decision record, last fire);
+- registered delegates (toolset, container/local backend, Vault capability grants);
+- hooked clients (heartbeat-registered from `session-start`, flagging gateway traffic without an active hooked session);
+- configured MCP servers and ingress clients.
 
-### C4: Signed executable artifacts
+Require a linked decision record (`decision_log`) naming an accountable owner before arming an autonomous trigger rule, and emit WORM rows on registry mutations.
 
-Content-hash manifests + signatures for the four artifact classes (plugins,
-skills, ensemble templates, saved workflow definitions):
+### C4 residual: Signed artifact trust policy and `aimee artifact sign`
 
-- **Manifest**: per-artifact `sha256` over a canonical file list; the loader
-  computes and compares before use. Cheap, no key infrastructure, catches drift.
-- **Pinning (`standard` profile)**: first load TOFU-pins the hash (the pattern
-  aimee already uses for cert pinning + bearer enrollment); a changed hash
-  refuses to load until an operator re-approves (webchat gate), which re-pins
-  and writes an `artifact.approve` chain row.
-- **Signatures (`hardened` profile)**: artifacts must carry an ed25519 signature
-  from a key in the operator's trust set (reuse the anchor-key machinery from
-  Part 1 A4); unsigned artifacts refuse to load. Signing is one CLI verb
-  (`aimee artifact sign <path>`), so first-party artifacts cost nothing extra.
-- Load-time verdicts (`artifact.load` allow/deny) are chain rows either way.
+Build on `src/artifact_trust.c` and Vault signing custody:
 
-### C5: Authenticate the hook channel
-
-Replace trust-the-env with a minted secret: session-start returns a
-session-scoped token; subsequent hook invocations present it; the server binds
-`{client, session, principal}` to that token. Closes the flagged
-`AIMEE_HOOK_CLIENT` spoof (one session claiming another client's scope) with
-plumbing that already exists at both ends (session-start POST, hook → server
-report path). Unauthenticated hook calls degrade to an untrusted default scope
-under `standard`, refused under `hardened`.
-
-## Sequencing
-
-C1 → C2 (chains need per-agent principals to be worth recording); C3 and C4 are
-independent of both and of each other; C5 is independent and small. Suggested
-order: C5, C1, C2, C3, C4, cheapest trust fix first, registry before signing so
-the inventory exists before it is enforced against.
+- Add `aimee artifact sign <path>` using a Vault-custodied Ed25519 key in the operator's trust set.
+- Under `standard` posture, require verified hash pinning / operator approval (`artifact.approve` WORM row); under `hardened` posture, require valid Ed25519 signatures verified against the Go `governance` trust set, refusing unsigned artifacts closed.
+- Emit `artifact.load` (allow/deny) WORM rows for skills, plugins, roundtable templates, and workflow definitions/blocks.
 
 ## Non-goals
 
-- **OS-level sandboxing of delegates** (seccomp/MAC/VM). Worktree + optional
-  docker backend remain the isolation story; same-UID compromise stays a
-  documented non-goal per `docs/SECURITY.md`. A hardened-profile "docker backend
-  required for autonomous delegates" default is a one-line follow-up to Part 2's
-  table, not new machinery here.
-- **External identity federation** (SPIFFE/OIDC issuance for aimee agents).
-  The principal model stays aimee-internal; federation is a future bridge, and
-  the C1 naming scheme is chosen so it maps cleanly onto a SPIFFE path later.
-- **Signing third-party marketplace distribution.** C4 protects *this
-  deployment's* artifact integrity; a distribution/marketplace trust model is
-  out of scope.
-- **Behavioral trust scoring of agents.** Registry + identity first; reputation
-  is speculative until the substrate exists.
+- Replacing `src/hook_session_token.c` (already shipped).
+- External SPIFFE/OIDC issuance for ephemeral delegate jobs (the `delegate:<name>:<job-id>` naming is chosen to map cleanly to SPIFFE later).
+- Third-party marketplace distribution signing or behavioral reputation scoring.
 
-## Risks / honest limits
+## Acceptance criteria
 
-- **Principal explosion**: per-job delegate principals are high-cardinality,
-the vault grants attach to the `delegate:<name>` prefix (stable), while the
-  `:<job-id>` suffix exists only in audit rows; no per-job vault entries.
-- **TOFU is TOFU**: C4's `standard` tier trusts first load. That is the same
-  explicit tradeoff as the existing cert-pinning TOFU, and `hardened` closes it.
-- **Registry freshness**: hooked-client rows are heartbeat-based
-  (session-start/session-end); a crashed harness lingers until expiry. The
-  registry is an inventory, not liveness truth.
-- **C5 rollout**: old clients without the token must keep working during the
-  window (`observe`/`standard` degrade path above) or every fleet upgrade
-  becomes a flag day.
-
-## Tests
-
-- C1: delegate launch mints the principal; vault resolution honors per-principal
-  grants (denied grant → no credential, chain row says which principal); WORM
-  rows carry it.
-- C2: operator→primary→delegate→sub-delegate produces a 4-hop `on_behalf_of`;
-  chain is server-assembled (an agent-supplied claim is ignored).
-- C3: new trigger rule without a decision record is rejected; registry lists all
-  four actor classes; unregistered-hook gateway traffic is flagged.
-- C4: modified plugin refuses to load under `standard` until re-approved
-  (re-pin + chain row); unsigned artifact refused under `hardened`; signed one
-  loads with an `artifact.load` allow row.
-- C5: spoofed `AIMEE_HOOK_CLIENT` with a mismatched token lands in untrusted
-  scope (`standard`) / refused (`hardened`); token-less legacy client works in
-  `observe`.
+- **C1:** Launching a delegate mints `delegate:<name>:<job-id>`; Vault denies credentials not granted to `delegate:<name>` and emits a WORM row naming the exact delegate principal; autonomous trigger runs emit `system:trigger:<rule>`.
+- **C2:** A 4-hop `operator -> session -> delegate -> sub-delegate` chain produces an ordered 4-hop `on_behalf_of` in WORM; synthetic agent-supplied `on_behalf_of` fields are ignored/rejected.
+- **C3:** Arming an autonomous trigger without an owner decision record is rejected; fleet registry lists all four actor classes; gateway traffic from an unhooked client is explicitly flagged.
+- **C4 residual:** `aimee artifact sign` signs a skill/plugin/template/workflow; tampering invalidates verification; `hardened` posture refuses unsigned artifacts and records `artifact.load` allow/deny WORM rows.

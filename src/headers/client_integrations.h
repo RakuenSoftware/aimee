@@ -4,6 +4,7 @@
 #include <stddef.h> /* size_t */
 
 void ensure_client_integrations(void);
+void ensure_client_integrations_if_needed(void);
 
 /* Register a probe the client-setup path calls once to decide whether the
  * sub-agent ban should be materialized: returns 1 if usable delegates exist, 0

@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "992450d562c4f31c396f60160a9e93fc82b35967ac47be5d25902407bfad16d2"
+          "sha256": "2ab7f3fd8cad0ec6f9391a1ccc2c65bffa814af01d97096dae4918e960688b20"
         }
       ]
     },
@@ -299,7 +299,7 @@
       "files": [
         {
           "path": "Dockerfile",
-          "sha256": "67b6af359ce51fba8593e54e4bf1bc5cc3cedd0eeb51ff62a13fcaf7a5db7946"
+          "sha256": "336a5d19dc6d9f6e077f90e5599436c3e642ebcfd2988eea014ec4b70ce52aa6"
         },
         {
           "path": "Dockerfile.authority-bootstrap",
@@ -331,7 +331,7 @@
         },
         {
           "path": "Dockerfile.server",
-          "sha256": "67b6af359ce51fba8593e54e4bf1bc5cc3cedd0eeb51ff62a13fcaf7a5db7946"
+          "sha256": "336a5d19dc6d9f6e077f90e5599436c3e642ebcfd2988eea014ec4b70ce52aa6"
         },
         {
           "path": "Dockerfile.status-authority",

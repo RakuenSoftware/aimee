@@ -5,6 +5,7 @@
 #include "kb_http_ws.h"
 #include "kb_http_jobs.h"
 #include "log.h"
+#include <ouroboros/connection/ws.h>
 
 #include <errno.h>
 #include <poll.h>
@@ -22,45 +23,9 @@
 
 extern void write_all(int fd, const char *buf, int len);
 
-#define WS_GUID "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-
-/* ── handshake ───────────────────────────────────────────────────────────── */
-
-static int header_value(const char *buf, const char *name, char *out, size_t cap)
-{
-   /* Case-insensitive header lookup on a CRLF-delimited request buffer. */
-   size_t nlen = strlen(name);
-   const char *p = buf;
-   while ((p = strstr(p, "\r\n")) != NULL)
-   {
-      p += 2;
-      if (strncasecmp(p, name, nlen) == 0 && p[nlen] == ':')
-      {
-         const char *v = p + nlen + 1;
-         while (*v == ' ')
-            v++;
-         const char *end = strpbrk(v, "\r\n");
-         size_t len = end ? (size_t)(end - v) : strlen(v);
-         if (len >= cap)
-            len = cap - 1;
-         memcpy(out, v, len);
-         out[len] = '\0';
-         return 1;
-      }
-   }
-   return 0;
-}
-
 int kb_ws_is_upgrade(const char *req_buf)
 {
-   if (!req_buf)
-      return 0;
-   char up[64] = {0}, key[128] = {0};
-   if (!header_value(req_buf, "Upgrade", up, sizeof(up)))
-      return 0;
-   if (strcasecmp(up, "websocket") != 0)
-      return 0;
-   return header_value(req_buf, "Sec-WebSocket-Key", key, sizeof(key));
+   return ouro_ws_is_upgrade(req_buf);
 }
 
 int kb_ws_is_ws_path(const char *clean_path)
@@ -80,144 +45,17 @@ int kb_ws_is_ws_path(const char *clean_path)
 
 int kb_ws_handshake(int fd, const char *req_buf)
 {
-   char key[128] = {0};
-   if (!header_value(req_buf, "Sec-WebSocket-Key", key, sizeof(key)))
-      return -1;
-
-   char concat[256];
-   int cn = snprintf(concat, sizeof(concat), "%s%s", key, WS_GUID);
-   unsigned char sha[SHA_DIGEST_LENGTH];
-   SHA1((const unsigned char *)concat, (size_t)cn, sha);
-   char accept[64] = {0};
-   EVP_EncodeBlock((unsigned char *)accept, sha, SHA_DIGEST_LENGTH);
-
-   char resp[256];
-   int rn = snprintf(resp, sizeof(resp),
-                     "HTTP/1.1 101 Switching Protocols\r\n"
-                     "Upgrade: websocket\r\n"
-                     "Connection: Upgrade\r\n"
-                     "Sec-WebSocket-Accept: %s\r\n\r\n",
-                     accept);
-   write_all(fd, resp, rn);
-   return 0;
+   return ouro_ws_handshake(fd, req_buf);
 }
 
-/* ── framing ─────────────────────────────────────────────────────────────── */
-
-static pthread_mutex_t g_write_mtx = PTHREAD_MUTEX_INITIALIZER;
-
-/* Send one unmasked frame (FIN set). opcode 0x1=text, 0x8=close, 0xA=pong. */
 static int ws_send(int fd, unsigned char opcode, const char *payload, size_t len)
 {
-   unsigned char hdr[10];
-   size_t h = 0;
-   hdr[0] = (unsigned char)(0x80 | opcode);
-   if (len < 126)
-   {
-      hdr[1] = (unsigned char)len;
-      h = 2;
-   }
-   else if (len < 65536)
-   {
-      hdr[1] = 126;
-      hdr[2] = (unsigned char)((len >> 8) & 0xff);
-      hdr[3] = (unsigned char)(len & 0xff);
-      h = 4;
-   }
-   else
-   {
-      hdr[1] = 127;
-      for (int i = 0; i < 8; i++)
-         hdr[2 + i] = (unsigned char)((len >> (8 * (7 - i))) & 0xff);
-      h = 10;
-   }
-   pthread_mutex_lock(&g_write_mtx);
-   write_all(fd, (const char *)hdr, (int)h);
-   if (len > 0)
-      write_all(fd, payload, (int)len);
-   pthread_mutex_unlock(&g_write_mtx);
-   return 0;
+   return ouro_ws_send(fd, opcode, payload, len);
 }
 
-static int read_n(int fd, unsigned char *buf, size_t n)
-{
-   size_t got = 0;
-   while (got < n)
-   {
-      ssize_t r = read(fd, buf + got, n - got);
-      if (r <= 0)
-         return 0;
-      got += (size_t)r;
-   }
-   return 1;
-}
-
-/* Read one client frame. Returns: >0 payload length (text/binary, NUL-term'd
- * in out), 0 on close/eof, -1 on error, -2 on poll timeout or ping handled. */
 static int ws_recv(int fd, char *out, int cap, int timeout_ms)
 {
-   struct pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
-   int pr = poll(&pfd, 1, timeout_ms);
-   if (pr == 0)
-      return -2; /* timeout */
-   if (pr < 0)
-      return -1;
-
-   unsigned char h[2];
-   if (!read_n(fd, h, 2))
-      return 0;
-   unsigned char opcode = h[0] & 0x0f;
-   int masked = (h[1] & 0x80) != 0;
-   uint64_t len = h[1] & 0x7f;
-   if (len == 126)
-   {
-      unsigned char e[2];
-      if (!read_n(fd, e, 2))
-         return 0;
-      len = ((uint64_t)e[0] << 8) | e[1];
-   }
-   else if (len == 127)
-   {
-      unsigned char e[8];
-      if (!read_n(fd, e, 8))
-         return 0;
-      len = 0;
-      for (int i = 0; i < 8; i++)
-         len = (len << 8) | e[i];
-   }
-   unsigned char mask[4] = {0};
-   if (masked && !read_n(fd, mask, 4))
-      return 0;
-
-   if (len > (uint64_t)(cap - 1))
-   {
-      /* Oversized control/data frame: drain and treat as error. */
-      unsigned char drop[512];
-      uint64_t rem = len;
-      while (rem > 0)
-      {
-         size_t chunk = rem < sizeof(drop) ? (size_t)rem : sizeof(drop);
-         if (!read_n(fd, drop, chunk))
-            return 0;
-         rem -= chunk;
-      }
-      return -1;
-   }
-   if (len > 0 && !read_n(fd, (unsigned char *)out, (size_t)len))
-      return 0;
-   if (masked)
-      for (uint64_t i = 0; i < len; i++)
-         out[i] ^= mask[i % 4];
-   out[len] = '\0';
-
-   if (opcode == 0x8) /* close */
-      return 0;
-   if (opcode == 0x9) /* ping → pong */
-   {
-      ws_send(fd, 0xA, out, (size_t)len);
-      return -2;
-   }
-   return (int)len; /* text/binary */
+   return ouro_ws_recv(fd, out, cap, timeout_ms);
 }
 
 /* ── /v1/events: invalidation subscriber registry ───────────────────────── */

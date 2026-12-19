@@ -129,9 +129,14 @@ def main():
                       status == 200 and result.get('status') == 'ok', http_status=status)
                 status, result = request('get', dict(id=str(result['id'])))
                 memory = result.get('memory', {})
-                check(role + ' ' + label + ' memory holds an opaque locator without raw PII',
-                      status == 200 and '[[vault:v1:' in memory.get('content', '') and
-                      value not in json.dumps(memory, ensure_ascii=False))
+                if role == 'server':
+                    check(role + ' ' + label + ' memory resolves for its authorized owner without vault locators',
+                          status == 200 and value in memory.get('content', '') and
+                          '[[vault:v1:' not in json.dumps(memory, ensure_ascii=False))
+                else:
+                    check(role + ' ' + label + ' memory holds an opaque locator without raw PII',
+                          status == 200 and '[[vault:v1:' in memory.get('content', '') and
+                          value not in json.dumps(memory, ensure_ascii=False))
             if role == 'server':
                 status, screened = typed.server_request(stack, '/v1/commands/memory.screen_content',
                                                        dict(content=values[0][1]))
