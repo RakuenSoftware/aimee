@@ -152,6 +152,19 @@ int main(void)
               "pre-Bar Baz Pull Request-side",
               &safe) &&
           !safe);
+   /* Capitalized function words never start a person name: ordinary prose such
+    * as project/service names after "The" must stay searchable plaintext. */
+   assert(!vault_content_protect_text("The Zephyrine cluster uses port 47391.", &safe) && !safe);
+   assert(!vault_content_protect_text("The Pakifidium gateway terminates TLS.", &safe) && !safe);
+   assert(
+       !vault_content_protect_text("Our Gateway relays logs. This Service is internal.", &safe) &&
+       !safe);
+   /* ...but a real name after a function word is still protected. */
+   assert(!vault_content_protect_text("The Patricia Rivera account", &safe) && safe);
+   assert(strncmp(safe, "The [[vault:v1:", 15) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
    assert(!vault_content_protect_text("GitHub Patricia Rivera", &safe) && safe);
    assert(strncmp(safe, "GitHub [[vault:v1:", 18) == 0);
    check_custody("Patricia Rivera", safe);

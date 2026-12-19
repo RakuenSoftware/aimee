@@ -176,6 +176,35 @@ static int valid_name_bounds(const char *text, size_t n, size_t a, size_t b)
    }
    return 1;
 }
+/* Pattern 9 must not treat a sentence-initial or otherwise capitalized function
+ * word as the first token of a person name: "The Zephyrine cluster", "Our
+ * Gateway" and "This Service" are ordinary prose, not names. Vaulting them hid
+ * the following word from lexical search, embeddings and extraction (memory
+ * search for "Zephyrine" could never match). Rejecting the span here lets the
+ * scan retry from the next word, so "The Patricia Rivera" still vaults
+ * "Patricia Rivera". */
+static int name_function_word(const char *word, size_t n)
+{
+   static const char *words[] = {
+       "A",     "About",  "After", "All",  "Also",  "An",    "And",  "Any",   "As",    "At",
+       "Be",    "Before", "But",   "By",   "Each",  "Every", "For",  "From",  "He",    "Her",
+       "His",   "How",    "I",     "If",   "In",    "Into",  "Is",   "It",    "Its",   "My",
+       "New",   "No",     "Not",   "Note", "Of",    "On",    "Or",   "Our",   "See",   "She",
+       "Since", "So",     "Some",  "That", "The",   "Their", "Then", "There", "These", "They",
+       "This",  "Those",  "To",    "Use",  "Using", "We",    "What", "When",  "Where", "Which",
+       "While", "Who",    "Why",   "With", "You",   "Your"};
+   for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); ++i)
+      if (strlen(words[i]) == n && !memcmp(words[i], word, n))
+         return 1;
+   return 0;
+}
+static int name_starts_with_function_word(const char *text, size_t a, size_t b)
+{
+   size_t end = a;
+   while (end < b && isalpha((unsigned char)text[end]))
+      ++end;
+   return name_function_word(text + a, end - a);
+}
 static int intake_principal(char out[VAULT_PRINCIPAL_MAX])
 {
    /* The KB owns verifier/scope resolution independently of the Server TLS
@@ -373,7 +402,8 @@ int vault_content_protect_text(const char *text, char **safe)
                        (text[a] == '+' || separated);
             }
             if (i == 9)
-               valid = valid && valid_name_bounds(text, n, a, b);
+               valid = valid && valid_name_bounds(text, n, a, b) &&
+                       !name_starts_with_function_word(text, a, b);
             if (valid && (a < first || (a == first && b > end)))
             {
                first = a;
