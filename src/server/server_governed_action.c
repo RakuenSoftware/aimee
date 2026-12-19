@@ -157,7 +157,7 @@ static cJSON *action_evidence_retained(const request_context_t *ctx, void **guar
       if (ingress_preinject_acquire_send_guard(guard) != 0)
          break;
       int rc = aimee_module_commands_dispatch_internal_caller_timeout(
-          "memory.runtime", scope.request, 500, &scope.result);
+          "memory.runtime", scope.request, 2500, &scope.result);
       if (rc == 1 && !strcmp(action_text(scope.result, "status"), "ok"))
       {
          accepted = scope.result;

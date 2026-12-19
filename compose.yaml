@@ -94,6 +94,7 @@ services:
     environment:
       AIMEE_HOME: /var/lib/aimee
       AIMEE_INSTANCE_ROLE: server
+      MALLOC_ARENA_MAX: ${MALLOC_ARENA_MAX:-2}
       AIMEE_MEMORY_RECEIPT_RETENTION: ${AIMEE_MEMORY_RECEIPT_RETENTION:-commitment_only}
       AIMEE_PROVIDER_CONTEXT_LIMITS: ${AIMEE_PROVIDER_CONTEXT_LIMITS:-}
       # Per-instance policy. Persist off here to disable graph fusion.

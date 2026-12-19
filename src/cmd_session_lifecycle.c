@@ -857,8 +857,8 @@ static void session_register_worktrees(const char *client_cwd, const char *sid,
       struct stat ws_st;
       if (stat(config_workspaces(i), &ws_st) != 0 || !S_ISDIR(ws_st.st_mode))
       {
-         LOG_WARN("workspace", "workspace '%s' does not exist, skipping worktree",
-                  config_workspaces(i));
+         LOG_DEBUG("workspace", "workspace '%s' does not exist, skipping worktree",
+                   config_workspaces(i));
          continue;
       }
 

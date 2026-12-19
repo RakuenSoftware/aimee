@@ -2167,6 +2167,11 @@ int main(void)
       assert(st == 200);
       assert(strstr(resp, "\"epoch\":3"));
       assert(strstr(resp, "\"id\":\"r1\""));
+      /* Overflowing the caller's response buffer must fail closed with 502
+       * rather than silently returning truncated JSON under HTTP 200. */
+      char tiny[12];
+      st = server_http_route("GET", "/v1/rules", NULL, 0, tiny, sizeof(tiny));
+      assert(st == 502);
       server_http_set_rules_provider(NULL);
    }
 

@@ -700,9 +700,18 @@ static int collect_one(uint32_t declare_kind, uint32_t declare_stage, uint32_t i
    for (;;)
    {
       response_len = 0;
-      rc = obs_bus_module_call(declare_kind, declare_stage, 0, aimee_module_call_deadline_ns(5000),
-                               request, sizeof request, response, DECL_MAX_RESPONSE, &response_len,
-                               NULL, NULL);
+      rc = obs_bus_module_call_expect(declare_kind, declare_stage, 0,
+                                      aimee_module_call_deadline_ns(5000), request, sizeof request,
+                                      response, DECL_MAX_RESPONSE, &response_len, NULL, NULL,
+                                      OURO_MODULE_CALL_CAPABILITY_ABSENT);
+      if (rc == OURO_MODULE_CALL_CAPABILITY_ABSENT)
+      {
+         /* A module whose bus slot does not implement stage-255 command
+          * discovery simply declares no public commands; do not mark collection
+          * incomplete and retry forever. */
+         free(response);
+         return 0;
+      }
       if (rc != OURO_MODULE_CALL_OK)
       {
          g_collect_incomplete = 1; /* ask this module again on the next refresh */
