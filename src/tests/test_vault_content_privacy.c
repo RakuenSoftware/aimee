@@ -152,6 +152,81 @@ int main(void)
               "pre-Bar Baz Pull Request-side",
               &safe) &&
           !safe);
+   /* Ordinary multi-word proper nouns, headings, technical terms, and
+    * function-word-prefixed runs must stay searchable plaintext. */
+   assert(!vault_content_protect_text("The Zephyrine cluster uses port 47391.", &safe) && !safe);
+   assert(!vault_content_protect_text("The Pakifidium gateway terminates TLS.", &safe) && !safe);
+   assert(
+       !vault_content_protect_text("Our Gateway relays logs. This Service is internal.", &safe) &&
+       !safe);
+   assert(!vault_content_protect_text("Wild Arms 2 clone on PlayStation", &safe) && !safe);
+   assert(!vault_content_protect_text(
+              "Proxmox Backup Server and Linux Kernel updates for Docker Compose", &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Key Findings: Pull Request for Memory Search and Typed Facts", &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Visual Studio Code, Smooth Llm, Ouroboros Ring, Bletchley Park, "
+              "Harvard Computation Laboratory, Read-Only Auto-Merge Self-Hosted",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Grace Period, Grace Shutdown, Claude Code, Claude Opus, Claude Sonnet, Aimee Server",
+              &safe) &&
+          !safe);
+   /* Real person names (after function words, honorifics, or technical words)
+    * remain protected, while trailing non-person words stay plaintext. */
+   assert(!vault_content_protect_text("The Patricia Rivera account", &safe) && safe);
+   assert(strncmp(safe, "The [[vault:v1:", 15) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("The Patricia Rivera Account", &safe) && safe);
+   assert(strncmp(safe, "The [[vault:v1:", 15) == 0 && strstr(safe, "]] Account") != NULL);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("John Smith And Jane Doe", &safe) && safe);
+   assert(strstr(safe, "]] And [[vault:v1:") != NULL && !strstr(safe, "John Smith") &&
+          !strstr(safe, "Jane Doe"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Dr. Zephyrine Krel reviewed the report.", &safe) && safe);
+   assert(strncmp(safe, "Dr. [[vault:v1:", 15) == 0);
+   check_custody("Zephyrine Krel", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Dr Zephyrine Krel reviewed the report.", &safe) && safe);
+   assert(strncmp(safe, "Dr [[vault:v1:", 14) == 0);
+   check_custody("Zephyrine Krel", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Alan Turing works at Bletchley Park.", &safe) && safe);
+   assert(strncmp(safe, "[[vault:v1:", 11) == 0 && strstr(safe, "Bletchley Park") != NULL);
+   check_custody("Alan Turing", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Grace Hopper works at the Harvard Computation Laboratory.",
+                                      &safe) &&
+          safe);
+   assert(strncmp(safe, "[[vault:v1:", 11) == 0 &&
+          strstr(safe, "Harvard Computation Laboratory") != NULL);
+   check_custody("Grace Hopper", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Donald Knuth mentors Luis Trabb Pardo.", &safe) && safe);
+   assert(!strstr(safe, "Donald Knuth") && !strstr(safe, "Luis Trabb Pardo"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Edsger Dijkstra mentors Niklaus Wirth.", &safe) && safe);
+   assert(!strstr(safe, "Edsger Dijkstra") && !strstr(safe, "Niklaus Wirth"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Claude Shannon mentors Marvin Minsky.", &safe) && safe);
+   assert(!strstr(safe, "Claude Shannon") && !strstr(safe, "Marvin Minsky"));
+   free(safe);
+   safe = NULL;
    assert(!vault_content_protect_text("GitHub Patricia Rivera", &safe) && safe);
    assert(strncmp(safe, "GitHub [[vault:v1:", 18) == 0);
    check_custody("Patricia Rivera", safe);
