@@ -91,16 +91,8 @@ static void worm_prune_sealed_archives(const char *seal_dir)
 
 static void worm_maybe_rotate_locked(const char *db_path)
 {
-   unsigned long long threshold = AUDIT_WORM_DEFAULT_ROTATE_BYTES;
-   const char *env = getenv("AIMEE_WORM_ROTATE_BYTES");
-   if (env && env[0])
-   {
-      unsigned long long parsed = strtoull(env, NULL, 10);
-      if (parsed >= 65536ULL)
-         threshold = parsed;
-   }
    struct stat st;
-   if (stat(db_path, &st) != 0 || (unsigned long long)st.st_size < threshold)
+   if (stat(db_path, &st) != 0 || (unsigned long long)st.st_size < AUDIT_WORM_DEFAULT_ROTATE_BYTES)
       return;
    char key_path[1024], seal_dir[1024], sealed[1024] = "";
    ouro_worm_config_t cfg;
