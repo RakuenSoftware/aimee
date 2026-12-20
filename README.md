@@ -164,16 +164,21 @@ Conversations open from the top session tabs. Connect a separately deployed KB i
 shared knowledge is needed.
 
 `compose.server-managed.yaml` lets the browser manage model containers through the host Docker
-socket. Use the standard composition when you want to manage those containers yourself.
+socket. Use the standard composition when you want to manage those containers yourself. On a Linux
+host that already runs a reverse proxy, `install-embedded.sh` installs the embedded browser chat
+and server subset without the full container stack; see
+[Embedded Linux runtime](docs/DEPLOYMENT.md#embedded-linux-runtime).
 Back up each instance's home, Vault, database and audit evidence together before upgrading.
 
 ## Releases
 
-[1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2) is the latest published
-release. This tree is the next release in preparation; the regular release process resolves its
-version from the declared series and existing tags, and a human approves it. Its largest change is
-that memory moved out of the application image, so read
-[Upgrading](docs/UPGRADING.md#upgrade-from-102) before starting it on an existing deployment.
+[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2) is the latest published
+release. This tree prepares **1.3.0** ([release notes](docs/releases/v1.3.0/RELEASE_NOTES.md));
+the release process resolves its version from the declared series and existing tags, and a human
+approves it. Existing 1.2.x deployments upgrade in place
+([Upgrade from 1.2.x](docs/UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x deployments require a
+clean install ([1.2.0 notes](docs/releases/v1.2.0/RELEASE_NOTES.md)), and 1.0.2 deployments moving
+across the memory-boundary split follow [Upgrade from 1.0.2](docs/UPGRADING.md#upgrade-from-102).
 Plugin versions remain independent of the application version.
 
 Use [What's new](docs/WHATS_NEW.md) for the release scope and history,

@@ -1,5 +1,50 @@
 # Upgrading
 
+## Upgrade from 1.2.x
+
+Existing 1.2.0, 1.2.1, and 1.2.2 Server and KB deployments upgrade to 1.3.0 in place on their
+existing volumes. No data wipe runs, and stored memory, Vault custody, PostgreSQL state, and
+Qdrant vectors stay intact.
+
+### What changes
+
+- **Compose defaults harden storage and memory.** `compose.yaml` and `compose.kb.yaml` add
+  json-file log rotation (`50m` x `3` files) to every service, set `MALLOC_ARENA_MAX=2` on the
+  application service to cap glibc arena RSS growth, and pass `AIMEE_MEMORY_TYPED_FACTS`,
+  `SYNTHESIS_MODEL`, and `SYNTHESIS_ENDPOINT` to `aimee-memory-init`.
+- **Plain restarts handle synthesis model swaps.** With the updated Compose files, changing
+  `SYNTHESIS_MODEL` or `SYNTHESIS_ENDPOINT` and running `docker compose up -d` re-provisions the
+  processing worker without manual steps or cascade retraction of historical extracted facts.
+- **Raw turn dumping is off by default.** Whole-session chatlog synthesis replaces raw
+  per-turn episode dumping as the default path.
+- **Embedder and synthesis locks stay compatible.** Synthesis (`b10219`) and embedder images are
+  unchanged from 1.2.2, so existing vector spaces continue without re-embedding.
+
+### Procedure
+
+Run this once per instance (Server and KB separately, each in its own Compose project):
+
+1. **Back up** the application home, Vault, PostgreSQL, workspaces, and audit evidence as a
+   matched set, and record the running 1.2.x image digests.
+2. **Update the Compose files** (`compose.yaml` or `compose.kb.yaml`) from the 1.3.0 checkout so
+   log caps, `MALLOC_ARENA_MAX`, and `aimee-memory-init` synthesis variables apply. Keep your
+   existing environment file and LUKS overlay if used.
+3. **Pull and restart** on the same project and volumes:
+
+   ```sh
+   docker compose -p <project> -f compose.yaml pull
+   docker compose -p <project> -f compose.yaml up -d
+   ```
+
+4. **Verify readiness.** Confirm `GET /v1/ready` returns `"ready": true` on Server (or
+   `GET /v1/health` reports `memory_ready: true` on KB).
+5. **Refresh client plugins if you use OpenCode.** Run `aimee install` (or reinstall the updated
+   `aimee` thin client) so `~/.config/opencode/plugins/aimee-worktrees.js` picks up the async v2
+   plugin and mid-turn yield hooks.
+
+If you are upgrading from 1.1.x, follow the clean-install path in the
+[1.2.0 release notes](releases/v1.2.0/RELEASE_NOTES.md) instead.
+
 ## Upgrade from 1.0.2
 
 This section covers an existing 1.0.x Server or KB moving to 1.1.0. The

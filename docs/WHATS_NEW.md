@@ -1,5 +1,15 @@
 # What's new
 
+## 1.3.0: embedded Linux runtime, live SSE streaming, typed-fact memory, and Gemini mid-turn steering
+
+An in-place upgrade from 1.2.x. This release adds the `aimee-embedded` Linux deployment profile
+and `install-embedded.sh` installer, incremental SSE streaming and expanded OpenAI/Anthropic API
+parity, typed-fact memory extraction with project-scoped recall isolation (`aims-db@879e90c`),
+online WORM audit rotation and storage caps, and mid-turn yield with per-session `agy --resume`
+for OpenCode and Gemini headless sessions. See the
+[1.3.0 release notes](releases/v1.3.0/RELEASE_NOTES.md) and
+[Upgrade from 1.2.x](UPGRADING.md#upgrade-from-12x).
+
 ## After 1.2.0
 
 - **The dashboard's administrator can save the memory backend.** The browser forwarded

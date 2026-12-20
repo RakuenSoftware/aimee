@@ -78,6 +78,6 @@
     "src/tests/test_workspace.c": 1,
     "src/tests/test_workspace_migration.c": 1,
     "src/tests/test_workspace_mirror.c": 3,
-    "src/tests/test_workspace_turn.c": 37
+    "src/tests/test_workspace_turn.c": 35
   }
 }
