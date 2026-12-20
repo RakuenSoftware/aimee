@@ -601,7 +601,7 @@ func (s *server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 				fmt.Fprintf(w, `{"error":"authentication required"}`)
 				return
 			}
-			http.Redirect(w, r, "/login", http.StatusFound)
+			http.Redirect(w, r, s.cfg.withBasePath("/login"), http.StatusFound)
 			return
 		}
 		// Carry the validated username so handlers can scope persistence
