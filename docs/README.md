@@ -5,7 +5,7 @@ Start here:
 | If you want to… | Read |
 | --- | --- |
 | install aimee | [Quickstart](QUICKSTART.md) |
-| deploy or upgrade services | [Deployment](DEPLOYMENT.md) and [upgrading](UPGRADING.md) |
+| deploy or upgrade services | [Deployment](DEPLOYMENT.md) (including [embedded Linux](DEPLOYMENT.md#embedded-linux-runtime)) and [upgrading](UPGRADING.md) |
 | use the CLI and browser | [Manual](../MANUAL.md) |
 | understand Server versus KB | [Server and KB](SERVER_AND_KB.md) |
 | understand the system | [Architecture](ARCHITECTURE.md) |
@@ -32,11 +32,12 @@ Start here:
 ## Current baseline
 
 The latest published application release is
-[1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2). The current tree is the next
-release; its largest change moves memory out of the application image, and
-[Upgrading](UPGRADING.md#upgrade-from-102) describes the move. The 1.0.1 release prepared
-[five signed native-memory model bundles](releases/v1.0.1/README.md) and their installation
-documentation. The intended 0.3.0 release shipped on 2026-08-04.
+[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2). The current tree prepares
+**1.3.0** ([release notes](releases/v1.3.0/RELEASE_NOTES.md)), which upgrades 1.2.x deployments in
+place ([Upgrading](UPGRADING.md#upgrade-from-12x)). Earlier 1.0.2 deployments moving across the
+memory-boundary split follow [Upgrade from 1.0.2](UPGRADING.md#upgrade-from-102). The 1.0.1
+release prepared [five signed native-memory model bundles](releases/v1.0.1/README.md) and their
+installation documentation. The intended 0.3.0 release shipped on 2026-08-04.
 Integration work and open PRs can be newer than the release images; each guide identifies that
 boundary where it matters. Start with [What's new](WHATS_NEW.md) and [Feature status](STATUS.md).
 

@@ -119,6 +119,67 @@ scripts/compose-local.sh -f compose.yaml -f compose.luks.yaml up -d
 Keep the same overlays for subsequent Compose commands. For browser-managed Server models,
 use `-f compose.server-managed.yaml -f compose.luks.yaml`.
 
+## Embedded Linux runtime
+
+Use the embedded deployment profile when a Linux host already runs a reverse proxy and needs
+Aimee's browser chat and local server runtime hooked up to a full Aimee authority, without the
+full container stack.
+
+`install-embedded.sh` installs the embedded subset as a native Linux systemd service
+(`aimee-embedded.service`) and omits full-container tools (`code-server`, `aimee-wfe`,
+`aimee-delegate-egress`, `aimee-forwarder`, `aimee-kb*`, `ast-grep`, `gh`, workflows, and
+roundtables).
+
+```bash
+# Install from the published OCI image and hook up to an upstream Aimee server:
+sudo ./install-embedded.sh install \
+  --from-image ghcr.io/rakuensoftware/aimee:latest \
+  --upstream-url https://aimee.example.internal:8743
+
+# Inspect service state, embedded config, and client mTLS posture:
+./install-embedded.sh status --json
+```
+
+Subcommands:
+
+- **`install`** extracts or stages the embedded binaries, writes `/etc/default/aimee-embedded` and
+  `aimee-embedded.service`, and runs hookup when `--upstream-url` is provided.
+- **`hookup`** enrolls or updates the local thin-client mTLS profile and upstream metadata against
+  a local or remote full Aimee authority. Pass `--invitation-stdin` (or `aimee remote set
+  --token-stdin`) to keep enrollment tokens out of command arguments and environment variables.
+- **`status`** checks installed binaries, systemd state, embedded settings, and profile file
+  permissions. Add `--json` for machine-readable output.
+- **`uninstall`** stops and disables the systemd service and removes installed embedded files.
+  Add `--purge` to delete data and configuration directories.
+
+Installation sources:
+
+- **`--from-image <oci-ref>`** (default `ghcr.io/rakuensoftware/aimee:latest`) extracts the
+  embedded subset from a container image.
+- **`--from-tarball <path|url>`** installs a prebuilt tarball produced by
+  `scripts/package-embedded-tarball.sh`. Pair with `--sha256 <hex>` to verify the archive.
+- **`--from-source <dir>`** stages binaries from a local compiled Aimee tree.
+- **`--stage-dir <dir>`** writes the installed layout into a staging rootfs without mutating the
+  running host.
+
+Embedded `aimee-runtime-web` settings (written to `/etc/default/aimee-embedded` by the installer):
+
+- **`AIMEE_DEPLOYMENT_PROFILE=embedded`** removes appliance-administration UI chrome and restricts
+  routes to the embedded surface.
+- **`AIMEE_WEB_BASE_PATH`** mounts the SPA and its redirects under a subpath (default `/aimee-app`).
+- **`AIMEE_WEB_BIND`** sets the listener address (default `127.0.0.1:8444`).
+- **`AIMEE_WEB_NO_TLS=1`** disables TLS behind a local reverse proxy. `aimee-runtime-web` refuses
+  `AIMEE_WEB_NO_TLS=1` on any non-loopback bind address.
+- **`AIMEE_UPSTREAM_URL`** records the full Aimee server this embedded instance pairs with.
+
+Pass `--smoothllm` with `--non-interactive --json` to apply the SmoothLLM host defaults
+(`/aimee-app`, `127.0.0.1:8444`, plaintext loopback behind nginx, zero-secret enrollment).
+
+Limits:
+
+- Embedded installation supports Linux hosts only.
+- Workflows, roundtables, `code-server`, and KB hosting require the full Compose deployment.
+
 In LUKS mode, PostgreSQL data, private TLS keys, and database logs stay inside the encrypted
 filesystem. Its 32-byte passphrase persists only in the owning Vault; private pipes and
 protected memory carry it during unlock. There is no plaintext fallback if unlock or host
