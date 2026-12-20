@@ -654,7 +654,10 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
    }
    else if (method && strcmp(method, "tools/call") == 0)
    {
-      cJSON_AddItemToObject(jresp, "result", bridge_handle_tool_call(bridge, params));
+      atomic_fetch_add(&bridge->in_flight, 1);
+      cJSON *tool_res = bridge_handle_tool_call(bridge, params);
+      atomic_fetch_sub(&bridge->in_flight, 1);
+      cJSON_AddItemToObject(jresp, "result", tool_res);
    }
    else
    {

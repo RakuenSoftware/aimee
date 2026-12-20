@@ -527,6 +527,149 @@ static void test_gemini_large_prompt_via_stdin(void)
    printf("  test_gemini_large_prompt_via_stdin: ok\n");
 }
 
+typedef struct
+{
+   const char *session_id;
+   const char *same_prompt;
+   const char *new_prompt;
+   int same_rc;
+   int other_rc;
+   int real_rc;
+} yield_thread_ctx_t;
+
+static void *yield_sender_thread(void *arg)
+{
+   yield_thread_ctx_t *ctx = (yield_thread_ctx_t *)arg;
+   /* Wait until fake-agy has started and emitted its init event. */
+   usleep(350000);
+   /* Unrelated session must not yield. */
+   ctx->other_rc = gemini_headless_request_yield("", "ses_unrelated_99", ctx->new_prompt);
+   /* Prompt identical to the active turn's own prompt must not falsely yield. */
+   ctx->same_rc = gemini_headless_request_yield("", ctx->session_id, ctx->same_prompt);
+   /* New follow-up prompt on the matching session must trigger a clean yield. */
+   ctx->real_rc = gemini_headless_request_yield("", ctx->session_id, ctx->new_prompt);
+   return NULL;
+}
+
+static void test_gemini_midturn_yield_and_resume(void)
+{
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-gemini-yield-XXXXXX", base);
+   assert(mkdtemp(dir) != NULL);
+
+   char fake_agy[320];
+   snprintf(fake_agy, sizeof(fake_agy), "%s/fake-agy", dir);
+   FILE *f = fopen(fake_agy, "w");
+   assert(f != NULL);
+   fputs("#!/bin/sh\n"
+         "resume=''\n"
+         "while [ $# -gt 0 ]; do\n"
+         "  if [ \"$1\" = \"--resume\" ]; then shift; resume=\"$1\"; fi\n"
+         "  shift\n"
+         "done\n"
+         "prompt=$(cat)\n"
+         "if [ -n \"$resume\" ]; then\n"
+         "  printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"conversation_id\":\"%s\",\"response\":\"resumed=%s prompt=%s\"}}\\n' "
+         "\"$resume\" \"$resume\" \"$prompt\"\n"
+         "  exit 0\n"
+         "fi\n"
+         "printf '{\"event\":\"init\",\"conversation_id\":\"conv-yield-42\"}\\n'\n"
+         "trap 'exit 0' TERM\n"
+         "i=0\n"
+         "while [ $i -lt 50 ]; do\n"
+         "  sleep 0.1\n"
+         "  i=$((i + 1))\n"
+         "done\n"
+         "printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"response\":\"never-yielded\"}}\\n'\n",
+         f);
+   fclose(f);
+   assert(chmod(fake_agy, 0700) == 0);
+
+   agent_t agent = {0};
+   snprintf(agent.provider, sizeof(agent.provider), "gemini");
+   snprintf(agent.model, sizeof(agent.model), "gemini-4-neon");
+   snprintf(agent.api_key, sizeof(agent.api_key), "test-key");
+   snprintf(agent.cli_cmd, sizeof(agent.cli_cmd), "%s", fake_agy);
+   agent.timeout_ms = 10000;
+
+   /* Turn 1: canonical request carries <aimee-session-id> in system block. */
+   aimee_block_t sys_blk = {.type = AIMEE_BLK_TEXT,
+                            .text = "<aimee-session-id>ses_yield_1</aimee-session-id>"};
+   aimee_block_t u1_blk = {.type = AIMEE_BLK_TEXT, .text = "initial long task"};
+   aimee_message_t msgs1[1] = {{.role = "user", .blocks = &u1_blk, .n_blocks = 1}};
+   aimee_request_t req1 = {.system = &sys_blk, .n_system = 1, .messages = msgs1, .n_messages = 1};
+
+   yield_thread_ctx_t yctx = {
+       .session_id = "ses_yield_1",
+       .same_prompt = "initial long task",
+       .new_prompt = "actually do step B",
+   };
+   pthread_t th;
+   assert(pthread_create(&th, NULL, yield_sender_thread, &yctx) == 0);
+
+   provider_cli_cfg_t cfg1 = {.agent = &agent, .canonical_request = &req1};
+   agent_result_t res1 = {0};
+   int rc1 = gemini_headless_run(&cfg1, &res1);
+   assert(pthread_join(th, NULL) == 0);
+
+   assert(yctx.other_rc == 0);
+   assert(yctx.same_rc == 0);
+   assert(yctx.real_rc == 1);
+   assert(rc1 == 0);
+   assert(res1.success == 1);
+   assert(res1.canonical_response.stop_reason == AIMEE_STOP_END_TURN);
+   assert(res1.canonical_response.n_content == 1);
+   assert(strstr(res1.canonical_response.content[0].text, "Paused to ingest") != NULL);
+   free(res1.canonical_response.role);
+   free(res1.canonical_response.model);
+   free(res1.canonical_response.content[0].text);
+   free(res1.canonical_response.content);
+
+   /* Verify on_recall_request yield_only fast-path returns 200 JSON cleanly. */
+   char recall_resp[256] = "";
+   int handled = 0;
+   int rstatus = gemini_headless_on_recall_request(
+       "", NULL, "{\"session_id\":\"ses_yield_1\",\"user_prompt_submit\":true,\"yield_only\":true}",
+       recall_resp, (int)sizeof(recall_resp), &handled);
+   assert(handled == 1);
+   assert(rstatus == 200);
+   assert(strstr(recall_resp, "\"ok\":true") != NULL);
+
+   /* Turn 2: immediately follows with the user's new message; must resume conv-yield-42
+    * and pass ONLY the new user message (stripped of session tags). */
+   aimee_block_t a1_blk = {.type = AIMEE_BLK_TEXT, .text = "[Paused to ingest your message.]"};
+   aimee_block_t u2_blk = {.type = AIMEE_BLK_TEXT, .text = "actually do step B"};
+   aimee_message_t msgs2[3] = {
+       {.role = "user", .blocks = &u1_blk, .n_blocks = 1},
+       {.role = "assistant", .blocks = &a1_blk, .n_blocks = 1},
+       {.role = "user", .blocks = &u2_blk, .n_blocks = 1},
+   };
+   aimee_request_t req2 = {.system = &sys_blk, .n_system = 1, .messages = msgs2, .n_messages = 3};
+   provider_cli_cfg_t cfg2 = {.agent = &agent, .canonical_request = &req2};
+   agent_result_t res2 = {0};
+   int rc2 = gemini_headless_run(&cfg2, &res2);
+   assert(rc2 == 0);
+   assert(res2.success == 1);
+   assert(res2.canonical_response.n_content == 1);
+   assert(strstr(res2.canonical_response.content[0].text, "resumed=conv-yield-42") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "prompt=actually do step B") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "aimee-session-id") == NULL);
+   free(res2.canonical_response.role);
+   free(res2.canonical_response.model);
+   free(res2.canonical_response.content[0].text);
+   free(res2.canonical_response.content);
+
+   gemini_headless_clear_session("", "ses_yield_1");
+   unlink(fake_agy);
+   rmdir(dir);
+   printf("  test_gemini_midturn_yield_and_resume: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -538,6 +681,7 @@ int main(void)
    test_gemini_token_and_stream_json();
    test_gemini_host_bridge();
    test_gemini_large_prompt_via_stdin();
+   test_gemini_midturn_yield_and_resume();
    printf("all tests passed\n");
    return 0;
 }

@@ -4,6 +4,7 @@
 #define GEMINI_HOST_BRIDGE_H
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 
 struct cJSON;
@@ -23,6 +24,7 @@ typedef struct
    int listen_fd;
    unsigned port;
    volatile int stop;
+   atomic_int in_flight;
    pthread_t thread;
    char runner_channel[129];
    char token[65];
