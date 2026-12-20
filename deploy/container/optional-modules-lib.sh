@@ -114,7 +114,7 @@ apply_optional_modules() {
         grep -q "^${_om_id}[[:space:]]" "$_om_tmp" 2>/dev/null && _om_present=1
 
         if [ "$_om_intent" = on ] && [ "$_om_present" -eq 0 ]; then
-            _om_bin="/usr/local/libexec/aimee-modules/aimee-module-${_om_id}"
+            _om_bin="${AIMEE_MODULES_DIR:-/usr/local/libexec/aimee-modules}/aimee-module-${_om_id}"
             if [ -x "$_om_bin" ]; then
                 printf '%s\t%s\n' "$_om_id" "$_om_bin" >> "$_om_tmp"
                 _om_changed=1

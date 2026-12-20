@@ -1,0 +1,74 @@
+#!/bin/sh
+# aimee-embedded-entrypoint — Linux host entrypoint for the embedded Aimee profile.
+#
+# Sets embedded-profile defaults (no WFE, no roundtable, loopback plain-HTTP
+# runtime-web behind a host reverse proxy such as SmoothLLM nginx, no tini
+# required under systemd) and delegates to aimee-server-entrypoint.
+set -eu
+
+export AIMEE_DEPLOYMENT_PROFILE="${AIMEE_DEPLOYMENT_PROFILE:-embedded}"
+export AIMEE_WFE_ENGINE="${AIMEE_WFE_ENGINE:-off}"
+export AIMEE_MODULE_ROUNDTABLE="${AIMEE_MODULE_ROUNDTABLE:-off}"
+export AIMEE_NO_TINI="${AIMEE_NO_TINI:-1}"
+export AIMEE_HOME="${AIMEE_HOME:-/var/lib/aimee}"
+export AIMEE_WEB_BIND="${AIMEE_WEB_BIND:-127.0.0.1:8444}"
+export AIMEE_WEB_NO_TLS="${AIMEE_WEB_NO_TLS:-1}"
+export AIMEE_WEB_BASE_PATH="${AIMEE_WEB_BASE_PATH:-/aimee-app}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+export AIMEE_SERVER_HTTP_BIND="${AIMEE_SERVER_HTTP_BIND:-1}"
+export AIMEE_API_REMOTE_WRITES="${AIMEE_API_REMOTE_WRITES:-off}"
+export AIMEE_API_MTLS="${AIMEE_API_MTLS:-optional}"
+
+_self_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+_prefix_dir=$(CDPATH= cd "$_self_dir/.." && pwd)
+
+if [ -z "${AIMEE_MODULES_DIR:-}" ]; then
+    if [ -d "$_prefix_dir/libexec/aimee-modules" ]; then
+        AIMEE_MODULES_DIR="$_prefix_dir/libexec/aimee-modules"
+    elif [ -d /usr/local/libexec/aimee-modules ]; then
+        AIMEE_MODULES_DIR=/usr/local/libexec/aimee-modules
+    elif [ -d /usr/libexec/aimee-modules ]; then
+        AIMEE_MODULES_DIR=/usr/libexec/aimee-modules
+    else
+        AIMEE_MODULES_DIR=/usr/local/libexec/aimee-modules
+    fi
+fi
+export AIMEE_MODULES_DIR
+
+if [ -z "${AIMEE_MODULE_MANIFEST:-}" ]; then
+    if [ -r /opt/aimee/module-grants/embedded.modules ]; then
+        AIMEE_MODULE_MANIFEST=/opt/aimee/module-grants/embedded.modules
+    else
+        AIMEE_MODULE_MANIFEST=/opt/aimee/module-grants/server.modules
+    fi
+fi
+export AIMEE_MODULE_MANIFEST
+
+if [ -z "${AIMEE_MODULE_GRANT_SRC:-}" ]; then
+    if [ -d /opt/aimee/module-grants/embedded ]; then
+        AIMEE_MODULE_GRANT_SRC=/opt/aimee/module-grants/embedded
+    else
+        AIMEE_MODULE_GRANT_SRC=/opt/aimee/module-grants/server
+    fi
+fi
+export AIMEE_MODULE_GRANT_SRC
+
+if [ -z "${AIMEE_WEBCHAT_SPA:-}" ]; then
+    if [ -f "$_prefix_dir/share/aimee-runtime-web/index.html" ]; then
+        AIMEE_WEBCHAT_SPA="$_prefix_dir/share/aimee-runtime-web/index.html"
+    elif [ -f /usr/local/share/aimee-runtime-web/index.html ]; then
+        AIMEE_WEBCHAT_SPA=/usr/local/share/aimee-runtime-web/index.html
+    elif [ -f /usr/share/aimee-runtime-web/index.html ]; then
+        AIMEE_WEBCHAT_SPA=/usr/share/aimee-runtime-web/index.html
+    fi
+fi
+[ -n "${AIMEE_WEBCHAT_SPA:-}" ] && export AIMEE_WEBCHAT_SPA
+
+if [ -d "$_prefix_dir/lib/aimee" ]; then
+    export LD_LIBRARY_PATH="$_prefix_dir/lib/aimee${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+if [ -x "$_self_dir/aimee-server-entrypoint" ]; then
+    exec "$_self_dir/aimee-server-entrypoint" "$@"
+fi
+exec aimee-server-entrypoint "$@"

@@ -136,4 +136,13 @@ func TestEmbeddedProfileDisablesFullFatRoutesAndSetsLandingPath(t *testing.T) {
 	if prof["profile"] != "embedded" || prof["upstream_mode"] != "full_fat" || prof["upstream_url"] != "https://aimee.lan:8743" {
 		t.Fatalf("unexpected profile payload: %+v", prof)
 	}
+
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if unauthRec.Code != http.StatusFound {
+		t.Fatalf("unauthenticated embedded /dashboard status=%d, want 302", unauthRec.Code)
+	}
+	if loc := unauthRec.Header().Get("Location"); loc != "/aimee-app/login" {
+		t.Fatalf("unauthenticated embedded /dashboard redirect=%q, want /aimee-app/login", loc)
+	}
 }

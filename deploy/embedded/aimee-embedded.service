@@ -1,0 +1,33 @@
+[Unit]
+Description=Aimee Embedded Server (mTLS Authority :8743 & Embedded Dashboard)
+Documentation=https://github.com/RakuenSoftware/aimee
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+# The supervising entrypoint starts as root solely to scrub first-boot Vault
+# credentials, keep runtime-web's PAM/UDS attestation working, and drop
+# aimee-server + Go modules to the unprivileged 'aimee' system user.
+Environment=AIMEE_DEPLOYMENT_PROFILE=embedded
+Environment=AIMEE_WFE_ENGINE=off
+Environment=AIMEE_MODULE_ROUNDTABLE=off
+Environment=AIMEE_NO_TINI=1
+Environment=AIMEE_HOME=/var/lib/aimee
+Environment=AIMEE_WEB_BIND=127.0.0.1:8444
+Environment=AIMEE_WEB_NO_TLS=1
+Environment=AIMEE_WEB_BASE_PATH=/aimee-app
+Environment=MALLOC_ARENA_MAX=2
+EnvironmentFile=-/etc/default/aimee-embedded
+ExecStart=/usr/local/bin/aimee-embedded-entrypoint
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitSTACK=67108864
+LimitCORE=0
+PrivateTmp=yes
+RuntimeDirectory=aimee
+RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target
