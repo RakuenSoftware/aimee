@@ -2713,9 +2713,18 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "3f6ec2cbdd3237242f610e46e0b4386091146b7558cfc1a815304282723c1602",
-      "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added.",
+      "sha256": "abfae39fbaaff04d02c907a51c13004874f5af88e24fc232e5b2af2cf5a1a779",
+      "boundary_review": "2026-12-20 PR #3308: handle_hooks_session_end notifies weak-linked gemini_headless_clear_session to drop cached per-session agy resume entries on session end. Memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "server_module_memory_data"
+          ],
+          "sha256": "3f6ec2cbdd3237242f610e46e0b4386091146b7558cfc1a815304282723c1602",
+          "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -2869,10 +2878,18 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "147e83116ca9bdfda24507fe87484ca82d3c93ae8392066b75f582c750834430",
+      "sha256": "3764208c27e81ca0090c7a4222ee8cc1f1784a2816674a30bcb2d3537ee5c85f",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
+      "boundary_review": "2026-12-20 PR #3308: rh_memory_recall calls weak-linked gemini_headless_on_recall_request to signal mid-turn yield for an active agy turn on user_prompt_submit and short-circuits yield_only requests before recall dispatch. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "147e83116ca9bdfda24507fe87484ca82d3c93ae8392066b75f582c750834430",
+          "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [
