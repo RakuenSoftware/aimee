@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,5 +65,75 @@ func TestPageHandlersSetContentSecurityPolicy(t *testing.T) {
 	s.handleSPA(spa, httptest.NewRequest(http.MethodGet, "/chat", nil))
 	if got := spa.Header().Get("Content-Security-Policy"); got == "" {
 		t.Fatal("SPA response is missing Content-Security-Policy")
+	}
+}
+
+func TestEmbeddedProfileDisablesFullFatRoutesAndSetsLandingPath(t *testing.T) {
+	cfg := &config{
+		port:        8443,
+		bindAddr:    "127.0.0.1:8443",
+		noTLS:       true,
+		profile:     normalizeDeploymentProfile("embedded"),
+		basePath:    normalizeBasePath("/aimee-app/"),
+		upstreamURL: "https://aimee.lan:8743",
+	}
+	if !cfg.isEmbedded() {
+		t.Fatal("expected cfg.isEmbedded() == true")
+	}
+	if cfg.tlsEnabled() {
+		t.Fatal("expected tlsEnabled() == false when noTLS=true")
+	}
+	if got := cfg.landingPath(); got != "/aimee-app/dashboard" {
+		t.Fatalf("landingPath=%q, want /aimee-app/dashboard", got)
+	}
+
+	s := &server{cfg: cfg}
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+
+	for _, blocked := range []string{
+		"/chat",
+		"/editor",
+		"/vscode",
+		"/edit-workflows",
+		"/workflow-actions",
+		"/roundtable",
+		"/projects",
+		"/graph",
+		"/api/chat/send",
+		"/api/chat/cancel",
+		"/api/chat/control-reply",
+		"/api/workflow/defs",
+		"/api/roundtables",
+		"/api/graph/hubs",
+		"/api/git/projects",
+		"/api/deploy/apply",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, blocked, nil))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("embedded %s: status=%d, want 403", blocked, rec.Code)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Errorf("embedded %s: invalid JSON body: %v", blocked, err)
+			continue
+		}
+		if body["profile"] != "embedded" {
+			t.Errorf("embedded %s: profile=%v, want embedded", blocked, body["profile"])
+		}
+	}
+
+	profRec := httptest.NewRecorder()
+	s.handleDeploymentProfile(profRec, httptest.NewRequest(http.MethodGet, "/api/deployment/profile", nil))
+	if profRec.Code != http.StatusOK {
+		t.Fatalf("profile endpoint status=%d, want 200", profRec.Code)
+	}
+	var prof map[string]any
+	if err := json.Unmarshal(profRec.Body.Bytes(), &prof); err != nil {
+		t.Fatalf("profile JSON: %v", err)
+	}
+	if prof["profile"] != "embedded" || prof["upstream_mode"] != "full_fat" || prof["upstream_url"] != "https://aimee.lan:8743" {
+		t.Fatalf("unexpected profile payload: %+v", prof)
 	}
 }

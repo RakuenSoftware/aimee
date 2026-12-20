@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -95,7 +96,7 @@ func run(cfg *config) error {
 	s.registerRoutes(mux)
 	handler := s.securityHeaders(mux)
 
-	addr := fmt.Sprintf(":%d", cfg.port)
+	addr := cfg.listenAddr()
 
 	if !cfg.tlsEnabled() {
 		log.Printf("aimee-runtime-web: http on %s", addr)
@@ -147,32 +148,39 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/memory/reject", s.requireAuth(s.memoryProxyHandler("/v1/memory/reject")))
 	mux.HandleFunc("/v1/memory/restore", s.requireAuth(s.memoryProxyHandler("/v1/memory/restore")))
 
-	// SPA pages (session required → redirect to login). Keep this list in sync
+	// Deployment profile discovery (used by embedded SmoothGUI hosts such as SmoothLLM)
+	mux.HandleFunc("/api/deployment/profile", s.requireAuth(s.handleDeploymentProfile))
+
+	// SPA pages (session required -> redirect to login). Keep this list in sync
 	// with frontend/src/App.tsx: client-side navigation can hide a missing server
 	// route until a bookmark or hard refresh turns it into a 404.
 	mux.HandleFunc("/", s.requireAuth(s.handleRoot))
 	for _, path := range []string{
-		"/chat", "/dashboard", "/logs", "/edit-workflows", "/workflow-actions",
-		"/providers", "/models", "/agents", "/delegates", "/personas", "/roles",
-		"/roundtable", "/projects", "/graph", "/editor", "/memory", "/settings",
+		"/dashboard", "/logs", "/providers", "/models", "/agents", "/delegates",
+		"/personas", "/roles", "/memory", "/settings",
 	} {
 		mux.HandleFunc(path, s.requireAuth(s.handleSPA))
 	}
-	// In-app VSCode (code-server) reverse-proxy (WP-J): the iframe document and
-	// all its assets/WebSocket traffic go through /vscode -> aimee-server's
-	// per-user editor port. Not an /api path, so requireAuth redirects to /login
-	// on an expired session (correct for the iframe).
-	mux.HandleFunc("/vscode", s.requireAuth(s.handleVSCode))
-	mux.HandleFunc("/vscode/", s.requireAuth(s.handleVSCode))
+	s.registerRouteOrDisable(mux, "/chat", "webchat", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/editor", "editor", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/edit-workflows", "workflows", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/workflow-actions", "workflows", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/roundtable", "roundtable", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/projects", "projects", s.requireAuth(s.handleSPA))
+	s.registerRouteOrDisable(mux, "/graph", "graph", s.requireAuth(s.handleSPA))
 
-	// Chat API (session required)
-	mux.HandleFunc("/api/chat/send", s.requireAuth(s.handleChatSend))
-	mux.HandleFunc("/api/chat/live", s.requireAuth(s.handleChatLive))
-	mux.HandleFunc("/api/chat/cancel", s.requireAuth(s.handleChatCancel))
-	mux.HandleFunc("/api/chat/interrupt", s.requireAuth(s.handleChatInterrupt))
-	mux.HandleFunc("/api/chat/control-reply", s.requireAuth(s.handleChatControlReply))
+	// In-app VSCode (code-server) reverse-proxy (disabled in embedded profile).
+	s.registerRouteOrDisable(mux, "/vscode", "editor", s.requireAuth(s.handleVSCode))
+	s.registerRouteOrDisable(mux, "/vscode/", "editor", s.requireAuth(s.handleVSCode))
+
+	// Chat API (session required; interactive webchat routes disabled in embedded profile)
+	s.registerRouteOrDisable(mux, "/api/chat/send", "webchat", s.requireAuth(s.handleChatSend))
+	s.registerRouteOrDisable(mux, "/api/chat/live", "webchat", s.requireAuth(s.handleChatLive))
+	s.registerRouteOrDisable(mux, "/api/chat/cancel", "webchat", s.requireAuth(s.handleChatCancel))
+	s.registerRouteOrDisable(mux, "/api/chat/interrupt", "webchat", s.requireAuth(s.handleChatInterrupt))
+	s.registerRouteOrDisable(mux, "/api/chat/control-reply", "webchat", s.requireAuth(s.handleChatControlReply))
 	mux.HandleFunc("/api/chat/session", s.requireAuth(s.handleChatSession))
-	mux.HandleFunc("/api/chat/projects", s.requireAuth(s.handleChatProjects))
+	s.registerRouteOrDisable(mux, "/api/chat/projects", "projects", s.requireAuth(s.handleChatProjects))
 	mux.HandleFunc("/api/chat/bootstrap-status", s.requireAuth(s.handleBootstrapStatus))
 	mux.HandleFunc("/api/chat/init-rules", s.requireAuth(s.handleChatInitRules))
 	mux.HandleFunc("/api/chat/skills", s.requireAuth(s.handleChatSkills))
@@ -185,18 +193,16 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	// Full typed config surface for the Settings page.
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfigAll))
 	mux.HandleFunc("/api/config/set", s.requireAuth(s.handleConfigSet))
-	mux.HandleFunc("/api/chat/attach", s.requireAuth(s.handleChatAttach))
-	mux.HandleFunc("/api/chat/detach", s.requireAuth(s.handleChatDetach))
-	mux.HandleFunc("/api/chat/session-events", s.requireAuth(s.handleChatSessionEvents))
-	mux.HandleFunc("/api/chat/prompt-tier", s.requireAuth(s.handleChatPromptTier))
-	mux.HandleFunc("/api/chat/clear", s.requireAuth(s.handleChatClear))
-	mux.HandleFunc("/api/chat/threads", s.requireAuth(s.handleChatThreads))
-	// Per-user persisted session/tab list (restore after a crash). Distinct from
-	// /api/chat/threads (in-tab branches).
-	mux.HandleFunc("/api/chat/sessions", s.requireAuth(s.handleChatSessionsList))
-	mux.HandleFunc("/api/chat/branch", s.requireAuth(s.handleChatBranch))
-	mux.HandleFunc("/api/chat/switch-thread", s.requireAuth(s.handleChatSwitchThread))
-	mux.HandleFunc("/api/chat/rewind", s.requireAuth(s.handleChatRewind))
+	s.registerRouteOrDisable(mux, "/api/chat/attach", "webchat", s.requireAuth(s.handleChatAttach))
+	s.registerRouteOrDisable(mux, "/api/chat/detach", "webchat", s.requireAuth(s.handleChatDetach))
+	s.registerRouteOrDisable(mux, "/api/chat/session-events", "webchat", s.requireAuth(s.handleChatSessionEvents))
+	s.registerRouteOrDisable(mux, "/api/chat/prompt-tier", "webchat", s.requireAuth(s.handleChatPromptTier))
+	s.registerRouteOrDisable(mux, "/api/chat/clear", "webchat", s.requireAuth(s.handleChatClear))
+	s.registerRouteOrDisable(mux, "/api/chat/threads", "webchat", s.requireAuth(s.handleChatThreads))
+	s.registerRouteOrDisable(mux, "/api/chat/sessions", "webchat", s.requireAuth(s.handleChatSessionsList))
+	s.registerRouteOrDisable(mux, "/api/chat/branch", "webchat", s.requireAuth(s.handleChatBranch))
+	s.registerRouteOrDisable(mux, "/api/chat/switch-thread", "webchat", s.requireAuth(s.handleChatSwitchThread))
+	s.registerRouteOrDisable(mux, "/api/chat/rewind", "webchat", s.requireAuth(s.handleChatRewind))
 
 	// User/auth management (session required)
 	// Use the same middleware/context as the account-scoped chat endpoints so
@@ -209,25 +215,25 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/dashboard", s.requireAuth(s.handleDashboardAll))
 	mux.HandleFunc("/api/audit", s.requireAuth(s.handleAudit))
 
-	// Code-graph visualization (§8): read-only views via aimee-server's index_graph_* MCP tools.
-	mux.HandleFunc("/api/graph/hubs", s.requireAuth(s.handleGraphHubs))
-	mux.HandleFunc("/api/graph/surprising", s.requireAuth(s.handleGraphSurprising))
-	mux.HandleFunc("/api/graph/neighbors", s.requireAuth(s.handleGraphNeighbors))
+	// Code-graph visualization (disabled in embedded profile).
+	s.registerRouteOrDisable(mux, "/api/graph/hubs", "graph", s.requireAuth(s.handleGraphHubs))
+	s.registerRouteOrDisable(mux, "/api/graph/surprising", "graph", s.requireAuth(s.handleGraphSurprising))
+	s.registerRouteOrDisable(mux, "/api/graph/neighbors", "graph", s.requireAuth(s.handleGraphNeighbors))
 
-	// Workflow visual composer (W7): proxy to aimee-server /v1/workflow/*.
-	mux.HandleFunc("/api/workflow/blocks", s.requireAuth(s.handleWorkflowBlocks))
-	mux.HandleFunc("/api/workflow/blocks/", s.requireAuth(s.handleWorkflowBlockItem))
-	mux.HandleFunc("/api/workflow/defs", s.requireAuth(s.handleWorkflowDefs))
-	mux.HandleFunc("/api/workflow/defs/", s.requireAuth(s.handleWorkflowDefs))
-	mux.HandleFunc("/api/workflow/triggers", s.requireAuth(s.handleWorkflowTriggers))
-	mux.HandleFunc("/api/workflow/config", s.requireAuth(s.handleWorkflowConfig))
-	mux.HandleFunc("/api/workflow/config/set", s.requireAuth(s.handleWorkflowConfigSet))
-	mux.HandleFunc("/api/workflow/validate", s.requireAuth(s.handleWorkflowValidate))
-	mux.HandleFunc("/api/workflow/save", s.requireAuth(s.handleWorkflowSave))
-	mux.HandleFunc("/api/workflow/items", s.requireAuth(s.handleWorkflowItems))
-	mux.HandleFunc("/api/workflow/items/", s.requireAuth(s.handleWorkflowItems))
-	mux.HandleFunc("/api/dev/submit", s.requireAuth(s.handleDevSubmit))
-	mux.HandleFunc("/api/proposal/draft", s.requireAuth(s.handleProposalDraft))
+	// Workflow visual composer (disabled in embedded profile).
+	s.registerRouteOrDisable(mux, "/api/workflow/blocks", "workflows", s.requireAuth(s.handleWorkflowBlocks))
+	s.registerRouteOrDisable(mux, "/api/workflow/blocks/", "workflows", s.requireAuth(s.handleWorkflowBlockItem))
+	s.registerRouteOrDisable(mux, "/api/workflow/defs", "workflows", s.requireAuth(s.handleWorkflowDefs))
+	s.registerRouteOrDisable(mux, "/api/workflow/defs/", "workflows", s.requireAuth(s.handleWorkflowDefs))
+	s.registerRouteOrDisable(mux, "/api/workflow/triggers", "workflows", s.requireAuth(s.handleWorkflowTriggers))
+	s.registerRouteOrDisable(mux, "/api/workflow/config", "workflows", s.requireAuth(s.handleWorkflowConfig))
+	s.registerRouteOrDisable(mux, "/api/workflow/config/set", "workflows", s.requireAuth(s.handleWorkflowConfigSet))
+	s.registerRouteOrDisable(mux, "/api/workflow/validate", "workflows", s.requireAuth(s.handleWorkflowValidate))
+	s.registerRouteOrDisable(mux, "/api/workflow/save", "workflows", s.requireAuth(s.handleWorkflowSave))
+	s.registerRouteOrDisable(mux, "/api/workflow/items", "workflows", s.requireAuth(s.handleWorkflowItems))
+	s.registerRouteOrDisable(mux, "/api/workflow/items/", "workflows", s.requireAuth(s.handleWorkflowItems))
+	s.registerRouteOrDisable(mux, "/api/dev/submit", "workflows", s.requireAuth(s.handleDevSubmit))
+	s.registerRouteOrDisable(mux, "/api/proposal/draft", "workflows", s.requireAuth(s.handleProposalDraft))
 
 	// Credential vault (WP-C.2c): the user re-presents their login password to
 	// unlock; the root-owned UDS peer plus X-Aimee-Webuser lets aimee-server
@@ -236,36 +242,32 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/vault/password", s.requireAuth(s.handleVaultPassword))
 	mux.HandleFunc("/api/vault/credentials", s.requireAuth(s.handleVaultCredentials))
 
-	// Git projects (webchat-git WP-F): clone + per-project ops + listing,
-	// forwarded to /v1/workspace/* with the user's webuser: assertion.
+	// Git projects (disabled in embedded profile).
 	mux.HandleFunc("/api/ready", s.requireAuth(s.handleReady))
-	mux.HandleFunc("/api/git/projects", s.requireAuth(s.handleGitProjects))
-	mux.HandleFunc("/api/git/projects/delete", s.requireAuth(s.handleGitProjectDelete))
-	mux.HandleFunc("/api/git/clone", s.requireAuth(s.handleGitClone))
-	mux.HandleFunc("/api/git/org-repos", s.requireAuth(s.handleGitOrgRepos))
-	mux.HandleFunc("/api/git/clone-org", s.requireAuth(s.handleGitCloneOrg))
-	mux.HandleFunc("/api/git/op", s.requireAuth(s.handleGitOp))
-	mux.HandleFunc("/api/git/session-dir", s.requireAuth(s.handleGitSessionDir))
-	mux.HandleFunc("/api/git/credentials", s.requireAuth(s.handleGitCredentials))
-	mux.HandleFunc("/api/git/sshkey", s.requireAuth(s.handleGitSSHKey))
-	mux.HandleFunc("/api/git/oauth/github/start", s.requireAuth(s.handleGitOauthGithubStart))
-	mux.HandleFunc("/api/git/oauth/github/poll", s.requireAuth(s.handleGitOauthGithubPoll))
-	mux.HandleFunc("/api/git/oauth/github/config", s.requireAuth(s.handleGitOauthGithubConfig))
-	mux.HandleFunc("/api/git/oauth/github/web/start", s.requireAuth(s.handleGitOauthGithubWebStart))
-	// PUBLIC: GitHub's cross-site redirect lands here (SameSite=Strict cookie not
-	// sent), so it serves a bounce page that same-origin-POSTs to the authenticated
-	// exchange below (where the cookie IS sent).
-	mux.HandleFunc("/api/git/oauth/github/callback", s.handleGitOauthGithubCallback)
-	mux.HandleFunc("/api/git/oauth/github/web/callback", s.requireAuth(s.handleGitOauthGithubWebCallback))
-	mux.HandleFunc("/api/git/oauth/device/start", s.requireAuth(s.handleGitOauthDeviceStart))
-	mux.HandleFunc("/api/git/oauth/device/poll", s.requireAuth(s.handleGitOauthDevicePoll))
-	mux.HandleFunc("/api/git/oauth/device/config", s.requireAuth(s.handleGitOauthDeviceConfig))
+	s.registerRouteOrDisable(mux, "/api/git/projects", "projects", s.requireAuth(s.handleGitProjects))
+	s.registerRouteOrDisable(mux, "/api/git/projects/delete", "projects", s.requireAuth(s.handleGitProjectDelete))
+	s.registerRouteOrDisable(mux, "/api/git/clone", "projects", s.requireAuth(s.handleGitClone))
+	s.registerRouteOrDisable(mux, "/api/git/org-repos", "projects", s.requireAuth(s.handleGitOrgRepos))
+	s.registerRouteOrDisable(mux, "/api/git/clone-org", "projects", s.requireAuth(s.handleGitCloneOrg))
+	s.registerRouteOrDisable(mux, "/api/git/op", "projects", s.requireAuth(s.handleGitOp))
+	s.registerRouteOrDisable(mux, "/api/git/session-dir", "projects", s.requireAuth(s.handleGitSessionDir))
+	s.registerRouteOrDisable(mux, "/api/git/credentials", "projects", s.requireAuth(s.handleGitCredentials))
+	s.registerRouteOrDisable(mux, "/api/git/sshkey", "projects", s.requireAuth(s.handleGitSSHKey))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/start", "projects", s.requireAuth(s.handleGitOauthGithubStart))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/poll", "projects", s.requireAuth(s.handleGitOauthGithubPoll))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/config", "projects", s.requireAuth(s.handleGitOauthGithubConfig))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/web/start", "projects", s.requireAuth(s.handleGitOauthGithubWebStart))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/callback", "projects", s.handleGitOauthGithubCallback)
+	s.registerRouteOrDisable(mux, "/api/git/oauth/github/web/callback", "projects", s.requireAuth(s.handleGitOauthGithubWebCallback))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/device/start", "projects", s.requireAuth(s.handleGitOauthDeviceStart))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/device/poll", "projects", s.requireAuth(s.handleGitOauthDevicePoll))
+	s.registerRouteOrDisable(mux, "/api/git/oauth/device/config", "projects", s.requireAuth(s.handleGitOauthDeviceConfig))
 
-	// Server-orchestrated container deploy (setup wizard → docker compose up).
+	// Server-orchestrated container deploy (disabled in embedded profile).
 	mux.HandleFunc("/api/clients", s.requireAuth(s.handleClients))
 	mux.HandleFunc("/api/clients/revoke", s.requireAuth(s.handleClients))
-	mux.HandleFunc("/api/deploy/apply", s.requireAuth(s.handleDeployApply))
-	mux.HandleFunc("/api/deploy/status", s.requireAuth(s.handleDeployStatus))
+	s.registerRouteOrDisable(mux, "/api/deploy/apply", "container_deploy", s.requireAuth(s.handleDeployApply))
+	s.registerRouteOrDisable(mux, "/api/deploy/status", "container_deploy", s.requireAuth(s.handleDeployStatus))
 	mux.HandleFunc("/api/setup/appliance", s.requireAuth(s.handleSetupAppliance))
 	// The wizard's embedder picker. Without this the topology step offers no bundled
 	// model and a new user cannot complete setup in the browser.
@@ -293,9 +295,9 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	// Role registry (the shared vocabulary matched between personas and agents).
 	mux.HandleFunc("/api/roles", s.requireAuth(s.handleRoles))
 	mux.HandleFunc("/api/roles/", s.requireAuth(s.handleRoleItem))
-	// Named roundtable presets (the Roundtable tab).
-	mux.HandleFunc("/api/roundtables", s.requireAuth(s.handleRoundtables))
-	mux.HandleFunc("/api/roundtables/", s.requireAuth(s.handleRoundtableItem))
+	// Named roundtable presets (disabled in embedded profile).
+	s.registerRouteOrDisable(mux, "/api/roundtables", "roundtable", s.requireAuth(s.handleRoundtables))
+	s.registerRouteOrDisable(mux, "/api/roundtables/", "roundtable", s.requireAuth(s.handleRoundtableItem))
 	mux.HandleFunc("/api/rules", s.requireAuth(s.handleCollabRulesList))
 	mux.HandleFunc("/api/rules/active", s.requireAuth(s.handleCollabRulesActive))
 	mux.HandleFunc("POST /api/rules/{id}/{action}", s.requireAuth(s.handleCollabRuleAction))
@@ -323,12 +325,57 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lsp/diagnostics/summary", s.requireAuth(s.handleLSPDiagnosticsSummary))
 }
 
+func (s *server) embeddedDisabledHandler(feature string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error":   "feature disabled in embedded deployment profile",
+			"feature": feature,
+			"profile": s.cfg.profile,
+		})
+	}
+}
+
+func (s *server) registerRouteOrDisable(mux *http.ServeMux, pattern, feature string, handler http.HandlerFunc) {
+	if s.cfg.isEmbedded() {
+		mux.HandleFunc(pattern, s.embeddedDisabledHandler(feature))
+		return
+	}
+	mux.HandleFunc(pattern, handler)
+}
+
+func (s *server) handleDeploymentProfile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	disabled := []string{}
+	if s.cfg.isEmbedded() {
+		disabled = append(disabled, embeddedDisabledFeatures...)
+	}
+	upstreamMode := "standalone"
+	if s.cfg.upstreamURL != "" {
+		upstreamMode = "full_fat"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"profile":           s.cfg.profile,
+		"embedded":          s.cfg.isEmbedded(),
+		"base_path":         s.cfg.basePath,
+		"landing_path":      s.cfg.landingPath(),
+		"disabled_features": disabled,
+		"upstream_mode":     upstreamMode,
+		"upstream_url":      s.cfg.upstreamURL,
+	})
+}
+
 func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/chat", http.StatusFound)
+	http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
 }
 
 func (s *server) handleStubArray(w http.ResponseWriter, r *http.Request) {

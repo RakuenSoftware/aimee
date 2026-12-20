@@ -20,11 +20,16 @@ func main() {
 	}
 
 	port := flag.Int("port", 8443, "HTTPS listen port (use 8080 for plain HTTP)")
+	bindAddr := flag.String("bind", "", "Optional explicit listen address (e.g. 127.0.0.1:8443; env AIMEE_WEB_BIND)")
+	noTLS := flag.Bool("no-tls", false, "Serve plain HTTP (for loopback reverse-proxy termination; env AIMEE_WEB_NO_TLS)")
+	profile := flag.String("profile", "", "Deployment profile: full or embedded (env AIMEE_DEPLOYMENT_PROFILE)")
+	basePath := flag.String("base-path", "", "Optional reverse-proxy base path (e.g. /aimee-app; env AIMEE_WEB_BASE_PATH)")
+	upstreamURL := flag.String("upstream-url", "", "Optional parent full-fat Aimee URL for embedded mode (env AIMEE_UPSTREAM_URL)")
 	certFile := flag.String("cert", "", "TLS certificate file (PEM); auto-generated if empty")
 	keyFile := flag.String("key", "", "TLS key file (PEM); auto-generated if empty")
 	socketPath := flag.String("socket", "", "aimee-server Unix socket path (default: ~/.config/aimee/aimee.sock)")
 	dbPath := flag.String("db", "", "Session database path (default: ~/.config/aimee/webchat.db)")
-	spaPath := flag.String("spa", "", "Path to built frontend/dist/index.html (auto-discovered if empty)")
+	spaPath := flag.String("spa", "", "Path to built frontend SPA HTML (auto-discovered by profile if empty)")
 	requireOriginalInput := flag.Bool("require-original-input", false, "Require the native original-input contract before chat admission")
 	flag.Parse()
 
@@ -33,10 +38,25 @@ func main() {
 		fmt.Fprintf(os.Stderr, "aimee-runtime-web: config: %v\n", err)
 		os.Exit(1)
 	}
+	if *bindAddr != "" {
+		cfg.bindAddr = *bindAddr
+	}
+	if *noTLS {
+		cfg.noTLS = true
+	}
+	if *profile != "" {
+		cfg.profile = normalizeDeploymentProfile(*profile)
+	}
+	if *basePath != "" {
+		cfg.basePath = normalizeBasePath(*basePath)
+	}
+	if *upstreamURL != "" {
+		cfg.upstreamURL = *upstreamURL
+	}
 
 	cfg.requireOriginalInput = *requireOriginalInput
 
-	log.Printf("aimee-runtime-web: starting on :%d", cfg.port)
+	log.Printf("aimee-runtime-web: starting on %s (profile=%s base_path=%q tls=%v)", cfg.listenAddr(), cfg.profile, cfg.basePath, cfg.tlsEnabled())
 	if err := run(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "aimee-runtime-web: %v\n", err)
 		os.Exit(1)
