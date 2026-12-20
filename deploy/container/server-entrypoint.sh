@@ -226,7 +226,10 @@ case "$AIMEE_WFE_ENGINE" in
     *) printf '[server-entrypoint] fatal: WFE is Go-only; AIMEE_WFE_ENGINE must be go\n' >&2; exit 2 ;;
 esac
 export AIMEE_MODULE_BUS_SOCKET="${AIMEE_MODULE_BUS_SOCKET:-$AIMEE_HOME/server-module-bus.sock}"
-export AIMEE_EGRESS_CREDENTIAL_HELPER="${AIMEE_EGRESS_CREDENTIAL_HELPER:-$(command -v aimee-server 2>/dev/null || printf '/usr/local/bin/aimee-server')}"
+export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/local/bin/aimee-server
+if [ ! -x "$AIMEE_EGRESS_CREDENTIAL_HELPER" ] && [ -x /usr/bin/aimee-server ]; then
+    export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/bin/aimee-server
+fi
 # THE STORE MODULE OPENS NO DATABASE, so this exports no path for it.
 #
 # It used to. `export AIMEE_DB1_PATH="$AIMEE_HOME/aimee.db"` lived here, naming a
