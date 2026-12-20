@@ -25,3 +25,18 @@ export const NAV_ITEMS: Tab[] = [
   { label: 'Memory', icon: '🧠', route: '/memory', hint: 'Review what Aimee remembers, reject wrong values durably, and explicitly restore them.' },
   { label: 'Settings', icon: '⚙️', route: '/settings', hint: 'Every typed config option with plain-English help; restart-sensitive keys are badged.' },
 ];
+
+export const EMBEDDED_ROUTES = new Set<string>([
+  '/dashboard',
+  '/memory',
+  '/personas',
+  '/roles',
+  '/models',
+  '/providers',
+  '/logs',
+  '/settings',
+]);
+
+export function embeddedNavItems(): Tab[] {
+  return NAV_ITEMS.filter(it => EMBEDDED_ROUTES.has(it.route));
+}

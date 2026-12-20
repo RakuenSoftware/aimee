@@ -29,7 +29,17 @@ import SetupWizard from './components/SetupWizard';
 // aliased to keep the local call-site name and make the silent contract explicit.
 import { ErrorBoundary as SilentBoundary } from '@rakuensoftware/smoothgui';
 import { OPEN_WIZARD_EVENT } from './setup/setupState';
-import { NAV_ITEMS } from './nav';
+import { NAV_ITEMS, embeddedNavItems } from './nav';
+
+interface DeploymentProfile {
+  profile: 'full' | 'embedded';
+  embedded: boolean;
+  base_path: string;
+  landing_path: string;
+  disabled_features: string[];
+  upstream_mode: 'standalone' | 'full_fat';
+  upstream_url: string;
+}
 
 // A render error in any page used to throw past the root and unmount the whole
 // app, leaving a blank screen (the AppShell, nav, and other pages vanished too).
@@ -49,7 +59,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   render() {
     if (this.state.error) {
       return (
-        <div style={{ padding: '24px', fontFamily: 'system-ui', color: 'var(--sg-text-muted)' }}>
+        <div style={{ padding: '24px', fontFamily: 'var(--sg-font-sans)', color: 'var(--sg-text-muted)' }}>
           <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--sg-danger-dark)', marginBottom: '8px' }}>
             This page hit an error and couldn’t render.
           </div>
@@ -141,7 +151,7 @@ function SessionTabBar() {
   );
 }
 
-function LogoutButton() {
+function LogoutButton({ basePath = '' }: { basePath?: string }) {
 
   function handleLogout(e: React.MouseEvent) {
     e.preventDefault();
@@ -156,7 +166,7 @@ function LogoutButton() {
       method: 'POST',
       headers: { 'X-CSRF-Token': window._csrf || '' },
     }).finally(() => {
-      window.location.href = '/login';
+      window.location.href = `${basePath}/login`;
     });
   }
 
@@ -173,10 +183,27 @@ function LogoutButton() {
   );
 }
 
-export default function App() {
+export default function App({ basePath = '' }: { basePath?: string }) {
   const [ready, setReady] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [deployment, setDeployment] = useState<DeploymentProfile>({
+    profile: 'full',
+    embedded: false,
+    base_path: basePath,
+    landing_path: `${basePath}/chat`,
+    disabled_features: [],
+    upstream_mode: 'standalone',
+    upstream_url: '',
+  });
   const location = useLocation();
+  const inHostFrame = (() => {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      return qs.get('chrome') === 'embedded' || window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
 
   // The setup chip / "Re-run setup" dispatch this event to open the wizard.
   useEffect(() => {
@@ -186,26 +213,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/chat/session')
-      .then(r => {
+    const loginUrl = `${basePath}/login`;
+    Promise.all([
+      fetch('/api/chat/session').then(r => {
         if (r.status === 401) {
-          window.location.href = '/login';
+          window.location.href = loginUrl;
           return null;
         }
         return r.json();
-      })
-      .then((data: { csrf?: string } | null) => {
-        if (data?.csrf) window._csrf = data.csrf;
+      }),
+      fetch('/api/deployment/profile')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ])
+      .then(([sessionData, profileData]: [{ csrf?: string } | null, DeploymentProfile | null]) => {
+        if (sessionData?.csrf) window._csrf = sessionData.csrf;
+        if (profileData && (profileData.profile === 'embedded' || profileData.profile === 'full')) {
+          setDeployment(profileData);
+        }
         setReady(true);
       })
       .catch(() => {
-        window.location.href = '/login';
+        window.location.href = loginUrl;
       });
-  }, []);
+  }, [basePath]);
+
+  const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
+  const navItems = isEmbedded ? embeddedNavItems() : NAV_ITEMS;
+  const hideOuterHeader = isEmbedded && inHostFrame;
 
   if (!ready) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--sg-text-faint)', fontFamily: 'system-ui' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--sg-text-faint)', fontFamily: 'var(--sg-font-sans)' }}>
         Loading…
       </div>
     );
@@ -216,21 +255,26 @@ export default function App() {
       <div className="aimee-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
         {/* Top bar: brand + session tabs + logout. Runtime options live on the
             Settings page and the tabs that own them — there is no gear menu. */}
-        <header
-          style={{
-            display: 'flex', alignItems: 'center', height: '46px', flexShrink: 0, gap: 14,
-            background: 'var(--sg-dark-surface)', borderBottom: '1px solid var(--sg-dark-border)', padding: '0 14px',
-          }}
-        >
-          <span style={{ color: 'var(--sg-primary)', fontWeight: 700, fontSize: 18 }}>aimee</span>
-          <SessionTabBar />
-          <SilentBoundary><SetupChip /></SilentBoundary>
-          {/* Follows the OS until clicked; the first click pins an explicit
-              choice and persists it (smoothgui owns that logic and the storage
-              key the pre-paint script in index.html reads). */}
-          <SilentBoundary><ThemeToggle /></SilentBoundary>
-          <LogoutButton />
-        </header>
+        {!hideOuterHeader && (
+          <header
+            style={{
+              display: 'flex', alignItems: 'center', height: '46px', flexShrink: 0, gap: 14,
+              background: 'var(--sg-dark-surface)', borderBottom: '1px solid var(--sg-dark-border)', padding: '0 14px',
+            }}
+          >
+            <span style={{ color: 'var(--sg-primary)', fontWeight: 700, fontSize: 18 }}>
+              {isEmbedded ? 'aimee embedded' : 'aimee'}
+            </span>
+            {!isEmbedded && <SessionTabBar />}
+            {isEmbedded && <div style={{ flex: 1 }} />}
+            <SilentBoundary><SetupChip /></SilentBoundary>
+            {/* Follows the OS until clicked; the first click pins an explicit
+                choice and persists it (smoothgui owns that logic and the storage
+                key the pre-paint script in index.html reads). */}
+            <SilentBoundary><ThemeToggle /></SilentBoundary>
+            <LogoutButton basePath={basePath} />
+          </header>
+        )}
         <SilentBoundary><HealthBanner /></SilentBoundary>
         {/* Body: vertical tool nav (left) + content. */}
         <div className="aimee-body" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
@@ -241,7 +285,7 @@ export default function App() {
               background: 'var(--sg-dark-surface)', borderRight: '1px solid var(--sg-dark-border)', padding: '8px 6px',
             }}
           >
-            {NAV_ITEMS.map(it => (
+            {navItems.map(it => (
               <NavLink
                 key={it.route}
                 to={it.route}
@@ -257,6 +301,19 @@ export default function App() {
                 <span aria-hidden style={{ fontSize: 16 }}>{it.icon}</span> {it.label}
               </NavLink>
             ))}
+            {isEmbedded && (
+              <div
+                style={{
+                  marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid var(--sg-dark-border)',
+                  fontSize: 11, color: 'var(--sg-text-faint)', lineHeight: 1.4,
+                }}
+              >
+                <div>Profile: <strong>embedded</strong></div>
+                <div>
+                  Upstream: <strong>{deployment.upstream_mode === 'full_fat' ? deployment.upstream_url : 'standalone'}</strong>
+                </div>
+              </div>
+            )}
           </nav>
           {/* Content: flex:1 + minHeight:0 so pages using height:100% resolve.
            * position:relative anchors the per-tab tutorial overlay/"?" button. */}
@@ -266,11 +323,11 @@ export default function App() {
             )}
             <ErrorBoundary key={location.pathname}>
               <Routes>
-                <Route path="/chat" element={<Chat />} />
+                <Route path="/chat" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Chat />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/logs" element={<Logs />} />
-                <Route path="/edit-workflows" element={<EditWorkflows />} />
-                <Route path="/workflow-actions" element={<WorkflowActions />} />
+                <Route path="/edit-workflows" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <EditWorkflows />} />
+                <Route path="/workflow-actions" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <WorkflowActions />} />
                 <Route path="/providers" element={<Providers />} />
                 <Route path="/models" element={<Models />} />
                 {/* Pre-rename routes: the roster tab was "Agents" (and "delegates"
@@ -279,13 +336,13 @@ export default function App() {
                 <Route path="/delegates" element={<Navigate to="/models" replace />} />
                 <Route path="/personas" element={<Personas />} />
                 <Route path="/roles" element={<Roles />} />
-                <Route path="/roundtable" element={<Roundtable />} />
-                <Route path="/projects" element={<Projects />} />
-                <Route path="/graph" element={<Graph />} />
-                <Route path="/editor" element={<Editor />} />
+                <Route path="/roundtable" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Roundtable />} />
+                <Route path="/projects" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Projects />} />
+                <Route path="/graph" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Graph />} />
+                <Route path="/editor" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Editor />} />
                 <Route path="/memory" element={<Memory />} />
                 <Route path="/settings" element={<Settings />} />
-                <Route path="*" element={<Navigate to="/chat" replace />} />
+                <Route path="*" element={<Navigate to={isEmbedded ? '/dashboard' : '/chat'} replace />} />
               </Routes>
             </ErrorBoundary>
           </main>

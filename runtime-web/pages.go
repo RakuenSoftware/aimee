@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -94,17 +95,24 @@ document.getElementById('f').addEventListener('submit',async function(e){
 </script></body></html>`
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	// Already logged in → redirect to chat.
+	// Already logged in -> redirect to profile landing page (/dashboard in embedded, /chat in full).
 	if cookie, err := r.Cookie("session"); err == nil {
 		if _, err := s.sessions.ValidateSession(cookie.Value); err == nil {
-			http.Redirect(w, r, "/chat", http.StatusFound)
+			http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
 			return
 		}
 	}
 
-	w.Header().Set("Content-Security-Policy", s.loginCSP)
+	page := loginHTML
+	if s.cfg != nil && s.cfg.basePath != "" {
+		page = strings.ReplaceAll(page, "'/api/auth/login'", fmt.Sprintf("'%s'", s.cfg.withBasePath("/api/auth/login")))
+	}
+	if s.cfg != nil && (s.cfg.isEmbedded() || s.cfg.basePath != "") {
+		page = strings.ReplaceAll(page, "location.href='/chat'", fmt.Sprintf("location.href='%s'", s.cfg.landingPath()))
+	}
+	w.Header().Set("Content-Security-Policy", contentSecurityPolicy([]byte(page)))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, loginHTML)
+	fmt.Fprint(w, page)
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +131,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 
-	http.Redirect(w, r, "/login", http.StatusFound)
+	http.Redirect(w, r, s.cfg.withBasePath("/login"), http.StatusFound)
 }
 
 // handleSPA serves the React SPA. The dist is a single inlined index.html (all
@@ -132,12 +140,17 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 // broken until the cache was manually cleared). Force revalidation so a redeploy
 // is always picked up on the next navigation.
 func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
+	body := spaHTML
+	if s.cfg != nil && s.cfg.basePath != "" {
+		meta := fmt.Sprintf(`<meta name="aimee-base-path" content="%s">`, s.cfg.basePath)
+		body = []byte(strings.Replace(string(body), "<head>", "<head>"+meta, 1))
+	}
 	w.Header().Set("Content-Security-Policy", s.spaCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
-	w.Write(spaHTML)
+	w.Write(body)
 }
 
 // insecureCookieWriter strips the Secure flag from Set-Cookie when TLS is off.
