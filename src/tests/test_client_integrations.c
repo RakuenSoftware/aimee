@@ -1619,6 +1619,12 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "'pre-compact'") != NULL);
    assert(strstr(dstr_cstr(&text), "new TextEncoder().encode(JSON.stringify(payload))") != NULL);
    assert(strstr(dstr_cstr(&text), "safeCwd(directory)") != NULL);
+   assert(strstr(dstr_cstr(&text), "async function call(") != NULL);
+   assert(strstr(dstr_cstr(&text), "Bun.spawn([AIMEE") != NULL);
+   assert(strstr(dstr_cstr(&text), "Bun.spawnSync") == NULL);
+   assert(strstr(dstr_cstr(&text), "<aimee-session-id>") != NULL);
+   assert(strstr(dstr_cstr(&text), "'message.updated'") != NULL);
+   assert(strstr(dstr_cstr(&text), "yield_only: true") != NULL);
    dstr_free(&text);
 
    /* Verify OpenCode opencode.json MCP registration preserves existing keys. */

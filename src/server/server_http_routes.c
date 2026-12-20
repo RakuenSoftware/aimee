@@ -583,6 +583,10 @@ static int rh_kb_search(const route_req_t *rq, char *resp, int cap)
    return route_native_post(g_kb_search_handler, rq->body, resp, cap,
                             "knowledge search is not available on this server");
 }
+extern int gemini_headless_on_recall_request(const char *principal, const char *header_sid,
+                                             const char *body, char *resp, int cap,
+                                             int *handled_out) __attribute__((weak));
+
 static int rh_memory_recall(const route_req_t *rq, char *resp, int cap)
 {
    /* Recall activation is session-local state in DB1.  The HTTP parser already
@@ -591,6 +595,14 @@ static int rh_memory_recall(const route_req_t *rq, char *resp, int cap)
     * activation record use the caller's conversation rather than a worker's
     * process-derived fallback id. */
    const char *sid = server_http_identity_session_hdr();
+   if (gemini_headless_on_recall_request)
+   {
+      int yield_handled = 0;
+      int yield_status = gemini_headless_on_recall_request(server_http_identity_principal(), sid,
+                                                           rq->body, resp, cap, &yield_handled);
+      if (yield_handled)
+         return yield_status;
+   }
    int bound = sid && sid[0];
    /* session_id_set_override owns a 64-byte buffer. Reject rather than
     * truncate, because two long caller ids that share a prefix must not share

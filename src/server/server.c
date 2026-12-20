@@ -1447,6 +1447,10 @@ static int handle_hooks_session_end(server_ctx_t *ctx, server_conn_t *conn, cJSO
    char principal[128];
    server_hook_principal(conn, principal, sizeof(principal));
    hook_session_token_revoke(sid, trusted_client, principal);
+   extern void gemini_headless_clear_session(const char *principal, const char *session_id)
+       __attribute__((weak));
+   if (gemini_headless_clear_session)
+      gemini_headless_clear_session(principal, sid);
    cJSON *resp = jo_ok();
    cJSON_AddNumberToObject(resp, "exit_code", 0);
    return server_send_ok(conn, resp);

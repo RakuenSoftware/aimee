@@ -23,6 +23,8 @@ extern vault_status_t vault_service_get_server_principal(const char *agent, cons
                                                          char *out, size_t out_len)
     __attribute__((weak));
 extern const char *request_context_runner_channel(void) __attribute__((weak));
+extern const char *server_http_identity_session_hdr(void) __attribute__((weak));
+extern const char *server_http_identity_principal(void) __attribute__((weak));
 extern int gemini_host_bridge_start(const char *runner_channel, gemini_host_bridge_t *out)
     __attribute__((weak));
 extern int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridge, const char *home,
@@ -30,10 +32,14 @@ extern int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridg
     __attribute__((weak));
 extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__((weak));
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,15 +50,392 @@ extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__(
 #include <time.h>
 #include <unistd.h>
 
-#define GEMINI_DEFAULT_TIMEOUT_MS  600000
-#define GEMINI_MAX_TURN_TIMEOUT_MS 7200000
-#define GEMINI_MAX_RESPONSE_BYTES  (4u * 1024u * 1024u)
+#define GEMINI_DEFAULT_TIMEOUT_MS   600000
+#define GEMINI_MAX_TURN_TIMEOUT_MS  7200000
+#define GEMINI_MAX_RESPONSE_BYTES   (4u * 1024u * 1024u)
+#define GEMINI_MAX_ACTIVE_TURNS     32
+#define GEMINI_MAX_RESUME_CACHE     16
+#define GEMINI_RESUME_TTL_MS        (2u * 60u * 60u * 1000u)
+#define GEMINI_YIELD_BRIDGE_WAIT_MS 5000u
+#define GEMINI_YIELD_TERM_WAIT_MS   2000u
+#define GEMINI_YIELD_SELF_GRACE_MS  500u
+
+typedef struct
+{
+   int in_use;
+   char principal[128];
+   char session_id[128];
+   uint64_t prompt_hash;
+   uint64_t started_ms;
+   atomic_int yield_requested;
+} gemini_active_turn_t;
+
+typedef struct
+{
+   int in_use;
+   char principal[128];
+   char session_id[128];
+   char conversation_id[128];
+   char home_dir[256];
+   uint64_t last_used_ms;
+} gemini_resume_entry_t;
+
+static pthread_mutex_t g_gemini_turn_mu = PTHREAD_MUTEX_INITIALIZER;
+static gemini_active_turn_t g_gemini_active_turns[GEMINI_MAX_ACTIVE_TURNS];
+static gemini_resume_entry_t g_gemini_resume_cache[GEMINI_MAX_RESUME_CACHE];
 
 static uint64_t gemini_mono_ms(void)
 {
    struct timespec ts;
    clock_gettime(CLOCK_MONOTONIC, &ts);
    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static uint64_t gemini_fnv1a(const char *s)
+{
+   uint64_t h = 14695981039346656037ULL;
+   if (!s)
+      return h;
+   while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
+      s++;
+   size_t len = strlen(s);
+   while (len > 0 &&
+          (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
+      len--;
+   for (size_t i = 0; i < len; i++)
+   {
+      h ^= (unsigned char)s[i];
+      h *= 1099511628211ULL;
+   }
+   return h;
+}
+
+static int gemini_safe_session_id(const char *sid)
+{
+   if (!sid || !sid[0] || strlen(sid) > 96)
+      return 0;
+   for (const unsigned char *p = (const unsigned char *)sid; *p; p++)
+      if (!isalnum(*p) && *p != '-' && *p != '_')
+         return 0;
+   return 1;
+}
+
+static void gemini_rm_rf(const char *path)
+{
+   if (!path || !path[0] || strcmp(path, "/") == 0)
+      return;
+   struct stat st;
+   if (lstat(path, &st) != 0)
+      return;
+   if (!S_ISDIR(st.st_mode))
+   {
+      unlink(path);
+      return;
+   }
+   DIR *d = opendir(path);
+   if (d)
+   {
+      struct dirent *ent;
+      while ((ent = readdir(d)) != NULL)
+      {
+         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+         char child[1024];
+         int n = snprintf(child, sizeof(child), "%s/%s", path, ent->d_name);
+         if (n > 0 && (size_t)n < sizeof(child))
+            gemini_rm_rf(child);
+      }
+      closedir(d);
+   }
+   rmdir(path);
+}
+
+/* Strip all `<aimee-session-id>...</aimee-session-id>` markers from `src`,
+ * recording the last valid ID into `sid_out` (if non-NULL). Caller frees. */
+static char *gemini_strip_session_tags(const char *src, char *sid_out, size_t sid_cap)
+{
+   if (!src)
+      return NULL;
+   static const char open_tag[] = "<aimee-session-id>";
+   static const char close_tag[] = "</aimee-session-id>";
+   const size_t open_len = sizeof(open_tag) - 1;
+   const size_t close_len = sizeof(close_tag) - 1;
+   size_t slen = strlen(src);
+   char *out = malloc(slen + 1);
+   if (!out)
+      return NULL;
+   size_t w = 0;
+   const char *p = src;
+   while (*p)
+   {
+      const char *hit = strstr(p, open_tag);
+      if (!hit)
+      {
+         size_t rem = strlen(p);
+         memcpy(out + w, p, rem);
+         w += rem;
+         break;
+      }
+      const char *val = hit + open_len;
+      const char *end = strstr(val, close_tag);
+      if (!end)
+      {
+         size_t rem = strlen(p);
+         memcpy(out + w, p, rem);
+         w += rem;
+         break;
+      }
+      size_t id_len = (size_t)(end - val);
+      char candidate[128] = "";
+      if (id_len > 0 && id_len < sizeof(candidate))
+      {
+         memcpy(candidate, val, id_len);
+         candidate[id_len] = '\0';
+      }
+      if (gemini_safe_session_id(candidate))
+      {
+         if (sid_out && sid_cap > 0)
+            snprintf(sid_out, sid_cap, "%s", candidate);
+         size_t prefix = (size_t)(hit - p);
+         memcpy(out + w, p, prefix);
+         w += prefix;
+         p = end + close_len;
+         while (*p == '\r' || *p == '\n')
+            p++;
+      }
+      else
+      {
+         size_t step = (size_t)((hit + open_len) - p);
+         memcpy(out + w, p, step);
+         w += step;
+         p = hit + open_len;
+      }
+   }
+   out[w] = '\0';
+   return out;
+}
+
+static int gemini_principal_matches(const char *a, const char *b)
+{
+   if (!a || !a[0] || !b || !b[0])
+      return 1;
+   return strcmp(a, b) == 0;
+}
+
+static gemini_active_turn_t *gemini_turn_register(const char *principal, const char *session_id,
+                                                  uint64_t prompt_hash)
+{
+   if (!session_id || !session_id[0])
+      return NULL;
+   gemini_active_turn_t *slot = NULL;
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   for (int i = 0; i < GEMINI_MAX_ACTIVE_TURNS; i++)
+   {
+      if (!g_gemini_active_turns[i].in_use)
+      {
+         slot = &g_gemini_active_turns[i];
+         memset(slot, 0, sizeof(*slot));
+         slot->in_use = 1;
+         snprintf(slot->principal, sizeof(slot->principal), "%s", principal ? principal : "");
+         snprintf(slot->session_id, sizeof(slot->session_id), "%s", session_id);
+         slot->prompt_hash = prompt_hash;
+         slot->started_ms = gemini_mono_ms();
+         atomic_init(&slot->yield_requested, 0);
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+   return slot;
+}
+
+static void gemini_turn_unregister(gemini_active_turn_t *slot)
+{
+   if (!slot)
+      return;
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   slot->in_use = 0;
+   atomic_store(&slot->yield_requested, 0);
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+}
+
+static int gemini_resume_lookup(const char *principal, const char *session_id, char *conv_out,
+                                size_t conv_cap, char *home_out, size_t home_cap)
+{
+   if (!session_id || !session_id[0])
+      return 0;
+   int found = 0;
+   uint64_t now = gemini_mono_ms();
+   char stale_dir[256] = "";
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   for (int i = 0; i < GEMINI_MAX_RESUME_CACHE; i++)
+   {
+      gemini_resume_entry_t *e = &g_gemini_resume_cache[i];
+      if (!e->in_use)
+         continue;
+      if (strcmp(e->session_id, session_id) == 0 &&
+          gemini_principal_matches(e->principal, principal))
+      {
+         if (now - e->last_used_ms > GEMINI_RESUME_TTL_MS || !e->home_dir[0] ||
+             access(e->home_dir, F_OK) != 0)
+         {
+            snprintf(stale_dir, sizeof(stale_dir), "%s", e->home_dir);
+            e->in_use = 0;
+         }
+         else
+         {
+            e->last_used_ms = now;
+            if (conv_out && conv_cap > 0)
+               snprintf(conv_out, conv_cap, "%s", e->conversation_id);
+            if (home_out && home_cap > 0)
+               snprintf(home_out, home_cap, "%s", e->home_dir);
+            found = 1;
+         }
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+   if (stale_dir[0])
+      gemini_rm_rf(stale_dir);
+   return found;
+}
+
+static void gemini_resume_store(const char *principal, const char *session_id,
+                                const char *conversation_id, const char *home_dir)
+{
+   if (!session_id || !session_id[0] || !conversation_id || !conversation_id[0] || !home_dir ||
+       !home_dir[0])
+      return;
+   uint64_t now = gemini_mono_ms();
+   char evicted_dir[256] = "";
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   int idx = -1;
+   int oldest = 0;
+   for (int i = 0; i < GEMINI_MAX_RESUME_CACHE; i++)
+   {
+      gemini_resume_entry_t *e = &g_gemini_resume_cache[i];
+      if (e->in_use && strcmp(e->session_id, session_id) == 0 &&
+          gemini_principal_matches(e->principal, principal))
+      {
+         idx = i;
+         break;
+      }
+      if (!e->in_use && idx < 0)
+         idx = i;
+      if (e->in_use && (!g_gemini_resume_cache[oldest].in_use ||
+                        e->last_used_ms < g_gemini_resume_cache[oldest].last_used_ms))
+         oldest = i;
+   }
+   if (idx < 0)
+   {
+      idx = oldest;
+      if (g_gemini_resume_cache[idx].in_use &&
+          strcmp(g_gemini_resume_cache[idx].home_dir, home_dir) != 0)
+         snprintf(evicted_dir, sizeof(evicted_dir), "%s", g_gemini_resume_cache[idx].home_dir);
+   }
+   else if (g_gemini_resume_cache[idx].in_use &&
+            strcmp(g_gemini_resume_cache[idx].home_dir, home_dir) != 0)
+   {
+      snprintf(evicted_dir, sizeof(evicted_dir), "%s", g_gemini_resume_cache[idx].home_dir);
+   }
+   gemini_resume_entry_t *dst = &g_gemini_resume_cache[idx];
+   dst->in_use = 1;
+   snprintf(dst->principal, sizeof(dst->principal), "%s", principal ? principal : "");
+   snprintf(dst->session_id, sizeof(dst->session_id), "%s", session_id);
+   snprintf(dst->conversation_id, sizeof(dst->conversation_id), "%s", conversation_id);
+   snprintf(dst->home_dir, sizeof(dst->home_dir), "%s", home_dir);
+   dst->last_used_ms = now;
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+   if (evicted_dir[0])
+      gemini_rm_rf(evicted_dir);
+}
+
+void gemini_headless_clear_session(const char *principal, const char *session_id)
+{
+   if (!session_id || !session_id[0])
+      return;
+   char remove_dir[256] = "";
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   for (int i = 0; i < GEMINI_MAX_RESUME_CACHE; i++)
+   {
+      gemini_resume_entry_t *e = &g_gemini_resume_cache[i];
+      if (e->in_use && strcmp(e->session_id, session_id) == 0 &&
+          gemini_principal_matches(e->principal, principal))
+      {
+         snprintf(remove_dir, sizeof(remove_dir), "%s", e->home_dir);
+         e->in_use = 0;
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+   if (remove_dir[0])
+      gemini_rm_rf(remove_dir);
+}
+
+int gemini_headless_request_yield(const char *principal, const char *session_id,
+                                  const char *new_prompt)
+{
+   if (!session_id || !session_id[0])
+      return 0;
+   uint64_t now = gemini_mono_ms();
+   int has_prompt = (new_prompt && new_prompt[0]);
+   uint64_t new_hash = has_prompt ? gemini_fnv1a(new_prompt) : 0;
+   int signalled = 0;
+   pthread_mutex_lock(&g_gemini_turn_mu);
+   for (int i = 0; i < GEMINI_MAX_ACTIVE_TURNS; i++)
+   {
+      gemini_active_turn_t *t = &g_gemini_active_turns[i];
+      if (!t->in_use)
+         continue;
+      if (strcmp(t->session_id, session_id) != 0 ||
+          !gemini_principal_matches(t->principal, principal))
+         continue;
+      if (has_prompt && t->prompt_hash != 0 && new_hash == t->prompt_hash)
+         continue;
+      if (!has_prompt && now - t->started_ms < GEMINI_YIELD_SELF_GRACE_MS)
+         continue;
+      atomic_store(&t->yield_requested, 1);
+      signalled = 1;
+   }
+   pthread_mutex_unlock(&g_gemini_turn_mu);
+   return signalled;
+}
+
+int gemini_headless_on_recall_request(const char *principal, const char *header_sid,
+                                      const char *body, char *resp, int cap, int *handled_out)
+{
+   if (handled_out)
+      *handled_out = 0;
+   if (!body || !body[0])
+      return 0;
+   cJSON *j = cJSON_Parse(body);
+   if (!cJSON_IsObject(j))
+   {
+      cJSON_Delete(j);
+      return 0;
+   }
+   int is_submit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "user_prompt_submit"));
+   int yield_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "yield_only"));
+   if (!is_submit && !yield_only)
+   {
+      cJSON_Delete(j);
+      return 0;
+   }
+   const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "session_id"));
+   if (!sid || !sid[0])
+      sid = header_sid;
+   const char *hint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "task_hint"));
+   int yielded = 0;
+   if (sid && gemini_safe_session_id(sid))
+      yielded = gemini_headless_request_yield(principal, sid, yield_only ? NULL : hint);
+   cJSON_Delete(j);
+   if (yield_only && handled_out)
+   {
+      *handled_out = 1;
+      if (resp && cap > 0)
+         snprintf(resp, (size_t)cap, "{\"ok\":true,\"yielded\":%s}", yielded ? "true" : "false");
+      return 200;
+   }
+   return 0;
 }
 
 static int gemini_append_text(gemini_headless_state_t *st, const char *text)
@@ -541,46 +924,138 @@ static char *gemini_prompt_from_request(const aimee_request_t *req)
    return buf;
 }
 
+static char *gemini_latest_user_prompt(const aimee_request_t *req)
+{
+   if (!req || req->n_messages <= 0)
+      return NULL;
+   for (int i = req->n_messages - 1; i >= 0; i--)
+   {
+      const aimee_message_t *m = &req->messages[i];
+      if (!m->role || strcmp(m->role, "user") != 0)
+         continue;
+      char *buf = NULL;
+      size_t len = 0, cap = 0;
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         if (m->blocks[j].type == AIMEE_BLK_TEXT && m->blocks[j].text && m->blocks[j].text[0])
+         {
+            if (gemini_buf_append(&buf, &len, &cap, m->blocks[j].text) != 0)
+            {
+               free(buf);
+               return NULL;
+            }
+         }
+      }
+      if (buf && buf[0])
+         return buf;
+      free(buf);
+   }
+   return NULL;
+}
+
+static void gemini_drain_pipe_chunk(int fd, gemini_headless_state_t *st,
+                                    const provider_cli_cfg_t *cfg, char **lbuf, size_t *llen,
+                                    size_t *lcap, char *err_hint, size_t err_hint_cap, int *bound,
+                                    int *eof_out)
+{
+   char chunk[4096];
+   ssize_t n = read(fd, chunk, sizeof(chunk));
+   if (n < 0)
+   {
+      if (errno != EAGAIN && errno != EINTR && eof_out)
+         *eof_out = 1;
+      return;
+   }
+   if (n == 0)
+   {
+      if (eof_out)
+         *eof_out = 1;
+      return;
+   }
+   if (*llen + (size_t)n + 1 > *lcap)
+   {
+      size_t ncap = *lcap ? *lcap * 2 : 8192;
+      while (ncap < *llen + (size_t)n + 1)
+         ncap *= 2;
+      char *tmp = realloc(*lbuf, ncap);
+      if (!tmp)
+         return;
+      *lbuf = tmp;
+      *lcap = ncap;
+   }
+   memcpy(*lbuf + *llen, chunk, (size_t)n);
+   *llen += (size_t)n;
+   (*lbuf)[*llen] = '\0';
+
+   char *start = *lbuf;
+   char *nl;
+   while ((nl = strchr(start, '\n')) != NULL)
+   {
+      *nl = '\0';
+      if (gemini_headless_parse_line(start, st) != 0)
+      {
+         const char *s = start;
+         while (*s == ' ' || *s == '\t' || *s == '\r')
+            s++;
+         if (*s)
+            snprintf(err_hint, err_hint_cap, "%s", s);
+      }
+      if (!*bound && st->session_id[0] && cfg->bind_session)
+      {
+         *bound = 1;
+         (void)cfg->bind_session(st->session_id, cfg->bind_context);
+      }
+      start = nl + 1;
+   }
+   size_t leftover = *llen - (size_t)(start - *lbuf);
+   if (leftover > 0 && start != *lbuf)
+      memmove(*lbuf, start, leftover);
+   *llen = leftover;
+   if (*lbuf)
+      (*lbuf)[*llen] = '\0';
+}
+
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
 {
    return gemini_headless_run_stream(cfg, NULL, out);
 }
 
-int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
-                               const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
+                                       const gemini_headless_stream_cb_t *stream,
+                                       const char *prompt, const char *principal,
+                                       const char *session_id, uint64_t prompt_hash,
+                                       const char *resume_id, const char *reuse_home,
+                                       int *yielded_out, agent_result_t *out)
 {
-   if (!out)
-      return -1;
+   if (yielded_out)
+      *yielded_out = 0;
    memset(out, 0, sizeof(*out));
-   char *owned_prompt = cfg ? gemini_prompt_from_request(cfg->canonical_request) : NULL;
-   const char *prompt =
-       (owned_prompt && owned_prompt[0]) ? owned_prompt : (cfg ? cfg->user_prompt : NULL);
-   if (!cfg || !cfg->agent || !prompt || !prompt[0])
-   {
-      free(owned_prompt);
-      snprintf(out->error, sizeof(out->error), "gemini headless call missing agent or prompt");
-      return -1;
-   }
 
    char tmp_home[256] = "";
    char cred_path[512] = "";
    char legacy_cred_path[512] = "";
    int own_home = 0;
+   int persistent_home = 0;
    if (cfg->home && cfg->home[0])
       snprintf(tmp_home, sizeof(tmp_home), "%s", cfg->home);
+   else if (reuse_home && reuse_home[0] && access(reuse_home, F_OK) == 0)
+   {
+      snprintf(tmp_home, sizeof(tmp_home), "%s", reuse_home);
+      persistent_home = 1;
+   }
    else
    {
       const char *rt = getenv("AIMEE_RUNTIME_DIR");
-      snprintf(tmp_home, sizeof(tmp_home), "%s/gemini-turn-XXXXXX",
-               (rt && rt[0] == '/') ? rt : "/tmp");
+      snprintf(tmp_home, sizeof(tmp_home), "%s/%s-XXXXXX", (rt && rt[0] == '/') ? rt : "/tmp",
+               (session_id && session_id[0]) ? "gemini-sess" : "gemini-turn");
       if (!mkdtemp(tmp_home))
       {
-         free(owned_prompt);
          snprintf(out->error, sizeof(out->error), "could not create ephemeral agy home");
          return -1;
       }
       chmod(tmp_home, 0700);
       own_home = 1;
+      persistent_home = (session_id && session_id[0]) ? 1 : 0;
    }
 
    int is_oauth = strcmp(cfg->agent->auth_type, "gemini-oauth") == 0;
@@ -588,9 +1063,8 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
        gemini_materialize_oauth(tmp_home, cred_path, sizeof(cred_path), legacy_cred_path,
                                 sizeof(legacy_cred_path), out->error, sizeof(out->error)) != 0)
    {
-      free(owned_prompt);
       if (own_home)
-         rmdir(tmp_home);
+         gemini_rm_rf(tmp_home);
       return -1;
    }
 
@@ -651,11 +1125,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          gemini_host_bridge_stop(&host_bridge);
       gemini_scrub_file(mcp_cfg_path);
       free(bridged_prompt);
-      free(owned_prompt);
       gemini_scrub_file(cred_path);
       gemini_scrub_file(legacy_cred_path);
       if (own_home)
-         rmdir(tmp_home);
+         gemini_rm_rf(tmp_home);
       snprintf(out->error, sizeof(out->error), "failed to stage prompt input");
       return -1;
    }
@@ -683,11 +1156,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
             gemini_host_bridge_stop(&host_bridge);
          gemini_scrub_file(mcp_cfg_path);
          free(bridged_prompt);
-         free(owned_prompt);
          gemini_scrub_file(cred_path);
          gemini_scrub_file(legacy_cred_path);
          if (own_home)
-            rmdir(tmp_home);
+            gemini_rm_rf(tmp_home);
          snprintf(out->error, sizeof(out->error), "failed to write prompt input");
          return -1;
       }
@@ -707,10 +1179,13 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
       argv[ai++] = "--model";
       argv[ai++] = cfg->agent->model;
    }
-   if (cfg->resume_id && cfg->resume_id[0])
+   const char *effective_resume =
+       (resume_id && resume_id[0]) ? resume_id
+                                   : (cfg->resume_id && cfg->resume_id[0] ? cfg->resume_id : NULL);
+   if (effective_resume)
    {
       argv[ai++] = "--resume";
-      argv[ai++] = cfg->resume_id;
+      argv[ai++] = effective_resume;
    }
    argv[ai] = NULL;
 
@@ -722,11 +1197,10 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          gemini_host_bridge_stop(&host_bridge);
       gemini_scrub_file(mcp_cfg_path);
       free(bridged_prompt);
-      free(owned_prompt);
       gemini_scrub_file(cred_path);
       gemini_scrub_file(legacy_cred_path);
       if (own_home)
-         rmdir(tmp_home);
+         gemini_rm_rf(tmp_home);
       snprintf(out->error, sizeof(out->error), "pipe failed");
       return -1;
    }
@@ -739,13 +1213,12 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          gemini_host_bridge_stop(&host_bridge);
       gemini_scrub_file(mcp_cfg_path);
       free(bridged_prompt);
-      free(owned_prompt);
       close(pipefd[0]);
       close(pipefd[1]);
       gemini_scrub_file(cred_path);
       gemini_scrub_file(legacy_cred_path);
       if (own_home)
-         rmdir(tmp_home);
+         gemini_rm_rf(tmp_home);
       snprintf(out->error, sizeof(out->error), "fork failed");
       return -1;
    }
@@ -777,9 +1250,11 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    if (flags >= 0)
       fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
 
+   gemini_active_turn_t *active_slot = gemini_turn_register(principal, session_id, prompt_hash);
+
    /* `agy` runs an entire multi-step agentic loop inside a single turn, so
     * treat the per-agent timeout as an *inactivity* deadline (reset whenever
-    * stdout produces progress) bounded by a generous 30-minute turn ceiling.
+    * stdout produces progress) bounded by a generous turn ceiling.
     * Keep small explicit test timeouts (< 60s) verbatim. */
    int idle_timeout_ms =
        cfg->agent->timeout_ms > 0 ? cfg->agent->timeout_ms : GEMINI_DEFAULT_TIMEOUT_MS;
@@ -806,11 +1281,40 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    char *lbuf = NULL;
    size_t llen = 0, lcap = 0;
    int timed_out = 0;
+   int yielded = 0;
    int bound = 0;
+   int eof = 0;
 
    for (;;)
    {
       uint64_t now = gemini_mono_ms();
+      if (active_slot && atomic_load(&active_slot->yield_requested))
+      {
+         /* Wait briefly for any in-flight host tool call to complete cleanly
+          * before signalling agy to yield. */
+         uint64_t wait_end = now + GEMINI_YIELD_BRIDGE_WAIT_MS;
+         while (!eof && host_bridge.active && atomic_load(&host_bridge.in_flight) > 0 &&
+                gemini_mono_ms() < wait_end)
+         {
+            struct pollfd bpfd = {.fd = pipefd[0], .events = POLLIN};
+            if (poll(&bpfd, 1, 50) > 0)
+               gemini_drain_pipe_chunk(pipefd[0], &st, cfg, &lbuf, &llen, &lcap, err_hint,
+                                       sizeof(err_hint), &bound, &eof);
+         }
+         kill(pid, SIGTERM);
+         uint64_t term_end = gemini_mono_ms() + GEMINI_YIELD_TERM_WAIT_MS;
+         while (!eof && gemini_mono_ms() < term_end)
+         {
+            struct pollfd tpfd = {.fd = pipefd[0], .events = POLLIN};
+            if (poll(&tpfd, 1, 50) > 0)
+               gemini_drain_pipe_chunk(pipefd[0], &st, cfg, &lbuf, &llen, &lcap, err_hint,
+                                       sizeof(err_hint), &bound, &eof);
+         }
+         if (!eof)
+            kill(pid, SIGKILL);
+         yielded = 1;
+         break;
+      }
       if (now >= deadline)
       {
          timed_out = 1;
@@ -823,8 +1327,8 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          last_keepalive = now;
       }
       int rem = (int)(deadline - now);
-      if (rem > 500)
-         rem = 500;
+      if (rem > 200)
+         rem = 200;
       struct pollfd pfd = {.fd = pipefd[0], .events = POLLIN};
       int pr = poll(&pfd, 1, rem);
       if (pr < 0 && errno == EINTR)
@@ -833,62 +1337,17 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
          continue;
       if (stream && (stream->on_text || stream->on_thinking))
          last_keepalive = gemini_mono_ms();
-      char chunk[4096];
-      ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
-      if (n < 0)
-      {
-         if (errno == EAGAIN || errno == EINTR)
-            continue;
-         break;
-      }
-      if (n == 0)
+      gemini_drain_pipe_chunk(pipefd[0], &st, cfg, &lbuf, &llen, &lcap, err_hint, sizeof(err_hint),
+                              &bound, &eof);
+      if (eof)
          break;
       {
          uint64_t next_idle = gemini_mono_ms() + (uint64_t)idle_timeout_ms;
          deadline = next_idle < max_deadline ? next_idle : max_deadline;
       }
-      if (llen + (size_t)n + 1 > lcap)
-      {
-         size_t ncap = lcap ? lcap * 2 : 8192;
-         while (ncap < llen + (size_t)n + 1)
-            ncap *= 2;
-         char *tmp = realloc(lbuf, ncap);
-         if (!tmp)
-            break;
-         lbuf = tmp;
-         lcap = ncap;
-      }
-      memcpy(lbuf + llen, chunk, (size_t)n);
-      llen += (size_t)n;
-      lbuf[llen] = '\0';
-
-      char *start = lbuf;
-      char *nl;
-      while ((nl = strchr(start, '\n')) != NULL)
-      {
-         *nl = '\0';
-         if (gemini_headless_parse_line(start, &st) != 0)
-         {
-            const char *s = start;
-            while (*s == ' ' || *s == '\t' || *s == '\r')
-               s++;
-            if (*s)
-               snprintf(err_hint, sizeof(err_hint), "%s", s);
-         }
-         if (!bound && st.session_id[0] && cfg->bind_session)
-         {
-            bound = 1;
-            (void)cfg->bind_session(st.session_id, cfg->bind_context);
-         }
-         start = nl + 1;
-      }
-      size_t leftover = llen - (size_t)(start - lbuf);
-      if (leftover > 0 && start != lbuf)
-         memmove(lbuf, start, leftover);
-      llen = leftover;
-      if (lbuf)
-         lbuf[llen] = '\0';
    }
+   gemini_turn_unregister(active_slot);
+
    if (llen > 0 && lbuf)
    {
       if (gemini_headless_parse_line(lbuf, &st) != 0)
@@ -904,7 +1363,6 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    close(pipefd[0]);
 
    free(bridged_prompt);
-   free(owned_prompt);
    int wstatus = 0;
    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR)
       ;
@@ -914,22 +1372,52 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    gemini_scrub_file(mcp_cfg_path);
    gemini_scrub_file(cred_path);
    gemini_scrub_file(legacy_cred_path);
-   if (own_home)
+
+   const char *saved_conv = st.session_id[0] ? st.session_id : effective_resume;
+   int keep_home = (persistent_home && session_id && session_id[0] && saved_conv && saved_conv[0]);
+   if (keep_home)
    {
-      char adir[512], cdir[512], gdir[512];
-      snprintf(adir, sizeof(adir), "%s/.gemini/antigravity-cli", tmp_home);
-      rmdir(adir);
-      snprintf(cdir, sizeof(cdir), "%s/.gemini/config", tmp_home);
-      rmdir(cdir);
-      snprintf(gdir, sizeof(gdir), "%s/.gemini", tmp_home);
-      rmdir(gdir);
-      rmdir(tmp_home);
+      gemini_resume_store(principal, session_id, saved_conv, tmp_home);
+   }
+   else if (own_home)
+   {
+      gemini_rm_rf(tmp_home);
    }
 
    out->prompt_tokens = st.prompt_tokens;
    out->completion_tokens = st.completion_tokens;
    out->cache_read_tokens = st.cached_tokens;
    out->tool_calls = st.tool_calls;
+   if (yielded_out)
+      *yielded_out = yielded;
+
+   if (yielded)
+   {
+      if (!st.response || !st.response[0])
+         (void)gemini_append_text(&st, "[Paused to ingest your message.]");
+      out->canonical_response.role = strdup("assistant");
+      out->canonical_response.model = strdup(st.model[0] ? st.model : cfg->agent->model);
+      out->canonical_response.stop_reason = AIMEE_STOP_END_TURN;
+      out->canonical_response.usage_in = st.prompt_tokens;
+      out->canonical_response.usage_out = st.completion_tokens;
+      out->canonical_response.usage_cache_read = st.cached_tokens;
+      if (st.response && st.response[0])
+      {
+         aimee_block_t *blk = calloc(1, sizeof(*blk));
+         if (blk)
+         {
+            blk->type = AIMEE_BLK_TEXT;
+            blk->text = st.response;
+            st.response = NULL;
+            out->canonical_response.content = blk;
+            out->canonical_response.n_content = 1;
+         }
+      }
+      out->turns = 1;
+      out->success = 1;
+      gemini_headless_state_free(&st);
+      return 0;
+   }
 
    /* If agy already streamed real response text before hitting the turn time
     * ceiling, finish the turn cleanly (end_turn) rather than emitting a
@@ -979,4 +1467,88 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    out->success = 1;
    gemini_headless_state_free(&st);
    return 0;
+}
+
+static void gemini_clear_canonical_response(aimee_response_t *r)
+{
+   if (!r)
+      return;
+   free(r->role);
+   free(r->model);
+   for (int i = 0; i < r->n_content; i++)
+      free(r->content[i].text);
+   free(r->content);
+   memset(r, 0, sizeof(*r));
+}
+
+int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                               const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+{
+   if (!out)
+      return -1;
+   memset(out, 0, sizeof(*out));
+   char *raw_prompt = cfg ? gemini_prompt_from_request(cfg->canonical_request) : NULL;
+   const char *src_prompt =
+       (raw_prompt && raw_prompt[0]) ? raw_prompt : (cfg ? cfg->user_prompt : NULL);
+   if (!cfg || !cfg->agent || !src_prompt || !src_prompt[0])
+   {
+      free(raw_prompt);
+      snprintf(out->error, sizeof(out->error), "gemini headless call missing agent or prompt");
+      return -1;
+   }
+
+   char session_id[128] = "";
+   char *clean_prompt = gemini_strip_session_tags(src_prompt, session_id, sizeof(session_id));
+   free(raw_prompt);
+   if (!clean_prompt || !clean_prompt[0])
+   {
+      free(clean_prompt);
+      snprintf(out->error, sizeof(out->error), "gemini headless call missing prompt");
+      return -1;
+   }
+   if (!session_id[0] && server_http_identity_session_hdr)
+   {
+      const char *hdr_sid = server_http_identity_session_hdr();
+      if (hdr_sid && gemini_safe_session_id(hdr_sid))
+         snprintf(session_id, sizeof(session_id), "%s", hdr_sid);
+   }
+   const char *principal = server_http_identity_principal ? server_http_identity_principal() : "";
+
+   char *raw_latest = gemini_latest_user_prompt(cfg->canonical_request);
+   char *latest_user = raw_latest ? gemini_strip_session_tags(raw_latest, NULL, 0) : NULL;
+   free(raw_latest);
+   uint64_t prompt_hash =
+       gemini_fnv1a((latest_user && latest_user[0]) ? latest_user : clean_prompt);
+
+   char cached_conv[128] = "";
+   char cached_home[256] = "";
+   int have_resume = (!cfg->resume_id || !cfg->resume_id[0]) && session_id[0] &&
+                     gemini_resume_lookup(principal, session_id, cached_conv, sizeof(cached_conv),
+                                          cached_home, sizeof(cached_home));
+
+   int yielded = 0;
+   int rc = 0;
+   if (have_resume && latest_user && latest_user[0])
+   {
+      rc = gemini_headless_run_attempt(cfg, stream, latest_user, principal, session_id, prompt_hash,
+                                       cached_conv, cached_home, &yielded, out);
+      if (rc != 0 && !yielded && out->canonical_response.n_content == 0)
+      {
+         /* Cached conversation could not be resumed; evict and fall back cleanly
+          * to a fresh full-transcript turn. */
+         gemini_headless_clear_session(principal, session_id);
+         gemini_clear_canonical_response(&out->canonical_response);
+         rc = gemini_headless_run_attempt(cfg, stream, clean_prompt, principal, session_id,
+                                          prompt_hash, NULL, NULL, &yielded, out);
+      }
+   }
+   else
+   {
+      rc = gemini_headless_run_attempt(cfg, stream, clean_prompt, principal, session_id,
+                                       prompt_hash, NULL, NULL, &yielded, out);
+   }
+
+   free(latest_user);
+   free(clean_prompt);
+   return rc;
 }
