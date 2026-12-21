@@ -48,7 +48,11 @@ def runtime_guard_failures() -> list[str]:
     missing_main = [item for item in required_main if item not in main]
     if missing_main:
         failures.append("module launcher network guard contract is incomplete: " + ", ".join(missing_main))
-    required_guard = ("unix.AF_INET", "unix.AF_INET6", "unix.SYS_SOCKET", "unix.SECCOMP_FILTER_FLAG_TSYNC")
+    required_guard = (
+        '"github.com/RakuenSoftware/ouroboros-ring/go/ring"',
+        "ring.InstallModuleNetworkGuard()",
+        "ring.HardenProcessNonDumpable()",
+    )
     missing_guard = [item for item in required_guard if item not in guard]
     if missing_guard:
         failures.append("Linux socket filter contract is incomplete: " + ", ".join(missing_guard))

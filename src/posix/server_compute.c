@@ -567,7 +567,7 @@ static void chat_agent_add_builtin_provider(agent_config_t *acfg, const char *pr
    else if (strcmp(provider, "codex-oauth") == 0)
       chat_agent_add_builtin_provider_cli(acfg, "codex-oauth", "codex", "codex", codex_model);
    else if (strcmp(provider, "gemini-oauth") == 0 || strcmp(provider, "gemini-cli") == 0)
-      chat_agent_add_builtin_provider_cli(acfg, provider, "gemini", "gemini", "gemini-2.5-flash");
+      chat_agent_add_builtin_provider_cli(acfg, provider, "gemini", "agy", "default");
 }
 
 static int chat_agent_select_provider(agent_config_t *acfg, const char *provider, char *selected,
@@ -823,6 +823,7 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
    int native = selected_agent && (!strcmp(selected_agent->cli_kind, "claude") ||
                                    !strcmp(selected_agent->cli_kind, "claude-code") ||
                                    !strcmp(selected_agent->cli_kind, "codex") ||
+                                   !strcmp(selected_agent->cli_kind, "gemini") ||
                                    !strcmp(selected_agent->cli_kind, "acp"));
    int rc;
    if (native && !cctx->ir_enabled)

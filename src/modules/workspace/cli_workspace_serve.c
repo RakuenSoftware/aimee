@@ -184,14 +184,30 @@ static int serve_post(void *vctx, cJSON *response)
    return ok ? 0 : -1;
 }
 
+static void serve_sleep_interruptible_ms(unsigned int ms, volatile sig_atomic_t *stop)
+{
+   while (ms > 0 && !*stop)
+   {
+      unsigned int step = ms > 100u ? 100u : ms;
+#ifdef _WIN32
+      Sleep(step);
+#else
+      usleep(step * 1000u);
+#endif
+      ms -= step;
+   }
+}
+
 /* The serve loop, factored out so callers other than `aimee workspace serve`
  * (e.g. mcp-serve's background reverse-channel thread) can drive it with their
  * own stop flag instead of the process-wide SIGINT/SIGTERM handler. Either
- * `sock` (local) or `endpoint` (remote) selects the transport. Returns 0 on a
- * clean stop, 1 if it bailed after too many consecutive transport errors. */
+ * `sock` (local) or `endpoint` (remote) selects the transport. When `persistent`
+ * is non-zero (long-lived proxy daemon), consecutive transport errors back off
+ * and reconnect until `*stop` instead of exiting permanently. */
 static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *sock,
                                          const char *endpoint, const char *bearer,
-                                         volatile sig_atomic_t *stop, int quiet_unserved)
+                                         volatile sig_atomic_t *stop, int quiet_unserved,
+                                         int persistent)
 {
    serve_ctx_t ctx = {sock, workspace_id, endpoint, bearer, quiet_unserved ? 1 : 0, 0};
    int rc = 0;
@@ -201,10 +217,20 @@ static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *s
       int r = ws_runner_serve_once(serve_fetch, serve_post, &ctx);
       if (r < 0)
       {
-         if (++consecutive_errors >= 5)
+         consecutive_errors++;
+         if (!persistent && consecutive_errors >= 5)
          {
             rc = 1;
             break;
+         }
+         if (persistent)
+         {
+            unsigned int shift =
+                consecutive_errors > 4 ? 4u : (unsigned int)(consecutive_errors - 1);
+            unsigned int delay_ms = 200u << shift;
+            if (delay_ms > 2000u)
+               delay_ms = 2000u;
+            serve_sleep_interruptible_ms(delay_ms, stop);
          }
       }
       else
@@ -218,7 +244,7 @@ static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *s
 int cli_workspace_serve_loop(const char *workspace_id, const char *sock, const char *endpoint,
                              const char *bearer, volatile sig_atomic_t *stop)
 {
-   return cli_workspace_serve_loop_impl(workspace_id, sock, endpoint, bearer, stop, 0);
+   return cli_workspace_serve_loop_impl(workspace_id, sock, endpoint, bearer, stop, 0, 0);
 }
 
 /* A one-shot remote CLI command cannot block on its own HTTP response AND poll
@@ -248,7 +274,7 @@ static void *git_runner_thread_main(void *unused)
    (void)unused;
    (void)cli_workspace_serve_loop_impl(g_git_runner_workspace, NULL, g_git_runner_endpoint,
                                        g_git_runner_bearer, &g_git_runner_stop,
-                                       1 /* a pre-request empty poll is expected */);
+                                       1 /* a pre-request empty poll is expected */, 0);
 #ifdef _WIN32
    return 0;
 #else
@@ -595,6 +621,154 @@ void cli_workspace_git_runner_stop(void)
    g_git_runner_endpoint[0] = '\0';
    free(g_git_runner_bearer);
    g_git_runner_bearer = NULL;
+}
+
+#define PROXY_RUNNER_POOL_SIZE 4
+
+static volatile sig_atomic_t g_proxy_runner_stop;
+static int g_proxy_runner_active;
+static int g_proxy_runner_count;
+static unsigned int g_proxy_runner_rr;
+static char g_proxy_runner_channels[PROXY_RUNNER_POOL_SIZE][129];
+static char g_proxy_runner_endpoint[512];
+static char *g_proxy_runner_bearer;
+#ifdef _WIN32
+static HANDLE g_proxy_runner_threads[PROXY_RUNNER_POOL_SIZE];
+static unsigned __stdcall proxy_runner_thread_main(void *arg)
+{
+   const char *ch = (const char *)arg;
+   (void)cli_workspace_serve_loop_impl(ch, NULL, g_proxy_runner_endpoint, g_proxy_runner_bearer,
+                                       &g_proxy_runner_stop, 1, 1);
+   return 0;
+}
+#else
+static pthread_t g_proxy_runner_threads[PROXY_RUNNER_POOL_SIZE];
+static void *proxy_runner_thread_main(void *arg)
+{
+   const char *ch = (const char *)arg;
+   (void)cli_workspace_serve_loop_impl(ch, NULL, g_proxy_runner_endpoint, g_proxy_runner_bearer,
+                                       &g_proxy_runner_stop, 1, 1);
+   return NULL;
+}
+#endif
+
+const char *cli_workspace_proxy_runner_channel(void)
+{
+   if (!g_proxy_runner_active || g_proxy_runner_count <= 0)
+      return "";
+   unsigned int idx = __atomic_fetch_add(&g_proxy_runner_rr, 1u, __ATOMIC_RELAXED) %
+                      (unsigned int)g_proxy_runner_count;
+   return g_proxy_runner_channels[idx];
+}
+
+int cli_workspace_proxy_runner_start(void)
+{
+   const char *no_runner = getenv("AIMEE_NO_PROXY_RUNNER");
+   if ((no_runner && no_runner[0] && strcmp(no_runner, "0") != 0) || g_proxy_runner_active ||
+       !cli_v1_has_remote_endpoint())
+      return 0;
+   char *endpoint = cli_v1_client_endpoint();
+   char *bearer = endpoint ? cli_v1_client_bearer() : NULL;
+   if (!endpoint || strlen(endpoint) >= sizeof(g_proxy_runner_endpoint))
+   {
+      free(endpoint);
+      free(bearer);
+      return 0;
+   }
+   snprintf(g_proxy_runner_endpoint, sizeof(g_proxy_runner_endpoint), "%s", endpoint);
+   free(endpoint);
+   g_proxy_runner_bearer = bearer;
+   g_proxy_runner_stop = 0;
+   g_proxy_runner_count = 0;
+   g_proxy_runner_rr = 0;
+
+   for (int i = 0; i < PROXY_RUNNER_POOL_SIZE; i++)
+   {
+      unsigned char raw[16];
+      char hex[33];
+      if (RAND_bytes(raw, sizeof(raw)) != 1)
+         break;
+      for (size_t j = 0; j < sizeof(raw); j++)
+         snprintf(hex + 2 * j, 3, "%02x", raw[j]);
+      snprintf(g_proxy_runner_channels[i], sizeof(g_proxy_runner_channels[i]), "%s%s",
+               AIMEE_WS_RUNNER_CHANNEL_PREFIX, hex);
+      if (i == 0)
+      {
+         serve_ctx_t initial = {
+             NULL, g_proxy_runner_channels[0], g_proxy_runner_endpoint, g_proxy_runner_bearer, 1,
+             0};
+         (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
+         if (!initial.registered)
+         {
+            g_proxy_runner_channels[0][0] = '\0';
+            break;
+         }
+      }
+#ifdef _WIN32
+      uintptr_t handle =
+          _beginthreadex(NULL, 0, proxy_runner_thread_main, g_proxy_runner_channels[i], 0, NULL);
+      if (!handle)
+      {
+         g_proxy_runner_channels[i][0] = '\0';
+         break;
+      }
+      g_proxy_runner_threads[i] = (HANDLE)handle;
+#else
+      if (pthread_create(&g_proxy_runner_threads[i], NULL, proxy_runner_thread_main,
+                         g_proxy_runner_channels[i]) != 0)
+      {
+         g_proxy_runner_channels[i][0] = '\0';
+         break;
+      }
+#endif
+      g_proxy_runner_count++;
+   }
+
+   if (g_proxy_runner_count == 0)
+   {
+      free(g_proxy_runner_bearer);
+      g_proxy_runner_bearer = NULL;
+      g_proxy_runner_endpoint[0] = '\0';
+      return -1;
+   }
+   g_proxy_runner_active = 1;
+   return 1;
+}
+
+void cli_workspace_proxy_runner_stop(void)
+{
+   if (!g_proxy_runner_active)
+      return;
+   g_proxy_runner_stop = 1;
+   for (int i = 0; i < g_proxy_runner_count; i++)
+   {
+#ifdef _WIN32
+      WaitForSingleObject(g_proxy_runner_threads[i], INFINITE);
+      CloseHandle(g_proxy_runner_threads[i]);
+      g_proxy_runner_threads[i] = NULL;
+#else
+      (void)pthread_join(g_proxy_runner_threads[i], NULL);
+#endif
+      cJSON *close_req = cJSON_CreateObject();
+      if (close_req &&
+          cJSON_AddStringToObject(close_req, "workspace_id", g_proxy_runner_channels[i]) &&
+          cJSON_AddTrueToObject(close_req, "close"))
+      {
+         char *body = cJSON_PrintUnformatted(close_req);
+         int status = 0;
+         if (body)
+            cJSON_Delete(cli_http_request(g_proxy_runner_endpoint, "POST", "/v1/runner/poll", body,
+                                          g_proxy_runner_bearer, 5000, &status));
+         free(body);
+      }
+      cJSON_Delete(close_req);
+      g_proxy_runner_channels[i][0] = '\0';
+   }
+   g_proxy_runner_active = 0;
+   g_proxy_runner_count = 0;
+   g_proxy_runner_endpoint[0] = '\0';
+   free(g_proxy_runner_bearer);
+   g_proxy_runner_bearer = NULL;
 }
 
 int cmd_workspace_serve(const char *workspace_id)

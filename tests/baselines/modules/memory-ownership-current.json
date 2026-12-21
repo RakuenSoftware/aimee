@@ -1748,7 +1748,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "e0d6cf8848e0c71701972e0e76e52fc880878e75d25cf067db5c1674355090af",
+      "sha256": "30739e548f99c43f90473b653515e38daa5bb338e6f301c8fa7ab41db9d66435",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -2446,8 +2446,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "74cd4ca2182bfdb307b8fb5a2523c56c6e55448c39750e33de5a3b208dcc06b3",
-      "boundary_review": "Native projection import refusal now reports the owner's first refusal kind already recorded in the request context (for example stale_context) instead of the generic source-release failure. Host-side error text only: no memory policy, recall, fallback or new memory symbol is introduced.",
+      "sha256": "8aa4834f6fc106b92118a19b9aeb27c36f76a96d7ad34601cf7771b8201b1762",
+      "boundary_review": "Routes provider-cli agents through agent_execute_with_tools_for_role/agent_execute_request_with_tools even when use_tools is 0, and allows gemini cli_kind in agent_run_native_request_for_role. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -2494,13 +2494,33 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "dc0b9b7bdd1a16224b7aa7feb58fa04ac49a0861d4972297b7c57ef4db851f11",
-      "boundary_review": "Receipt inspection asks whether the WORM ledger has passed a full verification (audit_worm_verified) instead of re-verifying the whole chain per call; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+      "boundary_review": "Raise receipt plan transport deadline from 500ms to 2500ms in ingress_remaining_ms() and ingress_receipt_plan() so provider-receipt-plan does not time out under concurrent recall load; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
           "qualified_sha256": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
           "scope": "additive generic context/cleanup transport or test stub, separately qualified; no memory engine policy"
+        },
+        {
+          "previous_sha256": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
+          "qualified_sha256": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
+          "scope": "transport timeout adjustment in ingress_remaining_ms() for non-receipt ingress commands; no memory engine policy"
+        },
+        {
+          "previous_sha256": "f3f77305e9fac6bffc71753e1d96ab79d0e4c641e0f64b9d6dc0529ee072e5c5",
+          "qualified_sha256": "f338f8a41f8d4877f1564707e36fb7b6237a9662dd567df7114aa3c27d60ec02",
+          "scope": "release unused source_release_ticket on empty/parked envelope and degrade gracefully on capacity exceeded; no memory engine policy"
+        },
+        {
+          "previous_sha256": "f338f8a41f8d4877f1564707e36fb7b6237a9662dd567df7114aa3c27d60ec02",
+          "qualified_sha256": "30930c0db6dda15b1996ce2b5d4e43c0d86e14a7202b3b3786bc5219db6ac0ec",
+          "scope": "degrade gracefully on expired/missing source_release_refused and clear ticket before finish; no memory engine policy"
+        },
+        {
+          "previous_sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
+          "qualified_sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+          "scope": "transport timeout adjustment in ingress_remaining_ms() and ingress_receipt_plan() from 500ms to 2500ms; no memory engine policy"
         }
       ],
       "source_revisions": [
@@ -2693,9 +2713,18 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "d9d7bdec71b242b19f16ba70c2a37c6db3c1500a70c9a16f84bff4fdb4c1ca37",
-      "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added.",
+      "sha256": "abfae39fbaaff04d02c907a51c13004874f5af88e24fc232e5b2af2cf5a1a779",
+      "boundary_review": "2026-12-20 PR #3308: handle_hooks_session_end notifies weak-linked gemini_headless_clear_session to drop cached per-session agy resume entries on session end. Memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "server_module_memory_data"
+          ],
+          "sha256": "3f6ec2cbdd3237242f610e46e0b4386091146b7558cfc1a815304282723c1602",
+          "boundary_review": "2026-11-27: reviewed the exact source delta. The untrusted-hook identity warning is logged once per session and client in the server's lifetime instead of on every hook. Hook identity verification, modes and refusals are unchanged; no memory symbol, route, policy or fallback added."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -2753,7 +2782,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "755c9ff46e1f8e18efb79b7f88ffedc7f3ea3115c64915071a6766687e8cd03c",
+      "sha256": "e85d44fb1c6882a8554214f77ed8515a1291836bc8736ab1dc16d1d079bad248",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2763,9 +2792,36 @@
             "kb_client_memory_scope_context_set"
           ],
           "sha256": "1c4cba0637c22fafacd2d79f9b7919b49e7b3203e7711ea8867ba13a0fbde2b7"
+        },
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_recall_shared_json",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_set"
+          ],
+          "sha256": "c6fca6352c1bb7b7b4ceab6219c28cec1bb336d363993fb784c854ec550496f2",
+          "boundary_review": "PR #3192: extends /v1/native/primitive with store=user|kb|all (graceful personal-only degrade when no peer KB is attached) and wires non-primitive recall turns into server_memory_ingest_turn; memory ownership and KB transport symbols are unchanged."
         }
       ],
-      "boundary_review": "PR #3098: a KB-less Server answers the KB-only memory dashboard with a typed kb_required error instead of an outage; personal memory routing, policy and symbols are unchanged."
+      "boundary_review": "fix/memory-project-isolation: resolves caller project/workspace/cwd (with remote cwd basename fallback) before user recall and turn ingest, skips ephemeral harness/verdict payloads, and filters both /v1/native/primitive and /v1/memory/recall envelopes via server_native_primitive_filter_project/recall_envelope; memory ownership and KB transport symbols are unchanged.",
+      "current_source_revisions": [
+        {
+          "previous_sha256": "3e024560fba81244d6efe3dcaa8e8feb3fbaf23a54d8099cb6c34d2dc80aa261",
+          "qualified_sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
+          "scope": "retry once and degrade gracefully to empty records on transient personal-recall refusal in /v1/native/primitive; no memory engine policy"
+        },
+        {
+          "previous_sha256": "04014dc7fe704d74ad725ebcef32d72ef691abf62bc9d718b376096beaff5cd5",
+          "qualified_sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
+          "scope": "isolate project-scoped turns and strip ephemeral harness/verdict payloads in /v1/memory/recall and /v1/native/primitive; no memory engine policy"
+        },
+        {
+          "previous_sha256": "f337a5ce4d7337234b7e48784e5ca79d558a49a69fe932815b7142f48689c00c",
+          "qualified_sha256": "d79a7bf15bee45a802fafc445d2543892276d0b70f6c38dd77f338e8a844b340",
+          "scope": "retry transient personal-recall snapshot-churn refusals with backoff on both /v1/native/primitive and /v1/memory/recall; no memory engine policy"
+        }
+      ]
     },
     "src/server/server_dispatch_defs_data.h": {
       "disposition": "protocol-catalog",
@@ -2822,10 +2878,18 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "f13054dacbbfadc2fcdb21016e7a8818453ae0f626667d02fc42e3f84e95ddc1",
+      "sha256": "3764208c27e81ca0090c7a4222ee8cc1f1784a2816674a30bcb2d3537ee5c85f",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change.",
+      "boundary_review": "2026-12-20 PR #3308: rh_memory_recall calls weak-linked gemini_headless_on_recall_request to signal mid-turn yield for an active agy turn on user_prompt_submit and short-circuits yield_only requests before recall dispatch. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "147e83116ca9bdfda24507fe87484ca82d3c93ae8392066b75f582c750834430",
+          "boundary_review": "2026-12-06 PR #3140: config.set refuses memory.backend / memory_backend* with HTTP 403 for a caller that is not the appliance administrator, mirroring the existing roundtable guard, instead of the bridge's generic 502. The same administrator check handle_config_set already applies; no memory schema, route, admission or Go policy change."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [
@@ -3014,8 +3078,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "e5ce6e546adedf7b9d967500b671905b6e56b4a46e96df603b9239397aa7c3dd",
-      "boundary_review": "PR #3098: `memory read` on a Server assembles context from the existing personal recall host adapter (server_user_memory_recall_json) instead of always asking a KB; `--store kb` keeps the KB path. The recall task_hint is clamped to the module's 4096-byte limit. Policy stays in the memory module; no C memory policy or fallback store is introduced.",
+      "sha256": "2286fbcf8ff538379a088a4258e0ac46c3eb30d0825f10eff1c34627f5afb279",
+      "boundary_review": "fix(memory): default raw turn-to-episode ingestion off so raw transcripts are not dumped into user episode memory (turns are mined at ingest by memory-processing-operator); no C memory engine or fallback store is introduced.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3118,7 +3182,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_RERANK"
       ],
-      "sha256": "2363f9ba4897c7958c0b2b0b91d35c321c3cf1e07b51afc161e8c46fbcdcf9db",
+      "sha256": "ecc76dcb47dc5ba1f319f7e090ec97101986b22fab65c95128bd640bfffb4e08",
       "review": "2026-10-14: Audit capacity readiness only; memory rerank attachment and transport owner are unchanged. test_server_ready covers capacity failure and recovery.",
       "source_revisions": [
         {
@@ -3128,9 +3192,17 @@
           ],
           "sha256": "2d33e0887a6a2a1c6052a041d1d710c241b5024fcd9a23e7aa138f61dd923571",
           "review": "2026-10-14: Audit capacity readiness only; memory rerank attachment and transport owner are unchanged. test_server_ready covers capacity failure and recovery."
+        },
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "AIMEE_MEMORY_EVENT_RERANK"
+          ],
+          "sha256": "2363f9ba4897c7958c0b2b0b91d35c321c3cf1e07b51afc161e8c46fbcdcf9db",
+          "review": "2026-10-14: Audit capacity readiness only; memory rerank attachment and transport owner are unchanged. test_server_ready covers capacity failure and recovery."
         }
       ],
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+      "boundary_review": "fix/storage-hygiene-and-limits: adds rate-limited low-disk warning/error logs when AIMEE_HOME drops below 5 GiB or 10% free; memory rerank attachment and transport owner are unchanged."
     },
     "src/server/server_session.c": {
       "disposition": "host-transport",
@@ -3164,7 +3236,7 @@
         "kb_client_memory_audit_note",
         "memory_stats"
       ],
-      "sha256": "6c492fa28b171793a921f1d867d333b4bab3bc94cfc9a80ae3518453da76b4b8",
+      "sha256": "83cce2385663d5d9f1c42fef14429b20f330e30fafea0e2a2dbe621702a295eb",
       "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged. 2026-12-07 (2): dashboard_local_memory_stats asks the personal runtime for the account's statistics through memory_stats_command (user-stats, the owner `aimee memory stats` uses) instead of the memory data stage, which has no stats operation and refused every poll as 'unsupported memory data operation'. server_module_memory_data is no longer called here. Actor checks and ownership are unchanged; the user-stats call carries the request's account context.",
       "source_revisions": [
         {
@@ -3228,13 +3300,18 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "6d2b609de41b308285109bda321f53fda95c4cea137859ffc849fb6065fd1932",
-      "boundary_review": "Replay receipt test moves to the receipt-order binary CI runs, with a test-only owner stub that asserts the ledger rows, replay inputs and deletions the host hands the memory owner; the owner's interpretation stays tested in aims-db. No memory symbol, policy, route or fallback added.",
+      "sha256": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
+      "boundary_review": "Updated test stub assertion in aimee_module_commands_dispatch_internal_timeout from <= 500ms to <= 5000ms to match the raised non-receipt ingress_remaining_ms() default; no memory symbol, policy, route or fallback added.",
       "current_source_revisions": [
         {
           "previous_sha256": "ed7fa4135cc00af89aebaaeec072ca10f07141121101fe0620930c799c471c0e",
           "qualified_sha256": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
           "scope": "additive generic context/cleanup transport or test stub, separately qualified; no memory engine policy"
+        },
+        {
+          "previous_sha256": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
+          "qualified_sha256": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
+          "scope": "test stub timeout bound updated for 5000ms non-receipt ingress budget; no memory engine policy"
         }
       ],
       "source_revisions": [
@@ -3312,7 +3389,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "4c246de2c9a0a131e9f4a0bfb83546cdf98d90f51cc1b1861c759163599dff7c",
+      "sha256": "9a8e6100d2bd81cf5d6738850b342388be2a855e2f18b1a56d1867ce1fbb750c",
       "boundary_change": "Canonical gateway_policy view and descending catalog paths; the fixture calls the real Go memory owner for namespace policy. C retains host schema data and validates/applies the returned patch; no C memory or shell-selection policy is introduced.",
       "boundary_review": "PR #3091 native SDK repair: add optional unselected owner versus selected disabled/error/malformed response assertions; retain all selected required-plan refusal and actual frozen Go namespace policy assertions. A no-factory NULL-context transport fixture forwards the current canonical dispatch API; no memory policy or authenticated owner is fabricated.",
       "source_revisions": [
@@ -3569,8 +3646,8 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "57ea18d0676b622fefdfd4b91f8537a547f47403a0850d340608b7fbf83c4353",
-      "boundary_review": "PR #3098: fixtures for personal `memory read` routing and the task_hint clamp; test-only.",
+      "sha256": "7860b9a7b17e84f4da78109082dfd870c54f63cc301feb54c17f1cacfad7fbef",
+      "boundary_review": "fix(memory): adds unit test verifying raw turn-to-episode ingestion is disabled by default; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
@@ -3808,7 +3885,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_COMMAND"
       ],
-      "sha256": "f0664d24413d2ec4688db65afae190b5db33be12bc46456bc7bd0d863f535e2e",
+      "sha256": "8cefc39d425e2a6e0a51147bb8f6063953d6235a79b940dad1bf9dc8a881ba9a",
       "reason": "Host Vault intake converts freeform ordinary memory command data before its first bus frame. Native memory admission, source/projection proofs, scope authority and response ownership remain with the selected Native owner; signed internal source operations are excluded. The screen DTO reports host redaction when the selected owner permits only the already protected text; it grants no custody capability. Native memory-query arguments are protected before the selected owner constructs their source-bearing result and receipt; signed downstream projection/source operations remain excluded.",
       "evidence": [
         "src/tests/test_vault_content_privacy.c"
@@ -3830,7 +3907,14 @@
           "boundary_review": "2026-11-26: reviewed the exact source delta. memory.runtime dispatches log elapsed time against their budget, the dispatch result, the owner error's kind and message, and the context principal and authority flags the memory bridge mints for (identities and owner diagnostics, never memory content). Dispatch, framing, routing and results are unchanged; no memory symbol, policy or fallback added."
         }
       ],
-      "boundary_review": "2026-11-27: reviewed the exact source delta. A memory.runtime failure is logged as a warning the first time each (operation, dispatch result, owner kind, message) is seen in the process and at debug afterwards, so a deployment-fixed refusal does not warn on every delegate start. Dispatch, framing, routing and results are unchanged; no memory symbol, policy or fallback added."
+      "boundary_review": "2026-11-27: reviewed the exact source delta. A memory.runtime failure is logged as a warning the first time each (operation, dispatch result, owner kind, message) is seen in the process and at debug afterwards, so a deployment-fixed refusal does not warn on every delegate start. Dispatch, framing, routing and results are unchanged; no memory symbol, policy or fallback added.",
+      "current_source_revisions": [
+        {
+          "previous_sha256": "f0664d24413d2ec4688db65afae190b5db33be12bc46456bc7bd0d863f535e2e",
+          "qualified_sha256": "44db1fdbc168edcbe068d91d423c80692e4a8cbc241da943a75241fb7c2774f1",
+          "scope": "exponential backoff on repeated incomplete module declaration refreshes when bus fingerprint is unchanged; no memory engine policy"
+        }
+      ]
     },
     "src/server/server_code_index.c": {
       "disposition": "host-transport",
@@ -3838,8 +3922,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "a31bdb1410378f47173bcac53f96a8214e207daa7b622d20bb930d314df75a2e",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "8dde30840762c83d8e3355bbae7de49632158c535d71bd76f2ea05e3747f937e",
+      "boundary_review": "fix/code-index-frame-budget: lowers CODE_FRAME_FILES (64->16) and CODE_FRAME_BYTES (4 MiB->384 KiB) so serialized /v1/code/scan stage frames stay under aimee-memory's 1 MiB frontend request_bytes cap. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -3847,6 +3931,14 @@
             "server_module_memory_data"
           ],
           "sha256": "78e43c44492a25eea032a395e5d4b9cbbbad613b7ae2dd8656210dc6642ea6db"
+        },
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "server_module_memory_data",
+            "server_module_memory_ready"
+          ],
+          "sha256": "1e03041b30a176d47fbcb92133afe6401dddf46516d49dd255cc1b9c150bc777"
         }
       ]
     },
@@ -3856,8 +3948,8 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "ab40daee309ee50d26fb7ad2adb3104b75d853b5016dfa75d14cdcb7a69c0f35",
-      "boundary_review": "2026-12-06 fix/code-index-bounded-requests: every code-index call to the memory module has one 15s deadline; a failure body or a refused call is logged with its operation, route, phase, project, result and elapsed time, and reported to the caller instead of read as success; a seal or project delete the store answers \"pending\" is asked again until done; the periodic scan waits for the memory module to be available, through the added server_module_memory_ready, which only asks the bus whether the memory event has a provider. Memory routing and authority are unchanged.",
+      "sha256": "be0126d71a935c0c89a788fad0ca684e1b5c9dc2a212a941cab715e3af069923",
+      "boundary_review": "fix/code-index-frame-budget: updates frame-count assertions for CODE_FRAME_FILES=16 and CODE_FRAME_BYTES=384 KiB; test-only.",
       "source_revisions": [
         {
           "disposition": "host-fixture",
@@ -3865,6 +3957,14 @@
             "server_module_memory_data"
           ],
           "sha256": "74484aeae3fb353e1c67dd51bd45f80c6b536156fa3a2909d3c038d6f04bd219"
+        },
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "server_module_memory_data",
+            "server_module_memory_ready"
+          ],
+          "sha256": "1c46d9cc9b39dce76357bbcb8ba986d84b5fec7e2e6a882b66aff834117b4ca8"
         }
       ]
     }
@@ -3934,10 +4034,10 @@
         "AIMEE_MEMORY_HEALTH_ENABLED",
         "memory_stats"
       ],
-      "sha256": "c2b7248e780ebb6ca0720ab2574537868f91790e4d387f1a70599af1f015373f",
+      "sha256": "1c0bb035160fb41e0e900ff9f62f54ce12b79e3f4afaa07865c61e1a8204be0c",
       "inputs": {
         "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
-        "api/openapi-server-v1.yaml": "776ea45f16a5ca39cbbbda464a2f93c32bfa7e28e8406677852c230687c68aaa"
+        "api/openapi-server-v1.yaml": "46b55ad6aa779dcbe2e927fa5c61f496de21394944185071dd1628fafe10a414"
       },
       "boundary_review": "2026-12-06 feat/local-code-index: reviewed only the added /index/history documentation path, a read of a published file's retained revisions by digest and size served by the aims-db memory module's code index. Regenerated with the unchanged pinned generator; the previous spec reproduces the previously pinned output exactly. Memory routes, symbols and Go ownership are unchanged.",
       "source_revisions": [
@@ -4261,8 +4361,8 @@
     "functional_claim": "public external transport ownership only; selected memory functionality unavailable until separately implemented and qualified",
     "final_transport_refresh": {
       "sources_sha256": {
-        "src/server/ingress_preinject.c": "638c22888a3f1c01aba215c560e5f7fe120bdb616ce3f5c46ea1b86f57d5ea40",
-        "src/tests/test_ingress_preinject.c": "b1fe494d133459dcd8ecd1c9456935c967d349ca40ad06357afa443e66d5a37b",
+        "src/server/ingress_preinject.c": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+        "src/tests/test_ingress_preinject.c": "85b769756ca6bb7b7cea6f452a99aff9b2cc5ba28cb2658c5aeba49f567d6495",
         "src/modules/kb/c/entity_edges.c": "90d8f32ae878a6edd094ab3ad15b19a98bb72e4444c1fba19ffed323e635522d"
       },
       "ingress_test_functions": 30,
@@ -4312,7 +4412,7 @@
     "date": "2026-10-26",
     "meaning": "Trusted generic host adapter may opt into one exact advertised fixed-module command with preserved raw bytes and verified context. Existing RPC/internal surface rules remain unchanged; plugin/missing/ambiguous routes refuse. Private adapter retains finite action allowlist and domain policy stays private. Actual SDK and mixed-owner SDK tests pass.",
     "sources": {
-      "src/module_commands.c": "6f2bed56059434a182ee540e1f6630eeb3aada088b5cdc534de0e9d4e00448d3",
+      "src/module_commands.c": "44db1fdbc168edcbe068d91d423c80692e4a8cbc241da943a75241fb7c2774f1",
       "src/headers/module_commands.h": "770b1d40ec3a990cbd30a0e7c896985027df54359a507ec803602379a11aaa55",
       "src/tests/test_module_commands.c": "496d0b3e1949d5229ffdcaa6e2cf3af423bcb02fc80bf32d589db60e0c06e038"
     }

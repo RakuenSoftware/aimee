@@ -53,6 +53,7 @@ void send_rate_limited(int fd, int retry_after, const char *request_id);
 void send_response(int fd, int status, const char *body, const char *request_id);
 void handle_session_events(int fd, const char *id_in, const char *request_id);
 void server_http_sse_live_run(int fd, const char *body, server_http_responses_stream_fn handler);
+void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_fn handler);
 
 extern atomic_int g_conn_live;
 extern atomic_int g_management_conn_live;
@@ -88,6 +89,7 @@ int route_health(char *resp, int cap);
 int route_ready(char *resp, int cap);
 int route_json_provider(server_http_json_provider fn, char *resp, int cap, const char *what);
 int route_models(char *resp, int cap);
+int server_http_model_exists(const char *id);
 int route_native_post(server_http_completion_fn fn, const char *body, char *resp, int cap,
                       const char *unavailable_msg);
 int route_runs_get(const char *id, char *resp, int cap);
@@ -125,7 +127,7 @@ extern server_http_json_provider g_roadmap_provider;
 extern _Thread_local uint32_t g_rpc_conn_caps;
 extern server_http_json_provider g_rules_provider;
 extern server_http_completion_fn g_runs_handler;
-#define SHTTP_RESP_MAX (256 * 1024)
+#define SHTTP_RESP_MAX (2 * 1024 * 1024)
 
 /* Per-request context handed to a /v1 route handler (shared so route handlers can
  * live in their own translation unit, e.g. server_ci_route.c). `id` holds the
@@ -148,6 +150,19 @@ int rh_module_console_admin(const route_req_t *rq, char *resp, int cap);
  * generic /v1 dispatch route and perform the first object's mutation. Keep the
  * check transport-wide so bespoke, synchronous, and async handlers share the
  * same framing contract. Empty bodies remain valid for no-argument routes. */
+/* Replace valid RFC 8259 \u0000 escapes inside JSON string literals in-place
+ * with \uFFFD (same 6-byte length) on model-API proxy routes so cJSON does not
+ * reject valid JSON bodies containing NUL bytes from binary tool outputs, while
+ * keeping strict \u0000 rejection on hook/control routes. */
+void server_http_sanitize_json_nul_escapes(const char *path, char *body, int body_len);
+
+/* Prioritized persona+role instruction budgeting + dispatch wrapper for
+ * POST /v1/native/primitive. */
+int server_http_native_primitive_dispatch(const char *raw_body,
+                                          int (*recall_fn)(const char *wire_body, void *ctx,
+                                                           char *resp, int cap),
+                                          void *ctx, char *resp, int cap);
+
 static inline int server_http_json_body_is_single_value(const char *body, int body_len)
 {
    if (!body || body_len == 0)
@@ -194,6 +209,7 @@ int rh_dispatch_op(const route_req_t *rq, char *resp, int cap);
 int rh_command_invoke(const route_req_t *rq, char *resp, int cap);
 int rh_dispatch_op_async(const route_req_t *rq, char *resp, int cap);
 int rh_cli_manifest(const route_req_t *rq, char *resp, int cap);
+int rh_native_tools(const route_req_t *rq, char *resp, int cap);
 
 /* First slab for a request body. Bodies are overwhelmingly small, so this is the
  * only allocation most requests ever make; http_body_reserve (server_http_body.c)

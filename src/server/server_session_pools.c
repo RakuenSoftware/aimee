@@ -5,9 +5,21 @@
 #include "log.h"
 #include "request_context.h"
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
+/* Side table for per-slot idle timestamps so server_session_pool_t in the
+ * bundle-fingerprinted server.h keeps an unchanged ABI. Guarded by
+ * ctx->session_pools_mutex. */
+static time_t g_session_pool_last_activity[SERVER_SESSION_POOL_MAX];
+static time_t g_session_pool_last_reap = 0;
+#define SERVER_SESSION_POOL_DEFAULT_IDLE_SEC 300
 
 typedef struct
 {
@@ -58,6 +70,9 @@ static void session_pool_release_job(server_ctx_t *ctx, server_session_pool_t *e
    pthread_mutex_lock(&ctx->session_pools_mutex);
    if (entry->active_jobs > 0)
       entry->active_jobs--;
+   ptrdiff_t idx = entry - ctx->session_pools;
+   if (idx >= 0 && idx < SERVER_SESSION_POOL_MAX)
+      g_session_pool_last_activity[idx] = time(NULL);
    if (entry->active_jobs == 0 && entry->close_requested && !entry->shutdown_started)
    {
       entry->shutdown_started = 1;
@@ -106,8 +121,60 @@ static server_session_pool_t *session_pool_find_or_create(server_ctx_t *ctx, con
    free_entry->close_requested = 0;
    free_entry->active_jobs = 0;
    snprintf(free_entry->session_id, sizeof(free_entry->session_id), "%s", session_id);
+   ptrdiff_t idx = free_entry - ctx->session_pools;
+   if (idx >= 0 && idx < SERVER_SESSION_POOL_MAX)
+      g_session_pool_last_activity[idx] = time(NULL);
 
    return free_entry;
+}
+
+int server_session_pools_active_count(server_ctx_t *ctx)
+{
+   if (!ctx || !ctx->session_pools_initialized)
+      return 0;
+   int count = 0;
+   pthread_mutex_lock(&ctx->session_pools_mutex);
+   for (int i = 0; i < SERVER_SESSION_POOL_MAX; i++)
+      if (ctx->session_pools[i].initialized && !ctx->session_pools[i].shutdown_started)
+         count++;
+   pthread_mutex_unlock(&ctx->session_pools_mutex);
+   return count;
+}
+
+int server_session_pools_reap_idle(server_ctx_t *ctx, int idle_sec)
+{
+   if (!ctx || !ctx->session_pools_initialized)
+      return 0;
+   if (idle_sec <= 0)
+      idle_sec = SERVER_SESSION_POOL_DEFAULT_IDLE_SEC;
+   time_t now = time(NULL);
+   server_session_pool_t *reap[SERVER_SESSION_POOL_MAX];
+   int nreap = 0;
+
+   pthread_mutex_lock(&ctx->session_pools_mutex);
+   g_session_pool_last_reap = now;
+   for (int i = 0; i < SERVER_SESSION_POOL_MAX; i++)
+   {
+      server_session_pool_t *entry = &ctx->session_pools[i];
+      if (!entry->initialized || entry->active_jobs > 0 || entry->shutdown_started)
+         continue;
+      if (g_session_pool_last_activity[i] > 0 && now - g_session_pool_last_activity[i] >= idle_sec)
+      {
+         entry->close_requested = 1;
+         entry->shutdown_started = 1;
+         g_session_pool_last_activity[i] = 0;
+         reap[nreap++] = entry;
+      }
+   }
+   pthread_mutex_unlock(&ctx->session_pools_mutex);
+
+   for (int i = 0; i < nreap; i++)
+      session_pool_shutdown_entry_async(reap[i]);
+#ifdef __GLIBC__
+   if (nreap > 0)
+      (void)malloc_trim(0);
+#endif
+   return nreap;
 }
 
 int server_session_pool_submit(server_ctx_t *ctx, const char *session_id, void (*fn)(void *),
@@ -131,9 +198,15 @@ int server_session_pool_submit(server_ctx_t *ctx, const char *session_id, void (
       return -1;
    }
    entry->active_jobs++;
+   ptrdiff_t idx = entry - ctx->session_pools;
+   if (idx >= 0 && idx < SERVER_SESSION_POOL_MAX)
+      g_session_pool_last_activity[idx] = time(NULL);
+   int should_reap = (time(NULL) - g_session_pool_last_reap) >= 60;
    if (thread_count_out)
       *thread_count_out = compute_pool_thread_count(&entry->pool);
    pthread_mutex_unlock(&ctx->session_pools_mutex);
+   if (should_reap)
+      (void)server_session_pools_reap_idle(ctx, SERVER_SESSION_POOL_DEFAULT_IDLE_SEC);
 
    work->ctx = ctx;
    work->entry = entry;
@@ -189,7 +262,10 @@ void server_session_pools_shutdown(server_ctx_t *ctx)
       return;
 
    for (int i = 0; i < SERVER_SESSION_POOL_MAX; i++)
+   {
+      g_session_pool_last_activity[i] = 0;
       session_pool_shutdown_entry(&ctx->session_pools[i]);
+   }
 
    pthread_mutex_destroy(&ctx->session_pools_mutex);
    ctx->session_pools_initialized = 0;

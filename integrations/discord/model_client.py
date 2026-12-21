@@ -203,12 +203,16 @@ class ThinClient:
     @contextmanager
     def _connection(self, lib):
         profile = _Profile()
+        resolved = False
         name = self.profile.encode() if self.profile else None
-        if lib.cli_http_profile_resolve(None, name, C.byref(profile)):
+        if lib.cli_http_profile_resolve(None, name, C.byref(profile)) == 0:
+            resolved = True
+        elif not self.socket or self.profile:
             raise RuntimeError("Aimee client profile unavailable")
         endpoint = ("unix:" + str(self.socket)).encode() if self.socket else C.cast(profile.endpoint, C.c_char_p)
         if not endpoint:
-            lib.cli_http_profile_free(C.byref(profile))
+            if resolved:
+                lib.cli_http_profile_free(C.byref(profile))
             raise RuntimeError("Aimee client endpoint unavailable")
 
         class Connection:
@@ -223,4 +227,5 @@ class ThinClient:
         try:
             yield Connection()
         finally:
-            lib.cli_http_profile_free(C.byref(profile))
+            if resolved:
+                lib.cli_http_profile_free(C.byref(profile))

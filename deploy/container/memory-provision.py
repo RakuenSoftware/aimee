@@ -300,8 +300,9 @@ def desired_policy(role: str, recorded: dict | None, requested_accounts: str | N
         digest = health['embedding_identity_digest']
     else:
         digest = recorded.get('embedding_provider_identity_digest') if recorded else None
-    return {'accounts': names, 'shared_scopes': scopes, 'embedding_provider_identity_digest': digest,
-            'typed_facts': typed_facts(role), 'retrieval_health': retrieval_health(role)}
+    return {'accounts': names, 'shared_scopes': scopes,
+            'embedding_provider_identity_digest': digest, 'typed_facts': typed_facts(role),
+            'retrieval_health': retrieval_health(role)}
 
 
 def retrieval_health(role: str) -> dict | None:
@@ -385,6 +386,51 @@ def policy_changes(recorded: dict, desired: dict) -> list[str]:
     return changes
 
 
+def preserve_qdrant_namespace(inputs: Path, previous: Path | None) -> bool:
+    """Keep the instance's Qdrant namespace across policy regenerations (like node)."""
+    if previous is None:
+        return False
+    prev_db, new_db = previous / 'database.json', inputs / 'database.json'
+    if not prev_db.is_file() or not new_db.is_file():
+        return False
+    prev_ns = (json.loads(prev_db.read_text()).get('qdrant') or {}).get('namespace')
+    if not isinstance(prev_ns, str) or not prev_ns:
+        return False
+    configured = json.loads(new_db.read_text())
+    if not isinstance(configured.get('qdrant'), dict) or configured['qdrant'].get('namespace') == prev_ns:
+        return False
+    configured['qdrant']['namespace'] = prev_ns
+    new_db.write_text(json.dumps(configured, indent=2) + '\n')
+    new_db.chmod(0o600)
+    owned(new_db)
+    return True
+
+
+def saved_embedding_health(previous: Path | None, expected_digest: str) -> dict | None:
+    """Reconstruct the verified embedding health document from previous inputs when the embedder did not change."""
+    if previous is None:
+        return None
+    prev_db, prev_policy = previous / 'database.json', previous / 'OPERATOR_POLICY_SAFE.json'
+    if not prev_db.is_file() or not prev_policy.is_file():
+        return None
+    try:
+        recorded_digest = json.loads(prev_policy.read_text()).get('embedding_provider_identity_digest')
+        identity = (json.loads(prev_db.read_text()).get('embeddings') or {}).get('expected_identity')
+    except (OSError, ValueError, TypeError):
+        return None
+    if recorded_digest != expected_digest or not isinstance(identity, dict):
+        return None
+    dims = identity.get('dimensions')
+    if type(dims) is not int or dims <= 0:
+        return None
+    return {
+        'status': 'ok',
+        'dim': dims,
+        'embedding_identity': identity,
+        'embedding_identity_digest': expected_digest,
+    }
+
+
 def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, node: str | None, previous: Path | None = None) -> None:
     """Generate operator inputs into a directory that must not exist yet."""
     argv = [str(BUNDLE / 'provision/operator_inputs.py'), '--role', role, '--namespace-prefix', NAMESPACE_PREFIX,
@@ -397,11 +443,14 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         argv += ['--node', node]
     handed = None
     if desired['embedding_provider_identity_digest'] is not None:
-        if health is None:
+        effective_health = health
+        if effective_health is None:
+            effective_health = saved_embedding_health(previous, desired['embedding_provider_identity_digest'])
+        if effective_health is None:
             raise Refused('the embedding provider identity is needed to regenerate the memory configuration; '
                           'start through scripts/compose-local.sh so it can be read from the embedder image')
         handed = inputs.parent / f'.embedding-health-{role}.json'
-        handed.write_text(json.dumps(health))
+        handed.write_text(json.dumps(effective_health))
         handed.chmod(0o600)
         owned(handed)
         argv += ['--embedding-health', str(handed)]
@@ -417,6 +466,7 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         database.write_text(json.dumps(configured, indent=2) + '\n')
         database.chmod(0o600)
         owned(database)
+    preserve_qdrant_namespace(inputs, previous)
     selection = desired.get('typed_facts')
     if selection is not None:
         argv = [str(BUNDLE / 'provision/processing_kb_inputs.py'), '--inputs', str(inputs),
@@ -452,6 +502,45 @@ def write_inputs(role: str, inputs: Path, desired: dict, health: dict | None, no
         owned(record)
 
 
+def prune_retired_qdrant_collections(old_db: Path, new_db: Path) -> int:
+    """Best-effort cleanup of orphaned Qdrant collections when a re-prepare rotates namespace."""
+    try:
+        old_cfg = json.loads(old_db.read_text()).get('qdrant') or {}
+        new_cfg = json.loads(new_db.read_text()).get('qdrant') or {}
+    except (OSError, ValueError):
+        return 0
+    old_ns = old_cfg.get('namespace')
+    new_ns = new_cfg.get('namespace')
+    if not isinstance(old_ns, str) or not old_ns or not isinstance(new_ns, str) or old_ns == new_ns:
+        return 0
+    endpoint_env = new_cfg.get('endpoint_env') or old_cfg.get('endpoint_env') or 'AIMEE_QDRANT_URL'
+    url = (os.environ.get(endpoint_env) or '').rstrip('/')
+    if not url:
+        return 0
+    key_env = new_cfg.get('api_key_env') or old_cfg.get('api_key_env') or ''
+    key = os.environ.get(key_env, '') if key_env else ''
+    headers = {'api-key': key} if key else {}
+    old_prefix = f"aims_{old_ns.replace('-', '')}_"
+    deleted = 0
+    try:
+        import urllib.request
+        req = urllib.request.Request(f'{url}/collections', headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            cols = [c['name'] for c in json.loads(resp.read()).get('result', {}).get('collections', [])]
+        for name in cols:
+            if name.startswith(old_prefix):
+                dreq = urllib.request.Request(f'{url}/collections/{name}', headers=headers, method='DELETE')
+                with urllib.request.urlopen(dreq, timeout=15) as dresp:
+                    if dresp.status == 200:
+                        deleted += 1
+    except Exception as exc:
+        log(f'warning: could not prune retired Qdrant collections for namespace {old_ns}: {exc}')
+        return deleted
+    if deleted:
+        log(f'pruned {deleted} retired Qdrant collection(s) for namespace {old_ns}')
+    return deleted
+
+
 def switch_configuration(prefix: Path, installed: Path) -> None:
     """Point the kept state at the re-prepared configuration; the old one stays until this succeeds."""
     stamp = time.strftime('%Y%m%dT%H%M%S', time.gmtime())
@@ -473,6 +562,7 @@ def switch_configuration(prefix: Path, installed: Path) -> None:
     (installed / 'etc').rename(retired)
     fresh.rename(installed / 'etc')
     pending.rename(marker)
+    prune_retired_qdrant_collections(retired / 'database.json', installed / 'etc' / 'database.json')
     shutil.rmtree(retired)
 
 

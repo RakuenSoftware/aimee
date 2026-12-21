@@ -218,7 +218,12 @@ int aimee_ir_stage_module_plan(aimee_request_t *ir, void *configuration)
    if (!outputs || !status || strcmp(status, "ok") != 0 || validate_plan(ir, steps, config) != 0)
    {
       if (config && config->refuse)
-         config->refuse(string_field(plan, "kind"), config->context);
+      {
+         const char *kind = string_field(plan, "kind");
+         if (!kind && plan && status && strcmp(status, "ok") == 0)
+            kind = "invalid_plan";
+         config->refuse(kind, config->context);
+      }
       goto done;
    }
    const cJSON *step;

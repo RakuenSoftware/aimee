@@ -138,17 +138,19 @@
           "id": 7,
           "name": "memory-data",
           "event_kind": 5895,
-          "durability": "ledger",
-          "durability_reason": "scoped memory reads and state transitions require a durable access record",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every code-index and memory data frame); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 8,
           "name": "command-execution",
           "event_kind": 5896,
-          "durability": "ledger",
-          "durability_reason": "public memory commands perform scoped reads and state transitions",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every public memory command frame); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 255,
@@ -455,9 +457,10 @@
           "id": 1,
           "name": "workspace-access",
           "event_kind": 7169,
-          "durability": "ledger",
-          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
-          "emitter": "obs_bus_emit_durable_event"
+          "durability": "sampled",
+          "durability_reason": "high-volume storage/transport seam (every workspace file access check); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
+          "emitter": "obs_bus_emit_durable_event",
+          "sample_rate": 0.01
         },
         {
           "id": 2,

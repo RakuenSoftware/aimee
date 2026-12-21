@@ -3,7 +3,15 @@
 
 WEBCHAT_PORT="${AIMEE_WEBCHAT_PORT:-8443}"
 WEBCHAT_HOME="${AIMEE_HOME:-/var/lib/aimee}"
-WEBCHAT_SPA="${AIMEE_WEBCHAT_SPA:-/usr/local/share/aimee-runtime-web/index.html}"
+if [ -n "${AIMEE_WEBCHAT_SPA:-}" ]; then
+    WEBCHAT_SPA="$AIMEE_WEBCHAT_SPA"
+elif [ -f /usr/local/share/aimee-runtime-web/index.html ]; then
+    WEBCHAT_SPA=/usr/local/share/aimee-runtime-web/index.html
+elif [ -f /usr/share/aimee-runtime-web/index.html ]; then
+    WEBCHAT_SPA=/usr/share/aimee-runtime-web/index.html
+else
+    WEBCHAT_SPA=/usr/local/share/aimee-runtime-web/index.html
+fi
 WEBCHAT_BOOTSTRAP_REPLACED="${WEBCHAT_HOME}/webchat/bootstrap-replaced"
 WEBCHAT_BOOTSTRAP_USER="${WEBCHAT_HOME}/webchat/bootstrap-user"
 WEBCHAT_BOOTSTRAP_CREDENTIALS="${WEBCHAT_HOME}/webchat/bootstrap-credentials"
@@ -524,7 +532,7 @@ webchat_start() {
         _wc_cert="--cert $AIMEE_WEBCHAT_TLS_CERT"
         webchat_log "using operator TLS certificate $AIMEE_WEBCHAT_TLS_CERT with its Vault-held key"
     fi
-    webchat_log "starting Vault-authenticated aimee-runtime-web on :$WEBCHAT_PORT"
+    webchat_log "starting Vault-authenticated aimee-runtime-web on ${AIMEE_WEB_BIND:-:$WEBCHAT_PORT} (profile=${AIMEE_DEPLOYMENT_PROFILE:-full})"
     # shellcheck disable=SC2086
     HOME=/root AIMEE_HOME="$WEBCHAT_HOME" aimee-runtime-web \
         --port "$WEBCHAT_PORT" \

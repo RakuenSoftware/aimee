@@ -141,6 +141,102 @@ int main(void)
               "FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6f\n",
               &safe) &&
           !safe);
+   assert(!vault_content_protect_text(
+              "That's the signature of a GitHub Actions-side or runner-availability problem "
+              "(e.g. actions minutes exhausted, or a GitHub incident), not a code problem. "
+              "My code builds for all 5 targets locally with 0 errors.",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "GitHub-Side MacBook Pro JavaScript Engine Foo BarBaz foo_Bar Baz Foo Bar_baz "
+              "pre-Bar Baz Pull Request-side",
+              &safe) &&
+          !safe);
+   /* Ordinary multi-word proper nouns, headings, technical terms, and
+    * function-word-prefixed runs must stay searchable plaintext. */
+   assert(!vault_content_protect_text("The Zephyrine cluster uses port 47391.", &safe) && !safe);
+   assert(!vault_content_protect_text("The Pakifidium gateway terminates TLS.", &safe) && !safe);
+   assert(
+       !vault_content_protect_text("Our Gateway relays logs. This Service is internal.", &safe) &&
+       !safe);
+   assert(!vault_content_protect_text("Wild Arms 2 clone on PlayStation", &safe) && !safe);
+   assert(!vault_content_protect_text(
+              "Proxmox Backup Server and Linux Kernel updates for Docker Compose", &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Key Findings: Pull Request for Memory Search and Typed Facts", &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Visual Studio Code, Smooth Llm, Ouroboros Ring, Bletchley Park, "
+              "Harvard Computation Laboratory, Read-Only Auto-Merge Self-Hosted",
+              &safe) &&
+          !safe);
+   assert(!vault_content_protect_text(
+              "Grace Period, Grace Shutdown, Claude Code, Claude Opus, Claude Sonnet, Aimee Server",
+              &safe) &&
+          !safe);
+   /* Real person names (after function words, honorifics, or technical words)
+    * remain protected, while trailing non-person words stay plaintext. */
+   assert(!vault_content_protect_text("The Patricia Rivera account", &safe) && safe);
+   assert(strncmp(safe, "The [[vault:v1:", 15) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("The Patricia Rivera Account", &safe) && safe);
+   assert(strncmp(safe, "The [[vault:v1:", 15) == 0 && strstr(safe, "]] Account") != NULL);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("John Smith And Jane Doe", &safe) && safe);
+   assert(strstr(safe, "]] And [[vault:v1:") != NULL && !strstr(safe, "John Smith") &&
+          !strstr(safe, "Jane Doe"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Dr. Zephyrine Krel reviewed the report.", &safe) && safe);
+   assert(strncmp(safe, "Dr. [[vault:v1:", 15) == 0);
+   check_custody("Zephyrine Krel", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Dr Zephyrine Krel reviewed the report.", &safe) && safe);
+   assert(strncmp(safe, "Dr [[vault:v1:", 14) == 0);
+   check_custody("Zephyrine Krel", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Alan Turing works at Bletchley Park.", &safe) && safe);
+   assert(strncmp(safe, "[[vault:v1:", 11) == 0 && strstr(safe, "Bletchley Park") != NULL);
+   check_custody("Alan Turing", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Grace Hopper works at the Harvard Computation Laboratory.",
+                                      &safe) &&
+          safe);
+   assert(strncmp(safe, "[[vault:v1:", 11) == 0 &&
+          strstr(safe, "Harvard Computation Laboratory") != NULL);
+   check_custody("Grace Hopper", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Donald Knuth mentors Luis Trabb Pardo.", &safe) && safe);
+   assert(!strstr(safe, "Donald Knuth") && !strstr(safe, "Luis Trabb Pardo"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Edsger Dijkstra mentors Niklaus Wirth.", &safe) && safe);
+   assert(!strstr(safe, "Edsger Dijkstra") && !strstr(safe, "Niklaus Wirth"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Claude Shannon mentors Marvin Minsky.", &safe) && safe);
+   assert(!strstr(safe, "Claude Shannon") && !strstr(safe, "Marvin Minsky"));
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("GitHub Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "GitHub [[vault:v1:", 18) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
+   assert(!vault_content_protect_text("Foo Bar-side Patricia Rivera", &safe) && safe);
+   assert(strncmp(safe, "Foo Bar-side [[vault:v1:", 24) == 0);
+   check_custody("Patricia Rivera", safe);
+   free(safe);
+   safe = NULL;
    assert(!vault_content_protect_text("call+12025550198ext42", &safe));
    assert(safe);
    check_custody("+12025550198", safe);
@@ -218,6 +314,29 @@ int main(void)
               "{\"key\":\"password\",\"content\":\"unguessable-fixture-value\"}", &safe) &&
           safe);
    assert(!strstr(safe, "unguessable-fixture-value"));
+   /* Authorized owner resolves [[vault:v1:...]] back to plaintext in JSON and text. */
+   char *resolved = NULL;
+   assert(!vault_content_resolve_json(safe, &resolved) && resolved);
+   assert(strstr(resolved, "unguessable-fixture-value") && !strstr(resolved, "[[vault:v1:"));
+   free(resolved);
+   resolved = NULL;
+   /* Different principal is blocked from single-record response (rc == 1) and
+    * has unauthorized items filtered out of arrays without leaking vault UUIDs. */
+   request_context_t other_ctx = {.vault_principal = "uid:2000",
+                                  .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&other_ctx);
+   assert(vault_content_resolve_json(safe, &resolved) == 1 && !resolved);
+   char list_json[1024];
+   snprintf(list_json, sizeof list_json,
+            "{\"status\":\"ok\",\"memories\":[{\"id\":1,\"content\":\"public\"},%s]}", safe);
+   assert(vault_content_resolve_json(list_json, &resolved) == 0 && resolved);
+   assert(strstr(resolved, "\"public\"") && !strstr(resolved, "[[vault:v1:") &&
+          !strstr(resolved, "unguessable-fixture-value"));
+   free(resolved);
+   resolved = NULL;
+   request_context_t orig_ctx = {.vault_principal = "uid:1000",
+                                 .vault_transport = ATTEST_UDS_PEERCRED};
+   request_context_set(&orig_ctx);
    free(safe);
    safe = NULL;
    assert(vault_service_set_server_wrap("uid:1000", "retention-probe", "slot",

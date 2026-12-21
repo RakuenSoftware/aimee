@@ -185,8 +185,17 @@ CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
         "$(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3",
     )
     candidate[0] = re.sub(
-        r"^(L_MINIMAL|L_CORE)(\s*=.*)$",
-        lambda match: match[0] + " $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)", candidate[0], flags=re.MULTILINE)
+        r"^(L_MINIMAL)(\s*=.*)$",
+        lambda match: match[0] + " $(OURO_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)",
+        candidate[0],
+        flags=re.MULTILINE,
+    )
+    candidate[0] = re.sub(
+        r"^(L_CORE)(\s*=.*)$",
+        lambda match: match[0] + " $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)",
+        candidate[0],
+        flags=re.MULTILINE,
+    )
     candidate[1] = candidate[1].replace(
         "$(TEST_TARGETS): | $(CORE_CONNECTION_LIB)",
         "$(TEST_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)")

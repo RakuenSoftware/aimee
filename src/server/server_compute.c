@@ -53,6 +53,7 @@
 #include "prompts.h"
 #include <limits.h>
 #include "persona.h"
+#include "aimee_ir_serve.h"
 #include "roundtable_preset.h"
 #include "server_http.h"
 #include "provider_catalog.h"
@@ -1297,11 +1298,19 @@ static void delegate_worker_run(void *arg)
    char context_project[512] = "";
    if (cwd[0])
       (void)server_learning_project_from_cwd(cwd, context_project, sizeof(context_project));
-   /* Role/persona policy is generated independently of the admitted task. */
-   if (delegate_assemble_policy_ir(server_delegate_input_has_policy(&cctx->delegate_request), role,
-                                   cwd, persona_override, delegate_worktree_path,
-                                   &delegate_policy) ||
-       server_delegate_request_prepare(&cctx->delegate_request, &delegate_policy, max_tokens,
+   /* Role/persona policy is generated independently of the admitted task.
+    * When the target agent uses native memory, persona + role instructions are
+    * prioritized in the native memory bank instead of injected into the prompt. */
+   int target_native_memory = agent_uses_native_memory(target_agent);
+   if (target_native_memory)
+      aimee_ir_append_native_headers(target_agent->extra_headers,
+                                     sizeof(target_agent->extra_headers), persona_override, role);
+   if ((!target_native_memory &&
+        delegate_assemble_policy_ir(server_delegate_input_has_policy(&cctx->delegate_request), role,
+                                    cwd, persona_override, delegate_worktree_path,
+                                    &delegate_policy)) ||
+       server_delegate_request_prepare(&cctx->delegate_request,
+                                       target_native_memory ? NULL : &delegate_policy, max_tokens,
                                        &request) ||
        (!delegate_shared_worktree &&
         delegate_request_map_root(&request, cwd, delegate_worktree_path, force_tools)) ||
@@ -1470,8 +1479,8 @@ static void delegate_worker_run(void *arg)
          /* With the caller's verified context, as ordinary ingress assembly
           * sends it. Without one the memory bridge has no subject to mint a
           * capability for, and every delegate's assembly was refused. */
-         if (aimee_module_commands_dispatch_internal_caller_timeout("memory.runtime", assembly, 500,
-                                                                    &rendered) == 1)
+         if (aimee_module_commands_dispatch_internal_caller_timeout("memory.runtime", assembly,
+                                                                    2500, &rendered) == 1)
          {
             const char *block =
                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rendered, "envelope"));

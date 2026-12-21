@@ -21,6 +21,11 @@ done
 
 AIMEE_HOME="${AIMEE_HOME:-/var/lib/aimee}"
 export AIMEE_HOME
+AIMEE_MODULES_DIR="${AIMEE_MODULES_DIR:-/usr/local/libexec/aimee-modules}"
+export AIMEE_MODULES_DIR
+AIMEE_DEFAULTS_DIR="${AIMEE_DEFAULTS_DIR:-/opt/aimee/defaults}"
+AIMEE_DEPLOYMENT_PROFILE="${AIMEE_DEPLOYMENT_PROFILE:-full}"
+export AIMEE_DEPLOYMENT_PROFILE
 # Old images had no identity latch. Reusing an existing Vault without selecting
 # its migration role must never silently turn a historical KB into a Server.
 _had_instance_vault=0
@@ -56,7 +61,7 @@ case "$_memory_role" in
             # Composed at each start from the installation's grants and the
             # operator's plugin grants in $AIMEE_HOME/modules.d/<role>.
             export AIMEE_MODULE_POLICY_DIR="/opt/aims-memory/$_memory_role/run/grants"
-            export AIMEE_MODULE_RUNTIME_BIN="/usr/local/libexec/aimee-modules/aimee-module-$_memory_role"
+            export AIMEE_MODULE_RUNTIME_BIN="$AIMEE_MODULES_DIR/aimee-module-$_memory_role"
             export AIMS_MEMORY_BRIDGE_CONFIG="/opt/aims-memory/$_memory_role/etc/bridge.json"
         fi
         ;;
@@ -98,7 +103,7 @@ unset _secret_was_set
 # A command override still cannot mutate an existing deployment's role.
 mkdir -p "$AIMEE_HOME"
 chown aimee:aimee "$AIMEE_HOME"
-_identity_reader=/usr/local/libexec/aimee-modules/aimee-module-server
+_identity_reader="$AIMEE_MODULES_DIR/aimee-module-server"
 _identity_status=0
 _instance_role=$(runuser -u aimee -- "$_identity_reader" __aimee_instance_read "$AIMEE_HOME") || _identity_status=$?
 case "$_identity_status" in
@@ -117,7 +122,7 @@ if [ -n "${AIMEE_INSTANCE_ROLE:-}" ] && [ "$AIMEE_INSTANCE_ROLE" != "$_instance_
     exit 1
 fi
 case "$_instance_role" in server|kb) ;; *) printf '[entrypoint] fatal: unknown role\n' >&2; exit 1 ;; esac
-runuser -u aimee -- "/usr/local/libexec/aimee-modules/aimee-module-$_instance_role" \
+runuser -u aimee -- "$AIMEE_MODULES_DIR/aimee-module-$_instance_role" \
     __aimee_instance_bootstrap "$AIMEE_HOME" >/dev/null
 export AIMEE_INSTANCE_ROLE="$_instance_role"
 unset _identity_reader _identity_status _instance_role _had_instance_vault
@@ -178,13 +183,16 @@ if [ "$vault_bootstrapped" -eq 0 ] || [ "$had_credential_env" -eq 1 ]; then
     if [ "$AIMEE_INSTANCE_ROLE" = server ]; then
         webchat_prepare
     fi
+    if [ "${AIMEE_NO_TINI:-0}" = 1 ] || [ ! -x /usr/bin/tini ]; then
+        exec "$0" --aimee-internal-vault-bootstrapped
+    fi
     exec /usr/bin/tini -- aimee-server-entrypoint --aimee-internal-vault-bootstrapped
 fi
 
 # Storage unlock is owned by the PostgreSQL Go module. Core's Vault resource
 # is available before SQL, config migrations, HTTP or the normal module graph.
 if [ -n "${AIMEE_POSTGRES_STORAGE_SOCKET:-}" ]; then
-    runuser -u aimee -- /usr/local/libexec/aimee-modules/aimee-module-postgres \
+    runuser -u aimee -- "$AIMEE_MODULES_DIR/aimee-module-postgres" \
         __aimee_postgres_unlock "$AIMEE_POSTGRES_STORAGE_SOCKET"
 fi
 
@@ -192,20 +200,36 @@ if [ "${AIMEE_MODEL_SERVICES_ENABLED:-0}" = 1 ]; then
     mkdir -p /run/aimee-model-tls
     chown -R aimee:aimee /run/aimee-model-tls
     find /run/aimee-model-tls -type d -exec chmod 0700 {} \;
-    runuser -u aimee -- /usr/local/libexec/aimee-modules/aimee-module-providers __aimee_model_services
+    runuser -u aimee -- "$AIMEE_MODULES_DIR/aimee-module-providers" __aimee_model_services
 fi
 
 if [ "$AIMEE_INSTANCE_ROLE" = kb ]; then
     exec runuser -u aimee -- /usr/local/bin/aimee-kb-role-runtime
 fi
 
-export AIMEE_WFE_ENGINE="${AIMEE_WFE_ENGINE:-go}"
+if [ "$AIMEE_DEPLOYMENT_PROFILE" = embedded ]; then
+    export AIMEE_WFE_ENGINE="${AIMEE_WFE_ENGINE:-off}"
+    if [ -z "${AIMEE_MODULE_ROUNDTABLE+x}" ]; then
+        export AIMEE_MODULE_ROUNDTABLE=off
+    fi
+else
+    export AIMEE_WFE_ENGINE="${AIMEE_WFE_ENGINE:-go}"
+fi
 case "$AIMEE_WFE_ENGINE" in
     go) ;;
+    off)
+        if [ "$AIMEE_DEPLOYMENT_PROFILE" != embedded ]; then
+            printf '[server-entrypoint] fatal: WFE is Go-only; AIMEE_WFE_ENGINE must be go\n' >&2
+            exit 2
+        fi
+        ;;
     *) printf '[server-entrypoint] fatal: WFE is Go-only; AIMEE_WFE_ENGINE must be go\n' >&2; exit 2 ;;
 esac
 export AIMEE_MODULE_BUS_SOCKET="${AIMEE_MODULE_BUS_SOCKET:-$AIMEE_HOME/server-module-bus.sock}"
 export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/local/bin/aimee-server
+if [ ! -x "$AIMEE_EGRESS_CREDENTIAL_HELPER" ] && [ -x /usr/bin/aimee-server ]; then
+    export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/bin/aimee-server
+fi
 # THE STORE MODULE OPENS NO DATABASE, so this exports no path for it.
 #
 # It used to. `export AIMEE_DB1_PATH="$AIMEE_HOME/aimee.db"` lived here, naming a
@@ -244,9 +268,9 @@ ulimit -s 65536 2>/dev/null || true
 # bind-mounted (empty) volume would otherwise leave the listener unconfigured.
 # Never clobber an operator's config. Done as root, then owned by aimee so it
 # can read/rewrite it. On smoothfs tiers ownership is forced to 1000 regardless.
-if [ ! -f "$AIMEE_HOME/aimee.yaml" ] && [ -f /opt/aimee/defaults/aimee.yaml ]; then
+if [ ! -f "$AIMEE_HOME/aimee.yaml" ] && [ -f "$AIMEE_DEFAULTS_DIR/aimee.yaml" ]; then
     mkdir -p "$AIMEE_HOME"
-    cp /opt/aimee/defaults/aimee.yaml "$AIMEE_HOME/aimee.yaml"
+    cp "$AIMEE_DEFAULTS_DIR/aimee.yaml" "$AIMEE_HOME/aimee.yaml"
 fi
 # agents.json intentionally starts absent. The onboarding wizard requires the
 # operator to create the first agent; agent.add then creates the durable roster
@@ -308,10 +332,12 @@ seed_managed_defaults() {
         done
     fi
 }
-seed_managed_defaults /opt/aimee/defaults/workflows .yaml "$AIMEE_HOME/workflows"
-# The roundtable presets those workflows name. Seeded on the same terms: a gate
-# cannot resolve a panel until its preset exists on disk.
-seed_managed_defaults /opt/aimee/defaults/roundtables .json "$AIMEE_HOME/roundtables"
+if [ "$AIMEE_DEPLOYMENT_PROFILE" != embedded ]; then
+    seed_managed_defaults "$AIMEE_DEFAULTS_DIR/workflows" .yaml "$AIMEE_HOME/workflows"
+    # The roundtable presets those workflows name. Seeded on the same terms: a gate
+    # cannot resolve a panel until its preset exists on disk.
+    seed_managed_defaults "$AIMEE_DEFAULTS_DIR/roundtables" .json "$AIMEE_HOME/roundtables"
+fi
 chown aimee:aimee "$AIMEE_HOME" "${AIMEE_WORKSPACES_DIR:-/var/lib/aimee-workspaces}" 2>/dev/null || true
 [ -f "$AIMEE_HOME/aimee.yaml" ] && chown aimee:aimee "$AIMEE_HOME/aimee.yaml" 2>/dev/null || true
 [ -f "$AIMEE_HOME/agents.json" ] && chown aimee:aimee "$AIMEE_HOME/agents.json" 2>/dev/null || true
@@ -492,7 +518,12 @@ for cli_dir in .codex .claude .config .npm-global; do
     [ -e "$AIMEE_HOME/$cli_dir" ] && chown -R aimee:aimee "$AIMEE_HOME/$cli_dir" 2>/dev/null || true
 done
 
-. /usr/local/bin/plane-supervisor.sh
+plane_supervisor_lib=/usr/local/bin/plane-supervisor.sh
+if [ ! -r "$plane_supervisor_lib" ]; then
+    entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+    plane_supervisor_lib="$entrypoint_dir/plane-supervisor.sh"
+fi
+. "$plane_supervisor_lib"
 
 webchat_prepare
 
@@ -687,7 +718,7 @@ fi
 # old pre-start one-shot had no daemon event bus and therefore could not reach
 # the extracted config process.
 DEPLOY_ENV_DIR="${AIMEE_DEPLOY_COMPOSE_DIR:-/opt/aimee/deploy}"
-if [ -d "$DEPLOY_ENV_DIR" ]; then
+if [ "$AIMEE_DEPLOYMENT_PROFILE" != embedded ] && [ -d "$DEPLOY_ENV_DIR" ]; then
     # The image ships the remote-only thin client.  It deliberately has no
     # implicit co-located topology, so name the Unix socket the entrypoint just
     # waited for instead of relying on the retired local default.

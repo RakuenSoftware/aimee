@@ -251,6 +251,7 @@ scratchpad/
 /.deploytmp/
 /*.py
 /*.sh
+!/install-embedded.sh
 
 # Transient deploy/sync bundles for the test container.
 .synctmp/

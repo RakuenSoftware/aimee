@@ -25,6 +25,7 @@
 #include "aimee/protocols/mcp/mcp_client_registry.h"
 #include "server.h"
 #include "server_http.h"
+#include "server_chatlog_synth.h"
 #include "server_kb_heartbeat.h"
 #include "cli_session_pty.h"
 #include "presence.h"
@@ -491,6 +492,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
 
    g_ctx.running = 1;
    server_code_index_start();
+   server_chatlog_synth_init();
    if (server_kb_heartbeat_start() != 0)
       LOG_WARN("server.kb", "could not start the server registry heartbeat worker");
    (void)shutdown_forensics_record_unclean_exits();
@@ -499,6 +501,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    int rc = server_run(&g_ctx);
 
    /* Retire dependency probes while their module owners and bus still live. */
+   server_chatlog_synth_shutdown();
    server_code_index_stop();
    server_kb_heartbeat_stop();
    server_http_stop();

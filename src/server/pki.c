@@ -1,47 +1,47 @@
-/* pki.c: see pki.h. aimee's self-generated client-cert CA + issuance/revocation. */
+/* pki.c: see pki.h. aimee's self-generated client-cert CA + issuance/revocation.
+ * Delegates X.509 CA, leaf issuance, CSR signing, self-signed server cert,
+ * SAN/CN helpers, and revocation snapshot to ouroboros/connection/pki.h. */
 #include "pki.h"
 #include "pki_store.h"
-
-/* How many revoked serials the in-memory snapshot holds. */
-#define PKI_SNAPSHOT_MAX 4096
-#include "vault_service.h"   /* seal/inject the CA key */
-#include "vault_principal.h" /* vault_principal_name_sanitize */
-#include "config.h"          /* config_default_dir */
-#include "aimee.h"           /* MAX_PATH_LEN */
+#include "vault_service.h"
+#include "vault_principal.h"
+#include "config.h"
+#include "aimee.h"
 #include "log.h"
+#include <ouroboros/connection/pki.h>
 
-#include <openssl/bn.h>
-#include <openssl/crypto.h> /* OPENSSL_cleanse */
-#include <openssl/err.h>
-#include <openssl/evp.h>
-#include <openssl/pem.h>
-#include <openssl/x509.h>
-#include <openssl/x509v3.h>
-#include <fcntl.h> /* open (0600 key file) */
+#include <errno.h>
+#include <openssl/crypto.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>    /* gethostname, close */
-#include <arpa/inet.h> /* inet_pton — classify AIMEE_TLS_EXTRA_SAN entries */
+#include <unistd.h>
 
-#define PKI_CA_AGENT     "__pki_ca__"     /* vault agent name under which the CA key is sealed */
-#define PKI_SERVER_AGENT "__pki_server__" /* Vault-only native TLS identity key */
+#define PKI_SNAPSHOT_MAX 4096
+#define PKI_CA_AGENT     "__pki_ca__"
+#define PKI_SERVER_AGENT "__pki_server__"
 #define PKI_CA_CN        "aimee-client-CA"
-#define PKI_CA_DAYS      3650 /* CA validity (10y) */
-#define PKI_KEY_PEM_MAX  4000 /* an EC P-256 key PEM is ~240B; cap well under MAX_API_KEY_LEN */
-#define PKI_CERT_PEM_MAX 8192
+#define PKI_CA_DAYS      3650
+#define PKI_KEY_PEM_MAX  4000
 
+static pthread_once_t g_ca_once = PTHREAD_ONCE_INIT;
+static ouro_pki_ca_t *g_ca = NULL;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static EVP_PKEY *g_ca_key = NULL; /* cached CA key (loaded once) */
-static X509 *g_ca_cert = NULL;
-/* In-memory revocation snapshot (hex serials). Revocations are rare; a flat
- * growable array consulted under the mutex is plenty and keeps the TLS verify
- * callback off the database. */
-static char **g_revoked = NULL;
-static int g_revoked_n = 0, g_revoked_cap = 0;
+
+static void init_ca_once(void)
+{
+   g_ca = ouro_pki_ca_create();
+}
+
+static ouro_pki_ca_t *get_ca(void)
+{
+   pthread_once(&g_ca_once, init_ca_once);
+   return g_ca;
+}
 
 static void ca_cert_path(char *out, size_t n)
 {
@@ -62,387 +62,28 @@ int pki_server_tls_key_load(char *out, size_t cap)
    return 0;
 }
 
-/* --- DB1 (reached through the store module) --- */
-
-/* Add a serial to the in-memory snapshot (caller holds g_mu). */
-static void snapshot_add(const char *serial)
+static void snapshot_load(ouro_pki_ca_t *ca)
 {
-   for (int i = 0; i < g_revoked_n; i++)
-      if (strcmp(g_revoked[i], serial) == 0)
-         return;
-   if (g_revoked_n == g_revoked_cap)
-   {
-      int cap = g_revoked_cap ? g_revoked_cap * 2 : 16;
-      char **nb = realloc(g_revoked, (size_t)cap * sizeof(char *));
-      if (!nb)
-         return;
-      g_revoked = nb;
-      g_revoked_cap = cap;
-   }
-   g_revoked[g_revoked_n] = strdup(serial);
-   if (g_revoked[g_revoked_n])
-      g_revoked_n++;
-   else
-      /* Out-of-memory: the revocation IS durable in DB1 and reloads on the next
-       * pki_ca_ensure/snapshot_load; log so an incomplete snapshot isn't silent. */
-      aimee_log(LOG_WARN, "pki",
-                "revocation snapshot insert failed (serial=%s); "
-                "rejection deferred to next snapshot reload",
-                serial);
-}
-
-/* Reload the snapshot from DB1 (caller holds g_mu). */
-static void snapshot_load(void)
-{
-   for (int i = 0; i < g_revoked_n; i++)
-      free(g_revoked[i]);
-   g_revoked_n = 0;
-   /* The revoked set comes from the store; the snapshot itself is this
-      process's cache of it. */
+   ouro_pki_ca_revoked_clear(ca);
    char serials[PKI_SNAPSHOT_MAX][DB1_PKI_SERIAL_MAX];
    int n = db1_pki_revoked_serials(serials, PKI_SNAPSHOT_MAX);
    for (int i = 0; i < n; i++)
-      snapshot_add(serials[i]);
+      if (ouro_pki_ca_revoked_add(ca, serials[i]) != 0)
+         aimee_log(LOG_WARN, "pki",
+                   "revocation snapshot insert failed (serial=%s); "
+                   "rejection deferred to next snapshot reload",
+                   serials[i]);
 }
 
-/* --- crypto helpers --- */
-static EVP_PKEY *gen_ec_key(void)
-{
-   return EVP_EC_gen("prime256v1"); /* P-256; OpenSSL 3.0+ */
-}
-
-static char *pem_private_key(EVP_PKEY *k)
-{
-   BIO *bio = BIO_new(BIO_s_mem());
-   if (!bio)
-      return NULL;
-   char *out = NULL;
-   if (PEM_write_bio_PrivateKey(bio, k, NULL, NULL, 0, NULL, NULL) == 1)
-   {
-      char *p = NULL;
-      long n = BIO_get_mem_data(bio, &p);
-      if (p && n > 0)
-      {
-         out = malloc((size_t)n + 1);
-         if (out)
-         {
-            memcpy(out, p, (size_t)n);
-            out[n] = '\0';
-         }
-      }
-   }
-   BIO_free(bio);
-   return out;
-}
-
-static char *pem_cert(X509 *c)
-{
-   BIO *bio = BIO_new(BIO_s_mem());
-   if (!bio)
-      return NULL;
-   char *out = NULL;
-   if (PEM_write_bio_X509(bio, c) == 1)
-   {
-      char *p = NULL;
-      long n = BIO_get_mem_data(bio, &p);
-      if (p && n > 0)
-      {
-         out = malloc((size_t)n + 1);
-         if (out)
-         {
-            memcpy(out, p, (size_t)n);
-            out[n] = '\0';
-         }
-      }
-   }
-   BIO_free(bio);
-   return out;
-}
-
-static int set_name_cn(X509_NAME *name, const char *cn)
-{
-   return X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)cn, -1, -1,
-                                     0) == 1
-              ? 0
-              : -1;
-}
-
-static int add_ext(X509 *cert, X509 *issuer, int nid, const char *value)
-{
-   X509V3_CTX ctx;
-   X509V3_set_ctx_nodb(&ctx);
-   X509V3_set_ctx(&ctx, issuer ? issuer : cert, cert, NULL, NULL, 0);
-   X509_EXTENSION *ex = X509V3_EXT_conf_nid(NULL, &ctx, nid, value);
-   if (!ex)
-      return -1;
-   int rc = X509_add_ext(cert, ex, -1);
-   X509_EXTENSION_free(ex);
-   return rc == 1 ? 0 : -1;
-}
-
-/* Set a random 128-bit positive serial on the cert and write its hex form. The
- * hex is derived by reading the serial BACK off the cert via the exact same
- * ASN1_INTEGER -> BIGNUM -> BN_bn2hex path the TLS verify callback uses, so the
- * stored serial and the handshake-time serial are byte-identical (no
- * leading-zero / sign-byte skew between issuance and the revocation check). */
-static int set_random_serial(X509 *cert, char *hex_out, size_t hex_len)
-{
-   if (hex_len)
-      hex_out[0] = '\0';
-   BIGNUM *bn = BN_new();
-   if (!bn || !BN_rand(bn, 128, BN_RAND_TOP_ANY, BN_RAND_BOTTOM_ANY))
-   {
-      BN_free(bn);
-      return -1;
-   }
-   ASN1_INTEGER *ai = BN_to_ASN1_INTEGER(bn, NULL);
-   BN_free(bn);
-   if (!ai)
-      return -1;
-   int set_ok = (X509_set_serialNumber(cert, ai) == 1); /* copies into the cert */
-   ASN1_INTEGER_free(ai);
-   if (!set_ok)
-      return -1;
-   BIGNUM *back = ASN1_INTEGER_to_BN(X509_get_serialNumber(cert), NULL);
-   char *hex = back ? BN_bn2hex(back) : NULL;
-   if (hex)
-   {
-      snprintf(hex_out, hex_len, "%s", hex);
-      OPENSSL_free(hex);
-   }
-   if (back)
-      BN_free(back);
-   return hex_out[0] ? 0 : -1;
-}
-
-/* Strip a leading "DNS:"/"IP:" SAN type prefix, if present, returning the bare
- * host/IP. Other typed prefixes (email:/URI:) are left as-is — they are not
- * hostname candidates and the caller only tests them for IP-ness. */
-static const char *san_bare(const char *tok)
-{
-   if (strncmp(tok, "DNS:", 4) == 0)
-      return tok + 4;
-   if (strncmp(tok, "IP:", 3) == 0)
-      return tok + 3;
-   return tok;
-}
-
-/* True if |tok| parses as an IPv4 or IPv6 literal. */
-static int san_is_ip(const char *tok)
-{
-   unsigned char ipbuf[16];
-   return inet_pton(AF_INET, tok, ipbuf) == 1 || inet_pton(AF_INET6, tok, ipbuf) == 1;
-}
-
-/* Resolve the STABLE common name / primary identity for the self-signed server
- * cert. In a container gethostname() returns the per-container ID, which changes
- * on every recreate; feeding it into the cert rotated the self-signed cert on each
- * restart and silently broke every TOFU-pinned client. Prefer an operator-declared
- * identity so the cert stays put across recreates. Precedence:
- *   1. AIMEE_TLS_CN                              — explicit override (also test hook)
- *   2. first non-IP token of AIMEE_TLS_EXTRA_SAN — the declared reachable hostname
- *   3. first token of AIMEE_TLS_EXTRA_SAN        — all-IP list: use the IP
- *   4. gethostname()                             — bare-metal fallback (unchanged)
- *   5. "aimee-server"                            — last resort
- * Writes a NUL-terminated CN into |out|. Exposed for tests. */
 void pki_resolve_server_cn(char *out, size_t cap)
 {
-   if (!out || cap == 0)
-      return;
-   out[0] = '\0';
-
-   const char *cn_env = getenv("AIMEE_TLS_CN");
-   if (cn_env && *cn_env)
-   {
-      snprintf(out, cap, "%s", cn_env);
-      return;
-   }
-
-   const char *extra = getenv("AIMEE_TLS_EXTRA_SAN");
-   if (extra && *extra)
-   {
-      char buf[512];
-      snprintf(buf, sizeof(buf), "%s", extra);
-      char *save = NULL;
-      const char *first = NULL;
-      for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save))
-      {
-         if (!*tok)
-            continue;
-         const char *bare = san_bare(tok);
-         if (!*bare)
-            continue;
-         if (!first)
-            first = bare; /* remember the first entry as an all-IP fallback */
-         if (!san_is_ip(bare))
-         {
-            snprintf(out, cap, "%s", bare); /* prefer a real hostname */
-            return;
-         }
-      }
-      if (first)
-      {
-         snprintf(out, cap, "%s", first);
-         return;
-      }
-   }
-
-   char host[256];
-   if (gethostname(host, sizeof(host)) == 0 && host[0])
-   {
-      host[sizeof(host) - 1] = '\0';
-      snprintf(out, cap, "%s", host);
-      return;
-   }
-   snprintf(out, cap, "aimee-server");
+   ouro_pki_resolve_server_cn(getenv("AIMEE_TLS_CN"), getenv("AIMEE_TLS_EXTRA_SAN"), "aimee-server",
+                              out, cap);
 }
 
 void pki_build_server_san(const char *cn, const char *extra, char *out, size_t cap)
 {
-   if (!out || cap == 0)
-      return;
-   /* Classify the leading CN entry: an IP literal must be typed "IP:", not "DNS:",
-    * or verification against the address fails (and OpenSSL rejects DNS:<ip>). */
-   const char *cnv = (cn && *cn) ? cn : "localhost";
-   const char *cn_prefix = san_is_ip(cnv) ? "IP:" : "DNS:";
-   int n = snprintf(out, cap, "%s%s,DNS:localhost,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1", cn_prefix, cnv);
-   if (n < 0 || (size_t)n >= cap)
-   {
-      out[cap - 1] = '\0';
-      return;
-   }
-   if (!extra || !*extra)
-      return;
-   /* Append operator-configured extra SANs (comma/space-separated). Each entry is
-    * either pre-typed ("IP:.."/"DNS:.."/"email:.."/"URI:..") or a bare host/IP
-    * that we auto-classify: parses as an IP -> "IP:", else "DNS:". An entry that
-    * would overflow |out| is dropped whole (never half-written). */
-   char buf[512];
-   snprintf(buf, sizeof(buf), "%s", extra);
-   char *save = NULL;
-   for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save))
-   {
-      if (!*tok)
-         continue;
-      const char *prefix = "";
-      if (strncmp(tok, "IP:", 3) != 0 && strncmp(tok, "DNS:", 4) != 0 &&
-          strncmp(tok, "email:", 6) != 0 && strncmp(tok, "URI:", 4) != 0)
-      {
-         unsigned char ipbuf[16];
-         prefix = (inet_pton(AF_INET, tok, ipbuf) == 1 || inet_pton(AF_INET6, tok, ipbuf) == 1)
-                      ? "IP:"
-                      : "DNS:";
-      }
-      size_t cur = strlen(out);
-      int w = snprintf(out + cur, cap - cur, ",%s%s", prefix, tok);
-      if (w < 0 || (size_t)w >= cap - cur)
-      {
-         out[cur] = '\0'; /* drop the entry that didn't fit; keep prior SANs */
-         break;
-      }
-   }
-}
-
-/* Native server identity keys are Vault-only. `key_path` below exists solely as
- * a one-way migration source for pre-policy installs; it is never a destination. */
-static int read_legacy_server_key(const char *path, char *out, size_t cap)
-{
-   if (!path || !path[0] || !out || cap < 2)
-      return -1;
-   int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-   if (fd < 0)
-      return -1;
-   struct stat st;
-   if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || (size_t)st.st_size >= cap)
-   {
-      close(fd);
-      return -1;
-   }
-   size_t off = 0, want = (size_t)st.st_size;
-   while (off < want)
-   {
-      ssize_t n = read(fd, out + off, want - off);
-      if (n < 0 && errno == EINTR)
-         continue;
-      if (n <= 0)
-         break;
-      off += (size_t)n;
-   }
-   close(fd);
-   if (off != want)
-   {
-      OPENSSL_cleanse(out, cap);
-      return -1;
-   }
-   out[off] = '\0';
-   return 0;
-}
-
-static EVP_PKEY *private_key_from_pem(const char *pem)
-{
-   BIO *bio = pem ? BIO_new_mem_buf(pem, -1) : NULL;
-   EVP_PKEY *key = bio ? PEM_read_bio_PrivateKey(bio, NULL, NULL, NULL) : NULL;
-   BIO_free(bio);
-   return key;
-}
-
-static int server_cert_matches_key(const char *cert_path, const char *key_pem)
-{
-   FILE *f = cert_path ? fopen(cert_path, "r") : NULL;
-   X509 *cert = f ? PEM_read_X509(f, NULL, NULL, NULL) : NULL;
-   if (f)
-      fclose(f);
-   EVP_PKEY *key = private_key_from_pem(key_pem);
-   int ok = cert && key && X509_check_private_key(cert, key) == 1;
-   EVP_PKEY_free(key);
-   X509_free(cert);
-   return ok ? 0 : -1;
-}
-
-static int private_keys_equal(const char *a, const char *b)
-{
-   EVP_PKEY *ka = private_key_from_pem(a), *kb = private_key_from_pem(b);
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
-   int equal = ka && kb && EVP_PKEY_eq(ka, kb) == 1;
-#else
-   int equal = ka && kb && EVP_PKEY_cmp(ka, kb) == 1;
-#endif
-   EVP_PKEY_free(ka);
-   EVP_PKEY_free(kb);
-   return equal;
-}
-
-static int erase_legacy_server_key(const char *path)
-{
-   int fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
-   if (fd < 0)
-      return errno == ENOENT ? 0 : -1;
-   struct stat st;
-   if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size < 0)
-   {
-      close(fd);
-      return -1;
-   }
-   unsigned char zero[512] = {0};
-   off_t left = st.st_size;
-   while (left > 0)
-   {
-      size_t chunk = left > (off_t)sizeof(zero) ? sizeof(zero) : (size_t)left;
-      ssize_t n = write(fd, zero, chunk);
-      if (n < 0 && errno == EINTR)
-         continue;
-      if (n <= 0)
-      {
-         close(fd);
-         return -1;
-      }
-      left -= n;
-   }
-   int rc = fsync(fd) == 0 && ftruncate(fd, 0) == 0 && fsync(fd) == 0 ? 0 : -1;
-   close(fd);
-   if (rc == 0 && unlink(path) != 0)
-      rc = -1;
-   return rc;
+   ouro_pki_build_server_san(cn, extra, out, cap);
 }
 
 int pki_ensure_self_signed_server_cert(const char *cert_path, const char *key_path)
@@ -450,24 +91,24 @@ int pki_ensure_self_signed_server_cert(const char *cert_path, const char *key_pa
    if (!cert_path || !cert_path[0] || !key_path || !key_path[0])
       return -1;
 
-   /* An existing public cert is AUTHORITATIVE. Its matching key must already be
-    * in Vault or be present in the one-time legacy migration file. */
    struct stat st;
    if (stat(cert_path, &st) == 0)
    {
       char vault_key[PKI_KEY_PEM_MAX] = "", legacy_key[PKI_KEY_PEM_MAX] = "";
       int have_vault = pki_server_tls_key_load(vault_key, sizeof(vault_key)) == 0;
-      int have_legacy = read_legacy_server_key(key_path, legacy_key, sizeof(legacy_key)) == 0;
+      int have_legacy =
+          ouro_pki_read_bounded_key_file(key_path, legacy_key, sizeof(legacy_key)) == 0;
       struct stat legacy_st;
       int legacy_exists = lstat(key_path, &legacy_st) == 0;
       int rc = -1;
       if (legacy_exists && !have_legacy)
          aimee_log(LOG_ERROR, "pki", "legacy server TLS key is not a safe bounded regular file");
-      else if (have_vault && server_cert_matches_key(cert_path, vault_key) != 0)
+      else if (have_vault && ouro_pki_cert_matches_key_file(cert_path, vault_key) != 0)
          aimee_log(LOG_ERROR, "pki", "Vault-held server TLS key does not match %s", cert_path);
-      else if (have_vault && have_legacy && !private_keys_equal(vault_key, legacy_key))
+      else if (have_vault && have_legacy && !ouro_pki_private_keys_equal(vault_key, legacy_key))
          aimee_log(LOG_ERROR, "pki", "legacy server TLS key conflicts with the Vault identity");
-      else if (!have_vault && (!have_legacy || server_cert_matches_key(cert_path, legacy_key) != 0))
+      else if (!have_vault &&
+               (!have_legacy || ouro_pki_cert_matches_key_file(cert_path, legacy_key) != 0))
          aimee_log(LOG_ERROR, "pki", "server TLS certificate has no matching Vault key");
       else
       {
@@ -478,8 +119,8 @@ int pki_ensure_self_signed_server_cert(const char *cert_path, const char *key_pa
          {
             char verify[PKI_KEY_PEM_MAX] = "";
             if (pki_server_tls_key_load(verify, sizeof(verify)) == 0 &&
-                server_cert_matches_key(cert_path, verify) == 0 &&
-                (!have_legacy || erase_legacy_server_key(key_path) == 0))
+                ouro_pki_cert_matches_key_file(cert_path, verify) == 0 &&
+                (!have_legacy || ouro_pki_erase_key_file(key_path) == 0))
             {
                rc = 0;
                aimee_log(LOG_DEBUG, "pki", "server TLS cert present at %s; Vault identity kept",
@@ -493,13 +134,10 @@ int pki_ensure_self_signed_server_cert(const char *cert_path, const char *key_pa
       return rc;
    }
 
-   /* A key without its public certificate cannot be recovered as an identity.
-    * Remove that orphan before generating anything new so a cleanup failure
-    * cannot leave an on-disk credential alongside a newly sealed Vault key. */
    struct stat orphan_st;
    if (lstat(key_path, &orphan_st) == 0)
    {
-      if (erase_legacy_server_key(key_path) != 0)
+      if (ouro_pki_erase_key_file(key_path) != 0)
       {
          aimee_log(LOG_ERROR, "pki", "cannot safely erase orphaned legacy server TLS key");
          return -1;
@@ -511,201 +149,107 @@ int pki_ensure_self_signed_server_cert(const char *cert_path, const char *key_pa
       return -1;
    }
 
-   /* No cert yet — provision a self-signed one. The CN prefers an operator-declared
-    * identity (pki_resolve_server_cn) over the volatile OS/container hostname. */
    char cn[256];
    pki_resolve_server_cn(cn, sizeof(cn));
    char san[1024];
    pki_build_server_san(cn, getenv("AIMEE_TLS_EXTRA_SAN"), san, sizeof(san));
 
+   char *cert_pem = NULL, *key_pem = NULL;
+   if (ouro_pki_generate_self_signed_server_cert(cn, san, 3650, &cert_pem, &key_pem) != 0)
+      return -1;
+
    char dir[MAX_PATH_LEN];
    snprintf(dir, sizeof(dir), "%s/tls", config_default_dir());
+   mkdir(dir, 0700);
 
-   EVP_PKEY *key = gen_ec_key();
-   if (!key)
-      return -1;
-   X509 *cert = X509_new();
-   if (!cert)
-   {
-      EVP_PKEY_free(key);
-      return -1;
-   }
    int rc = -1;
-   char serial[64] = "";
-
-   X509_set_version(cert, 2);
-   X509_NAME *name = X509_get_subject_name(cert);
-   if (set_random_serial(cert, serial, sizeof(serial)) != 0 || set_name_cn(name, cn) != 0 ||
-       X509_set_issuer_name(cert, name) != 1 || !X509_gmtime_adj(X509_getm_notBefore(cert), 0) ||
-       !X509_gmtime_adj(X509_getm_notAfter(cert), (long)3650 * 24 * 3600) ||
-       X509_set_pubkey(cert, key) != 1 ||
-       add_ext(cert, NULL, NID_basic_constraints, "critical,CA:FALSE") != 0 ||
-       add_ext(cert, NULL, NID_key_usage, "critical,digitalSignature,keyEncipherment") != 0 ||
-       add_ext(cert, NULL, NID_ext_key_usage, "serverAuth") != 0 ||
-       add_ext(cert, NULL, NID_subject_alt_name, san) != 0 ||
-       X509_sign(cert, key, EVP_sha256()) == 0)
-      goto done;
+   if (vault_service_set_server(PKI_SERVER_AGENT, VAULT_API_KEY_CRED, key_pem) == VAULT_OK)
    {
-      char *key_pem = pem_private_key(key);
-      char *cert_pem = pem_cert(cert);
-      if (!key_pem || !cert_pem)
+      char verify[PKI_KEY_PEM_MAX] = "";
+      if (pki_server_tls_key_load(verify, sizeof(verify)) == 0 &&
+          ouro_pki_private_keys_equal(key_pem, verify))
       {
-         free(key_pem);
-         free(cert_pem);
-         goto done;
-      }
-      mkdir(dir, 0700);
-      int ok = 0;
-      if (vault_service_set_server(PKI_SERVER_AGENT, VAULT_API_KEY_CRED, key_pem) == VAULT_OK)
-      {
-         char verify[PKI_KEY_PEM_MAX] = "";
-         if (pki_server_tls_key_load(verify, sizeof(verify)) == 0 &&
-             private_keys_equal(key_pem, verify))
+         FILE *cf = fopen(cert_path, "w");
+         if (cf)
          {
-            FILE *cf = fopen(cert_path, "w");
-            if (cf)
-            {
-               fputs(cert_pem, cf);
-               if (fclose(cf) == 0 && server_cert_matches_key(cert_path, verify) == 0 &&
-                   (access(key_path, F_OK) != 0 || erase_legacy_server_key(key_path) == 0))
-                  ok = 1;
-            }
+            fputs(cert_pem, cf);
+            if (fclose(cf) == 0 && ouro_pki_cert_matches_key_file(cert_path, verify) == 0 &&
+                (access(key_path, F_OK) != 0 || ouro_pki_erase_key_file(key_path) == 0))
+               rc = 0;
          }
-         OPENSSL_cleanse(verify, sizeof(verify));
       }
-      OPENSSL_cleanse(key_pem, strlen(key_pem));
-      free(key_pem);
-      free(cert_pem);
-      if (ok)
-      {
-         rc = 0;
-         aimee_log(LOG_INFO, "pki", "generated self-signed server TLS cert (CN=%s) at %s", cn,
-                   cert_path);
-      }
-      else
-         aimee_log(LOG_ERROR, "pki", "failed to seal server TLS identity or write cert %s",
-                   cert_path);
+      OPENSSL_cleanse(verify, sizeof(verify));
    }
-done:
-   if (key)
-      EVP_PKEY_free(key);
-   if (cert)
-      X509_free(cert);
+   OPENSSL_cleanse(key_pem, strlen(key_pem));
+   free(key_pem);
+   free(cert_pem);
+
+   if (rc == 0)
+      aimee_log(LOG_INFO, "pki", "generated self-signed server TLS cert (CN=%s) at %s", cn,
+                cert_path);
+   else
+      aimee_log(LOG_ERROR, "pki", "failed to seal server TLS identity or write cert %s", cert_path);
    return rc;
 }
 
-/* --- CA --- */
-static int ca_generate_and_persist(void)
-{
-   EVP_PKEY *key = gen_ec_key();
-   if (!key)
-      return -1;
-   X509 *cert = X509_new();
-   if (!cert)
-   {
-      EVP_PKEY_free(key);
-      return -1;
-   }
-   int rc = -1;
-   char serial[64] = "";
-   X509_set_version(cert, 2);
-   X509_NAME *name = X509_get_subject_name(cert);
-   if (set_random_serial(cert, serial, sizeof(serial)) != 0 || set_name_cn(name, PKI_CA_CN) != 0 ||
-       X509_set_issuer_name(cert, name) != 1 || !X509_gmtime_adj(X509_getm_notBefore(cert), 0) ||
-       !X509_gmtime_adj(X509_getm_notAfter(cert), (long)PKI_CA_DAYS * 24 * 3600) ||
-       X509_set_pubkey(cert, key) != 1 ||
-       add_ext(cert, NULL, NID_basic_constraints, "critical,CA:TRUE") != 0 ||
-       add_ext(cert, NULL, NID_key_usage, "critical,keyCertSign,cRLSign") != 0 ||
-       X509_sign(cert, key, EVP_sha256()) == 0)
-      goto done;
-
-   /* Seal the CA private key in the server vault; write the cert to disk. */
-   {
-      char *key_pem = pem_private_key(key);
-      char *cert_pem = pem_cert(cert);
-      if (!key_pem || !cert_pem)
-      {
-         free(key_pem);
-         free(cert_pem);
-         goto done;
-      }
-      vault_status_t vs = vault_service_set_server(PKI_CA_AGENT, VAULT_API_KEY_CRED, key_pem);
-      OPENSSL_cleanse(key_pem, strlen(key_pem));
-      free(key_pem);
-      if (vs != VAULT_OK)
-      {
-         aimee_log(LOG_ERROR, "pki", "failed to seal CA key in vault: %s", vault_status_str(vs));
-         free(cert_pem);
-         goto done;
-      }
-      char path[MAX_PATH_LEN], dir[MAX_PATH_LEN];
-      snprintf(dir, sizeof(dir), "%s/tls", config_default_dir());
-      mkdir(dir, 0700);
-      ca_cert_path(path, sizeof(path));
-      FILE *f = fopen(path, "w");
-      if (f)
-      {
-         fputs(cert_pem, f);
-         fclose(f);
-      }
-      free(cert_pem);
-      if (!f)
-         goto done;
-   }
-   g_ca_key = key;
-   key = NULL;
-   g_ca_cert = cert;
-   cert = NULL;
-   rc = 0;
-   aimee_log(LOG_INFO, "pki", "generated client CA (%s)", PKI_CA_CN);
-done:
-   if (key)
-      EVP_PKEY_free(key);
-   if (cert)
-      X509_free(cert);
-   return rc;
-}
-
-/* Load the CA from the sealed key + cert file. Returns 0 if both loaded. */
-static int ca_load(void)
+static int ca_load(ouro_pki_ca_t *ca)
 {
    char key_pem[MAX_API_KEY_LEN] = "";
    if (vault_service_inject_api_key("", PKI_CA_AGENT, key_pem, sizeof(key_pem), time(NULL)) !=
            VAULT_OK ||
        !key_pem[0])
       return -1;
-   BIO *kb = BIO_new_mem_buf(key_pem, -1);
-   EVP_PKEY *key = kb ? PEM_read_bio_PrivateKey(kb, NULL, NULL, NULL) : NULL;
-   if (kb)
-      BIO_free(kb);
-   OPENSSL_cleanse(key_pem, sizeof(key_pem));
-   if (!key)
-      return -1;
    char path[MAX_PATH_LEN];
    ca_cert_path(path, sizeof(path));
-   FILE *f = fopen(path, "r");
-   X509 *cert = f ? PEM_read_X509(f, NULL, NULL, NULL) : NULL;
-   if (f)
-      fclose(f);
-   if (!cert)
+   int rc = ouro_pki_ca_load_cert_file_and_key_pem(ca, path, key_pem);
+   OPENSSL_cleanse(key_pem, sizeof(key_pem));
+   return rc;
+}
+
+static int ca_generate_and_persist(ouro_pki_ca_t *ca)
+{
+   char *cert_pem = NULL, *key_pem = NULL;
+   if (ouro_pki_ca_generate(ca, PKI_CA_CN, PKI_CA_DAYS, &cert_pem, &key_pem) != 0)
+      return -1;
+
+   vault_status_t vs = vault_service_set_server(PKI_CA_AGENT, VAULT_API_KEY_CRED, key_pem);
+   OPENSSL_cleanse(key_pem, strlen(key_pem));
+   free(key_pem);
+   if (vs != VAULT_OK)
    {
-      EVP_PKEY_free(key);
+      aimee_log(LOG_ERROR, "pki", "failed to seal CA key in vault: %s", vault_status_str(vs));
+      free(cert_pem);
       return -1;
    }
-   g_ca_key = key;
-   g_ca_cert = cert;
+
+   char path[MAX_PATH_LEN], dir[MAX_PATH_LEN];
+   snprintf(dir, sizeof(dir), "%s/tls", config_default_dir());
+   mkdir(dir, 0700);
+   ca_cert_path(path, sizeof(path));
+   FILE *f = fopen(path, "w");
+   if (f)
+   {
+      fputs(cert_pem, f);
+      fclose(f);
+   }
+   free(cert_pem);
+   if (!f)
+      return -1;
+
+   aimee_log(LOG_INFO, "pki", "generated client CA (%s)", PKI_CA_CN);
    return 0;
 }
 
 int pki_ca_ensure(void)
 {
+   ouro_pki_ca_t *ca = get_ca();
+   if (!ca)
+      return -1;
    pthread_mutex_lock(&g_mu);
-   /* The tables are the store's to create, and every entry point there
-      ensures them -- including the read snapshot_load makes below. */
    int rc = 0;
-   if (!g_ca_key || !g_ca_cert)
-      rc = (ca_load() == 0) ? 0 : ca_generate_and_persist();
-   snapshot_load();
+   if (!ouro_pki_ca_is_loaded(ca))
+      rc = (ca_load(ca) == 0) ? 0 : ca_generate_and_persist(ca);
+   snapshot_load(ca);
    pthread_mutex_unlock(&g_mu);
    return rc;
 }
@@ -719,64 +263,26 @@ int pki_issue(const char *cn, int validity_days, char *cert_pem, size_t cert_len
       return -1;
    if (validity_days <= 0)
       validity_days = 90;
-   if (cert_len)
-      cert_pem[0] = '\0';
-   if (key_len)
-      key_pem[0] = '\0';
-   if (serial_len)
-      serial_out[0] = '\0';
-
    if (pki_ca_ensure() != 0)
       return -1;
 
-   pthread_mutex_lock(&g_mu);
-   int rc = -1;
-   EVP_PKEY *key = gen_ec_key();
-   X509 *cert = key ? X509_new() : NULL;
-   char serial[64] = "";
-   if (!cert)
-      goto done;
-   X509_set_version(cert, 2);
-   if (set_random_serial(cert, serial, sizeof(serial)) != 0 ||
-       set_name_cn(X509_get_subject_name(cert), san) != 0 ||
-       X509_set_issuer_name(cert, X509_get_subject_name(g_ca_cert)) != 1 ||
-       !X509_gmtime_adj(X509_getm_notBefore(cert), 0) ||
-       !X509_gmtime_adj(X509_getm_notAfter(cert), (long)validity_days * 24 * 3600) ||
-       X509_set_pubkey(cert, key) != 1 ||
-       add_ext(cert, g_ca_cert, NID_basic_constraints, "critical,CA:FALSE") != 0 ||
-       add_ext(cert, g_ca_cert, NID_key_usage, "critical,digitalSignature") != 0 ||
-       add_ext(cert, g_ca_cert, NID_ext_key_usage, "clientAuth") != 0 ||
-       X509_sign(cert, g_ca_key, EVP_sha256()) == 0)
-      goto done;
+   if (ouro_pki_ca_issue_client(get_ca(), san, validity_days, cert_pem, cert_len, key_pem, key_len,
+                                serial_out, serial_len) != 0)
+      return -1;
 
+   long now = (long)time(NULL);
+   if (db1_pki_cert_upsert(serial_out, san, now, now + (long)validity_days * 24 * 3600) != 0)
    {
-      char *cp = pem_cert(cert), *kp = pem_private_key(key);
-      if (cp && kp && strlen(cp) < cert_len && strlen(kp) < key_len)
-      {
-         long now = (long)time(NULL);
-         if (db1_pki_cert_upsert(serial, san, now, now + (long)validity_days * 24 * 3600) == 0)
-         {
-            snprintf(cert_pem, cert_len, "%s", cp);
-            snprintf(key_pem, key_len, "%s", kp);
-            snprintf(serial_out, serial_len, "%s", serial);
-            rc = 0;
-         }
-      }
-      if (kp)
-         OPENSSL_cleanse(kp, strlen(kp));
-      free(cp);
-      free(kp);
+      OPENSSL_cleanse(key_pem, key_len);
+      if (cert_len)
+         cert_pem[0] = '\0';
+      if (serial_len)
+         serial_out[0] = '\0';
+      return -1;
    }
-done:
-   if (key)
-      EVP_PKEY_free(key);
-   if (cert)
-      X509_free(cert);
-   pthread_mutex_unlock(&g_mu);
-   if (rc == 0)
-      aimee_log(LOG_INFO, "pki.audit", "issued client cert cn=%s serial=%s days=%d", san, serial,
-                validity_days);
-   return rc;
+   aimee_log(LOG_INFO, "pki.audit", "issued client cert cn=%s serial=%s days=%d", san, serial_out,
+             validity_days);
+   return 0;
 }
 
 int pki_sign_csr(const char *cn, int validity_days, const char *csr_pem, char *cert_pem,
@@ -788,75 +294,27 @@ int pki_sign_csr(const char *cn, int validity_days, const char *csr_pem, char *c
       return -1;
    if (validity_days <= 0)
       validity_days = 90;
-   cert_pem[0] = serial_out[0] = '\0';
-   BIO *bio = BIO_new_mem_buf(csr_pem, -1);
-   X509_REQ *req = bio ? PEM_read_bio_X509_REQ(bio, NULL, NULL, NULL) : NULL;
-   if (bio)
-      BIO_free(bio);
-   EVP_PKEY *pub = req ? X509_REQ_get_pubkey(req) : NULL;
-   if (!req || !pub || X509_REQ_verify(req, pub) != 1 || pki_ca_ensure() != 0)
+   if (pki_ca_ensure() != 0)
+      return -1;
+
+   if (ouro_pki_ca_sign_client_csr(get_ca(), san, validity_days, csr_pem, cert_pem, cert_len,
+                                   serial_out, serial_len) != 0)
+      return -1;
+
+   long now = (long)time(NULL);
+   if (db1_pki_cert_upsert(serial_out, san, now, now + (long)validity_days * 24 * 3600) != 0)
    {
-      EVP_PKEY_free(pub);
-      X509_REQ_free(req);
+      cert_pem[0] = serial_out[0] = '\0';
       return -1;
    }
-
-   pthread_mutex_lock(&g_mu);
-   int rc = -1;
-   X509 *cert = X509_new();
-   char serial[64] = "";
-   if (!cert || X509_set_version(cert, 2) != 1 ||
-       set_random_serial(cert, serial, sizeof(serial)) != 0 ||
-       set_name_cn(X509_get_subject_name(cert), san) != 0 ||
-       X509_set_issuer_name(cert, X509_get_subject_name(g_ca_cert)) != 1 ||
-       !X509_gmtime_adj(X509_getm_notBefore(cert), 0) ||
-       !X509_gmtime_adj(X509_getm_notAfter(cert), (long)validity_days * 24 * 3600) ||
-       X509_set_pubkey(cert, pub) != 1 ||
-       add_ext(cert, g_ca_cert, NID_basic_constraints, "critical,CA:FALSE") != 0 ||
-       add_ext(cert, g_ca_cert, NID_key_usage, "critical,digitalSignature") != 0 ||
-       add_ext(cert, g_ca_cert, NID_ext_key_usage, "clientAuth") != 0 ||
-       X509_sign(cert, g_ca_key, EVP_sha256()) == 0)
-      goto done_csr;
-
-   char *cp = pem_cert(cert);
-   if (!cp || strlen(cp) >= cert_len)
-   {
-      free(cp);
-      goto done_csr;
-   }
-   long now = (long)time(NULL);
-   if (db1_pki_cert_upsert(serial, san, now, now + (long)validity_days * 24 * 3600) == 0)
-   {
-      snprintf(cert_pem, cert_len, "%s", cp);
-      snprintf(serial_out, serial_len, "%s", serial);
-      rc = 0;
-   }
-   free(cp);
-done_csr:
-   X509_free(cert);
-   pthread_mutex_unlock(&g_mu);
-   EVP_PKEY_free(pub);
-   X509_REQ_free(req);
-   if (rc == 0)
-      aimee_log(LOG_INFO, "pki.audit", "signed client CSR cn=%s serial=%s days=%d", san, serial,
-                validity_days);
-   return rc;
+   aimee_log(LOG_INFO, "pki.audit", "signed client CSR cn=%s serial=%s days=%d", san, serial_out,
+             validity_days);
+   return 0;
 }
 
 int pki_is_revoked(const char *serial)
 {
-   if (!serial || !serial[0])
-      return 0;
-   int revoked = 0;
-   pthread_mutex_lock(&g_mu);
-   for (int i = 0; i < g_revoked_n; i++)
-      if (strcmp(g_revoked[i], serial) == 0)
-      {
-         revoked = 1;
-         break;
-      }
-   pthread_mutex_unlock(&g_mu);
-   return revoked;
+   return ouro_pki_ca_is_revoked(get_ca(), serial);
 }
 
 const char *pki_cert_status_str(pki_cert_status_t s)
@@ -877,37 +335,23 @@ const char *pki_cert_status_str(pki_cert_status_t s)
    return "ERROR";
 }
 
-/* Per-request DURABLE revocation/expiry re-check — see pki.h. A FRESH prepared
- * SELECT against DB1 on every call (never the g_revoked snapshot), mirroring
- * pki_list's DB access pattern. Precedence: a prepare/bind/step failure ->
- * PKI_CERT_ERROR (an unavailable authority must never fail open, and must be
- * distinguishable from UNKNOWN); no matching row -> PKI_CERT_UNKNOWN; a row with
- * revoked!=0 -> PKI_CERT_REVOKED; a row with expires_at>0 AND expires_at<=now ->
- * PKI_CERT_EXPIRED; else PKI_CERT_VALID. SQLite is serialized, so (as with
- * pki_list) no g_mu is held around the query. */
-
-/* --- the public names, forwarding to the store --------------------------
- *
- * These kept their signatures so their callers did not have to change. What
- * each adds beyond the store is what belongs on this side: the in-memory
- * revocation snapshot, the audit line, and the daemon's own enum. */
 int pki_revoke(const char *serial)
 {
    if (!serial || !serial[0])
       return -1;
    if (db1_pki_cert_revoke(serial) != 0)
       return -1;
-   pthread_mutex_lock(&g_mu);
-   snapshot_add(serial);
-   pthread_mutex_unlock(&g_mu);
+   if (ouro_pki_ca_revoked_add(get_ca(), serial) != 0)
+      aimee_log(LOG_WARN, "pki",
+                "revocation snapshot insert failed (serial=%s); "
+                "rejection deferred to next snapshot reload",
+                serial);
    aimee_log(LOG_INFO, "pki.audit", "revoked client cert serial=%s", serial);
    return 0;
 }
 
 pki_cert_status_t pki_cert_check(const char *serial, long now)
 {
-   /* One for one with the store's answers. A caller admits a connection on
-      VALID and refuses it on every other, so none of them may collapse. */
    switch (db1_pki_cert_check(serial, now))
    {
    case DB1_PKI_CERT_VALID:
@@ -923,10 +367,6 @@ pki_cert_status_t pki_cert_check(const char *serial, long now)
    }
 }
 
-/* Presentations feed the mTLS ramp's "has every enrolled client presented a
- * certificate yet" question. Noting the same certificate again within this
- * window changes no answer, so it is not written again: the ramp used to cost a
- * store write on every request. */
 #define PRESENTATION_NOTE_WINDOW_SECS 300
 #define PRESENTATION_NOTE_SLOTS       64
 
@@ -941,18 +381,17 @@ int pki_mtls_note_presentation(const char *serial, long now)
 {
    if (!serial || !serial[0])
       return db1_pki_note_presentation(serial, now);
-   size_t slot = 0;
    uint32_t h = 2166136261u;
    for (const char *p = serial; *p; p++)
       h = (h ^ (unsigned char)*p) * 16777619u;
-   slot = h % PRESENTATION_NOTE_SLOTS;
+   size_t slot = h % PRESENTATION_NOTE_SLOTS;
    pthread_mutex_lock(&g_presented_mu);
    int recent = strcmp(g_presented[slot].serial, serial) == 0 &&
                 now - g_presented[slot].noted_at < PRESENTATION_NOTE_WINDOW_SECS &&
                 now >= g_presented[slot].noted_at;
    pthread_mutex_unlock(&g_presented_mu);
    if (recent)
-      return 1; /* already noted: nothing about the ramp can have changed */
+      return 1;
    int rc = db1_pki_note_presentation(serial, now);
    if (rc == 0)
    {
@@ -986,8 +425,6 @@ int pki_list(void (*cb)(void *ctx, const char *serial, const char *cn, long issu
                         long expires_at, int revoked),
              void *ctx)
 {
-   /* The callback stays here: a function pointer does not cross a process
-      boundary, so the rows come back and the loop runs on this side. */
    if (!cb)
       return -1;
    db1_pki_cert_t rows[PKI_SNAPSHOT_MAX];

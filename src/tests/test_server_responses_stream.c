@@ -16,6 +16,14 @@ int aimee_ir_session_emit(const aimee_session_event_t *event)
       return -1;
    return aimee_ir_response_builder_apply(&durable, event->delta);
 }
+static void chat_emit(void *context, const char *json)
+{
+   int *count = context;
+   cJSON *value = cJSON_Parse(json);
+   assert(value);
+   cJSON_Delete(value);
+   (*count)++;
+}
 static void emit(void *context, const char *name, const char *json)
 {
    (void)context;
@@ -40,14 +48,24 @@ int wire_fence_post_stream(const char *url, const char *auth, const void *body, 
    (void)headers;
    (void)provider;
    (void)model;
-   assert(route == WIRE_FENCE_OPENAI_RESPONSES);
+   if (route == WIRE_FENCE_OPENAI_RESPONSES && strstr(frames, "response.output_item.added"))
+   {
+      for (size_t i = 0; frames[i]; i++)
+      {
+         if (callback(frames + i, 1, context))
+            return -1;
+         /* The first text delta must be visible before any terminal provider bytes. */
+         if (!strncmp(frames + i + 1, "event: response.completed", 25))
+            assert(deltas == 1 && done == 0);
+      }
+      return http_status;
+   }
+   assert(route == WIRE_FENCE_OPENAI_CHAT || route == WIRE_FENCE_ANTHROPIC_MESSAGES ||
+          route == WIRE_FENCE_OPENAI_RESPONSES);
    for (size_t i = 0; frames[i]; i++)
    {
       if (callback(frames + i, 1, context))
          return -1;
-      /* The first text delta must be visible before any terminal provider bytes. */
-      if (!strncmp(frames + i + 1, "event: response.completed", 25))
-         assert(deltas == 1 && done == 0);
    }
    return http_status;
 }
@@ -102,6 +120,45 @@ int main(void)
    attempt("", 503, 0);
    attempt("data: {}\n\n", -1, 0);
    aimee_ir_response_builder_free(&durable);
+
+   /* Verify live OpenAI Chat SSE streaming emits reasoning + text chunks incrementally. */
+   http_status = 200;
+   frames =
+       "data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"think\"},"
+       "\"finish_reason\":null}]}\n\n"
+       "data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},"
+       "\"finish_reason\":null}]}\n\n"
+       "data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{},"
+       "\"finish_reason\":\"stop\"}]}\n\n"
+       "data: [DONE]\n\n";
+   int chat_frames = 0;
+   server_chat_stream_t cstream;
+   aimee_response_t cresp = {0};
+   server_chat_stream_init(&cstream, chat_emit, &chat_frames, "chatcmpl-1", "test-model", 1);
+   assert(server_chat_stream_post(&cstream, AIMEE_WIRE_OPENAI_CHAT, "url", "auth", "{}", 2, "",
+                                  "provider", "model", 100, &cresp) == 200);
+   assert(cstream.used && cstream.streamed && chat_frames == 3);
+   assert(server_chat_stream_emit_terminal(&cstream, &cresp) == 0 && chat_frames == 4);
+   aimee_response_free(&cresp);
+
+   /* Verify Anthropic SSE upstream streams live to OpenAI Chat SSE chunks. */
+   chat_frames = 0;
+   frames = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\","
+            "\"role\":\"assistant\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n"
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,"
+            "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,"
+            "\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n"
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"
+            "\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+   server_chat_stream_init(&cstream, chat_emit, &chat_frames, "chatcmpl-2", "test-model", 1);
+   assert(server_chat_stream_post(&cstream, AIMEE_WIRE_ANTHROPIC, "url", "auth", "{}", 2, "",
+                                  "anthropic", "claude", 100, &cresp) == 200);
+   assert(cstream.used && cstream.streamed && chat_frames == 2);
+   assert(server_chat_stream_emit_terminal(&cstream, &cresp) == 0 && chat_frames == 3);
+   aimee_response_free(&cresp);
    puts("Responses transport: fragmentation, early deltas, truncation and persistence refusal "
         "passed");
    return 0;

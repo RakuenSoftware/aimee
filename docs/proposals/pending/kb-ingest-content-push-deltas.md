@@ -1,143 +1,83 @@
 # KB ingest: content-push, default-tree indexing, and monotonic delta ordering
 
-- **State:** PENDING. Roundtable-reviewed (round 1: BLOCK → rulings folded in below).
+- **State:** pending
 - **Author:** JBailes
 - **Date:** 2026-07-17
+- **Updated for current system:** 2026-12-11
 
-## Problem (root cause)
+## Problem
 
-aimee-kb is **stateless and horizontally scalable**, a fresh instance serves any
-tenant from Postgres with no instance-local authoritative state. But repository
-ingest assumes aimee-kb shares a filesystem with the caller: `kb.build`/`kb.update`
-POST a filesystem **path** to aimee-kb and expect it to read that path. In a split
-deployment (aimee-server + a separate aimee-kb whose mounts exclude the caller's
-per-user workspace) aimee-kb **cannot read the path and silently ingests nothing**,
-observed live on .254 (`files=0`). The correct pattern already exists partially
-(`index.scan`/`index.ingest` push code content; `kb.docs.push` pushes document
-bytes) but was under-built (the `/v1/kb/docs/push` route was even missing).
+`aimee-kb` is designed to be stateless and horizontally scalable over PostgreSQL (`server-go/modules/postgres`), with no shared filesystem mount with `aimee-server` or end-user developer machines. While code indexing (`aimee index scan`) and `/v1/kb/docs/push` upload content bytes, `POST /v1/kb/build` (still active in `src/server/server_http_routes.c`) still accepts a filesystem path for document/tree ingestion. In split Server/KB deployments where the KB container does not mount the caller's workspace, path-based ingest cannot read the workspace and silently ingests zero files.
+
+Furthermore, multi-user / multi-checkout ingestion of the same repository's default tree lacks:
+
+- a canonical, checkout-independent project identity (causing duplicate projects or lost project-scoped memories across checkouts);
+- a persisted per-project content manifest (`path -> {version, content_hash, chunk_hashes[]}`) for chunk-level incremental re-embedding; and
+- monotonic ancestry-based delta ordering and tombstones so out-of-order pushes from multiple writers cannot regress newer state or resurrect deleted files.
 
 ## Invariant
 
-**aimee-kb never reads a caller's filesystem.** Every ingest is content-push: the
-workspace-owning tier (aimee-server, per end-user checkout) resolves *what* to send
-and streams **bytes + metadata** to aimee-kb, keyed by **(project-identity,
-item-path, item-version)**. Holds for one box or twenty stateless kb instances.
+**`aimee-kb` never reads a caller's filesystem.** Every ingest crosses the authenticated Server-to-KB `/v1` HTTP boundary as **bytes + metadata**, keyed by `(project_identity, item_path, item_version)`.
 
-## Requirements (operator)
+## Design rulings (roundtable-ratified)
 
-1. Index the **default tree** of any repo, by any end user (a first-class per-user,
-   per-repo operation, not a one-off path scan).
-2. **Project identity + dedup:** memories/index/embeddings key on a stable project
-   identity; the **same repo is ingested once** (two users/checkouts → one project).
-3. **Delta ingestion:** the default tree always changes; ingest deltas.
-4. **Incremental only:** never re-ingest an entire file/repo for a small change.
-5. **Monotonic delta ordering (multi-writer):** never apply a delta older than what
-   is applied for an item (user A applies yesterday's delta; user B later pushes an
-   *older* delta for the same repo → must not regress). Ordering by an authoritative
-   version, never a client wall-clock.
-6. **(Near future) Uploaded-document ingest** through the same content-push seam.
+### R1. Three-tier project identity (dedup key)
 
-## Rulings (roundtable round 1: these were the OPEN decisions)
+Resolved in priority order:
 
-### R1: Project identity (dedup key)
-Three-tier, in priority order: **(a) operator-assigned alias** (config-store);
-**(b) normalized canonical remote URL** when exactly one remote exists; **(c)
-local-only repos:** identity = SHA-256 of `(worktree-absolute-path, root-tree-SHA)`,
-explicitly **non-dedupable across machines** (two laptops with the same local-only
-repo are distinct projects until an operator alias merges them). **Forks are distinct
-projects** (different remote URL). A **monorepo subtree** is its own project, identity
-= parent-identity + subtree path, operator-aliasable. Memories key on this identity so
-project-specific memories follow the project, not a checkout path. (Root-commit SHA is
-a *version* field, never identity.)
+1. **Operator-assigned alias** (persisted in config/KB identity table);
+2. **Normalized canonical remote URL** when exactly one remote exists (forks remain distinct projects; monorepo subtrees use `parent_identity + subtree_path`);
+3. **Local-only repos:** `SHA-256(worktree_absolute_path, root_tree_SHA)` — explicitly non-dedupable across machines until an operator alias merges them.
 
-### R2: Version / ordering (monotonic, force-push safe)
-Ordering key = a **per-project generation derived strictly from commit ancestry**:
-commit A is newer than B **iff A is a descendant of B** in the repo ref graph. Reject
-any delta whose base is **not a strict descendant** of the stored generation. **Commit
-wall-clock time is forbidden as an ordering input** (label only). aimee-kb persists a distinct
-per-project **`generation`** row (the ancestry head last applied), separate from the
-per-item versions of R3. **Force-push/rebase is an explicit operator action** that
-advances `generation` to the forced tip AND **resets the per-item watermarks of every
-affected item to the forced version, reindexing them**, a stale per-item row never
-survives a force-push.
+Root-commit SHA is a version field, never project identity. Project-scoped memories and index rows key on this stable identity.
 
-### R3: Watermark granularity
-Watermark is **per-item `(project_id, path)`, required** for item-level monotonicity
-(composite PK). A **per-project high-water-mark is an optional fast-path only** (reject
-a delta whose base version < project HWM without a per-item lookup, since it cannot move
-any item forward). Per-item rows are the source of truth; the per-project `generation`
-(R2) and HWM are the fast-path, not the guarantee. A per-item version is only accepted
-if its base is a descendant of the item's stored version (R2), evaluated against the
-project `generation`.
+### R2. Monotonic ancestry-based generation (force-push safe)
 
-### R4: "What changed" is a persisted manifest, not a git diff
-aimee-kb persists a per-project **manifest**: `path → {version, content_hash,
-chunk_hashes[]}`. A **delta is the set-diff between the new tree's manifest and the
-stored manifest by content_hash.** Git `name-status` is at most a **hint** to the
-caller about which paths to read, never the source of truth for what changed. This
-makes S5 (uploaded blobs) trivial: an uploaded doc is a one-item manifest, no git ref,
-but it **still resolves an R1 project identity** (an explicit target project, or a
-per-tenant `uploads` default project); no content is stored without a project identity.
+- Per-project `generation` is derived strictly from git commit ancestry: commit `A` is newer than `B` iff `A` is a strict descendant of `B` in the ref graph. **Commit wall-clock timestamps are forbidden as ordering inputs** (display metadata only).
+- Deltas whose base is not a strict descendant of the stored generation are rejected.
+- Force-push/rebase requires an explicit operator action that advances `generation` to the forced tip and resets affected per-item watermarks so stale rows never survive a force-push.
 
-### R5: Deletes + idempotent apply
-Delete writes a **tombstone `(project, path)`** carrying the current version watermark.
-Apply rules: (a) a delete at version V is rejected if stored version > V; (b) an upsert
-at V is rejected if a tombstone at version ≥ V exists (unless the upsert carries a
-higher version); (c) upsert **replaces** (never appends) all chunks for `(project,
-path)` — chunk_hashes are scoped to `(project, path)`, so fork-distinct projects (R1)
-never share or resurrect each other's chunks so a re-add cannot resurrect stale embeddings. **Apply is a chunk-hash diff**
-against stored `chunk_hashes`, a retry of the same version re-embeds **zero** chunks
-(at-least-once delivery is free at the embedding layer). Tombstone retention: keep until
-project GC.
+### R3. Per-item watermarks with optional project high-water mark
 
-### R6: Push authorization (tenant isolation)
-Push endpoints are **authenticated by the caller's tenant token** (not network
-position). The resolved project-identity **must be authorized for that tenant** before
-bytes are accepted; pushing a project the caller does not own returns **403** (not 404)
-and is logged. **The same tenant-scoping gates reads** (search/list/get): a tenant
-never sees another tenant's project content. (Rate-limiting / DoS is an infra concern,
-out of scope here.) Required in S2 acceptance.
+- Per-item `(project_id, path)` watermark is the composite primary key and source of truth for item-level monotonicity.
+- A per-project high-water mark may act as a fast-path rejection check only, never as a substitute for per-item monotonicity.
 
-## Slices (reordered per R-ruling; each: pure core + tests, roundtable before PR)
+### R4. Persisted manifest as source of truth for deltas
 
-1. **DONE, `/v1/kb/docs/push` route** (content-push doc ingest reachable).
-   *Refs:* aimee PR #1484 (`fix(kb): wire the missing /v1/kb/docs/push route`).
-2. **S3 first. Project identity + dedup + migration.** Identity resolver (R1),
-   alias table, project rows keyed on identity, memories re-keyed to identity. Schema
-   migration: **dual-key legacy path-forwarded rows under old + new identity for a
-   deprecation window (reads union both), then GC the legacy keys at window end**. This
-   is the chosen path (an operator one-shot re-embed is only a fallback for corrupt legacy
-   rows). Proven **without a full re-embed** via hash-stable chunk reuse. Rollback = drop
-   the new-identity keys, legacy keys still resolve. No new ingest in this slice.
-3. **S2. Index-default-tree as a content-push op** (against the *locked* S3 identity).
-   aimee-server resolves the repo default branch, builds the manifest (R4), pushes
-   bytes. **Tenant-scoped project authorization (R6).** **Retire `kb.build`'s path
-   parameter for the doc/tree corpus → 410 Gone** (asserted in the PR diff) so the
-   split-deployment bug can't be reintroduced.
-4. **S4. Delta + per-item watermark + manifest.** Per-item watermark (R3), ancestry
-   generation (R2), manifest set-diff (R4), tombstones + chunk-hash apply (R5).
-5. **S5. Uploaded-document source** (same seam, blob = one-item manifest).
+- KB persists a per-project manifest (`path -> {version, content_hash, chunk_hashes[]}`) in PostgreSQL.
+- A delta is the set-diff between the incoming tree manifest and the stored manifest by `content_hash`. Git `name-status` is at most a caller-side hint for which files to read.
+- Uploaded standalone documents use the exact same seam as a one-item manifest carrying an explicit R1 project identity (or a tenant-scoped `uploads` project).
 
-## Acceptance
+### R5. Tombstones and chunk-hash idempotent apply
 
-- No ingest passes a caller filesystem path to aimee-kb. Proven in one PR: a stateless
-  aimee-kb with **no workspace mount** indexes a repo end-to-end **from pushed bytes**
-  (content-push populates files/chunks), AND `kb.build`'s doc/tree **path param returns
-  410** (route-table diff asserted), so the original `files=0` split-deployment bug
-  cannot be reintroduced.
-- Indexing the same repo from two user checkouts → **one** project; forks → two;
-  project-scoped memories resolve to the project identity.
-- A default-tree change re-embeds only changed chunks (touch one file → only its changed
-  chunks re-embed; unchanged chunks untouched; a same-version retry re-embeds zero).
-- Out-of-order two-writer test: apply newer then older delta for the same item → older is
-  a **no-op** (per-item watermark rejects it). Force-push advances generation + reindexes.
-- Delete then stale-replay → no resurrection; re-add at higher version → clean replace.
-- Push of an unauthorized project → 403.
+- Deleting a path writes a tombstone `(project_id, path, version)` retained until project GC.
+- A delete at version `V` is rejected if stored version `> V`; an upsert at `V` is rejected if a tombstone at `>= V` exists.
+- Upserts replace (never append) chunks scoped to `(project_id, path)` via chunk-hash diff: unchanged chunks and same-version retries re-embed **zero** chunks.
 
-## Risks / open
+### R6. Authenticated tenant and write-tier authorization
 
-- Ancestry generation needs the commit graph available to the caller (aimee-server has
-  the checkout, fine); cost is a bounded ancestry check per delta.
-- Migration dual-key window duration + GC of legacy keys.
-- Manifest storage size per large monorepo (path × chunk_hashes), bounded, indexed by
-  `(project_id, path)`.
+- All push endpoints authenticate the caller via the existing Server-to-KB mTLS/bearer + KB-signed write-tier grant boundary (`data` write tier for ingestion).
+- Pushing to a project the authenticated tenant/principal is not authorized to write returns `403` (never `404`) and emits a content-free audit intent. Read paths enforce matching tenant/project scope.
+
+## Ownership and Module Doctrine alignment
+
+- **Client/Server push side:** Thin clients upload bytes to `aimee-server`; Server resolves default-tree metadata/ancestry locally (or via detached workspace runner) and pushes typed `/v1` payloads to `aimee-kb` over the authenticated Server-to-KB boundary.
+- **KB ingest, manifest, and monotonicity policy:** New policy and state-machine logic (identity resolution, ancestry/watermark checks, manifest diffing, tombstone rules) belongs in Go (`server-go/modules/kb` and `server-go/modules/memory`), executing all PostgreSQL reads/writes through `server-go/modules/postgres`.
+- **C HTTP surface:** `src/server/server_http_routes.c` and `src/kb/http/kb_http.c` remain thin `/v1` framing, auth, and route-retirement (`410 Gone` for path-based `kb.build`) adapters.
+
+## Delivery slices
+
+1. **DONE:** `/v1/kb/docs/push` route wired (`src/server/server_http_routes.c:2076`, PR #1484).
+2. **S1 — Project identity, dedup, and dual-key migration:** Implement R1 identity resolver, alias mapping, and dual-key migration of legacy path-keyed rows (reads union old + new keys during deprecation window; hash-stable chunk reuse avoids full re-embed; rollback drops new keys).
+3. **S2 — Content-push default-tree ingest + retire path-based `kb.build`:** Implement default-tree manifest push from Server to KB with R6 tenant/write-tier authorization, and retire `POST /v1/kb/build`'s filesystem `path` parameter to `410 Gone`.
+4. **S3 — Delta engine, per-item watermarks, ancestry generation, tombstones:** Implement R2–R5 manifest set-diff, ancestry monotonicity, force-push reset, tombstones, and chunk-hash idempotent apply.
+5. **S4 — Unified uploaded-document seam:** Route standalone uploaded documents through the same one-item manifest contract with explicit R1 project identity.
+
+## Acceptance criteria
+
+- A stateless `aimee-kb` container with **no workspace volume mount** indexes a repository end-to-end from pushed bytes, and passing a filesystem `path` to `POST /v1/kb/build` returns `410 Gone`.
+- Indexing the same remote repo from two distinct checkouts resolves to one project identity; forks resolve to two distinct identities; project-scoped memories follow the stable project identity.
+- Modifying one file in a tracked tree re-embeds only changed chunks; re-pushing the same version re-embeds zero chunks.
+- Out-of-order two-writer test: applying a newer delta then an older delta for the same `(project_id, path)` is a no-op; explicit operator force-push advances generation and reindexes affected items.
+- Deleting a file then replaying a stale upsert does not resurrect it; re-adding at a strictly newer version cleanly replaces chunks.
+- Pushing to an unauthorized project returns `403` and writes no manifest, chunk, or embedding rows.

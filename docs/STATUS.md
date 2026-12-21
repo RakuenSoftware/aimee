@@ -1,8 +1,8 @@
 # Feature status
 
-This page describes the current tree, the release after published
-[1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2), checked on 2026-11-10.
-Published 1.0.2 predates some of these paths. PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
+This page describes the current tree, preparing **1.3.0** after published
+[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2), checked on 2026-12-20.
+Published 1.2.2 predates the 1.3.0 additions. PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
 its normal tests. `Gated` means it ships behind configuration or deployment requirements. `Next`
 means the contract or branch exists but is not part of the integrated path yet.
 
@@ -128,6 +128,7 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | Browser workspace | Done | Top session tabs open chat with a session-owned project and history. Chat forwards the authenticated actor and displays tool lifecycle activity, including direct primary models. The left panel opens projects, agents, workflows, graph, logs, settings, and VS Code. |
 | Canonical IR migration | In progress | Canonical primary/delegate history, persistent model selection, source-owned Linux native execution, durable interruption recovery and child browser replies are implemented. Legacy-import fidelity and final CI remain in progress; production promotion requires separate review. |
 | Managed container deploy | Done | Browser manages Server model containers through the mounted Docker socket. A KB is deployed and enrolled separately. |
+| Embedded Linux runtime | Done | `install-embedded.sh` installs the embedded `aimee-runtime-web` and server subset as a Linux systemd service behind a local reverse proxy, with zero-secret upstream hookup. Excludes workflows, roundtables, `code-server`, and KB hosting. |
 | Split deploy | Done | Server and KB can run without Docker-socket delegation. |
 | Native thin clients | Done | Linux, macOS, and Windows; no database linkage. |
 

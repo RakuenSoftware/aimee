@@ -91,7 +91,7 @@ static const char *ss_registered_transport_guidance(void)
              "using command=investigate and a plain-language summary of the task. Use "
              "find_symbol, callers, blast-radius, span, hybrid, and search_memory for targeted "
              "follow-up. The CLI is only for capabilities explicitly registered as "
-             "CLI-only.\n" AIMEE_GUIDANCE_FIX_SCOPE_LINE;
+             "CLI-only.\n" AIMEE_GUIDANCE_FIX_SCOPE_LINE AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE;
    const char *cli = getenv("AIMEE_CLI_PATH");
    if (cli && cli[0])
    {
@@ -103,8 +103,9 @@ static const char *ss_registered_transport_guidance(void)
                "<symbol>`, `%s index callers <symbol>`, `%s index blast-radius <file>`, `%s "
                "index span <file> <start> <end>`, and `%s memory search <terms>`. Chain "
                "independent commands with && in one shell call. Shell stays right for "
-               "building, running tests, and editing.\n%s",
-               cli, cli, cli, cli, cli, cli, cli, AIMEE_GUIDANCE_FIX_SCOPE_LINE);
+               "building, running tests, and editing.\n%s%s",
+               cli, cli, cli, cli, cli, cli, cli, AIMEE_GUIDANCE_FIX_SCOPE_LINE,
+               AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE);
       return guidance;
    }
    return AIMEE_GUIDANCE_BLOCK;
@@ -287,8 +288,40 @@ int handle_user_prompt_submit(void)
    const char *prompt =
        hook_json ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook_json, "prompt"))
                  : NULL;
+   int yield_only =
+       hook_json && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(hook_json, "yield_only"));
+
+   char rec_sid[64] = "";
+   if (hook_json)
+      (void)client_hook_payload_session_id(hook_json, rec_sid, sizeof(rec_sid));
 
    char *endpoint = cli_v1_client_endpoint();
+   if (yield_only)
+   {
+      if (endpoint && rec_sid[0])
+      {
+         char *bearer = cli_v1_client_bearer();
+         cJSON *body = cJSON_CreateObject();
+         cJSON_AddStringToObject(body, "session_id", rec_sid);
+         cJSON_AddBoolToObject(body, "user_prompt_submit", 1);
+         cJSON_AddBoolToObject(body, "yield_only", 1);
+         char *body_s = cJSON_PrintUnformatted(body);
+         cJSON_Delete(body);
+         int st = 0;
+         if (body_s)
+         {
+            cJSON *r =
+                cli_http_request(endpoint, "POST", "/v1/memory/recall", body_s, bearer, 5000, &st);
+            cJSON_Delete(r);
+         }
+         free(body_s);
+         free(bearer);
+      }
+      free(endpoint);
+      cJSON_Delete(hook_json);
+      free(stdin_data);
+      return 0;
+   }
    if (!prompt || !prompt[0])
    {
       free(endpoint);
@@ -304,11 +337,9 @@ int handle_user_prompt_submit(void)
     * This does not supply host execution or native replay authority. Runs before the recall
     * round-trip; best-effort. */
    {
-      char rec_sid[64] = "";
       const char *tpath =
           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hook_json, "transcript_path"));
-      if (endpoint && client_hook_payload_session_id(hook_json, rec_sid, sizeof(rec_sid)) &&
-          rec_sid[0] && tpath)
+      if (endpoint && rec_sid[0] && tpath)
          ss_record_transcript(endpoint, bearer, rec_sid, tpath);
    }
 
@@ -320,6 +351,9 @@ int handle_user_prompt_submit(void)
       cJSON *body = cJSON_CreateObject();
       cJSON_AddStringToObject(body, "task_hint", prompt);
       cJSON_AddBoolToObject(body, "session_start", 0);
+      cJSON_AddBoolToObject(body, "user_prompt_submit", 1);
+      if (rec_sid[0])
+         cJSON_AddStringToObject(body, "session_id", rec_sid);
       ss_add_memory_cwd(body);
       char *body_s = cJSON_PrintUnformatted(body);
       cJSON_Delete(body);

@@ -237,10 +237,77 @@ static void buffered_alias_admission(void)
    aimee_response_free(&response);
 }
 
+static void empty_reasoning_before_live_tool_call(void)
+{
+   aimee_ir_response_builder_free(&observed);
+   aimee_responses_stream_t *stream = aimee_responses_stream_new();
+   assert(stream);
+   int count = 0;
+   assert(!event(stream, "response.created",
+                 "{\"type\":\"response.created\",\"response\":{\"id\":\"r_empty_rs\","
+                 "\"status\":\"in_progress\"}}",
+                 &count));
+   assert(!event(stream, "response.output_item.added",
+                 "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{"
+                 "\"id\":\"rs_0\",\"type\":\"reasoning\",\"summary\":[]}}",
+                 &count));
+   assert(!event(stream, "response.reasoning_text.delta",
+                 "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,"
+                 "\"item_id\":\"rs_0\",\"delta\":\"internal\"}",
+                 &count));
+   assert(!event(stream, "response.reasoning_text.done",
+                 "{\"type\":\"response.reasoning_text.done\",\"output_index\":0,"
+                 "\"item_id\":\"rs_0\",\"text\":\"internal\"}",
+                 &count));
+   assert(!event(stream, "response.output_item.done",
+                 "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{"
+                 "\"id\":\"rs_0\",\"type\":\"reasoning\",\"encrypted_content\":\"gAAAAAB\","
+                 "\"summary\":[]}}",
+                 &count));
+   assert(!event(stream, "response.output_item.added",
+                 "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{"
+                 "\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\","
+                 "\"name\":\"execute\",\"arguments\":\"\"}}",
+                 &count));
+   assert(!event(stream, "response.function_call_arguments.delta",
+                 "{\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,"
+                 "\"item_id\":\"fc_1\",\"delta\":\"{\\\"cmd\\\":\\\"ls\\\"}\"}",
+                 &count));
+   assert(!event(stream, "response.output_item.done",
+                 "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{"
+                 "\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\","
+                 "\"name\":\"execute\",\"arguments\":\"{\\\"cmd\\\":\\\"ls\\\"}\"}}",
+                 &count));
+   assert(!event(stream, "response.completed",
+                 "{\"type\":\"response.completed\",\"response\":{\"id\":\"r_empty_rs\","
+                 "\"status\":\"completed\",\"output\":[{\"id\":\"rs_0\",\"type\":\"reasoning\","
+                 "\"encrypted_content\":\"gAAAAAB\",\"summary\":[]},{\"id\":\"fc_1\",\"type\":"
+                 "\"function_call\",\"call_id\":\"call_1\",\"name\":\"execute\",\"arguments\":"
+                 "\"{\\\"cmd\\\":\\\"ls\\\"}\"}],\"usage\":{\"input_tokens\":10,"
+                 "\"output_tokens\":5}}}",
+                 &count));
+   aimee_response_t final = {0};
+   assert(!aimee_responses_stream_take(stream, &final));
+   assert(final.n_content == 2);
+   assert(final.content[0].type == AIMEE_BLK_THINKING &&
+          !strcmp(final.content[0].thinking_encrypted_content, "gAAAAAB"));
+   assert(final.content[1].type == AIMEE_BLK_TOOL_USE &&
+          !strcmp(final.content[1].tool_name, "execute"));
+   assert(observed.response.n_content == 2);
+   assert(observed.response.content[0].type == AIMEE_BLK_THINKING &&
+          !strcmp(observed.response.content[0].thinking_encrypted_content, "gAAAAAB"));
+   assert(observed.response.content[1].type == AIMEE_BLK_TOOL_USE &&
+          !strcmp(observed.response.content[1].tool_name, "execute"));
+   aimee_response_free(&final);
+   aimee_responses_stream_free(stream);
+   aimee_ir_response_builder_free(&observed);
+}
+
 int main(void)
 {
    buffered_alias_admission();
    buffered_live_parity();
+   empty_reasoning_before_live_tool_call();
    initial_usage_observation();
    refusal_projection();
    int count;

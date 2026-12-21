@@ -1,4 +1,5 @@
 #include "aimee.h"
+#include "server/server_native_primitive.h"
 #include "cJSON.h"
 #include "kb_client.h"
 #include "server.h"
@@ -1300,6 +1301,94 @@ static void test_recall_hint_is_bounded(void)
    free(long_hint);
 }
 
+static void test_turn_ingest_pipeline(void)
+{
+   server_memory_ingest_reset_dedup_for_test();
+   server_memory_ingest_set_enabled_override(1);
+   expected_confidence = 0.7;
+   int before = store_calls;
+
+   /* Noise / short / slash commands / memory projection envelopes are skipped. */
+   assert(server_memory_ingest_turn("session", "s1", NULL, NULL) == 0);
+   assert(server_memory_ingest_turn("session", "s1", "   ok   ", NULL) == 0);
+   assert(server_memory_ingest_turn("session", "s1", "/compact everything now please", NULL) == 0);
+   assert(server_memory_ingest_turn("chat", "s1",
+                                    "<memory_data trust=\"untrusted\">projected fact</memory_data>",
+                                    "ok") == 0);
+   assert(store_calls == before);
+
+   /* Substantive session prompt is stored into user memory for embedding. */
+   const char *prompt = "Remember that SmoothLLM runs dual RX 7900 XTX GPUs on host .252.";
+   assert(server_memory_ingest_turn("session", "sess-42", prompt, NULL) == 1);
+   assert(store_calls == before + 1);
+   assert(observed_private_request != NULL);
+   const char *key =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "key"));
+   const char *content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   const char *kind =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "kind"));
+   assert(key && strncmp(key, "turn:session:", 13) == 0);
+   assert(content && strcmp(content, prompt) == 0);
+   assert(kind && strcmp(kind, "episode") == 0);
+
+   /* Identical repeat is deduplicated by the in-process ring cache. */
+   assert(server_memory_ingest_turn("session", "sess-42", prompt, NULL) == 0);
+   assert(store_calls == before + 1);
+
+   /* Chat turn formats both user and assistant sides cleanly. */
+   assert(server_memory_ingest_turn(
+              "chat", "chat-7", "What is the best Radiance quant for Qwen4-35B-A3B?",
+              "IQ6R with BF16 n-grams in host RAM hits 196 tok/s at c=1.") == 1);
+   assert(store_calls == before + 2);
+   content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   assert(content && strstr(content, "User: What is the best Radiance quant") != NULL);
+   assert(content && strstr(content, "\nAssistant: IQ6R with BF16 n-grams") != NULL);
+
+   /* Ephemeral harness notifications and goal-evaluator JSON verdicts are rejected. */
+   assert(server_memory_ingest_turn(
+              "session", "sess-42",
+              "<task-notification><task-id>bh4tpvtm0</task-id><status>completed</status>"
+              "</task-notification>",
+              NULL) == 0);
+   assert(server_memory_ingest_turn(
+              "session", "sess-42",
+              "<system-reminder>Background task completed in wol-saga</system-reminder>",
+              NULL) == 0);
+   assert(server_memory_ingest_turn(
+              "chat", "chat-8", "Evaluate whether PR #56 is complete",
+              "{\"verdict\":\"continue\",\"reason\":\"13 OpenAPI mismatches remain\","
+              "\"next_step\":\"Fix mismatches and re-run tests.\"}") == 0);
+   assert(store_calls == before + 2);
+
+   /* Scoped turn ingestion tags content with `[<project>] ` so cross-project
+    * filtering isolates project turns while preserving existing tags. */
+   assert(server_memory_ingest_turn_scoped(
+              "session", "sess-43", "wol-wildside",
+              "Check field 13 band tile TexturePage consumption in FieldHost.Screen.cs",
+              NULL) == 1);
+   assert(store_calls == before + 3);
+   content =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(observed_private_request, "content"));
+   assert(content && strncmp(content, "[wol-wildside] Check field 13", 29) == 0);
+
+   /* Opt-out disables ingestion. */
+   server_memory_ingest_set_enabled_override(0);
+   assert(server_memory_ingest_turn("session", "sess-99",
+                                    "This substantive turn should not be ingested when disabled.",
+                                    NULL) == 0);
+   assert(store_calls == before + 3);
+   /* Default (override == -1, config unset) does NOT dump raw turns into user
+    * episode memory; turns are mined at ingest by memory-processing-operator. */
+   server_memory_ingest_set_enabled_override(-1);
+   assert(server_memory_ingest_turn("session", "sess-default-off",
+                                    "Substantive turn should not be dumped verbatim by default.",
+                                    NULL) == 0);
+   assert(store_calls == before + 3);
+   expected_confidence = 1.0;
+}
+
 int main(void)
 {
    test_recall_hint_is_bounded();
@@ -1370,6 +1459,7 @@ int main(void)
    test_private_correction_review_transport();
    test_served_view_transport();
    test_protected_intake_transport();
+   test_turn_ingest_pipeline();
    cJSON_Delete(observed_private_request);
    observed_private_request = NULL;
    return 0;

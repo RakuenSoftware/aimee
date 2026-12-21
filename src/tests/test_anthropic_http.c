@@ -11,10 +11,12 @@
 #include "../headers/agent_config.h"
 #include "../headers/agent_exec.h"
 #include "../headers/agent_protocol.h"
+#include "../headers/provider_cli_adapter.h"
 #include <aimee/delegates/delegate_driver.h>
 #include "../headers/log.h"
 #include "../headers/server_http.h"
 #include "../headers/request_context.h"
+#include "../headers/session_compact.h"
 #include "gateway_mutate_wire.h"
 #include "../vendor/headers/cJSON.h"
 
@@ -76,6 +78,39 @@ int ingress_preinject_prepare_attempt(const void *body, size_t length, const cha
 }
 
 static char g_requested_agent[128];
+static char g_agent_auth_type[32];
+static char g_agent_backend[32];
+static char g_agent_cli_kind[32];
+static int g_gemini_headless_calls;
+static int g_gemini_headless_fail;
+static int g_agent_context_window;
+
+int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+{
+   g_gemini_headless_calls++;
+   memset(out, 0, sizeof(*out));
+   if (g_gemini_headless_fail)
+   {
+      snprintf(out->error, sizeof(out->error),
+               "gemini-oauth credential not found in Vault (run `aimee agent setup gemini-oauth`)");
+      return -1;
+   }
+   assert(cfg && cfg->agent && cfg->canonical_request);
+   out->canonical_response.role = strdup("assistant");
+   out->canonical_response.model = strdup(cfg->agent->model);
+   out->canonical_response.stop_reason = AIMEE_STOP_END_TURN;
+   out->canonical_response.usage_in = 12;
+   out->canonical_response.usage_out = 3;
+   aimee_block_t *blk = calloc(1, sizeof(*blk));
+   assert(blk);
+   blk->type = AIMEE_BLK_TEXT;
+   blk->text = strdup("OK");
+   out->canonical_response.content = blk;
+   out->canonical_response.n_content = 1;
+   out->turns = 1;
+   out->success = 1;
+   return 0;
+}
 
 static void reset_capture(void)
 {
@@ -92,6 +127,12 @@ static void reset_capture(void)
    g_response_status = 200;
    g_proof_gated = 0;
    g_requested_agent[0] = '\0';
+   g_agent_auth_type[0] = '\0';
+   g_agent_backend[0] = '\0';
+   g_agent_cli_kind[0] = '\0';
+   g_gemini_headless_calls = 0;
+   g_gemini_headless_fail = 0;
+   g_agent_context_window = 0;
    g_audit_calls = 0;
    g_audit_kind[0] = 0;
 }
@@ -104,6 +145,13 @@ int agent_load_config(agent_config_t *cfg)
    snprintf(cfg->agents[0].provider, sizeof(cfg->agents[0].provider), "%s",
             g_driver && g_driver->name ? g_driver->name : "anthropic");
    snprintf(cfg->agents[0].model, sizeof(cfg->agents[0].model), "configured-claude");
+   if (g_agent_auth_type[0])
+      snprintf(cfg->agents[0].auth_type, sizeof(cfg->agents[0].auth_type), "%s", g_agent_auth_type);
+   if (g_agent_backend[0])
+      snprintf(cfg->agents[0].backend, sizeof(cfg->agents[0].backend), "%s", g_agent_backend);
+   if (g_agent_cli_kind[0])
+      snprintf(cfg->agents[0].cli_kind, sizeof(cfg->agents[0].cli_kind), "%s", g_agent_cli_kind);
+   cfg->agents[0].middleware.context_window = g_agent_context_window;
    cfg->agents[0].timeout_ms = 1;
    return 0;
 }
@@ -255,6 +303,39 @@ int agent_http_post_stream(const char *url, const char *auth_header, const char 
 int session_compact_estimate_tokens(cJSON *messages)
 {
    return messages ? cJSON_GetArraySize(messages) : 0;
+}
+
+int session_compact_pressure(int prompt_tokens, int completion_tokens, int context_window,
+                             const session_compact_config_t *cfg)
+{
+   (void)cfg;
+   if (context_window <= 0)
+      return SESSION_PRESSURE_OK;
+   return ((long long)(prompt_tokens + completion_tokens) * 100 / context_window) >= 80
+              ? SESSION_PRESSURE_COMPACT
+              : SESSION_PRESSURE_OK;
+}
+
+int session_compact(cJSON *messages, const session_compact_config_t *cfg,
+                    session_compact_result_t *out)
+{
+   (void)cfg;
+   if (!cJSON_IsArray(messages))
+      return -1;
+   int before = cJSON_GetArraySize(messages);
+   if (before < 6)
+      return 0;
+   while (cJSON_GetArraySize(messages) > 4)
+      cJSON_DeleteItemFromArray(messages, 0);
+   if (out)
+   {
+      memset(out, 0, sizeof(*out));
+      out->compacted = 1;
+      out->messages_before = before;
+      out->messages_after = cJSON_GetArraySize(messages);
+      out->messages_removed = before - out->messages_after;
+   }
+   return 0;
 }
 
 void server_http_set_messages_handler(server_http_completion_fn fn)
@@ -503,7 +584,7 @@ static void test_unknown_usage_has_no_anthropic_success_projection(void)
          errors += !strcmp(cap.events[i], "error");
       }
       assert(stopped == known && (known || errors));
-      assert(known || (cap.count == 1 && !strcmp(cap.events[0], "error")));
+      assert(known || (cap.count >= 1 && !strcmp(cap.events[cap.count - 1], "error")));
       if (known)
          assert(strstr(cap.data[0], "\"input_tokens\":0"));
    }
@@ -532,7 +613,7 @@ static void test_unknown_usage_has_no_anthropic_success_projection(void)
          errors += !strcmp(cap.events[i], "error");
       }
       assert(stopped == known && (known || errors));
-      assert(known || (cap.count == 1 && !strcmp(cap.events[0], "error")));
+      assert(known || (cap.count >= 1 && !strcmp(cap.events[cap.count - 1], "error")));
       if (known)
          assert(strstr(cap.data[0], "\"input_tokens\":0"));
    }
@@ -989,7 +1070,7 @@ static void test_messages_buffered_anthropic_parity_passthrough(void)
    sent = parse(g_last_body);
    /* inbound model honored (an OpenAI primary would translate + swap the model) */
    assert(strcmp(obj(sent, "model")->valuestring, "claude-opus-4-8") == 0);
-   /* pre-injection skipped on the passthrough path */
+   /* with IR memory disabled in this isolated stub fixture, no legacy envelope is injected */
    assert(strstr(g_last_body, "INJECTED") == NULL);
    /* client beta forwarded upstream */
    assert(g_last_extra != NULL && strstr(g_last_extra, "anthropic-beta: test-beta-flag") != NULL);
@@ -1479,10 +1560,10 @@ static void test_messages_stream_openai_family_translates(void)
    assert(cap.count >= 2);
    assert(strcmp(cap.events[0], "message_start") == 0);
    assert(!strcmp(cap.events[cap.count - 1], "message_stop"));
-   assert(!g_provider_emits); /* No fabricated initial usage before terminal observation. */
-   assert(strstr(cap.data[0], "\"input_tokens\":20") &&
-          strstr(cap.data[0], "\"cache_read_input_tokens\":12"));
-   assert(strstr(cap.data[cap.count - 2], "\"output_tokens\":2"));
+   assert(g_provider_emits > 0); /* Live incremental SSE deltas before stream completion. */
+   assert(strstr(cap.data[cap.count - 2], "\"input_tokens\":8") &&
+          strstr(cap.data[cap.count - 2], "\"cache_read_input_tokens\":12") &&
+          strstr(cap.data[cap.count - 2], "\"output_tokens\":2"));
    cJSON_Delete(sent);
    memset(&cap, 0, sizeof cap);
    g_stream_payload = "data: {\"choices\":[{\"delta\":{\"content\":\"incomplete\"}}]}\n\n";
@@ -2154,6 +2235,166 @@ static void test_anthropic_safeguards_passthrough(void)
    PASS("anthropic_safeguards_passthrough");
 }
 
+static void test_messages_gemini_oauth_uses_headless(void)
+{
+   const char *req = "{\"model\":\"gemini:gemini-4-neon\",\"max_tokens\":32,"
+                     "\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly OK\"}]}";
+   char response[4096];
+
+   /* 1. Buffered /v1/messages dispatches gemini-oauth via gemini_headless_run without HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   assert(messages_buffered(req, response, sizeof response) == 200);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   assert(strstr(response, "\"text\":\"OK\"") != NULL);
+
+   /* 2. Streaming /v1/messages dispatches gemini-oauth via gemini_headless_run without HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   emit_capture_t cap = {0};
+   assert(messages_stream(req, cap_emit, &cap) == 0);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   int saw_text = 0, saw_stop = 0;
+   for (int i = 0; i < cap.count; i++)
+   {
+      if (!strcmp(cap.events[i], "content_block_delta") && strstr(cap.data[i], "\"text\":\"OK\""))
+         saw_text = 1;
+      if (!strcmp(cap.events[i], "message_stop"))
+         saw_stop = 1;
+   }
+   assert(saw_text && saw_stop);
+
+   /* 3. Headless failure surfaces error and never falls back to unauthenticated HTTP. */
+   reset_capture();
+   snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
+   snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
+   g_gemini_headless_fail = 1;
+   assert(messages_buffered(req, response, sizeof response) == 502);
+   assert(g_gemini_headless_calls == 1);
+   assert(g_post_count == 0);
+   assert(strstr(response, "gemini-oauth credential not found") != NULL);
+   reset_capture();
+   PASS("messages_gemini_oauth_uses_headless");
+}
+
+static void test_messages_returns_400_prompt_too_long_on_overflow(void)
+{
+   reset_capture();
+   delegate_driver_t openai = {.name = "openai"};
+   g_driver = &openai;
+   g_agent_context_window = 262144;
+   g_response_status = 400;
+   g_response_body =
+       "{\"error\":{\"message\":\"This model's maximum context length is 262144 tokens: "
+       "the request (265526 tokens) exceeds the available context size (262144 tokens)\","
+       "\"type\":\"invalid_request_error\",\"code\":\"context_length_exceeded\","
+       "\"n_prompt_tokens\":265526,\"n_ctx\":262144}}";
+
+   char response[4096];
+   int st = messages_buffered("{\"model\":\"primary\",\"max_tokens\":32,"
+                              "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                              response, sizeof response);
+   assert(st == 400);
+   assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
+   /* Reports effective input maximum (262144 - 16384 = 245760) so Claude Code
+    * trims enough history to leave output headroom for compaction summaries. */
+   assert(strstr(response, "prompt is too long: 265526 tokens > 245760 maximum") != NULL);
+
+   /* Radiance KV-pool exhaustion returns HTTP 500 with "no room in the context". */
+   g_response_status = 500;
+   g_response_body = "{\"error\":{\"message\":\"the engine failed this request: it leaves no room "
+                     "in the context (pool or table exhausted)\",\"type\":\"internal_server_error\""
+                     "}}";
+   st = messages_buffered("{\"model\":\"primary\",\"max_tokens\":32,"
+                          "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                          response, sizeof response);
+   assert(st == 400);
+   assert(strstr(response, "\"type\":\"invalid_request_error\"") != NULL);
+   assert(strstr(response, "prompt is too long") != NULL);
+
+   reset_capture();
+   g_driver = NULL;
+   PASS("messages_returns_400_prompt_too_long_on_overflow");
+}
+
+static void test_messages_tokcal_and_headroom(void)
+{
+   agent_t ag = {0};
+   snprintf(ag.name, sizeof(ag.name), "qwen4-test");
+   snprintf(ag.model, sizeof(ag.model), "qwen4-unbound-iq6r");
+   ag.middleware.context_window = 262144;
+   ag.max_tokens = 8192;
+
+   aimee_request_t req = {0};
+   req.has_max_tokens = 1;
+   req.max_tokens = 16384;
+   assert(messages_effective_context_window(&req, &ag) == 262144 - 16384);
+
+   int has = 0;
+   double def = messages_tokcal_ratio(&ag, &has);
+   assert(!has && def > 1.3 && def < 1.4);
+
+   /* Observe real upstream prompt_tokens = 2000 for raw_est = 1000 -> ratio 2.0 */
+   messages_tokcal_observe(&ag, 1000, 2000, 0);
+   double r1 = messages_tokcal_ratio(&ag, &has);
+   assert(has && r1 > 1.99 && r1 < 2.01);
+
+   /* Overflow observation with higher ratio (2.5) jumps immediately upward. */
+   messages_tokcal_observe(&ag, 1000, 2500, 1);
+   double r2 = messages_tokcal_ratio(&ag, &has);
+   assert(has && r2 > 2.49 && r2 < 2.51);
+
+   assert(messages_parse_overflow_prompt_tokens(
+              "{\"error\":{\"code\":\"context_length_exceeded\",\"n_prompt_tokens\":265526}}") ==
+          265526);
+   PASS("messages_tokcal_and_headroom");
+}
+
+static void test_short_utility_request_skips_host_policy_and_memory_stages(void)
+{
+   agent_t ag = {0};
+   snprintf(ag.name, sizeof(ag.name), "qwen4");
+   snprintf(ag.model, sizeof(ag.model), "qwen4-unbound-iq6r");
+   ag.max_tokens = 8192;
+
+   char error[128] = {0};
+   aimee_request_t classifier = {0};
+   const char *classifier_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":64,"
+                                 "\"system\":\"You are a security classifier.\","
+                                 "\"messages\":[{\"role\":\"user\",\"content\":\"ls\"}]}";
+   assert(!messages_prepare_request(classifier_body, &ag, 0, &classifier, error, sizeof error));
+   assert(messages_is_short_utility_request(&classifier));
+   assert(classifier.reasoning_effort == AIMEE_EFFORT_NONE);
+   assert(classifier.n_system == 1);
+   aimee_request_free(&classifier);
+
+   aimee_request_t with_tools = {0};
+   const char *tools_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":64,"
+                            "\"tools\":[{\"name\":\"bash\",\"description\":\"run\",\"input_"
+                            "schema\":{\"type\":\"object\"}}],"
+                            "\"messages\":[{\"role\":\"user\",\"content\":\"ls\"}]}";
+   assert(!messages_prepare_request(tools_body, &ag, 0, &with_tools, error, sizeof error));
+   assert(!messages_is_short_utility_request(&with_tools));
+   aimee_request_free(&with_tools);
+
+   aimee_request_t normal = {0};
+   const char *normal_body = "{\"model\":\"qwen4-unbound-iq6r\",\"max_tokens\":2048,"
+                             "\"system\":\"You are a coding assistant.\","
+                             "\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}";
+   assert(!messages_prepare_request(normal_body, &ag, 0, &normal, error, sizeof error));
+   assert(!messages_is_short_utility_request(&normal));
+   aimee_request_free(&normal);
+
+   PASS("short_utility_request_skips_host_policy_and_memory_stages");
+}
+
 int main(void)
 {
    test_parity_header_refusal();
@@ -2195,6 +2436,10 @@ int main(void)
    test_count_tokens_validates_request_shape();
    test_messages_buffered_rejects_missing_messages();
    test_anthropic_safeguards_passthrough();
+   test_messages_gemini_oauth_uses_headless();
+   test_messages_returns_400_prompt_too_long_on_overflow();
+   test_messages_tokcal_and_headroom();
+   test_short_utility_request_skips_host_policy_and_memory_stages();
    printf("anthropic_http: OK\n");
    return 0;
 }

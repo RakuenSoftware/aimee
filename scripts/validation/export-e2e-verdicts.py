@@ -89,8 +89,17 @@ def main():
         path = args.source / name
         if path.is_file() and not path.is_symlink():
             raw = path.read_bytes()
-            safe = verdict(json.loads(raw), raw)
+            raw_obj = json.loads(raw)
+            safe = verdict(raw_obj, raw)
             (args.output / name).write_text(json.dumps(safe, indent=2) + '\n')
+            raw_rows = raw_obj.get('checks', []) if isinstance(raw_obj, dict) else raw_obj
+            if isinstance(raw_rows, list):
+                for row in raw_rows:
+                    if isinstance(row, dict) and row.get('passed') is False and isinstance(row.get('name'), str):
+                        meta = {k: row[k] for k in ('http_status', 'error_category', 'provider_requests',
+                                                    'observed_status', 'expected_status', 'expected_error')
+                                if k in row and type(row[k]) in (int, str)}
+                        print(f'FAIL_VERDICT {name}: {row["name"]} {meta}' if meta else f'FAIL_VERDICT {name}: {row["name"]}')
 
 
 if __name__ == '__main__':

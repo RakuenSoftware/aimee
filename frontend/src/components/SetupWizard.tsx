@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Button, useToast } from '@rakuensoftware/smoothgui';
 import { loadConfig, saveConfigValue, type ConfigMap } from '../setup/configApi';
 import { visibleSteps, isRestartKey, helpFor, ownsPrimaryAction, APPLIANCE_HIDDEN_STEPS, type WizardKbMode } from '../setup/wizardSteps';
@@ -119,8 +119,10 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
     onClose();
   }, [onClose, dismissalScope]);
 
-  // Esc closes the wizard (non-blocking).
-  useEffect(() => {
+  // Esc closes the wizard (non-blocking). Attach synchronously in
+  // useLayoutEffect so the listener is active as soon as the dialog commits
+  // to the DOM, with no passive-effect race window.
+  useLayoutEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);

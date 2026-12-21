@@ -5,19 +5,28 @@
 #include <aimee/audit/audit_worm.h>
 #include <ouroboros/audit/worm.h>
 
+#include <dirent.h>
 #include <limits.h>
 #include <pthread.h>
 #include <sqlite3.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "aimee_home.h"
 #include "audit_worm_sql.h"
 #include "cJSON.h"
 
-static pthread_mutex_t g_worm_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_rwlock_t g_worm_rw = PTHREAD_RWLOCK_INITIALIZER;
 static ouro_worm_t *g_worm = NULL;
+static char g_worm_path[1024] = "";
+static int g_worm_is_default_live = 0;
+static _Atomic unsigned long g_worm_appends = 0;
+
+#define AUDIT_WORM_ONLINE_ROTATE_CHECK_EVERY 10000UL
 
 static void fill_aimee_worm_config(ouro_worm_config_t *cfg, char key_path[1024],
                                    char seal_dir[1024])
@@ -31,7 +40,7 @@ static void fill_aimee_worm_config(ouro_worm_config_t *cfg, char key_path[1024],
    cfg->extra_index_sql = WORM_LOOKUP_INDEX_SQL;
 }
 
-static ouro_worm_t *worm_open_locked(const char *db_path)
+static ouro_worm_t *worm_open_locked(const char *db_path, int is_default_live)
 {
    if (g_worm)
       return g_worm;
@@ -39,7 +48,83 @@ static ouro_worm_t *worm_open_locked(const char *db_path)
    ouro_worm_config_t cfg;
    fill_aimee_worm_config(&cfg, key_path, seal_dir);
    g_worm = ouro_worm_open(db_path, &cfg);
+   if (g_worm)
+   {
+      snprintf(g_worm_path, sizeof g_worm_path, "%s", db_path);
+      g_worm_is_default_live = is_default_live;
+   }
    return g_worm;
+}
+
+#define AUDIT_WORM_DEFAULT_ROTATE_BYTES (512ULL * 1024ULL * 1024ULL)
+#define AUDIT_WORM_KEEP_SEALED          4
+
+static int cmp_str_asc(const void *a, const void *b)
+{
+   const char *const *sa = (const char *const *)a;
+   const char *const *sb = (const char *const *)b;
+   return strcmp(*sa, *sb);
+}
+
+static void worm_prune_sealed_archives(const char *seal_dir)
+{
+   DIR *d = opendir(seal_dir);
+   if (!d)
+      return;
+   char *names[256];
+   size_t count = 0;
+   struct dirent *e;
+   while ((e = readdir(d)) != NULL && count < 256)
+   {
+      size_t len = strlen(e->d_name);
+      if (strncmp(e->d_name, "audit-sealed-", 13) == 0 && len > 16 &&
+          strcmp(e->d_name + len - 3, ".db") == 0)
+      {
+         char *dup = strdup(e->d_name);
+         if (dup)
+            names[count++] = dup;
+      }
+   }
+   closedir(d);
+   if (count > AUDIT_WORM_KEEP_SEALED)
+   {
+      qsort(names, count, sizeof names[0], cmp_str_asc);
+      for (size_t i = 0; i < count - AUDIT_WORM_KEEP_SEALED; ++i)
+      {
+         char full[1280];
+         if (snprintf(full, sizeof full, "%s/%s", seal_dir, names[i]) < (int)sizeof full)
+            (void)unlink(full);
+      }
+   }
+   for (size_t i = 0; i < count; ++i)
+      free(names[i]);
+}
+
+static void worm_maybe_rotate_locked(const char *db_path)
+{
+   struct stat st;
+   if (stat(db_path, &st) != 0 || (unsigned long long)st.st_size < AUDIT_WORM_DEFAULT_ROTATE_BYTES)
+      return;
+   char key_path[1024], seal_dir[1024], sealed[1024] = "";
+   ouro_worm_config_t cfg;
+   fill_aimee_worm_config(&cfg, key_path, seal_dir);
+   ouro_worm_t *w = ouro_worm_open(db_path, &cfg);
+   if (!w)
+      return;
+   int imm = 0;
+   int rc = ouro_worm_seal(w, sealed, sizeof sealed, &imm);
+   ouro_worm_close(w);
+   if (rc != 0)
+      return;
+   char wal[1040], shm[1040];
+   snprintf(wal, sizeof wal, "%s-wal", db_path);
+   snprintf(shm, sizeof shm, "%s-shm", db_path);
+   (void)unlink(db_path);
+   (void)unlink(wal);
+   (void)unlink(shm);
+   worm_prune_sealed_archives(seal_dir);
+   fprintf(stderr, "audit_worm: rotated %s (%llu MiB) -> %s\n", db_path,
+           (unsigned long long)st.st_size >> 20, sealed);
 }
 
 static ouro_worm_t *worm_open_locked_default(void)
@@ -47,6 +132,7 @@ static ouro_worm_t *worm_open_locked_default(void)
    if (g_worm)
       return g_worm;
    char path[1024];
+   int is_default_live = 0;
    const char *epoch = getenv("AIMEE_AUDIT_RECOVERY_EPOCH");
    if (epoch && epoch[0])
    {
@@ -58,16 +144,78 @@ static ouro_worm_t *worm_open_locked_default(void)
       snprintf(path, sizeof path, "%s/audit/worm-recovery-%s.db", aimee_home(), epoch);
    }
    else
+   {
       snprintf(path, sizeof path, "%s/audit/worm-live.db", aimee_home());
-   return worm_open_locked(path);
+      worm_maybe_rotate_locked(path);
+      is_default_live = 1;
+   }
+   return worm_open_locked(path, is_default_live);
 }
 
-static ouro_worm_t *worm_ensure(void)
+/* Acquire a shared rwlock on g_worm, lazily opening the default DB under wrlock
+ * if needed. Caller MUST call worm_release() whenever a non-NULL handle is
+ * returned. This allows online rotation and close to take wrlock safely without
+ * any concurrent reader/writer use-after-free. */
+static ouro_worm_t *worm_acquire_rd(void)
 {
-   pthread_mutex_lock(&g_worm_mu);
-   ouro_worm_t *w = g_worm ? g_worm : worm_open_locked_default();
-   pthread_mutex_unlock(&g_worm_mu);
-   return w;
+   pthread_rwlock_rdlock(&g_worm_rw);
+   if (g_worm)
+      return g_worm;
+   pthread_rwlock_unlock(&g_worm_rw);
+
+   pthread_rwlock_wrlock(&g_worm_rw);
+   if (!g_worm)
+      (void)worm_open_locked_default();
+   pthread_rwlock_unlock(&g_worm_rw);
+
+   pthread_rwlock_rdlock(&g_worm_rw);
+   if (!g_worm)
+   {
+      pthread_rwlock_unlock(&g_worm_rw);
+      return NULL;
+   }
+   return g_worm;
+}
+
+static void worm_release(void)
+{
+   pthread_rwlock_unlock(&g_worm_rw);
+}
+
+static void worm_maybe_rotate_online(void)
+{
+   unsigned long n = atomic_fetch_add_explicit(&g_worm_appends, 1, memory_order_relaxed) + 1;
+   if (n % AUDIT_WORM_ONLINE_ROTATE_CHECK_EVERY != 0)
+      return;
+   pthread_rwlock_wrlock(&g_worm_rw);
+   if (g_worm && g_worm_is_default_live && g_worm_path[0])
+   {
+      struct stat st;
+      if (stat(g_worm_path, &st) == 0 &&
+          (unsigned long long)st.st_size >= AUDIT_WORM_DEFAULT_ROTATE_BYTES)
+      {
+         char key_path[1024], seal_dir[1024], sealed[1024] = "";
+         ouro_worm_config_t cfg;
+         fill_aimee_worm_config(&cfg, key_path, seal_dir);
+         int imm = 0;
+         if (ouro_worm_seal(g_worm, sealed, sizeof sealed, &imm) == 0)
+         {
+            ouro_worm_close(g_worm);
+            g_worm = NULL;
+            char wal[1040], shm[1040];
+            snprintf(wal, sizeof wal, "%s-wal", g_worm_path);
+            snprintf(shm, sizeof shm, "%s-shm", g_worm_path);
+            (void)unlink(g_worm_path);
+            (void)unlink(wal);
+            (void)unlink(shm);
+            worm_prune_sealed_archives(seal_dir);
+            fprintf(stderr, "audit_worm: online-rotated %s (%llu MiB) -> %s\n", g_worm_path,
+                    (unsigned long long)st.st_size >> 20, sealed);
+            g_worm = ouro_worm_open(g_worm_path, &cfg);
+         }
+      }
+   }
+   pthread_rwlock_unlock(&g_worm_rw);
 }
 
 int audit_worm_runtime_supported(void)
@@ -79,18 +227,23 @@ int audit_worm_init_at(const char *db_path)
 {
    if (!db_path || !db_path[0])
       return -1;
-   pthread_mutex_lock(&g_worm_mu);
-   ouro_worm_t *w = worm_open_locked(db_path);
-   pthread_mutex_unlock(&g_worm_mu);
+   pthread_rwlock_wrlock(&g_worm_rw);
+   ouro_worm_t *w = worm_open_locked(db_path, 0);
+   pthread_rwlock_unlock(&g_worm_rw);
    return w ? 0 : -1;
 }
 
 int audit_worm_append(const char *actor_role, const char *actor_principal, const char *action,
                       const char *subject, const char *verdict, const char *detail)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_append(w, actor_role, actor_principal, action, subject, verdict, detail)
-            : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_append(w, actor_role, actor_principal, action, subject, verdict, detail);
+   worm_release();
+   if (rc == 0)
+      worm_maybe_rotate_online();
+   return rc;
 }
 
 int audit_worm_append_idempotent(const char *event_id, const char *ts, const char *actor_role,
@@ -98,66 +251,83 @@ int audit_worm_append_idempotent(const char *event_id, const char *ts, const cha
                                  const char *subject, const char *verdict, const char *detail,
                                  long long *seq_out)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_append_idempotent(w, event_id, ts, actor_role, actor_principal, action,
-                                          subject, verdict, detail, seq_out)
-            : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_append_idempotent(w, event_id, ts, actor_role, actor_principal, action,
+                                        subject, verdict, detail, seq_out);
+   worm_release();
+   if (rc == 0)
+      worm_maybe_rotate_online();
+   return rc;
 }
 
 int audit_worm_checkpoint(void)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_checkpoint(w) : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_checkpoint(w);
+   worm_release();
+   return rc;
 }
 
 int audit_worm_verify_chain(char *err, size_t errlen)
 {
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
    {
       if (err && errlen)
          snprintf(err, errlen, "store not open");
       return -1;
    }
-   return ouro_worm_verify_chain(w, err, errlen);
+   int rc = ouro_worm_verify_chain(w, err, errlen);
+   worm_release();
+   return rc;
 }
 
 int audit_worm_verify(char *err, size_t errlen, long *head_seq, long *last_ckpt_seq)
 {
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
    {
       if (err && errlen)
          snprintf(err, errlen, "store not open");
       return AUDIT_WORM_VERIFY_RED;
    }
-   return ouro_worm_verify(w, err, errlen, head_seq, last_ckpt_seq);
+   int rc = ouro_worm_verify(w, err, errlen, head_seq, last_ckpt_seq);
+   worm_release();
+   return rc;
 }
 
 int audit_worm_verified(char *err, size_t errlen, long *head_seq, long *last_ckpt_seq)
 {
-   pthread_mutex_lock(&g_worm_mu);
+   pthread_rwlock_rdlock(&g_worm_rw);
    ouro_worm_t *w = g_worm;
-   pthread_mutex_unlock(&g_worm_mu);
    if (!w)
    {
+      pthread_rwlock_unlock(&g_worm_rw);
       if (err && errlen)
          snprintf(err, errlen, "the WORM ledger has not passed a full verification");
       return AUDIT_WORM_VERIFY_RED;
    }
-   return ouro_worm_verified(w, err, errlen, head_seq, last_ckpt_seq);
+   int rc = ouro_worm_verified(w, err, errlen, head_seq, last_ckpt_seq);
+   pthread_rwlock_unlock(&g_worm_rw);
+   return rc;
 }
 
 int audit_worm_startup_verify(char *err, size_t errlen, long *head_seq, long *last_ckpt_seq)
 {
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
    {
       if (err && errlen)
          snprintf(err, errlen, "cannot read WORM store at startup");
       return -1;
    }
-   return ouro_worm_startup_verify(w, err, errlen, head_seq, last_ckpt_seq);
+   int rc = ouro_worm_startup_verify(w, err, errlen, head_seq, last_ckpt_seq);
+   worm_release();
+   return rc;
 }
 
 int audit_worm_verify_file(const char *db_path, char *err, size_t errlen)
@@ -192,8 +362,12 @@ int audit_worm_verify_restored_history(char *err, size_t errlen, long *head, lon
 
 int audit_worm_seal(char *out_path, size_t out_cap, int *out_immutable)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_seal(w, out_path, out_cap, out_immutable) : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_seal(w, out_path, out_cap, out_immutable);
+   worm_release();
+   return rc;
 }
 
 static int page_row_to_cjson(const ouro_worm_row_t *row, void *ctx)
@@ -224,37 +398,54 @@ cJSON *audit_worm_read_page(long offset, long limit, long *total)
    if (total)
       *total = 0;
    cJSON *arr = cJSON_CreateArray();
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (w)
+   {
       (void)ouro_worm_read_page(w, offset, limit, total, page_row_to_cjson, arr);
+      worm_release();
+   }
    return arr;
 }
 
 int audit_worm_metric_snapshot(void)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_metric_snapshot(w) : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_metric_snapshot(w);
+   worm_release();
+   return rc;
 }
 
 long audit_worm_count(void)
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_count(w) : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   long rc = ouro_worm_count(w);
+   worm_release();
+   return rc;
 }
 
 void audit_worm_close(void)
 {
-   pthread_mutex_lock(&g_worm_mu);
+   pthread_rwlock_wrlock(&g_worm_rw);
    ouro_worm_t *w = g_worm;
    g_worm = NULL;
-   pthread_mutex_unlock(&g_worm_mu);
+   g_worm_path[0] = '\0';
+   g_worm_is_default_live = 0;
    ouro_worm_close(w);
+   pthread_rwlock_unlock(&g_worm_rw);
 }
 
 int audit_worm_dispatch_owner(char out[33])
 {
-   ouro_worm_t *w = worm_ensure();
-   return w ? ouro_worm_dispatch_owner(w, out) : -1;
+   ouro_worm_t *w = worm_acquire_rd();
+   if (!w)
+      return -1;
+   int rc = ouro_worm_dispatch_owner(w, out);
+   worm_release();
+   return rc;
 }
 
 /* ---- Aimee-specific memory.provider.* receipt queries over WAL reader ---- */
@@ -351,13 +542,18 @@ cJSON *audit_worm_read_request_through(const char *principal, const char *reques
    if (!principal || !*principal || !request_id || !*request_id || strlen(request_id) > 256 ||
        head <= 0)
       return NULL;
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
       return NULL;
    struct read_req_ctx ctx = {principal, request_id, head, cJSON_CreateArray()};
    if (!ctx.out)
+   {
+      worm_release();
       return NULL;
-   if (ouro_worm_with_reader(w, read_req_cb, &ctx) != 0)
+   }
+   int rc = ouro_worm_with_reader(w, read_req_cb, &ctx);
+   worm_release();
+   if (rc != 0)
    {
       cJSON_Delete(ctx.out);
       return NULL;
@@ -420,13 +616,18 @@ cJSON *audit_worm_memory_requests(const char *principal, const char *from, const
    if (!principal || !*principal || !from || !until || head < 0 || !truncated)
       return NULL;
    *truncated = 0;
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
       return NULL;
    struct mem_reqs_ctx ctx = {principal, from, until, head, truncated, cJSON_CreateArray()};
    if (!ctx.out)
+   {
+      worm_release();
       return NULL;
-   if (ouro_worm_with_reader(w, mem_reqs_cb, &ctx) != 0)
+   }
+   int rc = ouro_worm_with_reader(w, mem_reqs_cb, &ctx);
+   worm_release();
+   if (rc != 0)
    {
       cJSON_Delete(ctx.out);
       return NULL;
@@ -517,7 +718,7 @@ cJSON *audit_worm_memory_request_rows(const char *principal, const char *from,
    if (!principal || !*principal || !from || !cJSON_IsArray(request_ids) || count > 256 ||
        head <= 0)
       return NULL;
-   ouro_worm_t *w = worm_ensure();
+   ouro_worm_t *w = worm_acquire_rd();
    if (!w)
       return NULL;
    struct mem_rows_ctx ctx = {
@@ -535,10 +736,12 @@ cJSON *audit_worm_memory_request_rows(const char *principal, const char *from,
    }
    if (ouro_worm_with_reader(w, mem_rows_cb, &ctx) != 0)
       goto fail;
+   worm_release();
    cJSON_Delete(ctx.wanted);
    cJSON_Delete(ctx.attempts);
    return ctx.out;
 fail:
+   worm_release();
    cJSON_Delete(ctx.wanted);
    cJSON_Delete(ctx.attempts);
    cJSON_Delete(ctx.out);

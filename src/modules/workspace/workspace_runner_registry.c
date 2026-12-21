@@ -50,12 +50,10 @@ static int runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *r
     * module ends that wait just before the deadline and answers CANCELLED
     * (runner_io.go, poll), so that is the expected outcome here; expecting
     * DEADLINE_EXCEEDED still logged every idle poll, every two seconds. */
-   return long_poll ? (int)obs_bus_module_call_expect(
-                          event_kind, stage_id, trace, deadline, request, request_len, response,
-                          response_capacity, response_len, NULL, NULL, OURO_MODULE_CALL_CANCELLED)
-                    : (int)obs_bus_module_call(event_kind, stage_id, trace, deadline, request,
-                                               request_len, response, response_capacity,
-                                               response_len, NULL, NULL);
+   return (int)obs_bus_module_call_expect(
+       event_kind, stage_id, trace, deadline, request, request_len, response, response_capacity,
+       response_len, NULL, NULL,
+       long_poll ? OURO_MODULE_CALL_CANCELLED : OURO_MODULE_CALL_CAPABILITY_ABSENT);
 }
 
 int ws_runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *request,

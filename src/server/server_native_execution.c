@@ -1515,7 +1515,43 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
       return 1;
    memset(out, 0, sizeof *out);
    if (!strcmp(cfg->agent->cli_kind, "gemini"))
-      return gemini_headless_run(cfg, out);
+   {
+      int rc = gemini_headless_run(cfg, out);
+      if (rc == 0 && out->success)
+      {
+         snprintf(out->stop_reason, sizeof out->stop_reason, "%s",
+                  out->canonical_response.raw_stop_reason
+                      ? out->canonical_response.raw_stop_reason
+                      : aimee_stop_reason_name(out->canonical_response.stop_reason));
+         server_session_capture_t *cap = server_session_capture_current();
+         if (cap)
+         {
+            if (out->canonical_response.n_content > 0)
+            {
+               aimee_message_t message = {.role = "assistant",
+                                          .blocks = out->canonical_response.content,
+                                          .n_blocks = out->canonical_response.n_content};
+               aimee_session_event_t snapshot = {
+                   .kind = AIMEE_SESSION_MESSAGE, .message_id = "gemini", .message = &message};
+               (void)server_session_capture_append(cap, &snapshot, NULL, NULL);
+            }
+            const char *sid = server_session_capture_session(cap);
+            if (sid && sid[0])
+               snprintf(out->canonical_session_id, sizeof out->canonical_session_id, "%s", sid);
+         }
+         if (cfg->canonical_response)
+         {
+            aimee_response_free(cfg->canonical_response);
+            if (aimee_ir_response_clone(&out->canonical_response, cfg->canonical_response))
+            {
+               out->success = 0;
+               snprintf(out->error, sizeof out->error, "failed to clone canonical gemini response");
+               return -1;
+            }
+         }
+      }
+      return rc;
+   }
    if (strcmp(cfg->agent->cli_kind, "codex") && strcmp(cfg->agent->cli_kind, "claude"))
    {
       snprintf(out->error, sizeof out->error,

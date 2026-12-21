@@ -16,7 +16,13 @@
  * the selected registration and complete canonical input; its bounded live
  * records expose the durable session reference. */
 #include "server_http.h"
+#include "server_native_primitive.h"
 #include "openai_shape.h"
+#pragma weak server_memory_ingest_turn
+#pragma weak server_memory_ingest_turn_scoped
+#pragma weak server_chatlog_synth_record_turn
+extern void server_chatlog_synth_record_turn(const char *session_id, const char *project,
+                                             const char *user_text, const char *assistant_text);
 #include "ingress_preinject.h"
 #include "ir_host_bindings.h"
 #include "gw_stage_governance.h"                /* response seam Slice 2: togglable governance */
@@ -179,10 +185,30 @@ static int openai_prepare_ir_request(aimee_request_t *request, const agent_t *ag
 static int openai_admit_completion(const char *body, int chat, aimee_request_t *request,
                                    char *error, size_t capacity);
 
+typedef struct
+{
+   server_http_sse_emit emit;
+   void *ctx;
+} openai_sse_keepalive_t;
+
+static void openai_sse_keepalive(void *ctx)
+{
+   const openai_sse_keepalive_t *ka = (const openai_sse_keepalive_t *)ctx;
+   if (ka && ka->emit)
+      ka->emit(ka->ctx, ": keepalive");
+}
+
 /* Owned execution helpers are defined below the client render boundary. */
 static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
                                     double temperature, aimee_response_t *out, char *error,
                                     size_t capacity, int preserve_messages);
+static int agent_execute_ir_request_ka(const agent_t *agent, aimee_request_t *request,
+                                       int max_tokens, double temperature, aimee_response_t *out,
+                                       char *error, size_t capacity, int preserve_messages,
+                                       server_chat_stream_t *chat_stream,
+                                       void (*on_text)(const char *, void *),
+                                       void (*on_thinking)(const char *, void *),
+                                       void (*on_keepalive)(void *), void *keepalive_context);
 
 /* Shared body for both endpoints. chat != 0 selects the chat.completion shape
  * (and chat-request parse); otherwise the legacy text_completion shape. */
@@ -212,6 +238,100 @@ static int openai_admit_completion(const char *body, int chat, aimee_request_t *
    }
    shadow_mirror_capture_request(request);
    return 0;
+}
+
+static void chat_extract_project_from_system(const cJSON *msgs, char *out, size_t cap)
+{
+   if (!out || cap < 2u)
+      return;
+   out[0] = '\0';
+   if (!cJSON_IsArray(msgs))
+      return;
+   static const char *const kMarkers[] = {
+       "Working directory:", "working directory:", "Project root:",
+       "project root:",      "Workspace:",         "workspace:",
+   };
+   const cJSON *m = NULL;
+   cJSON_ArrayForEach(m, msgs)
+   {
+      const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+      if (!role || (strcmp(role, "system") != 0 && strcmp(role, "developer") != 0))
+         continue;
+      const char *txt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
+      if (!txt || !txt[0])
+         continue;
+      for (size_t i = 0; i < sizeof(kMarkers) / sizeof(kMarkers[0]); ++i)
+      {
+         const char *hit = strstr(txt, kMarkers[i]);
+         if (!hit)
+            continue;
+         hit += strlen(kMarkers[i]);
+         while (*hit == ' ' || *hit == '\t')
+            ++hit;
+         const char *end = hit;
+         while (*end && *end != '\n' && *end != '\r' && *end != ' ' && *end != '\t')
+            ++end;
+         while (end > hit && end[-1] == '/')
+            --end;
+         const char *base = hit;
+         for (const char *p = hit; p < end; ++p)
+            if (*p == '/')
+               base = p + 1;
+         size_t blen = (size_t)(end - base);
+         if (blen >= 2u && blen < cap && !(blen == 4u && strncmp(base, "home", 4) == 0) &&
+             !(blen == 4u && strncmp(base, "root", 4) == 0) &&
+             !(blen == 3u && strncmp(base, "tmp", 3) == 0) &&
+             !(blen == 3u && strncmp(base, "var", 3) == 0))
+         {
+            memcpy(out, base, blen);
+            out[blen] = '\0';
+            return;
+         }
+      }
+   }
+}
+
+static void chat_ingest_completed_turn(const char *body, const aimee_response_t *response)
+{
+   if (!body || !response || (!server_memory_ingest_turn_scoped && !server_memory_ingest_turn))
+      return;
+   cJSON *parsed = cJSON_Parse(body);
+   const cJSON *msgs = parsed ? cJSON_GetObjectItemCaseSensitive(parsed, "messages") : NULL;
+   const char *last_user = NULL;
+   if (cJSON_IsArray(msgs))
+   {
+      const cJSON *m = NULL;
+      cJSON_ArrayForEach(m, msgs)
+      {
+         const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "role"));
+         if (role && strcmp(role, "user") == 0)
+         {
+            const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "content"));
+            if (c && c[0])
+               last_user = c;
+         }
+      }
+   }
+   if (last_user && last_user[0])
+   {
+      char *assistant = aimee_ir_response_text_alloc(response);
+      if (!server_memory_text_is_ephemeral(last_user) &&
+          !server_memory_text_is_ephemeral(assistant))
+      {
+         char project[64] = "";
+         chat_extract_project_from_system(msgs, project, sizeof(project));
+         const char *sid = server_http_identity_session_hdr();
+         /* Only auto-ingest chat turns when scoped to a known project so
+          * unattributed transcripts cannot bleed across sessions. */
+         if (project[0] && server_memory_ingest_turn_scoped)
+            (void)server_memory_ingest_turn_scoped("chat", sid, project, last_user, assistant);
+         if (server_chatlog_synth_record_turn && sid && sid[0])
+            server_chatlog_synth_record_turn(sid, project[0] ? project : NULL, last_user,
+                                             assistant);
+      }
+      free(assistant);
+   }
+   cJSON_Delete(parsed);
 }
 
 static int run_completion(int chat, const char *body, char *resp, int cap)
@@ -276,6 +396,8 @@ static int run_completion(int chat, const char *body, char *resp, int cap)
                     : -1;
    free(text);
    status = length >= 0 ? 200 : 500;
+   if (status == 200 && chat)
+      chat_ingest_completed_turn(body, &response);
    if (status != 200)
       openai_format_error(resp, cap, "server_error", "response did not fit the buffer");
    goto cleanup;
@@ -435,11 +557,19 @@ static int codex_models_raw(char *resp, int cap)
    /* Always advertise the default "aimee" model, then each named agent. */
    int seen_aimee = 0;
    agent_t *primary = agent_default_primary(&acfg);
-   codex_add_model(models, "aimee", "Aimee primary agent.", codex_agent_context_window(primary));
+   int primary_ctx = codex_agent_context_window(primary);
+   codex_add_model(models, "aimee", "Aimee primary agent.", primary_ctx);
    cJSON *de = cJSON_CreateObject();
    cJSON_AddStringToObject(de, "id", "aimee");
    cJSON_AddStringToObject(de, "object", "model");
    cJSON_AddStringToObject(de, "owned_by", "aimee");
+   if (primary_ctx > 0)
+   {
+      cJSON_AddNumberToObject(de, "context_window", primary_ctx);
+      cJSON_AddNumberToObject(de, "max_input_tokens", primary_ctx);
+   }
+   if (primary && primary->max_tokens > 0)
+      cJSON_AddNumberToObject(de, "max_tokens", primary->max_tokens);
    cJSON_AddItemToArray(data, de);
 
    for (int i = 0; i < acfg.agent_count; i++)
@@ -451,12 +581,19 @@ static int codex_models_raw(char *resp, int cap)
             seen_aimee = 1;
          continue;
       }
-      codex_add_model(models, nm, acfg.agents[i].model,
-                      codex_agent_context_window(&acfg.agents[i]));
+      int ctx = codex_agent_context_window(&acfg.agents[i]);
+      codex_add_model(models, nm, acfg.agents[i].model, ctx);
       cJSON *e = cJSON_CreateObject();
       cJSON_AddStringToObject(e, "id", nm);
       cJSON_AddStringToObject(e, "object", "model");
       cJSON_AddStringToObject(e, "owned_by", "aimee");
+      if (ctx > 0)
+      {
+         cJSON_AddNumberToObject(e, "context_window", ctx);
+         cJSON_AddNumberToObject(e, "max_input_tokens", ctx);
+      }
+      if (acfg.agents[i].max_tokens > 0)
+         cJSON_AddNumberToObject(e, "max_tokens", acfg.agents[i].max_tokens);
       cJSON_AddItemToArray(data, e);
    }
    (void)seen_aimee;
@@ -823,9 +960,16 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
       goto failure;
    }
    int preserve = chat && openai_request_preserves_messages(body);
-   if (agent_execute_ir_request(
+   openai_sse_keepalive_t ka = {.emit = emit, .ctx = ctx};
+   server_chat_stream_t chat_stream;
+   server_chat_stream_init(&chat_stream, emit, ctx, id, model, created);
+   if (agent_execute_ir_request_ka(
            &agent, &request, request.has_max_tokens ? request.max_tokens : OPENAI_CHAT_MAX_TOKENS,
-           OPENAI_CHAT_TEMPERATURE, &response, error, sizeof error, preserve))
+           OPENAI_CHAT_TEMPERATURE, &response, error, sizeof error, preserve,
+           chat ? &chat_stream : NULL, chat ? server_chat_stream_on_text : NULL,
+           chat ? server_chat_stream_on_thinking : NULL,
+           chat ? server_chat_stream_on_keepalive : openai_sse_keepalive,
+           chat ? (void *)&chat_stream : (void *)&ka))
       goto failure;
    if (!chat && aimee_ir_response_tool_count(&response))
    {
@@ -835,9 +979,18 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    openai_account_response(&agent, model, &response);
    if (chat)
    {
-      emit_chunk(emit, ctx, id, model, created, 1, NULL, 0);
-      if (aimee_openai_emit_chat_response(&response, id, model, created, emit, ctx))
-         goto failure;
+      if (chat_stream.streamed)
+      {
+         if (server_chat_stream_emit_terminal(&chat_stream, &response))
+            goto failure;
+      }
+      else
+      {
+         emit_chunk(emit, ctx, id, model, created, 1, NULL, 0);
+         if (aimee_openai_emit_chat_response(&response, id, model, created, emit, ctx))
+            goto failure;
+      }
+      chat_ingest_completed_turn(body, &response);
    }
    else
    {
@@ -867,6 +1020,7 @@ failure:
 }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
+   free(chat_stream.fallback_body);
    free(model);
    aimee_request_free(&request);
    aimee_response_free(&response);
@@ -918,7 +1072,7 @@ static int openai_prepare_ir_request(aimee_request_t *request, const agent_t *ag
           agent_request_append_host_policy(request,
                                            gw_ir_request_completion_system_prompt(request, NULL)))
          return -1;
-      aimee_ir_apply_gateway_request_stages(request);
+      aimee_ir_apply_gateway_request_stages_for_agent(request, agent_uses_native_memory(agent));
    }
    int status = aimee_ir_request_admit(request);
    if (!status)
@@ -1093,15 +1247,19 @@ static void openai_cache_write(const agent_t *agent, const aimee_response_t *out
       }
    }
 }
-static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request_t *request,
-                                             aimee_response_t *out, char *error, size_t capacity,
-                                             int preserve_messages, openai_ir_cache_t *cache,
-                                             server_responses_stream_t *stream)
+static int agent_execute_prepared_ir_request_ka(
+    const agent_t *agent, aimee_request_t *request, aimee_response_t *out, char *error,
+    size_t capacity, int preserve_messages, openai_ir_cache_t *cache,
+    server_responses_stream_t *stream, server_chat_stream_t *chat_stream,
+    void (*on_text)(const char *, void *), void (*on_thinking)(const char *, void *),
+    void (*on_keepalive)(void *), void *keepalive_context)
 {
    server_model_execution_options_t options = {
        .preserve_messages = preserve_messages,
        .stream = stream,
        .stream_post = server_responses_stream_post,
+       .chat_stream = chat_stream,
+       .chat_stream_post = server_chat_stream_post,
        .retry_attempts =
            config_retry_max_attempts() > 0 ? config_retry_max_attempts() : HTTP_RETRY_MAX_ATTEMPTS,
        .retry_base_ms = config_retry_base_ms() > 0 ? config_retry_base_ms() : HTTP_RETRY_BASE_MS,
@@ -1110,12 +1268,29 @@ static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request
        .cache_read = cache ? openai_cache_read : NULL,
        .cache_write = cache ? openai_cache_write : NULL,
        .cache_invalidate = cache ? openai_cache_invalidate : NULL,
-       .cache_context = cache};
+       .cache_context = cache,
+       .on_text = on_text,
+       .on_thinking = on_thinking,
+       .on_keepalive = on_keepalive,
+       .keepalive_context = keepalive_context};
    return server_model_execute_prepared(agent, request, out, error, capacity, &options);
 }
-static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
-                                    double temperature, aimee_response_t *out, char *error,
-                                    size_t capacity, int preserve_messages)
+static int agent_execute_prepared_ir_request(const agent_t *agent, aimee_request_t *request,
+                                             aimee_response_t *out, char *error, size_t capacity,
+                                             int preserve_messages, openai_ir_cache_t *cache,
+                                             server_responses_stream_t *stream)
+{
+   return agent_execute_prepared_ir_request_ka(agent, request, out, error, capacity,
+                                               preserve_messages, cache, stream, NULL, NULL, NULL,
+                                               NULL, NULL);
+}
+static int agent_execute_ir_request_ka(const agent_t *agent, aimee_request_t *request,
+                                       int max_tokens, double temperature, aimee_response_t *out,
+                                       char *error, size_t capacity, int preserve_messages,
+                                       server_chat_stream_t *chat_stream,
+                                       void (*on_text)(const char *, void *),
+                                       void (*on_thinking)(const char *, void *),
+                                       void (*on_keepalive)(void *), void *keepalive_context)
 {
    memset(out, 0, sizeof *out);
    if (!agent || !request ||
@@ -1124,8 +1299,16 @@ static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *reque
       snprintf(error, capacity, "canonical provider request failed");
       return -1;
    }
-   return agent_execute_prepared_ir_request(agent, request, out, error, capacity, preserve_messages,
-                                            NULL, NULL);
+   return agent_execute_prepared_ir_request_ka(agent, request, out, error, capacity,
+                                               preserve_messages, NULL, NULL, chat_stream, on_text,
+                                               on_thinking, on_keepalive, keepalive_context);
+}
+static int agent_execute_ir_request(const agent_t *agent, aimee_request_t *request, int max_tokens,
+                                    double temperature, aimee_response_t *out, char *error,
+                                    size_t capacity, int preserve_messages)
+{
+   return agent_execute_ir_request_ka(agent, request, max_tokens, temperature, out, error, capacity,
+                                      preserve_messages, NULL, NULL, NULL, NULL, NULL);
 }
 /* POST /v1/responses executes one canonical provider step. Responses-speaking
  * providers stream through the canonical adapter; other wires and response-policy
@@ -1554,7 +1737,9 @@ static int runs_handler(const char *body, char *resp, int cap)
       return 503;
    }
    const provider_cli_adapter_t *native = provider_cli_adapter_get(job->selected.cli_kind);
-   if (native && (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude")) &&
+   if (native &&
+       (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude") ||
+        !strcmp(native->cli_kind, "gemini")) &&
        (strcmp(job->selected.backend, AGENT_BACKEND_PROVIDER_CLI) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_CLI_STDIO) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_TMUX_CLI) == 0))

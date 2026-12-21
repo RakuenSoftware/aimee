@@ -2,9 +2,16 @@
 # Standard single-user deployment. KB is an optional remote connection.
 # One application image contains both immutable role compositions; this stack
 # establishes Server identity on first boot. See compose.kb.yaml to host a KB.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   aimee-store-db:
     restart: unless-stopped
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile.postgres
@@ -34,6 +41,7 @@ services:
   # it before sealing startup credentials, and a plain `up` runs it here.
   aimee-memory-init:
     restart: 'no'
+    logging: *default-logging
     image: ${AIMEE_APPLICATION_IMAGE:-ghcr.io/rakuensoftware/aimee:${AIMEE_IMAGE_TAG:-latest}}
     user: root
     network_mode: none
@@ -56,6 +64,7 @@ services:
       # shared memory, through the managed sidecar identity its own client uses.
       # A Server never processes shared memory, so these change nothing there.
       AIMEE_MODEL_SERVICES_ENABLED: '1'
+      AIMEE_MEMORY_TYPED_FACTS: ${AIMEE_MEMORY_TYPED_FACTS:-on}
       SYNTHESIS_MODEL: ${SYNTHESIS_MODEL:-}
       SYNTHESIS_ENDPOINT: ${SYNTHESIS_ENDPOINT:-}
     volumes:
@@ -64,6 +73,7 @@ services:
 
   aimee-server:
     restart: unless-stopped
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -85,6 +95,7 @@ services:
     environment:
       AIMEE_HOME: /var/lib/aimee
       AIMEE_INSTANCE_ROLE: server
+      MALLOC_ARENA_MAX: ${MALLOC_ARENA_MAX:-2}
       AIMEE_MEMORY_RECEIPT_RETENTION: ${AIMEE_MEMORY_RECEIPT_RETENTION:-commitment_only}
       AIMEE_PROVIDER_CONTEXT_LIMITS: ${AIMEE_PROVIDER_CONTEXT_LIMITS:-}
       # Per-instance policy. Persist off here to disable graph fusion.
@@ -138,6 +149,7 @@ services:
   # (AIMEE_DELEGATE_RUNTIME_PATHS=shared). Privileged: Docker-in-Docker needs it.
   aimee-delegate-runtime:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_DELEGATE_RUNTIME_IMAGE:-docker:27.5.1-dind}
     privileged: true
     # Socket only (no TCP listener), owned by gid 1000 so the unprivileged
@@ -161,15 +173,18 @@ services:
   # private store network.
   aimee-vectors:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_QDRANT_IMAGE:-qdrant/qdrant:v1.19.2}
     environment:
       QDRANT__TELEMETRY_DISABLED: 'true'
+      QDRANT__LOG_LEVEL: 'WARN'
     networks: [store]
     volumes:
       - aimee-vectors:/qdrant/storage
     stop_grace_period: 30s
   aimee-embedder:
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_EMBEDDER_IMAGE:-ghcr.io/rakuensoftware/aimee-embedder-${AIMEE_EMBEDDER_VARIANT:-a25m}:${AIMEE_IMAGE_TAG:-latest}}
     user: '1000:1000'
     depends_on:
@@ -185,6 +200,7 @@ services:
   aimee-llm:
     profiles: [synthesis]
     restart: unless-stopped
+    logging: *default-logging
     image: ${AIMEE_LLM_IMAGE:-ghcr.io/rakuensoftware/aimee-llm-${AIMEE_LLM_VARIANT:-e2b}:${AIMEE_IMAGE_TAG:-latest}}
     user: '1000:1000'
     depends_on:

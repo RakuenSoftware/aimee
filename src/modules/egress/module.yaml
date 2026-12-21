@@ -16,6 +16,7 @@
     "server-go/modules/egress/http.go",
     "server-go/modules/egress/secret_resolver.go",
     "server-go/modules/egress/sse.go",
+    "server-go/modules/egress/sse_reader.go",
     "server-go/modules/egress/model_tls.go",
     "server-go/modules/egress/vault_pipe.go",
     "server-go/modules/egress/docker_engine.go",

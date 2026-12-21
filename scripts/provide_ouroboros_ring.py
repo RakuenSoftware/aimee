@@ -161,7 +161,8 @@ def release_source(pin: dict, scratch: Path) -> Path:
     return tops[0]
 
 
-def build(source: Path, prefix: Path, cc: list[str], cflags: str) -> None:
+def build(source: Path, prefix: Path, cc: list[str], cflags: str,
+          cmake_args: list[str] | tuple[str, ...] = ()) -> None:
     compiler = ["-DCMAKE_C_COMPILER=" + cc[-1]] if cc else []
     if len(cc) > 1:
         compiler.append("-DCMAKE_C_COMPILER_LAUNCHER=" + ";".join(cc[:-1]))
@@ -169,7 +170,8 @@ def build(source: Path, prefix: Path, cc: list[str], cflags: str) -> None:
         steps = [
             ["cmake", "-S", str(source / "c"), "-B", work, "-DBUILD_TESTING=OFF",
              "-DCMAKE_BUILD_TYPE=", "-DCMAKE_C_FLAGS=" + f"{BASE_CFLAGS} {cflags}".strip(),
-             "-DCMAKE_INSTALL_PREFIX=" + str(prefix), "-DCMAKE_INSTALL_LIBDIR=lib", *compiler],
+             "-DCMAKE_INSTALL_PREFIX=" + str(prefix), "-DCMAKE_INSTALL_LIBDIR=lib",
+             *compiler, *cmake_args],
             ["cmake", "--build", work, "--parallel"],
             ["cmake", "--install", work],
         ]
@@ -262,6 +264,12 @@ def provide_locked(root: Path) -> Path:
 
     cc = shlex.split(os.environ.get("OURO_RING_CC", "").strip())
     cflags = " ".join(os.environ.get("OURO_RING_CFLAGS", "").split())
+    cmake_args: list[str] = []
+    for feat in ("PAM", "LIBSECRET", "PKCS11", "TPM2"):
+        opt = f"OURO_WITH_{feat}"
+        val = os.environ.get(opt, "").strip()
+        if val in ("1", "ON", "on", "true", "TRUE"):
+            cmake_args.append(f"-D{opt}=ON")
     local = os.environ.get("OURO_RING_SOURCE", "").strip()
     if local:
         source = Path(local).resolve()
@@ -274,17 +282,18 @@ def provide_locked(root: Path) -> Path:
     else:
         identity = f"release {pin['release']} {pin['release_tree_sha256']}"
         label = pin["release"]
-    key = hashlib.sha256(f"{identity}\0{shlex.join(cc)}\0{cflags}".encode()).hexdigest()[:12]
+    key_input = f"{identity}\0{shlex.join(cc)}\0{cflags}\0{shlex.join(cmake_args)}"
+    key = hashlib.sha256(key_input.encode()).hexdigest()[:12]
     prefix = root / f"{label}-{key}"
     stamp = prefix / ".provided"
     if not stamp.is_file():
         shutil.rmtree(prefix, ignore_errors=True)
         prefix.mkdir(parents=True)
         if local:
-            build(source, prefix, cc, cflags)
+            build(source, prefix, cc, cflags, cmake_args)
         else:
             with tempfile.TemporaryDirectory(dir=root) as scratch:
-                build(release_source(pin, Path(scratch)), prefix, cc, cflags)
+                build(release_source(pin, Path(scratch)), prefix, cc, cflags, cmake_args)
         stamp.write_text(identity + "\n")
     pkgconfig = installed_pkgconfig(prefix)
     if not in_range(installed_version(pkgconfig), pin["compatible"]):

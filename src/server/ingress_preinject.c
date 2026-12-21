@@ -6,6 +6,7 @@
  * THROUGH Aimee (symbol-scoped, graph-aware) instead of raw-grepping the tree.
  */
 #include "ingress_preinject.h"
+#include "memory_degraded.h"
 #include "config.h"
 #include "kb_client.h"
 #include "retrieval_outcome_bridge.h"
@@ -58,6 +59,64 @@ const unsigned aimee_source_completion_contract_v1 = 1;
  * header. Thread-local: the ingress runs the turn synchronously on the request
  * thread, so this is read by ingress_preinject_build() during the same request. */
 static __thread int g_request_disabled = 0;
+
+/* Process-wide degraded state when the memory module is offline/unavailable.
+ * Cleared automatically on the next successful memory.runtime response. */
+static pthread_mutex_t g_memory_degraded_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_memory_degraded = 0;
+static char g_memory_degraded_reason[256] = "";
+static time_t g_memory_degraded_since = 0;
+
+void ingress_preinject_note_memory_degraded(const char *reason)
+{
+   const char *msg = (reason && reason[0]) ? reason : "memory module offline or unavailable";
+   int fresh = 0;
+   pthread_mutex_lock(&g_memory_degraded_mu);
+   if (!g_memory_degraded || strcmp(g_memory_degraded_reason, msg) != 0)
+   {
+      if (!g_memory_degraded)
+         g_memory_degraded_since = time(NULL);
+      g_memory_degraded = 1;
+      snprintf(g_memory_degraded_reason, sizeof(g_memory_degraded_reason), "%s", msg);
+      fresh = 1;
+   }
+   pthread_mutex_unlock(&g_memory_degraded_mu);
+   if (fresh)
+      LOG_WARN("memory", "memory module unavailable; continuing without memory (%s)", msg);
+}
+
+void ingress_preinject_clear_memory_degraded(void)
+{
+   int recovered = 0;
+   pthread_mutex_lock(&g_memory_degraded_mu);
+   if (g_memory_degraded)
+   {
+      g_memory_degraded = 0;
+      g_memory_degraded_reason[0] = '\0';
+      g_memory_degraded_since = 0;
+      recovered = 1;
+   }
+   pthread_mutex_unlock(&g_memory_degraded_mu);
+   if (recovered)
+      LOG_INFO("memory", "memory module recovered; resuming memory context injection");
+}
+
+int ingress_preinject_memory_degraded(char *reason_buf, size_t cap, time_t *since_out)
+{
+   pthread_mutex_lock(&g_memory_degraded_mu);
+   int active = g_memory_degraded;
+   if (reason_buf && cap > 0)
+      snprintf(reason_buf, cap, "%s", active ? g_memory_degraded_reason : "");
+   if (since_out)
+      *since_out = active ? g_memory_degraded_since : 0;
+   pthread_mutex_unlock(&g_memory_degraded_mu);
+   return active;
+}
+
+static int ingress_kind_is_unavailable(const char *kind)
+{
+   return !kind || !kind[0] || strcmp(kind, "unavailable") == 0;
+}
 
 void ingress_preinject_set_request_disabled(int disabled)
 {
@@ -133,12 +192,12 @@ static uint64_t ingress_monotonic_ns(void)
 static int ingress_remaining_ms(void)
 {
    if (!ingress_receipt_deadline_ns)
-      return 500;
+      return 5000;
    uint64_t now = ingress_monotonic_ns();
    if (!now || now >= ingress_receipt_deadline_ns)
       return 0;
    uint64_t remaining = (ingress_receipt_deadline_ns - now) / UINT64_C(1000000);
-   return remaining > 500 ? 500 : (int)remaining;
+   return remaining > 2500 ? 2500 : (int)remaining;
 }
 
 /* Host transport only. The supplied request is consumed; source policy belongs
@@ -186,11 +245,30 @@ static cJSON *ingress_command_result(cJSON *response, int handled, int required_
       {
          const char *kind =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
-         (void)request_context_refuse_assembly(kind);
+         const char *msg =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
+         int transient_release =
+             kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+             (strstr(msg, "capacity exceeded") != NULL || strstr(msg, "budget exceeded") != NULL ||
+              strstr(msg, "missing, changed or expired") != NULL);
+         if (!handled || ingress_kind_is_unavailable(kind) || transient_release)
+         {
+            if (transient_release)
+               (void)request_context_set_source_release("");
+            ingress_preinject_note_memory_degraded(!handled ? "memory module offline or unreachable"
+                                                   : (msg && msg[0]) ? msg
+                                                                     : "memory module unavailable");
+         }
+         else
+         {
+            (void)request_context_refuse_assembly(kind);
+         }
       }
       cJSON_Delete(response);
       return NULL;
    }
+   if (required_context)
+      ingress_preinject_clear_memory_degraded();
    return response;
 }
 
@@ -336,6 +414,7 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
    strcpy(scope.principal, context->principal);
    strcpy(scope.caller_subject, context->caller_subject);
    volatile int accepted = 0;
+   volatile int release_missing = 0;
    int prior_cancel;
    /* Match the existing writer style: no cancellation between a confirmed
     * reply and installing/cleaning its known ticket. Restore with cleanup live. */
@@ -364,6 +443,11 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
          break;
       }
       scope.released = ingress_command(request, 1);
+      if (!scope.released)
+      {
+         release_missing = 1;
+         break;
+      }
       const char *ticket = cJSON_GetStringValue(
           cJSON_GetObjectItemCaseSensitive(scope.released, "source_release_ticket"));
       if (!ticket || !ticket[0] || strcmp(scope.ticket, context->memory_source_release) ||
@@ -386,6 +470,8 @@ static int ingress_finish_deferred_source_release(cJSON **response_pointer,
    pthread_cleanup_pop(0);
    if (accepted)
       return 0;
+   if (release_missing)
+      return -1;
 refused:
    (void)request_context_refuse_assembly("unavailable");
    return -1;
@@ -563,7 +649,22 @@ static int ingress_revalidate_sources(void **guard_state)
       {
          const char *kind =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
-         (void)request_context_refuse_assembly(kind);
+         const char *msg =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
+         int transient_release =
+             kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+             (strstr(msg, "capacity exceeded") != NULL || strstr(msg, "budget exceeded") != NULL ||
+              strstr(msg, "missing, changed or expired") != NULL);
+         if (transient_release)
+         {
+            (void)request_context_set_source_release("");
+            ingress_preinject_note_memory_degraded(msg);
+            admitted = 1;
+         }
+         else
+         {
+            (void)request_context_refuse_assembly(kind);
+         }
       }
       cJSON_Delete(response);
       if (!retry)
@@ -904,7 +1005,7 @@ static cJSON *ingress_receipt_plan(cJSON *request)
    uint64_t now = ingress_monotonic_ns();
    if (now)
    {
-      uint64_t deadline = now + UINT64_C(500000000);
+      uint64_t deadline = now + UINT64_C(2500000000);
       if (!ingress_receipt_deadline_ns || deadline < ingress_receipt_deadline_ns)
          ingress_receipt_deadline_ns = deadline;
       extern int aimee_module_ingress_receipt_retry_requested(const cJSON *) __attribute__((weak));
@@ -1318,10 +1419,12 @@ static char *ingress_local_grade_envelope(void)
    cJSON_AddBoolToObject(assembly, "prepare_source_release", 1);
    ingress_release_context(assembly, owner);
    cJSON *response = ingress_command(assembly, 1);
-   if (response && ingress_finish_deferred_source_release(&response, request_context_get()))
+   if (!response)
+      return NULL;
+   if (ingress_finish_deferred_source_release(&response, request_context_get()))
    {
       cJSON_Delete(response);
-      response = NULL;
+      return NULL;
    }
    const char *envelope =
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "envelope"));
@@ -1329,7 +1432,7 @@ static char *ingress_local_grade_envelope(void)
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "source_release_ticket"));
    char *result = NULL;
    if (!envelope)
-      (void)request_context_refuse_assembly("unavailable");
+      ingress_preinject_note_memory_degraded("memory assembly returned no envelope");
    else if (envelope[0])
    {
       integrity_result_t gate;
@@ -1678,19 +1781,25 @@ char *ingress_preinject_build(const char *query, int request_disabled)
       ingress_release_context(assembly, rctx);
    }
    cJSON *response = ingress_command(assembly, 1);
-   if (response && ingress_finish_deferred_source_release(&response, request_context_get()))
+   if (!response)
    {
+      kb_client_memory_scope_context_clear();
+      return NULL;
+   }
+   if (ingress_finish_deferred_source_release(&response, request_context_get()))
+   {
+      kb_client_memory_scope_context_clear();
       cJSON_Delete(response);
-      response = NULL;
+      return NULL;
    }
    const char *envelope =
        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "envelope"));
    if (!envelope)
    {
-      (void)request_context_refuse_assembly("unavailable");
+      ingress_preinject_note_memory_degraded("memory assembly returned no envelope");
       kb_client_memory_scope_context_clear();
       cJSON_Delete(response);
-      LOG_WARN("memory", "Go ingress assembly failed");
+      LOG_WARN("memory", "Go ingress assembly returned no envelope; continuing without memory");
       return NULL;
    }
    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(response, "facts_unavailable")))
@@ -1722,6 +1831,15 @@ char *ingress_preinject_build(const char *query, int request_disabled)
          free(result);
          result = NULL;
       }
+   }
+   else if (rctx)
+   {
+      /* Release any ticket issued for an empty or parked envelope immediately
+       * so unused tickets never accumulate against aims-db's 128-entry cap. */
+      const char *ticket =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "source_release_ticket"));
+      if (ticket && ticket[0] && request_context_set_source_release(ticket) == 0)
+         ingress_preinject_finish_sources();
    }
    if (result)
       (void)policy_prepare_exploration(

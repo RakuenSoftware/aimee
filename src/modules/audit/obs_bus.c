@@ -1413,8 +1413,12 @@ static const char *module_call_result_str(ouro_module_call_result_t rc)
 static void obs_bus_log_module_call_failure(uint32_t event_kind, uint32_t stage_id,
                                             ouro_module_call_result_t rc)
 {
-   aimee_log(LOG_WARN, "obs_bus", "module stage call failed: event=%u stage=%u result=%s",
-             event_kind, stage_id, module_call_result_str(rc));
+   /* workspace.workspace-runner-io (7171) is probed when checking for an
+    * optional detached workspace runner; capability_absent is normal there. */
+   int level =
+       (event_kind == 7171u && rc == OURO_MODULE_CALL_CAPABILITY_ABSENT) ? LOG_DEBUG : LOG_WARN;
+   aimee_log(level, "obs_bus", "module stage call failed: event=%u stage=%u result=%s", event_kind,
+             stage_id, module_call_result_str(rc));
 }
 
 /* C2's runtime half. The lint gate requires every ledger declaration in
@@ -1429,8 +1433,6 @@ static const struct
     {5890u, "memory.memory-write"},
     {5892u, "memory.candidate-retrieval"},
     {5893u, "memory.reranking"},
-    {5895u, "memory.memory-data"},
-    {5896u, "memory.command-execution"},
     {6145u, "learning.learning-observation"},
     {6401u, "routing.route-selection"},
     {6402u, "routing.cost-selection"},
@@ -1458,7 +1460,6 @@ static const struct
     {6678u, "delegates.delegate-group-plan"},
     {6679u, "delegates.native-host-execute"},
     {6913u, "tools.tool-dispatch"},
-    {7169u, "workspace.workspace-access"},
     {7170u, "workspace.workspace-runner"},
     {7425u, "git.git-operation"},
     {7426u, "git.git-ref-validation"},
@@ -1519,6 +1520,9 @@ static const struct
 } SAMPLED_EVENT_KINDS[] = {
     {4609u, "config.config-store", 10000u},
     {5889u, "memory.structured-extraction-indexing", 10000u},
+    {5895u, "memory.memory-data", 10000u},
+    {5896u, "memory.command-execution", 10000u},
+    {7169u, "workspace.workspace-access", 10000u},
     {7171u, "workspace.workspace-runner-io", 10000u},
     {11780u, "aimee.aimee-agent-work", 10000u},
     {11781u, "aimee.aimee-delegation", 10000u},
@@ -1555,6 +1559,23 @@ static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
    return NULL;
 }
 
+static int capture_skip_bulk_amod(uint32_t kind)
+{
+   /* Bulk config, code-index, storage, and telemetry AMOD payloads saturate the
+    * 256 MiB capture file within minutes while audit_replay only replays action
+    * records. Keep LEDGER_EVENT_KINDS and audit/guardrail frames in capture by
+    * default; operators can opt into bulk AMOD capture via AIMEE_CAPTURE_AMOD=1. */
+   const char *opt = getenv("AIMEE_CAPTURE_AMOD");
+   if (opt && strcmp(opt, "1") == 0)
+      return 0;
+   if (kind == 50177u) /* aims-db storage module */
+      return 1;
+   for (size_t i = 0; i < sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0]; ++i)
+      if (SAMPLED_EVENT_KINDS[i].kind == kind)
+         return 1;
+   return 0;
+}
+
 /* Structural module audit seam. It sees C and Go callers alike, so a
  * module-to-module authorization request cannot bypass the ledger merely by
  * avoiding the C convenience wrapper. Request bodies stay in the bounded
@@ -1581,7 +1602,7 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
                              frame->event_kind == 11792u || frame->event_kind == 11266u ||
                              frame->event_kind == 7428u || frame->event_kind == 12547u ||
                              (frame->event_kind >= 12290u && frame->event_kind <= 12294u);
-   if (!sensitive_transport &&
+   if (!sensitive_transport && !capture_skip_bulk_amod(frame->event_kind) &&
        atomic_load_explicit(&g.capture_state, memory_order_acquire) == CAPTURE_OK &&
        !g.capture.broken)
       ouro_capture_tap(&g.capture, frame, payload, payload_len);

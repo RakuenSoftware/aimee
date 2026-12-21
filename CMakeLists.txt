@@ -179,12 +179,7 @@ endif()
 
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/windows/platform_ipc.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
-        ${AIMEE_SRC_DIR}/windows/platform_path.c
-        ${AIMEE_SRC_DIR}/windows/platform_process.c
-        # cli_mcp_serve mints the session id when none is published yet.
-        ${AIMEE_SRC_DIR}/windows/platform_random.c
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
@@ -202,7 +197,6 @@ elseif(APPLE)
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
         ${AIMEE_SRC_DIR}/shared/platform_net.c
-        ${AIMEE_SRC_DIR}/mac/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
@@ -249,7 +243,6 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_main.c
     ${AIMEE_SRC_DIR}/cli_agent_setup.c
     ${AIMEE_SRC_DIR}/cli_session_start.c
-    ${AIMEE_SRC_DIR}/hook_session_token.c
     # hook_session_token_mint uses the portable hex wrapper; the platform
     # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
     ${AIMEE_SRC_DIR}/platform_random.c
@@ -346,7 +339,7 @@ if(NOT OURO_SOURCE_RC EQUAL 0 OR OURO_SOURCE_DIR STREQUAL "")
 endif()
 set(OURO_BUILD_RING OFF CACHE BOOL "" FORCE)
 set(OURO_BUILD_AUDIT OFF CACHE BOOL "" FORCE)
-set(OURO_BUILD_PLATFORM OFF CACHE BOOL "" FORCE)
+set(OURO_BUILD_PLATFORM ON CACHE BOOL "" FORCE)
 set(OURO_BUILD_CODEC ON CACHE BOOL "" FORCE)
 set(OURO_BUILD_CONNECTION ON CACHE BOOL "" FORCE)
 set(OURO_WITH_NATIVE_TLS ${WITH_TLS} CACHE BOOL "" FORCE)
@@ -435,8 +428,7 @@ if(NOT WIN32)
     target_sources(aimee PRIVATE
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_identity.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_manifest.c
-        ${AIMEE_SRC_DIR}/report_enrichment.c
-        ${AIMEE_SRC_DIR}/util_url.c)
+        ${AIMEE_SRC_DIR}/report_enrichment.c)
 endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}
@@ -446,7 +438,7 @@ target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}/modules/kb/c)
 target_compile_definitions(aimee PRIVATE AIMEE_ARTIFACT_TRUST_NO_AUDIT=1)
 target_compile_options(aimee PRIVATE ${AIMEE_COMMON_WARNINGS})
-target_link_libraries(aimee PRIVATE aimee-core-connection aimee-core-codec OpenSSL::Crypto)
+target_link_libraries(aimee PRIVATE aimee-core-connection aimee-core-codec ouroboros-platform OpenSSL::Crypto)
 
 # Tree-sitter parses code for the local code index, as in the make build. The
 # runtime and grammars are generated sources fetched by scripts/fetch-treesitter.sh
@@ -538,11 +530,9 @@ if(AIMEE_TREESITTER)
 endif()
 find_package(ZLIB QUIET)
 if(ZLIB_FOUND)
-    target_sources(aimee PRIVATE ${AIMEE_SRC_DIR}/http_content_encoding.c)
     target_link_libraries(aimee PRIVATE Threads::Threads ZLIB::ZLIB)
 else()
     message(STATUS "zlib unavailable: building thin client without HTTP gzip")
-    target_sources(aimee PRIVATE ${AIMEE_SRC_DIR}/http_content_encoding_stub.c)
     target_link_libraries(aimee PRIVATE Threads::Threads)
 endif()
 if(NOT WIN32)
@@ -619,7 +609,7 @@ if(NOT WIN32)
         target_compile_options(ouroboros-codec PRIVATE -fPIC)
     endif()
 endif()
-target_link_libraries(aimee-client PRIVATE aimee-core-connection aimee-core-codec Threads::Threads OpenSSL::Crypto)
+target_link_libraries(aimee-client PRIVATE aimee-core-connection aimee-core-codec ouroboros-platform Threads::Threads OpenSSL::Crypto)
 target_compile_definitions(aimee-client PRIVATE AIMEE_CLIENT_LIBRARY)
 if(WITH_TLS)
     target_compile_definitions(aimee-client PRIVATE WITH_TLS)

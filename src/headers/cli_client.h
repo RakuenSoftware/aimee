@@ -201,6 +201,12 @@ void cli_v1_set_git_runner(int (*start)(const char *), void (*stop)(void));
  * to that runner channel, which only this process polls. */
 void cli_http_set_runner_channel(const char *channel);
 int cli_workspace_git_runner_start(const char *target);
+/* Long-lived private runner channel for `aimee proxy` / `aimee launch`, so
+ * server-side provider-cli turns (e.g. agy) can forward host commands back to
+ * this machine over /v1/runner/poll + /v1/runner/respond. */
+int cli_workspace_proxy_runner_start(void);
+void cli_workspace_proxy_runner_stop(void);
+const char *cli_workspace_proxy_runner_channel(void);
 /* Create a clone's destination, register it as a detached workspace when none
  * covers it, and point the request's path/cwd at it. 0, or -1 with the reason
  * printed. POSIX only. */

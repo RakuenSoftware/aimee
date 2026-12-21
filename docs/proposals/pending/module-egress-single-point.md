@@ -1,184 +1,106 @@
 # Proposal: One egress module, so unlogged external communication becomes impossible
 
-- **State:** IN PROGRESS. HTTP/SSE transport, scoped credential custody, and ordinary Go process
-  socket isolation are implemented; core-daemon protocols and production evidence remain open.
-- **Date:** 2026-08-10.
-- **Charter roles:** Enforce / Constrain-Verify.
-- **Thesis:** modules are forbidden from talking to the outside world. Communication
-  initiated from outside arrives over the event bus; communication a module initiates
-  leaves through one egress module, also over the bus. Direction selects the door; it
-  never grants a module the right to open a connection itself. The end state is that
-  modules have no network at all, so "all egress is audited" stops being a rule people
-  follow and becomes a property of the system.
+- **State:** pending
+- **Updated for current system:** 2026-12-11
+- **Date:** 2026-08-10
+- **Charter roles:** Enforce / Constrain-Verify
+- **Thesis:** Outbound network communication initiated by Aimee services must converge on the single
+  Go `egress` module over the event bus so that "all egress is authorized and audited" is a
+  structural property of the runtime rather than a per-caller convention.
 
-## 1. Problem
+## 1. Delivered baseline (current codebase)
 
-The module rule today is that a module may initiate outbound communication. The delegate
-module must reach an LLM, the git module must reach its forge, provided the call is
-logged to the event bus.
+The `egress` module (`server-go/modules/egress`, documented in [`../../modules/egress.md`](../../modules/egress.md))
+already enforces this boundary for all ordinary Go process modules:
 
-That rule cannot hold itself up. A module that dials out and omits its bus event works
-perfectly: the request succeeds, the feature behaves, nothing fails. The only casualty is
-that the call is invisible to governance, and nothing anywhere notices. The failure is
-silent, and silent failures accumulate.
+- **Bus contract:** Principal `32` serves seven ledger-classified stages at event kinds `12289`–`12295`
+  (authorization, bounded unary HTTP, and SSE stream open/lifecycle/frame operations).
+- **Transport controls:** `server-go/modules/egress/{egress,http,sse,credential,vault_pipe}.go` bind
+  caller principal, `purpose`, method, destination, DNS resolution (dialing only validated numeric
+  addresses), redirect refusal, and response/stream bounds before dialing.
+- **Credential custody:** Forge requests use short-lived (30s) X25519-encrypted envelopes bound to
+  caller, host, operation, and repository; MCP and memory-backend secrets resolve through an
+  executable-attested private Vault helper pipe (`vault_pipe.go`) after `egress` becomes
+  non-dumpable (`server-go/cmd/aimee-module/main.go`). Verified in CI by
+  `tests/e2e/egress-vault-e2e.py`.
+- **Audit isolation:** `governance_tap` in `src/modules/audit/obs_bus.c` writes metadata-only WORM
+  evidence for events `12289`–`12295` while suppressing raw credential-bearing bodies from bus
+  capture.
+- **Static & runtime enforcement for Go process modules:**
+  - `scripts/check-module-egress.py` rejects direct network/socket primitives in Go modules outside
+    declared resource owners (`egress`, `postgres`, `sandbox`).
+  - `server-go/cmd/aimee-module/network_guard_linux.go` installs a Linux seccomp filter denying
+    IPv4/IPv6 socket creation in all Go process modules other than `egress`, `postgres`, and
+    `sandbox` while preserving Unix-domain bus transport.
 
-Reviewing for it means auditing intent ("is this call accompanied by its event?") on
-every call site, in every module, forever. That is the kind of invariant that is correct
-on the day it is written and decays quietly from then on.
+## 2. Remaining gaps
 
-There is a second cost. Because the module that dials is the module that authenticates,
-every module that talks outward must hold a credential. Provider tokens, forge tokens, and
-vault material spread to each caller, and the blast radius of any one module grows to
-include the secrets it needs to do its job.
+The product-wide single-egress invariant is not yet closed because legacy C outbound paths and
+deployment-level network isolation remain outside `egress`:
 
-## 2. Proposal
+1. **C-owned outbound paths tracked in `src/modules/core-network-contracts.json`:**
+   `scripts/check-core-network-contracts.py` currently ratchets ten contract groups across C code.
+   Excluding inbound listeners (`internet-listeners`) and declared local/transport seams
+   (`thin-client-loopback-model-proxy`), the remaining outbound surfaces still bypass `egress`:
+   - `trusted-provider-http` (8 files, 13 calls: `src/provider_client.c`, `src/server/anthropic_http.c`,
+     `src/forge_app_token.c`, `src/cmd_agent*.c`, etc.) — including streaming LLM traffic;
+   - `legacy-core-module-http` (5 files, 17 calls) and `gateway-http` (5 files, 9 calls) and
+     `kb-http` (3 files, 6 calls);
+   - `web-egress-policy` (3 files, 4 calls);
+   - `credentialed-git-processes` (8 files, 12 calls) — notably **git over SSH** and credentialed
+     git subprocesses, which remain outside `egress`.
+2. **Streaming LLM provider traffic & head-of-line isolation:**
+   `egress` supports SSE (`sse.go`), but production LLM streaming across all providers is not yet
+   consolidated on `egress` with measured throughput, per-target concurrency isolation (so slow
+   provider streams cannot head-of-line-block forge or MCP calls), and backpressure telemetry.
+3. **Production container network-namespace enforcement:**
+   Linux seccomp blocks IPv4/IPv6 sockets in `aimee-module` processes, but production container
+   deployments do not yet run non-egress module processes in an isolated network namespace
+   (`--network none` or equivalent) where kernel routing physically cannot reach external networks.
 
-One `egress` module owns all internally-initiated external communication.
+## 3. Target design (Module Doctrine alignment)
 
-- A module that wants to reach outside sends a request over the bus to `egress`.
-- `egress` authorizes the call, records it, performs it, and returns the result.
-- No other module opens a connection.
+Under the Module Doctrine ([`../../ARCHITECTURE.md`](../../ARCHITECTURE.md)):
 
-Combined with the existing inbound rule, every crossing of the process boundary has
-exactly one path:
+- **C owns** only the event bus, inbound mTLS/MCP/external listeners, HTTP `/v1`, and the audit tap.
+- **`server-go/modules/egress` owns** all module-initiated outbound HTTP, SSE, and governed
+  non-HTTP egress (including provider streaming and git remote transport), plus per-target
+  concurrency/queue isolation.
+- **`server-go/modules/postgres` and `server-go/modules/sandbox`** remain the only declared
+  non-egress resource-owner transports (database and sandbox runtime).
+- **Credentials stay out of callers:** once [`vault-bus-only-access.md`](vault-bus-only-access.md)
+  and provider/git migrations land, provider and forge tokens resolve only inside `egress` via
+  attested Vault custody, never inside C server handlers or caller modules.
 
-| Direction | Door |
-| --- | --- |
-| Externally initiated (a browser, a tool, a peer) | event bus, via C |
-| Internally initiated (LLM, forge, provider API) | `egress` module, via the bus |
+## 4. Sequencing
 
-The invariant this buys is not "we log all egress" but **egress cannot happen unlogged**,
-because the audit record is the call path rather than something attached to it.
+1. **Converge remaining C outbound HTTP callers (`legacy-core-module-http`, `web-egress-policy`,
+   `gateway-http`, `kb-http`, `trusted-provider-http`) onto `egress`** as their owning logic moves
+   to Go modules (`providers`, `delegates`, `git`, `memory`), deleting each entry from
+   `src/modules/core-network-contracts.json` in the same PR.
+2. **Add per-target concurrency isolation and streaming benchmarks** in `server-go/modules/egress`
+   to verify production LLM SSE token rates without buffering full responses or blocking forge/MCP
+   traffic.
+3. **Close non-HTTP git egress (`credentialed-git-processes`):** route git HTTPS/SSH remote
+   operations through a governed `egress` transport (or attested egress-mediated proxy/relay) so
+   git-over-SSH is enforced and audited rather than exempted.
+4. **Enforce production network-namespace isolation** for non-egress, non-postgres, non-sandbox
+   module processes in container images and deployment manifests.
 
-### Enforcement
+## 5. Acceptance criteria
 
-Two mechanisms, neither of which relies on review:
-
-1. **Static.** No package under `server-go/modules/` other than `egress` may reference
-   `net.Dial`, `http.Client`, or socket syscalls. This is mechanically checkable, in the
-   same spirit as `check-module-boundary.py`.
-2. **Runtime.** Module processes run with no network namespace (`--network none`). The
-   delegate sandbox already does exactly this, so the mechanism is proven in this codebase
-   rather than borrowed on faith.
-
-The static check is what keeps the rule visible during development; the runtime constraint
-is what makes it true. Neither alone is sufficient. A lint can be worked around, and a
-namespace restriction discovered at runtime is a bad way to learn about a design mistake.
-
-### Credentials
-
-Because `egress` is the only component that dials, it is the only component that needs a
-credential. Provider and forge secrets stop propagating to callers. This extends an
-instinct the codebase already has: the git path deliberately passes its token on a memfd
-so it never lands in a child's environment, and PR operations call the forge API in-process
-specifically to avoid handing a token to a subprocess.
-
-## 3. What makes this feasible
-
-The transport already carries what is needed for ordinary calls. `ModuleMessageMaxBody` is
-16 MB and bodies are assembled across frames, which comfortably covers request/response
-traffic, provider metadata, forge API calls, webhooks.
-
-Handlers are also free to block. `RunModuleProcess` dispatches each handler with `go
-runHandler(...)`, and cancellation and deadlines are owned by the transport, so a handler
-may park on a slow external call without stalling its process and without inventing a
-timeout policy of its own.
-
-## 4. What makes it hard
-
-**Streaming is the deciding constraint.** LLM traffic is long-lived SSE. A 16 MB ceiling is
-irrelevant to a token stream that must arrive incrementally over minutes; what matters is
-that the module protocol is request/response. Egress therefore needs a chunked response
-shape.
-
-This is a known quantity here rather than a research problem, the detached provider
-already models `{"partial":true,...}` responses, and the workspace runner handoff
-(`StageRunnerIO`) carries a streaming discipline, but it is the part to prototype before
-committing to the design.
-
-**A single egress is a shared bottleneck.** One module serving every outbound call means a
-slow provider can head-of-line-block git. Per-target queues and bounded concurrency address
-it, but this introduces a scheduling problem that does not exist today.
-
-**Blast radius grows.** Egress down means nothing external works at all, where today a
-broken git path does not affect LLM calls.
-
-**Non-HTTP protocols are where this leaks.** git over SSH is the immediate case. A design
-that quietly exempts it reopens precisely the hole it exists to close, and one exception
-is enough to end the guarantee, because "all egress is audited" with an asterisk is just
-"most egress is audited". This is the proposal's largest cost and its main virtue in the
-same breath: it forces the awkward protocols to be solved rather than excused.
-
-## 5. Sequencing
-
-The ban is the **end state**, not the opening move. Declaring it before `egress` covers
-every protocol in use would either break working paths or force exceptions, and the first
-exception ends the guarantee.
-
-1. **Authorize and audit only.** A module asks `egress` whether it may call a target and
-   receives a decision plus a credential handle; the record is written. This closes the
-   silent-omission hole immediately, at low cost, with no streaming risk. Modules still
-   carry the bytes.
-2. **Move unary byte paths.** Plain request/response HTTP first, forge APIs, provider
-   metadata, webhooks.
-3. **Move streaming.** LLM calls, once the chunked response shape is measured under real
-   token rates.
-4. **Close the door.** Add the static lint, then `--network none`. Only once every protocol
-   in use is covered, including git over SSH.
-
-Each step is independently useful, and the guarantee only hardens at step 4.
-
-## 6. Acceptance
-
-- A module cannot reach an external host except through `egress`, verified by the static
-  check and by a module process running with no network namespace.
-- Every outbound call appears in the audit tap, with no code path capable of omitting it.
-- Provider and forge credentials exist only in `egress`.
-- Streaming LLM traffic runs through `egress` at production token rates without buffering
-  a whole response.
-- git over SSH is covered, not exempted.
-
-## 7. Open questions
-
-- Does `egress` own retries, backoff, and circuit-breaking, or does the calling module keep
-  them? Centralizing gives uniform behaviour; keeping them local avoids one policy for
-  different callers.
-- Is per-target isolation a queue, a goroutine pool, or a separate process per target class?
-- How is a credential handle scoped and revoked so that "give me a handle for target X"
-  cannot be widened by the caller?
-- Does the audit record carry request/response bodies, or only metadata and a content hash?
-  Bodies are the most useful for governance and the most dangerous to retain.
-
-## 8. Implementation status (2026-08-27)
-
-Stages 1 through 4 of the sequence are implemented for the inventoried ordinary Go-module HTTP
-and MCP SSE paths:
-
-- the `egress` process carries bounded unary and stream bytes, binds DNS authorization to dialed IPs,
-  does not follow redirects, and restricts caller principals by purpose, method and destination;
-- memory embedding, Git forge requests, roundtable artifact retrieval and MCP SSE use request-only
-  bus identities with least-privilege stage grants;
-- transport events write metadata-only WORM evidence; credential-bearing requests and external
-  content are deliberately excluded from raw bus capture;
-- a source gate detects direct module socket use and includes a planted bypass, and the Linux
-  multicall launcher uses a synchronized seccomp filter to deny IPv4/IPv6 socket creation in
-  ordinary process modules while preserving Unix-domain bus transport.
-
-Forge no longer sends a raw token into Git: the Vault-owning core wraps the current bearer to the
-egress process's ephemeral X25519 key, with authenticated caller, host, operation, repository and
-30-second expiry, and only egress injects Authorization. MCP no longer sends a caller-selected
-environment name. Provisioning derives `mcp:<egress-ref>`, egress derives the sole corresponding
-`AIMEE_MCP_<egress-ref>_TOKEN` Vault name, and a parent-executable-attested helper streams that
-secret only to the non-dumpable egress process. Tests pin scope/expiry/tamper rejection and a real
-C-to-Go envelope vector.
-
-This still does not satisfy the proposal's product-wide single-transport acceptance section. The
-enforced boundary is complete for ordinary Go process modules, including their HTTP and SSE paths.
-Git-over-SSH, provider streaming, peer/KB/database traffic, management clients and other protocols
-owned by trusted C server/KB planes or separately declared proxy/store processes have not all
-converged on this service. They are instead formally constrained by
-`src/modules/core-network-contracts.json`: lint matches every remaining HTTP, Internet socket, DNS,
-PostgreSQL, TLS-connect and credentialed-Git primitive by exact file and count to an owner, purpose,
-destination rule, credential rule, audit disposition and review boundary, with a planted bypass.
-Production namespace/seccomp activation and throughput evidence remain deployment work. The
-proposal therefore stays in flight rather than overstating a product-wide single-egress guarantee.
+- `src/modules/core-network-contracts.json` contains zero outbound HTTP or `credentialed-git-processes`
+  entries for server/KB runtime binaries (`scripts/check-core-network-contracts.py` passes with those
+  capabilities removed).
+- `scripts/check-module-egress.py` and `server-go/cmd/aimee-module/network_guard_linux_test.go`
+  continue to fail closed on any direct network primitive or socket creation outside `egress`,
+  `postgres`, and `sandbox`.
+- Container E2E verification proves non-egress Go module processes cannot establish external
+  TCP/UDP/DNS connections even if seccomp is bypassed (network-namespace isolation).
+- Streaming LLM provider requests run end-to-end through `egress` (events `12291`–`12295`) at
+  production token rates without whole-response buffering, and concurrent slow streams do not starve
+  forge or MCP requests.
+- Git-over-HTTPS and git-over-SSH remote operations are mediated and WORM-audited through `egress`
+  with credentials confined to `egress` and Vault.
+- Every outbound call produces a metadata-only WORM audit record via `governance_tap` with no code
+  path capable of omitting it and no raw credentials or response bodies written to capture or WORM.

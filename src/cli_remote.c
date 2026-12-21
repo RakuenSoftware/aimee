@@ -863,7 +863,23 @@ static int remote_help_flag(const char *arg)
 
 static void remote_usage(FILE *out)
 {
-   fprintf(out, "usage: aimee remote <set <url> [token] | enroll | trust | status | clear>\n");
+   fprintf(
+       out,
+       "usage: aimee remote <set <url> [token|--token-stdin] | enroll | trust | status | clear>\n");
+}
+
+/* Read a single trimmed token line from stdin without exposing it in argv. */
+static int remote_read_token_stdin(char *out, size_t out_sz)
+{
+   if (!out || out_sz < 2)
+      return -1;
+   out[0] = '\0';
+   if (!fgets(out, (int)out_sz, stdin))
+      return -1;
+   size_t len = strlen(out);
+   while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r'))
+      out[--len] = '\0';
+   return len > 0 ? 0 : -1;
 }
 
 /* Mint an additional bearer for the configured remote and adopt it without
@@ -921,6 +937,18 @@ int cli_remote_cmd(int argc, char **argv, int json_output)
       {
          remote_usage(stderr);
          return 2;
+      }
+      if (argc == 3 && strcmp(argv[2], "--token-stdin") == 0)
+      {
+         char token_buf[512];
+         if (remote_read_token_stdin(token_buf, sizeof(token_buf)) != 0)
+         {
+            fprintf(stderr, "aimee: expected non-empty token on stdin for --token-stdin\n");
+            return 2;
+         }
+         int rc = remote_set(argv[1], token_buf, json_output);
+         memset(token_buf, 0, sizeof(token_buf));
+         return rc;
       }
       return remote_set(argc > 1 ? argv[1] : NULL, argc > 2 ? argv[2] : NULL, json_output);
    }

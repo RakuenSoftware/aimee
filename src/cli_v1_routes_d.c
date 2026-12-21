@@ -721,6 +721,24 @@ void cli_v1_manifest_reset_for_test(void)
    pthread_mutex_unlock(&g_cli_manifest_lock);
 }
 
+static int cli_v1_manifest_timeout_ms(const char *method)
+{
+   const cJSON *doc = cli_v1_manifest();
+   const cJSON *routes = doc ? cJSON_GetObjectItemCaseSensitive(doc, "routes") : NULL;
+   if (!cJSON_IsArray(routes) || !method || !method[0])
+      return 0;
+   const cJSON *row = NULL;
+   cJSON_ArrayForEach(row, routes)
+   {
+      const cJSON *op = cJSON_GetObjectItemCaseSensitive(row, "op");
+      const cJSON *t = cJSON_GetObjectItemCaseSensitive(row, "timeout_ms");
+      if (cJSON_IsString(op) && strcmp(op->valuestring, method) == 0 && cJSON_IsNumber(t) &&
+          t->valuedouble > 0)
+         return (int)t->valuedouble;
+   }
+   return 0;
+}
+
 /* Look `method` up in the manifest. want_async selects between the queued
  * (run-handle) rows and the synchronous ones -- the same split the two generated
  * tables used to encode. Returned pointers live in the cached document. */
@@ -1833,7 +1851,7 @@ static int cli_v1_mirror_sync_chunked(cJSON *req, int timeout, int json_output)
  * worse, answering from a stray local server. It now resolves the same remote
  * endpoint cli_v1_dispatch does. (Renaming it is a mechanical follow-up, kept
  * out of this commit so the behaviour change stands on its own.) */
-cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
+static cJSON *cli_v1_dispatch_impl(cJSON *req, int timeout_ms, int warn_no_endpoint)
 {
    if (!req)
       return NULL;
@@ -1842,12 +1860,12 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
    if (!method)
       return NULL;
    if (timeout_ms <= 0)
+      timeout_ms = cli_v1_manifest_timeout_ms(method);
+   if (timeout_ms <= 0)
       timeout_ms = CLIENT_DEFAULT_TIMEOUT_MS;
 
-   const char *async_verb = NULL;
+   const char *async_verb = NULL, *rest_verb = NULL, *rest_path = NULL;
    const char *async_path = cli_v1_async_route_for_method(method, &async_verb);
-   const char *rest_verb = NULL;
-   const char *rest_path = NULL;
    char pathid_buf[1100];
    if (!async_path)
       rest_path = cli_v1_pathid_build(method, req, pathid_buf, sizeof(pathid_buf), &rest_verb);
@@ -1861,62 +1879,26 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
    char *bearer = remote ? cli_v1_client_bearer() : NULL;
    cJSON *resp = NULL;
    int status = 0;
-   if (!remote)
+   if (!remote && warn_no_endpoint)
       cli_v1_warn_no_endpoint(method);
-   else if (async_path)
+   else if ((remote || !warn_no_endpoint) && async_path)
       resp = cli_v1_run_and_poll(remote, bearer, async_verb, async_path, body, timeout_ms);
-   else if (rest_path)
+   else if ((remote || !warn_no_endpoint) && rest_path)
       resp = cli_v1_send(remote, bearer, rest_verb, rest_path, body, timeout_ms, &status);
-   /* else: no first-class route (e.g. the fire-and-forget chat.graceful_cancel,
-    * which has no dispatch handler) — return NULL; callers already tolerate it. */
-   free(remote);
    free(bearer);
+   free(remote);
    free(body);
    return resp;
 }
 
-/* cli_v1_dispatch: like cli_v1_dispatch_local, but routes to a configured remote
- * /v1 endpoint when one is set (cli_v1_client_endpoint), falling back to the
- * co-located local UDS otherwise. Flows that must run against the SAME server that
- * will STORE the result — e.g. `agent setup` (codex-auth.json + the server vault) —
- * use this, since on a thin-client deployment that server is the remote, not a
- * local one. */
+cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
+{
+   return cli_v1_dispatch_impl(req, timeout_ms, 1);
+}
+
 cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms)
 {
-   if (!req)
-      return NULL;
-   cJSON *mj = cJSON_GetObjectItemCaseSensitive(req, "method");
-   const char *method = (cJSON_IsString(mj) && mj->valuestring) ? mj->valuestring : NULL;
-   if (!method)
-      return NULL;
-   if (timeout_ms <= 0)
-      timeout_ms = CLIENT_DEFAULT_TIMEOUT_MS;
-
-   const char *async_verb = NULL;
-   const char *async_path = cli_v1_async_route_for_method(method, &async_verb);
-   const char *rest_verb = NULL;
-   const char *rest_path = NULL;
-   char pathid_buf[1100];
-   if (!async_path)
-      rest_path = cli_v1_pathid_build(method, req, pathid_buf, sizeof(pathid_buf), &rest_verb);
-   if (!async_path && !rest_path)
-      rest_path = cli_v1_route_for_method(method, &rest_verb);
-
-   char *body = cJSON_PrintUnformatted(req);
-   if (!body)
-      return NULL;
-   char *remote = cli_v1_client_endpoint();
-   char *bearer = remote ? cli_v1_client_bearer() : NULL;
-   cJSON *resp = NULL;
-   int status = 0;
-   if (async_path)
-      resp = cli_v1_run_and_poll(remote, bearer, async_verb, async_path, body, timeout_ms);
-   else if (rest_path)
-      resp = cli_v1_send(remote, bearer, rest_verb, rest_path, body, timeout_ms, &status);
-   free(bearer);
-   free(remote);
-   free(body);
-   return resp;
+   return cli_v1_dispatch_impl(req, timeout_ms, 0);
 }
 
 /* Finish one parsed /v1 response. Keeping ownership, classification, rendering,
@@ -2442,6 +2424,8 @@ int cli_v1_forward(const char *socket_path, const cli_v1_route_t *route, int jso
             if (!queue_full || attempt == max_retries)
                break;
          }
+         else if (http_status >= 200 && http_status < 500)
+            break;
          if (attempt < max_retries)
             cli_v1_sleep_ms(retry_delays_ms[attempt]);
       }
@@ -2487,11 +2471,16 @@ int cli_v1_forward(const char *socket_path, const cli_v1_route_t *route, int jso
 
    if (resp == NULL)
    {
-      fprintf(stderr,
-              "aimee: '%s' could not reach the aimee-server /v1 endpoint (is the server "
-              "running? check aimee.api.client_endpoint / AIMEE_API_ENDPOINT for a remote "
-              "target).\n",
-              route->method);
+      if (http_status != 0)
+         fprintf(stderr,
+                 "aimee: '%s' received HTTP %d with invalid or truncated JSON from aimee-server.\n",
+                 route->method, http_status);
+      else
+         fprintf(stderr,
+                 "aimee: '%s' could not reach the aimee-server /v1 endpoint (is the server "
+                 "running? check aimee.api.client_endpoint / AIMEE_API_ENDPOINT for a remote "
+                 "target).\n",
+                 route->method);
       return -1;
    }
 

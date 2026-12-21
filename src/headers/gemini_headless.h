@@ -7,6 +7,14 @@
 
 typedef struct
 {
+   void (*on_text)(const char *delta, void *ctx);
+   void (*on_thinking)(const char *delta, void *ctx);
+   void (*on_keepalive)(void *ctx);
+   void *ctx;
+} gemini_headless_stream_cb_t;
+
+typedef struct
+{
    char session_id[128];
    char model[128];
    char *response;
@@ -20,17 +28,44 @@ typedef struct
    int prompt_tokens;
    int completion_tokens;
    int cached_tokens;
+   void (*on_text)(const char *delta, void *ctx);
+   void (*on_thinking)(const char *delta, void *ctx);
+   void *stream_ctx;
 } gemini_headless_state_t;
 
 void gemini_headless_state_free(gemini_headless_state_t *st);
 
-/* Parse one JSONL line emitted by `gemini -p ... --output-format stream-json`.
+/* Parse one JSONL line emitted by `agy -p ... --output-format stream-json`
+ * (also accepts legacy gemini-cli `type`-discriminated frames).
  * Returns 0 on recognized/ignored JSON event, -1 on malformed JSON. */
 int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st);
 
-/* Execute one turn via `gemini -p <prompt> --output-format stream-json`.
+/* Execute one turn via `agy -p <prompt> --output-format stream-json`.
  * Materializes Vault-sealed OAuth credentials into an ephemeral 0700 HOME
  * (scrubbed on exit) when auth_type is "gemini-oauth". Returns 0 on success. */
 int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out);
+
+/* Streaming variant: invokes `stream->on_text`, `stream->on_thinking`, and
+ * periodic `stream->on_keepalive` callbacks in real time as `agy` emits
+ * stream-json events. `stream` may be NULL. */
+int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                               const gemini_headless_stream_cb_t *stream, agent_result_t *out);
+
+/* Request that an active gemini_headless turn for (principal, session_id)
+ * yield cleanly at the next safe point so the caller (e.g. OpenCode) can
+ * ingest a newly queued user message and resume the saved agy conversation.
+ * Returns 1 if an active matching turn was signalled, 0 otherwise. */
+int gemini_headless_request_yield(const char *principal, const char *session_id,
+                                  const char *new_prompt);
+
+/* Inspect a POST /v1/memory/recall body for a UserPromptSubmit signal
+ * (`user_prompt_submit: true`) and trigger mid-turn yield when an active
+ * gemini_headless turn matches. When `yield_only: true`, writes a minimal 200
+ * JSON response and sets *handled_out = 1 so the caller skips full recall. */
+int gemini_headless_on_recall_request(const char *principal, const char *header_sid,
+                                      const char *body, char *resp, int cap, int *handled_out);
+
+/* Evict and clean up any cached agy resume home/conversation for a session. */
+void gemini_headless_clear_session(const char *principal, const char *session_id);
 
 #endif /* AIMEE_GEMINI_HEADLESS_H */

@@ -10,6 +10,8 @@
 #include "cli_dispatch_defs.h" /* cmd/verb -> method rows, served alongside it */
 #include "cli_marshal_defs.h"  /* which methods need no request body */
 #include "cli_argspec_defs.h"  /* how words after the command become fields */
+#include "server_native_tools.h"
+#include "server_native_runtime_helpers.h"
 #include "server_http.h"
 #include "server.h"         /* CAP_* / CAPS_* capability bits, server_capability_for_method */
 #include "server_conn_io.h" /* transport-aware fd I/O (native-TLS phase 1) */
@@ -1149,10 +1151,492 @@ int rh_server_forensics(const route_req_t *rq, char *resp, int cap)
  *
  * The body is the command's argument object, passed to its handler unchanged;
  * shaping it is the surface's job, not the handler's. */
+static int emit_for_model_cli_error(const char *method_id, int http_status, const char *err_msg,
+                                    char *resp, int cap)
+{
+   char group[96] = "";
+   char verb[96] = "";
+   if (method_id && method_id[0])
+   {
+      const char *dot = strchr(method_id, '.');
+      if (dot)
+      {
+         size_t gl = (size_t)(dot - method_id);
+         if (gl >= sizeof(group))
+            gl = sizeof(group) - 1;
+         memcpy(group, method_id, gl);
+         group[gl] = '\0';
+         snprintf(verb, sizeof(verb), "%s", dot + 1);
+      }
+      else
+      {
+         snprintf(group, sizeof(group), "%s", method_id);
+      }
+   }
+
+   cJSON *commands = cli_command_defs_to_json();
+   cJSON *dispatch = cli_dispatch_defs_to_json();
+   cJSON *req = cJSON_CreateObject();
+   int st = 502;
+   cJSON *proj = (commands && dispatch && req)
+                     ? server_native_tools_project(commands, dispatch, NULL, req,
+                                                   aimee_command_registry_generation(),
+                                                   server_capability_for_method, &st)
+                     : NULL;
+   cJSON *receipt = server_native_format_cli_error(
+       group, verb, err_msg, proj ? cJSON_GetObjectItemCaseSensitive(proj, "commands") : NULL);
+   cJSON_Delete(proj);
+   cJSON_Delete(req);
+   cJSON_Delete(dispatch);
+   cJSON_Delete(commands);
+   if (!receipt)
+      return err_json(resp, cap, http_status, err_msg);
+   char *wire = cJSON_PrintUnformatted(receipt);
+   cJSON_Delete(receipt);
+   if (!wire || (int)strlen(wire) >= cap)
+   {
+      free(wire);
+      return err_json(resp, cap, http_status, err_msg);
+   }
+   snprintf(resp, (size_t)cap, "%s", wire);
+   free(wire);
+   return http_status;
+}
+
+static int is_positive_int_str(const char *s)
+{
+   if (!s || !s[0])
+      return 0;
+   for (const char *p = s; *p; p++)
+   {
+      if (*p < '0' || *p > '9')
+         return 0;
+   }
+   return atoi(s) > 0;
+}
+
+/* Map CLI positional/flag `args` arrays (sent by aimee-native `aimee_cli`) onto
+ * the named JSON fields expected by built-in `rh_dispatch_op` handlers. Existing
+ * named fields on `req` always take precedence. */
+static void normalize_builtin_command_args(const char *method, cJSON *req)
+{
+   if (!method || !req || !cJSON_IsObject(req))
+      return;
+   cJSON *jargs = cJSON_GetObjectItemCaseSensitive(req, "args");
+   if (!cJSON_IsArray(jargs))
+      return;
+
+   const char *pos[32];
+   int npos = 0;
+   int n = cJSON_GetArraySize(jargs);
+   for (int i = 0; i < n; i++)
+   {
+      cJSON *item = cJSON_GetArrayItem(jargs, i);
+      if (!cJSON_IsString(item) || !item->valuestring)
+         continue;
+      const char *tok = item->valuestring;
+      if (strcmp(tok, "--project") == 0 && i + 1 < n)
+      {
+         cJSON *v = cJSON_GetArrayItem(jargs, ++i);
+         if (cJSON_IsString(v) && v->valuestring && v->valuestring[0] &&
+             !cJSON_GetObjectItemCaseSensitive(req, "project"))
+            cJSON_AddStringToObject(req, "project", v->valuestring);
+         continue;
+      }
+      if (strcmp(tok, "--scope") == 0 && i + 1 < n)
+      {
+         cJSON *v = cJSON_GetArrayItem(jargs, ++i);
+         if (cJSON_IsString(v) && v->valuestring && v->valuestring[0] &&
+             !cJSON_GetObjectItemCaseSensitive(req, "scope"))
+            cJSON_AddStringToObject(req, "scope", v->valuestring);
+         continue;
+      }
+      if (strcmp(tok, "--cwd") == 0 && i + 1 < n)
+      {
+         cJSON *v = cJSON_GetArrayItem(jargs, ++i);
+         if (cJSON_IsString(v) && v->valuestring && v->valuestring[0] &&
+             !cJSON_GetObjectItemCaseSensitive(req, "cwd"))
+            cJSON_AddStringToObject(req, "cwd", v->valuestring);
+         continue;
+      }
+      if (strcmp(tok, "--json") == 0)
+         continue;
+      if (tok[0] == '-' && tok[1] == '-')
+         continue;
+      if (npos < 32)
+         pos[npos++] = tok;
+   }
+
+   if (strcmp(method, "index.find") == 0)
+   {
+      if (npos >= 1 && !cJSON_GetObjectItemCaseSensitive(req, "identifier"))
+         cJSON_AddStringToObject(req, "identifier", pos[0]);
+   }
+   else if (strcmp(method, "index.find_callers") == 0 || strcmp(method, "index.find_callees") == 0)
+   {
+      if (npos >= 1 && !cJSON_GetObjectItemCaseSensitive(req, "symbol"))
+         cJSON_AddStringToObject(req, "symbol", pos[0]);
+   }
+   else if (strcmp(method, "index.structure") == 0 || strcmp(method, "index.blast_radius") == 0)
+   {
+      if (npos >= 2 && !cJSON_GetObjectItemCaseSensitive(req, "project") &&
+          !cJSON_GetObjectItemCaseSensitive(req, "file_path"))
+      {
+         cJSON_AddStringToObject(req, "project", pos[0]);
+         cJSON_AddStringToObject(req, "file_path", pos[1]);
+      }
+      else if (npos >= 1 && !cJSON_GetObjectItemCaseSensitive(req, "file_path"))
+      {
+         cJSON_AddStringToObject(req, "file_path", pos[0]);
+      }
+   }
+   else if (strcmp(method, "index.span") == 0)
+   {
+      int fi = 0;
+      if (npos >= 2 && !is_positive_int_str(pos[1]) &&
+          !cJSON_GetObjectItemCaseSensitive(req, "project"))
+      {
+         cJSON_AddStringToObject(req, "project", pos[0]);
+         fi = 1;
+      }
+      if (fi < npos && !cJSON_GetObjectItemCaseSensitive(req, "file_path"))
+         cJSON_AddStringToObject(req, "file_path", pos[fi]);
+      if (fi + 1 < npos && is_positive_int_str(pos[fi + 1]) &&
+          !cJSON_GetObjectItemCaseSensitive(req, "line_start"))
+         cJSON_AddNumberToObject(req, "line_start", atoi(pos[fi + 1]));
+      if (fi + 2 < npos && is_positive_int_str(pos[fi + 2]) &&
+          !cJSON_GetObjectItemCaseSensitive(req, "line_end"))
+         cJSON_AddNumberToObject(req, "line_end", atoi(pos[fi + 2]));
+   }
+   else if (strcmp(method, "index.hybrid") == 0)
+   {
+      if (npos > 1 && !cJSON_GetObjectItemCaseSensitive(req, "queries"))
+      {
+         cJSON *arr = cJSON_AddArrayToObject(req, "queries");
+         if (arr)
+         {
+            for (int i = 0; i < npos; i++)
+               cJSON_AddItemToArray(arr, cJSON_CreateString(pos[i]));
+         }
+         cJSON_DeleteItemFromObjectCaseSensitive(req, "query");
+      }
+      else if (npos == 1 && !cJSON_GetObjectItemCaseSensitive(req, "query"))
+      {
+         cJSON_AddStringToObject(req, "query", pos[0]);
+      }
+   }
+   else if (strcmp(method, "delegate.status") == 0)
+   {
+      if (npos == 1 && is_positive_int_str(pos[0]) &&
+          !cJSON_GetObjectItemCaseSensitive(req, "job_id"))
+      {
+         cJSON_AddNumberToObject(req, "job_id", atoi(pos[0]));
+      }
+      else if (npos > 1 && !cJSON_GetObjectItemCaseSensitive(req, "job_ids"))
+      {
+         cJSON *arr = cJSON_AddArrayToObject(req, "job_ids");
+         if (arr)
+         {
+            for (int i = 0; i < npos; i++)
+            {
+               if (is_positive_int_str(pos[i]))
+                  cJSON_AddItemToArray(arr, cJSON_CreateNumber(atoi(pos[i])));
+            }
+         }
+      }
+   }
+   else if (strcmp(method, "help.get") == 0)
+   {
+      if (!cJSON_GetObjectItemCaseSensitive(req, "arguments"))
+      {
+         cJSON *hargs = cJSON_AddObjectToObject(req, "arguments");
+         if (hargs && npos > 0)
+         {
+            char topic[256] = "";
+            size_t off = 0;
+            for (int i = 0; i < npos && off + 2 < sizeof(topic); i++)
+            {
+               int w = snprintf(topic + off, sizeof(topic) - off, "%s%s", i ? " " : "", pos[i]);
+               if (w > 0)
+                  off += (size_t)w < sizeof(topic) - off ? (size_t)w : sizeof(topic) - off - 1;
+            }
+            cJSON_AddStringToObject(hargs, "topic", topic);
+         }
+      }
+   }
+
+   cJSON_DeleteItemFromObjectCaseSensitive(req, "args");
+}
+
+/* Match a short repo/project name (e.g. "aimee" or "project-zenogias") or a
+ * remote client cwd (e.g. "/home/user/dev/aimee/.aimee/worktrees/<id>/main")
+ * to a unique registered index project name (e.g. "rakuensoftware/aimee"). */
+static int match_unique_index_project_json(const char *cand, const cJSON *projects, char *out,
+                                           size_t out_cap)
+{
+   if (!cand || !cand[0] || !cJSON_IsArray(projects) || !out || out_cap == 0)
+      return -1;
+   /* 1. Exact project name match always wins. */
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, projects)
+   {
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (cJSON_IsString(jn) && jn->valuestring && strcmp(jn->valuestring, cand) == 0)
+      {
+         snprintf(out, out_cap, "%s", jn->valuestring);
+         return 0;
+      }
+   }
+   /* 2. Unique "/<cand>" repo-suffix match (case-insensitive). */
+   size_t clen = strlen(cand);
+   const char *matched_name = NULL;
+   int matches = 0;
+   cJSON_ArrayForEach(item, projects)
+   {
+      const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+      if (!cJSON_IsString(jn) || !jn->valuestring || !jn->valuestring[0])
+         continue;
+      const char *name = jn->valuestring;
+      const char *slash = strrchr(name, '/');
+      const char *repo = slash ? slash + 1 : name;
+      if (strlen(repo) == clen && strcasecmp(repo, cand) == 0)
+      {
+         matched_name = name;
+         matches++;
+      }
+   }
+   if (matches == 1 && matched_name)
+   {
+      snprintf(out, out_cap, "%s", matched_name);
+      return 0;
+   }
+   return -1;
+}
+
+static pthread_mutex_t g_index_projects_cache_mu = PTHREAD_MUTEX_INITIALIZER;
+static cJSON *g_index_projects_cache = NULL;
+static time_t g_index_projects_cache_at = 0;
+
+static cJSON *get_cached_index_projects(void)
+{
+   time_t now = time(NULL);
+   pthread_mutex_lock(&g_index_projects_cache_mu);
+   if (g_index_projects_cache && now - g_index_projects_cache_at < 60)
+   {
+      cJSON *copy = cJSON_Duplicate(g_index_projects_cache, 1);
+      pthread_mutex_unlock(&g_index_projects_cache_mu);
+      return copy;
+   }
+   pthread_mutex_unlock(&g_index_projects_cache_mu);
+
+   char *list_buf = malloc(SHTTP_RESP_MAX);
+   if (!list_buf)
+      return NULL;
+   list_buf[0] = '\0';
+   static const char list_req[] = "{\"method\":\"index.list\"}";
+   int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
+                          g_rpc_conn_caps);
+   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
+   free(list_buf);
+   cJSON *projects =
+       list_resp ? cJSON_DetachItemFromObjectCaseSensitive(list_resp, "projects") : NULL;
+   cJSON_Delete(list_resp);
+   if (!cJSON_IsArray(projects) || cJSON_GetArraySize(projects) <= 0)
+   {
+      cJSON_Delete(projects);
+      return NULL;
+   }
+
+   pthread_mutex_lock(&g_index_projects_cache_mu);
+   cJSON_Delete(g_index_projects_cache);
+   g_index_projects_cache = cJSON_Duplicate(projects, 1);
+   g_index_projects_cache_at = time(NULL);
+   pthread_mutex_unlock(&g_index_projects_cache_mu);
+   return projects;
+}
+
+static void resolve_builtin_index_project(cJSON *req)
+{
+   if (!req || !cJSON_IsObject(req))
+      return;
+   const cJSON *jproj = cJSON_GetObjectItemCaseSensitive(req, "project");
+   const cJSON *jcwd = cJSON_GetObjectItemCaseSensitive(req, "cwd");
+   const char *proj = (cJSON_IsString(jproj) && jproj->valuestring) ? jproj->valuestring : "";
+   const char *cwd = (cJSON_IsString(jcwd) && jcwd->valuestring) ? jcwd->valuestring : "";
+   if (!proj[0] && !cwd[0])
+      return;
+
+   cJSON *projects = get_cached_index_projects();
+   if (!projects)
+      return;
+
+   char resolved[MAX_PATH_LEN] = "";
+   if (proj[0] && match_unique_index_project_json(proj, projects, resolved, sizeof(resolved)) == 0)
+   {
+      if (strcmp(proj, resolved) != 0)
+         cJSON_ReplaceItemInObjectCaseSensitive(req, "project", cJSON_CreateString(resolved));
+      cJSON_Delete(projects);
+      return;
+   }
+
+   /* Walk cwd components from leaf to root so worktree paths like
+    * /home/user/dev/aimee/.aimee/worktrees/<id>/main match "rakuensoftware/aimee". */
+   if (cwd[0])
+   {
+      char pathbuf[MAX_PATH_LEN];
+      snprintf(pathbuf, sizeof(pathbuf), "%s", cwd);
+      /* Strip "/.aimee/worktrees/..." if present so the repo directory is the leaf. */
+      char *wt = strstr(pathbuf, "/.aimee/worktrees/");
+      if (wt)
+         *wt = '\0';
+      size_t plen = strlen(pathbuf);
+      while (plen > 1 && pathbuf[plen - 1] == '/')
+         pathbuf[--plen] = '\0';
+      while (plen > 0)
+      {
+         char *slash = strrchr(pathbuf, '/');
+         const char *seg = slash ? slash + 1 : pathbuf;
+         if (seg[0] &&
+             match_unique_index_project_json(seg, projects, resolved, sizeof(resolved)) == 0)
+         {
+            cJSON_DeleteItemFromObjectCaseSensitive(req, "project");
+            cJSON_AddStringToObject(req, "project", resolved);
+            cJSON_Delete(projects);
+            return;
+         }
+         if (!slash)
+            break;
+         *slash = '\0';
+         plen = (size_t)(slash - pathbuf);
+      }
+   }
+   cJSON_Delete(projects);
+}
+
+/* Fallback for built-in synchronous dispatch-backed commands (`g_v1_routes` rows
+ * routed via `rh_dispatch_op`, such as `index.find`, `index.structure`, `index.span`,
+ * `index.hybrid`, `index.find_callers`, `index.blast_radius`, `delegate.status`,
+ * `help.get`). Returns HTTP status >= 200 when handled, or -1 if not a built-in op. */
+static int invoke_builtin_command(const char *method, const cJSON *args, int for_model,
+                                  int max_result_tokens, char *resp, int cap)
+{
+   const http_route_t *matched = NULL;
+   for (int i = 0; g_v1_routes[i].verb; i++)
+   {
+      const http_route_t *e = &g_v1_routes[i];
+      if (e->kind == RM_EXACT && e->handler == rh_dispatch_op && e->op &&
+          strcmp(e->op, method) == 0)
+      {
+         matched = e;
+         break;
+      }
+   }
+   if (!matched)
+      return -1;
+
+   uint32_t need = matched->caps ? matched->caps : server_capability_for_method(method);
+   if (need && (g_rpc_conn_caps & need) != need)
+      return for_model ? emit_for_model_cli_error(method, 403, "forbidden", resp, cap)
+                       : err_json(resp, cap, 403, "forbidden");
+
+   cJSON *req = (args && cJSON_IsObject(args)) ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+   if (!req)
+      return err_json(resp, cap, 500, "out of memory");
+   normalize_builtin_command_args(method, req);
+   if (strncmp(method, "index.", 6) == 0)
+      resolve_builtin_index_project(req);
+   cJSON_DeleteItemFromObjectCaseSensitive(req, "method");
+   cJSON_AddStringToObject(req, "method", method);
+
+   char *line = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!line)
+      return err_json(resp, cap, 500, "out of memory");
+
+   char *rpc_buf = malloc(SHTTP_RESP_MAX);
+   if (!rpc_buf)
+   {
+      free(line);
+      return err_json(resp, cap, 500, "out of memory");
+   }
+   rpc_buf[0] = '\0';
+   int rc = loopback_rpc(line, (int)strlen(line), rpc_buf, SHTTP_RESP_MAX, g_rpc_conn_caps);
+   free(line);
+
+   cJSON *parsed = rpc_buf[0] ? cJSON_Parse(rpc_buf) : NULL;
+   free(rpc_buf);
+   if (!parsed)
+      return for_model
+                 ? emit_for_model_cli_error(method, rc >= 400 ? rc : 502,
+                                            "built-in command returned invalid response", resp, cap)
+                 : err_json(resp, cap, rc >= 400 ? rc : 502,
+                            "built-in command returned invalid response");
+
+   const cJSON *jst = cJSON_GetObjectItemCaseSensitive(parsed, "status");
+   int is_err = (rc >= 400) || (cJSON_IsString(jst) && strcmp(jst->valuestring, "error") == 0);
+   if (is_err)
+   {
+      const cJSON *jmsg = cJSON_GetObjectItemCaseSensitive(parsed, "message");
+      if (!cJSON_IsString(jmsg))
+         jmsg = cJSON_GetObjectItemCaseSensitive(parsed, "error");
+      const char *msg = (cJSON_IsString(jmsg) && jmsg->valuestring && jmsg->valuestring[0])
+                            ? jmsg->valuestring
+                            : "built-in command failed";
+      int st = rc >= 400 ? rc : 400;
+      int out_rc = for_model ? emit_for_model_cli_error(method, st, msg, resp, cap)
+                             : err_json(resp, cap, st, msg);
+      cJSON_Delete(parsed);
+      return out_rc;
+   }
+
+   int truncated = 0;
+   if (for_model)
+   {
+      cJSON *shaped = server_native_shape_tool_output(parsed, max_result_tokens, &truncated);
+      cJSON_Delete(parsed);
+      parsed = shaped;
+      if (!parsed)
+         return err_json(resp, cap, 500, "out of memory");
+   }
+
+   cJSON *root = cJSON_CreateObject();
+   if (!root)
+   {
+      cJSON_Delete(parsed);
+      return err_json(resp, cap, 500, "out of memory");
+   }
+   cJSON_AddStringToObject(root, "status", "ok");
+   if (for_model)
+      cJSON_AddBoolToObject(root, "truncated", truncated);
+   cJSON_AddItemToObject(root, "result", parsed);
+   return emit(resp, cap, root);
+}
+
 int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
 {
    if (!rq->id || !rq->id[0])
       return err_json(resp, cap, 400, "missing command method");
+
+   cJSON *args = NULL;
+   int for_model = 0;
+   int max_result_tokens = AIMEE_NATIVE_RESULT_DEFAULT_MAX_TOKENS;
+   if (rq->body && rq->body_len > 0)
+   {
+      args = cJSON_ParseWithLength(rq->body, (size_t)rq->body_len);
+      if (!args)
+         return err_json(resp, cap, 400, "invalid JSON body");
+      if (cJSON_IsObject(args))
+      {
+         cJSON *jfm = cJSON_GetObjectItemCaseSensitive(args, "for_model");
+         if (cJSON_IsTrue(jfm))
+            for_model = 1;
+         cJSON *jmt = cJSON_GetObjectItemCaseSensitive(args, "max_result_tokens");
+         if (cJSON_IsNumber(jmt) && jmt->valuedouble >= 16.0 && jmt->valuedouble <= 8192.0)
+            max_result_tokens = (int)jmt->valuedouble;
+         cJSON_DeleteItemFromObjectCaseSensitive(args, "for_model");
+         cJSON_DeleteItemFromObjectCaseSensitive(args, "max_result_tokens");
+      }
+   }
 
    /* A plugin instance may have attached since the last refresh; converge before
     * deciding a command does not exist. */
@@ -1160,16 +1644,21 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
 
    const aimee_command_t *cmd = aimee_command_find_method(rq->id);
    if (!cmd || !cmd->fn)
-      return err_json(resp, cap, 404, "no such command");
-   if (!(cmd->surfaces & AIMEE_SURFACE_RPC))
-      return err_json(resp, cap, 404, "command is not on the RPC surface");
-
-   cJSON *args = NULL;
-   if (rq->body && rq->body_len > 0)
    {
-      args = cJSON_ParseWithLength(rq->body, (size_t)rq->body_len);
-      if (!args)
-         return err_json(resp, cap, 400, "invalid JSON body");
+      int builtin_rc =
+          invoke_builtin_command(rq->id, args, for_model, max_result_tokens, resp, cap);
+      cJSON_Delete(args);
+      if (builtin_rc >= 0)
+         return builtin_rc;
+      return for_model ? emit_for_model_cli_error(rq->id, 404, "no such command", resp, cap)
+                       : err_json(resp, cap, 404, "no such command");
+   }
+   if (!(cmd->surfaces & AIMEE_SURFACE_RPC))
+   {
+      cJSON_Delete(args);
+      return for_model ? emit_for_model_cli_error(rq->id, 404, "command is not on the RPC surface",
+                                                  resp, cap)
+                       : err_json(resp, cap, 404, "command is not on the RPC surface");
    }
 
    const char *account = server_request_account();
@@ -1193,7 +1682,18 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
       result = cmd->fn(args, cmd->ud);
    cJSON_Delete(args);
    if (!result)
-      return err_json(resp, cap, 502, "command handler failed");
+      return for_model ? emit_for_model_cli_error(rq->id, 502, "command handler failed", resp, cap)
+                       : err_json(resp, cap, 502, "command handler failed");
+
+   int truncated = 0;
+   if (for_model)
+   {
+      cJSON *shaped = server_native_shape_tool_output(result, max_result_tokens, &truncated);
+      cJSON_Delete(result);
+      result = shaped;
+      if (!result)
+         return err_json(resp, cap, 500, "out of memory");
+   }
 
    cJSON *root = cJSON_CreateObject();
    if (!root)
@@ -1202,6 +1702,8 @@ int rh_command_invoke(const route_req_t *rq, char *resp, int cap)
       return err_json(resp, cap, 500, "out of memory");
    }
    cJSON_AddStringToObject(root, "status", "ok");
+   if (for_model)
+      cJSON_AddBoolToObject(root, "truncated", truncated);
    cJSON_AddItemToObject(root, "result", result);
    return emit(resp, cap, root);
 }
@@ -1331,6 +1833,66 @@ int rh_cli_manifest(const route_req_t *rq, char *resp, int cap)
    cJSON_Delete(root);
    if (n <= 0 || n >= cap)
       return err_json(resp, cap, 500, "cli manifest too large");
+   return 200;
+}
+
+/* POST /v1/native/tools -- export a 16k-budgeted, CLI-surface Native Tool Bank
+ * for aimee-native model plugins (Radiance + vLLM). No MCP dependency: derives
+ * directly from cli_command_defs, cli_dispatch_defs, command_registry.h, and
+ * server_capability_for_method(). */
+int rh_native_tools(const route_req_t *rq, char *resp, int cap)
+{
+   cJSON *body = rq->body ? cJSON_Parse(rq->body) : NULL;
+   if (!cJSON_IsObject(body))
+   {
+      cJSON_Delete(body);
+      return err_json(resp, cap, 400, "native tools requires a JSON object");
+   }
+
+   aimee_module_commands_refresh(2000);
+   cJSON *commands = cli_command_defs_to_json();
+   cJSON *dispatch = cli_dispatch_defs_to_json();
+   cJSON *reg_cmds = cJSON_CreateArray();
+   if (reg_cmds)
+   {
+      for (size_t i = 0; i < aimee_command_count(); i++)
+      {
+         const aimee_command_t *c = aimee_command_at(i);
+         if (!c || !(c->surfaces & AIMEE_SURFACE_CLI))
+            continue;
+         cJSON *row = cJSON_CreateObject();
+         if (!row)
+            continue;
+         cJSON_AddStringToObject(row, "group", c->group ? c->group : "");
+         cJSON_AddStringToObject(row, "verb", c->verb ? c->verb : "");
+         if (c->summary && c->summary[0])
+            cJSON_AddStringToObject(row, "summary", c->summary);
+         cJSON_AddItemToArray(reg_cmds, row);
+      }
+   }
+
+   int status = 502;
+   cJSON *out = server_native_tools_project(commands, dispatch, reg_cmds, body,
+                                            aimee_command_registry_generation(),
+                                            server_capability_for_method, &status);
+   cJSON_Delete(body);
+   cJSON_Delete(commands);
+   cJSON_Delete(dispatch);
+   cJSON_Delete(reg_cmds);
+
+   if (!out)
+      return err_json(resp, cap, status == 400 ? 400 : 502,
+                      status == 400 ? "invalid native tools request" : "native tools unavailable");
+
+   char *wire = cJSON_PrintUnformatted(out);
+   cJSON_Delete(out);
+   if (!wire || (int)strlen(wire) >= cap)
+   {
+      free(wire);
+      return err_json(resp, cap, 502, "native tools response too large");
+   }
+   snprintf(resp, (size_t)cap, "%s", wire);
+   free(wire);
    return 200;
 }
 

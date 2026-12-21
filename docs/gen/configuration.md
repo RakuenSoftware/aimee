@@ -281,7 +281,7 @@ Scalar keys read directly from the config root (not via the CLI allowlist above)
 
 ## Environment variables
 
-The binaries read 264 `AIMEE_*` environment variables (scanned from native accessors in `src/` and `os.Getenv`/`os.LookupEnv` in Go services, excluding test files and fixtures, plus the generic first-boot credential inputs). Depending on the setting, these variables either override config-store values or provide fallbacks when no explicit config value is present. Module-activation variables use fallback semantics; deployment and runtime wiring variables commonly override stored values. A credential may enter through an environment variable only as first-boot transport (for example, a Kubernetes Secret): startup seals it into Vault, scrubs the environment, verifies custody, and fails closed before any long-lived service starts. Credentials are never runtime environment or config-file storage.
+The binaries read 269 `AIMEE_*` environment variables (scanned from native accessors in `src/` and `os.Getenv`/`os.LookupEnv` in Go services, excluding test files and fixtures, plus the generic first-boot credential inputs). Depending on the setting, these variables either override config-store values or provide fallbacks when no explicit config value is present. Module-activation variables use fallback semantics; deployment and runtime wiring variables commonly override stored values. A credential may enter through an environment variable only as first-boot transport (for example, a Kubernetes Secret): startup seals it into Vault, scrubs the environment, verifies custody, and fails closed before any long-lived service starts. Credentials are never runtime environment or config-file storage.
 
 ### Paths & assets
 
@@ -289,7 +289,6 @@ The binaries read 264 `AIMEE_*` environment variables (scanned from native acces
 |----------|-------------|
 | `AIMEE_BUNDLED_SKILLS_DIR` | Override directory for the bundled skills. |
 | `AIMEE_CAPTURE_DIR` | Directory for best-effort event-bus capture sessions. Defaults to `AIMEE_HOME`; capture failure is exposed in health and recorded in the WORM ledger. |
-| `AIMEE_FORENSICS_DIR` | Directory for shutdown-forensics dumps. |
 | `AIMEE_GUARDRAILS_PATH` | Path to the guardrails policy file. |
 | `AIMEE_HARNESS_MEMORY_SCOPES` | Path to the agent memory-surface registry config (default `<AIMEE_HOME>/harness_memory_scopes.conf`). Each `client:projects_root:memory_seg` line adds a new agent or overrides a built-in's paths for memory-write interception (writes are redirected into aimee's db1). |
 | `AIMEE_HOME` | Root of the per-user config and runtime-asset store (`aimee.yaml`, workflows, keys). DB1 is PostgreSQL and lives outside this directory. |
@@ -541,7 +540,6 @@ The binaries read 264 `AIMEE_*` environment variables (scanned from native acces
 | Variable | Description |
 |----------|-------------|
 | `AIMEE_ANTIPATTERNS_BYPASS` | Bypass the guardrail antipattern checks. |
-| `AIMEE_LOG_LEVEL` | Log level: `error` | `warn` | `info` | `debug`. |
 | `AIMEE_TEST_PG_URL` | PostgreSQL URL used only by live test harnesses. |
 | `AIMEE_WITNESS_CADENCE_TEST_S` | Test-only override that shortens witness checkpoint and verification cadence. |
 | `AIMEE_WITNESS_HARNESS_ROLE` | Restricted PostgreSQL role used by the witness live harness. |
@@ -563,7 +561,7 @@ The binaries read 264 `AIMEE_*` environment variables (scanned from native acces
 
 > These are read by the code but have no description yet: the generator surfaces them so the reference can't silently fall behind.
 
-`AIMEE_ARTIFACT_APPROVAL_MANIFEST`, `AIMEE_ARTIFACT_APPROVAL_PUBLIC_KEY`, `AIMEE_ARTIFACT_TRUST_MODE`, `AIMEE_AUDIT_RECOVERY_EPOCH`, `AIMEE_AUDIT_WORM_EMERGENCY_DISABLE`, `AIMEE_AUTONOMY_KILL_SWITCH`, `AIMEE_BENCHMARK_HARDWARE_PROFILE`, `AIMEE_CAPTURE_MAX_BYTES`, `AIMEE_CLI_PATH`, `AIMEE_CONFIGURE_CLIENT_INTEGRATIONS_ONLY`, `AIMEE_DELEGATE_EGRESS_BIN`, `AIMEE_DELEGATE_RUNTIME_PATHS`, `AIMEE_EFFECT_CONTRACT_MODE`, `AIMEE_ENVIRONMENT`, `AIMEE_EXPLORATION_ENFORCE`, `AIMEE_EXPLORATION_EXPERIMENT`, `AIMEE_FORGE_SERVICE_SOCKET`, `AIMEE_FORGE_SERVICE_URL`, `AIMEE_GIT_AUTHOR_EMAIL`, `AIMEE_GIT_AUTHOR_NAME`, `AIMEE_HOOK_IDENTITY_MODE`, `AIMEE_HOOK_TRANSPORT`, `AIMEE_IR_CAPTURE_PHASE_DIAGNOSTIC`, `AIMEE_KB_OBSERVABILITY_BEARER_TOKEN_FILE`, `AIMEE_KB_OBSERVABILITY_LISTEN`, `AIMEE_KB_OBSERVABILITY_TLS_CERTIFICATE`, `AIMEE_KB_OBSERVABILITY_TLS_CLIENT_CA`, `AIMEE_KB_OBSERVABILITY_TLS_KEY`, `AIMEE_MCP_PLUGIN_ARGV`, `AIMEE_MCP_PLUGIN_CWD`, `AIMEE_MCP_PLUGIN_PERMISSION`, `AIMEE_MCP_TOOLS_WATCH_SECONDS`, `AIMEE_MCP_TOOL_ALLOWLIST`, `AIMEE_MCP_TOOL_PROSE`, `AIMEE_MEMORY_RECEIPT_RETENTION`, `AIMEE_MODEL_SERVICES_ENABLED`, `AIMEE_MODULE_BUS_SOCKET`, `AIMEE_MODULE_POLICY_DIR`, `AIMEE_MODULE_RUNTIME_BIN`, `AIMEE_NATIVE_CLI`, `AIMEE_OAUTH_REDIRECT_BASE`, `AIMEE_OBSERVABILITY_ALLOW_INSECURE_OTLP`, `AIMEE_OBSERVABILITY_BEARER_TOKEN_FILE`, `AIMEE_OBSERVABILITY_LISTEN`, `AIMEE_OBSERVABILITY_TLS_CERTIFICATE`, `AIMEE_OBSERVABILITY_TLS_CLIENT_CA`, `AIMEE_OBSERVABILITY_TLS_KEY`, `AIMEE_PROXY_TOKEN`, `AIMEE_SESSION_HISTORY_TIMINGS`, `AIMEE_SESSION_WORKTREE_BASE`, `AIMEE_SKILL_APPROVAL_MANIFEST`, `AIMEE_SKILL_APPROVAL_PUBLIC_KEY`, `AIMEE_TEST_MEMORY_PLACEMENT`, `AIMEE_TEST_MODULE_BIN`, `AIMEE_TEST_STORE_REQUIRED`, `AIMEE_UNVERIFIED_PROJECT_SKILLS`, `AIMEE_VERSION`, `AIMEE_WEBCHAT_PAM_SERVICE`, `AIMEE_WFE_RUNNER_SOCKET`, `AIMEE_WFE_RUNNER_URL`, `AIMEE_WIZARD_APPLIANCE`, `AIMEE_WORM_PATH`, `AIMEE_WORM_POSTGRES_URL`
+`AIMEE_ARTIFACT_APPROVAL_MANIFEST`, `AIMEE_ARTIFACT_APPROVAL_PUBLIC_KEY`, `AIMEE_ARTIFACT_TRUST_MODE`, `AIMEE_AUDIT_RECOVERY_EPOCH`, `AIMEE_AUDIT_WORM_EMERGENCY_DISABLE`, `AIMEE_AUTONOMY_KILL_SWITCH`, `AIMEE_BENCHMARK_HARDWARE_PROFILE`, `AIMEE_CAPTURE_AMOD`, `AIMEE_CAPTURE_MAX_BYTES`, `AIMEE_CLI_PATH`, `AIMEE_CONFIGURE_CLIENT_INTEGRATIONS_ONLY`, `AIMEE_DELEGATE_EGRESS_BIN`, `AIMEE_DELEGATE_RUNTIME_PATHS`, `AIMEE_DEPLOYMENT_PROFILE`, `AIMEE_EFFECT_CONTRACT_MODE`, `AIMEE_ENVIRONMENT`, `AIMEE_EXPLORATION_ENFORCE`, `AIMEE_EXPLORATION_EXPERIMENT`, `AIMEE_FORGE_SERVICE_SOCKET`, `AIMEE_FORGE_SERVICE_URL`, `AIMEE_GIT_AUTHOR_EMAIL`, `AIMEE_GIT_AUTHOR_NAME`, `AIMEE_HOOK_IDENTITY_MODE`, `AIMEE_HOOK_TRANSPORT`, `AIMEE_IR_CAPTURE_PHASE_DIAGNOSTIC`, `AIMEE_KB_OBSERVABILITY_BEARER_TOKEN_FILE`, `AIMEE_KB_OBSERVABILITY_LISTEN`, `AIMEE_KB_OBSERVABILITY_TLS_CERTIFICATE`, `AIMEE_KB_OBSERVABILITY_TLS_CLIENT_CA`, `AIMEE_KB_OBSERVABILITY_TLS_KEY`, `AIMEE_MCP_PLUGIN_ARGV`, `AIMEE_MCP_PLUGIN_CWD`, `AIMEE_MCP_PLUGIN_PERMISSION`, `AIMEE_MCP_TOOLS_WATCH_SECONDS`, `AIMEE_MCP_TOOL_ALLOWLIST`, `AIMEE_MCP_TOOL_PROSE`, `AIMEE_MEMORY_RECEIPT_RETENTION`, `AIMEE_MODEL_SERVICES_ENABLED`, `AIMEE_MODULE_BUS_SOCKET`, `AIMEE_MODULE_POLICY_DIR`, `AIMEE_MODULE_RUNTIME_BIN`, `AIMEE_NATIVE_CLI`, `AIMEE_NO_PROXY_RUNNER`, `AIMEE_OAUTH_REDIRECT_BASE`, `AIMEE_OBSERVABILITY_ALLOW_INSECURE_OTLP`, `AIMEE_OBSERVABILITY_BEARER_TOKEN_FILE`, `AIMEE_OBSERVABILITY_LISTEN`, `AIMEE_OBSERVABILITY_TLS_CERTIFICATE`, `AIMEE_OBSERVABILITY_TLS_CLIENT_CA`, `AIMEE_OBSERVABILITY_TLS_KEY`, `AIMEE_PROXY_TOKEN`, `AIMEE_SESSION_HISTORY_TIMINGS`, `AIMEE_SESSION_WORKTREE_BASE`, `AIMEE_SKILL_APPROVAL_MANIFEST`, `AIMEE_SKILL_APPROVAL_PUBLIC_KEY`, `AIMEE_TEST_MEMORY_PLACEMENT`, `AIMEE_TEST_MODULE_BIN`, `AIMEE_TEST_STORE_REQUIRED`, `AIMEE_UNVERIFIED_PROJECT_SKILLS`, `AIMEE_UPSTREAM_URL`, `AIMEE_VERSION`, `AIMEE_WEBCHAT_PAM_SERVICE`, `AIMEE_WEB_BASE_PATH`, `AIMEE_WEB_BIND`, `AIMEE_WEB_NO_TLS`, `AIMEE_WFE_RUNNER_SOCKET`, `AIMEE_WFE_RUNNER_URL`, `AIMEE_WIZARD_APPLIANCE`, `AIMEE_WORM_PATH`, `AIMEE_WORM_POSTGRES_URL`
 
 ## External & provider environment
 
@@ -613,6 +611,7 @@ Standard and third-party environment variables aimee honors (scanned non-`AIMEE_
 | `CODEX_HOME` | Codex home directory (Codex-frontend integration). |
 | `CODEX_SANDBOX` | Codex sandbox mode. |
 | `CODEX_THREAD_ID` | Codex conversation/thread id. |
+| `OPENCODE_CONFIG_CONTENT` | Inline OpenCode JSON configuration merged by `aimee launch --gateway -- opencode` to register the local proxy provider. |
 
 ## Workflow engine
 
@@ -746,6 +745,7 @@ Beyond the config store, aimee reads a few standalone JSON/policy files (paths u
 | `model` | Model name. |
 | `models` | Provider-general registration: the models to expand into individual routable agents. Omit to expand every routable model the catalog lists. |
 | `name` | Agent identifier. |
+| `native_memory` | Use Aimee native memory (prioritizing persona/role in the native bank and omitting them from prompts). |
 | `network` | Network mode (backend sandbox). |
 | `networks` | Allowed networks. |
 | `personas` | Personas this agent may be dispatched AS (engineer, architect, …); `"all"` or omitted = every persona. |
@@ -755,6 +755,7 @@ Beyond the config store, aimee reads a few standalone JSON/policy files (paths u
 | `price_out_per_mtok` | Output price, USD per million tokens. Overrides the catalog price. |
 | `primary_only` | Restrict this agent to primary sessions; do not use it for delegates. |
 | `provider` | Provider name. |
+| `reasoning_effort` | Default reasoning effort when a request omits effort (none, minimal, low, medium, high, xhigh, max). |
 | `recommended_sampling` | Provider-recommended sampling parameters. |
 | `reconnect_delay` | Delay between reconnects (ms). |
 | `registration` | Name of the provider registration this agent was expanded from. Set automatically; used to prefer same-provider peers during fallback. |

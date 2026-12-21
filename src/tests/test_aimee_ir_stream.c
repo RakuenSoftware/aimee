@@ -237,6 +237,48 @@ int main(void)
       cJSON_Delete(c4);
    }
 
+   /* Tool calls without an explicit `index` (e.g. Radiance streaming chunks)
+    * default to their array position and advance slots on fresh tool ids,
+    * while explicit invalid indices are still rejected. */
+   {
+      openai_stream_state_t st;
+      openai_stream_state_init(&st);
+      aimee_delta_t d[8];
+      cJSON *c1 = cJSON_Parse("{\"choices\":[{\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{"
+                              "\"id\":\"call_1\",\"type\":\"function\",\"function\":{"
+                              "\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"/etc/"
+                              "hostname\\\"}\"}}]},\"finish_reason\":null,\"index\":0}]}");
+      assert(c1);
+      int n = openai_chunk_to_deltas(c1, &st, d, 8);
+      assert(n == 3); /* TURN_START + BLOCK_START(tool) + BLOCK_DELTA(tool) */
+      assert(d[1].type == AIMEE_DELTA_BLOCK_START && d[1].kind == AIMEE_BLK_TOOL_USE);
+      assert(strcmp(d[1].tool_id, "call_1") == 0 && strcmp(d[1].tool_name, "read_file") == 0);
+      assert(d[2].type == AIMEE_DELTA_BLOCK_DELTA && d[2].block_id == d[1].block_id);
+      int first_block = d[1].block_id;
+      cJSON_Delete(c1);
+
+      /* A second chunk with a fresh tool id and omitted index opens a new tool block. */
+      cJSON *c2 = cJSON_Parse("{\"choices\":[{\"delta\":{\"tool_calls\":[{"
+                              "\"id\":\"call_2\",\"type\":\"function\",\"function\":{"
+                              "\"name\":\"list_dir\",\"arguments\":\"{}\"}}]},"
+                              "\"finish_reason\":\"tool_calls\",\"index\":0}]}");
+      assert(c2);
+      n = openai_chunk_to_deltas(c2, &st, d, 8);
+      assert(n == 4); /* BLOCK_START + BLOCK_DELTA + 2x BLOCK_STOP */
+      assert(d[0].type == AIMEE_DELTA_BLOCK_START && d[0].block_id != first_block);
+      assert(strcmp(d[0].tool_id, "call_2") == 0);
+      assert(openai_stream_finish(&st, d, 8) == 1 && d[0].type == AIMEE_DELTA_TURN_STOP);
+      cJSON_Delete(c2);
+
+      /* Explicit invalid index (negative or non-integer) still fails closed. */
+      openai_stream_state_init(&st);
+      cJSON *bad = cJSON_Parse("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,"
+                               "\"id\":\"call_bad\",\"function\":{\"name\":\"x\"}}]}}]}");
+      assert(bad);
+      assert(openai_chunk_to_deltas(bad, &st, d, 8) < 0);
+      cJSON_Delete(bad);
+   }
+
    /* Providers may send usage only after finish_reason, before [DONE]. */
    {
       openai_stream_state_t late;

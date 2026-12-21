@@ -674,6 +674,7 @@ static uint64_t g_last_collect_ms;
  * some module failed to answer then (so the next refresh asks again). */
 static uint64_t g_last_collect_fingerprint;
 static int g_collect_incomplete;
+static unsigned g_collect_fail_streak;
 
 static int collect_one(uint32_t declare_kind, uint32_t declare_stage, uint32_t invoke_kind,
                        uint32_t version, const char *module_id, aimee_plugin_state_t *state_out,
@@ -699,9 +700,18 @@ static int collect_one(uint32_t declare_kind, uint32_t declare_stage, uint32_t i
    for (;;)
    {
       response_len = 0;
-      rc = obs_bus_module_call(declare_kind, declare_stage, 0, aimee_module_call_deadline_ns(5000),
-                               request, sizeof request, response, DECL_MAX_RESPONSE, &response_len,
-                               NULL, NULL);
+      rc = obs_bus_module_call_expect(declare_kind, declare_stage, 0,
+                                      aimee_module_call_deadline_ns(5000), request, sizeof request,
+                                      response, DECL_MAX_RESPONSE, &response_len, NULL, NULL,
+                                      OURO_MODULE_CALL_CAPABILITY_ABSENT);
+      if (rc == OURO_MODULE_CALL_CAPABILITY_ABSENT)
+      {
+         /* A module whose bus slot does not implement stage-255 command
+          * discovery simply declares no public commands; do not mark collection
+          * incomplete and retry forever. */
+         free(response);
+         return 0;
+      }
       if (rc != OURO_MODULE_CALL_OK)
       {
          g_collect_incomplete = 1; /* ask this module again on the next refresh */
@@ -1014,19 +1024,34 @@ int aimee_module_commands_refresh(int ttl_ms)
     * every two seconds of tool traffic -- would only return the same answer.
     * ttl_ms still paces retries after a collection some module did not answer. */
    uint64_t fingerprint = obs_bus_slot_fingerprint ? obs_bus_slot_fingerprint() : 0;
-   if (g_last_collect_ms != 0 && fingerprint != 0 && fingerprint == g_last_collect_fingerprint &&
-       !g_collect_incomplete)
+   int same_fp =
+       (g_last_collect_ms != 0 && fingerprint != 0 && fingerprint == g_last_collect_fingerprint);
+   if (same_fp && !g_collect_incomplete)
    {
       pthread_mutex_unlock(&g_collect_lock);
       return 0;
    }
-   if (now != 0 && g_last_collect_ms != 0 && now - g_last_collect_ms < (uint64_t)ttl_ms)
+   uint64_t effective_ttl = (uint64_t)ttl_ms;
+   if (same_fp && g_collect_incomplete && g_collect_fail_streak > 0 && effective_ttl > 0)
+   {
+      unsigned shift = g_collect_fail_streak > 5 ? 5 : g_collect_fail_streak;
+      effective_ttl <<= shift;
+      if (effective_ttl > 60000)
+         effective_ttl = 60000;
+   }
+   if (now != 0 && g_last_collect_ms != 0 && now - g_last_collect_ms < effective_ttl)
    {
       pthread_mutex_unlock(&g_collect_lock);
       return 0;
    }
+   if (!same_fp)
+      g_collect_fail_streak = 0;
    g_collect_incomplete = 0;
    int registered = aimee_module_commands_collect();
+   if (g_collect_incomplete)
+      g_collect_fail_streak++;
+   else
+      g_collect_fail_streak = 0;
    g_last_collect_ms = now;
    g_last_collect_fingerprint = fingerprint;
    pthread_mutex_unlock(&g_collect_lock);

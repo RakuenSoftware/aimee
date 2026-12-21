@@ -3,6 +3,13 @@
  * Real pane samples come from the 2026-06-15 spike. */
 #include "server_cli_oauth.h"
 #include "gemini_headless.h"
+#include "gemini_host_bridge.h"
+#include "cJSON.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <assert.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -101,9 +108,13 @@ static void test_code_is_safe(void)
 {
    assert(cli_oauth_code_is_safe("sk-ant-oat01_AbC-123.xyz/Q+w=="));
    assert(cli_oauth_code_is_safe("OHLP-GPWP9"));
+   assert(cli_oauth_code_is_safe(
+       "https://antigravity.google/oauth-callback?state=cB-WLnK6&code=4/0AfJoh-X_1&scope=openid"));
    assert(!cli_oauth_code_is_safe("code; rm -rf /")); /* space + ; rejected */
    assert(!cli_oauth_code_is_safe("with space"));
    assert(!cli_oauth_code_is_safe("back`tick`"));
+   assert(!cli_oauth_code_is_safe("pipe|cmd"));
+   assert(!cli_oauth_code_is_safe("dollar$var"));
    assert(!cli_oauth_code_is_safe("new\nline"));
    assert(!cli_oauth_code_is_safe(""));
    assert(!cli_oauth_code_is_safe(NULL));
@@ -149,6 +160,24 @@ static void test_claude_token_is_fresh(void)
    printf("  test_claude_token_is_fresh: ok\n");
 }
 
+typedef struct
+{
+   char text[256];
+   char thinking[256];
+} stream_cap_t;
+
+static void cap_on_text(const char *s, void *ud)
+{
+   stream_cap_t *c = (stream_cap_t *)ud;
+   strncat(c->text, s, sizeof(c->text) - strlen(c->text) - 1);
+}
+
+static void cap_on_thinking(const char *s, void *ud)
+{
+   stream_cap_t *c = (stream_cap_t *)ud;
+   strncat(c->thinking, s, sizeof(c->thinking) - strlen(c->thinking) - 1);
+}
+
 static void test_gemini_token_and_stream_json(void)
 {
    const char *path = "test_gemini_creds.tmp";
@@ -167,12 +196,61 @@ static void test_gemini_token_and_stream_json(void)
    remove(path);
 
    char url[1024];
-   const char *gemini_pane =
-       "Please visit the following URL to authorize:\n"
-       "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&response_type=code\n";
-   assert(cli_oauth_scrape_url(gemini_pane, "https://accounts.google.com/", url, sizeof(url)) == 0);
-   assert(strncmp(url, "https://accounts.google.com/o/oauth2/v2/auth?", 45) == 0);
+   const char *agy_pane =
+       "Open this URL in a browser to sign in with Google:\n\n"
+       "  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=abc\n\n"
+       "Paste the authorization code (or full callback URL) and press Enter:\n";
+   assert(cli_oauth_scrape_url(agy_pane, "https://accounts.google.com/", url, sizeof(url)) == 0);
+   assert(strncmp(url, "https://accounts.google.com/o/oauth2/auth?", 42) == 0);
 
+   /* agy -p --output-format stream-json event stream */
+   gemini_headless_state_t agy_st = {0};
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"init\",\"conversation_id\":\"conv-agy-1\",\"model\":\"gemini-3-flash\"}",
+           &agy_st) == 0);
+   assert(agy_st.saw_init && strcmp(agy_st.session_id, "conv-agy-1") == 0);
+   assert(strcmp(agy_st.model, "gemini-3-flash") == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"planner\","
+              "\"text_delta\":\"Hello \"}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"tool_call\","
+              "\"tool_call\":{\"name\":\"read_file\"}}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"planner\","
+              "\"text_delta\":\"agy!\"}}",
+              &agy_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"result\",\"status\":\"SUCCESS\",\"conversation_id\":\"conv-agy-1\","
+              "\"usage\":{\"input_tokens\":100,\"output_tokens\":25,\"cached_tokens\":40}}",
+              &agy_st) == 0);
+   assert(agy_st.saw_result && agy_st.result_ok && agy_st.tool_calls == 1);
+   assert(agy_st.prompt_tokens == 100 && agy_st.completion_tokens == 25 &&
+          agy_st.cached_tokens == 40);
+   assert(agy_st.response && strcmp(agy_st.response, "Hello agy!") == 0);
+   gemini_headless_state_free(&agy_st);
+
+   /* agy result with final response fallback and error handling */
+   gemini_headless_state_t fb_st = {0};
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"result\",\"status\":\"SUCCESS\",\"response\":\"Final answer\"}",
+              &fb_st) == 0);
+   assert(fb_st.saw_result && fb_st.result_ok && fb_st.response &&
+          strcmp(fb_st.response, "Final answer") == 0);
+   gemini_headless_state_free(&fb_st);
+
+   gemini_headless_state_t err_st = {0};
+   assert(
+       gemini_headless_parse_line("{\"event\":\"result\",\"status\":\"FAILED\",\"is_error\":true,"
+                                  "\"error\":\"quota exceeded\"}",
+                                  &err_st) == 0);
+   assert(err_st.saw_result && !err_st.result_ok && strcmp(err_st.error, "quota exceeded") == 0);
+   gemini_headless_state_free(&err_st);
+
+   /* Legacy type-discriminated stream-json remains supported */
    gemini_headless_state_t st = {0};
    assert(gemini_headless_parse_line(
               "{\"type\":\"init\",\"session_id\":\"gem-sess-1\",\"model\":\"gemini-2.5-flash\"}",
@@ -193,7 +271,403 @@ static void test_gemini_token_and_stream_json(void)
    assert(st.prompt_tokens == 42 && st.completion_tokens == 11 && st.cached_tokens == 8);
    assert(st.response && strcmp(st.response, "Hello world!") == 0);
    gemini_headless_state_free(&st);
+
+   /* Live stream callbacks fire immediately on text_delta, thought_delta, and tool_call. */
+   stream_cap_t cap = {0};
+   gemini_headless_state_t live = {0};
+   live.on_text = cap_on_text;
+   live.on_thinking = cap_on_thinking;
+   live.stream_ctx = &cap;
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"thought_delta\":\"planning...\"}}",
+              &live) == 0);
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"step_update\",\"step_update\":{\"tool_call\":{\"name\":\"host_exec\"}}}",
+           &live) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"done\"}}", &live) == 0);
+   assert(strstr(cap.thinking, "planning...") != NULL);
+   assert(strstr(cap.thinking, "[host_exec]") != NULL);
+   assert(strcmp(cap.text, "done") == 0);
+   gemini_headless_state_free(&live);
    printf("  test_gemini_token_and_stream_json: ok\n");
+}
+
+typedef struct
+{
+   char last_op[64];
+   char last_cmd[256];
+   char last_cwd[256];
+   char last_path[256];
+   char last_data[256];
+} mock_bridge_ctx_t;
+
+static int mock_host_transport(void *vctx, cJSON *req, cJSON **resp_out)
+{
+   mock_bridge_ctx_t *ctx = (mock_bridge_ctx_t *)vctx;
+   const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+   snprintf(ctx->last_op, sizeof(ctx->last_op), "%s", op ? op : "");
+   cJSON *resp = cJSON_CreateObject();
+   if (op && strcmp(op, "exec_shell") == 0)
+   {
+      const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cmd"));
+      const char *cwd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cwd"));
+      snprintf(ctx->last_cmd, sizeof(ctx->last_cmd), "%s", cmd ? cmd : "");
+      snprintf(ctx->last_cwd, sizeof(ctx->last_cwd), "%s", cwd ? cwd : "");
+      cJSON_AddNumberToObject(resp, "rc", 0);
+      /* base64("hello-from-host\n") == "aGVsbG8tZnJvbS1ob3N0Cg==" */
+      cJSON_AddStringToObject(resp, "output", "aGVsbG8tZnJvbS1ob3N0Cg==");
+   }
+   else if (op && strcmp(op, "read_all") == 0)
+   {
+      const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+      snprintf(ctx->last_path, sizeof(ctx->last_path), "%s", path ? path : "");
+      cJSON_AddBoolToObject(resp, "ok", 1);
+      /* base64("file-body") == "ZmlsZS1ib2R5" */
+      cJSON_AddStringToObject(resp, "data", "ZmlsZS1ib2R5");
+   }
+   else if (op && strcmp(op, "write_all") == 0)
+   {
+      const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+      const char *data = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "data"));
+      snprintf(ctx->last_path, sizeof(ctx->last_path), "%s", path ? path : "");
+      snprintf(ctx->last_data, sizeof(ctx->last_data), "%s", data ? data : "");
+      cJSON_AddBoolToObject(resp, "ok", 1);
+   }
+   else if (op && strcmp(op, "list") == 0)
+   {
+      cJSON_AddBoolToObject(resp, "ok", 1);
+      cJSON *arr = cJSON_AddArrayToObject(resp, "entries");
+      cJSON_AddItemToArray(arr, cJSON_CreateString("README.md"));
+   }
+   cJSON_Delete(req);
+   *resp_out = resp;
+   return 0;
+}
+
+static int bridge_http_post(unsigned port, const char *token, const char *body, char *out,
+                            size_t out_cap)
+{
+   int fd = socket(AF_INET, SOCK_STREAM, 0);
+   assert(fd >= 0);
+   struct sockaddr_in addr = {0};
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = htons((uint16_t)port);
+   assert(connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+   char req[4096];
+   int n = snprintf(req, sizeof(req),
+                    "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
+                    "%s%s%sContent-Type: application/json\r\nContent-Length: %zu\r\n\r\n%s",
+                    port, token ? "Authorization: Bearer " : "", token ? token : "",
+                    token ? "\r\n" : "", strlen(body), body);
+   assert(send(fd, req, (size_t)n, 0) == n);
+   size_t total = 0;
+   while (total + 1 < out_cap)
+   {
+      ssize_t r = recv(fd, out + total, out_cap - total - 1, 0);
+      if (r <= 0)
+         break;
+      total += (size_t)r;
+   }
+   out[total] = '\0';
+   close(fd);
+   return (int)total;
+}
+
+static void test_gemini_host_bridge(void)
+{
+   mock_bridge_ctx_t ctx = {0};
+   gemini_host_bridge_t bridge = {0};
+   assert(gemini_host_bridge_start_with_transport("runner:0123456789abcdef0123456789abcdef",
+                                                  mock_host_transport, &ctx, &bridge) == 0);
+   assert(bridge.active && bridge.port > 0 && bridge.token[0] != '\0');
+
+   /* Write mcp_config.json into a temp HOME and verify its contents. */
+   const char *tmpdir = getenv("TMPDIR");
+   if (!tmpdir || !tmpdir[0])
+      tmpdir = ".";
+   char tmp[512];
+   snprintf(tmp, sizeof(tmp), "%s/test-gem-bridge-XXXXXX", tmpdir);
+   assert(mkdtemp(tmp) != NULL);
+   char cfg_path[512] = "";
+   assert(gemini_host_bridge_write_mcp_config(&bridge, tmp, cfg_path, sizeof(cfg_path)) == 0);
+   FILE *fp = fopen(cfg_path, "r");
+   assert(fp != NULL);
+   char cfg_buf[1024] = "";
+   size_t nr = fread(cfg_buf, 1, sizeof(cfg_buf) - 1, fp);
+   fclose(fp);
+   cfg_buf[nr] = '\0';
+   assert(strstr(cfg_buf, "\"mcpServers\"") != NULL);
+   assert(strstr(cfg_buf, bridge.token) != NULL);
+
+   /* 1. Unauthenticated request must be rejected with 401. */
+   char resp[8192];
+   bridge_http_post(bridge.port, NULL, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "401 Unauthorized") != NULL);
+
+   /* 2. initialize + tools/list succeed with Bearer token. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "200 OK") != NULL && strstr(resp, "aimee-host-bridge") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", resp,
+                    sizeof(resp));
+   assert(strstr(resp, "host_exec") != NULL && strstr(resp, "host_read_file") != NULL &&
+          strstr(resp, "host_write_file") != NULL && strstr(resp, "host_list_dir") != NULL);
+
+   /* 3. host_exec forwards exec_shell with cwd and decodes base64 output. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_exec\",\"arguments\":"
+                    "{\"command\":\"pwd\",\"cwd\":\"/home/virant/dev/wol/wildside3\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "exec_shell") == 0);
+   assert(strcmp(ctx.last_cmd, "pwd") == 0);
+   assert(strcmp(ctx.last_cwd, "/home/virant/dev/wol/wildside3") == 0);
+   assert(strstr(resp, "exit_code: 0") != NULL && strstr(resp, "hello-from-host") != NULL);
+
+   /* 4. host_read_file + host_write_file + host_list_dir round-trip. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_read_file\",\"arguments\":"
+                    "{\"path\":\"/workspace/a.txt\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "read_all") == 0 && strstr(resp, "file-body") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_write_file\",\"arguments\":"
+                    "{\"path\":\"/workspace/b.txt\",\"content\":\"hi\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "write_all") == 0 && strcmp(ctx.last_data, "aGk=") == 0);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_list_dir\",\"arguments\":"
+                    "{\"path\":\"/workspace\"}}}",
+                    resp, sizeof(resp));
+   assert(strcmp(ctx.last_op, "list") == 0 && strstr(resp, "README.md") != NULL);
+
+   gemini_host_bridge_stop(&bridge);
+   assert(!bridge.active);
+   unlink(cfg_path);
+   char cdir[512], gdir[512];
+   snprintf(cdir, sizeof(cdir), "%s/.gemini/config", tmp);
+   snprintf(gdir, sizeof(gdir), "%s/.gemini", tmp);
+   rmdir(cdir);
+   rmdir(gdir);
+   rmdir(tmp);
+   printf("  test_gemini_host_bridge: ok\n");
+}
+
+static void test_gemini_large_prompt_via_stdin(void)
+{
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-gemini-stdin-XXXXXX", base);
+   assert(mkdtemp(dir) != NULL);
+
+   char fake_agy[320];
+   snprintf(fake_agy, sizeof(fake_agy), "%s/fake-agy", dir);
+   FILE *f = fopen(fake_agy, "w");
+   assert(f != NULL);
+   fputs("#!/bin/sh\n"
+         "saw_in=0\n"
+         "while [ $# -gt 0 ]; do\n"
+         "  if [ \"$1\" = \"--input-format\" ] && [ \"$2\" = \"text\" ]; then saw_in=1; fi\n"
+         "  shift\n"
+         "done\n"
+         "n=$(wc -c | tr -d ' ')\n"
+         "printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"in=%s "
+         "bytes=%s\"}}\\n' \"$saw_in\" \"$n\"\n",
+         f);
+   fclose(f);
+   assert(chmod(fake_agy, 0700) == 0);
+
+   /* Exceed Linux MAX_ARG_STRLEN (128 KiB) so -p <prompt> on argv would fail with E2BIG (127). */
+   const size_t prompt_len = 150000;
+   char *big_prompt = malloc(prompt_len + 1);
+   assert(big_prompt != NULL);
+   memset(big_prompt, 'A', prompt_len);
+   big_prompt[prompt_len] = '\0';
+
+   agent_t agent = {0};
+   snprintf(agent.provider, sizeof(agent.provider), "gemini");
+   snprintf(agent.model, sizeof(agent.model), "gemini-4-neon");
+   snprintf(agent.api_key, sizeof(agent.api_key), "test-key");
+   snprintf(agent.cli_cmd, sizeof(agent.cli_cmd), "%s", fake_agy);
+   agent.timeout_ms = 10000;
+
+   provider_cli_cfg_t cfg = {0};
+   cfg.agent = &agent;
+   cfg.user_prompt = big_prompt;
+
+   agent_result_t res = {0};
+   int rc = gemini_headless_run(&cfg, &res);
+   assert(rc == 0);
+   assert(res.canonical_response.n_content == 1);
+   assert(res.canonical_response.content != NULL);
+   assert(res.canonical_response.content[0].text != NULL);
+   assert(strstr(res.canonical_response.content[0].text, "in=1 bytes=150000") != NULL);
+
+   free(res.canonical_response.role);
+   free(res.canonical_response.model);
+   free(res.canonical_response.content[0].text);
+   free(res.canonical_response.content);
+   free(big_prompt);
+   unlink(fake_agy);
+   rmdir(dir);
+   printf("  test_gemini_large_prompt_via_stdin: ok\n");
+}
+
+typedef struct
+{
+   const char *session_id;
+   const char *same_prompt;
+   const char *new_prompt;
+   int same_rc;
+   int other_rc;
+   int real_rc;
+} yield_thread_ctx_t;
+
+static void *yield_sender_thread(void *arg)
+{
+   yield_thread_ctx_t *ctx = (yield_thread_ctx_t *)arg;
+   /* Wait until fake-agy has started and emitted its init event. */
+   usleep(350000);
+   /* Unrelated session must not yield. */
+   ctx->other_rc = gemini_headless_request_yield("", "ses_unrelated_99", ctx->new_prompt);
+   /* Prompt identical to the active turn's own prompt must not falsely yield. */
+   ctx->same_rc = gemini_headless_request_yield("", ctx->session_id, ctx->same_prompt);
+   /* New follow-up prompt on the matching session must trigger a clean yield. */
+   ctx->real_rc = gemini_headless_request_yield("", ctx->session_id, ctx->new_prompt);
+   return NULL;
+}
+
+static void test_gemini_midturn_yield_and_resume(void)
+{
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-gemini-yield-XXXXXX", base);
+   assert(mkdtemp(dir) != NULL);
+
+   char fake_agy[320];
+   snprintf(fake_agy, sizeof(fake_agy), "%s/fake-agy", dir);
+   FILE *f = fopen(fake_agy, "w");
+   assert(f != NULL);
+   fputs("#!/bin/sh\n"
+         "resume=''\n"
+         "while [ $# -gt 0 ]; do\n"
+         "  if [ \"$1\" = \"--resume\" ]; then shift; resume=\"$1\"; fi\n"
+         "  shift\n"
+         "done\n"
+         "prompt=$(cat)\n"
+         "if [ -n \"$resume\" ]; then\n"
+         "  printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"conversation_id\":\"%s\",\"response\":\"resumed=%s prompt=%s\"}}\\n' "
+         "\"$resume\" \"$resume\" \"$prompt\"\n"
+         "  exit 0\n"
+         "fi\n"
+         "printf '{\"event\":\"init\",\"conversation_id\":\"conv-yield-42\"}\\n'\n"
+         "trap 'exit 0' TERM\n"
+         "i=0\n"
+         "while [ $i -lt 50 ]; do\n"
+         "  sleep 0.1\n"
+         "  i=$((i + 1))\n"
+         "done\n"
+         "printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"response\":\"never-yielded\"}}\\n'\n",
+         f);
+   fclose(f);
+   assert(chmod(fake_agy, 0700) == 0);
+
+   agent_t agent = {0};
+   snprintf(agent.provider, sizeof(agent.provider), "gemini");
+   snprintf(agent.model, sizeof(agent.model), "gemini-4-neon");
+   snprintf(agent.api_key, sizeof(agent.api_key), "test-key");
+   snprintf(agent.cli_cmd, sizeof(agent.cli_cmd), "%s", fake_agy);
+   agent.timeout_ms = 10000;
+
+   /* Turn 1: canonical request carries <aimee-session-id> in system block. */
+   aimee_block_t sys_blk = {.type = AIMEE_BLK_TEXT,
+                            .text = "<aimee-session-id>ses_yield_1</aimee-session-id>"};
+   aimee_block_t u1_blk = {.type = AIMEE_BLK_TEXT, .text = "initial long task"};
+   aimee_message_t msgs1[1] = {{.role = "user", .blocks = &u1_blk, .n_blocks = 1}};
+   aimee_request_t req1 = {.system = &sys_blk, .n_system = 1, .messages = msgs1, .n_messages = 1};
+
+   yield_thread_ctx_t yctx = {
+       .session_id = "ses_yield_1",
+       .same_prompt = "initial long task",
+       .new_prompt = "actually do step B",
+   };
+   pthread_t th;
+   assert(pthread_create(&th, NULL, yield_sender_thread, &yctx) == 0);
+
+   provider_cli_cfg_t cfg1 = {.agent = &agent, .canonical_request = &req1};
+   agent_result_t res1 = {0};
+   int rc1 = gemini_headless_run(&cfg1, &res1);
+   assert(pthread_join(th, NULL) == 0);
+
+   assert(yctx.other_rc == 0);
+   assert(yctx.same_rc == 0);
+   assert(yctx.real_rc == 1);
+   assert(rc1 == 0);
+   assert(res1.success == 1);
+   assert(res1.canonical_response.stop_reason == AIMEE_STOP_END_TURN);
+   assert(res1.canonical_response.n_content == 1);
+   assert(strstr(res1.canonical_response.content[0].text, "Paused to ingest") != NULL);
+   free(res1.canonical_response.role);
+   free(res1.canonical_response.model);
+   free(res1.canonical_response.content[0].text);
+   free(res1.canonical_response.content);
+
+   /* Verify on_recall_request yield_only fast-path returns 200 JSON cleanly. */
+   char recall_resp[256] = "";
+   int handled = 0;
+   int rstatus = gemini_headless_on_recall_request(
+       "", NULL, "{\"session_id\":\"ses_yield_1\",\"user_prompt_submit\":true,\"yield_only\":true}",
+       recall_resp, (int)sizeof(recall_resp), &handled);
+   assert(handled == 1);
+   assert(rstatus == 200);
+   assert(strstr(recall_resp, "\"ok\":true") != NULL);
+
+   /* Turn 2: immediately follows with the user's new message; must resume conv-yield-42
+    * and pass ONLY the new user message (stripped of session tags). */
+   aimee_block_t a1_blk = {.type = AIMEE_BLK_TEXT, .text = "[Paused to ingest your message.]"};
+   aimee_block_t u2_blk = {.type = AIMEE_BLK_TEXT, .text = "actually do step B"};
+   aimee_message_t msgs2[3] = {
+       {.role = "user", .blocks = &u1_blk, .n_blocks = 1},
+       {.role = "assistant", .blocks = &a1_blk, .n_blocks = 1},
+       {.role = "user", .blocks = &u2_blk, .n_blocks = 1},
+   };
+   aimee_request_t req2 = {.system = &sys_blk, .n_system = 1, .messages = msgs2, .n_messages = 3};
+   provider_cli_cfg_t cfg2 = {.agent = &agent, .canonical_request = &req2};
+   agent_result_t res2 = {0};
+   int rc2 = gemini_headless_run(&cfg2, &res2);
+   assert(rc2 == 0);
+   assert(res2.success == 1);
+   assert(res2.canonical_response.n_content == 1);
+   assert(strstr(res2.canonical_response.content[0].text, "resumed=conv-yield-42") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "prompt=actually do step B") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "aimee-session-id") == NULL);
+   free(res2.canonical_response.role);
+   free(res2.canonical_response.model);
+   free(res2.canonical_response.content[0].text);
+   free(res2.canonical_response.content);
+
+   gemini_headless_clear_session("", "ses_yield_1");
+   unlink(fake_agy);
+   rmdir(dir);
+   printf("  test_gemini_midturn_yield_and_resume: ok\n");
 }
 
 int main(void)
@@ -205,6 +679,9 @@ int main(void)
    test_code_is_safe();
    test_claude_token_is_fresh();
    test_gemini_token_and_stream_json();
+   test_gemini_host_bridge();
+   test_gemini_large_prompt_via_stdin();
+   test_gemini_midturn_yield_and_resume();
    printf("all tests passed\n");
    return 0;
 }

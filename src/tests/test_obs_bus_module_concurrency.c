@@ -230,8 +230,14 @@ static void test_scope_secrets_never_enter_capture(void)
    snprintf(body, sizeof body, "{\"execution_scope\":\"%s\"}", secret);
    ouro_capture_init(&g.capture, 1, 1, 1);
    atomic_store(&g.capture_state, CAPTURE_OK);
+   /* Bulk config/storage AMOD frames (4609, 50177) are excluded from default
+    * capture so they do not exhaust the 256 MiB capture file. */
+   sinks.durable = NULL;
+   scope_frame(4609, 1, 0, 0, "bulk-config-body", 16, 97);
+   scope_frame(50177, 2, 1, 0, "bulk-aims-db-body", 17, 98);
+   assert(g.capture.len == 0);
    sinks.durable = scope_structural_sink;
-   uint64_t sequence = 1;
+   uint64_t sequence = 3;
    for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++)
    {
       for (int reply = 0; reply < 2; reply++)

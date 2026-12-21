@@ -7,6 +7,7 @@
 | thin client, MCP, ACP | supported | supported universal binary | supported x86-64 binary |
 | native TLS | OpenSSL | Secure Transport | Schannel |
 | server, KB, workflow plane | supported | not built; use a Linux host or Docker | not built; use a Linux host, Docker or WSL2 |
+| embedded Linux runtime (`install-embedded.sh`) | supported | not built | not built |
 | ouroboros ring host | supported | not built | not built |
 | delegate container backend | supported | through Docker | through Docker/WSL2 |
 
@@ -38,7 +39,7 @@ See [Native memory](NATIVE_MEMORY_PLUGIN.md) and
 | VS Code | no native hook contract | yes | ACP and OpenAI-compatible model endpoint |
 | GitHub Copilot | supported hook subset | yes | none |
 | Claude Desktop | none | yes | none |
-| OpenCode and similar front ends | none | optional | OpenAI Chat Completions ingress |
+| OpenCode and similar front ends | async v2 worktree plugin (`aimee-worktrees.js`) with mid-turn yield | optional | `aimee launch --gateway -- opencode` and OpenAI Chat Completions ingress |
 
 Client setup updates detected registrations without duplicating them. Set
 `AIMEE_NO_CLIENT_INTEGRATIONS=1` to opt out.
@@ -64,7 +65,9 @@ tools, images, reasoning, streaming, or a sufficient context window. Use `aimee 
 
 Local CLI agents need their executable, login, and terminal runtime on the machine that executes
 them. A remote workspace can run a CLI agent through the thin-client runner so the login stays on
-the client.
+the client. Gemini headless (`agy`) sessions that supply a session ID support mid-turn yield and
+per-session `agy --resume` when a new user message arrives while a turn is active; sessions
+without a session ID finish the current turn before starting the next one.
 
 ## MCP and ACP
 

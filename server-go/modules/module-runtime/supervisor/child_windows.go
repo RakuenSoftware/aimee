@@ -1,3 +1,5 @@
+//go:build windows
+
 package supervisor
 
 import (
@@ -5,6 +7,6 @@ import (
 	"errors"
 )
 
-func child(context.Context, string, string, string, string) error {
+func runChild(context.Context, string, string, map[string]string) error {
 	return errors.New("local module compositions require a Unix host")
 }

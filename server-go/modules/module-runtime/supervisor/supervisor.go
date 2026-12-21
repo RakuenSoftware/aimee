@@ -7,18 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"
 )
-
-type Module struct{ ID, Executable string }
 
 var moduleID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -55,7 +50,7 @@ func Read(home, role, manifest string) ([]Module, error) {
 			return nil, fmt.Errorf("module %s executable is unavailable", parts[0])
 		}
 		seen[parts[0]] = true
-		modules = append(modules, Module{parts[0], parts[1]})
+		modules = append(modules, Module{ID: parts[0], Executable: parts[1]})
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -68,17 +63,6 @@ func Read(home, role, manifest string) ([]Module, error) {
 	return modules, nil
 }
 
-func delay(ctx context.Context, duration time.Duration) bool {
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
 // Run restarts a failed module independently and stops every child when the
 // owning role terminates. A failed manifest is never partially activated.
 func Run(ctx context.Context, home, role, socket, manifest string) error {
@@ -86,39 +70,12 @@ func Run(ctx context.Context, home, role, socket, manifest string) error {
 	if err != nil {
 		return err
 	}
-	if !filepath.IsAbs(socket) {
-		return errors.New("module bus socket must be absolute")
-	}
-	var workers sync.WaitGroup
-	for _, module := range modules {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for ctx.Err() == nil {
-				for ctx.Err() == nil {
-					info, err := os.Stat(socket)
-					if err == nil && info.Mode()&os.ModeSocket != 0 {
-						break
-					}
-					if !delay(ctx, 100*time.Millisecond) {
-						return
-					}
-				}
-				if ctx.Err() != nil {
-					return
-				}
-				log.Printf("composition:%s starting %s", role, module.ID)
-				err := child(ctx, module.Executable, socket, role, home)
-				if ctx.Err() != nil {
-					return
-				}
-				log.Printf("composition:%s module %s exited (%v); restarting", role, module.ID, err)
-				if !delay(ctx, time.Second) {
-					return
-				}
-			}
-		}()
-	}
-	workers.Wait()
-	return nil
+	return runModules(ctx, runnerConfig{
+		Socket: socket,
+		Label:  "composition:" + role,
+		EnvOverrides: map[string]string{
+			"AIMEE_MODULE_PLACEMENT": role,
+			"AIMEE_HOME":             home,
+		},
+	}, modules)
 }

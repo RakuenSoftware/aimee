@@ -174,7 +174,7 @@ var errUnsupportedModelAdapter = errors.New("unsupported delegate model adapter:
 
 func canonicalModelAdapter(a agentEntry) bool {
 	switch strings.ToLower(strings.TrimSpace(a.CLIKind)) {
-	case "claude", "claude-code", "codex":
+	case "claude", "claude-code", "codex", "gemini":
 		return true
 	default:
 		return false
