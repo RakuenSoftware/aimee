@@ -90,7 +90,7 @@ jobs:
           name: cppcheck-${{ matrix.shard }}
           path: src/build/cppcheck/cppcheck-${{ matrix.shard }}.xml
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
   clang-tidy-shards:
     name: Clang-tidy (${{ matrix.shard }}/8)
@@ -138,7 +138,7 @@ jobs:
           name: clang-tidy-${{ matrix.shard }}
           path: src/build/clang-tidy.log
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
   secret-scanning:
     name: Secret scanning
@@ -1144,6 +1144,7 @@ jobs:
           name: lsp-s0-real-provider-${{ matrix.artifact }}-baseline
           path: ${{ runner.temp }}/lsp-s0-${{ matrix.artifact }}-baseline.json
           if-no-files-found: warn
+          retention-days: 3
       - name: Retain the candidate provider observation
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -1151,6 +1152,7 @@ jobs:
           name: lsp-s1-real-provider-${{ matrix.artifact }}-candidate
           path: ${{ runner.temp }}/lsp-s1-${{ matrix.artifact }}-*.json
           if-no-files-found: warn
+          retention-days: 3
 
   # Stable protected context for the sharded suite. It remains named
   # `unit-tests`, so branch protection needs no transition window, and it also
@@ -2134,6 +2136,7 @@ jobs:
           name: deploy-${{ matrix.topology }}${{ matrix.suffix }}-verdicts
           path: ${{ runner.temp }}/aimee-e2e-verdicts/*.json
           if-no-files-found: error
+          retention-days: 3
 
   e2e-adoption:
     needs: change-scope

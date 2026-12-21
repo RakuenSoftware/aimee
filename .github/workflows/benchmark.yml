@@ -45,4 +45,4 @@ jobs:
           name: performance-benchmark-${{ github.sha }}
           path: ${{ runner.temp }}/benchmark-current.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
