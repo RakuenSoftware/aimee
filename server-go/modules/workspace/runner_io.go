@@ -146,7 +146,13 @@ func (r *rendezvous) idleFor() time.Duration {
 func (r *rendezvous) hasLiveRunner() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !r.closed && !r.lastPoll.IsZero() && time.Since(r.lastPoll) < time.Minute
+	if r.closed {
+		return false
+	}
+	if r.pending != nil || r.inflight != nil {
+		return true
+	}
+	return !r.lastPoll.IsZero() && time.Since(r.lastPoll) < time.Minute
 }
 
 func (r *rendezvous) isClosed() bool {
@@ -201,10 +207,10 @@ func (r *rendezvous) drain(invocation ring.ModuleInvocation) ([]byte, bool, bool
 }
 
 // How long take() waits for the next response chunk from a runner that claimed
-// an op before declaring the op stalled and releasing the slot. Bounded well
-// below the 600s outer MCP RPC deadline so a dropped runner never pins a turn
-// for ten minutes.
-var ioResponseTimeout = 90 * time.Second
+// an op before declaring the op stalled and releasing the slot. Must exceed
+// host_exec's 300s max command timeout while staying below the 600s outer RPC
+// deadline so long builds/tests finish cleanly without pinning a turn forever.
+var ioResponseTimeout = 330 * time.Second
 
 // take waits for one chunk, clearing the in-flight stream once the last arrives
 // or when the invocation is cancelled / the runner stalls or closes.

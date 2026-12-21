@@ -465,3 +465,27 @@ func TestRunnerPollExitsBeforeDeadlineMargin(t *testing.T) {
 		t.Fatalf("idle poll took %v for %v deadline (did not honor safety margin)", elapsed, budget)
 	}
 }
+
+// A runner actively executing a long command (>1m) is still live while pending
+// or inflight is set, even though it cannot issue a new poll until done.
+func TestRunnerHasLiveRunnerWhileOpInflight(t *testing.T) {
+	reset()
+	call(t, RunnerOpRegister, "/srv/long-build")
+	r := runnerFor("/srv/long-build")
+	r.mu.Lock()
+	r.lastPoll = time.Now().Add(-2 * time.Minute)
+	r.pending = &exchange{payload: []byte("build")}
+	r.mu.Unlock()
+	if !r.hasLiveRunner() {
+		t.Fatal("hasLiveRunner() = false while an op is actively pending")
+	}
+	r.mu.Lock()
+	r.pending = nil
+	r.mu.Unlock()
+	if r.hasLiveRunner() {
+		t.Fatal("hasLiveRunner() = true with stale lastPoll and no active op")
+	}
+	if ioResponseTimeout < 300*time.Second {
+		t.Fatalf("ioResponseTimeout = %v, must cover host_exec 300s max timeout", ioResponseTimeout)
+	}
+}

@@ -228,19 +228,20 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
    {
       cJSON_Delete(request);
       *response = NULL;
-      return -1;
+      return WS_RUNNER_IO_UNSERVED;
    }
    ws_runner_queue_t *q = get_fn(channel);
    if (!q)
    {
       cJSON_Delete(request);
       *response = NULL;
-      return -1;
+      return WS_RUNNER_IO_UNSERVED;
    }
-   /* Retry transiently failed submits (e.g. CAPABILITY_ABSENT during the brief
-    * gap between a client's POST /v1/runner/respond and its next /v1/runner/poll,
-    * or right after a server restart before the runner re-registers). Because
-    * tx_fn consumes its request argument, duplicate on retryable attempts. */
+   /* Retry ONLY transiently unserved submits (WS_RUNNER_IO_UNSERVED during the
+    * brief gap between a client's POST /v1/runner/respond and its next poll, or
+    * right after a server restart before the runner re-registers). Never retry
+    * an op that was already accepted by the runner and timed out/aborted (-1),
+    * which would duplicate mutating commands like git commit or builds. */
    static const unsigned int retry_delays_ms[] = {250u, 500u, 1000u};
    const int max_attempts = 1 + (int)(sizeof(retry_delays_ms) / sizeof(retry_delays_ms[0]));
    size_t bucket = bridge_channel_bucket(channel);
@@ -260,6 +261,8 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
          break;
       cJSON_Delete(*response);
       *response = NULL;
+      if (rc != WS_RUNNER_IO_UNSERVED)
+         break;
       if (attempt + 1 < max_attempts)
          usleep(retry_delays_ms[attempt] * 1000u);
    }
@@ -403,10 +406,17 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON_AddNumberToObject(req, "timeout_ms", timeout_ms);
       bridge_emit_progress(bridge, "host_exec", cmd);
       cJSON *resp = NULL;
-      if (tx(tx_ctx, req, &resp) != 0 || !resp)
+      int trc = tx(tx_ctx, req, &resp);
+      if (trc != 0 || !resp)
       {
-         bridge_emit_progress(bridge, "host_exec", "failed: local host runner unavailable");
-         return make_tool_result("host_exec failed: local host runner unavailable", 1);
+         const char *reason = (trc == WS_RUNNER_IO_UNSERVED)
+                                  ? "local host runner unavailable"
+                                  : "timed out or aborted waiting for local host command";
+         char note[96], msg_err[128];
+         snprintf(note, sizeof(note), "failed: %s", reason);
+         snprintf(msg_err, sizeof(msg_err), "host_exec failed: %s", reason);
+         bridge_emit_progress(bridge, "host_exec", note);
+         return make_tool_result(msg_err, 1);
       }
       const cJSON *jrc = cJSON_GetObjectItemCaseSensitive(resp, "rc");
       int rc = cJSON_IsNumber(jrc) ? (int)jrc->valuedouble : -1;
@@ -438,8 +448,12 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       cJSON_AddStringToObject(req, "path", path);
       bridge_emit_progress(bridge, "host_read_file", path);
       cJSON *resp = NULL;
-      if (tx(tx_ctx, req, &resp) != 0 || !resp)
-         return make_tool_result("host_read_file failed: local host runner unavailable", 1);
+      int trc = tx(tx_ctx, req, &resp);
+      if (trc != 0 || !resp)
+         return make_tool_result(trc == WS_RUNNER_IO_UNSERVED
+                                     ? "host_read_file failed: local host runner unavailable"
+                                     : "host_read_file failed: timed out waiting for local host",
+                                 1);
       int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "ok"));
       const char *b64 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "data"));
       char *decoded = (ok && b64) ? bridge_b64_decode(b64, NULL) : NULL;
@@ -466,8 +480,12 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       free(enc);
       bridge_emit_progress(bridge, "host_write_file", path);
       cJSON *resp = NULL;
-      if (tx(tx_ctx, req, &resp) != 0 || !resp)
-         return make_tool_result("host_write_file failed: local host runner unavailable", 1);
+      int trc = tx(tx_ctx, req, &resp);
+      if (trc != 0 || !resp)
+         return make_tool_result(trc == WS_RUNNER_IO_UNSERVED
+                                     ? "host_write_file failed: local host runner unavailable"
+                                     : "host_write_file failed: timed out waiting for local host",
+                                 1);
       int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "ok"));
       cJSON_Delete(resp);
       return make_tool_result(ok ? "ok" : "host_write_file failed on host", !ok);
@@ -485,8 +503,12 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
          cJSON_AddStringToObject(req, "pattern", pattern);
       bridge_emit_progress(bridge, "host_list_dir", path);
       cJSON *resp = NULL;
-      if (tx(tx_ctx, req, &resp) != 0 || !resp)
-         return make_tool_result("host_list_dir failed: local host runner unavailable", 1);
+      int trc = tx(tx_ctx, req, &resp);
+      if (trc != 0 || !resp)
+         return make_tool_result(trc == WS_RUNNER_IO_UNSERVED
+                                     ? "host_list_dir failed: local host runner unavailable"
+                                     : "host_list_dir failed: timed out waiting for local host",
+                                 1);
       int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "ok"));
       const cJSON *entries = cJSON_GetObjectItemCaseSensitive(resp, "entries");
       char *text = ok && cJSON_IsArray(entries) ? cJSON_PrintUnformatted(entries) : NULL;
