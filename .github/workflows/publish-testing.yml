@@ -244,4 +244,4 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
-          retention-days: 30
+          retention-days: 7
