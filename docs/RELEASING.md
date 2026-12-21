@@ -1,9 +1,9 @@
 # Releasing
 
-A release happens when a human approves one. Merging to `main` proposes a version and stops.
-The latest published application release is
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2); `testing` holds the next
-one, **1.3.0**.
+A release happens when a human approves one. Merging to `main` proposes a version and stops when
+the `release` environment requires reviewers. The latest published application release is
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0); the next patch in the
+`1.3` series will propose **1.3.1**.
 
 The automatic 0.2.196 publication exposed why a promotion merge needs a separate release decision.
 It remains marked prerelease. The later **0.3.0 was an intended public release**, published on
@@ -75,9 +75,10 @@ version component written down:
 #define AIMEE_VERSION_SERIES "1.3"
 ```
 
-The patch comes from the highest `v<series>.*` tag at release time. With series `1.3` and no
-`v1.3.*` tag, the next proposal is `1.3.0`. Later patches follow the highest tag in that series;
-a tag in another series, such as `v1.2.2`, cannot advance it.
+The patch comes from the highest `v<series>.*` tag at release time. With series `1.3` and
+`v1.3.0` as the highest `v1.3.*` tag, the next proposal is `1.3.1`. When a new series opens with
+no matching tag, the first proposal is `X.Y.0`. A tag in another series, such as `v1.2.2`, cannot
+advance `1.3`.
 
 **To ship a patch:** merge to `main`, approve. Nothing else.
 
@@ -122,12 +123,13 @@ Two consequences for a release:
 A tag may exist without a successful release. The [0.2.196 entry](https://github.com/RakuenSoftware/aimee/releases/tag/v0.2.196)
 is a prerelease; [0.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v0.3.0) is an intended
 public release. Published 0.4 releases continue through 0.4.6, 1.0 releases through 1.0.2,
-1.1 releases through 1.1.9, and 1.2 releases through 1.2.2.
+1.1 releases through 1.1.9, 1.2 releases through 1.2.2, and 1.3 releases start at
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0).
 
 Read the release entry, draft/prerelease flags and artifact status to establish what shipped.
 Run `scripts/next-release-version.sh /tmp/aimee-next-version.txt` with freshly fetched tags to
 inspect the next proposal. It writes an output file and creates no tag or release. In the current
-1.3 series, with no `v1.3.*` tag yet, it proposes 1.3.0; a later tag changes that answer.
+1.3 series, with `v1.3.0` as the highest tag, it proposes 1.3.1; a later tag changes that answer.
 
 Independent core/module repository tags and the separate native-memory plugin release do not set
 the application version. See [repository extraction](core/repository-extraction.md).

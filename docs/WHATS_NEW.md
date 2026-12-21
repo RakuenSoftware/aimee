@@ -2,24 +2,58 @@
 
 ## 1.3.0: embedded Linux runtime, live SSE streaming, typed-fact memory, and Gemini mid-turn steering
 
-An in-place upgrade from 1.2.x. This release adds the `aimee-embedded` Linux deployment profile
-and `install-embedded.sh` installer, incremental SSE streaming and expanded OpenAI/Anthropic API
-parity, typed-fact memory extraction with project-scoped recall isolation (`aims-db@879e90c`),
-online WORM audit rotation and storage caps, and mid-turn yield with per-session `agy --resume`
-for OpenCode and Gemini headless sessions. See the
+Published [1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0) upgrades 1.2.x
+deployments in place on their existing volumes. See the
 [1.3.0 release notes](releases/v1.3.0/RELEASE_NOTES.md) and
 [Upgrade from 1.2.x](UPGRADING.md#upgrade-from-12x).
 
-## After 1.2.0
+- **Embedded Linux deployment profile and CLI installer (#3305, #3307).** `aimee-runtime-web`
+  supports `AIMEE_DEPLOYMENT_PROFILE=embedded`, `AIMEE_WEB_BASE_PATH`, `AIMEE_WEB_BIND`,
+  `AIMEE_WEB_NO_TLS` (loopback only), and `AIMEE_UPSTREAM_URL`. `install-embedded.sh` installs
+  and hooks up the embedded Linux subset (`install`, `hookup`, `status`, `uninstall`,
+  `--smoothllm`, `--from-image`, `--from-tarball`, `--from-source`, `--stage-dir`) as
+  `aimee-embedded.service`, and `aimee remote set --token-stdin` keeps enrollment tokens out of
+  `argv` and environment variables.
+- **Incremental live SSE streaming and API parity (#3226, #3272, #3273, #3274, #3275, #3278,
+  #3281, #3289).** `/v1/chat/completions`, `/v1/responses`, and `/v1/messages` stream deltas as
+  upstream chunks arrive, filter subagent tool calls inline, accept `max_completion_tokens` and
+  the `developer` role, serve `GET /v1/models/{id}`, emit chat SSE keepalives, expose per-model
+  `reasoning_effort`, reserve Anthropic prompt-too-long output headroom for compaction, and retry
+  once without unreadable media blocks on upstream HTTP 400.
+- **Gemini headless steering and async OpenCode plugin (#3263, #3268, #3269, #3270, #3308).**
+  The generated `aimee-worktrees.js` OpenCode v2 plugin runs async `Bun.spawn`, tags prompts with
+  `<aimee-session-id>`, and triggers fast mid-turn yield on `message.updated`. `gemini_headless`
+  drains in-flight host-bridge tool calls for up to 5 seconds, caches `conversation_id`, and
+  resumes with `agy --resume` (with single fresh-turn fallback). Prompts pass over stdin (#3236)
+  and the proxy runner pools host-bridge channels with transient retry.
+- **Typed-fact memory, chatlog synthesis, and recall isolation (`aims-db@879e90c`, #3202 through
+  #3306).** Updates the vendored `linux-amd64` memory bundle to `aims-db@879e90c` (TB-scale
+  storage, compact v2 posting lists, concurrent read locks, typed-fact projection, WAND top-K,
+  and unbounded fixpoint drain with 8 MiB system-commit splitting). Adds whole-session chatlog
+  synthesis with PostgreSQL persistence (raw turn dumping off by default), project-scoped recall
+  isolation on `/v1/memory/recall` and `/v1/native/primitive`, 16 KiB default ingress budget with
+  5000 ms non-receipt deadline, graceful memory-offline degradation with a dashboard alert, plain
+  restarts on synthesis model swaps without cascade retraction, and word-bounded person-name
+  Vault screening.
+- **Storage, WORM audit, code-index framing, and `ouroboros-ring` `v0.16.1` (#3238 through #3251,
+  #3266, #3267, #3291 through #3300).** Adds online WORM rotation with a sealed archive prefix,
+  partial clones and automatic idle workspace/mirror GC, retired Qdrant collection cleanup,
+  Compose log rotation (`50m` x `3`), `MALLOC_ARENA_MAX=2`, 16-file / 384 KiB code-index stage
+  frames, short project/cwd hint resolution, built-in op dispatch on `POST /v1/commands/<method>`,
+  HTTP response truncation fixes, and `ouroboros-ring` `v0.16.1` (retiring 35 thin shim C files).
 
-- **The dashboard's administrator can save the memory backend.** The browser forwarded
-  configuration saves without the signed-in account, so the server refused the appliance
-  administrator's own save of the administrator-reserved memory backend, and the panel showed only
-  `save failed (502)`. Saves now carry the account. A refusal is a 403 with the server's reason.
-- **Agents can read why CI failed.** `aimee git pr failures number=N` (the `git_pr` tool's
-  `action=failures`) names each failed job, the step that failed and the tail of its log. It is
-  now listed in the CLI help and in every tool schema that lists PR actions. See
-  [Git](modules/git.md#why-ci-failed).
+## 1.2.1 and 1.2.2
+
+- **Large repositories seal within bounded deadlines (1.2.2, aims-db #17).** Code-index seal,
+  retire, and project delete now process one staging bucket per step with deadline checks between
+  buckets. See the [1.2.2 release notes](releases/v1.2.2/RELEASE_NOTES.md).
+- **The dashboard's administrator can save the memory backend (1.2.1, #3140).** Browser
+  configuration saves now forward the signed-in account; refusals return 403 with the server's
+  message.
+- **Agents can read why CI failed (1.2.1, #3140).** `aimee git pr failures number=N` (the
+  `git_pr` tool's `action=failures`) names each failed job, the step that failed, and the tail of
+  its log. See [Git](modules/git.md#why-ci-failed) and the
+  [1.2.1 release notes](releases/v1.2.1/RELEASE_NOTES.md).
 
 ## 1.2.0: code is memory
 
@@ -127,24 +161,23 @@ Direct primary model sessions emit the same activity as the existing agent path.
 in the environment Vault; tool lifecycle events carry tool names rather than credential material.
 Hook installation also preserves separate MCP and hook files when existing configurations are large.
 
-## 1.0.1 release in preparation
+## Release history
 
-The next application release is **1.0.1**, following published
-[1.0.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.0). It adds exactly five
-[signed model plugin bundles](releases/v1.0.1/README.md) and documentation for choosing,
-verifying, installing and enrolling them. Models are Gemma4 E2B, E4B, 12B, 26B A4B and Qwen3.8 27B.
-Each bundle includes its adapter, shared runtime and GGUF loader, with the existing verified
-Ed25519 signatures. Plugin version remains 0.3.3. Application publication uses the regular release
-process; this preparation does not claim that 1.0.1 has shipped.
-
-| Application release | Published | Boundary |
+| Application release | Published | Summary |
 | --- | --- | --- |
-| [0.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v0.3.0) | 2026-08-04 | Intended public release, including the reviewed startup, identity and ingest fixes. |
-| [0.4.0](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.0) | 2026-09-01 | Later runtime/deployment transition; historical notes below compare against 0.2.192. |
-| [0.4.2](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.2) | 2026-09-07 | One application image, immutable role, separate PostgreSQL service, ordinary storage default. |
-| [0.4.4](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.4) | 2026-09-09 | Setup, private indexing and worktree repairs. |
-| [0.4.5](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.5) | 2026-09-22 | Shared Go memory owner and bus client; provider probes and webchat repairs. |
+| [1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0) | 2026-12-21 | Embedded Linux profile and installer, live SSE streaming and API parity, typed-fact memory (`aims-db@879e90c`), chatlog synthesis, recall isolation, online WORM rotation, `ouroboros-ring` `v0.16.1`, and Gemini mid-turn steering. In-place upgrade from 1.2.x. |
+| [1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2) | 2026-12-06 | Bucketed code-index seal, retire, and delete in `aims-db` so large repositories publish within 15-second request budgets. |
+| [1.2.1](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.1) | 2026-12-06 | Dashboard administrator account forwarding on config saves, `aimee git pr failures`, bounded code-index requests, and paginated PR attribution. |
+| [1.2.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.0) | 2026-12-06 | Code is memory (default branches in `aims-db` + Qdrant `aimee-vectors`), local thin-client tree-sitter checkout index. Clean install from 1.1.x. |
+| [1.1.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.1.0) through [1.1.9](https://github.com/RakuenSoftware/aimee/releases/tag/v1.1.9) | 2026-11-10 to 2026-12-05 | Vendored `aims-memory` bundle provisioned by `aimee-memory-init`, Go-only module processes, external `ouroboros-ring` contract, and Vault PII custody. |
+| [1.0.1](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.1) and [1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2) | 2026-10-16 | Five signed native-memory 0.3.3 model bundles (`Gemma4 E2B/E4B/12B/26B A4B`, `Qwen3.8 27B`) and follow-up fixes. |
+| [1.0.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.0) | 2026-10-11 | Go PostgreSQL provider for both roles, native-memory source delivery, hardened correction review and refusal identity. |
 | [0.4.6](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.6) | 2026-09-27 | Memory reliability, authenticated async ownership and validated upgrade paths. |
+| [0.4.5](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.5) | 2026-09-22 | Shared Go memory owner and bus client; provider probes and webchat repairs. |
+| [0.4.4](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.4) | 2026-09-09 | Setup, private indexing and worktree repairs. |
+| [0.4.2](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.2) | 2026-09-07 | One application image, immutable role, separate PostgreSQL service, ordinary storage default. |
+| [0.4.0](https://github.com/RakuenSoftware/aimee/releases/tag/v0.4.0) | 2026-09-01 | Runtime and deployment transition; historical notes below compare against 0.2.192. |
+| [0.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v0.3.0) | 2026-08-04 | Intended public release, including reviewed startup, identity and ingest fixes. |
 
 ## What 1.0.0 adds
 

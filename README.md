@@ -61,19 +61,15 @@ negative tests and limits.
 Aimee's state belongs to your runtime, independent of the harness that calls it. A coding client
 can use MCP tools over stdio; an agent UI can use the ACP bridge; a model-facing application can
 connect through OpenAI Chat Completions or Responses, or Anthropic Messages ingress. A custom
-application can call the named HTTP API or use a generated SDK. Browser chat carries the signed-in
-actor to Runtime and displays tool start/completion activity; provider credentials stay in Vault.
-The browser is another client of that same runtime. Direct primary model changes retain
-canonical conversation history through the owner-checked session log.
-The ongoing IR migration also runs qualified Linux Codex and Claude schedulers against the
-Server's selected model and supervised tool registry. Their private launch homes carry a local
-capability; Vault credentials and original model/tool history remain with the Server. See the
-[current migration status](docs/IR_MIGRATION_HANDOFF.md) for qualification and remaining work.
-Session-selected models persist across restarts. Canonical child controls and source-bound
-unknown-outcome permissions use the same authenticated browser reply path; reconnecting does
-not reopen declined requests or repeat effects.
-Internal HTTP and host-owned native results retain their complete canonical response through
-selection and repair; optional pure-text result reuse binds the exact request and authenticated owner.
+application can call the named HTTP API or use a generated SDK. Browser chat carries the signed-in actor to Runtime, displays tool start/completion activity, and
+alerts when the memory module is offline; provider credentials stay in Vault. The browser is
+another client of that same runtime. Direct primary model changes retain canonical conversation
+history through the owner-checked session log, and OpenAI Chat, OpenAI Responses, and Anthropic
+Messages upstreams stream SSE deltas incrementally. Linux Codex and Claude schedulers run against
+the Server's selected model and supervised tool registry with Vault credentials and original
+model/tool history kept on the Server. Gemini headless (`agy`) sessions support mid-turn yield
+and per-session `agy --resume` from OpenCode's async v2 plugin. Session-selected models persist
+across restarts, and canonical child controls use the same authenticated browser reply path.
 
 This is the basis of compatibility with any harness or UI that implements one of those contracts.
 It does not require a particular vendor's agent loop. Claude Code, Codex, VS Code, GitHub Copilot,
@@ -172,14 +168,13 @@ Back up each instance's home, Vault, database and audit evidence together before
 
 ## Releases
 
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2) is the latest published
-release. This tree prepares **1.3.0** ([release notes](docs/releases/v1.3.0/RELEASE_NOTES.md));
-the release process resolves its version from the declared series and existing tags, and a human
-approves it. Existing 1.2.x deployments upgrade in place
-([Upgrade from 1.2.x](docs/UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x deployments require a
-clean install ([1.2.0 notes](docs/releases/v1.2.0/RELEASE_NOTES.md)), and 1.0.2 deployments moving
-across the memory-boundary split follow [Upgrade from 1.0.2](docs/UPGRADING.md#upgrade-from-102).
-Plugin versions remain independent of the application version.
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0) is the latest published
+release ([release notes](docs/releases/v1.3.0/RELEASE_NOTES.md)). Existing 1.2.x deployments
+upgrade in place ([Upgrade from 1.2.x](docs/UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x
+deployments require a clean install ([1.2.0 notes](docs/releases/v1.2.0/RELEASE_NOTES.md)), and
+1.0.2 deployments moving across the memory-boundary split follow
+[Upgrade from 1.0.2](docs/UPGRADING.md#upgrade-from-102). Integration work on `testing` can be
+newer than the published images. Plugin versions remain independent of the application version.
 
 Use [What's new](docs/WHATS_NEW.md) for the release scope and history,
 [Feature status](docs/STATUS.md) for implementation and qualification, and

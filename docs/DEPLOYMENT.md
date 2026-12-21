@@ -119,6 +119,32 @@ scripts/compose-local.sh -f compose.yaml -f compose.luks.yaml up -d
 Keep the same overlays for subsequent Compose commands. For browser-managed Server models,
 use `-f compose.server-managed.yaml -f compose.luks.yaml`.
 
+In LUKS mode, PostgreSQL data, private TLS keys, and database logs stay inside the encrypted
+filesystem. Its 32-byte passphrase persists only in the owning Vault; private pipes and
+protected memory carry it during unlock. There is no plaintext fallback if unlock or host
+support fails. `AIMEE_POSTGRES_VOLUME_MIB` defaults to 32768 MiB and applies only to LUKS;
+changing the size of an existing encrypted store is refused.
+
+Both modes use the same persistent volume identity. Plain mode refuses an existing LUKS
+store; LUKS refuses an existing plain store. Enabling or disabling an overlay does not convert
+existing data. Use an explicit backup/restore into a separate store when changing modes.
+Existing encrypted deployments must retain the LUKS overlay when upgrading.
+
+SQL role passwords are separate PostgreSQL bootstrap credentials. The PostgreSQL container
+receives them for role initialization. Before creating the application, `scripts/compose-local.sh`
+streams its fixed SQL credentials and optional KB authority into Vault through a disposable
+container. Long-lived application metadata contains no SQL or enrollment credentials. The
+PostgreSQL Go module retrieves only its runtime and migration DSNs through an attested local
+Vault resource. These credentials are distinct from the LUKS passphrase.
+
+### Container log caps and runtime memory limits
+
+`compose.yaml` and `compose.kb.yaml` cap `json-file` container logs at **50m** with **3**
+rotated files on every service (`x-logging`) and set `MALLOC_ARENA_MAX=2` on the application
+service to bound glibc arena RSS growth. `aimee-memory-init` accepts `AIMEE_MEMORY_TYPED_FACTS`
+(default `on`), `SYNTHESIS_MODEL`, and `SYNTHESIS_ENDPOINT`, so switching synthesis models works
+on a plain `docker compose up -d` restart without retracting historical extracted facts.
+
 ## Embedded Linux runtime
 
 Use the embedded deployment profile when a Linux host already runs a reverse proxy and needs
@@ -180,24 +206,6 @@ Limits:
 - Embedded installation supports Linux hosts only.
 - Workflows, roundtables, `code-server`, and KB hosting require the full Compose deployment.
 
-In LUKS mode, PostgreSQL data, private TLS keys, and database logs stay inside the encrypted
-filesystem. Its 32-byte passphrase persists only in the owning Vault; private pipes and
-protected memory carry it during unlock. There is no plaintext fallback if unlock or host
-support fails. `AIMEE_POSTGRES_VOLUME_MIB` defaults to 32768 MiB and applies only to LUKS;
-changing the size of an existing encrypted store is refused.
-
-Both modes use the same persistent volume identity. Plain mode refuses an existing LUKS
-store; LUKS refuses an existing plain store. Enabling or disabling an overlay does not convert
-existing data. Use an explicit backup/restore into a separate store when changing modes.
-Existing encrypted deployments must retain the LUKS overlay when upgrading.
-
-SQL role passwords are separate PostgreSQL bootstrap credentials. The PostgreSQL container
-receives them for role initialization. Before creating the application, `scripts/compose-local.sh`
-streams its fixed SQL credentials and optional KB authority into Vault through a disposable
-container. Long-lived application metadata contains no SQL or enrollment credentials. The
-PostgreSQL Go module retrieves only its runtime and migration DSNs through an attested local
-Vault resource. These credentials are distinct from the LUKS passphrase.
-
 ## Volumes and backup
 
 Back up the application home and PostgreSQL volume as a matched instance. In LUKS mode, losing the
@@ -207,9 +215,9 @@ unreadable. Never regenerate either as a recovery shortcut.
 The default software-custody Vault stores its root key beside its encrypted entries. A complete
 backup therefore includes both key and ciphertext. Encrypt matched backups independently and
 keep that backup recovery key separate; an unencrypted matched copy is recoverable, not
-self-protecting against backup theft. Vault does not encrypt the separate Native memory home,
-canonical source history or all application logs. PII must reach those stores only as opaque
-Vault references; the candidate's ordinary write path is not yet qualified for that contract.
+self-protecting against backup theft. Vault does not encrypt the separate aims-db memory home,
+canonical source history, or all application logs; host intake seals recognized PII into Vault
+and leaves principal-scoped `[[vault:v1:...]]` references in those stores.
 
 Take PostgreSQL-native consistent dumps while the store is open, or stop writes and shut down the
 composition before taking matched volume snapshots. Protect plaintext dump exports separately.

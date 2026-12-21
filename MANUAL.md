@@ -31,10 +31,12 @@ The server and KB each run a bounded shared-memory event bus. Governed actions, 
 guardrail decisions, vault access, sandbox degradation, MCP activity, and tool outcomes pass through
 one ordered audit tap. See [Event bus](docs/EVENT_BUS.md).
 
-This manual follows the 1.0.0 release work. Published 0.4.6 predates the new memory backend
-contract and native primitive. Use [What's new](docs/WHATS_NEW.md) to distinguish current source
-behavior from released images. The [architecture](docs/ARCHITECTURE.md) shows the native hosts,
-Go module owners and storage boundaries.
+This manual follows published
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0). Use
+[What's new](docs/WHATS_NEW.md) to compare published releases with integration work on `testing`.
+The [architecture](docs/ARCHITECTURE.md) shows the native hosts, Go module owners and storage
+boundaries. For embedding Aimee behind a Linux host reverse proxy without the full container stack,
+see [Embedded Linux runtime](docs/DEPLOYMENT.md#embedded-linux-runtime).
 
 ## First use
 
@@ -42,6 +44,8 @@ After the services are running, enroll the client and check every boundary:
 
 ```bash
 aimee remote set https://host:8743 <wizard-bearer>
+# Or keep the token out of argv and shell history:
+printf '%s' "$TOKEN" | aimee remote set https://host:8743 --token-stdin
 aimee remote status
 aimee status
 aimee audit verify
@@ -104,7 +108,12 @@ through the API, and retirement removes the record from active lookup. Memory co
 proposals and verified user review exist in both placements; these review operations retain
 a KB default and need explicit `store=user` for personal review.
 
-`memory recall` defaults to personal memory; add `--store kb` for shared recall. Advanced KB-only operations, including `memory read`, still require shared knowledge.
+`memory recall` defaults to personal memory and filters results by the resolved project and
+workspace scope, dropping ephemeral harness, verdict, and subagent envelopes; add `--store kb` for
+shared recall. Whole-session chatlog synthesis extracts deduplicated L3 memories and persists
+chatlogs in PostgreSQL; raw per-turn episode dumping is off by default. If the memory module is
+offline, requests degrade cleanly and the dashboard raises a memory-offline alert. Advanced
+KB-only operations, including `memory read`, still require shared knowledge.
 
 The KB stores typed records with source, scope, confidence, freshness, and links to artifacts.
 Curation joins duplicates, records contradictions, and lets stale evidence decay. Recall mixes

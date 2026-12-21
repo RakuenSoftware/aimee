@@ -86,6 +86,23 @@ derive server capability from a version string alone.
 The running service may serve its OpenAPI document. CI checks route descriptors, handlers, and specs
 for drift. `make docs-gen-check` checks the human reference.
 
+## Model API ingress
+
+`aimee-server` exposes OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses
+(`/v1/responses`), OpenAI model discovery (`GET /v1/models` and `GET /v1/models/{id}`), and
+Anthropic Messages (`/v1/messages`) over the canonical IR:
+
+- **Incremental live SSE streaming.** All three ingress surfaces stream deltas as upstream chunks
+  arrive, allocate Responses stream slots before item deltas emit, default omitted
+  `delta.tool_calls[].index` fields to array position, emit chat SSE keepalives during long
+  upstream pauses, and filter subagent tool calls inline so streaming stays live when delegates
+  are configured.
+- **OpenAI request parity.** Chat Completions accepts `max_completion_tokens`, maps the
+  `developer` role, and honours per-model `reasoning_effort`.
+- **Upstream error recovery.** Anthropic Messages reserves output headroom in prompt-too-long
+  checks so clients trigger compaction before hitting upstream caps. Upstream HTTP `400` errors
+  caused by unreadable media blocks retry once without those blocks.
+
 ## SDKs
 
 SDKs are generated from OpenAPI for C, C++, C#, Go, Java, Python, Rust, and TypeScript. They are build
