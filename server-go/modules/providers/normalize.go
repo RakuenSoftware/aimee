@@ -289,7 +289,13 @@ func (s *Store) defaults(root object) object {
 		}
 		if _, ok := model["timeout_ms"]; !ok {
 			model["timeout_ms"] = 180000
-			if flags&1 != 0 {
+			effort := str(model, "reasoning_effort")
+			isReasoning := flags&1 != 0 || (effort != "" && effort != "none")
+			isLocal := localEndpoint(str(model, "endpoint"))
+			isNativeMemory := boolean(model, "native_memory", false)
+			if isNativeMemory || (isLocal && isReasoning) {
+				model["timeout_ms"] = 900000
+			} else if isReasoning || isLocal {
 				model["timeout_ms"] = 600000
 			}
 		}

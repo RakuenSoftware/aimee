@@ -588,6 +588,9 @@ func (m *Manager) modelCommand(ctx context.Context, req Request, root object) (o
 					delete(model, "reasoning_effort")
 				} else {
 					model["reasoning_effort"] = effort
+					if _, hasTimeout := opts["timeout"]; effort != "none" && !hasTimeout && number(model, "timeout_ms") == 180000 {
+						delete(model, "timeout_ms")
+					}
 				}
 			}
 		}

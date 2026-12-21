@@ -476,3 +476,93 @@ func TestNativeClaudeExplicitWireSurvivesSnapshotAndReload(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultTimeoutsForLocalReasoningAndNativeMemoryModels(t *testing.T) {
+	t.Parallel()
+	m, home, vault := manager(t)
+	seed := object{
+		"models": []object{
+			{
+				"name":             "local-reasoning",
+				"provider":         "openai",
+				"auth_type":        "none",
+				"endpoint":         "http://192.168.1.123:8001/v1",
+				"model":            "nemochonk-nano-95b",
+				"reasoning_effort": "high",
+				"native_memory":    true,
+			},
+			{
+				"name":      "local-plain",
+				"provider":  "openai",
+				"auth_type": "none",
+				"endpoint":  "http://127.0.0.1:8000/v1",
+				"model":     "custom-local-7b",
+			},
+			{
+				"name":             "cloud-reasoning",
+				"provider":         "openai",
+				"auth_type":        "bearer",
+				"endpoint":         "https://api.example.invalid/v1",
+				"model":            "custom-cloud-reasoner",
+				"reasoning_effort": "medium",
+			},
+			{
+				"name":      "cloud-plain",
+				"provider":  "openai",
+				"auth_type": "bearer",
+				"endpoint":  "https://api.example.invalid/v1",
+				"model":     "custom-cloud-fast",
+			},
+			{
+				"name":             "local-pinned",
+				"provider":         "openai",
+				"auth_type":        "none",
+				"endpoint":         "http://192.168.1.123:8001/v1",
+				"model":            "nemochonk-nano-95b",
+				"reasoning_effort": "high",
+				"timeout_ms":       45000,
+			},
+		},
+	}
+	raw, err := json.Marshal(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "models.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = NewManager(store, vault)
+	list := rows(call(t, m, "model.list", nil), "agents")
+	want := map[string]float64{
+		"local-reasoning": 900000,
+		"local-plain":     600000,
+		"cloud-reasoning": 600000,
+		"cloud-plain":     180000,
+		"local-pinned":    45000,
+	}
+	for name, expected := range want {
+		row := find(list, name)
+		if row == nil {
+			t.Fatalf("missing model %s", name)
+		}
+		if got := number(row, "timeout_ms"); got != expected {
+			t.Fatalf("%s timeout_ms = %v, want %v", name, got, expected)
+		}
+	}
+
+	// Enabling reasoning_effort on a model sitting at the unpinned 180s default
+	// upgrades its timeout via defaults(); an explicit custom timeout is kept.
+	call(t, m, "model.set", object{"args": []string{"cloud-plain", "--reasoning-effort", "high"}})
+	call(t, m, "model.set", object{"args": []string{"local-pinned", "--reasoning-effort", "xhigh"}})
+	list = rows(call(t, m, "model.list", nil), "agents")
+	if got := number(find(list, "cloud-plain"), "timeout_ms"); got != 600000 {
+		t.Fatalf("cloud-plain after enabling reasoning_effort timeout_ms = %v, want 600000", got)
+	}
+	if got := number(find(list, "local-pinned"), "timeout_ms"); got != 45000 {
+		t.Fatalf("local-pinned custom timeout_ms = %v, want 45000", got)
+	}
+}
