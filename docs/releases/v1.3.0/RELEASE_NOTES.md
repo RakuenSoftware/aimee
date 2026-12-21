@@ -46,9 +46,14 @@ A 1.1 installation still requires the clean install described in the
   maps the `developer` role, serves `GET /v1/models/{id}`, emits chat SSE keepalives during long
   upstream pauses, and exposes per-model `reasoning_effort` across CLI, browser settings, and the
   IR executor.
-- **Better error recovery on upstream limits (#3226, #3281).** Anthropic ingress reserves output
-  headroom in prompt-too-long checks so clients trigger compaction before hitting upstream caps,
-  and upstream HTTP 400 errors caused by unreadable media blocks retry once without those blocks.
+- **Better error recovery and provider hygiene (#3204, #3206, #3226, #3236, #3258, #3271, #3281).**
+  Canonical IR request stages apply uniformly across Anthropic, OpenAI, and Gemini. Anthropic
+  ingress reserves output headroom in prompt-too-long checks so clients trigger compaction before
+  hitting upstream caps, and skips host policy and memory/persona injection on short classifier
+  requests. The OpenAI backend strips Anthropic billing headers, Gemini OpenAI-compat strips
+  unsupported fields (`metadata`, `service_tier`, `top_k`) and passes prompts via stdin to avoid
+  `E2BIG`, and upstream HTTP 400 errors caused by unreadable media blocks retry once without
+  those blocks.
 
 ## Gemini headless steering and async OpenCode plugin
 
@@ -67,10 +72,17 @@ A 1.1 installation still requires the clean install described in the
 
 ## Typed-fact memory, chatlog synthesis, and recall isolation
 
-- **Typed-fact extraction and WAND top-K retrieval (aims-db@879e90c, #3237, #3290, #3306).**
-  The vendored `linux-amd64` memory bundle updates aims-db to `879e90c`, adding typed-fact
-  projection, WAND top-K scoring, compact v2 posting lists, concurrent read locks, and unbounded
-  fixpoint drain with 8 MiB system-commit splitting when a grown store revalidates.
+- **Typed-fact extraction, WAND top-K, and TB-scale storage (`aims-db@879e90c`, #3202, #3203,
+  #3205, #3237, #3241, #3243, #3245, #3247, #3290, #3296, #3306).** The vendored `linux-amd64`
+  memory bundle updates aims-db to `879e90c`, adding TB-scale storage phases 1 through 5, compact
+  v2 posting lists, concurrent read locks, an active `document_jobs` index, typed-fact projection
+  with L3-shaped `/v1/native/primitive` rows (UUID `owner_id` and 53-bit positive IDs), WAND
+  top-K scoring, quiet Qdrant access logs, and unbounded fixpoint drain with 8 MiB system-commit
+  splitting when a grown store revalidates.
+- **Higher default ingress budget and non-receipt deadline (#3240, #3264, #3265).** The default
+  memory ingress budget rises to **16 KiB**, the non-receipt ingress deadline rises from 500 ms
+  to **5000 ms**, unused source-release tickets release cleanly on empty envelopes, and capacity
+  overflows degrade cleanly.
 - **Whole-session chatlog synthesis and PostgreSQL persistence (#3227, #3232, #3256).** Sessions
   synthesize into deduplicated L3 memories and persist chatlogs in PostgreSQL. Raw turn-to-episode
   dumping is disabled by default (#3280).
@@ -87,11 +99,14 @@ A 1.1 installation still requires the clean install described in the
 
 ## Storage, WORM audit, and runtime hardening
 
-- **Bounded disk and memory growth (#3292, #3293, #3295, #3300).** WORM audit logs rotate online
-  with a sealed archive prefix, workspaces use partial clones with idle mirror GC, retired Qdrant
-  collections are cleaned up, Compose caps container json-file logs at 50 MB x 3 files, capture
-  and HTTP responses avoid truncation and RSS bloat (`MALLOC_ARENA_MAX=2`), and disk alerts warn
-  before volumes fill.
+- **Bounded disk, memory, and code-index framing (#3266, #3267, #3291, #3292, #3293, #3295,
+  #3300).** WORM audit logs rotate online with a sealed archive prefix, workspaces use partial
+  clones with automatic idle workspace/mirror GC and no nested server worktrees, retired Qdrant
+  collections are cleaned up, Compose caps container json-file logs at 50 MB x 3 files, code-index
+  stage frames stay under `aimee-memory`'s 1 MiB request cap (16 files / 384 KiB), short
+  project/cwd hints resolve to registered index projects, built-in ops dispatch on
+  `POST /v1/commands/<method>`, HTTP response truncation and capture/RSS bloat are bounded
+  (`MALLOC_ARENA_MAX=2`), and disk alerts warn before volumes fill.
 - **Ouroboros ring v0.16.1 (#3238 through #3251, #3298).** Platform, codec, connection, and Go
   network guards consume `ouroboros-ring` `v0.16.1`, retiring 35 in-tree thin shim C files.
 

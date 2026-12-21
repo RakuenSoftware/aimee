@@ -1,9 +1,18 @@
 # Code intelligence
 
 aimee stores code as symbols, references, calls, imports, repository dependencies, embeddings, and
-git co-change. Server owns the private index; an explicitly selected KB owns shared code.
-Their scope/capability surfaces differ. A published graph can span repositories within its owning
-store without relocating personal code to KB.
+git co-change across two complementary indexes:
+
+- **Local checkout index (thin client).** Interactive `aimee index` queries, MCP code tools, and a
+  delegate's `code_search` and `find_symbol` answer from a local tree-sitter and BM25 index of
+  the checkout they run in (covering the active branch, uncommitted edits, and untracked files).
+  It lives under `~/.cache/aimee/code-index/`, has no vectors, and keeps all source local.
+- **Server default-branch index (memory).** Server stores each project's default-branch source
+  and retained file history inside aims-db memory (with dense vectors projected into
+  `aimee-vectors` Qdrant) so memories link to code and `--scope all`, `--remote`, cross-project
+  queries, and graph analytics answer from one store. `POST /v1/index/history` (`index.history`)
+  lists a file's retained revisions with source digests. An explicitly selected KB owns shared
+  code separately without relocating personal code to KB.
 
 ## Local-first scope
 
@@ -29,7 +38,11 @@ aimee index overview
 ```
 
 A remote thin client reads and uploads source content. The server never scans a client path. Ingest
-commits only after content, project, scope, and hash checks pass.
+commits only after content, project, scope, and hash checks pass. Server stages `/v1/code/scan`
+frames in bounded slices (at most 16 files / 384 KiB) to stay under `aimee-memory`'s 1 MiB
+request limit, and background code-index rescans no longer churn concurrent memory recall
+snapshots. Short project and working-directory hints resolve to registered index projects when
+unambiguous.
 
 Supported tree-sitter extractors cover the languages listed by the running KB capability endpoint.
 Do not rely on a copied language list; generated capabilities follow the built parsers.

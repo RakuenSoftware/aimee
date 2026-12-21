@@ -30,7 +30,8 @@ C resource hosts remain during the transition of their domain handlers into Go m
 | Server composition | private code, sessions, agents, tools, policy, Vault, provider calls, `/v1` resource plane, the host side of the personal memory contract | memory records and retrieval policy (the installed memory implementation); shared KB corpus; `aimee-wfe` owns workflow lifecycle |
 | `aimee-wfe` | workflow definitions, scheduling, artifacts, retries, gates, worktrees, forge lifecycle | agent credentials, KB data, general chat |
 | KB composition | shared documents, code graph, retrieval, curation, its model services, the host side of the shared memory contract | memory records and retrieval policy (the installed memory implementation); Server personal memory, workflow state, another KB's corpus |
-| `aimee-runtime-web` | browser auth, session proxying, UI delivery | product databases and workflow decisions |
+| `aimee-runtime-web` | browser auth, session proxying, UI delivery; `AIMEE_DEPLOYMENT_PROFILE=embedded` serves behind a host reverse proxy under `AIMEE_WEB_BASE_PATH` | product databases and workflow decisions |
+| `aimee-vectors` (Qdrant) | projected dense vectors for aims-db memory records and default-branch code on the private store network | source-of-truth records, authentication, policy |
 
 `aimee-server` and `aimee-wfe` run as supervised peers in the server image. If either exits, the
 container terminates both and fails. The C server returns `410 Gone` for retired workflow lifecycle
@@ -161,8 +162,13 @@ chain asynchronously. Bus observations, committed mutation intent, and chain del
 milestones. See [Storage ownership](STORAGE_TIERS.md) and [WORM worker](WORM_WORKER.md).
 
 Standard compositions each deploy a separate PostgreSQL container with ordinary storage by default
-and opt-in LUKS2. Local embedding is a separate service; synthesis is optional. Personal memory
-stays with the Server's own memory implementation even when a shared KB is connected.
+and opt-in LUKS2, plus an `aimee-vectors` Qdrant service on the private store network for aims-db
+dense vector projection (default-branch code included). Active working trees are indexed locally
+by the thin client under `~/.cache/aimee/code-index/`. Local embedding is a separate service;
+synthesis is optional. Personal memory stays with the Server's own memory implementation even when
+a shared KB is connected. For hosts that already run a reverse proxy and need only the browser
+chat and local runtime subset, `install-embedded.sh` installs the Linux embedded profile
+(`aimee-embedded.service`).
 
 ## Memory boundary
 
@@ -238,15 +244,19 @@ proposals. Store selection is operation-specific; neither a numeric ID nor a fai
 
 1. A frontend (`/v1/chat/completions`, `/v1/messages`, `/v1/responses` or the browser) is decoded
    into canonical IR.
-2. Ingress pre-injection asks the memory implementation for context and a source release, bounded
-   by the request's receipt deadline. A refusal marks the request context refused; nothing is
-   substituted.
+2. Ingress pre-injection asks the memory implementation for project-scoped context (default **16
+   KiB** budget) and a source release, bounded by the request's receipt deadline (default **5000
+   ms** for non-receipt calls). A refusal marks the request context refused and releases unused
+   source tickets; when the memory module is offline, requests degrade cleanly and surface a
+   dashboard alert.
 3. The wire fence applies the deployment and caller byte budget to the exact provider bytes,
    revalidates the released sources, and acquires the send guard. A request that overflows the
    budget is refused as `request_budget_exceeded` (HTTP 413) even when the memory implementation
    had already refused it, so the same input is classified the same way with any implementation.
-4. One provider translation happens at the edge. Prepared and observed provider receipts are
-   appended to the host's WORM ledger; the response is persisted to the canonical session log.
+4. One provider translation happens at the edge, streaming SSE deltas incrementally across OpenAI
+   Chat, OpenAI Responses, and Anthropic upstreams with inline subagent tool-call filtering.
+   Prepared and observed provider receipts are appended to the host's WORM ledger; the response is
+   persisted to the canonical session log.
 
 ### Delegate turn
 

@@ -17,7 +17,7 @@ are its own contract; see [Memory boundary](MEMORY.md).
 | Sessions, agents, tools, provider credentials | Owns the human's runtime | No ownership of a Server's sessions or credentials |
 | Workflow execution | Supervised `aimee-wfe` peer owns lifecycle | Supplies knowledge when requested |
 | Personal memory | Served in user scope by the Server's installed memory implementation | Rejects user-memory scope |
-| Private code | Local code index and vectors | Receives only code published to its corpus |
+| Private code | Default branches indexed in aims-db memory (with vectors projected into `aimee-vectors` Qdrant); active checkouts indexed locally by the thin client under `~/.cache/aimee/code-index/` | Receives only code published to its corpus |
 | Shared memory | Calls the selected KB through authenticated `/v1` | Served in global, workspace, and project scopes by the KB's installed memory implementation |
 | Documents, typed facts, shared graph, curation | Uses the KB's exposed operations | Owns the corpus and its background work |
 | Database and models | Instance-local PostgreSQL and embedding; optional synthesis | Separate PostgreSQL and embedding; optional synthesis |
@@ -117,8 +117,12 @@ skips this composition. Cross-store composition is not an atomic snapshot of bot
 ## Deploy and recover independently
 
 Use [compose.yaml](../compose.yaml) for Server. It starts the application, a PostgreSQL container,
-and a local embedding sidecar. Synthesis is optional. The managed variant adds Docker-socket access
-for managing models; it does not install a KB.
+a private `aimee-vectors` Qdrant sidecar, and a local embedding sidecar, with json-file log caps
+(`50m` x `3`) and `MALLOC_ARENA_MAX=2`. Synthesis is optional, and changing `SYNTHESIS_MODEL` or
+`SYNTHESIS_ENDPOINT` applies on a plain `docker compose up -d` restart. The managed variant adds
+Docker-socket access for managing models; it does not install a KB. On a Linux host that already
+runs a reverse proxy and needs only the embedded chat and runtime subset hooked up to a full
+Server, use `install-embedded.sh` ([Embedded Linux runtime](DEPLOYMENT.md#embedded-linux-runtime)).
 
 Use [compose.kb.yaml](../compose.kb.yaml) in a distinct Compose project for shared knowledge. The
 KB uses the same image with a different immutable role and its own volumes and credentials. Some

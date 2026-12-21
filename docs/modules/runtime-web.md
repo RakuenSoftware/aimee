@@ -52,6 +52,23 @@ while ordinary `make all` builds `aimee-runtime-web`. The `AIMEE_WEBCHAT_*` conf
 compatibility seams that remain during descriptor-driven unification.
 Configuration pages expose only active settings with a real production consumer.
 
+### Embedded deployment profile
+
+In 1.3.0, `aimee-runtime-web` also supports an embedded profile for Linux hosts that serve Aimee
+behind an existing reverse proxy (installed via `install-embedded.sh` and
+`deploy/embedded/aimee-embedded-entrypoint` as `aimee-embedded.service`):
+
+- **`AIMEE_DEPLOYMENT_PROFILE=embedded`** (`--profile embedded`) removes appliance-administration
+  chrome and restricts web routes to the embedded chat and runtime surface.
+- **`AIMEE_WEB_BASE_PATH`** (`--base-path`) mounts the SPA and redirects under a configured
+  subpath (default `/aimee-app`).
+- **`AIMEE_WEB_BIND`** (`--bind`) binds the listener (default `127.0.0.1:8444`).
+- **`AIMEE_WEB_NO_TLS=1`** (`--no-tls`) disables TLS for local reverse-proxy termination;
+  `aimee-runtime-web` refuses `--no-tls` on any non-loopback address.
+- **`AIMEE_UPSTREAM_URL`** (`--upstream-url`) records the paired full Aimee authority.
+
+See [Embedded Linux runtime](../DEPLOYMENT.md#embedded-linux-runtime).
+
 ## Surfaces
 
 Current surfaces include `aimee-runtime-web`, the SPA `App`, Chat, Dashboard, Projects, Agents, Settings,
