@@ -94,7 +94,34 @@ document.getElementById('f').addEventListener('submit',async function(e){
 });
 </script></body></html>`
 
+const trustedProxyLoginHTML = `<!DOCTYPE html><html><head><meta charset='utf-8'>
+<title>aimee - host authentication</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui;background:#111;color:#eee;display:flex;
+justify-content:center;align-items:center;min-height:100vh}
+.card{background:#1a1a2e;border-radius:12px;padding:32px;width:420px;
+border:1px solid #333;text-align:center}
+h1{font-size:22px;color:#8cf;margin-bottom:14px}
+p{font-size:14px;color:#bbb;line-height:1.5}
+</style></head><body>
+<div class='card'>
+<h1>aimee embedded</h1>
+<p>Authentication is managed by the host reverse proxy. Sign in through the host portal to access this dashboard.</p>
+</div></body></html>`
+
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.trustedProxy != nil {
+		if _, ok := s.trustedProxy.Authenticate(r); ok {
+			http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy([]byte(trustedProxyLoginHTML)))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, trustedProxyLoginHTML)
+		return
+	}
+
 	// Already logged in -> redirect to profile landing page (/dashboard in embedded, /chat in full).
 	if cookie, err := r.Cookie("session"); err == nil {
 		if _, err := s.sessions.ValidateSession(cookie.Value); err == nil {

@@ -53,7 +53,22 @@ case "$_memory_role" in
     server|kb)
         _memory_launch="/opt/aims-memory/$_memory_role/bin/launch-resource"
         if [ "$(id -u)" -eq 0 ] && [ -f "$_memory_launch" ] && [ ! -L "$_memory_launch" ]; then
-            install -m 0755 -o root -g root "$_memory_launch" "/usr/local/bin/aimee-$_memory_role"
+            if [ "$AIMEE_DEPLOYMENT_PROFILE" = embedded ]; then
+                # On Linux hosts (dpkg/prefix installs), never overwrite the
+                # packaged aimee-server ELF binary in place: place the verified
+                # memory launcher in a root-owned runtime shim directory ahead
+                # of PATH so future memory-provision runs still inspect the
+                # genuine ELF binary.
+                mkdir -p /run/aimee/bin
+                chown root:root /run/aimee/bin
+                chmod 0755 /run/aimee/bin
+                install -m 0755 -o root -g root "$_memory_launch" "/run/aimee/bin/aimee-$_memory_role"
+                PATH="/run/aimee/bin:$PATH"
+                export PATH
+                export AIMEE_EGRESS_CREDENTIAL_HELPER="/run/aimee/bin/aimee-$_memory_role"
+            else
+                install -m 0755 -o root -g root "$_memory_launch" "/usr/local/bin/aimee-$_memory_role"
+            fi
             # The installation's module manifest, grants and bridge configuration
             # replace the image's public ones for every process started below.
             export AIMEE_MODULE_BUS_SOCKET="$AIMEE_HOME/$_memory_role-module-bus.sock"
@@ -226,7 +241,14 @@ case "$AIMEE_WFE_ENGINE" in
     *) printf '[server-entrypoint] fatal: WFE is Go-only; AIMEE_WFE_ENGINE must be go\n' >&2; exit 2 ;;
 esac
 export AIMEE_MODULE_BUS_SOCKET="${AIMEE_MODULE_BUS_SOCKET:-$AIMEE_HOME/server-module-bus.sock}"
-export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/local/bin/aimee-server
+if [ "$AIMEE_DEPLOYMENT_PROFILE" = embedded ]; then
+    if [ -z "${AIMEE_EGRESS_CREDENTIAL_HELPER:-}" ]; then
+        AIMEE_EGRESS_CREDENTIAL_HELPER=$(command -v aimee-server 2>/dev/null || printf '/usr/local/bin/aimee-server')
+    fi
+    export AIMEE_EGRESS_CREDENTIAL_HELPER
+else
+    export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/local/bin/aimee-server
+fi
 if [ ! -x "$AIMEE_EGRESS_CREDENTIAL_HELPER" ] && [ -x /usr/bin/aimee-server ]; then
     export AIMEE_EGRESS_CREDENTIAL_HELPER=/usr/bin/aimee-server
 fi

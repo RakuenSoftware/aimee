@@ -66,6 +66,12 @@ behind an existing reverse proxy (installed via `install-embedded.sh` and
 - **`AIMEE_WEB_NO_TLS=1`** (`--no-tls`) disables TLS for local reverse-proxy termination;
   `aimee-runtime-web` refuses `--no-tls` on any non-loopback address.
 - **`AIMEE_UPSTREAM_URL`** (`--upstream-url`) records the paired full Aimee authority.
+- **`AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE`** (`--trusted-proxy-secret-file`) enables fail-closed
+  loopback reverse-proxy user forwarding via `X-Aimee-Proxy-Secret` and
+  **`AIMEE_WEB_TRUSTED_PROXY_USER_HEADER`** (`--trusted-proxy-user-header`, default
+  `X-Aimee-Forwarded-User`), disabling local password login and activating each forwarded user in
+  `aims-db` personal memory. **`AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER`** (default `admin`) sets the
+  initial administrator when no onboarding marker exists.
 
 See [Embedded Linux runtime](../DEPLOYMENT.md#embedded-linux-runtime).
 

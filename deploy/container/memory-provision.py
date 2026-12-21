@@ -88,12 +88,41 @@ def accounts(role: str, value: str | None) -> list[str]:
     return names
 
 
+def resource_binary(role: str) -> Path:
+    """Resolve the installed aimee-server or aimee-kb ELF binary across /usr/local and /usr prefixes."""
+    override = (os.environ.get('AIMEE_RESOURCE_BINARY') or '').strip()
+    if override:
+        return Path(override)
+    for candidate in (Path(f'/usr/local/bin/aimee-{role}'), Path(f'/usr/bin/aimee-{role}')):
+        if candidate.is_file():
+            return candidate
+    found = shutil.which(f'aimee-{role}')
+    if found:
+        return Path(found)
+    return Path(f'/usr/local/bin/aimee-{role}')
+
+
+def module_manifest_path(role: str) -> Path:
+    override = (os.environ.get('AIMEE_MODULE_MANIFEST') or '').strip()
+    if override and Path(override).is_file():
+        return Path(override)
+    return Path(f'/opt/aimee/module-grants/{role}.modules')
+
+
+def module_grant_dir(role: str) -> Path:
+    override = (os.environ.get('AIMEE_MODULE_GRANT_SRC') or '').strip()
+    if override and Path(override).is_dir():
+        return Path(override)
+    return Path(f'/opt/aimee/module-grants/{role}')
+
+
 def browser_logins(home: Path) -> list[str]:
     """Browser accounts that can sign in, from the record runtime-web keeps in the home volume.
 
     Each line is `<user>:<shadow verifier>`; a locked or empty verifier is not a
     usable login. Only names are read. The first-boot login is included while
-    it has not been replaced.
+    it has not been replaced. Previously activated PAM/trusted-proxy accounts in
+    pam-accounts.json are also preserved across re-prepares.
     """
     names = []
     record = home / 'webchat' / 'identities'
@@ -106,6 +135,14 @@ def browser_logins(home: Path) -> list[str]:
     if bootstrap.is_file() and not replaced.exists():
         # One line, `<origin>:<name>` (origin `generated` or `explicit`).
         names.append(bootstrap.read_text(errors='replace').strip().partition(':')[2])
+    roster = home / 'private-memory' / 'pam-accounts.json'
+    if roster.is_file():
+        try:
+            data = json.loads(roster.read_text(errors='replace'))
+            if isinstance(data, dict) and isinstance(data.get('accounts'), list):
+                names.extend(n for n in data['accounts'] if isinstance(n, str))
+        except (OSError, ValueError):
+            pass
     valid = [name for name in names if name and len(name) <= 128 and all(32 < ord(char) < 127 for char in name)]
     return sorted(set(valid))
 
@@ -164,7 +201,7 @@ def stale_reasons(prefix: Path, role: str, bundle: Path = BUNDLE) -> list[str]:
     for relative, name in BUNDLE_COPIES.items():
         if files.get(relative) != sha256(bundle / 'bin' / name):
             reasons.append(f'memory executable {name} differs')
-    resource = Path(f'/usr/local/bin/aimee-{role}')
+    resource = resource_binary(role)
     if not resource.is_file() or files.get(f'bin/aimee-{role}') != sha256(resource):
         reasons.append(f'aimee-{role} differs')
     for original, pin in (manifest.get('container_public_executables') or {}).items():
@@ -210,13 +247,13 @@ def prepare(role: str, prefix: Path, inputs: Path, adopt: Path | None) -> None:
     scope = 'personal' if role == 'server' else 'shared'
     argv = [str(provision / 'prepare.py'), '--container-install', '--aimee-source', str(BUNDLE / 'source'),
             '--role', role, '--prefix', str(prefix),
-            '--module-manifest', f'/opt/aimee/module-grants/{role}.modules',
-            '--grant-dir', f'/opt/aimee/module-grants/{role}',
+            '--module-manifest', str(module_manifest_path(role)),
+            '--grant-dir', str(module_grant_dir(role)),
             # Plugin grants an operator installs in the instance's own module
             # directory join the installation's policy at each start.
-            '--operator-grants', f'/var/lib/aimee/modules.d/{role}',
+            '--operator-grants', str(HOME / 'modules.d' / role),
             '--db-config', str(inputs / 'database.json'), '--frontend-config', str(inputs / 'frontend.json'),
-            '--resource-binary', f'/usr/local/bin/aimee-{role}',
+            '--resource-binary', str(resource_binary(role)),
             '--db-binary', str(binaries / 'aims-db-module'), '--memory-binary', str(binaries / 'aimee-memory-module'),
             '--profile-binary', str(binaries / 'memory-profile'),
             '--bootstrap-binary', str(binaries / 'aims-overlay-schema-bootstrap'),
