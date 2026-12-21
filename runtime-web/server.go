@@ -39,6 +39,7 @@ type server struct {
 	accounts              setupAccountSystem
 	identity              webchatIdentityStore
 	authMode              *authModeResolver
+	trustedProxy          *trustedProxyAuth
 	spaCSP                string
 	loginCSP              string
 }
@@ -61,17 +62,34 @@ func run(cfg *config) error {
 		return fmt.Errorf("chat session migrations: %w", err)
 	}
 
+	trustedProxy, err := loadTrustedProxyAuth(cfg)
+	if err != nil {
+		return fmt.Errorf("trusted proxy auth: %w", err)
+	}
+
 	vault := &commandWebchatVault{}
-	// Dashboard logins are LOCAL PAM. The wizard's first login has to work before
-	// any kb exists to ask about OIDC, so PAM is the baseline rather than a
-	// separate credential store; a kb that advertises OIDC takes over afterwards.
+	// Dashboard logins are LOCAL PAM unless a host reverse proxy owns identity.
+	// The wizard's first login has to work before any kb exists to ask about
+	// OIDC, so PAM is the baseline rather than a separate credential store; a kb
+	// that advertises OIDC takes over afterwards.
 	//
 	// Startup no longer fails on an empty roster. First boot legitimately has no
 	// managed account until the entrypoint provisions one, and refusing to start
 	// turned that into a crash loop that took the C plane down with it.
-	identities, err := newPAMAccounts(cfg.pamService, webchatLoginGroup)
-	if err != nil {
-		return fmt.Errorf("webchat PAM identity: %w", err)
+	var (
+		accountSys setupAccountSystem
+		identStore webchatIdentityStore
+	)
+	if trustedProxy != nil {
+		accountSys = disabledIdentityStore{}
+		identStore = disabledIdentityStore{}
+	} else {
+		identities, err := newPAMAccounts(cfg.pamService, webchatLoginGroup)
+		if err != nil {
+			return fmt.Errorf("webchat PAM identity: %w", err)
+		}
+		accountSys = identities
+		identStore = identities
 	}
 	sessions, err := newSignedSessionStore(db, vault, 24*time.Hour)
 	if err != nil {
@@ -86,8 +104,9 @@ func run(cfg *config) error {
 		sessions:          sessions,
 		rl:                rl,
 		authMode:          newAuthModeResolver(),
-		accounts:          identities,
-		identity:          identities,
+		trustedProxy:      trustedProxy,
+		accounts:          accountSys,
+		identity:          identStore,
 		spaCSP:            contentSecurityPolicy(spaHTML),
 		loginCSP:          contentSecurityPolicy([]byte(loginHTML)),
 	}
@@ -367,6 +386,8 @@ func (s *server) handleDeploymentProfile(w http.ResponseWriter, r *http.Request)
 		"disabled_features": disabled,
 		"upstream_mode":     upstreamMode,
 		"upstream_url":      s.cfg.upstreamURL,
+		"auth_mode":         s.effectiveAuthMode(r.Context()),
+		"trusted_proxy":     s.trustedProxy != nil,
 	})
 }
 

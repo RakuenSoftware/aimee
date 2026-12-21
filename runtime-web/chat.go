@@ -585,10 +585,23 @@ func (s *server) handleChatRewind(w http.ResponseWriter, r *http.Request) {
 	notImplementedMutation(w, "conversation rewind")
 }
 
-// requireAuth validates the session cookie. For API paths it returns 401 JSON;
-// for page paths it redirects to /login.
+// requireAuth validates either trusted loopback proxy headers (when configured,
+// fail-closed) or the signed session cookie. For API paths it returns 401 JSON;
+// for page paths it redirects to /login (or returns 401 when trusted proxy auth
+// is required).
 func (s *server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.trustedProxy != nil {
+			username, ok := s.trustedProxy.Authenticate(r)
+			if !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprintf(w, `{"error":"trusted proxy authentication required"}`)
+				return
+			}
+			h(w, withUser(r, username))
+			return
+		}
 		var username string
 		cookie, err := r.Cookie("session")
 		if err == nil {

@@ -18,6 +18,11 @@ import uuid
 
 ACCOUNT = re.compile(r'[a-z_][a-z0-9_-]{0,31}\Z')
 MAX_BYTES = 16 * 1024
+RESERVED_TRUSTED_PROXY_ACCOUNTS = frozenset({
+    'root', 'nobody', 'daemon', 'bin', 'sys', 'sync', 'games', 'man', 'lp',
+    'mail', 'news', 'uucp', 'proxy', 'www-data', 'backup', 'list', 'irc',
+    'gnats', 'systemd-network', 'systemd-resolve', 'messagebus', '_apt', 'aimee',
+})
 
 
 def read_roster(fd, node):
@@ -38,12 +43,23 @@ def read_roster(fd, node):
     return set(names)
 
 
-def activate(username, home=Path('/var/lib/aimee'), configuration=Path('/opt/aims-memory/server/etc/database.json')):
+def activate(username, home=Path('/var/lib/aimee'), configuration=Path('/opt/aims-memory/server/etc/database.json'),
+             *, trusted_proxy=False):
     if os.geteuid() != 0 or not ACCOUNT.fullmatch(username):
         raise ValueError('activation requires the root account manager and a PAM login name')
-    user, managed = pwd.getpwnam(username), grp.getgrnam('aimee-webchat')
-    if user.pw_uid < 1000 or (user.pw_gid != managed.gr_gid and username not in managed.gr_mem):
-        raise ValueError('account is outside the managed login group')
+    if trusted_proxy:
+        if username in RESERVED_TRUSTED_PROXY_ACCOUNTS:
+            raise ValueError('reserved system account cannot be activated via trusted proxy')
+        try:
+            existing = pwd.getpwnam(username)
+        except KeyError:
+            existing = None
+        if existing is not None and existing.pw_uid < 1000:
+            raise ValueError('system uid account cannot be activated via trusted proxy')
+    else:
+        user, managed = pwd.getpwnam(username), grp.getgrnam('aimee-webchat')
+        if user.pw_uid < 1000 or (user.pw_gid != managed.gr_gid and username not in managed.gr_mem):
+            raise ValueError('account is outside the managed login group')
     config = json.loads(configuration.read_text())
     expected = home / 'private-memory' / 'pam-accounts.json'
     registry = config.get('pam_account_registry')
@@ -100,10 +116,13 @@ def activate(username, home=Path('/var/lib/aimee'), configuration=Path('/opt/aim
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--trusted-proxy', action='store_true',
+                        help='Activate a host-authenticated reverse-proxy username (root-only)')
     parser.add_argument('username')
     args = parser.parse_args()
     try:
-        activate(args.username, Path(os.environ.get('AIMEE_HOME', '/var/lib/aimee')))
+        activate(args.username, Path(os.environ.get('AIMEE_HOME', '/var/lib/aimee')),
+                 trusted_proxy=args.trusted_proxy)
     except (OSError, ValueError, KeyError, TypeError):
         # No account roster, grant configuration or shadow data reaches stdout.
         parser.exit(1, 'private memory account activation failed\n')

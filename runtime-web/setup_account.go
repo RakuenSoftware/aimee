@@ -330,8 +330,15 @@ func (s *server) setupDismissalScope(bootstrapUsername string) string {
 func (s *server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == http.MethodGet {
-		// Under OIDC there is no local account to replace, so the wizard must not
-		// show the step at all rather than offering an action POST would refuse.
+		// Under trusted proxy or OIDC auth there is no local account to replace,
+		// so the wizard must not show the step at all rather than offering an
+		// action POST would refuse.
+		if s.trustedProxy != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"complete": true, "required": false, "managed_by": authModeTrustedProxy,
+			})
+			return
+		}
 		if s.authMode.oidc(r.Context()) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"complete": true, "required": false, "managed_by": authModeOIDC,

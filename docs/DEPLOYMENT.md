@@ -197,6 +197,17 @@ Embedded `aimee-runtime-web` settings (written to `/etc/default/aimee-embedded` 
 - **`AIMEE_WEB_NO_TLS=1`** disables TLS behind a local reverse proxy. `aimee-runtime-web` refuses
   `AIMEE_WEB_NO_TLS=1` on any non-loopback bind address.
 - **`AIMEE_UPSTREAM_URL`** records the full Aimee server this embedded instance pairs with.
+- **`AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE`** points to a root- or group-readable (`0600`/`0640`,
+  never world-readable or symlinked) shared secret file (>= 32 bytes) for loopback reverse-proxy
+  user forwarding. When set, `aimee-runtime-web` fails closed unless requests arrive over loopback
+  with a matching `X-Aimee-Proxy-Secret` header and a valid forwarded username in
+  **`AIMEE_WEB_TRUSTED_PROXY_USER_HEADER`** (default `X-Aimee-Forwarded-User`), disables local
+  password login, records **`AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER`** (default `admin`) as the initial
+  administrator, and activates each forwarded user's `aims-db` personal memory scope automatically.
+- **`AIMEE_MEMORY_PROVISION=on`** (default) provisions `aims-db` and Aimee native memory on boot
+  from `/opt/aimee/memory` into `/opt/aims-memory` so embedded hosts run the full LLM, memory,
+  and `aimee-native` stack (including optional `AIMEE_QDRANT_URL`, `EMBEDDER_URL`,
+  `SYNTHESIS_ENDPOINT`, and `SYNTHESIS_MODEL`).
 
 Pass `--smoothllm` with `--non-interactive --json` to apply the SmoothLLM host defaults
 (`/aimee-app`, `127.0.0.1:8444`, plaintext loopback behind nginx, zero-secret enrollment).

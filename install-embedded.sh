@@ -57,6 +57,7 @@ TARBALL_SHA256=""
 SOURCE_DIR=""
 BUILD_DIR=""
 MODULE_BUNDLE_DIR=""
+MEMORY_BUNDLE_DIR=""
 SPA_PATH=""
 RUNTIME_WEB_BIN=""
 STAGE_DIR=""
@@ -73,6 +74,15 @@ API_PORT=8743
 STORE_URL=""
 UPSTREAM_URL=""
 KB_URL=""
+TRUSTED_PROXY_SECRET_FILE=""
+TRUSTED_PROXY_USER_HEADER=""
+TRUSTED_PROXY_ADMIN_USER=""
+MEMORY_PROVISION="on"
+MEMORY_ACCOUNTS=""
+QDRANT_URL=""
+EMBEDDER_URL=""
+SYNTHESIS_ENDPOINT=""
+SYNTHESIS_MODEL=""
 HOOKUP_MODE="" # local | remote
 PROFILE_DIR=""
 PROFILE_OWNER=""
@@ -115,6 +125,7 @@ Installation source options:
   --from-source <dir>        Stage from a local compiled Aimee source tree
   --build-dir <dir>          Optional CMake thin-client build dir (for --from-source)
   --module-bundle <dir>      Optional exported module bundle dir (for --from-source)
+  --memory-bundle <dir>      Optional unpacked aims-memory bundle dir (for --from-source)
   --runtime-web-bin <path>   Optional compiled aimee-runtime-web binary (for --from-source)
   --spa <path>               Optional built frontend index.html (for --from-source)
   --stage-dir <dir>          Stage into a package rootfs directory without mutating host
@@ -135,6 +146,21 @@ Deployment & SmoothLLM options:
   --store-url <dsn>          PostgreSQL DSN for AIMEE_STORE_URL (non-secret / local socket)
   --setup-local-postgres     Provision local PostgreSQL role/database when available
   --skip-postgres            Skip PostgreSQL provisioning checks
+
+Trusted reverse-proxy & aims-db memory options (non-secret):
+  --trusted-proxy-secret-file <path>
+                             0600/0640 shared secret file for loopback proxy SSO
+  --trusted-proxy-user-header <name>
+                             Header carrying host-authenticated user (default: X-Aimee-Forwarded-User)
+  --trusted-proxy-admin-user <user>
+                             Default admin account recorded on first boot (default: admin)
+  --memory-provision <on|off>
+                             Provision aims-db + Aimee native memory (default: on)
+  --memory-accounts <csv>    Accounts whose aims-db personal memory is served
+  --qdrant-url <url>         Optional Qdrant URL for dense vector projection
+  --embedder-url <url>       Optional embedder HTTP(S) URL for vector retrieval
+  --synthesis-endpoint <url> Optional synthesis LLM endpoint for typed facts
+  --synthesis-model <model>  Optional synthesis model identifier for typed facts
 
 Hookup / enrollment options (zero secrets in argv or env files):
   --mode <local|remote>      Authority mode for hookup
@@ -312,6 +338,10 @@ while [[ $# -gt 0 ]]; do
       MODULE_BUNDLE_DIR="${2:?--module-bundle requires a directory path}"
       shift 2
       ;;
+    --memory-bundle)
+      MEMORY_BUNDLE_DIR="${2:?--memory-bundle requires a directory path}"
+      shift 2
+      ;;
     --runtime-web-bin)
       RUNTIME_WEB_BIN="${2:?--runtime-web-bin requires a file path}"
       shift 2
@@ -371,6 +401,42 @@ while [[ $# -gt 0 ]]; do
       ;;
     --store-url)
       STORE_URL="${2:?--store-url requires a DSN}"
+      shift 2
+      ;;
+    --trusted-proxy-secret-file)
+      TRUSTED_PROXY_SECRET_FILE="${2:?--trusted-proxy-secret-file requires a path}"
+      shift 2
+      ;;
+    --trusted-proxy-user-header)
+      TRUSTED_PROXY_USER_HEADER="${2:?--trusted-proxy-user-header requires a header name}"
+      shift 2
+      ;;
+    --trusted-proxy-admin-user)
+      TRUSTED_PROXY_ADMIN_USER="${2:?--trusted-proxy-admin-user requires a username}"
+      shift 2
+      ;;
+    --memory-provision)
+      MEMORY_PROVISION="${2:?--memory-provision requires on or off}"
+      shift 2
+      ;;
+    --memory-accounts)
+      MEMORY_ACCOUNTS="${2:?--memory-accounts requires a comma-separated list}"
+      shift 2
+      ;;
+    --qdrant-url)
+      QDRANT_URL="${2:?--qdrant-url requires a URL}"
+      shift 2
+      ;;
+    --embedder-url)
+      EMBEDDER_URL="${2:?--embedder-url requires a URL}"
+      shift 2
+      ;;
+    --synthesis-endpoint)
+      SYNTHESIS_ENDPOINT="${2:?--synthesis-endpoint requires a URL}"
+      shift 2
+      ;;
+    --synthesis-model)
+      SYNTHESIS_MODEL="${2:?--synthesis-model requires a model name}"
       shift 2
       ;;
     --mode)
@@ -452,6 +518,34 @@ if [[ -n "${UPSTREAM_URL}" ]]; then
 fi
 if [[ -n "${KB_URL}" ]]; then
   validate_http_or_https_url "${KB_URL}" "kb-url"
+fi
+if [[ -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_SECRET_FILE}" "trusted-proxy-secret-file"
+fi
+if [[ -n "${TRUSTED_PROXY_USER_HEADER}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_USER_HEADER}" "trusted-proxy-user-header"
+fi
+if [[ -n "${TRUSTED_PROXY_ADMIN_USER}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_ADMIN_USER}" "trusted-proxy-admin-user"
+fi
+if [[ "${MEMORY_PROVISION}" != "on" && "${MEMORY_PROVISION}" != "off" ]]; then
+  log_err "--memory-provision must be 'on' or 'off'"
+  exit 2
+fi
+if [[ -n "${MEMORY_ACCOUNTS}" ]]; then
+  validate_no_shell_meta "${MEMORY_ACCOUNTS}" "memory-accounts"
+fi
+if [[ -n "${QDRANT_URL}" ]]; then
+  validate_http_or_https_url "${QDRANT_URL}" "qdrant-url"
+fi
+if [[ -n "${EMBEDDER_URL}" ]]; then
+  validate_http_or_https_url "${EMBEDDER_URL}" "embedder-url"
+fi
+if [[ -n "${SYNTHESIS_ENDPOINT}" ]]; then
+  validate_http_or_https_url "${SYNTHESIS_ENDPOINT}" "synthesis-endpoint"
+fi
+if [[ -n "${SYNTHESIS_MODEL}" ]]; then
+  validate_no_shell_meta "${SYNTHESIS_MODEL}" "synthesis-model"
 fi
 if [[ -n "${HOOKUP_MODE}" && "${HOOKUP_MODE}" != "local" && "${HOOKUP_MODE}" != "remote" ]]; then
   log_err "--mode must be 'local' or 'remote'"
@@ -998,6 +1092,53 @@ install_from_source() {
       "${LIBEXEC_MODULES_DIR}" \
       "${BIN_DIR}"
   fi
+
+  # Stage aims-db + Aimee native memory runtime bundle (/opt/aimee/memory) so
+  # embedded Aimee runs the full aims-db & native memory stack on Linux hosts.
+  local mem_src="${MEMORY_BUNDLE_DIR}"
+  local mem_tmp=""
+  if [[ -z "${mem_src}" && -f "${src_dir}/vendor/aims-memory/bundle.json" && -f "${src_dir}/scripts/check_memory_bundle.py" ]]; then
+    local arch_plat=""
+    case "$(uname -m)" in
+      x86_64) arch_plat="linux-amd64" ;;
+    esac
+    if [[ -n "${arch_plat}" ]] && command -v python3 >/dev/null 2>&1; then
+      mem_tmp="$(mktemp -d)"
+      if python3 -I "${src_dir}/scripts/check_memory_bundle.py" --root "${src_dir}" --platform "${arch_plat}" --unpack "${mem_tmp}/bundle" >/dev/null 2>&1; then
+        mem_src="${mem_tmp}/bundle"
+      else
+        log_info "warning: vendor/aims-memory bundle check skipped or failed for ${arch_plat}"
+        rm -rf "${mem_tmp}"
+        mem_tmp=""
+      fi
+    fi
+  fi
+  if [[ -n "${mem_src}" && -d "${mem_src}/bin" && -d "${mem_src}/provision" ]]; then
+    install -d \
+      "${dst_root}/opt/aimee/memory/source/src/modules" \
+      "${dst_root}/opt/aimee/memory/source/tests/baselines/modules"
+    cp -a "${mem_src}/bin" "${mem_src}/provision" "${dst_root}/opt/aimee/memory/"
+    if [[ -f "${mem_src}/MANIFEST.json" ]]; then
+      install -m 0644 "${mem_src}/MANIFEST.json" "${dst_root}/opt/aimee/memory/MANIFEST.json"
+    fi
+    if [[ -f "${src_dir}/src/modules/process-contracts.json" ]]; then
+      install -m 0644 "${src_dir}/src/modules/process-contracts.json" \
+        "${dst_root}/opt/aimee/memory/source/src/modules/process-contracts.json"
+    elif [[ -f "${mem_src}/source/src/modules/process-contracts.json" ]]; then
+      install -m 0644 "${mem_src}/source/src/modules/process-contracts.json" \
+        "${dst_root}/opt/aimee/memory/source/src/modules/process-contracts.json"
+    fi
+    if [[ -f "${src_dir}/tests/baselines/modules/canonical-inventory.yaml" ]]; then
+      install -m 0644 "${src_dir}/tests/baselines/modules/canonical-inventory.yaml" \
+        "${dst_root}/opt/aimee/memory/source/tests/baselines/modules/canonical-inventory.yaml"
+    elif [[ -f "${mem_src}/source/tests/baselines/modules/canonical-inventory.yaml" ]]; then
+      install -m 0644 "${mem_src}/source/tests/baselines/modules/canonical-inventory.yaml" \
+        "${dst_root}/opt/aimee/memory/source/tests/baselines/modules/canonical-inventory.yaml"
+    fi
+  fi
+  if [[ -n "${mem_tmp}" ]]; then
+    rm -rf "${mem_tmp}"
+  fi
 }
 
 render_systemd_unit() {
@@ -1021,6 +1162,7 @@ Environment=AIMEE_MODULES_DIR=${LIBEXEC_MODULES_DIR}
 Environment=AIMEE_WEB_BIND=${WEB_BIND}
 Environment=AIMEE_WEB_NO_TLS=${WEB_NO_TLS}
 Environment=AIMEE_WEB_BASE_PATH=${WEB_BASE_PATH}
+Environment=AIMEE_MEMORY_PROVISION=${MEMORY_PROVISION}
 Environment=MALLOC_ARENA_MAX=2
 EnvironmentFile=-${ENV_FILE}
 ExecStart=${BIN_DIR}/aimee-embedded-entrypoint
@@ -1048,7 +1190,7 @@ write_embedded_env_file() {
 
   # Preserve unrelated non-secret lines if file already exists, replacing managed keys
   if [[ -f "${target_file}" ]]; then
-    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL)=' \
+    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
       "${target_file}" > "${tmp_file}" 2>/dev/null || true
   fi
 
@@ -1062,6 +1204,7 @@ write_embedded_env_file() {
     printf 'AIMEE_WEB_BIND=%s\n' "${WEB_BIND}"
     printf 'AIMEE_WEB_NO_TLS=%s\n' "${WEB_NO_TLS}"
     printf 'AIMEE_WEB_BASE_PATH=%s\n' "${WEB_BASE_PATH}"
+    printf 'AIMEE_MEMORY_PROVISION=%s\n' "${MEMORY_PROVISION}"
     if [[ -n "${UPSTREAM_URL}" ]]; then
       printf 'AIMEE_UPSTREAM_URL=%s\n' "${UPSTREAM_URL}"
     fi
@@ -1070,6 +1213,31 @@ write_embedded_env_file() {
     fi
     if [[ -n "${STORE_URL}" ]]; then
       printf 'AIMEE_STORE_URL=%s\n' "${STORE_URL}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=%s\n' "${TRUSTED_PROXY_SECRET_FILE}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_USER_HEADER}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_USER_HEADER=%s\n' "${TRUSTED_PROXY_USER_HEADER}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_ADMIN_USER}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER=%s\n' "${TRUSTED_PROXY_ADMIN_USER}"
+    fi
+    if [[ -n "${MEMORY_ACCOUNTS}" ]]; then
+      printf 'AIMEE_MEMORY_ACCOUNTS=%s\n' "${MEMORY_ACCOUNTS}"
+    fi
+    if [[ -n "${QDRANT_URL}" ]]; then
+      printf 'AIMEE_QDRANT_URL=%s\n' "${QDRANT_URL}"
+    fi
+    if [[ -n "${EMBEDDER_URL}" ]]; then
+      printf 'EMBEDDER_URL=%s\n' "${EMBEDDER_URL}"
+    fi
+    if [[ -n "${SYNTHESIS_ENDPOINT}" ]]; then
+      printf 'SYNTHESIS_ENDPOINT=%s\n' "${SYNTHESIS_ENDPOINT}"
+    fi
+    if [[ -n "${SYNTHESIS_MODEL}" ]]; then
+      printf 'SYNTHESIS_MODEL=%s\n' "${SYNTHESIS_MODEL}"
+      printf 'AIMEE_MEMORY_TYPED_FACTS=on\n'
     fi
   } >> "${tmp_file}"
 
@@ -1083,6 +1251,7 @@ ensure_system_user_and_dirs() {
       --shell /usr/sbin/nologin "${AIMEE_USER}"
   fi
   install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" "${AIMEE_HOME_DIR}"
+  install -d -m 0755 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /opt/aims-memory
   install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /run/aimee
 }
 
@@ -1316,9 +1485,10 @@ do_status() {
     [[ -z "${svc_state}" ]] && svc_state="inactive"
   fi
 
-  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_profile="embedded"
+  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_profile="embedded" env_proxy_secret=""
   if [[ -r "${ENV_FILE}" ]]; then
     env_upstream="$(sed -n 's/^AIMEE_UPSTREAM_URL=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
+    env_proxy_secret="$(sed -n 's/^AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     local bp wb dp
     bp="$(sed -n 's/^AIMEE_WEB_BASE_PATH=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     wb="$(sed -n 's/^AIMEE_WEB_BIND=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
@@ -1327,6 +1497,11 @@ do_status() {
     [[ -n "${wb}" ]] && env_web_bind="${wb}"
     [[ -n "${dp}" ]] && env_profile="${dp}"
   fi
+
+  local mem_bundle_ok=false mem_provisioned=false trusted_proxy_ok=false
+  [[ -f /opt/aimee/memory/provision/prepare.py ]] && mem_bundle_ok=true
+  [[ -f /opt/aims-memory/server/bin/launch-resource ]] && mem_provisioned=true
+  [[ -n "${env_proxy_secret}" && -f "${env_proxy_secret}" ]] && trusted_proxy_ok=true
 
   local mtls_json
   mtls_json="$(verify_mtls_profile_json "${PROFILE_DIR}")"
@@ -1340,15 +1515,18 @@ do_status() {
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
-    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","upstream_url":"%s","upstream_mode":"%s","binaries":{"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s}\n' \
+    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s}\n' \
       "$(json_escape "${env_profile}")" \
       "$(json_escape "${UNIT_NAME}")" \
       "$(json_escape "${svc_state}")" \
       "${health_ok}" \
       "$(json_escape "${env_web_bind}")" \
       "$(json_escape "${env_base_path}")" \
+      "${trusted_proxy_ok}" \
       "$(json_escape "${env_upstream}")" \
       "$([[ -n "${env_upstream}" ]] && echo full_fat || echo standalone)" \
+      "${mem_bundle_ok}" \
+      "${mem_provisioned}" \
       "${cli_ok}" \
       "${server_ok}" \
       "${web_ok}" \
@@ -1358,7 +1536,8 @@ do_status() {
     printf '  Profile:      %s (%s)\n' "${env_profile}" "$([[ -n "${env_upstream}" ]] && echo "hooked up -> ${env_upstream}" || echo "standalone")"
     printf '  Service:      %s (%s)\n' "${UNIT_NAME}" "${svc_state}"
     printf '  Health:       %s\n' "${health_ok}"
-    printf '  Web UI:       %s%s\n' "${env_web_bind}" "${env_base_path}/dashboard"
+    printf '  Web UI:       %s%s (trusted_proxy=%s)\n' "${env_web_bind}" "${env_base_path}/dashboard" "${trusted_proxy_ok}"
+    printf '  aims-db:      bundle=%s provisioned=%s\n' "${mem_bundle_ok}" "${mem_provisioned}"
     printf '  Binaries:     aimee=%s aimee-server=%s aimee-runtime-web=%s\n' "${cli_ok}" "${server_ok}" "${web_ok}"
     printf '  mTLS Profile: %s\n' "${PROFILE_DIR}"
   fi
@@ -1429,7 +1608,7 @@ do_install() {
     [[ "${SOURCE_MODE}" == "tarball" ]] && src_desc="${TARBALL_SRC}"
     [[ "${SOURCE_MODE}" == "source" ]] && src_desc="${SOURCE_DIR}"
     if [[ "${JSON_OUT}" == "1" ]]; then
-      printf '{"ok":true,"action":"install","dry_run":true,"profile":"embedded","smoothllm":%s,"source_mode":"%s","source":"%s","prefix":"%s","stage_dir":"%s","service":"%s","env_file":"%s","home":"%s","web_bind":"%s","web_base_path":"%s","web_no_tls":%s,"api_port":%d,"upstream_url":"%s","kb_url":"%s","profile_dir":"%s","profile_owner":"%s","no_ldconfig":%s}\n' \
+      printf '{"ok":true,"action":"install","dry_run":true,"profile":"embedded","smoothllm":%s,"source_mode":"%s","source":"%s","prefix":"%s","stage_dir":"%s","service":"%s","env_file":"%s","home":"%s","web_bind":"%s","web_base_path":"%s","web_no_tls":%s,"api_port":%d,"upstream_url":"%s","kb_url":"%s","profile_dir":"%s","profile_owner":"%s","memory_provision":"%s","trusted_proxy_secret_file":"%s","no_ldconfig":%s}\n' \
         "$([[ "${SMOOTHLLM_MODE}" == "1" ]] && echo true || echo false)" \
         "$(json_escape "${SOURCE_MODE}")" \
         "$(json_escape "${src_desc}")" \
@@ -1446,6 +1625,8 @@ do_install() {
         "$(json_escape "${KB_URL}")" \
         "$(json_escape "${PROFILE_DIR}")" \
         "$(json_escape "${PROFILE_OWNER}")" \
+        "$(json_escape "${MEMORY_PROVISION}")" \
+        "$(json_escape "${TRUSTED_PROXY_SECRET_FILE}")" \
         "$([[ "${NO_LDCONFIG}" == "1" ]] && echo true || echo false)"
     else
       log_info "[dry-run] install aimee-embedded (source=${SOURCE_MODE}:${src_desc} prefix=${PREFIX} service=${UNIT_NAME} web=${WEB_BIND}${WEB_BASE_PATH} smoothllm=${SMOOTHLLM_MODE})"
@@ -1501,6 +1682,24 @@ do_install() {
 
   setup_local_postgres_if_requested
   write_embedded_env_file "${ENV_FILE}"
+
+  # Provision aims-db + Aimee native memory ahead of service startup when bundled.
+  if [[ "${MEMORY_PROVISION}" != "off" && -x "${BIN_DIR}/aimee-memory-provision" && -f /opt/aimee/memory/provision/prepare.py ]]; then
+    local prov_accounts="${MEMORY_ACCOUNTS}"
+    if [[ -z "${prov_accounts}" && -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+      prov_accounts="aimee,${TRUSTED_PROXY_ADMIN_USER:-admin}"
+    fi
+    AIMEE_HOME="${AIMEE_HOME_DIR}" \
+    AIMEE_RESOURCE_BINARY="${BIN_DIR}/aimee-server" \
+    AIMEE_MODULE_MANIFEST="/opt/aimee/module-grants/embedded.modules" \
+    AIMEE_MODULE_GRANT_SRC="/opt/aimee/module-grants/embedded" \
+    AIMEE_MEMORY_PROVISION="${MEMORY_PROVISION}" \
+    AIMEE_MEMORY_ACCOUNTS="${prov_accounts}" \
+    AIMEE_QDRANT_URL="${QDRANT_URL}" \
+    SYNTHESIS_ENDPOINT="${SYNTHESIS_ENDPOINT}" \
+    SYNTHESIS_MODEL="${SYNTHESIS_MODEL}" \
+      "${BIN_DIR}/aimee-memory-provision" </dev/null || log_info "warning: initial aims-db provisioning deferred to service startup"
+  fi
 
   if [[ "${NO_SYSTEMD}" == "0" ]]; then
     render_systemd_unit "${SYSTEMD_DIR}/${UNIT_NAME}"

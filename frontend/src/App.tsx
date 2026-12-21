@@ -39,6 +39,8 @@ interface DeploymentProfile {
   disabled_features: string[];
   upstream_mode: 'standalone' | 'full_fat';
   upstream_url: string;
+  auth_mode?: 'pam' | 'oidc' | 'trusted_proxy';
+  trusted_proxy?: boolean;
 }
 
 // A render error in any page used to throw past the root and unmount the whole
@@ -186,6 +188,7 @@ function LogoutButton({ basePath = '' }: { basePath?: string }) {
 export default function App({ basePath = '' }: { basePath?: string }) {
   const [ready, setReady] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<string>('');
   const [deployment, setDeployment] = useState<DeploymentProfile>({
     profile: 'full',
     embedded: false,
@@ -194,6 +197,8 @@ export default function App({ basePath = '' }: { basePath?: string }) {
     disabled_features: [],
     upstream_mode: 'standalone',
     upstream_url: '',
+    auth_mode: 'pam',
+    trusted_proxy: false,
   });
   const location = useLocation();
   const inHostFrame = (() => {
@@ -225,11 +230,17 @@ export default function App({ basePath = '' }: { basePath?: string }) {
       fetch('/api/deployment/profile')
         .then(r => (r.ok ? r.json() : null))
         .catch(() => null),
+      fetch('/api/auth/me')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([sessionData, profileData]: [{ csrf?: string } | null, DeploymentProfile | null]) => {
+      .then(([sessionData, profileData, meData]: [{ csrf?: string } | null, DeploymentProfile | null, { username?: string } | null]) => {
         if (sessionData?.csrf) window._csrf = sessionData.csrf;
         if (profileData && (profileData.profile === 'embedded' || profileData.profile === 'full')) {
           setDeployment(profileData);
+        }
+        if (meData?.username) {
+          setCurrentUser(meData.username);
         }
         setReady(true);
       })
@@ -239,6 +250,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }, [basePath]);
 
   const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
+  const isTrustedProxy = deployment.trusted_proxy === true || deployment.auth_mode === 'trusted_proxy';
   const navItems = isEmbedded ? embeddedNavItems() : NAV_ITEMS;
   const hideOuterHeader = isEmbedded && inHostFrame;
 
@@ -272,7 +284,15 @@ export default function App({ basePath = '' }: { basePath?: string }) {
                 choice and persists it (smoothgui owns that logic and the storage
                 key the pre-paint script in index.html reads). */}
             <SilentBoundary><ThemeToggle /></SilentBoundary>
-            <LogoutButton basePath={basePath} />
+            {isTrustedProxy ? (
+              currentUser ? (
+                <span style={{ color: 'var(--sg-text-secondary)', fontSize: '12px' }} title="Authenticated via host reverse proxy">
+                  {currentUser}
+                </span>
+              ) : null
+            ) : (
+              <LogoutButton basePath={basePath} />
+            )}
           </header>
         )}
         <SilentBoundary><HealthBanner /></SilentBoundary>

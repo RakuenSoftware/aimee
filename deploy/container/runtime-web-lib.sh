@@ -41,6 +41,33 @@ webchat_is_enabled() {
     esac
 }
 
+webchat_trusted_proxy_enabled() {
+    [ -n "${AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE:-}" ]
+}
+
+webchat_record_trusted_proxy_administrator() {
+    _wc_tp_admin="${AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER:-admin}"
+    if [ -e "$WEBCHAT_BOOTSTRAP_USER" ] || [ -L "$WEBCHAT_BOOTSTRAP_USER" ] ||
+       [ -e "$WEBCHAT_BOOTSTRAP_REPLACED" ] || [ -L "$WEBCHAT_BOOTSTRAP_REPLACED" ]; then
+        _wc_tp_admin=""
+        return 0
+    fi
+    case "$_wc_tp_admin" in
+        '' | *[!a-z0-9_-]* | root)
+            _wc_tp_admin=""
+            return 1
+            ;;
+    esac
+    mkdir -p "$(dirname "$WEBCHAT_BOOTSTRAP_USER")" || return 1
+    if ! (umask 022; set -C; printf 'explicit:%s\n' "$_wc_tp_admin" > "$WEBCHAT_BOOTSTRAP_USER") 2>/dev/null; then
+        _wc_tp_admin=""
+        return 1
+    fi
+    chmod 644 "$WEBCHAT_BOOTSTRAP_USER" || return 1
+    webchat_log "recorded host trusted-proxy administrator '$_wc_tp_admin'"
+    _wc_tp_admin=""
+}
+
 webchat_remove_legacy_file() {
     _rf_path="$1"
     [ -f "$_rf_path" ] || return 0
@@ -355,6 +382,10 @@ webchat_record_seeded_administrator() {
 }
 
 webchat_provision_bootstrap_account() {
+    if webchat_trusted_proxy_enabled; then
+        webchat_record_trusted_proxy_administrator || true
+        return 0
+    fi
     # Before anything asks whether a login is needed: put back the ones this
     # appliance already had. Without this an upgrade hands the operator a new
     # generated account while their projects stay filed under the old name.
@@ -418,6 +449,7 @@ webchat_has_usable_login() {
 # change the password out from under the operator on every restart -- which is
 # what webchat_has_usable_login establishes.
 webchat_bootstrap_login_needed() {
+    webchat_trusted_proxy_enabled && return 1
     # Same source as provisioning: an operator-supplied pair that reached us via
     # the Vault transport must suppress generation just as an environment one
     # does, or the appliance prints a random credential the operator never asked
@@ -532,7 +564,9 @@ webchat_start() {
         _wc_cert="--cert $AIMEE_WEBCHAT_TLS_CERT"
         webchat_log "using operator TLS certificate $AIMEE_WEBCHAT_TLS_CERT with its Vault-held key"
     fi
-    webchat_log "starting Vault-authenticated aimee-runtime-web on ${AIMEE_WEB_BIND:-:$WEBCHAT_PORT} (profile=${AIMEE_DEPLOYMENT_PROFILE:-full})"
+    _wc_auth_desc="pam"
+    webchat_trusted_proxy_enabled && _wc_auth_desc="trusted-proxy"
+    webchat_log "starting Vault-authenticated aimee-runtime-web on ${AIMEE_WEB_BIND:-:$WEBCHAT_PORT} (profile=${AIMEE_DEPLOYMENT_PROFILE:-full}, auth=$_wc_auth_desc)"
     # shellcheck disable=SC2086
     HOME=/root AIMEE_HOME="$WEBCHAT_HOME" aimee-runtime-web \
         --port "$WEBCHAT_PORT" \

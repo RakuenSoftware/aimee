@@ -129,16 +129,23 @@ that support explicit reasoning-effort tiers.
 ### Embedded deployment profile
 
 When `aimee-runtime-web` runs behind a host reverse proxy (such as an installation from
-`install-embedded.sh`), five environment variables control the embedded surface:
+`install-embedded.sh`), these environment variables control the embedded surface and host SSO:
 
 - **`AIMEE_DEPLOYMENT_PROFILE`** (`full` or `embedded`): `embedded` strips appliance-management
-  chrome and restricts routes to the embedded chat and runtime surface.
+  chrome and restricts routes to the embedded dashboard, LLM, and memory surface.
 - **`AIMEE_WEB_BASE_PATH`**: subpath prefix for the SPA and its redirects (default `/aimee-app`
   in embedded installs).
 - **`AIMEE_WEB_BIND`**: listener bind address (default `127.0.0.1:8444` in embedded installs).
 - **`AIMEE_WEB_NO_TLS`**: disables TLS when set to `1` or `true`. `aimee-runtime-web` refuses
   `AIMEE_WEB_NO_TLS=1` on any non-loopback bind address.
 - **`AIMEE_UPSTREAM_URL`**: full Aimee authority URL associated with the embedded instance.
+- **`AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE`**: path to a `0600`/`0640` shared secret file (>= 32
+  bytes) that enables fail-closed loopback reverse-proxy user forwarding (`X-Aimee-Proxy-Secret`)
+  and disables local PAM login.
+- **`AIMEE_WEB_TRUSTED_PROXY_USER_HEADER`**: HTTP header carrying the host-authenticated username
+  (default `X-Aimee-Forwarded-User`).
+- **`AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER`**: initial administrator username recorded on first boot
+  when trusted-proxy auth is enabled (default `admin`).
 
 See [Embedded Linux runtime](DEPLOYMENT.md#embedded-linux-runtime).
 

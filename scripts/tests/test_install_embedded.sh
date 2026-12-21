@@ -92,7 +92,20 @@ cp "${ROOT_DIR}/deploy/embedded/aimee-embedded-entrypoint" "${MOCK_SRC}/deploy/e
 cp "${ROOT_DIR}/deploy/container/"*.sh "${MOCK_SRC}/deploy/container/"
 cp "${ROOT_DIR}/deploy/container/aimee-server.yaml" "${MOCK_SRC}/deploy/container/"
 cp "${ROOT_DIR}/deploy/container/pam.d-aimee" "${MOCK_SRC}/deploy/container/"
+cp "${ROOT_DIR}/deploy/container/memory-provision.py" "${MOCK_SRC}/deploy/container/"
+cp "${ROOT_DIR}/deploy/container/memory-account-activate.py" "${MOCK_SRC}/deploy/container/"
 cp "${ROOT_DIR}/scripts/embedders.json" "${MOCK_SRC}/scripts/"
+mkdir -p "${MOCK_SRC}/src/modules" "${MOCK_SRC}/tests/baselines/modules"
+cp "${ROOT_DIR}/src/modules/process-contracts.json" "${MOCK_SRC}/src/modules/"
+cp "${ROOT_DIR}/tests/baselines/modules/canonical-inventory.yaml" "${MOCK_SRC}/tests/baselines/modules/"
+
+MOCK_MEM="${TMP_DIR}/mock-memory-bundle"
+mkdir -p "${MOCK_MEM}/bin" "${MOCK_MEM}/provision"
+printf '#!/bin/sh\necho db\n' > "${MOCK_MEM}/bin/aims-db-module"
+printf '#!/bin/sh\necho mem\n' > "${MOCK_MEM}/bin/aimee-memory-module"
+printf '#!/usr/bin/env python3\nprint("ok")\n' > "${MOCK_MEM}/provision/prepare.py"
+chmod 0755 "${MOCK_MEM}/bin/aims-db-module" "${MOCK_MEM}/bin/aimee-memory-module" "${MOCK_MEM}/provision/prepare.py"
+printf '{"schema_version":1,"platform":"linux-amd64"}\n' > "${MOCK_MEM}/MANIFEST.json"
 
 for fake_bin in \
   "${MOCK_BUILD}/aimee" \
@@ -148,6 +161,7 @@ stage_json="$(bash "${INSTALLER}" install \
   --from-source "${MOCK_SRC}" \
   --build-dir "${MOCK_BUILD}" \
   --module-bundle "${MOCK_MODS}" \
+  --memory-bundle "${MOCK_MEM}" \
   --stage-dir "${STAGE_OUT}" \
   --json)"
 
@@ -165,6 +179,8 @@ for req in \
   usr/bin/aimee-embedded-entrypoint \
   usr/bin/aimee-embedded-install \
   usr/bin/aimee-server-entrypoint \
+  usr/bin/aimee-memory-provision \
+  usr/bin/aimee-memory-activate-account \
   usr/lib/libaimee-client.so \
   usr/libexec/aimee-modules/aimee-module-config \
   usr/libexec/aimee-modules/aimee-module-postgres \
@@ -172,6 +188,11 @@ for req in \
   usr/lib/systemd/system/smoothllm-aimee-server.service \
   opt/aimee/module-grants/embedded.modules \
   opt/aimee/module-grants/embedded/config.grant \
+  opt/aimee/memory/MANIFEST.json \
+  opt/aimee/memory/bin/aims-db-module \
+  opt/aimee/memory/provision/prepare.py \
+  opt/aimee/memory/source/src/modules/process-contracts.json \
+  opt/aimee/memory/source/tests/baselines/modules/canonical-inventory.yaml \
   etc/pam.d/aimee; do
   if [[ -e "${STAGE_OUT}/${req}" ]]; then
     pass "staged required file ${req}"
@@ -311,15 +332,35 @@ status_json="$(bash "${INSTALLER}" status \
   --env-file "${MOCK_ENV}" \
   --profile-dir "${MOCK_PROFILE}" \
   --json)"
-python3 - "$status_json" <<'PY' && pass "status --json reports embedded profile and mTLS state" || fail "status --json failed"
+python3 - "$status_json" <<'PY' && pass "status --json reports embedded profile, aims_memory, and mTLS state" || fail "status --json failed"
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True
 assert d["profile"] == "embedded"
 assert d["upstream_mode"] == "full_fat"
 assert d["upstream_url"] == "https://aimee.lan:8743"
+assert isinstance(d["aims_memory"], dict)
+assert "bundle_installed" in d["aims_memory"] and "provisioned" in d["aims_memory"]
+assert d["trusted_proxy_auth"] is False
 assert d["mtls_profile"]["enrolled"] is True
 assert d["mtls_profile"]["secure"] is True
+PY
+
+# 6b. Dry-run trusted proxy + aims-db options
+plan_tp="$(bash "${INSTALLER}" install --smoothllm --plan-only --json \
+  --trusted-proxy-secret-file /etc/smoothllm/aimee-proxy.secret \
+  --trusted-proxy-user-header X-Aimee-Forwarded-User \
+  --trusted-proxy-admin-user admin \
+  --qdrant-url http://127.0.0.1:6333 \
+  --embedder-url http://127.0.0.1:8081 \
+  --synthesis-endpoint http://127.0.0.1:8421 \
+  --synthesis-model qwen4-35b-a3b)"
+python3 - "$plan_tp" <<'PY' && pass "dry-run trusted-proxy and aims-db flags validated" || fail "dry-run trusted-proxy flags failed"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["ok"] is True
+assert d["memory_provision"] == "on"
+assert d["trusted_proxy_secret_file"] == "/etc/smoothllm/aimee-proxy.secret"
 PY
 
 # 7. Reject shell metacharacters & non-https upstream

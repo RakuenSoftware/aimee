@@ -3,7 +3,8 @@
 #
 # Sets embedded-profile defaults (no WFE, no roundtable, loopback plain-HTTP
 # runtime-web behind a host reverse proxy such as SmoothLLM nginx, no tini
-# required under systemd) and delegates to aimee-server-entrypoint.
+# required under systemd), provisions full aims-db + Aimee native memory when
+# the memory bundle is installed, and delegates to aimee-server-entrypoint.
 set -eu
 
 export AIMEE_DEPLOYMENT_PROFILE="${AIMEE_DEPLOYMENT_PROFILE:-embedded}"
@@ -18,13 +19,25 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export AIMEE_SERVER_HTTP_BIND="${AIMEE_SERVER_HTTP_BIND:-1}"
 export AIMEE_API_REMOTE_WRITES="${AIMEE_API_REMOTE_WRITES:-off}"
 export AIMEE_API_MTLS="${AIMEE_API_MTLS:-optional}"
+export AIMEE_MEMORY_PROVISION="${AIMEE_MEMORY_PROVISION:-on}"
 
 _self_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 _prefix_dir=$(CDPATH= cd "$_self_dir/.." && pwd)
 
-if [ -z "${AIMEE_MODULES_DIR:-}" ]; then
+if [ -z "${AIMEE_RESOURCE_BINARY:-}" ]; then
+    if [ -x "$_self_dir/aimee-server" ]; then
+        AIMEE_RESOURCE_BINARY="$_self_dir/aimee-server"
+    elif command -v aimee-server >/dev/null 2>&1; then
+        AIMEE_RESOURCE_BINARY=$(command -v aimee-server)
+    fi
+fi
+[ -n "${AIMEE_RESOURCE_BINARY:-}" ] && export AIMEE_RESOURCE_BINARY
+
+if [ -z "${AIMEE_MODULES_DIR:-}" ] || [ ! -d "${AIMEE_MODULES_DIR}" ]; then
     if [ -d "$_prefix_dir/libexec/aimee-modules" ]; then
         AIMEE_MODULES_DIR="$_prefix_dir/libexec/aimee-modules"
+    elif [ -d "$_prefix_dir/libexec/smoothllm/aimee-modules" ]; then
+        AIMEE_MODULES_DIR="$_prefix_dir/libexec/smoothllm/aimee-modules"
     elif [ -d /usr/local/libexec/aimee-modules ]; then
         AIMEE_MODULES_DIR=/usr/local/libexec/aimee-modules
     elif [ -d /usr/libexec/aimee-modules ]; then
@@ -67,6 +80,51 @@ fi
 if [ -d "$_prefix_dir/lib/aimee" ]; then
     export LD_LIBRARY_PATH="$_prefix_dir/lib/aimee${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
+
+# Provision full aims-db + Aimee native memory on the host before starting
+# aimee-server-entrypoint so embedded Aimee achieves complete LLM & memory
+# parity with full-fat Aimee. Idempotent across restarts and upgrades.
+_mem_bundle="${AIMEE_MEMORY_BUNDLE:-/opt/aimee/memory}"
+_mem_prov=""
+if [ -x "$_self_dir/aimee-memory-provision" ]; then
+    _mem_prov="$_self_dir/aimee-memory-provision"
+elif command -v aimee-memory-provision >/dev/null 2>&1; then
+    _mem_prov=$(command -v aimee-memory-provision)
+fi
+
+if [ "$(id -u)" -eq 0 ] && [ "$AIMEE_MEMORY_PROVISION" != off ] && \
+   [ -n "$_mem_prov" ] && [ -f "$_mem_bundle/provision/prepare.py" ]; then
+    mkdir -p "$AIMEE_HOME" /opt/aims-memory
+    chown aimee:aimee "$AIMEE_HOME" /opt/aims-memory 2>/dev/null || true
+
+    # Ensure host trusted-proxy admin is included in initial aims-db accounts
+    # when AIMEE_MEMORY_ACCOUNTS was not explicitly overridden.
+    if [ -n "${AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE:-}" ] && [ -z "${AIMEE_MEMORY_ACCOUNTS:-}" ]; then
+        _tp_admin="${AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER:-admin}"
+        export AIMEE_MEMORY_ACCOUNTS="aimee,${_tp_admin}"
+        unset _tp_admin
+    fi
+
+    # Probe EMBEDDER_URL /health when configured so aims-db binds dense vector
+    # retrieval to the embedder's pinned embedding_identity_digest.
+    _embed_health=""
+    if [ -n "${EMBEDDER_URL:-}" ] && command -v curl >/dev/null 2>&1; then
+        _embed_base="${EMBEDDER_URL%/}"
+        _probe_body=$(curl -fsS --max-time 3 "${_embed_base}/health" 2>/dev/null || true)
+        case "$_probe_body" in
+            *embedding_identity_digest*) _embed_health="$_probe_body" ;;
+        esac
+        unset _embed_base _probe_body
+    fi
+
+    if [ -n "$_embed_health" ]; then
+        printf '%s' "$_embed_health" | "$_mem_prov"
+    else
+        "$_mem_prov" </dev/null
+    fi
+    unset _embed_health
+fi
+unset _mem_bundle _mem_prov
 
 if [ -x "$_self_dir/aimee-server-entrypoint" ]; then
     exec "$_self_dir/aimee-server-entrypoint" "$@"

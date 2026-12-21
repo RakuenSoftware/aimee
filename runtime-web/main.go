@@ -25,6 +25,8 @@ func main() {
 	profile := flag.String("profile", "", "Deployment profile: full or embedded (env AIMEE_DEPLOYMENT_PROFILE)")
 	basePath := flag.String("base-path", "", "Optional reverse-proxy base path (e.g. /aimee-app; env AIMEE_WEB_BASE_PATH)")
 	upstreamURL := flag.String("upstream-url", "", "Optional parent full-fat Aimee URL for embedded mode (env AIMEE_UPSTREAM_URL)")
+	trustedProxySecretFile := flag.String("trusted-proxy-secret-file", "", "Optional 0600/0640 shared secret file for loopback reverse-proxy user forwarding (env AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE)")
+	trustedProxyUserHeader := flag.String("trusted-proxy-user-header", "", "Header carrying host-authenticated username when trusted proxy auth is enabled (env AIMEE_WEB_TRUSTED_PROXY_USER_HEADER)")
 	certFile := flag.String("cert", "", "TLS certificate file (PEM); auto-generated if empty")
 	keyFile := flag.String("key", "", "TLS key file (PEM); auto-generated if empty")
 	socketPath := flag.String("socket", "", "aimee-server Unix socket path (default: ~/.config/aimee/aimee.sock)")
@@ -53,10 +55,16 @@ func main() {
 	if *upstreamURL != "" {
 		cfg.upstreamURL = *upstreamURL
 	}
+	if *trustedProxySecretFile != "" {
+		cfg.trustedProxySecretFile = *trustedProxySecretFile
+	}
+	if *trustedProxyUserHeader != "" {
+		cfg.trustedProxyUserHeader = *trustedProxyUserHeader
+	}
 
 	cfg.requireOriginalInput = *requireOriginalInput
 
-	log.Printf("aimee-runtime-web: starting on %s (profile=%s base_path=%q tls=%v)", cfg.listenAddr(), cfg.profile, cfg.basePath, cfg.tlsEnabled())
+	log.Printf("aimee-runtime-web: starting on %s (profile=%s base_path=%q tls=%v trusted_proxy=%v)", cfg.listenAddr(), cfg.profile, cfg.basePath, cfg.tlsEnabled(), cfg.trustedProxySecretFile != "")
 	if err := run(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "aimee-runtime-web: %v\n", err)
 		os.Exit(1)
