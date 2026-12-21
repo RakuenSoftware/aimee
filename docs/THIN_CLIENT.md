@@ -8,6 +8,8 @@ credentials, and model calls.
 
 ```bash
 aimee remote set https://host:8743 <wizard-bearer>
+# Or read the token from stdin so it never appears in argv or shell history:
+printf '%s' "$TOKEN" | aimee remote set https://host:8743 --token-stdin
 aimee remote status
 ```
 
@@ -152,7 +154,9 @@ The local credential is generated for each launch. Aimee replaces it with the
 configured remote bearer and uses its existing server certificate pin and client
 mTLS identity for the upstream connection. The remote bearer is not passed to
 the launched client. Responses, including SSE and upstream HTTP errors, are
-relayed as they arrive. Client disconnects close the upstream connection.
+relayed as they arrive. Client disconnects close the upstream connection. The
+host runner pool starts before the listener binds (`SO_REUSEADDR`), pools
+host-bridge channels, and retries transient bridge submissions.
 
 For a persistent listener managed by a terminal or service manager:
 
@@ -192,14 +196,23 @@ publisher runs the transport suite before uploading its binaries.
 
 Setup can register:
 
-- Claude Code hooks and MCP;
-- the Codex local plugin, hooks, and MCP;
-- supported Copilot hooks and MCP;
-- VS Code MCP/ACP/model endpoints;
-- Claude Desktop MCP.
+- **Claude Code:** hooks and MCP;
+- **Codex:** local plugin, hooks, and MCP;
+- **OpenCode:** async v2 worktree plugin (`~/.config/opencode/plugins/aimee-worktrees.js`) using
+  non-blocking `Bun.spawn`, `<aimee-session-id>` context tagging, and `message.updated` mid-turn
+  yield notifications so new user messages interrupt active Gemini headless (`agy`) turns and
+  resume via `agy --resume`;
+- **GitHub Copilot:** supported hooks and MCP;
+- **VS Code:** MCP, ACP, and model endpoints;
+- **Claude Desktop:** MCP.
 
 Set `AIMEE_NO_CLIENT_INTEGRATIONS=1` before setup to skip global changes. Registrations point to the
-local `aimee` binary, which inherits the remote target.
+local `aimee` binary, which inherits the remote target. To refresh detected adapters after
+upgrading `aimee` without dispatching a server command, run:
+
+```bash
+AIMEE_CONFIGURE_CLIENT_INTEGRATIONS_ONLY=1 aimee
+```
 
 ## TLS by platform
 

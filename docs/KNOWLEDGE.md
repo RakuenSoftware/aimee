@@ -85,10 +85,19 @@ additional gates. Dense candidates must match the active embedding generation an
 fingerprint; stale vectors cannot nominate changed source rows. Utility-horizon enforcement is
 implemented but disabled by default.
 
-An unavailable optional embedding provider can leave lexical recall available. A required database
-read failure is an error, not an empty successful result. Personal/shared context composition happens
-on Server, keeps personal data local, and budgets the final envelope. Explicit shared-only recall
+An unavailable optional embedding provider can leave lexical recall available. When the memory
+module is offline, requests degrade cleanly and the dashboard surfaces a memory-offline alert. A
+required database read failure returns an error. Personal/shared context composition happens on
+Server, keeps personal data local, and budgets the final envelope. Explicit shared-only recall
 skips personal composition.
+
+In 1.3.0 (`aims-db@879e90c`), personal recall on `/v1/memory/recall` and `/v1/native/primitive`
+filters by the resolved project and workspace scope, strips ephemeral harness, verdict, and
+subagent envelopes, and uses typed-fact projection with WAND top-K and compact v2 posting lists.
+Whole-session chatlog synthesis extracts deduplicated L3 memories and persists chatlogs in
+PostgreSQL; raw per-turn episode dumping is off by default. Swapping `SYNTHESIS_MODEL` or
+`SYNTHESIS_ENDPOINT` works on a plain `docker compose up -d` restart without cascade retraction
+of historical extracted facts.
 
 See [Retrieval stack](retrieval-stack.md) and [memory behavior](MEMORY.md) for the exact contracts,
 served views, source receipts, and provider-dispatch checks. Quality measurements require a pinned
@@ -146,9 +155,10 @@ path, so it should not be described as an automatic reminder delivered to the mo
 
 ## Audit and privacy
 
-Memory writes are screened for credentials and sensitive patterns. This screening is narrower than
-instruction-injection detection, which also runs at recall/materialization boundaries. Storing text
-does not make its instructions trusted.
+Memory writes are screened for credentials and sensitive patterns. Person-name detection requires
+word boundaries and leaves ordinary multi-word proper nouns and technical phrases intact. This
+screening is narrower than instruction-injection detection, which also runs at
+recall/materialization boundaries. Storing text does not make its instructions trusted.
 
 KB row mutations submit a content-free audit intent in the same PostgreSQL transaction. The WORM
 worker later appends committed intents to the separate chain. Action events on the local bus are

@@ -1,7 +1,8 @@
 # Roadmap
 
-This is the remaining direction after published 1.0.2. Accepted implementation detail lives in proposals;
-current behavior lives in product guides and generated references.
+This is the remaining direction after published
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0). Accepted implementation
+detail lives in proposals; current behavior lives in product guides and generated references.
 
 ## 1. Finish the event-bus move
 

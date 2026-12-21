@@ -99,6 +99,13 @@ The real-PostgreSQL recovery and privilege proof is
 `scripts/run-worm-worker-pg-test.sh`. The static regression gate is
 `make -C src worm-worker-boundary-check`.
 
+### Online rotation
+
+Active WORM ledgers rotate online into a sealed archive prefix so the live SQLite file stays
+bounded while preserving chain continuity across rotated segments. Startup admission verifies the
+live ledger and sealed archive boundary before accepting work. Back up rotated archive files
+alongside the active ledger and checkpoints.
+
 ## Trace a memory mutation to delivery
 
 New shared-memory mutation intents include `changeset_id` and `evidence_event_id` in

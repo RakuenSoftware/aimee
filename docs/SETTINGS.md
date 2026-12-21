@@ -120,6 +120,36 @@ These limits never authorize a human gate. Node retry and fan-out budgets such a
 controls server guardrails and client setup for supported tools. The internal delegate tool strip is
 independent and stays on.
 
+### Per-model reasoning effort
+
+Each model entry accepts a `reasoning_effort` setting, configurable through the CLI, browser
+Settings, and the IR executor. It is read per request (`RELOAD_HOT`) and forwarded to providers
+that support explicit reasoning-effort tiers.
+
+### Embedded deployment profile
+
+When `aimee-runtime-web` runs behind a host reverse proxy (such as an installation from
+`install-embedded.sh`), five environment variables control the embedded surface:
+
+- **`AIMEE_DEPLOYMENT_PROFILE`** (`full` or `embedded`): `embedded` strips appliance-management
+  chrome and restricts routes to the embedded chat and runtime surface.
+- **`AIMEE_WEB_BASE_PATH`**: subpath prefix for the SPA and its redirects (default `/aimee-app`
+  in embedded installs).
+- **`AIMEE_WEB_BIND`**: listener bind address (default `127.0.0.1:8444` in embedded installs).
+- **`AIMEE_WEB_NO_TLS`**: disables TLS when set to `1` or `true`. `aimee-runtime-web` refuses
+  `AIMEE_WEB_NO_TLS=1` on any non-loopback bind address.
+- **`AIMEE_UPSTREAM_URL`**: full Aimee authority URL associated with the embedded instance.
+
+See [Embedded Linux runtime](DEPLOYMENT.md#embedded-linux-runtime).
+
+### Synthesis, typed facts, and runtime memory caps
+
+`compose.yaml` and `compose.kb.yaml` forward `AIMEE_MEMORY_TYPED_FACTS` (default `on`),
+`SYNTHESIS_MODEL`, and `SYNTHESIS_ENDPOINT` to `aimee-memory-init`, so changing the synthesis
+model takes effect on a plain `docker compose up -d` restart without cascade retraction of
+historical extracted facts. `MALLOC_ARENA_MAX` defaults to `2` on the application service to cap
+glibc arena RSS growth.
+
 ## Editing YAML
 
 Use `aimee config set` for ordinary scalar changes. It validates the key and updates only that field.

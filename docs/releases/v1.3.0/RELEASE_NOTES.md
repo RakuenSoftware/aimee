@@ -1,10 +1,10 @@
 # Aimee 1.3.0
 
-This release opens the `1.3` series after published `v1.2.2`. `AIMEE_VERSION_SERIES` moves from
-`1.2` to `1.3`; with no `v1.3.*` tag yet, `scripts/next-release-version.sh` resolves the version
-as 1.3.0. It is a minor release because it adds the embedded Linux deployment profile and CLI
-installer, incremental SSE streaming across OpenAI and Anthropic upstreams, typed-fact memory
-extraction with project isolation, and mid-turn steering for Gemini headless sessions.
+This release opens the `1.3` series after published `v1.2.2`. `AIMEE_VERSION_SERIES` moved from
+`1.2` to `1.3`, so the release process resolved this version as 1.3.0. It is a minor release
+because it adds the embedded Linux deployment profile and CLI installer, incremental SSE
+streaming across OpenAI and Anthropic upstreams, typed-fact memory extraction with project
+isolation, and mid-turn steering for Gemini headless sessions.
 
 ## 1.2.x installations upgrade in place
 

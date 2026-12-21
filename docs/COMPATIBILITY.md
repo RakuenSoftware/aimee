@@ -59,9 +59,12 @@ aimee has native translations for:
 - local OpenAI-compatible endpoints, including Ollama-style servers;
 - Codex OAuth and supported local provider CLIs.
 
-All routes use the canonical IR, but a model still needs the capability requested by the task:
-tools, images, reasoning, streaming, or a sufficient context window. Use `aimee model show` and
-`aimee provider test` instead of assuming protocol compatibility means model compatibility.
+All routes use the canonical IR and stream SSE deltas incrementally across OpenAI Chat
+Completions, OpenAI Responses, and Anthropic Messages (including `max_completion_tokens`, the
+`developer` role, `GET /v1/models/{id}`, chat SSE keepalives, and per-model `reasoning_effort`).
+A model still needs the capability requested by the task: tools, images, reasoning, streaming, or
+a sufficient context window. Use `aimee model show` and `aimee provider test` instead of assuming
+protocol compatibility means model compatibility.
 
 Local CLI agents need their executable, login, and terminal runtime on the machine that executes
 them. A remote workspace can run a CLI agent through the thin-client runner so the login stays on
@@ -103,7 +106,8 @@ The Makefile is canonical for Linux development. CMake carries portable thin-cli
 
 - The ouroboros ring host uses Linux `memfd`, `SOCK_SEQPACKET` and `SCM_RIGHTS`.
 - Observational capture does not provide deterministic module execution replay.
-- macOS and Windows do not host the server stack.
+- macOS and Windows do not host the server stack or the embedded Linux runtime.
+- `AIMEE_WEB_NO_TLS=1` in embedded mode requires a loopback bind address.
 - Automatic mTLS CSR enrollment is Linux-only today.
 - Claude Desktop is MCP-only and has no coding-tool hooks.
 - A local provider's claimed OpenAI compatibility may omit tools, usage, or streaming details.

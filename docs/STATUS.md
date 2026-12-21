@@ -1,8 +1,8 @@
 # Feature status
 
-This page describes the current tree, preparing **1.3.0** after published
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2), checked on 2026-12-20.
-Published 1.2.2 predates the 1.3.0 additions. PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
+This page describes the current tree at published
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0), checked on 2026-12-21.
+PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
 its normal tests. `Gated` means it ships behind configuration or deployment requirements. `Next`
 means the contract or branch exists but is not part of the integrated path yet.
 
@@ -69,7 +69,9 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | --- | --- | --- |
 | Shared memory on a KB | Done | Global and every project and workspace by default, or the exact list in `AIMEE_MEMORY_SHARED_SCOPES`; facts stored as written, no extraction pipeline. |
 | Memory boundary | Done | Generic memory SDK and module transport; implementation vendored as a binary bundle (`linux/amd64`), provisioned per deployment by `aimee-memory-init` and re-prepared on image update with stored memory kept. An instance without a provisioned installation reports `missing_module: memory` and is not ready. |
-| Persistent typed memory | Installed implementation | Facts, rules, decisions, episodes, provenance, contradiction, and staleness are the installed implementation's contract. |
+| Persistent typed memory | Installed implementation | Facts, rules, decisions, episodes, provenance, contradiction, and staleness are the installed implementation's contract (`aims-db@879e90c` in 1.3.0, with typed-fact projection, WAND top-K, compact v2 posting lists, and whole-session chatlog synthesis). |
+| Project-scoped recall isolation | Done | `/v1/memory/recall` and `/v1/native/primitive` filter personal recall by resolved project/workspace scope and drop harness, verdict, and subagent envelopes. |
+| Graceful memory-offline degradation | Done | Requests continue cleanly when the memory module is offline, and the dashboard displays a memory-offline alert. Plain `docker compose up -d` restarts handle synthesis model swaps without cascade retraction. |
 | Server/KB placement | Done | Independent stores and immutable roles. Server owns private code and the personal placement; KB owns the shared corpus and the shared placement. Both use the Go PostgreSQL module and select their own memory implementation. |
 | PostgreSQL deployment | Done | Separate PostgreSQL service per standard composition; ordinary persistent storage by default, LUKS opt-in. Both roles use the Go PostgreSQL provider; native KB algorithms use session transport. |
 | KB-free personal recall | Installed implementation | Ordinary recall defaults to Server; local semantic retrieval needs its embedding service. Missing personal records never fall back to KB. |
@@ -111,6 +113,8 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | Feature | State | Boundary |
 | --- | --- | --- |
 | Canonical request/response IR | Done | Provider wire formats end at translation modules. |
+| Incremental live SSE streaming | Done | OpenAI Chat (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), and Anthropic (`/v1/messages`) stream deltas live across upstreams with inline subagent tool-call filtering, `max_completion_tokens`, `developer` role, `GET /v1/models/{id}`, chat SSE keepalives, and per-model `reasoning_effort`. |
+| Gemini headless steering and async OpenCode plugin | Done | `aimee-worktrees.js` runs async `Bun.spawn`, tags sessions with `<aimee-session-id>`, and triggers mid-turn yield with 5-second in-flight tool drain and per-session `agy --resume`. |
 | OpenAI, Anthropic, Gemini, Mistral, Bedrock, local endpoints | Done | Availability still depends on credentials and provider capability. |
 | Provider catalogs and model registry | Done | Context, output, price, capability, quota, and deprecation metadata. |
 | Context economizer | Done | Folding, cache alignment, and tool-output condensation are independently configurable. |
@@ -122,7 +126,7 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | Sealed credential vault | Done | Server-side source of truth; use TPM, PKCS#11, KMS, or local root-key custody. |
 | Thin-client mTLS | Gated | Linux enrollment is automatic; other clients use their native TLS stores and configured certs. |
 | Per-user remote writes | Done | KB-signed identity, server/team/JWKS trust, and an exact subject grant. |
-| WORM audit chain | Done | Hash chain, checkpoints, verification, seal, and evidence exports. |
+| WORM audit chain | Done | Hash chain, checkpoints, verification, seal, online rotation with sealed archive prefix, and evidence exports. |
 | External witness and anchor | Gated | Needed for evidence against a compromised host. |
 | Org budgets and rate limits | Done | Catalog, admission, spend, and quota surfaces. |
 | Browser workspace | Done | Top session tabs open chat with a session-owned project and history. Chat forwards the authenticated actor and displays tool lifecycle activity, including direct primary models. The left panel opens projects, agents, workflows, graph, logs, settings, and VS Code. |

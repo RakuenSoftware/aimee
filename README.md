@@ -172,14 +172,13 @@ Back up each instance's home, Vault, database and audit evidence together before
 
 ## Releases
 
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2) is the latest published
-release. This tree prepares **1.3.0** ([release notes](docs/releases/v1.3.0/RELEASE_NOTES.md));
-the release process resolves its version from the declared series and existing tags, and a human
-approves it. Existing 1.2.x deployments upgrade in place
-([Upgrade from 1.2.x](docs/UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x deployments require a
-clean install ([1.2.0 notes](docs/releases/v1.2.0/RELEASE_NOTES.md)), and 1.0.2 deployments moving
-across the memory-boundary split follow [Upgrade from 1.0.2](docs/UPGRADING.md#upgrade-from-102).
-Plugin versions remain independent of the application version.
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0) is the latest published
+release ([release notes](docs/releases/v1.3.0/RELEASE_NOTES.md)). Existing 1.2.x deployments
+upgrade in place ([Upgrade from 1.2.x](docs/UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x
+deployments require a clean install ([1.2.0 notes](docs/releases/v1.2.0/RELEASE_NOTES.md)), and
+1.0.2 deployments moving across the memory-boundary split follow
+[Upgrade from 1.0.2](docs/UPGRADING.md#upgrade-from-102). Integration work on `testing` can be
+newer than the published images. Plugin versions remain independent of the application version.
 
 Use [What's new](docs/WHATS_NEW.md) for the release scope and history,
 [Feature status](docs/STATUS.md) for implementation and qualification, and
