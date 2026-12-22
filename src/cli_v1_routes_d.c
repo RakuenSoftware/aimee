@@ -521,6 +521,55 @@ static cJSON *manifest_cache_load(const char *endpoint)
    return doc;
 }
 
+static int manifest_cache_ttl_secs(void)
+{
+   const char *disable = getenv("AIMEE_CLIENT_CACHE");
+   if (disable &&
+       (strcmp(disable, "0") == 0 || strcmp(disable, "off") == 0 || strcmp(disable, "false") == 0))
+      return 0;
+   const char *raw = getenv("AIMEE_MANIFEST_CACHE_TTL_SECS");
+   if (raw && raw[0])
+   {
+      char *end = NULL;
+      long v = strtol(raw, &end, 10);
+      if (end && *end == '\0' && v >= 0 && v <= 86400)
+         return (int)v;
+   }
+   return 600;
+}
+
+static cJSON *manifest_cache_load_if_fresh(const char *endpoint, int max_age_secs)
+{
+#if defined(_WIN32) || defined(_WIN64)
+   (void)endpoint;
+   (void)max_age_secs;
+   return NULL;
+#else
+   if (max_age_secs <= 0)
+      return NULL;
+   char path[1024];
+   manifest_cache_path(path, sizeof(path), endpoint);
+   if (!path[0])
+      return NULL;
+   struct stat st;
+   if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+      return NULL;
+   time_t now = time(NULL);
+   if (now < st.st_mtime || (now - st.st_mtime) > (time_t)max_age_secs)
+      return NULL;
+   cJSON *doc = manifest_cache_load(endpoint);
+   if (!doc)
+      return NULL;
+   cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "manifest_version");
+   if (!cJSON_IsNumber(ver) || (int)ver->valuedouble != 1)
+   {
+      cJSON_Delete(doc);
+      return NULL;
+   }
+   return doc;
+#endif
+}
+
 /* Fetch and validate the manifest document, or NULL when it could not be
  * fetched. Touches no cached state; cli_v1_manifest() owns that. */
 static cJSON *cli_v1_manifest_fetch(void)
@@ -528,6 +577,16 @@ static cJSON *cli_v1_manifest_fetch(void)
    char *remote = cli_v1_client_endpoint();
    if (!remote)
       return NULL; /* cli_v1_warn_no_endpoint() already covers "nothing configured" */
+   if (!cli_native_bridge_enabled())
+   {
+      int ttl = manifest_cache_ttl_secs();
+      cJSON *fresh = manifest_cache_load_if_fresh(remote, ttl);
+      if (fresh)
+      {
+         free(remote);
+         return fresh;
+      }
+   }
    char *bearer = cli_v1_client_bearer();
    int status = 0;
    cJSON *doc = cli_http_request(remote, "GET", "/v1/cli/manifest", NULL, bearer,

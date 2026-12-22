@@ -95,7 +95,9 @@ fi
 if [ "$(id -u)" -eq 0 ] && [ "$AIMEE_MEMORY_PROVISION" != off ] && \
    [ -n "$_mem_prov" ] && [ -f "$_mem_bundle/provision/prepare.py" ]; then
     mkdir -p "$AIMEE_HOME" /opt/aims-memory
-    chown aimee:aimee "$AIMEE_HOME" /opt/aims-memory 2>/dev/null || true
+    chown aimee:aimee "$AIMEE_HOME" 2>/dev/null || true
+    chown root:root /opt/aims-memory 2>/dev/null || true
+    chmod 0755 /opt/aims-memory 2>/dev/null || true
 
     # Ensure host trusted-proxy admin is included in initial aims-db accounts
     # when AIMEE_MEMORY_ACCOUNTS was not explicitly overridden.

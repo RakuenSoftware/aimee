@@ -82,6 +82,11 @@ void server_delegate_heartbeat_begin(int job_id)
 {
    g_hb_job_id = job_id > 0 ? job_id : 0;
    http_set_progress_cb(job_id > 0 ? delegate_heartbeat_cb : NULL);
+   /* Stamp liveness immediately on entry so a single slow model call (up to
+    * 600s) starts with a full idle/admission window rather than inheriting the
+    * time already spent before this turn. */
+   if (job_id > 0)
+      delegate_heartbeat_cb();
 }
 
 void server_delegate_heartbeat_end(void)
@@ -90,8 +95,10 @@ void server_delegate_heartbeat_end(void)
    g_hb_job_id = 0;
 }
 
-/* Defaults from delegate-reliability-heartbeat-and-cost-rollup.md §1. */
-#define DEFAULT_IDLE_THRESHOLD_SECS    450
+/* Defaults from delegate-reliability-heartbeat-and-cost-rollup.md §1, sized
+ * above the 600s per-attempt model HTTP timeout so a single long reasoning turn
+ * is never misclassified as idle or wedged before http_retry completes. */
+#define DEFAULT_IDLE_THRESHOLD_SECS    780
 #define DEFAULT_IN_TOOL_THRESHOLD_SECS 1200
 #define DEFAULT_POLL_INTERVAL_SECS     30
 #define MAX_RUNNING_JOBS_PER_SWEEP     128
@@ -151,12 +158,11 @@ int server_delegate_monitor_sweep(int idle_threshold_secs, int in_tool_threshold
  * live long-running turn is never removed. */
 #define CONTAINER_REAP_AGE_SECS 1800
 
-/* Idle threshold for reclaiming a wedged admission slot: a holder that stops touching
- * its context (heartbeat every ~15 s) for this long has died or wedged without releasing,
- * so its concurrency capacity is pinned and blocks new turns for that agent. Sits far
- * above the heartbeat interval (a healthy long turn is never reaped) yet below the
- * stale-job cancel thresholds so freed capacity returns promptly, each sweep. */
-#define ADMISSION_IDLE_REAP_SECS 240
+/* Idle threshold for reclaiming a wedged admission slot: must sit above the
+ * 600s single-attempt model HTTP timeout so a live reasoning turn is never
+ * prematurely reaped mid-request, yet below the stale-job cancel threshold so
+ * genuinely wedged holders still release capacity promptly. */
+#define ADMISSION_IDLE_REAP_SECS 720
 
 static void *monitor_thread(void *arg)
 {

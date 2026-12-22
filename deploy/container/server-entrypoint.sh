@@ -60,8 +60,8 @@ case "$_memory_role" in
                 # of PATH so future memory-provision runs still inspect the
                 # genuine ELF binary.
                 mkdir -p /run/aimee/bin
-                chown root:root /run/aimee/bin
-                chmod 0755 /run/aimee/bin
+                chown root:root /run/aimee /run/aimee/bin
+                chmod 0755 /run/aimee /run/aimee/bin
                 install -m 0755 -o root -g root "$_memory_launch" "/run/aimee/bin/aimee-$_memory_role"
                 PATH="/run/aimee/bin:$PATH"
                 export PATH
