@@ -1078,6 +1078,7 @@ static int hook_needs_git_runner(const char *cmd)
 /* Handle hooks specially -- use dedicated server methods for lower latency */
 static int handle_hooks(int argc, char **argv, int json_output)
 {
+   client_config_set_cache_enabled(1);
    if (argc < 1)
    {
       fprintf(stderr, "hooks requires 'pre' or 'post'\n");

@@ -409,125 +409,34 @@ int cli_v1_remote_endpoint_is_network(void)
  * The client is a presentation surface: it knows how to REACH a server and how
  * to render what comes back. What the server can do is the server's to state. */
 
-/* Cached for the life of the process. Commands are one-shot, so this costs one
- * extra GET per invocation; the alternative is an on-disk cache, which
- * reintroduces exactly the staleness this removes. */
+/* Cached for the life of the process. On-disk manifest is reused for 600s
+ * (refreshed live if a route lookup misses, and used stale as offline fallback
+ * for `--help`). Keyed by endpoint so switching servers never mixes routes. */
 static cJSON *g_cli_manifest;
+static cJSON *g_cli_manifest_prev;
 static int g_cli_manifest_fetched;
-
-/* Last-known catalogue on disk, so `aimee <cmd> --help` still answers when the
- * server is unreachable.
- *
- * This is deliberately NOT a general staleness cache -- the whole point of
- * serving the manifest is that the client stops holding a stale copy of what the
- * server can do. It exists because help must work offline: build-integrity
- * asserts "server-routed provider help is client-side", and moving the
- * catalogue to the server broke `provider --help` and `identity snapshot --help`
- * for anyone whose server is down. A command that cannot run without a server
- * can still be EXPLAINED without one.
- *
- * A live fetch always wins and always overwrites this; the cache is read only
- * after a fetch has failed, and the reader is told the answer is cached. Keyed
- * by endpoint so pointing the client at a different server never shows the
- * previous server's commands. */
-static void manifest_cache_path(char *out, size_t cap, const char *endpoint)
-{
-   const char *home = aimee_home();
-   if (!home || !home[0])
-   {
-      out[0] = '\0';
-      return;
-   }
-   /* FNV-1a over the endpoint: short, stable, and no crypto dependency in the
-    * thin client for what is only a filename. */
-   /* uint64_t, not unsigned long: that is 32 bits on Windows (LLP64), where the
-    * 64-bit FNV offset basis truncates and -Werror=overflow rejects it. */
-   uint64_t h = 1469598103934665603ULL;
-   for (const char *q = endpoint ? endpoint : ""; *q; q++)
-   {
-      h ^= (unsigned char)*q;
-      h *= 1099511628211ULL;
-   }
-   if ((size_t)snprintf(out, cap, "%s/cli-manifest-%016llx.json", home, (unsigned long long)h) >=
-       cap)
-      out[0] = '\0';
-}
-
-static void manifest_cache_store(const char *endpoint, const cJSON *doc)
-{
-   char path[1024];
-   manifest_cache_path(path, sizeof(path), endpoint);
-   if (!path[0] || !doc)
-      return;
-   char *text = cJSON_PrintUnformatted(doc);
-   if (!text)
-      return;
-   /* Best effort: a catalogue we could not cache costs offline help, never
-    * correctness, so a failure here is silent rather than a warning on every
-    * successful command. */
-   FILE *f = fopen(path, "w");
-   if (f)
-   {
-      fputs(text, f);
-      fclose(f);
-      (void)chmod(path, 0600);
-   }
-   free(text);
-}
-
-static cJSON *manifest_cache_load(const char *endpoint)
-{
-   char path[1024];
-   manifest_cache_path(path, sizeof(path), endpoint);
-   if (!path[0])
-      return NULL;
-   FILE *f = fopen(path, "r");
-   if (!f)
-      return NULL;
-   char *buf = NULL;
-   size_t len = 0, cap = 0;
-   for (;;)
-   {
-      if (len + 4096 + 1 > cap)
-      {
-         size_t grown = cap ? cap * 2 : 8192;
-         char *nb = realloc(buf, grown);
-         if (!nb)
-         {
-            free(buf);
-            fclose(f);
-            return NULL;
-         }
-         buf = nb;
-         cap = grown;
-      }
-      size_t got = fread(buf + len, 1, 4096, f);
-      len += got;
-      if (got < 4096)
-         break;
-      if (len > (1u << 20)) /* a catalogue this large is not one we wrote */
-      {
-         free(buf);
-         fclose(f);
-         return NULL;
-      }
-   }
-   fclose(f);
-   if (!buf)
-      return NULL;
-   buf[len] = '\0';
-   cJSON *doc = cJSON_Parse(buf);
-   free(buf);
-   return doc;
-}
+static int g_cli_manifest_from_cache;
 
 /* Fetch and validate the manifest document, or NULL when it could not be
- * fetched. Touches no cached state; cli_v1_manifest() owns that. */
-static cJSON *cli_v1_manifest_fetch(void)
+ * fetched. When allow_cache is non-zero, reuse a fresh (<600s) on-disk copy. */
+static cJSON *cli_v1_manifest_fetch(int allow_cache, int *from_cache_out)
 {
+   if (from_cache_out)
+      *from_cache_out = 0;
    char *remote = cli_v1_client_endpoint();
    if (!remote)
       return NULL; /* cli_v1_warn_no_endpoint() already covers "nothing configured" */
+   if (allow_cache && !cli_native_bridge_enabled())
+   {
+      cJSON *fresh = cli_v1_manifest_cache_load(remote, 600);
+      if (fresh)
+      {
+         free(remote);
+         if (from_cache_out)
+            *from_cache_out = 1;
+         return fresh;
+      }
+   }
    char *bearer = cli_v1_client_bearer();
    int status = 0;
    cJSON *doc = cli_http_request(remote, "GET", "/v1/cli/manifest", NULL, bearer,
@@ -537,12 +446,7 @@ static cJSON *cli_v1_manifest_fetch(void)
    if (!doc || status < 200 || status >= 300)
    {
       cJSON_Delete(doc);
-      /* Fall back to the last catalogue this endpoint gave us, so `--help` still
-       * answers with the server down. Routing off a cached map is fine: a route
-       * that no longer exists fails at the server with its own message, which is
-       * strictly better than refusing to explain a command because the machine
-       * that documents it is unreachable. */
-      cJSON *cached = cli_native_bridge_enabled() ? NULL : manifest_cache_load(remote);
+      cJSON *cached = cli_native_bridge_enabled() ? NULL : cli_v1_manifest_cache_load(remote, 0);
       if (cached)
       {
          free(remote);
@@ -584,7 +488,7 @@ static cJSON *cli_v1_manifest_fetch(void)
       return NULL;
    }
    if (!cli_native_bridge_enabled())
-      manifest_cache_store(remote, doc);
+      cli_v1_manifest_cache_store(remote, doc);
    free(remote);
    return doc;
 }
@@ -602,8 +506,27 @@ static const cJSON *cli_v1_manifest(void)
    pthread_mutex_lock(&g_cli_manifest_lock);
    if (!g_cli_manifest_fetched)
    {
-      g_cli_manifest = cli_v1_manifest_fetch();
+      g_cli_manifest = cli_v1_manifest_fetch(1, &g_cli_manifest_from_cache);
       g_cli_manifest_fetched = 1;
+   }
+   const cJSON *doc = g_cli_manifest;
+   pthread_mutex_unlock(&g_cli_manifest_lock);
+   return doc;
+}
+
+static const cJSON *cli_v1_manifest_refresh_live(void)
+{
+   pthread_mutex_lock(&g_cli_manifest_lock);
+   if (g_cli_manifest_from_cache)
+   {
+      cJSON *live = cli_v1_manifest_fetch(0, NULL);
+      if (live)
+      {
+         cJSON_Delete(g_cli_manifest_prev);
+         g_cli_manifest_prev = g_cli_manifest;
+         g_cli_manifest = live;
+      }
+      g_cli_manifest_from_cache = 0;
    }
    const cJSON *doc = g_cli_manifest;
    pthread_mutex_unlock(&g_cli_manifest_lock);
@@ -707,8 +630,11 @@ void cli_v1_manifest_set_for_test(cJSON *doc)
 {
    pthread_mutex_lock(&g_cli_manifest_lock);
    cJSON_Delete(g_cli_manifest);
+   cJSON_Delete(g_cli_manifest_prev);
    g_cli_manifest = doc;
+   g_cli_manifest_prev = NULL;
    g_cli_manifest_fetched = 1;
+   g_cli_manifest_from_cache = 0;
    pthread_mutex_unlock(&g_cli_manifest_lock);
 }
 
@@ -716,8 +642,11 @@ void cli_v1_manifest_reset_for_test(void)
 {
    pthread_mutex_lock(&g_cli_manifest_lock);
    cJSON_Delete(g_cli_manifest);
+   cJSON_Delete(g_cli_manifest_prev);
    g_cli_manifest = NULL;
+   g_cli_manifest_prev = NULL;
    g_cli_manifest_fetched = 0;
+   g_cli_manifest_from_cache = 0;
    pthread_mutex_unlock(&g_cli_manifest_lock);
 }
 
@@ -739,15 +668,10 @@ static int cli_v1_manifest_timeout_ms(const char *method)
    return 0;
 }
 
-/* Look `method` up in the manifest. want_async selects between the queued
- * (run-handle) rows and the synchronous ones -- the same split the two generated
- * tables used to encode. Returned pointers live in the cached document. */
-static const char *cli_v1_manifest_lookup(const char *method, const char **verb_out, int want_async)
+static const char *cli_v1_manifest_lookup_in(const cJSON *doc, const char *method,
+                                             const char **verb_out, int want_async)
 {
-   const cJSON *doc = cli_v1_manifest();
-   if (!doc)
-      return NULL;
-   const cJSON *routes = cJSON_GetObjectItemCaseSensitive(doc, "routes");
+   const cJSON *routes = doc ? cJSON_GetObjectItemCaseSensitive(doc, "routes") : NULL;
    if (!cJSON_IsArray(routes))
       return NULL;
    const cJSON *row = NULL;
@@ -768,6 +692,15 @@ static const char *cli_v1_manifest_lookup(const char *method, const char **verb_
       return path->valuestring;
    }
    return NULL;
+}
+
+static const char *cli_v1_manifest_lookup(const char *method, const char **verb_out, int want_async)
+{
+   const cJSON *doc = cli_v1_manifest();
+   const char *hit = cli_v1_manifest_lookup_in(doc, method, verb_out, want_async);
+   if (hit || !g_cli_manifest_from_cache)
+      return hit;
+   return cli_v1_manifest_lookup_in(cli_v1_manifest_refresh_live(), method, verb_out, want_async);
 }
 
 /* First-class /v1 REST route resolvers — SHARED across POSIX and Windows so both

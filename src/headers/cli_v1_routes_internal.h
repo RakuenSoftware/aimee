@@ -337,4 +337,7 @@ void cli_args_parse(int argc, char **argv, const char **bool_flags, cli_args_t *
 #define CLI_V1_MAX_ROUNDTABLE_ARTIFACT (8 * 1024 * 1024)
 #define CLI_V1_MAX_ROUNDTABLE_BODY     (2 * CLI_V1_MAX_ROUNDTABLE_ARTIFACT)
 
+void cli_v1_manifest_cache_store(const char *endpoint, const cJSON *doc);
+cJSON *cli_v1_manifest_cache_load(const char *endpoint, int max_age_secs);
+
 #endif

@@ -273,14 +273,80 @@ def prepare(role: str, prefix: Path, inputs: Path, adopt: Path | None) -> None:
     as_runtime_user(str(provision / 'verify.py'), str(prefix))
 
 
+def owned_tree(path: Path) -> None:
+    """Recursively assign RUNTIME_USER ownership to a private state subtree."""
+    if os.geteuid() != 0 or not path.exists() or path.is_symlink():
+        return
+    owned(path)
+    for child in path.rglob('*'):
+        if not child.is_symlink():
+            owned(child)
+
+
+def seal_embedded_prefix(prefix: Path) -> None:
+    """Seal immutable prefix artifacts root-owned for host (non-RO-mount) embedded installs.
+
+    In Docker containers `/opt/aims-memory` is bind-mounted read-only into the
+    application container. On a Linux host (`AIMEE_DEPLOYMENT_PROFILE=embedded`)
+    there is no separate read-only mount, so `aims-overlay-schema-bootstrap`
+    requires `image_manifest_trusted`: root-owned non-writable ancestor dirs
+    (`0755`), `overlay-manifest.json` (`0444`), `aims-overlay-schema-bootstrap`
+    (`0555`), and the `image_packaging` lineage record. Mutable `etc`/`state`/
+    `run` subtrees remain owned by `RUNTIME_USER`.
+    """
+    manifest_path = prefix / 'overlay-manifest.json'
+    bootstrap_bin = prefix / 'libexec' / 'aims-overlay-schema-bootstrap'
+    if not manifest_path.is_file() or not bootstrap_bin.is_file():
+        return
+    is_root = os.geteuid() == 0
+    raw_before = manifest_path.read_bytes()
+    manifest = json.loads(raw_before)
+    if not isinstance(manifest.get('image_packaging'), dict):
+        orig_sha = hashlib.sha256(raw_before).hexdigest()
+        manifest.setdefault('modes', {})['libexec/aims-overlay-schema-bootstrap'] = 0o555
+        manifest['image_packaging'] = {
+            'schema_version': 1,
+            'original_manifest_sha256': orig_sha,
+            'immutable_owner_uid': 0,
+            'immutable_directories_mode': 0o755,
+            'immutable_executable_mode': 0o555,
+            'immutable_text_mode': 0o444,
+            'mutable_configuration_and_data_unchanged': True,
+        }
+        tmp_manifest = prefix / 'overlay-manifest.json.seal'
+        tmp_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        if is_root:
+            os.chown(tmp_manifest, 0, 0)
+        os.chmod(tmp_manifest, 0o444)
+        tmp_manifest.replace(manifest_path)
+    else:
+        if is_root:
+            os.chown(manifest_path, 0, 0)
+        os.chmod(manifest_path, 0o444)
+
+    for directory in (ROOT, prefix, prefix / 'libexec', prefix / 'bin', prefix / 'grants'):
+        if directory.is_dir() and not directory.is_symlink():
+            if is_root:
+                os.chown(directory, 0, 0)
+            os.chmod(directory, 0o755)
+    if is_root:
+        os.chown(bootstrap_bin, 0, 0)
+    os.chmod(bootstrap_bin, 0o555)
+
+
 def install_home(prefix: Path) -> None:
     """Create or confirm the writable subtree; the prepared installer verifies every pin."""
+    if os.environ.get('AIMEE_DEPLOYMENT_PROFILE') == 'embedded':
+        seal_embedded_prefix(prefix)
     result = subprocess.run(['python3', str(prefix / 'libexec/compose_install_home.py'), '--prefix', str(prefix)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for line in result.stdout.splitlines():
         log(line)
     if result.returncode:
         raise Refused('the writable memory subtree could not be initialized or does not match the installation')
+    # Ensure host installs (where `aimee` may not have UID 1000) keep runtime ownership.
+    role = prefix.name
+    owned_tree(HOME / 'private-memory' / role)
 
 
 def supplied_identity(raw: bytes) -> dict | None:
@@ -639,7 +705,13 @@ def provision(role: str, health: dict | None = None) -> str:
     parent = HOME / 'private-memory'
     parent.mkdir(mode=0o700, exist_ok=True)
     owned(parent)
-    shutil.chown(ROOT, RUNTIME_USER, RUNTIME_USER)
+    embedded = os.environ.get('AIMEE_DEPLOYMENT_PROFILE') == 'embedded'
+    if not embedded:
+        shutil.chown(ROOT, RUNTIME_USER, RUNTIME_USER)
+    else:
+        if os.geteuid() == 0:
+            os.chown(ROOT, 0, 0)
+        os.chmod(ROOT, 0o755)
 
     if os.environ.get('AIMEE_MEMORY_PROVISION', 'on') == 'off':
         placeholder(installed, prefix)
@@ -661,7 +733,15 @@ def provision(role: str, health: dict | None = None) -> str:
             + (f'shared scopes: {", ".join(desired["shared_scopes"])}; ' if desired['shared_scopes'] else '')
             + 'vector retrieval: '
             + ('on' if desired['embedding_provider_identity_digest'] else 'off (no embedder identity supplied)'))
-        prepare(role, prefix, inputs, None)
+        if embedded and os.geteuid() == 0:
+            shutil.chown(ROOT, RUNTIME_USER, RUNTIME_USER)
+        try:
+            prepare(role, prefix, inputs, None)
+        finally:
+            if embedded:
+                if os.geteuid() == 0:
+                    os.chown(ROOT, 0, 0)
+                os.chmod(ROOT, 0o755)
         install_home(prefix)
         return 'fresh'
     if recorded is None:
@@ -670,6 +750,13 @@ def provision(role: str, health: dict | None = None) -> str:
 
     prepared = (prefix / 'overlay-manifest.json').is_file()
     reasons = stale_reasons(prefix, role) if prepared else ['no prepared installation in the memory volume']
+    if embedded and prepared:
+        try:
+            manifest_doc = json.loads((prefix / 'overlay-manifest.json').read_text())
+            if not isinstance(manifest_doc.get('image_packaging'), dict):
+                reasons.append('embedded host manifest requires root-owned image packaging seal')
+        except (OSError, ValueError):
+            reasons.append('overlay-manifest.json unreadable')
     reasons += [f'{change} changed' for change in policy_changes(recorded, desired)]
     registry_changed = pam_registry_changed(role, inputs)
     if registry_changed:
@@ -706,6 +793,8 @@ def provision(role: str, health: dict | None = None) -> str:
     if prefix.exists():
         prefix.rename(retired)
     try:
+        if embedded and os.geteuid() == 0:
+            shutil.chown(ROOT, RUNTIME_USER, RUNTIME_USER)
         prepare(role, prefix, regenerated or inputs, installed)
     except BaseException:
         if prefix.exists():
@@ -715,6 +804,13 @@ def provision(role: str, health: dict | None = None) -> str:
         if regenerated is not None:
             shutil.rmtree(regenerated, ignore_errors=True)
         raise
+    finally:
+        if embedded:
+            if os.geteuid() == 0:
+                os.chown(ROOT, 0, 0)
+            os.chmod(ROOT, 0o755)
+    if embedded:
+        seal_embedded_prefix(prefix)
     switch_configuration(prefix, installed)
     if regenerated is not None:
         shutil.rmtree(inputs)

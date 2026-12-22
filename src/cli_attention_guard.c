@@ -1710,6 +1710,7 @@ int handle_attention_guard(void)
    const char *bash_cmd =
        ti ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ti, "command")) : NULL;
 
+   client_config_set_cache_enabled(1);
    if (client_config_workspace_contains(attn_tool_cwd(payload_cwd, ti)) == 0)
    {
       cJSON_Delete(hook);

@@ -11,6 +11,8 @@ cJSON *client_config_value(const char *key);
 void client_config_set_provider(cJSON *(*provider)(const char *key));
 void client_config_set_operation_provider(cJSON *(*provider)(const char *operation,
                                                              const cJSON *value));
+/* Opt in to the short-TTL (60s) on-disk cache for high-frequency hook callbacks. */
+void client_config_set_cache_enabled(int enabled);
 
 /* Mutations travel through the server's authenticated config.set route; the
  * server then invokes the external module over its event bus. Takes ownership

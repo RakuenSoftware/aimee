@@ -10,9 +10,15 @@
 #include "cJSON.h"
 #include "cli_client.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#if !defined(_WIN32) && !defined(_WIN64)
+#include "aimee_home.h"
+#include <sys/stat.h>
+#endif
 /* Unconditional, as in every sibling cli_v1_routes*.c: MinGW supplies unistd.h
  * and getcwd, and guarding it out on Windows removed the declaration while
  * leaving the call -- which is exactly how this file broke the Windows build. */
@@ -382,4 +388,118 @@ int git_cli_response_is_failure(cJSON *resp)
          return 1;
    }
    return 0;
+}
+
+static void manifest_cache_path(char *out, size_t cap, const char *endpoint)
+{
+#if defined(_WIN32) || defined(_WIN64)
+   (void)endpoint;
+   if (out && cap)
+      out[0] = '\0';
+#else
+   const char *home = aimee_home();
+   if (!home || !home[0])
+   {
+      out[0] = '\0';
+      return;
+   }
+   uint64_t h = 1469598103934665603ULL;
+   for (const char *q = endpoint ? endpoint : ""; *q; q++)
+   {
+      h ^= (unsigned char)*q;
+      h *= 1099511628211ULL;
+   }
+   if ((size_t)snprintf(out, cap, "%s/cli-manifest-%016llx.json", home, (unsigned long long)h) >=
+       cap)
+      out[0] = '\0';
+#endif
+}
+
+void cli_v1_manifest_cache_store(const char *endpoint, const cJSON *doc)
+{
+   char path[1024];
+   manifest_cache_path(path, sizeof(path), endpoint);
+   if (!path[0] || !doc)
+      return;
+   char *text = cJSON_PrintUnformatted(doc);
+   if (!text)
+      return;
+   FILE *f = fopen(path, "w");
+   if (f)
+   {
+      fputs(text, f);
+      fclose(f);
+#if !defined(_WIN32) && !defined(_WIN64)
+      (void)chmod(path, 0600);
+#endif
+   }
+   free(text);
+}
+
+cJSON *cli_v1_manifest_cache_load(const char *endpoint, int max_age_secs)
+{
+   char path[1024];
+   manifest_cache_path(path, sizeof(path), endpoint);
+   if (!path[0])
+      return NULL;
+#if !defined(_WIN32) && !defined(_WIN64)
+   if (max_age_secs > 0)
+   {
+      struct stat st;
+      time_t now = time(NULL);
+      if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || now < st.st_mtime ||
+          (now - st.st_mtime) > (time_t)max_age_secs)
+         return NULL;
+   }
+#else
+   if (max_age_secs > 0)
+      return NULL;
+#endif
+   FILE *f = fopen(path, "r");
+   if (!f)
+      return NULL;
+   char *buf = NULL;
+   size_t len = 0, cap = 0;
+   for (;;)
+   {
+      if (len + 4096 + 1 > cap)
+      {
+         size_t grown = cap ? cap * 2 : 8192;
+         char *nb = realloc(buf, grown);
+         if (!nb)
+         {
+            free(buf);
+            fclose(f);
+            return NULL;
+         }
+         buf = nb;
+         cap = grown;
+      }
+      size_t got = fread(buf + len, 1, 4096, f);
+      len += got;
+      if (got < 4096)
+         break;
+      if (len > (1u << 20))
+      {
+         free(buf);
+         fclose(f);
+         return NULL;
+      }
+   }
+   fclose(f);
+   if (!buf)
+      return NULL;
+   buf[len] = '\0';
+   cJSON *doc = cJSON_Parse(buf);
+   free(buf);
+   if (max_age_secs > 0 && doc)
+   {
+      cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "manifest_version");
+      if (!cJSON_IsNumber(ver) || (int)ver->valuedouble != 1)
+      {
+         cJSON_Delete(doc);
+         return NULL;
+      }
+   }
+   return doc;
 }

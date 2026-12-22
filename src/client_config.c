@@ -2,17 +2,132 @@
 
 #include "cli_client.h"
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#if !defined(_WIN32) && !defined(_WIN64)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static cJSON *(*g_provider)(const char *key);
 static cJSON *(*g_operation_provider)(const char *operation, const cJSON *value);
+static int g_cache_enabled;
 
 /* Core is shared with daemon/test binaries that do not link the thin-client
- * dispatcher. A weak declaration keeps the dependency one-way while the real
- * CLI resolves it normally. */
+ * dispatcher. Weak declarations keep the dependency one-way while the real
+ * CLI resolves them normally. */
 #if defined(__GNUC__)
 extern cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms) __attribute__((weak));
+extern char *cli_v1_client_endpoint(void) __attribute__((weak));
+extern const char *aimee_home(void) __attribute__((weak));
+#endif
+
+void client_config_set_cache_enabled(int enabled)
+{
+   g_cache_enabled = enabled ? 1 : 0;
+}
+
+#if !defined(_WIN32) && !defined(_WIN64)
+#define CLIENT_CONFIG_CACHE_TTL_SECS 60
+
+static int client_cache_ttl_secs(void)
+{
+   return g_cache_enabled ? CLIENT_CONFIG_CACHE_TTL_SECS : 0;
+}
+
+static void client_cache_path(const char *prefix, char *out, size_t cap)
+{
+   out[0] = '\0';
+   const char *home = NULL;
+#if defined(__GNUC__)
+   if (aimee_home)
+      home = aimee_home();
+#endif
+   if (!home || !home[0])
+      return;
+   char *ep = NULL;
+#if defined(__GNUC__)
+   if (cli_v1_client_endpoint)
+      ep = cli_v1_client_endpoint();
+#endif
+   const char *key = (ep && ep[0]) ? ep : "local";
+   uint64_t h = 1469598103934665603ULL;
+   for (const char *q = key; *q; q++)
+   {
+      h ^= (unsigned char)*q;
+      h *= 1099511628211ULL;
+   }
+   free(ep);
+   if ((size_t)snprintf(out, cap, "%s/%s-%016llx.json", home, prefix, (unsigned long long)h) >= cap)
+      out[0] = '\0';
+}
+
+static cJSON *client_cache_read(const char *prefix, int ttl_secs)
+{
+   if (ttl_secs <= 0)
+      return NULL;
+   char path[1024];
+   client_cache_path(prefix, path, sizeof(path));
+   if (!path[0])
+      return NULL;
+   struct stat st;
+   if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (1 << 20))
+      return NULL;
+   time_t now = time(NULL);
+   if (now < st.st_mtime || (now - st.st_mtime) > (time_t)ttl_secs)
+      return NULL;
+   FILE *f = fopen(path, "r");
+   if (!f)
+      return NULL;
+   char *buf = malloc((size_t)st.st_size + 1);
+   if (!buf)
+   {
+      fclose(f);
+      return NULL;
+   }
+   size_t got = fread(buf, 1, (size_t)st.st_size, f);
+   fclose(f);
+   buf[got] = '\0';
+   cJSON *doc = cJSON_Parse(buf);
+   free(buf);
+   return doc;
+}
+
+static void client_cache_write(const char *prefix, const cJSON *doc)
+{
+   if (!doc)
+      return;
+   char path[1024];
+   client_cache_path(prefix, path, sizeof(path));
+   if (!path[0])
+      return;
+   char *text = cJSON_PrintUnformatted(doc);
+   if (!text)
+      return;
+   char tmp[1056];
+   snprintf(tmp, sizeof(tmp), "%s.tmp.%d", path, (int)getpid());
+   FILE *f = fopen(tmp, "w");
+   if (f)
+   {
+      fputs(text, f);
+      fclose(f);
+      (void)chmod(tmp, 0600);
+      if (rename(tmp, path) != 0)
+         (void)unlink(tmp);
+   }
+   free(text);
+}
+
+static void client_cache_invalidate(const char *prefix)
+{
+   char path[1024];
+   client_cache_path(prefix, path, sizeof(path));
+   if (path[0])
+      (void)unlink(path);
+}
 #endif
 
 void client_config_set_provider(cJSON *(*provider)(const char *key))
@@ -58,6 +173,9 @@ static cJSON *client_config_operation_response(const char *operation, cJSON *val
       cJSON_AddItemToObject(request, "value", value);
    cJSON *response = cli_v1_dispatch(request, 5000);
    cJSON_Delete(request);
+#if !defined(_WIN32) && !defined(_WIN64)
+   client_cache_invalidate("cli-config-cache");
+#endif
    return response;
 }
 
@@ -108,15 +226,37 @@ cJSON *client_config_value(const char *key)
    if (!cli_v1_dispatch)
       return NULL;
 #endif
+#if !defined(_WIN32) && !defined(_WIN64)
+   int ttl = client_cache_ttl_secs();
+   cJSON *cached_map = client_cache_read("cli-config-cache", ttl);
+   if (cJSON_IsObject(cached_map))
+   {
+      cJSON *hit = cJSON_GetObjectItemCaseSensitive(cached_map, key);
+      if (hit)
+      {
+         cJSON *dup = cJSON_IsNull(hit) ? NULL : cJSON_Duplicate(hit, 1);
+         cJSON_Delete(cached_map);
+         return dup;
+      }
+   }
+#endif
    cJSON *request = cJSON_CreateObject();
    if (!request)
+   {
+#if !defined(_WIN32) && !defined(_WIN64)
+      cJSON_Delete(cached_map);
+#endif
       return NULL;
+   }
    cJSON_AddStringToObject(request, "method", "config.get");
    cJSON_AddStringToObject(request, "key", key);
    cJSON *response = cli_v1_dispatch(request, 5000);
    cJSON_Delete(request);
    if (!cJSON_IsObject(response))
    {
+#if !defined(_WIN32) && !defined(_WIN64)
+      cJSON_Delete(cached_map);
+#endif
       cJSON_Delete(response);
       return NULL;
    }
@@ -127,6 +267,24 @@ cJSON *client_config_value(const char *key)
       value = cJSON_IsObject(config) ? cJSON_GetObjectItemCaseSensitive(config, key) : NULL;
    }
    cJSON *copy = value ? cJSON_Duplicate(value, 1) : NULL;
+#if !defined(_WIN32) && !defined(_WIN64)
+   if (ttl > 0)
+   {
+      if (!cJSON_IsObject(cached_map))
+      {
+         cJSON_Delete(cached_map);
+         cached_map = cJSON_CreateObject();
+      }
+      if (cached_map)
+      {
+         cJSON_DeleteItemFromObjectCaseSensitive(cached_map, key);
+         cJSON_AddItemToObject(cached_map, key,
+                               copy ? cJSON_Duplicate(copy, 1) : cJSON_CreateNull());
+         client_cache_write("cli-config-cache", cached_map);
+      }
+   }
+   cJSON_Delete(cached_map);
+#endif
    cJSON_Delete(response);
    return copy;
 }
@@ -172,12 +330,27 @@ int client_config_workspace_contains(const char *cwd)
       if (!cli_v1_dispatch)
          return -1;
 #endif
-      cJSON *req = cJSON_CreateObject();
-      cJSON_AddStringToObject(req, "method", "workspace.list");
-      cJSON *resp = cli_v1_dispatch(req, 5000);
-      cJSON_Delete(req);
-      rows = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(resp, "workspaces"), 1);
-      cJSON_Delete(resp);
+#if !defined(_WIN32) && !defined(_WIN64)
+      int ttl = client_cache_ttl_secs();
+      cJSON *cached_ws = client_cache_read("cli-workspaces-cache", ttl);
+      if (cJSON_IsArray(cached_ws))
+         rows = cached_ws;
+      else
+         cJSON_Delete(cached_ws);
+#endif
+      if (!rows)
+      {
+         cJSON *req = cJSON_CreateObject();
+         cJSON_AddStringToObject(req, "method", "workspace.list");
+         cJSON *resp = cli_v1_dispatch(req, 5000);
+         cJSON_Delete(req);
+         rows = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(resp, "workspaces"), 1);
+         cJSON_Delete(resp);
+#if !defined(_WIN32) && !defined(_WIN64)
+         if (ttl > 0 && cJSON_IsArray(rows))
+            client_cache_write("cli-workspaces-cache", rows);
+#endif
+      }
    }
    if (!cJSON_IsArray(rows))
    {
