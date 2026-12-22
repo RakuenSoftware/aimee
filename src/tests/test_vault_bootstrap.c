@@ -525,6 +525,7 @@ static void test_scoped_store_migration(void)
 int main(void)
 {
    assert(vault_env_egress_parent_path_ok("/usr/local/libexec/aimee-modules/aimee-module-egress"));
+   assert(vault_env_egress_parent_path_ok("/usr/libexec/aimee-modules/aimee-module-egress"));
    assert(!vault_env_egress_parent_path_ok(
        "/usr/local/libexec/aimee-modules/aimee-module-egress-evil"));
    assert(!vault_env_egress_parent_path_ok("/tmp/aimee-module-egress"));

@@ -168,7 +168,7 @@ int vault_env_import_stream(FILE *input)
       return -1;
 
    char *record = calloc(1, ENV_STREAM_RECORD_MAX);
-   char(*imported)[ENV_NAME_MAX] = calloc(ENV_BOOTSTRAP_MAX, sizeof(*imported));
+   char (*imported)[ENV_NAME_MAX] = calloc(ENV_BOOTSTRAP_MAX, sizeof(*imported));
    if (!record || !imported)
    {
       free(record);
@@ -398,11 +398,19 @@ int vault_env_seal_forge_credential(const char *cred_name)
    return rc;
 }
 
-#define EGRESS_MODULE_EXECUTABLE "/usr/local/libexec/aimee-modules/aimee-module-egress"
+static int installed_module_path_ok(const char *path, const char *name)
+{
+   if (!path || !name)
+      return 0;
+   char p1[256], p2[256];
+   snprintf(p1, sizeof(p1), "/usr/local/libexec/aimee-modules/%s", name);
+   snprintf(p2, sizeof(p2), "/usr/libexec/aimee-modules/%s", name);
+   return strcmp(path, p1) == 0 || strcmp(path, p2) == 0;
+}
 
 int vault_env_egress_parent_path_ok(const char *path)
 {
-   return path && strcmp(path, EGRESS_MODULE_EXECUTABLE) == 0;
+   return installed_module_path_ok(path, "aimee-module-egress");
 }
 
 int vault_env_egress_parent_attest(void)
@@ -694,8 +702,8 @@ int vault_env_module_resource(void)
    if (n <= 0 || (size_t)n >= sizeof(executable))
       return -1;
    executable[n] = '\0';
-   int writer = strcmp(executable, "/usr/local/libexec/aimee-modules/aimee-module-providers") == 0;
-   int reader = strcmp(executable, "/usr/local/libexec/aimee-modules/aimee-module-egress") == 0;
+   int writer = installed_module_path_ok(executable, "aimee-module-providers");
+   int reader = installed_module_path_ok(executable, "aimee-module-egress");
    if ((!writer && !reader) || prctl(PR_SET_DUMPABLE, 0) != 0)
       return -1;
    char wire[8193] = {0}, value[8192] = {0};
@@ -879,7 +887,7 @@ int vault_env_postgres_resource(void)
       return -1;
    executable[n] = '\0';
    struct rlimit no_core = {0, 0};
-   if (strcmp(executable, "/usr/local/libexec/aimee-modules/aimee-module-postgres") != 0)
+   if (!installed_module_path_ok(executable, "aimee-module-postgres"))
    {
       fprintf(stderr, "postgres Vault: unauthorized resource caller\n");
       return -1;
