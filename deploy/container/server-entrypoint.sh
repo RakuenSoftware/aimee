@@ -63,6 +63,10 @@ case "$_memory_role" in
                 chown root:root /run/aimee /run/aimee/bin
                 chmod 0755 /run/aimee /run/aimee/bin
                 install -m 0755 -o root -g root "$_memory_launch" "/run/aimee/bin/aimee-$_memory_role"
+                if [ ! -e "/usr/local/bin/aimee-$_memory_role" ] || [ -L "/usr/local/bin/aimee-$_memory_role" ]; then
+                    mkdir -p /usr/local/bin
+                    ln -sfn "/run/aimee/bin/aimee-$_memory_role" "/usr/local/bin/aimee-$_memory_role"
+                fi
                 PATH="/run/aimee/bin:$PATH"
                 export PATH
                 export AIMEE_EGRESS_CREDENTIAL_HELPER="/run/aimee/bin/aimee-$_memory_role"
