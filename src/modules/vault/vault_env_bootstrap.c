@@ -168,7 +168,7 @@ int vault_env_import_stream(FILE *input)
       return -1;
 
    char *record = calloc(1, ENV_STREAM_RECORD_MAX);
-   char (*imported)[ENV_NAME_MAX] = calloc(ENV_BOOTSTRAP_MAX, sizeof(*imported));
+   char(*imported)[ENV_NAME_MAX] = calloc(ENV_BOOTSTRAP_MAX, sizeof(*imported));
    if (!record || !imported)
    {
       free(record);
@@ -410,7 +410,8 @@ static int installed_module_path_ok(const char *path, const char *name)
 
 int vault_env_egress_parent_path_ok(const char *path)
 {
-   return installed_module_path_ok(path, "aimee-module-egress");
+   return path && (strcmp(path, "/usr/local/libexec/aimee-modules/aimee-module-egress") == 0 ||
+                   strcmp(path, "/usr/libexec/aimee-modules/aimee-module-egress") == 0);
 }
 
 int vault_env_egress_parent_attest(void)
