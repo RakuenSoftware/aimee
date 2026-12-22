@@ -14,56 +14,46 @@
 
 static cJSON *(*g_provider)(const char *key);
 static cJSON *(*g_operation_provider)(const char *operation, const cJSON *value);
+static int g_cache_enabled;
 
 /* Core is shared with daemon/test binaries that do not link the thin-client
- * dispatcher. A weak declaration keeps the dependency one-way while the real
- * CLI resolves it normally. */
+ * dispatcher. Weak declarations keep the dependency one-way while the real
+ * CLI resolves them normally. */
 #if defined(__GNUC__)
 extern cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms) __attribute__((weak));
 extern char *cli_v1_client_endpoint(void) __attribute__((weak));
+extern const char *aimee_home(void) __attribute__((weak));
 #endif
+
+void client_config_set_cache_enabled(int enabled)
+{
+   g_cache_enabled = enabled ? 1 : 0;
+}
 
 #if !defined(_WIN32) && !defined(_WIN64)
 #define CLIENT_CONFIG_CACHE_TTL_SECS 60
 
 static int client_cache_ttl_secs(void)
 {
-   const char *disable = getenv("AIMEE_CLIENT_CACHE");
-   if (disable &&
-       (strcmp(disable, "0") == 0 || strcmp(disable, "off") == 0 || strcmp(disable, "false") == 0))
-      return 0;
-   const char *raw = getenv("AIMEE_CLIENT_CONFIG_CACHE_TTL_SECS");
-   if (raw && raw[0])
-   {
-      char *end = NULL;
-      long v = strtol(raw, &end, 10);
-      if (end && *end == '\0' && v >= 0 && v <= 3600)
-         return (int)v;
-   }
-   return CLIENT_CONFIG_CACHE_TTL_SECS;
+   return g_cache_enabled ? CLIENT_CONFIG_CACHE_TTL_SECS : 0;
 }
 
 static void client_cache_path(const char *prefix, char *out, size_t cap)
 {
    out[0] = '\0';
-   char home[512] = "";
-   const char *env_home = getenv("AIMEE_HOME");
-   if (env_home && env_home[0])
-      snprintf(home, sizeof(home), "%s", env_home);
-   else
-   {
-      const char *uhome = getenv("HOME");
-      if (!uhome || !uhome[0])
-         return;
-      snprintf(home, sizeof(home), "%s/.config/aimee", uhome);
-   }
+   const char *home = NULL;
+#if defined(__GNUC__)
+   if (aimee_home)
+      home = aimee_home();
+#endif
+   if (!home || !home[0])
+      return;
    char *ep = NULL;
 #if defined(__GNUC__)
    if (cli_v1_client_endpoint)
       ep = cli_v1_client_endpoint();
 #endif
-   const char *key =
-       (ep && ep[0]) ? ep : (getenv("AIMEE_API_ENDPOINT") ? getenv("AIMEE_API_ENDPOINT") : "local");
+   const char *key = (ep && ep[0]) ? ep : "local";
    uint64_t h = 1469598103934665603ULL;
    for (const char *q = key; *q; q++)
    {
