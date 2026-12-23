@@ -2,6 +2,7 @@ package families
 
 import (
 	"context"
+	"encoding/json"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
 )
@@ -105,39 +106,25 @@ const (
 	                              s.skill_find_symbols_advisory_sent,
 	                              s.skill_condition_waiting_advisory_sent,
 	                              s.skill_tdd_advisory_sent,
-	                              ARRAY(SELECT path FROM session_state_seen_paths
-	                                     WHERE session_id = s.session_id ORDER BY seq),
-	                              ARRAY(SELECT path FROM session_state_read_paths
-	                                     WHERE session_id = s.session_id ORDER BY seq),
-	                              wt.roots, wt.paths,
-	                              tw.stems, tw.is_tests,
-	                              ap.pattern_ids, ap.hits,
-	                              fh.paths, fh.hashes
+	                              COALESCE((SELECT json_agg(path ORDER BY seq)::text
+	                                          FROM session_state_seen_paths
+	                                         WHERE session_id = s.session_id), '[]'),
+	                              COALESCE((SELECT json_agg(path ORDER BY seq)::text
+	                                          FROM session_state_read_paths
+	                                         WHERE session_id = s.session_id), '[]'),
+	                              COALESCE((SELECT json_agg(json_build_array(git_root, worktree_path) ORDER BY seq)::text
+	                                          FROM session_state_worktrees
+	                                         WHERE session_id = s.session_id), '[]'),
+	                              COALESCE((SELECT json_agg(json_build_object('s', stem, 't', is_test) ORDER BY seq)::text
+	                                          FROM session_state_tdd_writes
+	                                         WHERE session_id = s.session_id), '[]'),
+	                              COALESCE((SELECT json_agg(json_build_object('p', pattern_id, 'h', hits) ORDER BY pattern_id)::text
+	                                          FROM session_state_ap_hits
+	                                         WHERE session_id = s.session_id), '[]'),
+	                              COALESCE((SELECT json_agg(json_build_object('p', path, 'h', content_hash) ORDER BY path)::text
+	                                          FROM session_state_file_hashes
+	                                         WHERE session_id = s.session_id), '[]')
 	                         FROM session_state s
-	                         CROSS JOIN LATERAL (
-	                             SELECT COALESCE(array_agg(git_root ORDER BY seq), '{}'::text[]) AS roots,
-	                                    COALESCE(array_agg(worktree_path ORDER BY seq), '{}'::text[]) AS paths
-	                               FROM session_state_worktrees
-	                              WHERE session_id = s.session_id
-	                         ) wt
-	                         CROSS JOIN LATERAL (
-	                             SELECT COALESCE(array_agg(stem ORDER BY seq), '{}'::text[]) AS stems,
-	                                    COALESCE(array_agg(is_test ORDER BY seq), '{}'::boolean[]) AS is_tests
-	                               FROM session_state_tdd_writes
-	                              WHERE session_id = s.session_id
-	                         ) tw
-	                         CROSS JOIN LATERAL (
-	                             SELECT COALESCE(array_agg(pattern_id ORDER BY pattern_id), '{}'::bigint[]) AS pattern_ids,
-	                                    COALESCE(array_agg(hits ORDER BY pattern_id), '{}'::bigint[]) AS hits
-	                               FROM session_state_ap_hits
-	                              WHERE session_id = s.session_id
-	                         ) ap
-	                         CROSS JOIN LATERAL (
-	                             SELECT COALESCE(array_agg(path ORDER BY path), '{}'::text[]) AS paths,
-	                                    COALESCE(array_agg(content_hash ORDER BY path), '{}'::bigint[]) AS hashes
-	                               FROM session_state_file_hashes
-	                              WHERE session_id = s.session_id
-	                         ) fh
 	                        WHERE s.session_id = $1`
 
 	sessionStateClearChildrenSQL = `WITH
@@ -161,16 +148,16 @@ const (
 	      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(git_root, worktree_path, ord)`
 
 	sessionStateInsertTDDWritesSQL = `INSERT INTO session_state_tdd_writes (session_id, seq, stem, is_test)
-	    SELECT $1, u.ord - 1, u.stem, u.is_test
-	      FROM unnest($2::text[], $3::boolean[]) WITH ORDINALITY AS u(stem, is_test, ord)`
+	    SELECT $1, u.ord - 1, u.stem, (u.is_test = '1')
+	      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(stem, is_test, ord)`
 
 	sessionStateInsertAPHitsSQL = `INSERT INTO session_state_ap_hits (session_id, pattern_id, hits)
-	    SELECT $1, u.pattern_id, u.hits
-	      FROM unnest($2::bigint[], $3::bigint[]) AS u(pattern_id, hits)`
+	    SELECT $1, u.pattern_id::bigint, u.hits::bigint
+	      FROM unnest($2::text[], $3::text[]) AS u(pattern_id, hits)`
 
 	sessionStateInsertFileHashesSQL = `INSERT INTO session_state_file_hashes (session_id, path, content_hash)
-	    SELECT $1, u.path, u.content_hash
-	      FROM unnest($2::text[], $3::bigint[]) AS u(path, content_hash)`
+	    SELECT $1, u.path, u.content_hash::bigint
+	      FROM unnest($2::text[], $3::text[]) AS u(path, content_hash)`
 
 	sessionStateDeleteSQL = `DELETE FROM session_state WHERE session_id = $1`
 
@@ -265,48 +252,46 @@ func sessionStateSave(ctx context.Context, q store.Queryer, f []string) (uint32,
 		}
 	}
 
-	var tddStems []string
-	var tddIsTests []bool
+	var tddStems, tddIsTests []string
 	if tddCnt > 0 {
 		tddStems = make([]string, tddCnt)
-		tddIsTests = make([]bool, tddCnt)
+		tddIsTests = make([]string, tddCnt)
 		for i := 0; i < tddCnt; i++ {
 			isTest, ok := store.Atoi(f[offTDDWrites+i*2+1])
 			if !ok {
 				return store.StatusInvalid, nil, nil
 			}
 			tddStems[i] = f[offTDDWrites+i*2]
-			tddIsTests[i] = isTest != 0
+			tddIsTests[i] = store.Btoa(isTest != 0)
 		}
 	}
 
-	var apPatternIDs, apHits []int64
+	var apPatternIDs, apHits []string
 	if apCnt > 0 {
-		apPatternIDs = make([]int64, apCnt)
-		apHits = make([]int64, apCnt)
+		apPatternIDs = make([]string, apCnt)
+		apHits = make([]string, apCnt)
 		for i := 0; i < apCnt; i++ {
 			patternID, okID := store.Atoi64(f[offAPHits+i*2])
 			hits, okHits := store.Atoi64(f[offAPHits+i*2+1])
 			if !okID || !okHits {
 				return store.StatusInvalid, nil, nil
 			}
-			apPatternIDs[i] = patternID
-			apHits[i] = hits
+			apPatternIDs[i] = store.I64toa(patternID)
+			apHits[i] = store.I64toa(hits)
 		}
 	}
 
-	var fhPaths []string
-	var fhHashes []int64
+	var fhPaths, fhHashes []string
 	if fhCnt > 0 {
 		fhPaths = make([]string, fhCnt)
-		fhHashes = make([]int64, fhCnt)
+		fhHashes = make([]string, fhCnt)
 		for i := 0; i < fhCnt; i++ {
 			hash, ok := store.Atou64(f[offFileHashes+i*2+1])
 			if !ok {
 				return store.StatusInvalid, nil, nil
 			}
 			fhPaths[i] = f[offFileHashes+i*2]
-			fhHashes[i] = hashToStored(hash)
+			fhHashes[i] = store.I64toa(hashToStored(hash))
 		}
 	}
 
@@ -390,26 +375,53 @@ func sessionStateLoad(ctx context.Context, q store.Queryer, f []string) (uint32,
 		activeTaskID, hookCalls              int64
 		orchEdits, orchNudge                 int64
 		skillSymbols, skillWaiting, skillTDD int64
-		seenPaths, readPaths                 []string
-		wtRoots, wtPaths                     []string
-		tddStems                             []string
-		tddIsTests                           []bool
-		apPatternIDs, apHits                 []int64
-		fhPaths                              []string
-		fhHashes                             []int64
+		seenJSON, readJSON, wtJSON           string
+		tddJSON, apJSON, fhJSON              string
 	)
 	err := q.QueryRow(ctx, sessionStateLoadSQL, sid).Scan(
 		&sessionMode, &guardrailMode, &tddMode, &activeTaskID, &hookCalls,
 		&orchEdits, &orchNudge, &skillSymbols, &skillWaiting, &skillTDD,
-		&seenPaths, &readPaths,
-		&wtRoots, &wtPaths,
-		&tddStems, &tddIsTests,
-		&apPatternIDs, &apHits,
-		&fhPaths, &fhHashes)
+		&seenJSON, &readJSON, &wtJSON, &tddJSON, &apJSON, &fhJSON)
 	switch {
 	case store.IsNoRows(err):
 		return store.StatusMissing, nil, nil
 	case err != nil:
+		return 0, nil, err
+	}
+
+	var (
+		seenPaths []string
+		readPaths []string
+		worktrees [][2]string
+		tddWrites []struct {
+			Stem   string `json:"s"`
+			IsTest bool   `json:"t"`
+		}
+		apHits []struct {
+			PatternID int64 `json:"p"`
+			Hits      int64 `json:"h"`
+		}
+		fileHashes []struct {
+			Path string `json:"p"`
+			Hash int64  `json:"h"`
+		}
+	)
+	if err := json.Unmarshal([]byte(seenJSON), &seenPaths); err != nil {
+		return 0, nil, err
+	}
+	if err := json.Unmarshal([]byte(readJSON), &readPaths); err != nil {
+		return 0, nil, err
+	}
+	if err := json.Unmarshal([]byte(wtJSON), &worktrees); err != nil {
+		return 0, nil, err
+	}
+	if err := json.Unmarshal([]byte(tddJSON), &tddWrites); err != nil {
+		return 0, nil, err
+	}
+	if err := json.Unmarshal([]byte(apJSON), &apHits); err != nil {
+		return 0, nil, err
+	}
+	if err := json.Unmarshal([]byte(fhJSON), &fileHashes); err != nil {
 		return 0, nil, err
 	}
 
@@ -436,47 +448,31 @@ func sessionStateLoad(ctx context.Context, q store.Queryer, f []string) (uint32,
 	}
 	reply[offReadPathCnt-1] = store.Itoa(n)
 
-	n = len(wtRoots)
-	if len(wtPaths) < n {
-		n = len(wtPaths)
-	}
-	n = clampLen(n, maxWorktrees)
+	n = clampLen(len(worktrees), maxWorktrees)
 	for i := 0; i < n; i++ {
-		reply[offWorktrees-1+i*2] = wtRoots[i]
-		reply[offWorktrees-1+i*2+1] = wtPaths[i]
+		reply[offWorktrees-1+i*2] = worktrees[i][0]
+		reply[offWorktrees-1+i*2+1] = worktrees[i][1]
 	}
 	reply[offWorktreeCnt-1] = store.Itoa(n)
 
-	n = len(tddStems)
-	if len(tddIsTests) < n {
-		n = len(tddIsTests)
-	}
-	n = clampLen(n, maxTDDWrites)
+	n = clampLen(len(tddWrites), maxTDDWrites)
 	for i := 0; i < n; i++ {
-		reply[offTDDWrites-1+i*2] = tddStems[i]
-		reply[offTDDWrites-1+i*2+1] = store.Btoa(tddIsTests[i])
+		reply[offTDDWrites-1+i*2] = tddWrites[i].Stem
+		reply[offTDDWrites-1+i*2+1] = store.Btoa(tddWrites[i].IsTest)
 	}
 	reply[offTDDWriteCnt-1] = store.Itoa(n)
 
-	n = len(apPatternIDs)
-	if len(apHits) < n {
-		n = len(apHits)
-	}
-	n = clampLen(n, maxAPHits)
+	n = clampLen(len(apHits), maxAPHits)
 	for i := 0; i < n; i++ {
-		reply[offAPHits-1+i*2] = store.I64toa(apPatternIDs[i])
-		reply[offAPHits-1+i*2+1] = store.I64toa(apHits[i])
+		reply[offAPHits-1+i*2] = store.I64toa(apHits[i].PatternID)
+		reply[offAPHits-1+i*2+1] = store.I64toa(apHits[i].Hits)
 	}
 	reply[offAPHitCnt-1] = store.Itoa(n)
 
-	n = len(fhPaths)
-	if len(fhHashes) < n {
-		n = len(fhHashes)
-	}
-	n = clampLen(n, maxFileHashes)
+	n = clampLen(len(fileHashes), maxFileHashes)
 	for i := 0; i < n; i++ {
-		reply[offFileHashes-1+i*2] = fhPaths[i]
-		reply[offFileHashes-1+i*2+1] = store.U64toa(hashFromStored(fhHashes[i]))
+		reply[offFileHashes-1+i*2] = fileHashes[i].Path
+		reply[offFileHashes-1+i*2+1] = store.U64toa(hashFromStored(fileHashes[i].Hash))
 	}
 	reply[offFileHashCnt-1] = store.Itoa(n)
 
