@@ -31,7 +31,7 @@ typedef pthread_mutex_t proxy_mutex_t;
 
 #define PROXY_WORKERS    8
 #define PROXY_HEADER_MAX 65536
-#define PROXY_BODY_MAX   (4u * 1024u * 1024u)
+#define PROXY_BODY_MAX   (32u * 1024u * 1024u)
 
 typedef struct
 {
@@ -289,7 +289,7 @@ static void proxy_request(proxy_worker_t *worker)
             content_length = content_length * 10 + (size_t)(*p - '0');
             if (content_length > PROXY_BODY_MAX)
             {
-               proxy_error(fd, 413, "request body exceeds 4 MiB");
+               proxy_error(fd, 413, "request body exceeds 32 MiB");
                goto done;
             }
          }

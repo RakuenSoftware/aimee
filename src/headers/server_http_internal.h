@@ -52,6 +52,8 @@ int route_roundtable_set_active(const char *body, char *resp, int cap);
 void send_rate_limited(int fd, int retry_after, const char *request_id);
 void send_response(int fd, int status, const char *body, const char *request_id);
 void handle_session_events(int fd, const char *id_in, const char *request_id);
+#define SHTTP_MAX_MODEL_BODY (32 * 1024 * 1024)
+int server_http_route_body_limit(const char *path);
 void server_http_sse_live_run(int fd, const char *body, server_http_responses_stream_fn handler);
 void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_fn handler);
 

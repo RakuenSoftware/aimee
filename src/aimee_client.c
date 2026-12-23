@@ -315,7 +315,7 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
       return -1;
    if (on_socket)
       on_socket(fd, context);
-   aimee_core_socket_set_timeouts(fd, 300000, 30000);
+   aimee_core_socket_set_timeouts(fd, 600000, 30000);
    aimee_tls_t *tls = NULL;
    int rc = -1;
 #ifdef WITH_TLS

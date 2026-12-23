@@ -3559,6 +3559,12 @@ int main(void)
       assert(strstr(nul_json, "hi\\uFFFDthere") != NULL);
       assert(strstr(nul_json, "lit\\\\u0000ok") != NULL);
       assert(server_http_json_body_is_single_value(nul_json, (int)strlen(nul_json)));
+      assert(server_http_route_body_limit("/v1/chat/completions") == SHTTP_MAX_MODEL_BODY);
+      assert(server_http_route_body_limit("/v1/messages") == SHTTP_MAX_MODEL_BODY);
+      assert(server_http_route_body_limit("/v1/responses") == SHTTP_MAX_MODEL_BODY);
+      assert(server_http_route_body_limit("/v1/completions") == SHTTP_MAX_MODEL_BODY);
+      assert(server_http_route_body_limit("/v1/roundtable/review") == SHTTP_MAX_ROUNDTABLE_BODY);
+      assert(server_http_route_body_limit("/v1/hooks/pre") == SHTTP_MAX_BODY);
       /* A real route with no handler seam wired in this test returns 503, not 404
        * — proving the row matched and dispatched. */
       assert(server_http_route("GET", "/v1/rules", NULL, 0, rb, sizeof(rb)) == 503);

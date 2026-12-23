@@ -1836,8 +1836,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
       errno = 0;
       char *clend = NULL;
       long declared = strtol(clbuf, &clend, 10);
-      int route_limit =
-          !strcmp(path, "/v1/roundtable/review") ? SHTTP_MAX_ROUNDTABLE_BODY : SHTTP_MAX_BODY;
+      int route_limit = server_http_route_body_limit(path);
       int invalid = errno == ERANGE || clend == clbuf || *clend != '\0' || declared < 0;
       if (invalid || declared > route_limit)
       {

@@ -46,6 +46,15 @@ static int is_model_proxy_path(const char *path)
                    !strcmp(path, "/v1/responses") || !strcmp(path, "/v1/completions"));
 }
 
+int server_http_route_body_limit(const char *path)
+{
+   if (path && !strcmp(path, "/v1/roundtable/review"))
+      return SHTTP_MAX_ROUNDTABLE_BODY;
+   if (is_model_proxy_path(path))
+      return SHTTP_MAX_MODEL_BODY;
+   return SHTTP_MAX_BODY;
+}
+
 void server_http_sanitize_json_nul_escapes(const char *path, char *body, int body_len)
 {
    if (!is_model_proxy_path(path) || !body || body_len < 6)

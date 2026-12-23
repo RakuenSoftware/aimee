@@ -1623,7 +1623,7 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "Bun.spawn([AIMEE") != NULL);
    assert(strstr(dstr_cstr(&text), "Bun.spawnSync") == NULL);
    assert(strstr(dstr_cstr(&text), "<aimee-session-id>") != NULL);
-   assert(strstr(dstr_cstr(&text), "'message.updated'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'session.inbox.enqueued'") != NULL);
    assert(strstr(dstr_cstr(&text), "yield_only: true") != NULL);
    dstr_free(&text);
 

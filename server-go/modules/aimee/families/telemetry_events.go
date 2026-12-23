@@ -117,10 +117,12 @@ const (
 	                                 AND reflected_at IS NOT NULL
 	                                 AND promoted_at IS NULL`
 
-	// Keep the newest `max` events and drop the rest.
+	// Keep the newest `max` events and drop the rest. Uses the primary-key
+	// index directly (OFFSET $1 LIMIT 1 returns NULL when <= $1 rows exist,
+	// making the delete a no-op without scanning the table).
 	interactionEvictSQL = `DELETE FROM interaction_events
-	                        WHERE id NOT IN (SELECT id FROM interaction_events
-	                                          ORDER BY id DESC LIMIT $1)`
+	                        WHERE id <= (SELECT id FROM interaction_events
+	                                      ORDER BY id DESC OFFSET $1 LIMIT 1)`
 )
 
 // interactionTableCap is how many events the table keeps. Recording one trims
