@@ -137,6 +137,7 @@
     "server-go/modules/aimee/families/eval_candidates_live_test.go",
     "server-go/modules/aimee/families/git_ownership_test.go",
     "server-go/modules/aimee/families/governed_actions_test.go",
+    "server-go/modules/aimee/families/guardrail_state_live_test.go",
     "server-go/modules/aimee/families/guardrail_state_test.go",
     "server-go/modules/aimee/families/identity_test.go",
     "server-go/modules/aimee/families/jti_replay_test.go",
