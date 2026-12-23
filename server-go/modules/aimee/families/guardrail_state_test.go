@@ -92,9 +92,44 @@ func (r guardRow) Scan(dest ...any) error {
 		*(dest[2].(*string)) = s.tddMode
 		*(dest[3].(*int64)) = s.activeTaskID
 		*(dest[4].(*int64)) = s.hookCalls
-		for i := 5; i < len(dest); i++ {
+		for i := 5; i < 10; i++ {
 			*(dest[i].(*int64)) = 0
 		}
+		var seenPaths, readPaths, wtRoots, wtPaths, tddStems, fhPaths []string
+		var tddIsTests []bool
+		var apPatternIDs, apHits, fhHashes []int64
+		for _, row := range r.db.children["session_state_seen_paths"] {
+			seenPaths = append(seenPaths, row[0].(string))
+		}
+		for _, row := range r.db.children["session_state_read_paths"] {
+			readPaths = append(readPaths, row[0].(string))
+		}
+		for _, row := range r.db.children["session_state_worktrees"] {
+			wtRoots = append(wtRoots, row[0].(string))
+			wtPaths = append(wtPaths, row[1].(string))
+		}
+		for _, row := range r.db.children["session_state_tdd_writes"] {
+			tddStems = append(tddStems, row[0].(string))
+			tddIsTests = append(tddIsTests, row[1].(bool))
+		}
+		for _, row := range r.db.children["session_state_ap_hits"] {
+			apPatternIDs = append(apPatternIDs, row[0].(int64))
+			apHits = append(apHits, row[1].(int64))
+		}
+		for _, row := range r.db.children["session_state_file_hashes"] {
+			fhPaths = append(fhPaths, row[0].(string))
+			fhHashes = append(fhHashes, row[1].(int64))
+		}
+		*(dest[10].(*[]string)) = seenPaths
+		*(dest[11].(*[]string)) = readPaths
+		*(dest[12].(*[]string)) = wtRoots
+		*(dest[13].(*[]string)) = wtPaths
+		*(dest[14].(*[]string)) = tddStems
+		*(dest[15].(*[]bool)) = tddIsTests
+		*(dest[16].(*[]int64)) = apPatternIDs
+		*(dest[17].(*[]int64)) = apHits
+		*(dest[18].(*[]string)) = fhPaths
+		*(dest[19].(*[]int64)) = fhHashes
 	}
 	return nil
 }
@@ -270,14 +305,14 @@ func TestSaveClampsAnOverstatedCount(t *testing.T) {
 	if status != store.StatusOK {
 		t.Fatalf("status = %d, want OK", status)
 	}
-	inserts := 0
-	for _, sql := range db.executed {
+	written := 0
+	for i, sql := range db.executed {
 		if strings.Contains(sql, "INSERT INTO session_state_seen_paths") {
-			inserts++
+			written += len(db.args[i][1].([]string))
 		}
 	}
-	if inserts != maxSeenPaths {
-		t.Fatalf("wrote %d seen paths, want the capacity %d", inserts, maxSeenPaths)
+	if written != maxSeenPaths {
+		t.Fatalf("wrote %d seen paths, want the capacity %d", written, maxSeenPaths)
 	}
 }
 
@@ -379,8 +414,9 @@ func TestSaveStoresTheHashAsItsBits(t *testing.T) {
 	}
 	for i, sql := range db.executed {
 		if strings.Contains(sql, "INSERT INTO session_state_file_hashes") {
-			if db.args[i][2].(int64) != -1 {
-				t.Fatalf("stored %v, want -1 (the bits of 2^64-1)", db.args[i][2])
+			hashes := db.args[i][2].([]int64)
+			if len(hashes) != 1 || hashes[0] != -1 {
+				t.Fatalf("stored %v, want [-1] (the bits of 2^64-1)", hashes)
 			}
 			return
 		}
@@ -489,6 +525,40 @@ func TestLoadReportsAStoreFailure(t *testing.T) {
 	db.scanErr = errors.New("store broke")
 	if status, _ := guardCall(t, db, opSessionStateLoad, []string{"sess"}); status != store.StatusFailed {
 		t.Fatalf("status = %d, want %d (failed)", status, store.StatusFailed)
+	}
+}
+
+func TestLoadAndSaveBatchStatements(t *testing.T) {
+	t.Parallel()
+	db := newGuardDB()
+	db.scalars = &guardScalars{sessionMode: "implement", guardrailMode: "approve", tddMode: "off"}
+	db.children["session_state_seen_paths"] = [][]any{{"/a"}, {"/b"}}
+	db.children["session_state_worktrees"] = [][]any{{"/repo", "/wt"}}
+
+	status, _ := guardCall(t, db, opSessionStateLoad, []string{"sess"})
+	if status != store.StatusOK {
+		t.Fatalf("load status = %d, want OK", status)
+	}
+	if len(db.executed) != 1 {
+		t.Fatalf("load ran %d statements, want 1", len(db.executed))
+	}
+
+	saveDB := newGuardDB()
+	f := saveFrame("sess")
+	f[offSeenCount] = "2"
+	f[offSeenPaths] = "/a"
+	f[offSeenPaths+1] = "/b"
+	f[offWorktreeCnt] = "1"
+	f[offWorktrees] = "/repo"
+	f[offWorktrees+1] = "/wt"
+
+	status, _ = guardCall(t, saveDB, opSessionStateSave, f)
+	if status != store.StatusOK {
+		t.Fatalf("save status = %d, want OK", status)
+	}
+	// 1 upsert + 1 combined CTE clear + 2 non-empty bulk unnest inserts
+	if len(saveDB.executed) != 4 {
+		t.Fatalf("save ran %d statements, want 4: %v", len(saveDB.executed), saveDB.executed)
 	}
 }
 

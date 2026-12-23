@@ -29,7 +29,7 @@ typedef pthread_mutex_t proxy_mutex_t;
 #define mutex_destroy(m) pthread_mutex_destroy(m)
 #endif
 
-#define PROXY_WORKERS    8
+#define PROXY_WORKERS    32
 #define PROXY_HEADER_MAX 65536
 #define PROXY_BODY_MAX   (32u * 1024u * 1024u)
 
