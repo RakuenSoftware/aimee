@@ -19,6 +19,7 @@ typedef CRITICAL_SECTION proxy_mutex_t;
 #define mutex_unlock(m)  LeaveCriticalSection(m)
 #define mutex_destroy(m) DeleteCriticalSection(m)
 #else
+#include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
 typedef pthread_t proxy_thread_t;
@@ -29,7 +30,7 @@ typedef pthread_mutex_t proxy_mutex_t;
 #define mutex_destroy(m) pthread_mutex_destroy(m)
 #endif
 
-#define PROXY_WORKERS    8
+#define PROXY_WORKERS    32
 #define PROXY_HEADER_MAX 65536
 #define PROXY_BODY_MAX   (32u * 1024u * 1024u)
 
@@ -54,6 +55,7 @@ struct cli_proxy
    char token[256], session_id[128];
    atomic_int stopping;
    proxy_mutex_t mutex;
+   proxy_mutex_t accept_mutex;
    proxy_worker_t workers[PROXY_WORKERS];
 };
 
@@ -383,11 +385,19 @@ static void *proxy_worker(void *context)
    cli_proxy_t *proxy = worker->proxy;
    while (!atomic_load(&proxy->stopping))
    {
-      if (aimee_core_socket_wait_readable(proxy->listener, 200) != 1)
-         continue;
-      int fd = aimee_core_socket_accept(proxy->listener);
+      int fd = -1;
+      mutex_lock(&proxy->accept_mutex);
+      if (!atomic_load(&proxy->stopping) &&
+          aimee_core_socket_wait_readable(proxy->listener, 200) == 1)
+         fd = aimee_core_socket_accept(proxy->listener);
+      mutex_unlock(&proxy->accept_mutex);
       if (fd < 0)
          continue;
+#ifndef AIMEE_WINDOWS
+      int fd_flags = fcntl(fd, F_GETFL, 0);
+      if (fd_flags >= 0 && (fd_flags & O_NONBLOCK))
+         (void)fcntl(fd, F_SETFL, fd_flags & ~O_NONBLOCK);
+#endif
       mutex_lock(&proxy->mutex);
       worker->downstream = fd;
       if (atomic_load(&proxy->stopping))
@@ -432,11 +442,17 @@ cli_proxy_t *cli_proxy_start_owned_listener(int listener, unsigned advertised_po
    proxy->intercept = intercept;
    proxy->forward_context = forward_context;
    proxy->listener = listener;
+#ifndef AIMEE_WINDOWS
+   int listener_flags = fcntl(listener, F_GETFL, 0);
+   if (listener_flags >= 0)
+      (void)fcntl(listener, F_SETFL, listener_flags | O_NONBLOCK);
+#endif
    proxy->port = advertised_port;
    snprintf(proxy->token, sizeof(proxy->token), "%s", local_token);
    snprintf(proxy->session_id, sizeof(proxy->session_id), "%s", session_id ? session_id : "");
    atomic_init(&proxy->stopping, 0);
    mutex_init(&proxy->mutex);
+   mutex_init(&proxy->accept_mutex);
 #ifndef AIMEE_WINDOWS
    pthread_attr_t scoped_attributes;
    pthread_attr_t *worker_attributes = NULL;
@@ -576,6 +592,7 @@ void cli_proxy_stop(cli_proxy_t *proxy)
       return;
    cli_proxy_deactivate_hold_port(proxy);
    aimee_core_socket_close(proxy->listener);
+   mutex_destroy(&proxy->accept_mutex);
    mutex_destroy(&proxy->mutex);
    memset(proxy->token, 0, sizeof(proxy->token));
    free(proxy);

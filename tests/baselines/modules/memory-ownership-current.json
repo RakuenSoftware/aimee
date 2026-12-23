@@ -2878,9 +2878,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "3764208c27e81ca0090c7a4222ee8cc1f1784a2816674a30bcb2d3537ee5c85f",
+      "sha256": "90ae8abe8377ed53fe9790e160d34419f677b1976bbcce6053abebe813e57223",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-20 PR #3308: rh_memory_recall calls weak-linked gemini_headless_on_recall_request to signal mid-turn yield for an active agy turn on user_prompt_submit and short-circuits yield_only requests before recall dispatch. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
+      "boundary_review": "2026-12-23 PR #3320: raised V1_RUNNER_POLL_MS from 2000 to 20000 in rh_runner_poll. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",

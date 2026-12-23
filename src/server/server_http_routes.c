@@ -1563,10 +1563,11 @@ static int rh_chat_live(const route_req_t *rq, char *resp, int cap)
  * and posts the result back. These are the TCP-reachable twins of the
  * local-socket `runner.poll` / `runner.respond` RPCs — gated by tool:execute
  * (the caller IS the fs/exec authority), so a remote serving client can drive
- * them over the authenticated /v1 listener. The HTTP poll uses a SHORT bounded
- * wait (the single-threaded listener must not block on the 25s socket poll);
- * the client simply re-polls, exactly as its serve loop already does. */
-#define V1_RUNNER_POLL_MS 2000
+ * them over the authenticated /v1 listener. Each accepted /v1 connection runs
+ * in its own worker thread (conn_offload) and clients use a 30s HTTP timeout,
+ * so a 20s bounded long-poll avoids 10x redundant mTLS + DB auth churn while
+ * staying safely inside the client timeout and 60s runner liveness window. */
+#define V1_RUNNER_POLL_MS 20000
 
 static const char *rq_body_str(const cJSON *body, const char *key)
 {

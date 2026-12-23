@@ -100,12 +100,77 @@ const (
 	        skill_tdd_advisory_sent = EXCLUDED.skill_tdd_advisory_sent,
 	        updated_at = now()`
 
-	sessionStateScalarSQL = `SELECT session_mode, guardrail_mode, tdd_mode, active_task_id,
-	                                hook_call_count, orch_direct_edits, orch_nudge_sent,
-	                                skill_find_symbols_advisory_sent,
-	                                skill_condition_waiting_advisory_sent,
-	                                skill_tdd_advisory_sent
-	                           FROM session_state WHERE session_id = $1`
+	sessionStateLoadSQL = `SELECT s.session_mode, s.guardrail_mode, s.tdd_mode, s.active_task_id,
+	                              s.hook_call_count, s.orch_direct_edits, s.orch_nudge_sent,
+	                              s.skill_find_symbols_advisory_sent,
+	                              s.skill_condition_waiting_advisory_sent,
+	                              s.skill_tdd_advisory_sent,
+	                              ARRAY(SELECT path FROM session_state_seen_paths
+	                                     WHERE session_id = s.session_id ORDER BY seq),
+	                              ARRAY(SELECT path FROM session_state_read_paths
+	                                     WHERE session_id = s.session_id ORDER BY seq),
+	                              wt.roots, wt.paths,
+	                              tw.stems, tw.is_tests,
+	                              ap.pattern_ids, ap.hits,
+	                              fh.paths, fh.hashes
+	                         FROM session_state s
+	                         CROSS JOIN LATERAL (
+	                             SELECT COALESCE(array_agg(git_root ORDER BY seq), '{}'::text[]) AS roots,
+	                                    COALESCE(array_agg(worktree_path ORDER BY seq), '{}'::text[]) AS paths
+	                               FROM session_state_worktrees
+	                              WHERE session_id = s.session_id
+	                         ) wt
+	                         CROSS JOIN LATERAL (
+	                             SELECT COALESCE(array_agg(stem ORDER BY seq), '{}'::text[]) AS stems,
+	                                    COALESCE(array_agg(is_test ORDER BY seq), '{}'::boolean[]) AS is_tests
+	                               FROM session_state_tdd_writes
+	                              WHERE session_id = s.session_id
+	                         ) tw
+	                         CROSS JOIN LATERAL (
+	                             SELECT COALESCE(array_agg(pattern_id ORDER BY pattern_id), '{}'::bigint[]) AS pattern_ids,
+	                                    COALESCE(array_agg(hits ORDER BY pattern_id), '{}'::bigint[]) AS hits
+	                               FROM session_state_ap_hits
+	                              WHERE session_id = s.session_id
+	                         ) ap
+	                         CROSS JOIN LATERAL (
+	                             SELECT COALESCE(array_agg(path ORDER BY path), '{}'::text[]) AS paths,
+	                                    COALESCE(array_agg(content_hash ORDER BY path), '{}'::bigint[]) AS hashes
+	                               FROM session_state_file_hashes
+	                              WHERE session_id = s.session_id
+	                         ) fh
+	                        WHERE s.session_id = $1`
+
+	sessionStateClearChildrenSQL = `WITH
+	        d1 AS (DELETE FROM session_state_seen_paths WHERE session_id = $1),
+	        d2 AS (DELETE FROM session_state_read_paths WHERE session_id = $1),
+	        d3 AS (DELETE FROM session_state_worktrees WHERE session_id = $1),
+	        d4 AS (DELETE FROM session_state_tdd_writes WHERE session_id = $1),
+	        d5 AS (DELETE FROM session_state_ap_hits WHERE session_id = $1)
+	    DELETE FROM session_state_file_hashes WHERE session_id = $1`
+
+	sessionStateInsertSeenPathsSQL = `INSERT INTO session_state_seen_paths (session_id, seq, path)
+	    SELECT $1, u.ord - 1, u.path
+	      FROM unnest($2::text[]) WITH ORDINALITY AS u(path, ord)`
+
+	sessionStateInsertReadPathsSQL = `INSERT INTO session_state_read_paths (session_id, seq, path)
+	    SELECT $1, u.ord - 1, u.path
+	      FROM unnest($2::text[]) WITH ORDINALITY AS u(path, ord)`
+
+	sessionStateInsertWorktreesSQL = `INSERT INTO session_state_worktrees (session_id, seq, git_root, worktree_path)
+	    SELECT $1, u.ord - 1, u.git_root, u.worktree_path
+	      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(git_root, worktree_path, ord)`
+
+	sessionStateInsertTDDWritesSQL = `INSERT INTO session_state_tdd_writes (session_id, seq, stem, is_test)
+	    SELECT $1, u.ord - 1, u.stem, u.is_test
+	      FROM unnest($2::text[], $3::boolean[]) WITH ORDINALITY AS u(stem, is_test, ord)`
+
+	sessionStateInsertAPHitsSQL = `INSERT INTO session_state_ap_hits (session_id, pattern_id, hits)
+	    SELECT $1, u.pattern_id, u.hits
+	      FROM unnest($2::bigint[], $3::bigint[]) AS u(pattern_id, hits)`
+
+	sessionStateInsertFileHashesSQL = `INSERT INTO session_state_file_hashes (session_id, path, content_hash)
+	    SELECT $1, u.path, u.content_hash
+	      FROM unnest($2::text[], $3::bigint[]) AS u(path, content_hash)`
 
 	sessionStateDeleteSQL = `DELETE FROM session_state WHERE session_id = $1`
 
@@ -130,36 +195,6 @@ const (
 	                          WHERE updated_at < now() - make_interval(secs => $1)
 	                          ORDER BY updated_at, session_id
 	                          LIMIT $2`
-)
-
-// childTable describes one collection: how to clear it and how to refill it.
-type childTable struct {
-	clear  string
-	insert string
-}
-
-var sessionChildren = []childTable{
-	{`DELETE FROM session_state_seen_paths WHERE session_id = $1`,
-		`INSERT INTO session_state_seen_paths (session_id, seq, path) VALUES ($1, $2, $3)`},
-	{`DELETE FROM session_state_read_paths WHERE session_id = $1`,
-		`INSERT INTO session_state_read_paths (session_id, seq, path) VALUES ($1, $2, $3)`},
-	{`DELETE FROM session_state_worktrees WHERE session_id = $1`,
-		`INSERT INTO session_state_worktrees (session_id, seq, git_root, worktree_path) VALUES ($1, $2, $3, $4)`},
-	{`DELETE FROM session_state_tdd_writes WHERE session_id = $1`,
-		`INSERT INTO session_state_tdd_writes (session_id, seq, stem, is_test) VALUES ($1, $2, $3, $4)`},
-	{`DELETE FROM session_state_ap_hits WHERE session_id = $1`,
-		`INSERT INTO session_state_ap_hits (session_id, pattern_id, hits) VALUES ($1, $2, $3)`},
-	{`DELETE FROM session_state_file_hashes WHERE session_id = $1`,
-		`INSERT INTO session_state_file_hashes (session_id, path, content_hash) VALUES ($1, $2, $3)`},
-}
-
-const (
-	childSeenPaths = iota
-	childReadPaths
-	childWorktrees
-	childTDDWrites
-	childAPHits
-	childFileHashes
 )
 
 // hashToStored and hashFromStored move a uint64 through a signed BIGINT.
@@ -213,6 +248,68 @@ func sessionStateSave(ctx context.Context, q store.Queryer, f []string) (uint32,
 		return store.StatusInvalid, nil, nil
 	}
 
+	seenCnt := countIn(f, offSeenCount, maxSeenPaths)
+	readCnt := countIn(f, offReadPathCnt, maxReadPaths)
+	wtCnt := countIn(f, offWorktreeCnt, maxWorktrees)
+	tddCnt := countIn(f, offTDDWriteCnt, maxTDDWrites)
+	apCnt := countIn(f, offAPHitCnt, maxAPHits)
+	fhCnt := countIn(f, offFileHashCnt, maxFileHashes)
+
+	var wtRoots, wtPaths []string
+	if wtCnt > 0 {
+		wtRoots = make([]string, wtCnt)
+		wtPaths = make([]string, wtCnt)
+		for i := 0; i < wtCnt; i++ {
+			wtRoots[i] = f[offWorktrees+i*2]
+			wtPaths[i] = f[offWorktrees+i*2+1]
+		}
+	}
+
+	var tddStems []string
+	var tddIsTests []bool
+	if tddCnt > 0 {
+		tddStems = make([]string, tddCnt)
+		tddIsTests = make([]bool, tddCnt)
+		for i := 0; i < tddCnt; i++ {
+			isTest, ok := store.Atoi(f[offTDDWrites+i*2+1])
+			if !ok {
+				return store.StatusInvalid, nil, nil
+			}
+			tddStems[i] = f[offTDDWrites+i*2]
+			tddIsTests[i] = isTest != 0
+		}
+	}
+
+	var apPatternIDs, apHits []int64
+	if apCnt > 0 {
+		apPatternIDs = make([]int64, apCnt)
+		apHits = make([]int64, apCnt)
+		for i := 0; i < apCnt; i++ {
+			patternID, okID := store.Atoi64(f[offAPHits+i*2])
+			hits, okHits := store.Atoi64(f[offAPHits+i*2+1])
+			if !okID || !okHits {
+				return store.StatusInvalid, nil, nil
+			}
+			apPatternIDs[i] = patternID
+			apHits[i] = hits
+		}
+	}
+
+	var fhPaths []string
+	var fhHashes []int64
+	if fhCnt > 0 {
+		fhPaths = make([]string, fhCnt)
+		fhHashes = make([]int64, fhCnt)
+		for i := 0; i < fhCnt; i++ {
+			hash, ok := store.Atou64(f[offFileHashes+i*2+1])
+			if !ok {
+				return store.StatusInvalid, nil, nil
+			}
+			fhPaths[i] = f[offFileHashes+i*2]
+			fhHashes[i] = hashToStored(hash)
+		}
+	}
+
 	if _, err := q.Exec(ctx, sessionStateUpsertSQL, sid,
 		orDefault(f[offSessionMode], defaultSessionMode),
 		orDefault(f[offGuardrailMode], defaultGuardrailMode),
@@ -222,91 +319,54 @@ func sessionStateSave(ctx context.Context, q store.Queryer, f []string) (uint32,
 		return 0, nil, err
 	}
 
-	for _, child := range sessionChildren {
-		if _, err := q.Exec(ctx, child.clear, sid); err != nil {
-			return 0, nil, err
-		}
+	if _, err := q.Exec(ctx, sessionStateClearChildrenSQL, sid); err != nil {
+		return 0, nil, err
 	}
 
-	for i := 0; i < countIn(f, offSeenCount, maxSeenPaths); i++ {
-		if _, err := q.Exec(ctx, sessionChildren[childSeenPaths].insert,
-			sid, i, f[offSeenPaths+i]); err != nil {
+	if seenCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertSeenPathsSQL,
+			sid, f[offSeenPaths:offSeenPaths+seenCnt]); err != nil {
 			return 0, nil, err
 		}
 	}
-	for i := 0; i < countIn(f, offReadPathCnt, maxReadPaths); i++ {
-		if _, err := q.Exec(ctx, sessionChildren[childReadPaths].insert,
-			sid, i, f[offReadPaths+i]); err != nil {
+	if readCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertReadPathsSQL,
+			sid, f[offReadPaths:offReadPaths+readCnt]); err != nil {
 			return 0, nil, err
 		}
 	}
-	for i := 0; i < countIn(f, offWorktreeCnt, maxWorktrees); i++ {
-		if _, err := q.Exec(ctx, sessionChildren[childWorktrees].insert,
-			sid, i, f[offWorktrees+i*2], f[offWorktrees+i*2+1]); err != nil {
+	if wtCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertWorktreesSQL,
+			sid, wtRoots, wtPaths); err != nil {
 			return 0, nil, err
 		}
 	}
-	for i := 0; i < countIn(f, offTDDWriteCnt, maxTDDWrites); i++ {
-		isTest, ok := store.Atoi(f[offTDDWrites+i*2+1])
-		if !ok {
-			return store.StatusInvalid, nil, nil
-		}
-		if _, err := q.Exec(ctx, sessionChildren[childTDDWrites].insert,
-			sid, i, f[offTDDWrites+i*2], isTest != 0); err != nil {
+	if tddCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertTDDWritesSQL,
+			sid, tddStems, tddIsTests); err != nil {
 			return 0, nil, err
 		}
 	}
-	for i := 0; i < countIn(f, offAPHitCnt, maxAPHits); i++ {
-		patternID, okID := store.Atoi64(f[offAPHits+i*2])
-		hits, okHits := store.Atoi64(f[offAPHits+i*2+1])
-		if !okID || !okHits {
-			return store.StatusInvalid, nil, nil
-		}
-		if _, err := q.Exec(ctx, sessionChildren[childAPHits].insert,
-			sid, patternID, hits); err != nil {
+	if apCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertAPHitsSQL,
+			sid, apPatternIDs, apHits); err != nil {
 			return 0, nil, err
 		}
 	}
-	for i := 0; i < countIn(f, offFileHashCnt, maxFileHashes); i++ {
-		hash, ok := store.Atou64(f[offFileHashes+i*2+1])
-		if !ok {
-			return store.StatusInvalid, nil, nil
-		}
-		if _, err := q.Exec(ctx, sessionChildren[childFileHashes].insert,
-			sid, f[offFileHashes+i*2], hashToStored(hash)); err != nil {
+	if fhCnt > 0 {
+		if _, err := q.Exec(ctx, sessionStateInsertFileHashesSQL,
+			sid, fhPaths, fhHashes); err != nil {
 			return 0, nil, err
 		}
 	}
 	return store.StatusOK, nil, nil
 }
 
-// readCollection fills reply slots from a child table.
-//
-// It returns how many rows it placed so the caller can write the count field.
-// Rows beyond the wire's capacity are DROPPED rather than overflowing: the
-// frame has a fixed number of slots, and a store that somehow held more than
-// fits is a store to report truncated, not one to write past the end of.
-func readCollection(ctx context.Context, q store.Queryer, sql, sid string,
-	capacity int, place func(i int, scan func(...any) error) error) (int, error) {
-	rows, err := q.Query(ctx, sql, sid)
-	if err != nil {
-		return 0, err
+func clampLen(n, capacity int) int {
+	if n > capacity {
+		return capacity
 	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		if n >= capacity {
-			break
-		}
-		if err := place(n, rows.Scan); err != nil {
-			return 0, err
-		}
-		n++
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	return n, nil
+	return n
 }
 
 // sessionStateLoad is op 1: the whole state, or MISSING when the session has none.
@@ -317,9 +377,6 @@ func sessionStateLoad(ctx context.Context, q store.Queryer, f []string) (uint32,
 	}
 
 	reply := make([]string, loadFields)
-	for i := range reply {
-		reply[i] = ""
-	}
 	// Every count starts at zero, and every unused slot stays empty: the frame
 	// is fixed-width, so an unfilled slot is not absent, it is blank.
 	zero := []int{offSeenCount, offWorktreeCnt, offTDDWriteCnt, offReadPathCnt,
@@ -333,10 +390,22 @@ func sessionStateLoad(ctx context.Context, q store.Queryer, f []string) (uint32,
 		activeTaskID, hookCalls              int64
 		orchEdits, orchNudge                 int64
 		skillSymbols, skillWaiting, skillTDD int64
+		seenPaths, readPaths                 []string
+		wtRoots, wtPaths                     []string
+		tddStems                             []string
+		tddIsTests                           []bool
+		apPatternIDs, apHits                 []int64
+		fhPaths                              []string
+		fhHashes                             []int64
 	)
-	err := q.QueryRow(ctx, sessionStateScalarSQL, sid).Scan(
+	err := q.QueryRow(ctx, sessionStateLoadSQL, sid).Scan(
 		&sessionMode, &guardrailMode, &tddMode, &activeTaskID, &hookCalls,
-		&orchEdits, &orchNudge, &skillSymbols, &skillWaiting, &skillTDD)
+		&orchEdits, &orchNudge, &skillSymbols, &skillWaiting, &skillTDD,
+		&seenPaths, &readPaths,
+		&wtRoots, &wtPaths,
+		&tddStems, &tddIsTests,
+		&apPatternIDs, &apHits,
+		&fhPaths, &fhHashes)
 	switch {
 	case store.IsNoRows(err):
 		return store.StatusMissing, nil, nil
@@ -355,79 +424,59 @@ func sessionStateLoad(ctx context.Context, q store.Queryer, f []string) (uint32,
 	reply[offSkillWaiting-1] = store.I64toa(skillWaiting)
 	reply[offSkillTDD-1] = store.I64toa(skillTDD)
 
-	n, err := readCollection(ctx, q,
-		`SELECT path FROM session_state_seen_paths WHERE session_id = $1 ORDER BY seq`,
-		sid, maxSeenPaths, func(i int, scan func(...any) error) error {
-			return scan(&reply[offSeenPaths-1+i])
-		})
-	if err != nil {
-		return 0, nil, err
+	n := clampLen(len(seenPaths), maxSeenPaths)
+	for i := 0; i < n; i++ {
+		reply[offSeenPaths-1+i] = seenPaths[i]
 	}
 	reply[offSeenCount-1] = store.Itoa(n)
 
-	n, err = readCollection(ctx, q,
-		`SELECT path FROM session_state_read_paths WHERE session_id = $1 ORDER BY seq`,
-		sid, maxReadPaths, func(i int, scan func(...any) error) error {
-			return scan(&reply[offReadPaths-1+i])
-		})
-	if err != nil {
-		return 0, nil, err
+	n = clampLen(len(readPaths), maxReadPaths)
+	for i := 0; i < n; i++ {
+		reply[offReadPaths-1+i] = readPaths[i]
 	}
 	reply[offReadPathCnt-1] = store.Itoa(n)
 
-	n, err = readCollection(ctx, q,
-		`SELECT git_root, worktree_path FROM session_state_worktrees WHERE session_id = $1 ORDER BY seq`,
-		sid, maxWorktrees, func(i int, scan func(...any) error) error {
-			return scan(&reply[offWorktrees-1+i*2], &reply[offWorktrees-1+i*2+1])
-		})
-	if err != nil {
-		return 0, nil, err
+	n = len(wtRoots)
+	if len(wtPaths) < n {
+		n = len(wtPaths)
+	}
+	n = clampLen(n, maxWorktrees)
+	for i := 0; i < n; i++ {
+		reply[offWorktrees-1+i*2] = wtRoots[i]
+		reply[offWorktrees-1+i*2+1] = wtPaths[i]
 	}
 	reply[offWorktreeCnt-1] = store.Itoa(n)
 
-	n, err = readCollection(ctx, q,
-		`SELECT stem, is_test FROM session_state_tdd_writes WHERE session_id = $1 ORDER BY seq`,
-		sid, maxTDDWrites, func(i int, scan func(...any) error) error {
-			var isTest bool
-			if err := scan(&reply[offTDDWrites-1+i*2], &isTest); err != nil {
-				return err
-			}
-			reply[offTDDWrites-1+i*2+1] = store.Btoa(isTest)
-			return nil
-		})
-	if err != nil {
-		return 0, nil, err
+	n = len(tddStems)
+	if len(tddIsTests) < n {
+		n = len(tddIsTests)
+	}
+	n = clampLen(n, maxTDDWrites)
+	for i := 0; i < n; i++ {
+		reply[offTDDWrites-1+i*2] = tddStems[i]
+		reply[offTDDWrites-1+i*2+1] = store.Btoa(tddIsTests[i])
 	}
 	reply[offTDDWriteCnt-1] = store.Itoa(n)
 
-	n, err = readCollection(ctx, q,
-		`SELECT pattern_id, hits FROM session_state_ap_hits WHERE session_id = $1 ORDER BY pattern_id`,
-		sid, maxAPHits, func(i int, scan func(...any) error) error {
-			var patternID, hits int64
-			if err := scan(&patternID, &hits); err != nil {
-				return err
-			}
-			reply[offAPHits-1+i*2] = store.I64toa(patternID)
-			reply[offAPHits-1+i*2+1] = store.I64toa(hits)
-			return nil
-		})
-	if err != nil {
-		return 0, nil, err
+	n = len(apPatternIDs)
+	if len(apHits) < n {
+		n = len(apHits)
+	}
+	n = clampLen(n, maxAPHits)
+	for i := 0; i < n; i++ {
+		reply[offAPHits-1+i*2] = store.I64toa(apPatternIDs[i])
+		reply[offAPHits-1+i*2+1] = store.I64toa(apHits[i])
 	}
 	reply[offAPHitCnt-1] = store.Itoa(n)
 
-	n, err = readCollection(ctx, q,
-		`SELECT path, content_hash FROM session_state_file_hashes WHERE session_id = $1 ORDER BY path`,
-		sid, maxFileHashes, func(i int, scan func(...any) error) error {
-			var stored int64
-			if err := scan(&reply[offFileHashes-1+i*2], &stored); err != nil {
-				return err
-			}
-			reply[offFileHashes-1+i*2+1] = store.U64toa(hashFromStored(stored))
-			return nil
-		})
-	if err != nil {
-		return 0, nil, err
+	n = len(fhPaths)
+	if len(fhHashes) < n {
+		n = len(fhHashes)
+	}
+	n = clampLen(n, maxFileHashes)
+	for i := 0; i < n; i++ {
+		reply[offFileHashes-1+i*2] = fhPaths[i]
+		reply[offFileHashes-1+i*2+1] = store.U64toa(hashFromStored(fhHashes[i]))
 	}
 	reply[offFileHashCnt-1] = store.Itoa(n)
 
