@@ -2,7 +2,9 @@ package families
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -95,41 +97,55 @@ func (r guardRow) Scan(dest ...any) error {
 		for i := 5; i < 10; i++ {
 			*(dest[i].(*int64)) = 0
 		}
-		var seenPaths, readPaths, wtRoots, wtPaths, tddStems, fhPaths []string
-		var tddIsTests []bool
-		var apPatternIDs, apHits, fhHashes []int64
+		seenPaths := []string{}
 		for _, row := range r.db.children["session_state_seen_paths"] {
 			seenPaths = append(seenPaths, row[0].(string))
 		}
+		readPaths := []string{}
 		for _, row := range r.db.children["session_state_read_paths"] {
 			readPaths = append(readPaths, row[0].(string))
 		}
+		worktrees := [][2]string{}
 		for _, row := range r.db.children["session_state_worktrees"] {
-			wtRoots = append(wtRoots, row[0].(string))
-			wtPaths = append(wtPaths, row[1].(string))
+			worktrees = append(worktrees, [2]string{row[0].(string), row[1].(string)})
 		}
+		type tddRow struct {
+			S string `json:"s"`
+			T bool   `json:"t"`
+		}
+		tddWrites := []tddRow{}
 		for _, row := range r.db.children["session_state_tdd_writes"] {
-			tddStems = append(tddStems, row[0].(string))
-			tddIsTests = append(tddIsTests, row[1].(bool))
+			tddWrites = append(tddWrites, tddRow{S: row[0].(string), T: row[1].(bool)})
 		}
+		type apRow struct {
+			P int64 `json:"p"`
+			H int64 `json:"h"`
+		}
+		apHits := []apRow{}
 		for _, row := range r.db.children["session_state_ap_hits"] {
-			apPatternIDs = append(apPatternIDs, row[0].(int64))
-			apHits = append(apHits, row[1].(int64))
+			apHits = append(apHits, apRow{P: row[0].(int64), H: row[1].(int64)})
 		}
+		type fhRow struct {
+			P string `json:"p"`
+			H int64  `json:"h"`
+		}
+		fileHashes := []fhRow{}
 		for _, row := range r.db.children["session_state_file_hashes"] {
-			fhPaths = append(fhPaths, row[0].(string))
-			fhHashes = append(fhHashes, row[1].(int64))
+			fileHashes = append(fileHashes, fhRow{P: row[0].(string), H: row[1].(int64)})
 		}
-		*(dest[10].(*[]string)) = seenPaths
-		*(dest[11].(*[]string)) = readPaths
-		*(dest[12].(*[]string)) = wtRoots
-		*(dest[13].(*[]string)) = wtPaths
-		*(dest[14].(*[]string)) = tddStems
-		*(dest[15].(*[]bool)) = tddIsTests
-		*(dest[16].(*[]int64)) = apPatternIDs
-		*(dest[17].(*[]int64)) = apHits
-		*(dest[18].(*[]string)) = fhPaths
-		*(dest[19].(*[]int64)) = fhHashes
+		marshal := func(v any) string {
+			b, err := json.Marshal(v)
+			if err != nil {
+				panic(err)
+			}
+			return string(b)
+		}
+		*(dest[10].(*string)) = marshal(seenPaths)
+		*(dest[11].(*string)) = marshal(readPaths)
+		*(dest[12].(*string)) = marshal(worktrees)
+		*(dest[13].(*string)) = marshal(tddWrites)
+		*(dest[14].(*string)) = marshal(apHits)
+		*(dest[15].(*string)) = marshal(fileHashes)
 	}
 	return nil
 }
@@ -178,7 +194,23 @@ func newGuardDB() *guardDB {
 	return &guardDB{children: map[string][][]any{}}
 }
 
+// assertWireArgs mirrors server-go/db/store_wire.go's frameWriter.value type set
+// so unit tests immediately reject unsupported argument types (e.g. []int64 or []bool).
+func assertWireArgs(args []any) error {
+	for _, a := range args {
+		switch a.(type) {
+		case nil, string, int, int64, float64, bool, []byte, []string:
+		default:
+			return fmt.Errorf("unsupported store wire arg type %T", a)
+		}
+	}
+	return nil
+}
+
 func (d *guardDB) Exec(_ context.Context, sql string, args ...any) (store.Tag, error) {
+	if err := assertWireArgs(args); err != nil {
+		return store.RowsAffected(0), err
+	}
 	d.executed = append(d.executed, sql)
 	d.args = append(d.args, args)
 	if d.execErr != nil {
@@ -414,9 +446,9 @@ func TestSaveStoresTheHashAsItsBits(t *testing.T) {
 	}
 	for i, sql := range db.executed {
 		if strings.Contains(sql, "INSERT INTO session_state_file_hashes") {
-			hashes := db.args[i][2].([]int64)
-			if len(hashes) != 1 || hashes[0] != -1 {
-				t.Fatalf("stored %v, want [-1] (the bits of 2^64-1)", hashes)
+			hashes := db.args[i][2].([]string)
+			if len(hashes) != 1 || hashes[0] != "-1" {
+				t.Fatalf("stored %v, want [\"-1\"] (the bits of 2^64-1)", hashes)
 			}
 			return
 		}
