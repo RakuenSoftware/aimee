@@ -505,6 +505,49 @@ int workspace_turn_mirror_git_for_test(const char *remote, const char *const arg
  * out[out_cap] (the `<root>/sub` suffix is preserved under work_dir). Optional
  * `drift`/`verdict_out` receive the surfaced drift. No thread-local state — used
  * by both the turn binder and the mcp.call git path. Returns 1 on success. */
+/* Rate-limit repeated "no client head" warnings per workspace root so stale
+ * workspaces do not spam server.log on every turn while keeping first-seen and
+ * periodic reminders visible. */
+static int mirror_no_head_should_warn(const char *root)
+{
+   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+   static struct
+   {
+      char root[256];
+      time_t last_warn;
+   } slots[16];
+   static size_t next_slot = 0;
+
+   const char *key = (root && root[0]) ? root : "(null)";
+   time_t now = time(NULL);
+   int warn = 1;
+   pthread_mutex_lock(&lock);
+   size_t found = 16;
+   for (size_t i = 0; i < 16; i++)
+   {
+      if (slots[i].root[0] && strcmp(slots[i].root, key) == 0)
+      {
+         found = i;
+         break;
+      }
+   }
+   if (found < 16)
+   {
+      if (now >= slots[found].last_warn && now - slots[found].last_warn < 300)
+         warn = 0;
+      else
+         slots[found].last_warn = now;
+   }
+   else
+   {
+      snprintf(slots[next_slot].root, sizeof(slots[next_slot].root), "%s", key);
+      slots[next_slot].last_warn = now;
+      next_slot = (next_slot + 1) % 16;
+   }
+   pthread_mutex_unlock(&lock);
+   return warn;
+}
+
 static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char *remote,
                                   const char *head, char *out, size_t out_cap, char *drift,
                                   size_t drift_cap, ws_mirror_drift_t *verdict_out)
@@ -527,8 +570,12 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
        * theories (a server deadlock, a stale session, missing credentials)
        * before the real shape appeared. A resolver that fails invisibly and
        * blames its fallback is the defect; the log line is the fix. */
-      LOG_WARN("workspace", "mirror resolve: no client head for %s — nothing to reconstruct",
-               root ? root : "(null)");
+      if (mirror_no_head_should_warn(root))
+         LOG_WARN("workspace", "mirror resolve: no client head for %s — nothing to reconstruct",
+                  root ? root : "(null)");
+      else
+         LOG_DEBUG("workspace", "mirror resolve: no client head for %s — nothing to reconstruct",
+                   root ? root : "(null)");
       return 0;
    }
 

@@ -18,9 +18,10 @@ static const char *g_rev_parse_head;
 static int g_is_ancestor_rc; /* exit for merge-base --is-ancestor (0=yes) */
 static int g_fetch_rc;
 static int g_clone_rc;
-static int g_worktree_rc; /* exit for `worktree add` */
-static int g_checkout_rc; /* exit for `checkout` (fallback path) */
-static int g_apply_rc;    /* exit for `apply` */
+static int g_worktree_rc;                /* exit for `worktree add` */
+static int g_worktree_fail_once_missing; /* fail first worktree add with missing blob */
+static int g_checkout_rc;                /* exit for `checkout` (fallback path) */
+static int g_apply_rc;                   /* exit for `apply` */
 
 static int mock_git(void *ctx, const char *const args[], char *out, size_t out_cap)
 {
@@ -52,7 +53,18 @@ static int mock_git(void *ctx, const char *const args[], char *out, size_t out_c
       if (strcmp(args[i], "clone") == 0)
          return g_clone_rc;
       if (strcmp(args[i], "worktree") == 0)
+      {
+         if (g_worktree_fail_once_missing)
+         {
+            g_worktree_fail_once_missing = 0;
+            if (out && out_cap)
+               snprintf(out, out_cap,
+                        "error: unable to read sha1 file of knowledge/records.json\n"
+                        "fatal: Could not reset index file to revision 'HEAD'.\n");
+            return 128;
+         }
          return g_worktree_rc;
+      }
       if (strcmp(args[i], "checkout") == 0)
          return g_checkout_rc;
       if (strcmp(args[i], "apply") == 0)
@@ -395,6 +407,16 @@ int main(void)
    /* --- session_setup (fresh) requires a remote --- */
    assert(workspace_mirror_session_setup(mock_git, NULL, "", "abc123", "/m", "/w", NULL, 0, NULL, 0,
                                          NULL) == -1);
+
+   /* --- reconstruct heals a partial-clone promisor mirror missing >10 MiB blobs --- */
+   g_cmd_log[0] = '\0';
+   g_worktree_rc = 0;
+   g_fetch_rc = 0;
+   g_worktree_fail_once_missing = 1;
+   assert(workspace_mirror_reconstruct(mock_git, NULL, "/m", "/w", "abc123", NULL) == 0);
+   assert(strstr(g_cmd_log, "config --unset-all remote.origin.partialclonefilter") != NULL);
+   assert(strstr(g_cmd_log, "config --unset-all remote.origin.promisor") != NULL);
+   assert(strstr(g_cmd_log, "fetch --refetch origin") != NULL);
 
    printf("workspace_mirror: all tests passed\n");
    return 0;

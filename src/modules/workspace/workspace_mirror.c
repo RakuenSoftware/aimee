@@ -171,6 +171,30 @@ ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const 
    return ws_mirror_drift_classify(client_head, mirror_head, client_anc_mirror, mirror_anc_client);
 }
 
+static int mirror_output_has_missing_object(const char *out)
+{
+   if (!out || !out[0])
+      return 0;
+   return strstr(out, "unable to read sha1 file") != NULL ||
+          strstr(out, "Could not reset index") != NULL || strstr(out, "missing blob") != NULL ||
+          strstr(out, "bad object") != NULL || strstr(out, "promisor") != NULL;
+}
+
+/* Backfill objects omitted by `--filter=blob:limit=10m` when a checkout or
+ * worktree needs blobs larger than the partial-clone filter. Runs through the
+ * caller's credentialed git runner so private remotes succeed cleanly. */
+static int mirror_heal_promisor(ws_git_runner_fn run, void *ctx, const char *mirror_dir)
+{
+   const char *unset_filter[] = {
+       "-C", mirror_dir, "config", "--unset-all", "remote.origin.partialclonefilter", NULL};
+   const char *unset_promisor[] = {
+       "-C", mirror_dir, "config", "--unset-all", "remote.origin.promisor", NULL};
+   const char *refetch[] = {"-C", mirror_dir, "fetch", "--refetch", "origin", NULL};
+   (void)run(ctx, unset_filter, NULL, 0);
+   (void)run(ctx, unset_promisor, NULL, 0);
+   return run(ctx, refetch, NULL, 0) == 0 ? 0 : -1;
+}
+
 int workspace_mirror_reconstruct(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
                                  const char *work_dir, const char *head, const char *diff_path)
 {
@@ -180,16 +204,31 @@ int workspace_mirror_reconstruct(ws_git_runner_fn run, void *ctx, const char *mi
    /* Materialize a working tree at `head`. A fresh session adds a detached
     * worktree off the bare mirror; `worktree add` fails when work_dir is already
     * populated (a resumed session), so fall back to a hard checkout + clean to
-    * reach the same state idempotently. */
+    * reach the same state idempotently. If the bare mirror is a partial clone
+    * missing >10 MiB promisor blobs, backfill once and retry. */
    const char *add[] = {"-C",      mirror_dir, "worktree", "add", "--detach",
                         "--force", work_dir,   head,       NULL};
-   if (run(ctx, add, NULL, 0) != 0)
+   char err_buf[1024] = "";
+   if (run(ctx, add, err_buf, sizeof(err_buf)) != 0)
    {
-      const char *co[] = {"-C", work_dir, "checkout", "--detach", "--force", head, NULL};
-      if (run(ctx, co, NULL, 0) != 0)
-         return -1;
-      const char *clean[] = {"-C", work_dir, "clean", "-fd", NULL};
-      run(ctx, clean, NULL, 0); /* best-effort: drop a prior turn's stray untracked */
+      if (mirror_output_has_missing_object(err_buf) &&
+          mirror_heal_promisor(run, ctx, mirror_dir) == 0 && run(ctx, add, NULL, 0) == 0)
+      {
+         /* healed and materialized */
+      }
+      else
+      {
+         const char *co[] = {"-C", work_dir, "checkout", "--detach", "--force", head, NULL};
+         err_buf[0] = '\0';
+         if (run(ctx, co, err_buf, sizeof(err_buf)) != 0)
+         {
+            if (!mirror_output_has_missing_object(err_buf) ||
+                mirror_heal_promisor(run, ctx, mirror_dir) != 0 || run(ctx, co, NULL, 0) != 0)
+               return -1;
+         }
+         const char *clean[] = {"-C", work_dir, "clean", "-fd", NULL};
+         run(ctx, clean, NULL, 0); /* best-effort: drop a prior turn's stray untracked */
+      }
    }
 
    /* Apply the client's working-tree patch on top, if any. A clean client still
@@ -227,8 +266,13 @@ int workspace_mirror_reconstruct_branch(ws_git_runner_fn run, void *ctx, const c
    if (run(ctx, set_url, NULL, 0) != 0)
       return -1;
    const char *checkout[] = {"-C", work_dir, "checkout", "-B", branch, head, NULL};
-   if (run(ctx, checkout, NULL, 0) != 0)
-      return -1;
+   char err_buf[1024] = "";
+   if (run(ctx, checkout, err_buf, sizeof(err_buf)) != 0)
+   {
+      if (!mirror_output_has_missing_object(err_buf) ||
+          mirror_heal_promisor(run, ctx, mirror_dir) != 0 || run(ctx, checkout, NULL, 0) != 0)
+         return -1;
+   }
    if (upstream && upstream[0])
    {
       const char *track[] = {"-C", work_dir, "branch", "--set-upstream-to", upstream, branch, NULL};
