@@ -250,6 +250,7 @@ typedef struct
    int fd;
    SSL *ssl;
    aimee_core_control_t control;
+   int timeout_ms;
    const agent_http_send_guard_t *send_guard;
 } http_conn_t;
 
@@ -352,6 +353,7 @@ static int conn_open(http_conn_t *conn, const parsed_url_t *url, int timeout_ms)
 {
    conn->fd = -1;
    conn->ssl = NULL;
+   conn->timeout_ms = timeout_ms;
    conn->send_guard = NULL;
    if (aimee_core_control_init_timeout(
            &conn->control, timeout_ms > 0 ? timeout_ms : 0, HTTP_CANCEL_POLL_MS,
@@ -1178,11 +1180,43 @@ static int http_read_response_hdr(http_conn_t *conn, char **out_body, size_t *ou
    return status;
 }
 
+/* Extend a streaming connection's idle deadline whenever bytes arrive so
+ * actively streaming local-model responses (long prefill + long decode) are not
+ * cut off mid-stream at the initial 600s wall-clock timeout, while a stalled
+ * upstream still times out after `timeout_ms` of silence and total wall-clock
+ * duration remains bounded by `hard_deadline_ns`. */
+static int64_t conn_stream_hard_deadline_ns(const http_conn_t *conn)
+{
+   if (!conn || conn->control.deadline_ns <= 0 || conn->timeout_ms < 30000)
+      return conn ? conn->control.deadline_ns : 0;
+   int64_t idle_ns = (int64_t)conn->timeout_ms * 1000000LL;
+   int64_t span_ns = idle_ns * 3;
+   int64_t min_span_ns = 30LL * 60LL * 1000LL * 1000000LL; /* 30 min */
+   if (span_ns < min_span_ns)
+      span_ns = min_span_ns;
+   return aimee_core_now_ns() + span_ns;
+}
+
+static void conn_stream_bump_deadline(http_conn_t *conn, int64_t hard_deadline_ns)
+{
+   if (!conn || conn->control.deadline_ns <= 0 || conn->timeout_ms < 30000 || hard_deadline_ns <= 0)
+      return;
+   int64_t now_ns = aimee_core_now_ns();
+   if (now_ns >= hard_deadline_ns)
+      return;
+   int64_t next_ns = now_ns + (int64_t)conn->timeout_ms * 1000000LL;
+   if (next_ns > hard_deadline_ns)
+      next_ns = hard_deadline_ns;
+   if (next_ns > conn->control.deadline_ns)
+      conn->control.deadline_ns = next_ns;
+}
+
 /* Streaming response reader: reads headers, then delivers body chunks via callback.
  * Handles both chunked and content-length/close modes. */
 static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb callback,
                                      void *userdata)
 {
+   int64_t hard_deadline_ns = conn_stream_hard_deadline_ns(conn);
    size_t cap = 8192, len = 0;
    char *buf = malloc(cap);
    if (!buf)
@@ -1209,6 +1243,7 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
          free(buf);
          return -1;
       }
+      conn_stream_bump_deadline(conn, hard_deadline_ns);
       len += (size_t)n;
       buf[len] = '\0';
       if (strstr(buf, "\r\n\r\n"))
@@ -1256,6 +1291,7 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
             ssize_t n = conn_read(conn, buf + len, cap - len - 1);
             if (n <= 0)
                goto stream_done;
+            conn_stream_bump_deadline(conn, hard_deadline_ns);
             len += (size_t)n;
             buf[len] = '\0';
             if (conn_past_deadline(conn))
@@ -1297,6 +1333,7 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
                ssize_t n = conn_read(conn, buf + len, cap - len - 1);
                if (n <= 0)
                   goto stream_done;
+               conn_stream_bump_deadline(conn, hard_deadline_ns);
                len += (size_t)n;
                if (conn_past_deadline(conn))
                {
@@ -1336,6 +1373,7 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
             ssize_t n = conn_read(conn, chunk, sizeof(chunk));
             if (n <= 0)
                break;
+            conn_stream_bump_deadline(conn, hard_deadline_ns);
             if (conn_past_deadline(conn))
             {
                aimee_log(LOG_WARN, "agent_http", "stream deadline exceeded reading body");
