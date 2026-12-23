@@ -2182,7 +2182,8 @@ static void *listener_thread(void *arg)
 /* Bind a TCP /v1 listener (fd, or -1 logged; the UDS listener carries on). |allow_external|
  * gates a 0.0.0.0 bind: 1 ONLY for the TLS listener. The plaintext listener passes 0 and is
  * ALWAYS loopback-bound, so credentials never cross the wire in cleartext. */
-static int tcp_listen(int tcp_port, const char *bearer_token, int allow_external)
+static int tcp_listen(int tcp_port, const char *bearer_token, int allow_external,
+                      int tls_configured)
 {
    if (tcp_port <= 0)
       return -1;
@@ -2200,7 +2201,7 @@ static int tcp_listen(int tcp_port, const char *bearer_token, int allow_external
    /* AIMEE_SERVER_HTTP_BIND requests 0.0.0.0 — honoured for TLS only (plaintext stays loopback). */
    const char *bind_all = getenv("AIMEE_SERVER_HTTP_BIND");
    int want_external = (bind_all && bind_all[0]) ? 1 : 0;
-   if (want_external && !allow_external)
+   if (want_external && !allow_external && !tls_configured)
       LOG_ERROR("server.http",
                 "AIMEE_SERVER_HTTP_BIND ignored for plaintext /v1 on port %d: a non-loopback "
                 "plaintext bind would expose credentials in cleartext. Set aimee.api.tls_port "
@@ -2327,32 +2328,32 @@ int server_http_start(const char *uds_path, int tcp_port, int tls_port, const ch
                "aimee.api.remote_writes is set but no longer authorizes writes; per-user grants "
                "replace it (see docs/UPGRADING.md 0.3.0). Requests it would formerly have allowed "
                "are counted as remote_writes.global_ignored");
+   extern int kb_client_connection_configured(void) __attribute__((weak));
+   int wt_level = (kb_client_connection_configured && kb_client_connection_configured()) ? LOG_ERROR
+                                                                                         : LOG_INFO;
    switch (server_write_tier_config_state())
    {
    case SERVER_WRITE_TIER_CONFIG_NO_TEAM:
-      LOG_ERROR("server.http",
+      aimee_log(wt_level, "server.http",
                 "AIMEE_SERVER_TEAM_ID is unset or invalid: KB-issued write tokens are denied "
                 "with no_team_configured; a verified certificate-bound first owner is unaffected");
       break;
    case SERVER_WRITE_TIER_CONFIG_NO_SERVER_ID:
-      LOG_ERROR("server.http",
+      aimee_log(wt_level, "server.http",
                 "AIMEE_SERVER_ID is unset: KB-issued write tokens are denied with invalid; "
                 "a verified certificate-bound first owner is unaffected");
       break;
    case SERVER_WRITE_TIER_CONFIG_NO_TRUST_BUNDLE:
    {
-      /* Name the path when one was supplied: the shipped standalone compose
-       * defaults it to a conventional location nothing mounts, so "is unset" was
-       * the one thing this could not be. */
       const char *bundle = getenv("AIMEE_SERVER_MGMT_JWKS_TRUST_BUNDLE");
       if (bundle && bundle[0])
-         LOG_ERROR("server.http",
+         aimee_log(wt_level, "server.http",
                    "AIMEE_SERVER_MGMT_JWKS_TRUST_BUNDLE is set to '%s' but that file is not "
                    "readable: KB-issued write tokens are denied with invalid; a verified "
                    "certificate-bound first owner is unaffected",
                    bundle);
       else
-         LOG_ERROR("server.http",
+         aimee_log(wt_level, "server.http",
                    "AIMEE_SERVER_MGMT_JWKS_TRUST_BUNDLE is unset: KB-issued write tokens are "
                    "denied with invalid; a verified certificate-bound first owner is unaffected");
       break;
@@ -2362,7 +2363,8 @@ int server_http_start(const char *uds_path, int tcp_port, int tls_port, const ch
    }
    g_rate_state.window_start = 0;
    g_rate_state.count = 0;
-   g_tcp_fd = tcp_listen(tcp_port, bearer_token, 0 /* plaintext: loopback only */);
+   g_tcp_fd =
+       tcp_listen(tcp_port, bearer_token, 0 /* plaintext: loopback only */, tls_port > 0 ? 1 : 0);
 
    /* Optional native-TLS listener (phase 1b). A TLS+bearer connection is the
     * vault's attested write path. */
@@ -2371,7 +2373,7 @@ int server_http_start(const char *uds_path, int tcp_port, int tls_port, const ch
       int tls_rc = server_tls_wait_for_store(db1_store_probe) ? server_tls_init_default()
                                                               : SERVER_TLS_INIT_ERR_MTLS_RAMP;
       if (tls_rc == SERVER_TLS_INIT_OK)
-         g_tls_fd = tcp_listen(tls_port, bearer_token, 1 /* TLS: may bind 0.0.0.0 */);
+         g_tls_fd = tcp_listen(tls_port, bearer_token, 1 /* TLS: may bind 0.0.0.0 */, 1);
       else
          /* This is the vault's attested write path, so the failure is loud (the UDS
           * listener still comes up). It now names WHICH failure: this line said
