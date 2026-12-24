@@ -1253,7 +1253,9 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
    size_t header_end = 0;
    int chunked = 0;
    size_t content_length = 0;
-   int status = parse_response_headers(buf, len, &header_end, &chunked, &content_length, NULL);
+   int has_content_length = 0;
+   int status = parse_response_headers(buf, len, &header_end, &chunked, &content_length,
+                                       &has_content_length);
    if (status < 0)
    {
       free(buf);
@@ -1263,6 +1265,7 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
    /* Deliver any body data already read past the headers */
    size_t leftover = len - header_end;
    int aborted = 0;
+   int stream_failed = 0;
 
    if (chunked)
    {
@@ -1290,13 +1293,17 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
             }
             ssize_t n = conn_read(conn, buf + len, cap - len - 1);
             if (n <= 0)
+            {
+               stream_failed = 1;
                goto stream_done;
+            }
             conn_stream_bump_deadline(conn, hard_deadline_ns);
             len += (size_t)n;
             buf[len] = '\0';
             if (conn_past_deadline(conn))
             {
                aimee_log(LOG_WARN, "agent_http", "stream deadline exceeded reading chunk header");
+               stream_failed = 1;
                goto stream_done;
             }
          }
@@ -1332,12 +1339,16 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
             {
                ssize_t n = conn_read(conn, buf + len, cap - len - 1);
                if (n <= 0)
+               {
+                  stream_failed = 1;
                   goto stream_done;
+               }
                conn_stream_bump_deadline(conn, hard_deadline_ns);
                len += (size_t)n;
                if (conn_past_deadline(conn))
                {
                   aimee_log(LOG_WARN, "agent_http", "stream deadline exceeded reading chunk body");
+                  stream_failed = 1;
                   goto stream_done;
                }
             }
@@ -1348,7 +1359,10 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
          {
             ssize_t n = conn_read(conn, buf + len, cap - len - 1);
             if (n <= 0)
+            {
+               stream_failed = 1;
                goto stream_done;
+            }
             len += (size_t)n;
          }
          len -= 2;
@@ -1357,9 +1371,11 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
    }
    else
    {
+      size_t total_delivered = 0;
       /* Deliver leftover from header read */
       if (leftover > 0)
       {
+         total_delivered += leftover;
          if (callback(buf + header_end, leftover, userdata) != 0)
             aborted = 1;
       }
@@ -1371,15 +1387,21 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
          for (;;)
          {
             ssize_t n = conn_read(conn, chunk, sizeof(chunk));
-            if (n <= 0)
+            if (n < 0)
+            {
+               stream_failed = 1;
+               break;
+            }
+            if (n == 0)
                break;
             conn_stream_bump_deadline(conn, hard_deadline_ns);
             if (conn_past_deadline(conn))
             {
                aimee_log(LOG_WARN, "agent_http", "stream deadline exceeded reading body");
-               aborted = 1;
+               stream_failed = 1;
                break;
             }
+            total_delivered += (size_t)n;
             if (callback(chunk, (size_t)n, userdata) != 0)
             {
                aborted = 1;
@@ -1387,11 +1409,13 @@ static int http_read_response_stream(http_conn_t *conn, agent_http_stream_cb cal
             }
          }
       }
+      if (!aborted && has_content_length && total_delivered < content_length)
+         stream_failed = 1;
    }
 
 stream_done:
    free(buf);
-   return status;
+   return stream_failed ? -1 : status;
 }
 
 static int http_read_response(http_conn_t *conn, char **out_body, size_t *out_len)
