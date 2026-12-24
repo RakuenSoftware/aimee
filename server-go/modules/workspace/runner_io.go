@@ -369,6 +369,21 @@ func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 	id := string(request[ioHeaderLen : ioHeaderLen+idLen])
 	payload := request[ioHeaderLen+idLen:]
 
+	// A channel that has already been closed must not be reopened by a late
+	// poll racing shutdown (which would park for the full long-poll window and
+	// leak an entry). Return Cancelled for poll/drain so the exiting poller
+	// finishes immediately without hitting the unserved pacing sleep.
+	if isRunnerChannel(id) && channelWasClosed(id) {
+		switch op {
+		case IOOpPoll, IOOpDrain:
+			return nil, ring.ModuleStatusCancelled
+		case IOOpSubmit:
+			return nil, ring.ModuleStatusCapabilityAbsent
+		default:
+			return nil, ring.ModuleStatusInvalidRequest
+		}
+	}
+
 	point := runnerFor(id)
 	if point == nil {
 		// Nobody is serving this tree. Say so rather than parking the caller on a

@@ -2878,9 +2878,9 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "90ae8abe8377ed53fe9790e160d34419f677b1976bbcce6053abebe813e57223",
+      "sha256": "98636b97a6313f2d1bf5e134bb4a753d88b2f7c0c27b713c87a4614d58829892",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-23 PR #3320: raised V1_RUNNER_POLL_MS from 2000 to 20000 in rh_runner_poll. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
+      "boundary_review": "2026-12-24 Wave 6: added register:true immediate channel handshake to rh_runner_poll so CLI/MCP runner startup does not block 20s waiting on V1_RUNNER_POLL_MS. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
       "source_revisions": [
         {
           "disposition": "protocol-catalog",

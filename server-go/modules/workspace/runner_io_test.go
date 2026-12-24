@@ -489,3 +489,80 @@ func TestRunnerHasLiveRunnerWhileOpInflight(t *testing.T) {
 		t.Fatalf("ioResponseTimeout = %v, must cover host_exec 300s max timeout", ioResponseTimeout)
 	}
 }
+
+// Closing a private runner channel must wake any blocked poll immediately so
+// short-lived CLI/MCP commands do not wait out the full 20s long-poll window.
+func TestRunnerChannelCloseWakesBlockedPollImmediately(t *testing.T) {
+	reset()
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpRegister, channelA)); status != ring.ModuleStatusOK {
+		t.Fatalf("register channel: %d", status)
+	}
+
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		t.Fatal(err)
+	}
+	deadline := uint64(now.Nano()) + uint64(10*time.Second)
+
+	done := make(chan ring.ModuleStatus, 1)
+	start := time.Now()
+	go func() {
+		_, status := Handle(ring.ModuleInvocation{StageID: StageRunnerIO, DeadlineNS: deadline},
+			ioRequest(IOOpPoll, channelA, nil))
+		done <- status
+	}()
+
+	time.Sleep(40 * time.Millisecond)
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpUnregister, channelA)); status != ring.ModuleStatusOK {
+		t.Fatalf("close channel: %d", status)
+	}
+
+	select {
+	case status := <-done:
+		if status != ring.ModuleStatusCancelled {
+			t.Fatalf("woken poll status = %d, want Cancelled", status)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("closed channel poll took %v to wake", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked poll did not wake after channel close")
+	}
+}
+
+// A late poll that arrives after close must not recreate the closed channel or
+// park for the long-poll window.
+func TestRunnerChannelClosePreventsLatePollReopen(t *testing.T) {
+	reset()
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpRegister, channelA)); status != ring.ModuleStatusOK {
+		t.Fatalf("register channel: %d", status)
+	}
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpUnregister, channelA)); status != ring.ModuleStatusOK {
+		t.Fatalf("close channel: %d", status)
+	}
+
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		t.Fatal(err)
+	}
+	deadline := uint64(now.Nano()) + uint64(10*time.Second)
+	start := time.Now()
+	_, status := Handle(ring.ModuleInvocation{StageID: StageRunnerIO, DeadlineNS: deadline},
+		ioRequest(IOOpPoll, channelA, nil))
+	if status != ring.ModuleStatusCancelled {
+		t.Fatalf("late poll on closed channel status = %d, want Cancelled", status)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("late poll on closed channel took %v", elapsed)
+	}
+	runnersMu.Lock()
+	_, reopened := channels[channelA]
+	runnersMu.Unlock()
+	if reopened {
+		t.Fatal("late poll reopened a closed channel")
+	}
+}

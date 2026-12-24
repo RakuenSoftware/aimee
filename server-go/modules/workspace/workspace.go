@@ -116,7 +116,32 @@ const (
 	runnerChannelIdle = 2 * time.Minute
 )
 
-var channels = map[string]*rendezvous{}
+var (
+	channels       = map[string]*rendezvous{}
+	closedChannels = map[string]time.Time{}
+)
+
+func pruneClosedChannelsLocked(now time.Time) {
+	for id, closedAt := range closedChannels {
+		if now.Sub(closedAt) > runnerChannelIdle {
+			delete(closedChannels, id)
+		}
+	}
+}
+
+func channelWasClosed(id string) bool {
+	runnersMu.Lock()
+	defer runnersMu.Unlock()
+	closedAt, ok := closedChannels[id]
+	if !ok {
+		return false
+	}
+	if time.Since(closedAt) > runnerChannelIdle {
+		delete(closedChannels, id)
+		return false
+	}
+	return true
+}
 
 func isRunnerChannel(id string) bool {
 	if len(id) != runnerChannelLen || id[:len(runnerChannelPrefix)] != runnerChannelPrefix {
@@ -136,6 +161,11 @@ func isRunnerChannel(id string) bool {
 func channelFor(id string) *rendezvous {
 	runnersMu.Lock()
 	defer runnersMu.Unlock()
+	now := time.Now()
+	pruneClosedChannelsLocked(now)
+	if _, closed := closedChannels[id]; closed {
+		return nil
+	}
 	if point := channels[id]; point != nil {
 		return point
 	}
@@ -156,8 +186,14 @@ func channelFor(id string) *rendezvous {
 
 func channelClose(id string) {
 	runnersMu.Lock()
+	now := time.Now()
+	pruneClosedChannelsLocked(now)
 	point := channels[id]
 	delete(channels, id)
+	if len(closedChannels) >= runnerChannelMax*4 {
+		clear(closedChannels)
+	}
+	closedChannels[id] = now
 	runnersMu.Unlock()
 	if point != nil {
 		point.close()
@@ -203,9 +239,11 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 	switch op {
 	case RunnerOpRegister:
 		if isRunnerChannel(value) {
-			if channelFor(value) == nil {
+			point := channelFor(value)
+			if point == nil {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
+			point.markServing()
 		} else if !runnerRegister(value) {
 			return nil, ring.ModuleStatusInvalidRequest
 		}

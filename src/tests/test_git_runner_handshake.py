@@ -216,3 +216,79 @@ exercise_bootstrap(poll_served=False)
 exercise_bootstrap(valid_listing=False)
 exercise_bootstrap(is_repo=False)
 print("Fresh local Git checkouts register without indexing; configured providers and refusal boundaries are preserved.")
+
+
+def exercise_fast_register_and_close_wakes_poll():
+    """Registration uses register:true (no 20s wait) and close:true wakes blocked long-polls."""
+    with tempfile.TemporaryDirectory(prefix="git-runner-fast-close-") as tmp:
+        target = Path(tmp) / "checkout"
+        target.mkdir()
+        closed_event = threading.Event()
+        state = {"register_calls": 0, "long_poll_calls": 0, "closed": False}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def reply(self, value):
+                data = json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path == "/v1/workspaces":
+                    self.reply({"workspaces": [{"path": str(target), "provider": "detached"}]})
+                else:
+                    self.reply({"manifest_version": 1, "commands": [], "tools": [],
+                                "routes": [{"op": "mcp.call", "verb": "POST", "path": "/v1/mcp/call"}]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if self.path == "/v1/runner/poll":
+                    if body.get("close"):
+                        state["closed"] = True
+                        closed_event.set()
+                        self.reply({"ok": True, "closed": True})
+                        return
+                    if body.get("register"):
+                        state["register_calls"] += 1
+                        self.reply({"ok": True, "have_op": False, "served": True})
+                        return
+                    state["long_poll_calls"] += 1
+                    # Simulate a 5s server long-poll that wakes immediately on close:true.
+                    closed_event.wait(timeout=5.0)
+                    self.reply({"ok": True, "have_op": False, "served": True})
+                elif body.get("tool") == "git_status":
+                    # Give the background poll thread a brief moment to enter the long-poll.
+                    time.sleep(0.05)
+                    self.reply({"content": [{"type": "text", "text": "fast close verified"}]})
+                else:
+                    self.reply({"status": "error", "error": "unexpected request"})
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        env = os.environ.copy()
+        env.update(AIMEE_HOME=tmp, AIMEE_API_ENDPOINT=f"tcp:127.0.0.1:{server.server_port}",
+                   AIMEE_API_BEARER="test-only-bearer")
+        started = time.monotonic()
+        try:
+            result = subprocess.run([str(CLI), "git", "status", f"path={target}"],
+                                    env=env, cwd=ROOT, capture_output=True, text=True, timeout=10)
+        finally:
+            closed_event.set()
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        elapsed = time.monotonic() - started
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert state["register_calls"] == 1, state
+        assert state["closed"], state
+        assert elapsed < 2.0, f"runner close waited out long-poll ({elapsed:.2f}s): {state}"
+
+
+exercise_fast_register_and_close_wakes_poll()
+print("Runner registration handshake and close-before-join complete without long-poll stalls.")
