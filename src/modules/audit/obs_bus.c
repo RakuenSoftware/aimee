@@ -1070,24 +1070,25 @@ static void *consumer_main(void *arg)
 
 /* ------------------------------------------------------ attach helper ---- */
 
+static void destroy_client_pool(ouro_client_t *rings, int *attached,
+                                ouro_module_client_pool_t *pool, int *ready)
+{
+   if (*ready)
+   {
+      ouro_module_client_pool_destroy(pool);
+      *ready = 0;
+   }
+   for (int i = 0; i < *attached; ++i)
+      ouro_client_detach(&rings[i]);
+   *attached = 0;
+}
+
 static void module_clients_destroy(void)
 {
-   if (g.runner_io_pool_ready)
-   {
-      ouro_module_client_pool_destroy(&g.runner_io_pool);
-      g.runner_io_pool_ready = 0;
-   }
-   for (int i = 0; i < g.runner_io_rings_attached; ++i)
-      ouro_client_detach(&g.runner_io_rings[i]);
-   g.runner_io_rings_attached = 0;
-   if (g.module_pool_ready)
-   {
-      ouro_module_client_pool_destroy(&g.module_pool);
-      g.module_pool_ready = 0;
-   }
-   for (int i = 0; i < g.module_rings_attached; ++i)
-      ouro_client_detach(&g.module_rings[i]);
-   g.module_rings_attached = 0;
+   destroy_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                       &g.runner_io_pool_ready);
+   destroy_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                       &g.module_pool_ready);
 }
 
 /* Attach one in-process client to this daemon's host. The ring does the
@@ -1101,6 +1102,25 @@ static int attach_mode(ouro_client_t *c, int owned)
 static int attach(ouro_client_t *client)
 {
    return attach_mode(client, 0);
+}
+
+static int attach_client_pool(ouro_client_t *rings, int *attached, ouro_module_client_pool_t *pool,
+                              int *ready, int count)
+{
+   ouro_client_t *ptrs[64];
+   if (count <= 0 || count > 64)
+      return 0;
+   for (int i = 0; i < count; ++i)
+   {
+      if (attach(&rings[i]) != 0)
+         return 0;
+      ptrs[i] = &rings[i];
+      *attached = i + 1;
+   }
+   if (ouro_module_client_pool_init(pool, ptrs, (size_t)count) != 0)
+      return 0;
+   *ready = 1;
+   return 1;
 }
 
 static int service_stopped(void *context)
@@ -1248,41 +1268,11 @@ static int start_locked(void)
       return -1;
    }
    ouro_host_set_loss_sink(&g.host, obs_bus_record_loss, NULL);
-   /* The ring's module client pool checks a client out per call and bounds the
-    * wait for one by the call's own deadline. */
-   int module_clients_ready = 1;
-   ouro_client_t *module_rings[OBS_BUS_MODULE_CLIENTS];
-   for (int i = 0; i < OBS_BUS_MODULE_CLIENTS && module_clients_ready; ++i)
-   {
-      if (attach(&g.module_rings[i]) != 0)
-         module_clients_ready = 0;
-      else
-      {
-         module_rings[i] = &g.module_rings[i];
-         g.module_rings_attached = i + 1;
-      }
-   }
-   if (module_clients_ready &&
-       ouro_module_client_pool_init(&g.module_pool, module_rings, OBS_BUS_MODULE_CLIENTS) == 0)
-      g.module_pool_ready = 1;
-   else
-      module_clients_ready = 0;
-   ouro_client_t *runner_io_rings[OBS_BUS_RUNNER_IO_CLIENTS];
-   for (int i = 0; i < OBS_BUS_RUNNER_IO_CLIENTS && module_clients_ready; ++i)
-   {
-      if (attach(&g.runner_io_rings[i]) != 0)
-         module_clients_ready = 0;
-      else
-      {
-         runner_io_rings[i] = &g.runner_io_rings[i];
-         g.runner_io_rings_attached = i + 1;
-      }
-   }
-   if (module_clients_ready && ouro_module_client_pool_init(&g.runner_io_pool, runner_io_rings,
-                                                            OBS_BUS_RUNNER_IO_CLIENTS) == 0)
-      g.runner_io_pool_ready = 1;
-   else
-      module_clients_ready = 0;
+   int module_clients_ready =
+       attach_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                          &g.module_pool_ready, OBS_BUS_MODULE_CLIENTS) &&
+       attach_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                          &g.runner_io_pool_ready, OBS_BUS_RUNNER_IO_CLIENTS);
    if (attach(&g.producer) != 0 || attach(&g.consumer) != 0 || !module_clients_ready)
    {
       aimee_log(LOG_ERROR, "obs_bus", "audit bus client attach failed");

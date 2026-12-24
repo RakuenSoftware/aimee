@@ -242,12 +242,14 @@ int aimee_core_socket_connect(const char *host, const char *port, int timeout_ms
 }
 
 #ifndef _WIN32
-/* Fixed-port loopback listeners (e.g. `aimee proxy --port 8911`) must set
- * SO_REUSEADDR on POSIX so a daemon restart does not crash-loop for 60s on
- * TIME_WAIT sockets left by prior client connections. SO_REUSEADDR still
- * refuses a second active LISTEN socket on the same address:port (EADDRINUSE). */
+/* Loopback listeners (e.g. `aimee proxy --port 8911`) must set SO_REUSEADDR on
+ * POSIX so accepted sockets entering TIME_WAIT inherit sk_reuse and a daemon
+ * restart does not crash-loop for 60s on EADDRINUSE. SO_REUSEADDR still
+ * refuses a second active LISTEN socket on the same address:port. */
 static int listen_loopback_reuseaddr(unsigned port, unsigned *bound_port)
 {
+   if (port > 65535u || !bound_port)
+      return -1;
    int fd = socket(AF_INET, SOCK_STREAM, 0);
    if (fd < 0)
       return -1;
@@ -269,7 +271,10 @@ static int listen_loopback_reuseaddr(unsigned port, unsigned *bound_port)
       goto fail;
    if (listen(fd, 64) != 0)
       goto fail;
-   *bound_port = port;
+   socklen_t len = sizeof(addr);
+   if (getsockname(fd, (struct sockaddr *)&addr, &len) != 0)
+      goto fail;
+   *bound_port = ntohs(addr.sin_port);
    return fd;
 fail:
    close(fd);
@@ -280,10 +285,10 @@ fail:
 int aimee_core_socket_listen_loopback(unsigned port, unsigned *bound_port)
 {
 #ifndef _WIN32
-   if (port > 0 && port <= 65535u && bound_port)
-      return listen_loopback_reuseaddr(port, bound_port);
-#endif
+   return listen_loopback_reuseaddr(port, bound_port);
+#else
    return ouro_socket_listen_loopback(port, bound_port);
+#endif
 }
 
 int aimee_core_socket_accept(int listener)
