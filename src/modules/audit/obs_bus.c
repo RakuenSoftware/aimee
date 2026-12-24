@@ -77,11 +77,11 @@ typedef struct durable_pending
    struct durable_pending *next;
 } durable_pending_t;
 
-/* The host admits 64 module endpoints and each runtime permits 16 concurrent
+/* The host admits 128 module endpoints and each runtime permits 16 concurrent
  * calls.  Keep one tracker for every theoretically in-flight fragmented
  * request/reply so exhaustion cannot turn continuation fragments into duplicate
  * audit intents. */
-#define AB_MODULE_FRAGMENT_TRACKERS (64u * 16u)
+#define AB_MODULE_FRAGMENT_TRACKERS (128u * 16u)
 typedef struct
 {
    uint32_t principal_ref;
@@ -107,9 +107,14 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
  * a drop means the consumer is genuinely stuck, not merely busy. */
 #define AB_PUB_MAX 25000
 
-/* Concurrent C->module calls. Sized for the short fixed-contract stages the
- * gateway makes per request plus room for a few long-running ones. */
-#define OBS_BUS_MODULE_CLIENTS 8
+/* Concurrent C->module calls. General RPCs (auth/PKI, DB, memory, providers,
+ * egress, execution-policy) use the general pool; long-running workspace runner
+ * I/O calls (20s long-polls and up to 600s detached exec handoffs on kind 7171)
+ * use a separate pool so reverse-channel polling can never starve control-plane
+ * or data-plane RPCs into deadline_exceeded / HTTP 503 outages. */
+#define OBS_BUS_MODULE_CLIENTS           24
+#define OBS_BUS_RUNNER_IO_CLIENTS        16
+#define OBS_BUS_KIND_WORKSPACE_RUNNER_IO 7171u
 
 /* The guardrail writer's queue.
  *
@@ -152,6 +157,10 @@ static struct
    int module_rings_attached; /* how many of module_rings are attached */
    ouro_module_client_pool_t module_pool;
    int module_pool_ready;
+   ouro_client_t runner_io_rings[OBS_BUS_RUNNER_IO_CLIENTS];
+   int runner_io_rings_attached;
+   ouro_module_client_pool_t runner_io_pool;
+   int runner_io_pool_ready;
    pthread_t thread;
    pthread_mutex_t pub_lock;  /* serializes the single producer ring */
    pthread_mutex_t host_lock; /* serializes pump/reap with external admission */
@@ -968,6 +977,8 @@ static void *consumer_main(void *arg)
       ouro_client_heartbeat(&g.consumer, now);
       for (int i = 0; i < g.module_rings_attached; ++i)
          ouro_client_heartbeat(&g.module_rings[i], now);
+      for (int i = 0; i < g.runner_io_rings_attached; ++i)
+         ouro_client_heartbeat(&g.runner_io_rings[i], now);
       pthread_mutex_lock(&g.host_lock);
       if (g.runtime)
          (void)ouro_runtime_maintain(g.runtime, now);
@@ -1059,16 +1070,25 @@ static void *consumer_main(void *arg)
 
 /* ------------------------------------------------------ attach helper ---- */
 
+static void destroy_client_pool(ouro_client_t *rings, int *attached,
+                                ouro_module_client_pool_t *pool, int *ready)
+{
+   if (*ready)
+   {
+      ouro_module_client_pool_destroy(pool);
+      *ready = 0;
+   }
+   for (int i = 0; i < *attached; ++i)
+      ouro_client_detach(&rings[i]);
+   *attached = 0;
+}
+
 static void module_clients_destroy(void)
 {
-   if (g.module_pool_ready)
-   {
-      ouro_module_client_pool_destroy(&g.module_pool);
-      g.module_pool_ready = 0;
-   }
-   for (int i = 0; i < g.module_rings_attached; ++i)
-      ouro_client_detach(&g.module_rings[i]);
-   g.module_rings_attached = 0;
+   destroy_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                       &g.runner_io_pool_ready);
+   destroy_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                       &g.module_pool_ready);
 }
 
 /* Attach one in-process client to this daemon's host. The ring does the
@@ -1082,6 +1102,25 @@ static int attach_mode(ouro_client_t *c, int owned)
 static int attach(ouro_client_t *client)
 {
    return attach_mode(client, 0);
+}
+
+static int attach_client_pool(ouro_client_t *rings, int *attached, ouro_module_client_pool_t *pool,
+                              int *ready, int count)
+{
+   ouro_client_t *ptrs[64];
+   if (count <= 0 || count > 64)
+      return 0;
+   for (int i = 0; i < count; ++i)
+   {
+      if (attach(&rings[i]) != 0)
+         return 0;
+      ptrs[i] = &rings[i];
+      *attached = i + 1;
+   }
+   if (ouro_module_client_pool_init(pool, ptrs, (size_t)count) != 0)
+      return 0;
+   *ready = 1;
+   return 1;
 }
 
 static int service_stopped(void *context)
@@ -1202,7 +1241,7 @@ static int start_locked(void)
 
    ouro_host_config_t cfg;
    memset(&cfg, 0, sizeof cfg);
-   cfg.max_slots = 64;   /* three internal clients plus separately shipped modules */
+   cfg.max_slots = 128;  /* internal pools + producer/consumer + separately shipped modules */
    cfg.slot_size = 2048; /* an audit row (7 short strings + an int) fits inline */
    cfg.inline_budget = 1900;
    cfg.queue_capacity = 1024; /* absorb bursts between drain ticks */
@@ -1229,25 +1268,11 @@ static int start_locked(void)
       return -1;
    }
    ouro_host_set_loss_sink(&g.host, obs_bus_record_loss, NULL);
-   /* The ring's module client pool checks a client out per call and bounds the
-    * wait for one by the call's own deadline. */
-   int module_clients_ready = 1;
-   ouro_client_t *module_rings[OBS_BUS_MODULE_CLIENTS];
-   for (int i = 0; i < OBS_BUS_MODULE_CLIENTS && module_clients_ready; ++i)
-   {
-      if (attach(&g.module_rings[i]) != 0)
-         module_clients_ready = 0;
-      else
-      {
-         module_rings[i] = &g.module_rings[i];
-         g.module_rings_attached = i + 1;
-      }
-   }
-   if (module_clients_ready &&
-       ouro_module_client_pool_init(&g.module_pool, module_rings, OBS_BUS_MODULE_CLIENTS) == 0)
-      g.module_pool_ready = 1;
-   else
-      module_clients_ready = 0;
+   int module_clients_ready =
+       attach_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                          &g.module_pool_ready, OBS_BUS_MODULE_CLIENTS) &&
+       attach_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                          &g.runner_io_pool_ready, OBS_BUS_RUNNER_IO_CLIENTS);
    if (attach(&g.producer) != 0 || attach(&g.consumer) != 0 || !module_clients_ready)
    {
       aimee_log(LOG_ERROR, "obs_bus", "audit bus client attach failed");
@@ -1756,7 +1781,9 @@ module_call_logged(uint32_t event_kind, uint32_t stage_id, uint64_t trace_id, ui
    ouro_module_call_result_t result;
    pthread_cleanup_push(module_caller_cleanup, NULL);
    module_cancel_context_t state = {.external = cancelled, .context = cancel_context};
-   result = aimee_obs_module_pool_call(&g.module_pool, event_kind, stage_id, trace_id, deadline_ns,
+   ouro_module_client_pool_t *pool =
+       (event_kind == OBS_BUS_KIND_WORKSPACE_RUNNER_IO) ? &g.runner_io_pool : &g.module_pool;
+   result = aimee_obs_module_pool_call(pool, event_kind, stage_id, trace_id, deadline_ns,
                                        request_body, request_len, response_body, response_capacity,
                                        response_len, module_call_cancelled, &state);
    pthread_cleanup_pop(1);
@@ -2349,6 +2376,8 @@ void obs_bus_stop(void)
     * each sit out its own deadline. */
    if (g.module_pool_ready)
       ouro_module_client_pool_stop(&g.module_pool);
+   if (g.runner_io_pool_ready)
+      ouro_module_client_pool_stop(&g.runner_io_pool);
    while (atomic_load(&g.module_callers) > 0)
       nanosleep(&nap, NULL);
 

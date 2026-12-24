@@ -12,8 +12,16 @@
 #include <ouroboros/connection/http1.h>
 #include <ouroboros/connection/socket.h>
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 int aimee_core_credential_equal(const char *left, const char *right)
 {
@@ -233,9 +241,54 @@ int aimee_core_socket_connect(const char *host, const char *port, int timeout_ms
    return ouro_socket_connect(host, port, timeout_ms);
 }
 
+#ifndef _WIN32
+/* Loopback listeners (e.g. `aimee proxy --port 8911`) must set SO_REUSEADDR on
+ * POSIX so accepted sockets entering TIME_WAIT inherit sk_reuse and a daemon
+ * restart does not crash-loop for 60s on EADDRINUSE. SO_REUSEADDR still
+ * refuses a second active LISTEN socket on the same address:port. */
+static int listen_loopback_reuseaddr(unsigned port, unsigned *bound_port)
+{
+   if (port > 65535u || !bound_port)
+      return -1;
+   int fd = socket(AF_INET, SOCK_STREAM, 0);
+   if (fd < 0)
+      return -1;
+   int fd_flags = fcntl(fd, F_GETFD, 0);
+   if (fd_flags < 0 || fcntl(fd, F_SETFD, fd_flags | FD_CLOEXEC) != 0)
+      goto fail;
+   int fl = fcntl(fd, F_GETFL, 0);
+   if (fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) != 0)
+      goto fail;
+   int one = 1;
+   if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) != 0)
+      goto fail;
+   struct sockaddr_in addr;
+   memset(&addr, 0, sizeof(addr));
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = htons((uint16_t)port);
+   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0)
+      goto fail;
+   if (listen(fd, 64) != 0)
+      goto fail;
+   socklen_t len = sizeof(addr);
+   if (getsockname(fd, (struct sockaddr *)&addr, &len) != 0)
+      goto fail;
+   *bound_port = ntohs(addr.sin_port);
+   return fd;
+fail:
+   close(fd);
+   return -1;
+}
+#endif
+
 int aimee_core_socket_listen_loopback(unsigned port, unsigned *bound_port)
 {
+#ifndef _WIN32
+   return listen_loopback_reuseaddr(port, bound_port);
+#else
    return ouro_socket_listen_loopback(port, bound_port);
+#endif
 }
 
 int aimee_core_socket_accept(int listener)

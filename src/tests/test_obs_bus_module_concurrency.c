@@ -174,6 +174,103 @@ static obs_bus_module_service_t *test_embedded_callback_service(void)
    return service; /* obs_bus_stop must safely retire it before its pump/owners. */
 }
 
+static atomic_int runner_io_parked;
+static atomic_int runner_io_release;
+
+static ouro_module_status_t blocking_runner_io_callback(const ouro_module_invocation_t *invocation,
+                                                        const uint8_t *request, uint32_t length,
+                                                        uint8_t *response, uint32_t capacity,
+                                                        uint32_t *response_length, void *context)
+{
+   (void)request;
+   (void)length;
+   (void)response;
+   (void)capacity;
+   (void)context;
+   atomic_fetch_add(&runner_io_parked, 1);
+   const struct timespec nap = {.tv_sec = 0, .tv_nsec = 2 * 1000 * 1000};
+   while (!atomic_load(&runner_io_release) && !ouro_module_invocation_cancelled(invocation))
+      nanosleep(&nap, NULL);
+   *response_length = 0;
+   return OURO_MODULE_STATUS_OK;
+}
+
+static ouro_module_status_t fast_control_callback(const ouro_module_invocation_t *invocation,
+                                                  const uint8_t *request, uint32_t length,
+                                                  uint8_t *response, uint32_t capacity,
+                                                  uint32_t *response_length, void *context)
+{
+   (void)invocation;
+   (void)request;
+   (void)length;
+   (void)context;
+   assert(capacity >= 4);
+   memcpy(response, "fast", 4);
+   *response_length = 4;
+   return OURO_MODULE_STATUS_OK;
+}
+
+static void *runner_io_saturate_thread(void *arg)
+{
+   (void)arg;
+   char response[16];
+   uint32_t length = 0;
+   (void)obs_bus_module_call(OBS_BUS_KIND_WORKSPACE_RUNNER_IO, 3, 1, now_ns() + 5000000000ULL,
+                             "poll", 4, response, sizeof response, &length, NULL, NULL);
+   return NULL;
+}
+
+/* Saturating every slot in the workspace runner I/O long-poll pool must never
+ * starve or delay fast control-plane/auth calls on the general module pool. */
+static void test_runner_io_pool_isolated(void)
+{
+   static const ouro_module_stage_t runner_stage[] = {{OBS_BUS_KIND_WORKSPACE_RUNNER_IO, 3}};
+   static const ouro_module_stage_t fast_stage[] = {{6681, 1}};
+   obs_bus_module_service_t *runner_svc = NULL, *fast_svc = NULL;
+   atomic_store(&runner_io_parked, 0);
+   atomic_store(&runner_io_release, 0);
+   assert(!obs_bus_module_service_start(runner_stage, 1, blocking_runner_io_callback, NULL,
+                                        &runner_svc));
+   assert(!obs_bus_module_service_start(fast_stage, 1, fast_control_callback, NULL, &fast_svc));
+
+   pthread_t callers[OBS_BUS_RUNNER_IO_CLIENTS];
+   for (int i = 0; i < OBS_BUS_RUNNER_IO_CLIENTS; ++i)
+      assert(pthread_create(&callers[i], NULL, runner_io_saturate_thread, NULL) == 0);
+
+   /* Wait for all runner_io pool slots to be checked out: the single-threaded
+    * embedded handler parks the first request while the remaining 15 callers
+    * occupy the other 15 runner_io_pool clients waiting for replies. */
+   const struct timespec nap = {.tv_sec = 0, .tv_nsec = 2 * 1000 * 1000};
+   uint64_t wait_until = now_ns() + 3000000000ULL;
+   while ((atomic_load(&runner_io_parked) < 1 ||
+           ouro_module_client_pool_peak(&g.runner_io_pool) < OBS_BUS_RUNNER_IO_CLIENTS) &&
+          now_ns() < wait_until)
+      nanosleep(&nap, NULL);
+   assert(atomic_load(&runner_io_parked) >= 1);
+   assert(ouro_module_client_pool_peak(&g.runner_io_pool) == OBS_BUS_RUNNER_IO_CLIENTS);
+
+   /* Prove runner_io_pool is genuinely full right now (a 17th runner_io call
+    * hits its short deadline) while a general pool call succeeds immediately. */
+   char response[16];
+   uint32_t length = 0;
+   assert(obs_bus_module_call(OBS_BUS_KIND_WORKSPACE_RUNNER_IO, 3, 1, now_ns() + 50000000ULL,
+                              "extra", 5, response, sizeof response, &length, NULL,
+                              NULL) == OURO_MODULE_CALL_DEADLINE_EXCEEDED);
+   uint64_t started = now_ns();
+   ouro_module_call_result_t rc =
+       obs_bus_module_call(6681, 1, 1, now_ns() + 2000000000ULL, "ping", 4, response,
+                           sizeof response, &length, NULL, NULL);
+   uint64_t elapsed = now_ns() - started;
+   assert(rc == OURO_MODULE_CALL_OK && length == 4 && memcmp(response, "fast", 4) == 0);
+   assert(elapsed < 500000000ULL);
+
+   atomic_store(&runner_io_release, 1);
+   for (int i = 0; i < OBS_BUS_RUNNER_IO_CLIENTS; ++i)
+      pthread_join(callers[i], NULL);
+   obs_bus_module_service_stop(&fast_svc);
+   obs_bus_module_service_stop(&runner_svc);
+}
+
 static int scope_contains(const uint8_t *bytes, size_t length, const char *needle, size_t n)
 {
    for (size_t i = 0; n <= length && i <= length - n; i++)
@@ -515,6 +612,7 @@ int main(void)
 
    obs_bus_emit_durable_event("test.provider.audit", "startup", "ok", "{}");
    obs_bus_module_service_t *service = test_embedded_callback_service();
+   test_runner_io_pool_isolated();
    test_calls_overlap();
    test_expired_deadline_does_not_block();
    test_callback_keeps_original_tls();
