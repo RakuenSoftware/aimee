@@ -76,7 +76,7 @@ struct cJSON;
  * WS_RUNNER_UNSERVED_PACE_MS)), so the pacing every long-poll caller relies on
  * holds whether or not a runner exists. Doing it here rather than at each
  * endpoint means a new caller cannot reintroduce the spin by forgetting. */
-#define WS_RUNNER_UNSERVED_PACE_MS 2000u
+#define WS_RUNNER_UNSERVED_PACE_MS 10000u
 struct cJSON *ws_runner_registry_poll(const char *id, int timeout_ms, int *unserved);
 
 /* Hand `response` back to the transport blocked on `id`'s queue (queue takes

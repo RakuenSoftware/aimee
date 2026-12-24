@@ -1,5 +1,8 @@
 /* code_local_index.c: the local code index of a working tree. See
  * code_local_index.h for what it is for and what it holds. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "platform.h"
 #include "code_local_index.h"
 #include "cJSON.h"
@@ -19,10 +22,15 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+extern char **environ;
 
 #define LCI_MAGIC   "AIMEELCI"
 #define LCI_VERSION 2u
@@ -633,16 +641,106 @@ static int path_wanted(const char *rel)
    return code_treesitter_available(ext) || index_has_extractor(ext);
 }
 
+#define LCI_GIT_TIMEOUT_MS 30000L
+
+static long lci_monotonic_ms(void)
+{
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+/* True if `root` (or any ancestor) contains a `.git` entry or GIT_DIR is set.
+ * Avoids spawning `git ls-files` on plain temporary or non-repository trees. */
+static int lci_has_git_ancestor(const char *root)
+{
+   const char *git_dir = getenv("GIT_DIR");
+   if (git_dir && git_dir[0])
+      return 1;
+   if (!root || root[0] != '/')
+      return 1;
+   char cur[PATH_MAX];
+   int n = snprintf(cur, sizeof(cur), "%s", root);
+   if (n <= 0 || (size_t)n >= sizeof(cur))
+      return 1;
+   for (;;)
+   {
+      char marker[PATH_MAX + 8];
+      struct stat st;
+      int m = snprintf(marker, sizeof(marker), "%s/.git", cur);
+      if (m > 0 && (size_t)m < sizeof(marker) && lstat(marker, &st) == 0)
+         return 1;
+      char *slash = strrchr(cur, '/');
+      if (!slash || slash == cur)
+         break;
+      *slash = '\0';
+   }
+   return 0;
+}
+
+static int lci_pipe_cloexec(int pipefd[2])
+{
+#ifdef __linux__
+   return pipe2(pipefd, O_CLOEXEC);
+#else
+   if (pipe(pipefd) != 0)
+      return -1;
+   if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) != 0)
+   {
+      close(pipefd[0]);
+      close(pipefd[1]);
+      return -1;
+   }
+   return 0;
+#endif
+}
+
+/* Build a child environ vector BEFORE fork() with GIT_TERMINAL_PROMPT=0 so the
+ * post-fork child never calls setenv() (not async-signal-safe under ASan /
+ * multithreaded callers). Caller frees only the returned pointer array. */
+static char **lci_build_git_envp(void)
+{
+   size_t count = 0;
+   if (environ)
+   {
+      while (environ[count])
+         count++;
+   }
+   char **envp = malloc((count + 2) * sizeof(*envp));
+   if (!envp)
+      return NULL;
+   size_t out = 0;
+   for (size_t i = 0; i < count; i++)
+   {
+      if (strncmp(environ[i], "GIT_TERMINAL_PROMPT=", 20) == 0)
+         continue;
+      envp[out++] = environ[i];
+   }
+   envp[out++] = (char *)"GIT_TERMINAL_PROMPT=0";
+   envp[out] = NULL;
+   return envp;
+}
+
 /* git ls-files: tracked and untracked, honouring .gitignore. Returns -1 when
  * `root` is not a git checkout or git is unavailable. */
 static int list_git(const char *root, path_list_t *out)
 {
-   int pipefd[2];
-   if (pipe(pipefd) != 0)
+   if (!lci_has_git_ancestor(root))
       return -1;
+   int pipefd[2];
+   if (lci_pipe_cloexec(pipefd) != 0)
+      return -1;
+   char **envp = lci_build_git_envp();
+   if (!envp)
+   {
+      close(pipefd[0]);
+      close(pipefd[1]);
+      return -1;
+   }
    pid_t pid = fork();
    if (pid < 0)
    {
+      free(envp);
       close(pipefd[0]);
       close(pipefd[1]);
       return -1;
@@ -654,39 +752,144 @@ static int list_git(const char *root, path_list_t *out)
       close(pipefd[1]);
       int devnull = open("/dev/null", O_WRONLY);
       if (devnull >= 0)
+      {
          dup2(devnull, STDERR_FILENO);
-      setenv("GIT_TERMINAL_PROMPT", "0", 1);
-      execlp("git", "git", "-C", root, "ls-files", "-z", "--cached", "--others",
-             "--exclude-standard", (char *)NULL);
+         if (devnull > STDERR_FILENO)
+            close(devnull);
+      }
+      environ = envp;
+      const char *argv[] = {
+          "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", NULL};
+      execvp("git", (char *const *)argv);
       _exit(127);
    }
+   free(envp);
    close(pipefd[1]);
-   FILE *fp = fdopen(pipefd[0], "rb");
+
+   long deadline = lci_monotonic_ms() + LCI_GIT_TIMEOUT_MS;
    int rc = 0;
-   if (!fp)
-   {
-      close(pipefd[0]);
+   int timed_out = 0;
+   size_t cap = 4096;
+   size_t len = 0;
+   char *buf = malloc(cap);
+   if (!buf)
       rc = -1;
-   }
-   else
+   while (buf)
    {
-      char *entry = NULL;
-      size_t cap = 0;
-      ssize_t n;
-      while ((n = getdelim(&entry, &cap, '\0', fp)) > 0)
+      long remain = deadline - lci_monotonic_ms();
+      if (remain <= 0)
       {
-         size_t len = (size_t)n;
-         if (entry[len - 1] == '\0')
-            len--;
-         if (len && path_wanted(entry) && paths_add(out, entry, len) != 0)
-            rc = -1;
+         timed_out = 1;
+         rc = -1;
+         break;
       }
-      free(entry);
-      fclose(fp);
+      struct pollfd pfd = {.fd = pipefd[0], .events = POLLIN};
+      int pr = poll(&pfd, 1, (int)(remain > INT_MAX ? INT_MAX : remain));
+      if (pr < 0)
+      {
+         if (errno == EINTR)
+            continue;
+         rc = -1;
+         break;
+      }
+      if (pr == 0)
+      {
+         timed_out = 1;
+         rc = -1;
+         break;
+      }
+      if (len + 4096 + 1 > cap)
+      {
+         if (cap >= (1u << 20))
+         {
+            rc = -1;
+            break;
+         }
+         size_t ncap = cap * 2;
+         char *grown = realloc(buf, ncap);
+         if (!grown)
+         {
+            rc = -1;
+            break;
+         }
+         buf = grown;
+         cap = ncap;
+      }
+      ssize_t n = read(pipefd[0], buf + len, cap - len - 1);
+      if (n < 0)
+      {
+         if (errno == EINTR)
+            continue;
+         rc = -1;
+         break;
+      }
+      if (n == 0)
+         break;
+      len += (size_t)n;
+      size_t start = 0;
+      for (;;)
+      {
+         char *nul = memchr(buf + start, '\0', len - start);
+         if (!nul)
+            break;
+         size_t elen = (size_t)(nul - (buf + start));
+         if (elen > 0 && path_wanted(buf + start) && paths_add(out, buf + start, elen) != 0)
+            rc = -1;
+         start = (size_t)(nul - buf) + 1;
+      }
+      if (start > 0)
+      {
+         len -= start;
+         if (len > 0)
+            memmove(buf, buf + start, len);
+      }
    }
-   int status = 0;
-   while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+   if (buf && len > 0 && rc == 0)
    {
+      buf[len] = '\0';
+      if (path_wanted(buf) && paths_add(out, buf, len) != 0)
+         rc = -1;
+   }
+   free(buf);
+   close(pipefd[0]);
+
+   int status = 0;
+   if (timed_out)
+   {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+      {
+      }
+      return -1;
+   }
+   int reaped = 0;
+   long reap_deadline = lci_monotonic_ms() + 2000L;
+   for (;;)
+   {
+      pid_t w = waitpid(pid, &status, WNOHANG);
+      if (w == pid)
+      {
+         reaped = 1;
+         break;
+      }
+      if (w < 0)
+      {
+         if (errno == EINTR)
+            continue;
+         break;
+      }
+      if (lci_monotonic_ms() >= reap_deadline)
+         break;
+      struct timespec nap = {.tv_sec = 0, .tv_nsec = 10 * 1000000L};
+      nanosleep(&nap, NULL);
+   }
+   if (!reaped)
+   {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+      {
+      }
+      return -1;
    }
    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
       return -1;

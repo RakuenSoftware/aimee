@@ -55,6 +55,7 @@ typedef struct
    const char *bearer;   /* bearer for the remote endpoint */
    int warned_unserved;  /* the "no runner registered" notice is said once */
    int registered;
+   int consecutive_unserved; /* consecutive served:false answers for backoff */
 } serve_ctx_t;
 
 static volatile sig_atomic_t g_serve_stop = 0;
@@ -111,14 +112,22 @@ static cJSON *serve_fetch(void *vctx)
       if (resp && status >= 200 && status < 300 &&
           cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(resp, "have_op")) &&
           (!served || cJSON_IsTrue(served)))
-         c->registered = 1;
-      if (cJSON_IsBool(served) && !cJSON_IsTrue(served) && !c->warned_unserved)
       {
-         c->warned_unserved = 1;
-         fprintf(stderr,
-                 "aimee workspace serve: the server has no runner registered for \"%s\"; "
-                 "it will hand this loop no work. Re-register the workspace, or stop serving it.\n",
-                 c->id);
+         c->registered = 1;
+         c->consecutive_unserved = 0;
+      }
+      if (cJSON_IsBool(served) && !cJSON_IsTrue(served))
+      {
+         c->consecutive_unserved++;
+         if (!c->warned_unserved)
+         {
+            c->warned_unserved = 1;
+            fprintf(
+                stderr,
+                "aimee workspace serve: the server has no runner registered for \"%s\"; "
+                "it will hand this loop no work. Re-register the workspace, or stop serving it.\n",
+                c->id);
+         }
       }
       cJSON_Delete(resp);
       return op;
@@ -209,7 +218,7 @@ static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *s
                                          volatile sig_atomic_t *stop, int quiet_unserved,
                                          int persistent)
 {
-   serve_ctx_t ctx = {sock, workspace_id, endpoint, bearer, quiet_unserved ? 1 : 0, 0};
+   serve_ctx_t ctx = {sock, workspace_id, endpoint, bearer, quiet_unserved ? 1 : 0, 0, 0};
    int rc = 0;
    int consecutive_errors = 0;
    while (!*stop)
@@ -236,6 +245,15 @@ static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *s
       else
       {
          consecutive_errors = 0;
+         if (ctx.consecutive_unserved > 0)
+         {
+            unsigned int shift =
+                ctx.consecutive_unserved > 4 ? 4u : (unsigned int)(ctx.consecutive_unserved - 1);
+            unsigned int delay_ms = 2000u << shift;
+            if (delay_ms > 30000u)
+               delay_ms = 30000u;
+            serve_sleep_interruptible_ms(delay_ms, stop);
+         }
       }
    }
    return rc;
@@ -556,7 +574,7 @@ int cli_workspace_git_runner_start(const char *target)
     * Merely starting the thread races the server's path authorization after
     * a cold restart, when its detached runner registry is still empty. */
    serve_ctx_t initial = {
-       NULL, g_git_runner_workspace, g_git_runner_endpoint, g_git_runner_bearer, 1, 0};
+       NULL, g_git_runner_workspace, g_git_runner_endpoint, g_git_runner_bearer, 1, 0, 0};
    (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
    if (initial.registered)
       cli_http_set_runner_channel(g_git_runner_workspace);
@@ -695,7 +713,7 @@ int cli_workspace_proxy_runner_start(void)
       if (i == 0)
       {
          serve_ctx_t initial = {
-             NULL, g_proxy_runner_channels[0], g_proxy_runner_endpoint, g_proxy_runner_bearer, 1,
+             NULL, g_proxy_runner_channels[0], g_proxy_runner_endpoint, g_proxy_runner_bearer, 1, 0,
              0};
          (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
          if (!initial.registered)
