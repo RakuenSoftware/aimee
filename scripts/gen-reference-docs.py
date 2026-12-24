@@ -1194,7 +1194,7 @@ EXT_OS_IGNORE = {
     "HOME", "PATH", "PWD", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA",
     "USER", "USERNAME", "USERPROFILE", "SHELL", "PYTHONPATH", "LANG",
     "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR",
-    "LISTEN_FDS", "LISTEN_PID",
+    "LISTEN_FDS", "LISTEN_PID", "GIT_DIR",
 }
 # provider keys resolved via per-agent api_key_env (not getenv literals): added so
 # the reference lists them even though the static scan can't see them
