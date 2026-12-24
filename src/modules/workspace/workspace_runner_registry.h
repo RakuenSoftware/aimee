@@ -48,6 +48,9 @@ int ws_runner_registry_register_configured(const char *workspace);
  * the module accepted it, -1 otherwise. */
 int ws_runner_registry_announce(const char *id);
 
+/* Return 1 when `id` is a valid private runner channel ("runner:" + 32 hex). */
+int ws_runner_registry_is_channel(const char *id);
+
 /* Close a client's private runner channel (aimee_ws_runner_channel_valid): its
  * CLI has finished, so anything still waiting on it fails instead of waiting
  * for a client that is gone. A tree's own id is never closed here. */

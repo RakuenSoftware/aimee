@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -38,6 +39,7 @@ func reset() {
 	defer runnersMu.Unlock()
 	runners = map[string]*rendezvous{}
 	channels = map[string]*rendezvous{}
+	closedChannels = map[string]time.Time{}
 }
 
 // A client serving a tree is what makes that tree reachable, so resolving must

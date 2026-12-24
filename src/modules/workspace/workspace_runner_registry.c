@@ -148,6 +148,11 @@ int ws_runner_registry_announce(const char *id)
    return runner_ask(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0) < 0 ? -1 : 0;
 }
 
+int ws_runner_registry_is_channel(const char *id)
+{
+   return aimee_ws_runner_channel_valid(id) ? 1 : 0;
+}
+
 int ws_runner_registry_close_channel(const char *channel)
 {
    if (!aimee_ws_runner_channel_valid(channel))

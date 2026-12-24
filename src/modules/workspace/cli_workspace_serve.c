@@ -56,6 +56,7 @@ typedef struct
    int warned_unserved;  /* the "no runner registered" notice is said once */
    int registered;
    int consecutive_unserved; /* consecutive served:false answers for backoff */
+   int register_only;        /* initial handshake: register without blocking 20s */
 } serve_ctx_t;
 
 static volatile sig_atomic_t g_serve_stop = 0;
@@ -85,6 +86,8 @@ static cJSON *serve_fetch(void *vctx)
    {
       cJSON *req = cJSON_CreateObject();
       cJSON_AddStringToObject(req, "workspace_id", c->id);
+      if (c->register_only)
+         cJSON_AddTrueToObject(req, "register");
       char *body = cJSON_PrintUnformatted(req);
       cJSON_Delete(req);
       if (!body)
@@ -218,7 +221,7 @@ static int cli_workspace_serve_loop_impl(const char *workspace_id, const char *s
                                          volatile sig_atomic_t *stop, int quiet_unserved,
                                          int persistent)
 {
-   serve_ctx_t ctx = {sock, workspace_id, endpoint, bearer, quiet_unserved ? 1 : 0, 0, 0};
+   serve_ctx_t ctx = {sock, workspace_id, endpoint, bearer, quiet_unserved ? 1 : 0, 0, 0, 0};
    int rc = 0;
    int consecutive_errors = 0;
    while (!*stop)
@@ -298,6 +301,24 @@ static void *git_runner_thread_main(void *unused)
 #else
    return NULL;
 #endif
+}
+
+static void close_runner_channel(const char *endpoint, const char *bearer, const char *channel)
+{
+   if (!endpoint || !endpoint[0] || !channel || !channel[0])
+      return;
+   cJSON *close_req = cJSON_CreateObject();
+   if (close_req && cJSON_AddStringToObject(close_req, "workspace_id", channel) &&
+       cJSON_AddTrueToObject(close_req, "close"))
+   {
+      char *body = cJSON_PrintUnformatted(close_req);
+      int status = 0;
+      if (body)
+         cJSON_Delete(
+             cli_http_request(endpoint, "POST", "/v1/runner/poll", body, bearer, 5000, &status));
+      free(body);
+   }
+   cJSON_Delete(close_req);
 }
 
 static int workspace_root_contains(const char *root, const char *cwd)
@@ -570,11 +591,11 @@ int cli_workspace_git_runner_start(const char *target)
    g_git_runner_bearer = bearer;
    g_git_runner_stop = 0;
 
-   /* Complete an authenticated registration poll before dispatching Git.
+   /* Complete an authenticated registration handshake before dispatching Git.
     * Merely starting the thread races the server's path authorization after
     * a cold restart, when its detached runner registry is still empty. */
    serve_ctx_t initial = {
-       NULL, g_git_runner_workspace, g_git_runner_endpoint, g_git_runner_bearer, 1, 0, 0};
+       NULL, g_git_runner_workspace, g_git_runner_endpoint, g_git_runner_bearer, 1, 0, 0, 1};
    (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
    if (initial.registered)
       cli_http_set_runner_channel(g_git_runner_workspace);
@@ -591,6 +612,8 @@ int cli_workspace_git_runner_start(const char *target)
    uintptr_t handle = _beginthreadex(NULL, 0, git_runner_thread_main, NULL, 0, NULL);
    if (!handle)
    {
+      cli_http_set_runner_channel(NULL);
+      close_runner_channel(g_git_runner_endpoint, g_git_runner_bearer, g_git_runner_workspace);
       free(g_git_runner_bearer);
       g_git_runner_bearer = NULL;
       return -1;
@@ -599,6 +622,8 @@ int cli_workspace_git_runner_start(const char *target)
 #else
    if (pthread_create(&g_git_runner_thread, NULL, git_runner_thread_main, NULL) != 0)
    {
+      cli_http_set_runner_channel(NULL);
+      close_runner_channel(g_git_runner_endpoint, g_git_runner_bearer, g_git_runner_workspace);
       free(g_git_runner_bearer);
       g_git_runner_bearer = NULL;
       return -1;
@@ -613,6 +638,11 @@ void cli_workspace_git_runner_stop(void)
    if (!g_git_runner_active)
       return;
    g_git_runner_stop = 1;
+   cli_http_set_runner_channel(NULL);
+   /* Close the channel before joining the poller thread so the server
+    * immediately wakes any in-flight V1_RUNNER_POLL_MS long-poll instead of
+    * making teardown wait out the full 20s poll window. */
+   close_runner_channel(g_git_runner_endpoint, g_git_runner_bearer, g_git_runner_workspace);
 #ifdef _WIN32
    WaitForSingleObject(g_git_runner_thread, INFINITE);
    CloseHandle(g_git_runner_thread);
@@ -620,20 +650,6 @@ void cli_workspace_git_runner_stop(void)
 #else
    (void)pthread_join(g_git_runner_thread, NULL);
 #endif
-   cli_http_set_runner_channel(NULL);
-   /* Close the channel, so a server op still waiting on it fails now. */
-   cJSON *close_req = cJSON_CreateObject();
-   if (close_req && cJSON_AddStringToObject(close_req, "workspace_id", g_git_runner_workspace) &&
-       cJSON_AddTrueToObject(close_req, "close"))
-   {
-      char *body = cJSON_PrintUnformatted(close_req);
-      int status = 0;
-      if (body)
-         cJSON_Delete(cli_http_request(g_git_runner_endpoint, "POST", "/v1/runner/poll", body,
-                                       g_git_runner_bearer, 5000, &status));
-      free(body);
-   }
-   cJSON_Delete(close_req);
    g_git_runner_active = 0;
    g_git_runner_workspace[0] = '\0';
    g_git_runner_endpoint[0] = '\0';
@@ -712,9 +728,14 @@ int cli_workspace_proxy_runner_start(void)
                AIMEE_WS_RUNNER_CHANNEL_PREFIX, hex);
       if (i == 0)
       {
-         serve_ctx_t initial = {
-             NULL, g_proxy_runner_channels[0], g_proxy_runner_endpoint, g_proxy_runner_bearer, 1, 0,
-             0};
+         serve_ctx_t initial = {NULL,
+                                g_proxy_runner_channels[0],
+                                g_proxy_runner_endpoint,
+                                g_proxy_runner_bearer,
+                                1,
+                                0,
+                                0,
+                                1};
          (void)ws_runner_serve_once(serve_fetch, serve_post, &initial);
          if (!initial.registered)
          {
@@ -758,6 +779,10 @@ void cli_workspace_proxy_runner_stop(void)
    if (!g_proxy_runner_active)
       return;
    g_proxy_runner_stop = 1;
+   /* Close all channels first so every blocked poller wakes immediately. */
+   for (int i = 0; i < g_proxy_runner_count; i++)
+      close_runner_channel(g_proxy_runner_endpoint, g_proxy_runner_bearer,
+                           g_proxy_runner_channels[i]);
    for (int i = 0; i < g_proxy_runner_count; i++)
    {
 #ifdef _WIN32
@@ -767,19 +792,6 @@ void cli_workspace_proxy_runner_stop(void)
 #else
       (void)pthread_join(g_proxy_runner_threads[i], NULL);
 #endif
-      cJSON *close_req = cJSON_CreateObject();
-      if (close_req &&
-          cJSON_AddStringToObject(close_req, "workspace_id", g_proxy_runner_channels[i]) &&
-          cJSON_AddTrueToObject(close_req, "close"))
-      {
-         char *body = cJSON_PrintUnformatted(close_req);
-         int status = 0;
-         if (body)
-            cJSON_Delete(cli_http_request(g_proxy_runner_endpoint, "POST", "/v1/runner/poll", body,
-                                          g_proxy_runner_bearer, 5000, &status));
-         free(body);
-      }
-      cJSON_Delete(close_req);
       g_proxy_runner_channels[i][0] = '\0';
    }
    g_proxy_runner_active = 0;

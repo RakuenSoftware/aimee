@@ -1575,7 +1575,7 @@ static const char *rq_body_str(const cJSON *body, const char *key)
    return (cJSON_IsString(v) && v->valuestring) ? v->valuestring : NULL;
 }
 
-/* POST /v1/runner/poll {workspace_id} → {ok, have_op, op?} */
+/* POST /v1/runner/poll {workspace_id, register?, close?} → {ok, have_op, op?} */
 static int rh_runner_poll(const route_req_t *rq, char *resp, int cap)
 {
    cJSON *body = (rq->body && rq->body[0]) ? cJSON_Parse(rq->body) : NULL;
@@ -1595,9 +1595,23 @@ static int rh_runner_poll(const route_req_t *rq, char *resp, int cap)
       snprintf(resp, (size_t)cap, "{\"ok\":true,\"closed\":true}");
       return 200;
    }
+   /* Registration handshake: open/verify the runner channel immediately without
+    * blocking for V1_RUNNER_POLL_MS. The caller has not dispatched its command
+    * yet, so waiting 20s for an op only stalls every CLI/MCP git call before it
+    * even begins. */
+   int register_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(body, "register"));
    int unserved = 0; /* poll paces an unserved tree itself; see its header */
-   (void)ws_runner_registry_register_configured(wsid);
-   cJSON *op = ws_runner_registry_poll(wsid, V1_RUNNER_POLL_MS, &unserved);
+   cJSON *op = NULL;
+   if (register_only && ws_runner_registry_is_channel(wsid))
+   {
+      if (ws_runner_registry_announce(wsid) != 0)
+         unserved = 1;
+   }
+   else
+   {
+      (void)ws_runner_registry_register_configured(wsid);
+      op = ws_runner_registry_poll(wsid, register_only ? 1 : V1_RUNNER_POLL_MS, &unserved);
+   }
    cJSON_Delete(body);
 
    cJSON *out = cJSON_CreateObject();
