@@ -215,12 +215,13 @@ int main(void)
     * rebind immediately across TIME_WAIT sockets instead of failing for 60s. */
    unsigned fixed_port = a_port;
    unsigned rebound_port = 0;
-   cli_proxy_t *rebound = cli_proxy_start_bound(fixed_port, "rebind-token", "rebind-session",
-                                                &rebound_port, forward, &a);
+   host_scope_t rebind_scope = {.owner = "rebind-owner", .session = "rebind-session"};
+   cli_proxy_t *rebound = cli_proxy_start_bound(fixed_port, "rebind-token", rebind_scope.session,
+                                                &rebound_port, forward, &rebind_scope);
    assert(rebound && rebound_port == fixed_port);
    read_response(send_request(fixed_port, "rebind-token", "/v1/responses"), response,
                  sizeof response);
-   assert(strstr(response, "200 OK"));
+   assert(strstr(response, "200 OK") && atomic_load(&rebind_scope.calls) == 1);
    cli_proxy_stop(rebound);
 #endif
    puts("bound model listener: owner/session isolation, framing and cancellation passed");
