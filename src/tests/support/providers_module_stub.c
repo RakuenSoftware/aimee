@@ -1,24 +1,82 @@
 /* Native tests use the Go implementation as their fixture peer. No provider
  * policy is reimplemented here. The unit runner supplies the fixture executable. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "providers_client.h"
 #include "aimee_home.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
 static pthread_mutex_t fixture_lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *to_fixture, *from_fixture;
 static pid_t fixture_pid;
+
+static int open_cloexec_pipe(int fds[2])
+{
+#ifdef __linux__
+   return pipe2(fds, O_CLOEXEC);
+#else
+   if (pipe(fds) != 0)
+      return -1;
+   if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0)
+   {
+      close(fds[0]);
+      close(fds[1]);
+      return -1;
+   }
+   return 0;
+#endif
+}
+
+static int reap_fixture_ms(pid_t pid, int budget_ms)
+{
+   for (int waited = 0; waited < budget_ms; waited += 10)
+   {
+      pid_t w = waitpid(pid, NULL, WNOHANG);
+      if (w == pid || (w < 0 && errno != EINTR))
+         return 1;
+      struct timespec nap = {.tv_sec = 0, .tv_nsec = 10 * 1000000L};
+      nanosleep(&nap, NULL);
+   }
+   return 0;
+}
+
 static void close_fixture(void)
 {
    if (to_fixture)
+   {
       fclose(to_fixture);
+      to_fixture = NULL;
+   }
    if (from_fixture)
+   {
       fclose(from_fixture);
+      from_fixture = NULL;
+   }
    if (fixture_pid > 0)
-      waitpid(fixture_pid, NULL, 0);
+   {
+      pid_t pid = fixture_pid;
+      fixture_pid = 0;
+      if (!reap_fixture_ms(pid, 2000))
+      {
+         kill(pid, SIGTERM);
+         if (!reap_fixture_ms(pid, 500))
+         {
+            kill(pid, SIGKILL);
+            while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+            {
+            }
+         }
+      }
+   }
 }
 static int start_fixture(void)
 {
@@ -28,8 +86,14 @@ static int start_fixture(void)
    if (!exe || !*exe)
       return -1;
    int in[2], out[2];
-   if (pipe(in) || pipe(out))
+   if (open_cloexec_pipe(in) != 0)
       return -1;
+   if (open_cloexec_pipe(out) != 0)
+   {
+      close(in[0]);
+      close(in[1]);
+      return -1;
+   }
    pid_t pid = fork();
    if (pid == 0)
    {
