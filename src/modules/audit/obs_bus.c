@@ -77,11 +77,11 @@ typedef struct durable_pending
    struct durable_pending *next;
 } durable_pending_t;
 
-/* The host admits 64 module endpoints and each runtime permits 16 concurrent
+/* The host admits 128 module endpoints and each runtime permits 16 concurrent
  * calls.  Keep one tracker for every theoretically in-flight fragmented
  * request/reply so exhaustion cannot turn continuation fragments into duplicate
  * audit intents. */
-#define AB_MODULE_FRAGMENT_TRACKERS (64u * 16u)
+#define AB_MODULE_FRAGMENT_TRACKERS (128u * 16u)
 typedef struct
 {
    uint32_t principal_ref;
@@ -107,9 +107,14 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
  * a drop means the consumer is genuinely stuck, not merely busy. */
 #define AB_PUB_MAX 25000
 
-/* Concurrent C->module calls. Sized for the short fixed-contract stages the
- * gateway makes per request plus room for a few long-running ones. */
-#define OBS_BUS_MODULE_CLIENTS 8
+/* Concurrent C->module calls. General RPCs (auth/PKI, DB, memory, providers,
+ * egress, execution-policy) use the general pool; long-running workspace runner
+ * I/O calls (20s long-polls and up to 600s detached exec handoffs on kind 7171)
+ * use a separate pool so reverse-channel polling can never starve control-plane
+ * or data-plane RPCs into deadline_exceeded / HTTP 503 outages. */
+#define OBS_BUS_MODULE_CLIENTS           24
+#define OBS_BUS_RUNNER_IO_CLIENTS        16
+#define OBS_BUS_KIND_WORKSPACE_RUNNER_IO 7171u
 
 /* The guardrail writer's queue.
  *
@@ -152,6 +157,10 @@ static struct
    int module_rings_attached; /* how many of module_rings are attached */
    ouro_module_client_pool_t module_pool;
    int module_pool_ready;
+   ouro_client_t runner_io_rings[OBS_BUS_RUNNER_IO_CLIENTS];
+   int runner_io_rings_attached;
+   ouro_module_client_pool_t runner_io_pool;
+   int runner_io_pool_ready;
    pthread_t thread;
    pthread_mutex_t pub_lock;  /* serializes the single producer ring */
    pthread_mutex_t host_lock; /* serializes pump/reap with external admission */
@@ -968,6 +977,8 @@ static void *consumer_main(void *arg)
       ouro_client_heartbeat(&g.consumer, now);
       for (int i = 0; i < g.module_rings_attached; ++i)
          ouro_client_heartbeat(&g.module_rings[i], now);
+      for (int i = 0; i < g.runner_io_rings_attached; ++i)
+         ouro_client_heartbeat(&g.runner_io_rings[i], now);
       pthread_mutex_lock(&g.host_lock);
       if (g.runtime)
          (void)ouro_runtime_maintain(g.runtime, now);
@@ -1061,6 +1072,14 @@ static void *consumer_main(void *arg)
 
 static void module_clients_destroy(void)
 {
+   if (g.runner_io_pool_ready)
+   {
+      ouro_module_client_pool_destroy(&g.runner_io_pool);
+      g.runner_io_pool_ready = 0;
+   }
+   for (int i = 0; i < g.runner_io_rings_attached; ++i)
+      ouro_client_detach(&g.runner_io_rings[i]);
+   g.runner_io_rings_attached = 0;
    if (g.module_pool_ready)
    {
       ouro_module_client_pool_destroy(&g.module_pool);
@@ -1202,7 +1221,7 @@ static int start_locked(void)
 
    ouro_host_config_t cfg;
    memset(&cfg, 0, sizeof cfg);
-   cfg.max_slots = 64;   /* three internal clients plus separately shipped modules */
+   cfg.max_slots = 128;  /* internal pools + producer/consumer + separately shipped modules */
    cfg.slot_size = 2048; /* an audit row (7 short strings + an int) fits inline */
    cfg.inline_budget = 1900;
    cfg.queue_capacity = 1024; /* absorb bursts between drain ticks */
@@ -1246,6 +1265,22 @@ static int start_locked(void)
    if (module_clients_ready &&
        ouro_module_client_pool_init(&g.module_pool, module_rings, OBS_BUS_MODULE_CLIENTS) == 0)
       g.module_pool_ready = 1;
+   else
+      module_clients_ready = 0;
+   ouro_client_t *runner_io_rings[OBS_BUS_RUNNER_IO_CLIENTS];
+   for (int i = 0; i < OBS_BUS_RUNNER_IO_CLIENTS && module_clients_ready; ++i)
+   {
+      if (attach(&g.runner_io_rings[i]) != 0)
+         module_clients_ready = 0;
+      else
+      {
+         runner_io_rings[i] = &g.runner_io_rings[i];
+         g.runner_io_rings_attached = i + 1;
+      }
+   }
+   if (module_clients_ready && ouro_module_client_pool_init(&g.runner_io_pool, runner_io_rings,
+                                                            OBS_BUS_RUNNER_IO_CLIENTS) == 0)
+      g.runner_io_pool_ready = 1;
    else
       module_clients_ready = 0;
    if (attach(&g.producer) != 0 || attach(&g.consumer) != 0 || !module_clients_ready)
@@ -1756,7 +1791,9 @@ module_call_logged(uint32_t event_kind, uint32_t stage_id, uint64_t trace_id, ui
    ouro_module_call_result_t result;
    pthread_cleanup_push(module_caller_cleanup, NULL);
    module_cancel_context_t state = {.external = cancelled, .context = cancel_context};
-   result = aimee_obs_module_pool_call(&g.module_pool, event_kind, stage_id, trace_id, deadline_ns,
+   ouro_module_client_pool_t *pool =
+       (event_kind == OBS_BUS_KIND_WORKSPACE_RUNNER_IO) ? &g.runner_io_pool : &g.module_pool;
+   result = aimee_obs_module_pool_call(pool, event_kind, stage_id, trace_id, deadline_ns,
                                        request_body, request_len, response_body, response_capacity,
                                        response_len, module_call_cancelled, &state);
    pthread_cleanup_pop(1);
@@ -2349,6 +2386,8 @@ void obs_bus_stop(void)
     * each sit out its own deadline. */
    if (g.module_pool_ready)
       ouro_module_client_pool_stop(&g.module_pool);
+   if (g.runner_io_pool_ready)
+      ouro_module_client_pool_stop(&g.runner_io_pool);
    while (atomic_load(&g.module_callers) > 0)
       nanosleep(&nap, NULL);
 

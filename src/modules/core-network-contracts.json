@@ -158,6 +158,11 @@
       "matches": [
         {
           "primitive": "inet_socket",
+          "path": "src/core/connection/ouroboros_connection_compat.c",
+          "count": 1
+        },
+        {
+          "primitive": "inet_socket",
           "path": "src/modules/webuser/webuser_editor.c",
           "count": 2
         },

@@ -210,6 +210,19 @@ int main(void)
    read_response(send_request(a_port, "child-token", "/v1/config/get"), response, sizeof response);
    assert(strstr(response, "404") && atomic_load(&child.calls) == 1);
    cli_proxy_stop(child_listener);
+#ifndef AIMEE_WINDOWS
+   /* Restarting a fixed-port listener (like `aimee proxy --port 8911`) must
+    * rebind immediately across TIME_WAIT sockets instead of failing for 60s. */
+   unsigned fixed_port = a_port;
+   unsigned rebound_port = 0;
+   cli_proxy_t *rebound = cli_proxy_start_bound(fixed_port, "rebind-token", "rebind-session",
+                                                &rebound_port, forward, &a);
+   assert(rebound && rebound_port == fixed_port);
+   read_response(send_request(fixed_port, "rebind-token", "/v1/responses"), response,
+                 sizeof response);
+   assert(strstr(response, "200 OK"));
+   cli_proxy_stop(rebound);
+#endif
    puts("bound model listener: owner/session isolation, framing and cancellation passed");
    return 0;
 }
