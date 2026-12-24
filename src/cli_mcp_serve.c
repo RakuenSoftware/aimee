@@ -1501,6 +1501,30 @@ static int tools_generation_now(double *out)
 #define TOOLS_WAIT_MS       290000
 #define TOOLS_WAIT_GRACE_MS 15000
 
+/* Distinguish an older server that lacks mcp.tools_wait from a transient
+ * error (502/503/timeout during a server restart). Only an explicit
+ * unknown/unsupported method response should permanently disable long-poll;
+ * transient errors keep long_poll enabled so the bridge recovers automatically
+ * instead of degrading to 15-second GET /v1/mcp/tools_list polling forever. */
+static int tools_wait_error_is_unsupported(const cJSON *resp)
+{
+   const cJSON *err = cJSON_GetObjectItemCaseSensitive(resp, "error");
+   const cJSON *msg = NULL;
+   if (cJSON_IsString(err))
+      msg = err;
+   else if (cJSON_IsObject(err))
+      msg = cJSON_GetObjectItemCaseSensitive(err, "message");
+   if (!cJSON_IsString(msg))
+      msg = cJSON_GetObjectItemCaseSensitive(resp, "message");
+   if (!cJSON_IsString(msg) || !msg->valuestring)
+      return 0;
+   const char *s = msg->valuestring;
+   return strstr(s, "unknown method") != NULL || strstr(s, "Unknown method") != NULL ||
+          strstr(s, "no such method") != NULL || strstr(s, "method not found") != NULL ||
+          strstr(s, "Method not found") != NULL || strstr(s, "not found") != NULL ||
+          strstr(s, "Not Found") != NULL || strstr(s, "unsupported") != NULL;
+}
+
 /* mcp.tools_wait: 0 with the generation once it differs from `have` or the
  * server's hold expires, 1 if the server was too busy to hold the wait, -1 on
  * failure, -2 if the server predates the method. */
@@ -1524,7 +1548,7 @@ static int tools_generation_wait(double have, double *out)
       *out = gen->valuedouble;
       rc = cJSON_IsString(status) && strcmp(status->valuestring, "busy") == 0 ? 1 : 0;
    }
-   else if (cJSON_GetObjectItemCaseSensitive(resp, "error"))
+   else if (tools_wait_error_is_unsupported(resp))
       rc = -2; /* an older server: no such method */
    cJSON_Delete(resp);
    return rc;

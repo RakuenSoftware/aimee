@@ -4,6 +4,7 @@
 #include "server_state_internal.h"
 #include "workspace_scan_indexed.h"
 #include "aimee.h"
+#include "log.h"
 #include "server.h"
 #include "dashboard.h"
 #include "lsp.h"
@@ -95,6 +96,39 @@ int handle_workspace_get(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    return send_and_free(conn, resp);
 }
 
+static int workspace_is_ephemeral_worktree(const char *path)
+{
+   return path && (strstr(path, "/.aimee/worktrees/") != NULL ||
+                   strstr(path, "\\.aimee\\worktrees\\") != NULL);
+}
+
+/* Reclaim the oldest ephemeral session-worktree registration when the 64-entry
+ * registry is full. Remote detached/mirror worktree paths cannot be stat()'d
+ * on the server, so config_workspace_add()'s local ENOENT pruner cannot reap
+ * them. Never evicts real repository roots. */
+static int evict_one_ephemeral_worktree_workspace(const char *exclude_path)
+{
+   int count = config_workspace_count();
+   for (int i = 0; i < count; i++)
+   {
+      const char *candidate = config_workspaces(i);
+      if (!candidate || !candidate[0] || !workspace_is_ephemeral_worktree(candidate))
+         continue;
+      if (exclude_path && strcmp(candidate, exclude_path) == 0)
+         continue;
+      char victim[MAX_PATH_LEN];
+      snprintf(victim, sizeof(victim), "%s", candidate);
+      if (config_workspace_remove(victim) == 0)
+      {
+         (void)config_reload_if_changed();
+         LOG_INFO("workspace", "evicted stale ephemeral worktree registration %s to free slot",
+                  victim);
+         return 1;
+      }
+   }
+   return 0;
+}
+
 /* workspace.add: register a workspace in the server-side registry (the thin
  * client has no local config). Split out of server_state.c for its line budget;
  * shares workspace_rpc_args + jo_ok/send_and_free defined there. A `mirror`
@@ -179,6 +213,9 @@ int handle_workspace_add(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    int wants_vcs = is_mirror || is_detached;
    int add_rc = config_workspace_add(abs, provider, wants_vcs ? remote : NULL,
                                      (wants_vcs && head) ? head : NULL);
+   if (add_rc == -3 && evict_one_ephemeral_worktree_workspace(abs))
+      add_rc = config_workspace_add(abs, provider, wants_vcs ? remote : NULL,
+                                    (wants_vcs && head) ? head : NULL);
    /* Already registered is the state the caller asked for, so it is not an
     * error: workspace.add is idempotent. Rejecting the second call made every
     * re-run of any automation that registers its workspace fail at setup,

@@ -1688,6 +1688,30 @@ static void test_mcp_tool_timeouts(void)
    assert(mcp_tool_timeout_ms(NULL) == DEFAULT_TIMEOUT_MS);
 }
 
+static void test_tools_wait_error_classification(void)
+{
+   cJSON *transient_str = cJSON_Parse("{\"error\":\"service unavailable\"}");
+   cJSON *transient_obj = cJSON_Parse("{\"error\":{\"message\":\"upstream gateway timeout\"}}");
+   cJSON *transient_status = cJSON_Parse("{\"status\":\"error\",\"message\":\"restarting\"}");
+   cJSON *unknown_method = cJSON_Parse("{\"error\":\"unknown method: mcp.tools_wait\"}");
+   cJSON *not_found_obj = cJSON_Parse("{\"error\":{\"message\":\"Not Found\"}}");
+   cJSON *unsupported_msg = cJSON_Parse("{\"status\":\"error\",\"message\":\"unsupported op\"}");
+   assert(transient_str && transient_obj && transient_status && unknown_method && not_found_obj &&
+          unsupported_msg);
+   assert(tools_wait_error_is_unsupported(transient_str) == 0);
+   assert(tools_wait_error_is_unsupported(transient_obj) == 0);
+   assert(tools_wait_error_is_unsupported(transient_status) == 0);
+   assert(tools_wait_error_is_unsupported(unknown_method) == 1);
+   assert(tools_wait_error_is_unsupported(not_found_obj) == 1);
+   assert(tools_wait_error_is_unsupported(unsupported_msg) == 1);
+   cJSON_Delete(transient_str);
+   cJSON_Delete(transient_obj);
+   cJSON_Delete(transient_status);
+   cJSON_Delete(unknown_method);
+   cJSON_Delete(not_found_obj);
+   cJSON_Delete(unsupported_msg);
+}
+
 int main(void)
 {
    setenv("AIMEE_SESSION_ID", "test-session", 1);
@@ -1727,6 +1751,7 @@ int main(void)
    test_tools_call_error_flag_fidelity();
    test_scoped_owner_mcp_never_bootstraps_or_falls_back();
    test_mcp_tool_timeouts();
+   test_tools_wait_error_classification();
    puts("cli_mcp_serve: all tests passed");
    return 0;
 }
