@@ -130,6 +130,7 @@ var schemaHistory = []struct {
 	{56, "schema_session_cache.sql"},
 	{57, "schema_retire_subject_erasure.sql"},
 	{58, "schema_chatlog_turns.sql"},
+	{59, "schema_telemetry_grade_index.sql"},
 }
 
 // Migration is one versioned change to aimee's schema.
