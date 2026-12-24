@@ -864,8 +864,25 @@ static const char *cli_v1_pathid_build(const char *method, cJSON *req, char *buf
    else
    {
       cJSON *aarr = cJSON_GetObjectItemCaseSensitive(req, "args");
-      cJSON *a0 = cJSON_IsArray(aarr) ? cJSON_GetArrayItem(aarr, 0) : NULL;
-      id = (cJSON_IsString(a0) && a0->valuestring) ? a0->valuestring : NULL;
+      if (cJSON_IsArray(aarr))
+      {
+         int after_dd = 0;
+         const cJSON *item = NULL;
+         cJSON_ArrayForEach(item, aarr)
+         {
+            if (!cJSON_IsString(item) || !item->valuestring || !item->valuestring[0])
+               continue;
+            if (!after_dd && strcmp(item->valuestring, "--") == 0)
+            {
+               after_dd = 1;
+               continue;
+            }
+            if (!after_dd && item->valuestring[0] == '-')
+               continue;
+            id = item->valuestring;
+            break;
+         }
+      }
    }
    if (!id || !id[0])
       return NULL;

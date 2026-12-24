@@ -81,6 +81,7 @@ typedef struct
    const char *response;
    int delay_ms; /* hold the response this long after reading the request */
    volatile int accept_count;
+   char last_request[512];
 } stub_arg_t;
 
 static const char *test_tmpdir(void)
@@ -108,7 +109,13 @@ static void *stub_server(void *a)
       s->accept_count++;
       char req[2048];
       ssize_t r = read(c, req, sizeof(req) - 1); /* drain the request */
-      (void)r;
+      if (r > 0)
+      {
+         size_t copy =
+             (size_t)r < sizeof(s->last_request) - 1 ? (size_t)r : sizeof(s->last_request) - 1;
+         memcpy(s->last_request, req, copy);
+         s->last_request[copy] = '\0';
+      }
       if (s->delay_ms > 0)
          usleep((useconds_t)s->delay_ms * 1000);
       ssize_t w = write(c, s->response, strlen(s->response));
@@ -451,6 +458,43 @@ static void test_served_marshal(void)
    printf("  served_marshal: ok\n");
 }
 
+/* A leading flag such as `--confirm` on `workspace remove --confirm /path`
+ * must not become the URL path-id (`DELETE /v1/workspaces/--confirm`). */
+static void test_pathid_skips_leading_flags(void)
+{
+   static const char body[] = "{\"status\":\"ok\"}";
+   char resp[256];
+   snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
+            "Connection: close\r\n\r\n%s",
+            strlen(body), body);
+   stub_arg_t arg = {0};
+   snprintf(arg.path, sizeof(arg.path), "%s/aimee_pathid_flags_%d.sock", test_tmpdir(),
+            (int)getpid());
+   arg.response = resp;
+   pthread_t server;
+   assert(pthread_create(&server, NULL, stub_server, &arg) == 0);
+   usleep(30000);
+
+   char endpoint[180];
+   snprintf(endpoint, sizeof(endpoint), "unix:%s", arg.path);
+   setenv("AIMEE_API_ENDPOINT", endpoint, 1);
+
+   cJSON *req =
+       cJSON_Parse("{\"method\":\"workspace.remove\",\"args\":[\"--confirm\",\"/tmp/ws\"]}");
+   assert(req != NULL);
+   cJSON *reply = cli_v1_dispatch(req, 2000);
+   cJSON_Delete(req);
+   pthread_join(server, NULL);
+   unsetenv("AIMEE_API_ENDPOINT");
+
+   assert(reply != NULL);
+   cJSON_Delete(reply);
+   assert(strncmp(arg.last_request, "DELETE /v1/workspaces/%2Ftmp%2Fws HTTP/1.1\r\n",
+                  strlen("DELETE /v1/workspaces/%2Ftmp%2Fws HTTP/1.1\r\n")) == 0);
+   printf("  pathid_skips_leading_flags: ok\n");
+}
+
 int main(void)
 {
    printf("cli_http_transport:\n");
@@ -461,6 +505,7 @@ int main(void)
    test_manifest_auth_refusal_diagnosis();
    test_manifest_concurrent_first_fetch();
    test_manifest_cache_sync_probe_skips_live_refresh();
+   test_pathid_skips_leading_flags();
    test_v1_route_map();
    test_served_dispatch();
    test_served_marshal();
