@@ -418,6 +418,29 @@ static void workspace_turn_gc_idle_workspaces(const char *workspaces_root)
                reaped_works, reaped_mirrors, workspaces_root);
 }
 
+static int ws_mirror_git_needs_cred(const char *const args[])
+{
+   for (int i = 0; args && args[i]; i++)
+   {
+      if (!strcmp(args[i], "-C") && args[i + 1])
+      {
+         i++;
+         continue;
+      }
+      /* Strictly local ref, graph, and working-tree commands never contact a
+       * remote and do not need vault token lookup, memfd staging, ssh-agent,
+       * or URL rewriting. Keep clone, fetch, remote (set-url rewrite),
+       * worktree, and checkout credentialed (partial-clone promisor backfills
+       * may fetch omitted >10 MiB blobs during checkout/worktree add). */
+      if (!strcmp(args[i], "rev-parse") || !strcmp(args[i], "merge-base") ||
+          !strcmp(args[i], "clean") || !strcmp(args[i], "branch") || !strcmp(args[i], "apply") ||
+          !strcmp(args[i], "config"))
+         return 0;
+      return 1;
+   }
+   return 1;
+}
+
 static int ws_mirror_git_runner(void *ctx, const char *const args[], char *out, size_t out_cap)
 {
    const ws_mirror_runner_ctx_t *rctx = (const ws_mirror_runner_ctx_t *)ctx;
@@ -440,8 +463,11 @@ static int ws_mirror_git_runner(void *ctx, const char *const args[], char *out, 
     * outranks the vault, so this path would authenticate as something weaker
     * than the in-process forge calls that pass none — the same repository, two
     * identities, and a push refused for an account that has admin. */
+   int needs_cred = ws_mirror_git_needs_cred(args);
    int token_fd = -1;
-   char **envp = git_cred_inject_build_env_for_repo(NULL, remote, NULL, NULL, environ, &token_fd);
+   char **envp =
+       needs_cred ? git_cred_inject_build_env_for_repo(NULL, remote, NULL, NULL, environ, &token_fd)
+                  : NULL;
 
    /* The server holds no SSH key of its own: with a vaulted HTTPS token and an
     * SSH remote (git@github.com:..., the usual developer origin), git would use

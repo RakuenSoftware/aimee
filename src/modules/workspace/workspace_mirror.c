@@ -148,9 +148,12 @@ static int is_ancestor(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
    return run(ctx, args, NULL, 0) == 0 ? 1 : 0;
 }
 
-ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
-                                         const char *ref, const char *client_head)
+static ws_mirror_drift_t mirror_drift_eval(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
+                                           const char *ref, const char *client_head,
+                                           char *mhead_out, size_t mhead_cap)
 {
+   if (mhead_out && mhead_cap)
+      mhead_out[0] = '\0';
    if (!run || !client_head || !client_head[0])
       return WS_MIRROR_DRIFT_UNKNOWN;
 
@@ -158,6 +161,8 @@ ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const 
    if (workspace_mirror_head(run, ctx, mirror_dir, ref ? ref : "HEAD", mirror_head,
                              sizeof(mirror_head)) != 0)
       return WS_MIRROR_DRIFT_UNKNOWN;
+   if (mhead_out && mhead_cap)
+      snprintf(mhead_out, mhead_cap, "%s", mirror_head);
 
    if (strcmp(client_head, mirror_head) == 0)
       return WS_MIRROR_IN_SYNC;
@@ -169,6 +174,12 @@ ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const 
    int client_anc_mirror = is_ancestor(run, ctx, mirror_dir, client_head, mirror_head);
    int mirror_anc_client = is_ancestor(run, ctx, mirror_dir, mirror_head, client_head);
    return ws_mirror_drift_classify(client_head, mirror_head, client_anc_mirror, mirror_anc_client);
+}
+
+ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
+                                         const char *ref, const char *client_head)
+{
+   return mirror_drift_eval(run, ctx, mirror_dir, ref, client_head, NULL, 0);
 }
 
 static int mirror_output_has_missing_object(const char *out)
@@ -295,11 +306,10 @@ ws_mirror_drift_t workspace_mirror_drift_report(ws_git_runner_fn run, void *ctx,
 {
    if (out && out_cap)
       out[0] = '\0';
-   ws_mirror_drift_t d = workspace_mirror_drift(run, ctx, mirror_dir, ref, client_head);
-
    char mhead[128];
    mhead[0] = '\0';
-   workspace_mirror_head(run, ctx, mirror_dir, ref ? ref : "HEAD", mhead, sizeof(mhead));
+   ws_mirror_drift_t d =
+       mirror_drift_eval(run, ctx, mirror_dir, ref, client_head, mhead, sizeof(mhead));
    const char *ch = client_head ? client_head : "";
 
    if (out && out_cap)
