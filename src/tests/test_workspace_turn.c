@@ -373,6 +373,7 @@ static int test_project_open(const char *cwd)
  * origin made every mirror clone fail with publickey, logged only as "mirror
  * lifecycle failed", and every Git tool call refused to run. */
 extern __thread char **git_cred_test_env;
+extern __thread int git_cred_test_calls;
 
 static void read_file(const char *path, char *buf, size_t cap)
 {
@@ -463,12 +464,24 @@ static void test_mirror_runner_transport_and_failure_log(void)
    /* Only the remote argument is replaced. */
    assert(unlink(calls) == 0);
    git_cred_test_env = no_agent;
+   git_cred_test_calls = 0;
    const char *set_url[] = {"-C", mirror_dir, "remote", "set-url", "origin", remote, NULL};
    (void)workspace_turn_mirror_git_for_test(remote, set_url, out, sizeof(out));
+   assert(git_cred_test_calls == 1);
    read_file(calls, got, sizeof(got));
    snprintf(want, sizeof(want), "-C %s remote set-url origin https://transport.test/rewritten",
             mirror_dir);
    assert(strstr(got, want) != NULL);
+
+   /* Strictly local mirror inspection commands (rev-parse, merge-base) skip
+    * forge credential resolution completely. */
+   git_cred_test_calls = 0;
+   const char *rev_parse[] = {"-C", mirror_dir, "rev-parse", "HEAD", NULL};
+   (void)workspace_turn_mirror_git_for_test(remote, rev_parse, out, sizeof(out));
+   const char *merge_base[] = {"-C",   mirror_dir, "merge-base", "--is-ancestor",
+                               "HEAD", "HEAD",     NULL};
+   (void)workspace_turn_mirror_git_for_test(remote, merge_base, out, sizeof(out));
+   assert(git_cred_test_calls == 0);
 
    git_cred_test_env = NULL;
    char rm[700];

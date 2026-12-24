@@ -200,10 +200,16 @@ int main(void)
 
    /* --- drift_report: surfaced summary lines for each verdict --- */
    char rep[256];
-   g_rev_parse_head = "same"; /* in_sync (no ancestry needed) */
+   g_cmd_log[0] = '\0';
+   g_rev_parse_head = "same"; /* in_sync (single rev-parse, no duplicate or ancestry) */
    assert(workspace_mirror_drift_report(mock_git, NULL, "/m", "HEAD", "same", rep, sizeof(rep)) ==
           WS_MIRROR_IN_SYNC);
    assert(strstr(rep, "in sync") != NULL);
+   {
+      const char *first_rp = strstr(g_cmd_log, "rev-parse");
+      assert(first_rp != NULL);
+      assert(strstr(first_rp + 9, "rev-parse") == NULL);
+   }
 
    g_rev_parse_head = "mhead";
    g_is_ancestor_rc = 0; /* every is-ancestor "yes" → client_ahead per classifier */

@@ -694,27 +694,36 @@ static const char *cli_v1_manifest_lookup_in(const cJSON *doc, const char *metho
    return NULL;
 }
 
+static int cli_v1_manifest_has_op_in(const cJSON *doc, const char *method)
+{
+   const cJSON *routes = doc ? cJSON_GetObjectItemCaseSensitive(doc, "routes") : NULL;
+   if (!cJSON_IsArray(routes) || !method || !method[0])
+      return 0;
+   const cJSON *row = NULL;
+   cJSON_ArrayForEach(row, routes)
+   {
+      const cJSON *op = cJSON_GetObjectItemCaseSensitive(row, "op");
+      if (cJSON_IsString(op) && strcmp(op->valuestring, method) == 0)
+         return 1;
+   }
+   return 0;
+}
+
 static const char *cli_v1_manifest_lookup(const char *method, const char **verb_out, int want_async)
 {
    const cJSON *doc = cli_v1_manifest();
    const char *hit = cli_v1_manifest_lookup_in(doc, method, verb_out, want_async);
-   if (hit || !g_cli_manifest_from_cache)
+   /* If the method is already present in the cached manifest (e.g. a
+    * synchronous op probed via cli_v1_async_route_for_method), do not bypass
+    * the 600s on-disk cache with a live GET /v1/cli/manifest. Only refresh
+    * live when the method is completely absent from the cached manifest. */
+   if (hit || !g_cli_manifest_from_cache || cli_v1_manifest_has_op_in(doc, method))
       return hit;
    return cli_v1_manifest_lookup_in(cli_v1_manifest_refresh_live(), method, verb_out, want_async);
 }
 
-/* First-class /v1 REST route resolvers — SHARED across POSIX and Windows so both
- * thin clients route a method to its dedicated dispatch-backed endpoint. Pure
- * string-map lookups (no platform deps).
- * The HTTP response is byte-identical to the NDJSON socket. Data-write routes
- * are denied on TCP unless aimee.api.remote_writes is data/full; privileged
- * exec/control routes require full. Both GET and POST routes carry the request
- * body — the server reads it via Content-Length regardless of verb — so
- * param-bearing GET reads (skill.list, work.list, …) keep their filters. */
-const char *cli_v1_route_for_method(const char *method, const char **verb_out)
+static const char *cli_v1_bespoke_route_for_method(const char *method, const char **verb_out)
 {
-   if (verb_out)
-      *verb_out = "POST";
    if (!method || !method[0])
       return NULL;
    /* Bespoke-but-dispatch-compatible routes the generator can't auto-detect:
@@ -763,6 +772,26 @@ const char *cli_v1_route_for_method(const char *method, const char **verb_out)
          return bespoke[i].path;
       }
    }
+   return NULL;
+}
+
+/* First-class /v1 REST route resolvers — SHARED across POSIX and Windows so both
+ * thin clients route a method to its dedicated dispatch-backed endpoint. Pure
+ * string-map lookups (no platform deps).
+ * The HTTP response is byte-identical to the NDJSON socket. Data-write routes
+ * are denied on TCP unless aimee.api.remote_writes is data/full; privileged
+ * exec/control routes require full. Both GET and POST routes carry the request
+ * body — the server reads it via Content-Length regardless of verb — so
+ * param-bearing GET reads (skill.list, work.list, …) keep their filters. */
+const char *cli_v1_route_for_method(const char *method, const char **verb_out)
+{
+   if (verb_out)
+      *verb_out = "POST";
+   if (!method || !method[0])
+      return NULL;
+   const char *bespoke = cli_v1_bespoke_route_for_method(method, verb_out);
+   if (bespoke)
+      return bespoke;
    return cli_v1_manifest_lookup(method, verb_out, 0 /* synchronous rows */);
 }
 
@@ -1797,11 +1826,13 @@ static cJSON *cli_v1_dispatch_impl(cJSON *req, int timeout_ms, int warn_no_endpo
    if (timeout_ms <= 0)
       timeout_ms = CLIENT_DEFAULT_TIMEOUT_MS;
 
-   const char *async_verb = NULL, *rest_verb = NULL, *rest_path = NULL;
-   const char *async_path = cli_v1_async_route_for_method(method, &async_verb);
+   const char *async_verb = NULL, *rest_verb = NULL, *rest_path = NULL, *async_path = NULL;
    char pathid_buf[1100];
-   if (!async_path)
+   rest_path = cli_v1_bespoke_route_for_method(method, &rest_verb);
+   if (!rest_path)
       rest_path = cli_v1_pathid_build(method, req, pathid_buf, sizeof(pathid_buf), &rest_verb);
+   if (!rest_path)
+      async_path = cli_v1_async_route_for_method(method, &async_verb);
    if (!async_path && !rest_path)
       rest_path = cli_v1_route_for_method(method, &rest_verb);
 
@@ -2178,10 +2209,13 @@ int cli_v1_forward(const char *socket_path, const cli_v1_route_t *route, int jso
    const char *rest_verb = NULL;
    const char *rest_path = NULL;
    const char *async_verb = NULL;
-   const char *async_path = cli_v1_async_route_for_method(disp_method, &async_verb);
+   const char *async_path = NULL;
    char pathid_buf[1100];
-   if (!async_path)
+   rest_path = cli_v1_bespoke_route_for_method(disp_method, &rest_verb);
+   if (!rest_path)
       rest_path = cli_v1_pathid_build(disp_method, req, pathid_buf, sizeof(pathid_buf), &rest_verb);
+   if (!rest_path)
+      async_path = cli_v1_async_route_for_method(disp_method, &async_verb);
    if (!async_path && !rest_path)
       rest_path = cli_v1_route_for_method(disp_method, &rest_verb);
    /* Whether the METHOD is a {id}-bearing route at all, independent of whether

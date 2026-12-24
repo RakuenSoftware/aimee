@@ -6,6 +6,7 @@
  * the request framing and response parsing are exercised end-to-end without a
  * live aimee-server. */
 #include "cli_client.h"
+#include "cli_v1_routes_internal.h"
 #include "cJSON.h"
 
 #include <assert.h>
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -78,6 +80,7 @@ typedef struct
    char path[128];
    const char *response;
    int delay_ms; /* hold the response this long after reading the request */
+   volatile int accept_count;
 } stub_arg_t;
 
 static const char *test_tmpdir(void)
@@ -102,6 +105,7 @@ static void *stub_server(void *a)
    int c = accept(srv, NULL, NULL);
    if (c >= 0)
    {
+      s->accept_count++;
       char req[2048];
       ssize_t r = read(c, req, sizeof(req) - 1); /* drain the request */
       (void)r;
@@ -261,6 +265,66 @@ static void test_manifest_concurrent_first_fetch(void)
    printf("  manifest_concurrent_first_fetch: ok\n");
 }
 
+/* Probing cli_v1_async_route_for_method() for a synchronous op already present
+ * in the 600s on-disk cache (e.g. hooks.pre, git.*, session.*) must NOT force
+ * a live GET /v1/cli/manifest refresh; only a genuinely unknown op refreshes. */
+static void test_manifest_cache_sync_probe_skips_live_refresh(void)
+{
+   cli_v1_manifest_reset_for_test();
+   char home[160];
+   snprintf(home, sizeof(home), "%s/aimee_manifest_cache_%d", test_tmpdir(), (int)getpid());
+   (void)mkdir(home, 0700);
+   setenv("AIMEE_HOME", home, 1);
+
+   static const char live_body[] =
+       "{\"manifest_version\":1,\"routes\":["
+       "{\"op\":\"hooks.pre\",\"verb\":\"POST\",\"path\":\"/v1/hooks/pre\"},"
+       "{\"op\":\"brand.new\",\"verb\":\"POST\",\"path\":\"/v1/brand/new\"}]}";
+   char resp[512];
+   snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
+            "Connection: close\r\n\r\n%s",
+            strlen(live_body), live_body);
+   stub_arg_t arg = {0};
+   snprintf(arg.path, sizeof(arg.path), "%s/aimee_manifest_cache_%d.sock", test_tmpdir(),
+            (int)getpid());
+   arg.response = resp;
+   pthread_t server;
+   assert(pthread_create(&server, NULL, stub_server, &arg) == 0);
+   usleep(30000);
+
+   char endpoint[180];
+   snprintf(endpoint, sizeof(endpoint), "unix:%s", arg.path);
+   setenv("AIMEE_API_ENDPOINT", endpoint, 1);
+
+   /* Pre-populate a fresh on-disk cache with only the synchronous route. */
+   cJSON *cached = cJSON_Parse("{\"manifest_version\":1,\"routes\":["
+                               "{\"op\":\"hooks.pre\",\"verb\":\"POST\",\"path\":\"/v1/hooks/pre\"}"
+                               "]}");
+   assert(cached != NULL);
+   cli_v1_manifest_cache_store(endpoint, cached);
+   cJSON_Delete(cached);
+
+   const char *verb = NULL;
+   assert(cli_v1_async_route_for_method("hooks.pre", &verb) == NULL);
+   assert(arg.accept_count == 0);
+   const char *sync_path = cli_v1_route_for_method("hooks.pre", &verb);
+   assert(sync_path && strcmp(sync_path, "/v1/hooks/pre") == 0);
+   assert(verb && strcmp(verb, "POST") == 0);
+   assert(arg.accept_count == 0);
+
+   /* A genuinely absent route still triggers one live refresh and resolves. */
+   const char *new_path = cli_v1_route_for_method("brand.new", &verb);
+   assert(new_path && strcmp(new_path, "/v1/brand/new") == 0);
+   assert(arg.accept_count == 1);
+
+   pthread_join(server, NULL);
+   unsetenv("AIMEE_API_ENDPOINT");
+   unsetenv("AIMEE_HOME");
+   cli_v1_manifest_reset_for_test();
+   printf("  manifest_cache_sync_probe_skips_live_refresh: ok\n");
+}
+
 /* ---- method -> /v1 route lookup, over a server-supplied manifest ---- */
 static void test_v1_route_map(void)
 {
@@ -396,6 +460,7 @@ int main(void)
 #endif
    test_manifest_auth_refusal_diagnosis();
    test_manifest_concurrent_first_fetch();
+   test_manifest_cache_sync_probe_skips_live_refresh();
    test_v1_route_map();
    test_served_dispatch();
    test_served_marshal();
