@@ -481,7 +481,7 @@ static void test_pathid_skips_leading_flags(void)
    setenv("AIMEE_API_ENDPOINT", endpoint, 1);
 
    cJSON *req =
-       cJSON_Parse("{\"method\":\"workspace.remove\",\"args\":[\"--confirm\",\"/tmp/ws\"]}");
+       cJSON_Parse("{\"method\":\"workspace.remove\",\"args\":[\"--confirm\",\"/work/ws\"]}");
    assert(req != NULL);
    cJSON *reply = cli_v1_dispatch(req, 2000);
    cJSON_Delete(req);
@@ -490,8 +490,8 @@ static void test_pathid_skips_leading_flags(void)
 
    assert(reply != NULL);
    cJSON_Delete(reply);
-   assert(strncmp(arg.last_request, "DELETE /v1/workspaces/%2Ftmp%2Fws HTTP/1.1\r\n",
-                  strlen("DELETE /v1/workspaces/%2Ftmp%2Fws HTTP/1.1\r\n")) == 0);
+   assert(strncmp(arg.last_request, "DELETE /v1/workspaces/%2Fwork%2Fws HTTP/1.1\r\n",
+                  strlen("DELETE /v1/workspaces/%2Fwork%2Fws HTTP/1.1\r\n")) == 0);
    printf("  pathid_skips_leading_flags: ok\n");
 }
 
