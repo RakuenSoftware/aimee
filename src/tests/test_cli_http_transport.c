@@ -7,6 +7,7 @@
  * live aimee-server. */
 #include "cli_client.h"
 #include "cli_v1_routes_internal.h"
+#include "client_config.h"
 #include "cJSON.h"
 
 #include <assert.h>
@@ -495,6 +496,60 @@ static void test_pathid_skips_leading_flags(void)
    printf("  pathid_skips_leading_flags: ok\n");
 }
 
+static void test_client_config_cache_invalidation(void)
+{
+   cli_v1_manifest_reset_for_test();
+   char home[160];
+   snprintf(home, sizeof(home), "%s/aimee_cfg_cache_%d", test_tmpdir(), (int)getpid());
+   (void)mkdir(home, 0700);
+   setenv("AIMEE_HOME", home, 1);
+
+   static const char ws_body[] = "{\"status\":\"ok\",\"workspaces\":[{\"path\":\"/work/a\"}]}";
+   char resp[256];
+   snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
+            "Connection: close\r\n\r\n%s",
+            strlen(ws_body), ws_body);
+   stub_arg_t arg = {0};
+   snprintf(arg.path, sizeof(arg.path), "%s/aimee_cfg_cache_%d.sock", test_tmpdir(), (int)getpid());
+   arg.response = resp;
+   pthread_t server;
+   assert(pthread_create(&server, NULL, stub_server, &arg) == 0);
+   usleep(30000);
+
+   char endpoint[180];
+   snprintf(endpoint, sizeof(endpoint), "unix:%s", arg.path);
+   setenv("AIMEE_API_ENDPOINT", endpoint, 1);
+
+   cJSON *manifest = cJSON_Parse("{\"manifest_version\":1,\"routes\":["
+                                 "{\"op\":\"workspace.list\",\"verb\":\"GET\","
+                                 "\"path\":\"/v1/workspaces\"}]}");
+   assert(manifest != NULL);
+   cli_v1_manifest_cache_store(endpoint, manifest);
+   cJSON_Delete(manifest);
+
+   client_config_set_cache_enabled(1);
+   /* First lookup populates the on-disk workspaces cache via the stub server. */
+   assert(client_config_workspace_contains("/work/a/sub") == 1);
+   pthread_join(server, NULL);
+   assert(arg.accept_count == 1);
+
+   /* Second lookup serves straight from cache without touching any server. */
+   assert(client_config_workspace_contains("/work/a/sub") == 1);
+   assert(client_config_workspace_contains("/work/other") == 0);
+
+   /* Explicit invalidation clears the cached workspace list so the next lookup
+    * must contact the server (now stopped -> -1 unavailable). */
+   client_config_invalidate_workspaces_cache();
+   assert(client_config_workspace_contains("/work/a/sub") == -1);
+
+   client_config_set_cache_enabled(0);
+   unsetenv("AIMEE_API_ENDPOINT");
+   unsetenv("AIMEE_HOME");
+   cli_v1_manifest_reset_for_test();
+   printf("  client_config_cache_invalidation: ok\n");
+}
+
 int main(void)
 {
    printf("cli_http_transport:\n");
@@ -506,6 +561,7 @@ int main(void)
    test_manifest_concurrent_first_fetch();
    test_manifest_cache_sync_probe_skips_live_refresh();
    test_pathid_skips_leading_flags();
+   test_client_config_cache_invalidation();
    test_v1_route_map();
    test_served_dispatch();
    test_served_marshal();

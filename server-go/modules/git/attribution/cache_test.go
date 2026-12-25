@@ -171,3 +171,138 @@ func TestCatalogCacheResumesAfterPartialWalkError(t *testing.T) {
 		t.Fatalf("expected resume via since= on attempt 2, got paths: %v", seenPaths)
 	}
 }
+
+func TestCatalogCachePipelinesNextPageWhileRejectedPRInFlight(t *testing.T) {
+	t.Parallel()
+	baseSHA := strings.Repeat("1", 40)
+	badSHA := strings.Repeat("2", 40)
+	goodSHA := strings.Repeat("3", 40)
+	cache := NewCatalogCache()
+	page2Fetched := make(chan struct{})
+
+	listFn := func(ctx context.Context, path string) ([]byte, string, error) {
+		if path == incrementalCatalogPath {
+			issues := []map[string]any{
+				{
+					"number":                   20,
+					"title":                    "Bad PR on page 1",
+					"body":                     "Co-Authored-By: Claude <noreply@anthropic.com>",
+					"performed_via_github_app": nil,
+					"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/20"},
+					"updated_at":               "2026-12-10T10:00:00Z",
+				},
+			}
+			raw, _ := json.Marshal(issues)
+			return raw, `<https://api.github.com/repos/o/r/issues?after=p2>; rel="next"`, nil
+		}
+		if strings.HasSuffix(path, "&after=p2") {
+			close(page2Fetched)
+			issues := []map[string]any{
+				{
+					"number":                   21,
+					"title":                    "Clean PR on page 2",
+					"body":                     "ok",
+					"performed_via_github_app": nil,
+					"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/21"},
+					"updated_at":               "2026-12-10T10:05:00Z",
+				},
+			}
+			raw, _ := json.Marshal(issues)
+			return raw, "", nil
+		}
+		return nil, "", fmt.Errorf("unexpected list path: %s", path)
+	}
+
+	getFn := func(ctx context.Context, path string) ([]byte, error) {
+		switch path {
+		case "pulls/20":
+			// Block until page 2 is fetched — proves page fetches are not
+			// serialized behind page 1's rejected-PR evidence reads.
+			<-page2Fetched
+			return json.Marshal(map[string]any{
+				"number":           20,
+				"commits":          1,
+				"merge_commit_sha": nil,
+				"base":             map[string]any{"sha": baseSHA},
+				"head":             map[string]any{"sha": badSHA},
+			})
+		case fmt.Sprintf("compare/%s...%s?per_page=100&page=1", baseSHA, badSHA):
+			return json.Marshal(map[string]any{
+				"total_commits": 1,
+				"commits":       []map[string]any{{"sha": badSHA}},
+			})
+		default:
+			return nil, fmt.Errorf("unexpected GET %s", path)
+		}
+	}
+
+	c := Checker{Repository: "o/r", List: listFn, Get: getFn, Cache: cache}
+	if err := c.catalog(context.Background(), map[string]bool{goodSHA: true}); err != nil {
+		t.Fatalf("pipelined catalog walk failed: %v", err)
+	}
+	wm, rejected := cache.snapshot("o/r")
+	if wm.UTC().Format("2006-01-02T15:04:05Z") != "2026-12-10T10:05:00Z" || rejected[20] == nil {
+		t.Fatalf("expected watermark=10:05:00Z and rejected[20], got wm=%v rejected=%v", wm, rejected)
+	}
+}
+
+func TestCatalogCacheDoesNotCheckpointPastFailedPage(t *testing.T) {
+	t.Parallel()
+	goodSHA := strings.Repeat("4", 40)
+	cache := NewCatalogCache()
+
+	listFn := func(ctx context.Context, path string) ([]byte, string, error) {
+		switch {
+		case path == incrementalCatalogPath:
+			raw, _ := json.Marshal([]map[string]any{
+				{
+					"number":                   30,
+					"title":                    "Clean page 1",
+					"body":                     "ok",
+					"performed_via_github_app": nil,
+					"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/30"},
+					"updated_at":               "2026-12-10T09:00:00Z",
+				},
+			})
+			return raw, `<https://api.github.com/repos/o/r/issues?after=p2>; rel="next"`, nil
+		case strings.HasSuffix(path, "&after=p2"):
+			raw, _ := json.Marshal([]map[string]any{
+				{
+					"number":                   31,
+					"title":                    "Bad page 2",
+					"body":                     "Co-Authored-By: Claude <noreply@anthropic.com>",
+					"performed_via_github_app": nil,
+					"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/31"},
+					"updated_at":               "2026-12-10T09:30:00Z",
+				},
+			})
+			return raw, `<https://api.github.com/repos/o/r/issues?after=p3>; rel="next"`, nil
+		case strings.HasSuffix(path, "&after=p3"):
+			raw, _ := json.Marshal([]map[string]any{
+				{
+					"number":                   32,
+					"title":                    "Clean page 3",
+					"body":                     "ok",
+					"performed_via_github_app": nil,
+					"pull_request":             map[string]any{"url": "https://api.github.com/repos/o/r/pulls/32"},
+					"updated_at":               "2026-12-10T10:00:00Z",
+				},
+			})
+			return raw, "", nil
+		default:
+			return nil, "", fmt.Errorf("unexpected path: %s", path)
+		}
+	}
+	getFn := func(ctx context.Context, path string) ([]byte, error) {
+		return nil, &ExecutionError{Code: "api_read", Message: "transient pull read failure"}
+	}
+
+	c := Checker{Repository: "o/r", List: listFn, Get: getFn, Cache: cache}
+	if err := c.catalog(context.Background(), map[string]bool{goodSHA: true}); err == nil {
+		t.Fatal("expected error from page 2 pull fetch failure")
+	}
+	wm, _ := cache.snapshot("o/r")
+	if got := wm.UTC().Format("2006-01-02T15:04:05Z"); got != "2026-12-10T09:00:00Z" {
+		t.Fatalf("watermark advanced past failed page 2: got %s, want 2026-12-10T09:00:00Z", got)
+	}
+}

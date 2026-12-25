@@ -1877,6 +1877,13 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
    return cli_v1_dispatch_impl(req, timeout_ms, 1);
 }
 
+static void (*g_cli_cache_invalidator)(const char *method);
+
+void cli_v1_set_cache_invalidator(void (*fn)(const char *method))
+{
+   g_cli_cache_invalidator = fn;
+}
+
 cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms)
 {
    return cli_v1_dispatch_impl(req, timeout_ms, 0);
@@ -1996,6 +2003,9 @@ static int cli_v1_finish_response(const cli_v1_route_t *route, cJSON *resp, int 
       if (!cJSON_IsTrue(passed))
          exit_rc = 1;
    }
+
+   if (exit_rc == 0 && g_cli_cache_invalidator)
+      g_cli_cache_invalidator(route->method);
 
    if (!effective_json_output && strcmp(route->method, "delegate") == 0)
    {

@@ -996,6 +996,7 @@ static int client_failopen_subagent_deny(const char *phase, const char *tool_nam
  * exit 0 with no output; deny = permissionDecision:deny (JSON clients) or exit 2. */
 static int handle_subagent_guard(void)
 {
+   client_config_set_cache_enabled(1);
    char *stdin_data = read_stdin();
    cJSON *json = stdin_data ? cJSON_Parse(stdin_data) : NULL;
    const char *tool_name = "";
@@ -1988,6 +1989,7 @@ int main(int argc, char **argv)
 #ifdef SIGPIPE
    signal(SIGPIPE, SIG_IGN); /* not defined on Windows; sockets there don't raise it */
 #endif
+   cli_v1_set_cache_invalidator(client_config_invalidate_for_method);
 
    /* A model-owned child may only use its retained host capability. Dispatch
     * before profile/remote files, integrations, local hooks or workspace upload. */

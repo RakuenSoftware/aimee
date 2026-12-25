@@ -31,7 +31,7 @@ void client_config_set_cache_enabled(int enabled)
 }
 
 #if !defined(_WIN32) && !defined(_WIN64)
-#define CLIENT_CONFIG_CACHE_TTL_SECS 60
+#define CLIENT_CONFIG_CACHE_TTL_SECS 300
 
 static int client_cache_ttl_secs(void)
 {
@@ -129,6 +129,30 @@ static void client_cache_invalidate(const char *prefix)
       (void)unlink(path);
 }
 #endif
+
+void client_config_invalidate_cache(void)
+{
+#if !defined(_WIN32) && !defined(_WIN64)
+   client_cache_invalidate("cli-config-cache");
+#endif
+}
+
+void client_config_invalidate_workspaces_cache(void)
+{
+#if !defined(_WIN32) && !defined(_WIN64)
+   client_cache_invalidate("cli-workspaces-cache");
+#endif
+}
+
+void client_config_invalidate_for_method(const char *method)
+{
+   if (!method)
+      return;
+   if (strcmp(method, "workspace.add") == 0 || strcmp(method, "workspace.remove") == 0)
+      client_config_invalidate_workspaces_cache();
+   else if (strcmp(method, "config.set") == 0)
+      client_config_invalidate_cache();
+}
 
 void client_config_set_provider(cJSON *(*provider)(const char *key))
 {
