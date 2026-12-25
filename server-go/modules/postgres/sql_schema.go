@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

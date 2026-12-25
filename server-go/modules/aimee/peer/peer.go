@@ -74,13 +74,6 @@ import (
 	"unicode/utf8"
 )
 
-	"sort"
-	"strings"
-	"sync"
-	"time"
-	"unicode/utf8"
-)
-
 // Bounds. These are the ping-pong and context-bloat defences; they are the
 // reason a runaway exchange between two agents cannot consume the appliance.
 const (
