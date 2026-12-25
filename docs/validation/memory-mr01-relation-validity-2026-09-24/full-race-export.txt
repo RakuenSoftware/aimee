@@ -1,6 +1,0 @@
-ok  	github.com/JBailes/aimee/server-go/modules/memory	285.406s
-.
-----------------------------------------------------------------------
-Ran 1 test in 5.310s
-
-OK

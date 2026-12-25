@@ -5,13 +5,13 @@ remains independent of application version **1.0.1**. There is one file per supp
 each contains that model's adapter, shared-runtime build 5, the pinned GGUF loader and their
 existing verified Ed25519 signatures. No separate plugin release is needed.
 
-| Model | Signed plugin bundle | SHA-256 of bundle |
+| Model | Signed plugin bundle (GitHub Release asset) | SHA-256 of bundle |
 | --- | --- | --- |
-| Gemma4 E2B | [aimee-gemma4-e2b-0.3.3.zip](plugins/aimee-gemma4-e2b-0.3.3.zip) | `9985d496c9c764933f4d27304411546d379a0f9e26d72a9f051b4053230380c7` |
-| Gemma4 E4B | [aimee-gemma4-e4b-0.3.3.zip](plugins/aimee-gemma4-e4b-0.3.3.zip) | `1903807877d9615a67c34786a1f348a45db6cf0fd5fc42f0c3158afc32f6bcc9` |
-| Gemma4 12B | [aimee-gemma4-12b-0.3.3.zip](plugins/aimee-gemma4-12b-0.3.3.zip) | `79952b1ab9aac6c88b95b66ca6e9b41454a8b2a61ca9ed210c289340700fea73` |
-| Gemma4 26B A4B | [aimee-gemma4-26b-0.3.3.zip](plugins/aimee-gemma4-26b-0.3.3.zip) | `699fc65cff8691dcb6ee3b2c5cc12dd147c4a1404f54f8ddab616affa1b0d68e` |
-| Qwen3.8 27B | [aimee-qwen3-8-27b-0.3.3.zip](plugins/aimee-qwen3-8-27b-0.3.3.zip) | `ee0dd941162728d8d014b71e53f8db727f124beab491582c84c80914f89a18c2` |
+| Gemma4 E2B | `aimee-gemma4-e2b-0.3.3.zip` | `9985d496c9c764933f4d27304411546d379a0f9e26d72a9f051b4053230380c7` |
+| Gemma4 E4B | `aimee-gemma4-e4b-0.3.3.zip` | `1903807877d9615a67c34786a1f348a45db6cf0fd5fc42f0c3158afc32f6bcc9` |
+| Gemma4 12B | `aimee-gemma4-12b-0.3.3.zip` | `79952b1ab9aac6c88b95b66ca6e9b41454a8b2a61ca9ed210c289340700fea73` |
+| Gemma4 26B A4B | `aimee-gemma4-26b-0.3.3.zip` | `699fc65cff8691dcb6ee3b2c5cc12dd147c4a1404f54f8ddab616affa1b0d68e` |
+| Qwen3.8 27B | `aimee-qwen3-8-27b-0.3.3.zip` | `ee0dd941162728d8d014b71e53f8db727f124beab491582c84c80914f89a18c2` |
 
 The ZIP container groups the signed payload; the signatures authenticate its three wheels,
 manifest and checksum file. Wheel bytes are unchanged from the qualified 0.3.3 build. The signed
