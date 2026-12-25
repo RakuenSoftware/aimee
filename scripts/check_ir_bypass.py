@@ -241,8 +241,8 @@ RULES = {
 # Only these migrated model consumers join the guard, not Python fixtures,
 # Discord delivery, or the distinct KB/external service clients.
 DISCORD_MODEL_FILES = {
-    "integrations/discord/bridge.py", "integrations/discord/model_client.py",
-    "integrations/discord/model_ir.py", "integrations/discord/workflow_chat.py",
+    "modules/discord/bridge.py", "modules/discord/model_client.py",
+    "modules/discord/model_ir.py", "modules/discord/workflow_chat.py",
 }
 PYTHON_HISTORY_FIELD = re.compile('(?P<quote>["\'])' +
     RULES["native-history-field"].pattern[1:-1] + r"(?P=quote)")

@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 
 async def run(options):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "integrations/discord"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "modules/discord"))
     from conversation_memory import ConversationMemory
     token = options.token_file.read_text().strip() if options.token_file else json.loads((options.lab_root / "resume-private.json").read_text())["kb-supervisor"]["env"]["AIMEE_KB_API_BEARER_TOKEN"] if options.lab_root else ""
     project = f"discord:111111111111111111:{int(time.time_ns())}"

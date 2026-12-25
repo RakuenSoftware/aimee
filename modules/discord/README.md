@@ -34,12 +34,12 @@ access to the intended thread. Do not enable unrelated bot permissions.
 ```sh
 mkdir -p ~/.local/share/aimee-discord ~/.config/aimee-discord
 chmod 700 ~/.local/share/aimee-discord ~/.config/aimee-discord
-cp integrations/discord/{bridge.py,behavior.py,workflow_chat.py,conversation_memory.py,conversation_projection.py,model_ir.py,model_client.py,requirements.txt} \
+cp modules/discord/{bridge.py,behavior.py,workflow_chat.py,conversation_memory.py,conversation_projection.py,model_ir.py,model_client.py,requirements.txt} \
   ~/.local/share/aimee-discord/
 python3 -m venv ~/.local/share/aimee-discord/venv
 ~/.local/share/aimee-discord/venv/bin/python -m pip install \
   -r ~/.local/share/aimee-discord/requirements.txt
-cp integrations/discord/config.example.json ~/.config/aimee-discord/config.json
+cp modules/discord/config.example.json ~/.config/aimee-discord/config.json
 chmod 600 ~/.config/aimee-discord/config.json
 ```
 
@@ -103,7 +103,7 @@ private credentials as below; also set `AIMEE_LLM_VARIANT=e2b`,
 
 ```sh
 scripts/compose-local.sh --env-file ~/.config/aimee-discord/application.env \
-  -f compose.yaml -f integrations/discord/compose.cpu.yaml --profile synthesis up -d
+  -f compose.yaml -f modules/discord/compose.cpu.yaml --profile synthesis up -d
 ```
 
 The override caps inference at ten CPU cores, selects ten generation threads,
@@ -160,8 +160,8 @@ context. The reply model remains the ten-thread, 2048-token CPU E2B instance abo
 Build the bridge and updated memory module from this checkout:
 
 ```sh
-docker build -f integrations/discord/Dockerfile -t aimee-discord-bridge:local .
-docker build -f integrations/discord/Dockerfile.memory -t aimee-discord-memory:local .
+docker build -f modules/discord/Dockerfile -t aimee-discord-bridge:local .
+docker build -f modules/discord/Dockerfile.memory -t aimee-discord-memory:local .
 ```
 
 In the private KB environment file, set `AIMEE_DISCORD_BRIDGE_IMAGE`,
@@ -191,7 +191,7 @@ uses the server’s existing synthesis identity; that identity is not mounted in
 
 ```sh
 scripts/compose-local.sh --env-file ~/.config/aimee-discord/knowledge.env \
-  -f compose.kb.yaml -f integrations/discord/compose.knowledge.cpu.yaml \
+  -f compose.kb.yaml -f modules/discord/compose.knowledge.cpu.yaml \
   --profile synthesis up -d
 ```
 
@@ -290,7 +290,7 @@ repository root on a host with Docker:
 
 ```sh
 umask 077
-cp integrations/discord/application.env.example ~/.config/aimee-discord/application.env
+cp modules/discord/application.env.example ~/.config/aimee-discord/application.env
 for role in ADMIN MIGRATOR RUNTIME; do
   printf 'AIMEE_STORE_%s_PASSWORD=%s\n' "$role" "$(openssl rand -hex 32)" \
     >> ~/.config/aimee-discord/application.env
@@ -319,7 +319,7 @@ and writes a new private configuration and model API key. It does not download w
 an identity, start inference or overwrite an existing serving configuration.
 
 ```sh
-~/.local/share/aimee-discord/venv/bin/python integrations/discord/prepare_e2b.py \
+~/.local/share/aimee-discord/venv/bin/python modules/discord/prepare_e2b.py \
   --model /absolute/path/to/gemma4-e2b-model \
   --gguf /absolute/path/to/gemma-4-E2B-it-UD-Q4_K_XL.gguf \
   --output ~/.config/aimee-discord \
@@ -357,7 +357,7 @@ webhook traffic and incoming WFE runner callbacks remain separate protocols.
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp integrations/discord/aimee-discord.service ~/.config/systemd/user/
+cp modules/discord/aimee-discord.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 # After Aimee and its configured model are ready:
 systemctl --user start aimee-discord.service
@@ -377,8 +377,8 @@ are logged as metadata, without message content. The bridge does not receive att
 
 ```sh
 python3 -m venv .venv-discord
-.venv-discord/bin/python -m pip install -r integrations/discord/requirements.txt
-.venv-discord/bin/python -m unittest discover -s integrations/discord -v
+.venv-discord/bin/python -m pip install -r modules/discord/requirements.txt
+.venv-discord/bin/python -m unittest discover -s modules/discord -v
 ```
 
 Set `AIMEE_TEST_CLIENT_LIBRARY` to the compiled `libaimee-client.so` to run the
@@ -465,7 +465,7 @@ synchronous factual extraction. Source guard checks continue to cover delivery.
 Run the adapter, projection, thin-client and worker regressions with:
 
 ```sh
-python -m unittest discover -s integrations/discord -v
+python -m unittest discover -s modules/discord -v
 ```
 
 The disposable guest probe `scripts/validation/memory/lxc/bridge-profile-probe.py`
