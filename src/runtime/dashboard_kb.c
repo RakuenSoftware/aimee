@@ -20,7 +20,7 @@
 #include "modules/kb/c/decision_log.h"
 #include "dashboard.h"
 #include "lifecycle.h"
-#include "headers/memory.h"
+#include "memory.h"
 
 #include <ctype.h>
 #include <stdio.h>

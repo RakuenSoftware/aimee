@@ -36,14 +36,14 @@ event bus:
   - `src/modules/delegates/delegate_credential_retry.c`
   - `src/modules/kb/c/vault_pg.c`
 - **Server and KB daemon files calling `vault_service_*` / `vault_store_*` directly:**
-  - Server: `src/server/server_vault.c`, `src/server/server_vault_bootstrap.c`,
-    `src/server/gemini_headless.c`, `src/server/ingress_preinject.c`, `src/server/oauth_tokens.c`,
-    `src/server/pki.c`, `src/server/server_agent.c`, `src/server/server_cli_oauth.c`,
-    `src/server/server_http_routes.c`, `src/server/server_http_routes_git.c`,
-    `src/server/vault_audit_bridge.c`
+  - Server: `src/server/vault/server_vault.c`, `src/server/vault/server_vault_bootstrap.c`,
+    `src/cli_runners/gemini_headless.c`, `src/server/ingress_preinject.c`, `src/server/auth/oauth_tokens.c`,
+    `src/kb/auth/pki.c`, `src/server/server_agent.c`, `src/cli_runners/server_cli_oauth.c`,
+    `src/server/server_http_routes.c`, `src/server/http/server_http_routes_git.c`,
+    `src/server/vault/vault_audit_bridge.c`
   - KB: `src/kb/kb_main.c`, `src/kb/enroll.c`, `src/kb/http/kb_http_identity_login.c`,
-    `src/kb/kb_vault_rotation_worker.c`
-- **Offline exception (intentional):** `src/kb/kb_mgmt_status_provision_main.c` is an offline,
+    `src/kb/vault/kb_vault_rotation_worker.c`
+- **Offline exception (intentional):** `src/kb/management/kb_mgmt_status_provision_main.c` is an offline,
   owner-only bootstrap tool deliberately absent from `all`, install targets, runtime images, and
   ordinary `aimee-kb` linkage (enforced by `test_build_integrity.sh`). It runs with no daemon and
   therefore no bus; it keeps direct store access, and the runtime invariant is unaffected.

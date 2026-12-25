@@ -7,7 +7,7 @@
 ## Delivered baseline
 
 - `scripts/gen-v1-route-descriptor.py` extracts `docs/gen/v1-route-descriptor.json` from `g_v1_routes[]` in `src/server/server_http_routes.c`, guarded by `docs-gen-check` in `make lint`.
-- The thin client no longer carries a generated static route table: it fetches the live `/v1` route map at runtime from `GET /v1/cli/manifest` (`src/cli_v1_routes_d.c`, `src/server/server_http_config_routes.c`). `scripts/gen-cli-v1-routes.py` now acts as an extractor for `scripts/check-cli-v1-routes.py` against `docs/gen/v1-route-descriptor.json`.
+- The thin client no longer carries a generated static route table: it fetches the live `/v1` route map at runtime from `GET /v1/cli/manifest` (`src/cli/cli_v1_routes_d.c`, `src/server/http/server_http_config_routes.c`). `scripts/gen-cli-v1-routes.py` now acts as an extractor for `scripts/check-cli-v1-routes.py` against `docs/gen/v1-route-descriptor.json`.
 - `scripts/check-v1-route-order.py` validates route ordering invariants.
 
 ## Current gaps and remaining work

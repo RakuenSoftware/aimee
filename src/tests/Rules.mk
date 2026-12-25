@@ -173,11 +173,11 @@ $(TESTPREFIX)/unit-test-http-response-framing: $(OBJDIR)/tests/support/log_stub.
     $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB)
 	$(TESTLINK) -o $@ $^ $(L_HTTP)
 
-TEST_CORE_OBJS = $(OBJDIR)/tests/support/providers_module_stub.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/cli/client_config.o $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/interaction_event_names.o \
+TEST_CORE_OBJS = $(OBJDIR)/tests/support/providers_module_stub.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/cli/client_config.o $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/runtime/interaction_event_names.o \
                  $(OBJDIR)/platform_random.o $(PLATFORM_BASIC_OBJS) \
                  $(OBJDIR)/aimee_home.o $(OBJDIR)/shared/kb_paths.o \
-                 $(OBJDIR)/log.o $(OBJDIR)/shutdown_forensics.o $(OBJDIR)/cJSON.o $(OBJDIR)/report_enrichment.o $(OBJDIR)/wire_fence.o $(OBJDIR)/slop_detect.o $(OBJDIR)/proxy_bootstrap.o \
-                 $(OBJDIR)/json_fluent.o $(OBJDIR)/integrity_gate.o $(OBJDIR)/integrity_ingress.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/tests/support/obs_durable_stub.o $(OBJDIR)/modules/vault/runtime_secret.o
+                 $(OBJDIR)/log.o $(OBJDIR)/shutdown_forensics.o $(OBJDIR)/cJSON.o $(OBJDIR)/render/report_enrichment.o $(OBJDIR)/wire_fence.o $(OBJDIR)/lib/slop_detect.o $(OBJDIR)/proxy_bootstrap.o \
+                 $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/integrity_gate.o $(OBJDIR)/integrity_ingress.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/tests/support/obs_durable_stub.o $(OBJDIR)/modules/vault/runtime_secret.o
 TEST_CORE_OBJS +=
 # Extended set for tests that need workspace/worktree/guardrails functions (pulls in agents).
 # The two DB1 domains the daemon stopped linking: their callers reach them over
@@ -189,23 +189,23 @@ TEST_CORE_OBJS +=
 # reads to decide whether a retired source is still linked into the daemon, and
 # a test-only object list there reads exactly like a reverted cutover.
 
-TEST_WORKSPACE_OBJS_EXTRA = $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_session_lookup.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/modules/workspace/workspace_turn.o \
+TEST_WORKSPACE_OBJS_EXTRA = $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_session_lookup.o $(OBJDIR)/runtime/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/modules/workspace/workspace_turn.o \
 $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentials.o $(OBJDIR)/modules/routing/agent_registry.o $(OBJDIR)/modules/routing/routing.o $(OBJDIR)/tests/support/vault_service_stub.o $(OBJDIR)/tests/support/oauth_tokens_stub.o $(OBJDIR)/server/agent/agent_adapter.o $(OBJDIR)/cli/cmd_describe.o \
                              $(OBJDIR)/server/server_memory.o $(OBJDIR)/server/module_stage_adapters.o \
                              $(OBJDIR)/server/agent_runtime.o $(OBJDIR)/server/host_original_text.o $(OBJDIR)/server/agent/agent_result_cache.o $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/server/agent/agent_logging.o $(OBJDIR)/server/request_context.o $(OBJDIR)/server/agent/agent_context_budget.o $(OBJDIR)/prompts.o $(OBJDIR)/cli_runners/provider_cli_adapter.o $(OBJDIR)/cli_runners/cli_codex.o $(OBJDIR)/cli_runners/cli_codex_profile.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/agent/agent_response_projection.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  $(OBJDIR)/cli_runners/cli_claude.o $(OBJDIR)/cli_runners/claude_headless.o $(OBJDIR)/cli_runners/cli_claude_native.o $(OBJDIR)/cli_runners/cli_gemini.o $(OBJDIR)/cli_runners/gemini_headless.o $(OBJDIR)/cli_runners/cli_mistral.o $(OBJDIR)/conversation_context.o $(OBJDIR)/server/provider_catalog.o $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     $(OBJDIR)/server/agent/agent_request_shaping.o $(OBJDIR)/server/agent/agent_policy.o $(OBJDIR)/server/model_sampling.o \
                              $(OBJDIR)/server/agent/agent_tasks.o $(OBJDIR)/modules/benchmarks/agent_eval.o $(OBJDIR)/modules/benchmarks/agent_eval_memory_support.o \
-                             $(OBJDIR)/server/agent/agent_coord.o $(OBJDIR)/server/agent/agent_tools.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/module_json_call.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/server/scripting/script_runner.o $(OBJDIR)/server/scripting/script_rpc.o $(OBJDIR)/server/scripting/script_tool_execution.o $(OBJDIR)/toolset.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/tool_schema_sanitizer.o \
-                             $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
+                             $(OBJDIR)/server/agent/agent_coord.o $(OBJDIR)/server/agent/agent_tools.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/server/scripting/script_runner.o $(OBJDIR)/server/scripting/script_rpc.o $(OBJDIR)/server/scripting/script_tool_execution.o $(OBJDIR)/toolset.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/tool_schema_sanitizer.o \
+                             $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                              $(OBJDIR)/modules/protocols/mcp/mcp_client.o $(OBJDIR)/modules/protocols/mcp/mcp_client_registry.o \
                              $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                              $(OBJDIR)/posix/cli_client.o           $(OBJDIR)/posix/cli_main.o \
 	                             $(OBJDIR)/modules/guardrails/guardrails.o $(OBJDIR)/modules/guardrails/guardrails_orchestrator.o $(OBJDIR)/modules/guardrails/guardrails_action_audit.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/guardrails/guardrails_tdd.o $(OBJDIR)/modules/guardrails/guardrails_semantic.o $(OBJDIR)/modules/guardrails/guardrails_blast_radius.o $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/session_state.o $(OBJDIR)/file_safety.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o \
                              $(OBJDIR)/branch_ownership.o \
-                             $(OBJDIR)/dstr.o $(OBJDIR)/diff.o $(OBJDIR)/anchor_snapshot.o $(OBJDIR)/edit_anchored.o \
-                             $(OBJDIR)/code_outline.o $(OBJDIR)/modules/tools/agent_tools_anchored.o \
+                             $(OBJDIR)/dstr.o $(OBJDIR)/diff.o $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/lib/edit_anchored.o \
+                             $(OBJDIR)/lib/code_outline.o $(OBJDIR)/modules/tools/agent_tools_anchored.o \
                              $(OBJDIR)/server/web_search/web_read.o \
                              $(OBJDIR)/server/web_search/web_search.o \
-                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/rrf.o \
+                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/lib/rrf.o \
                              $(OBJDIR)/server/token_tracker/token_tracker.o \
                              $(OBJDIR)/modules/lsp/lsp_manager.o $(OBJDIR)/modules/lsp/lsp_client.o \
                              $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o \
@@ -242,7 +242,7 @@ TEST_WORKSPACE_OBJS_EXTRA += $(DB1_CLIENT_OBJS) \
     $(OBJDIR)/db1_client/git_ownership.o \
     $(OBJDIR)/db1_client/sessions.o \
     $(OBJDIR)/db1_client/guardrail_state.o \
-    $(OBJDIR)/db1_store_ready.o \
+    $(OBJDIR)/clients/db1_store_ready.o \
     $(OBJDIR)/server/ingress_preinject.o \
     $(OBJDIR)/server/liveness.o \
     $(OBJDIR)/server/middleware.o \
@@ -294,13 +294,13 @@ TEST_FACT_MUTATION_MIN_OBJS = $(OBJDIR)/kb_store/fact_mutation.o $(OBJDIR)/kb_st
                               $(OBJDIR)/modules/workflows/wfe_canonical.o \
                               $(OBJDIR)/aimee_sha256.o
 
-TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/tests/support/memory_migration_stub.o $(OBJDIR)/rel_types.o $(OBJDIR)/agent_job_release.o $(OBJDIR)/delegate_exit_classify.o $(OBJDIR)/diagnose_render.o $(OBJDIR)/clarify_render.o $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/learning/learning_router.o $(OBJDIR)/modules/learning/learning_regret.o $(OBJDIR)/modules/learning/learning_implicit.o $(OBJDIR)/dogfood.o $(OBJDIR)/working_profile.o $(OBJDIR)/integrity_gate.o \
+TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/tests/support/memory_migration_stub.o $(OBJDIR)/rel_types.o $(OBJDIR)/runtime/agent_job_release.o $(OBJDIR)/runtime/delegate_exit_classify.o $(OBJDIR)/render/diagnose_render.o $(OBJDIR)/render/clarify_render.o $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/learning/learning_router.o $(OBJDIR)/modules/learning/learning_regret.o $(OBJDIR)/modules/learning/learning_implicit.o $(OBJDIR)/dogfood.o $(OBJDIR)/runtime/working_profile.o $(OBJDIR)/integrity_gate.o \
                  $(OBJDIR)/kb_store/kb_payload.o $(OBJDIR)/kb_store/vector_index_ops.o $(OBJDIR)/kb_store/code_index_ops.o \
-                 $(OBJDIR)/workflow_learn.o \
+                 $(OBJDIR)/runtime/workflow_learn.o \
                  $(OBJDIR)/index.o $(OBJDIR)/code_index/cochange.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(OBJDIR)/code_index/code_treesitter.o $(OBJDIR)/code_index/code_local_index.o \
-                 $(OBJDIR)/render.o \
-                 $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/kb_store/agent_hints.o $(OBJDIR)/kb_store/agent_outcomes.o $(OBJDIR)/kb_store/anti_patterns.o $(OBJDIR)/kb_store/collab_rules.o $(OBJDIR)/kb_store/curiosity.o $(OBJDIR)/kb_store/decision_log.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/kb_store/entity_edges.o $(OBJDIR)/kb_store/entity_nodes.o $(OBJDIR)/kb_store/code_projection.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/kb_store/feedback.o $(OBJDIR)/kb_store/notes.o $(OBJDIR)/kb_store/rules.o $(OBJDIR)/kb_store/tasks.o $(OBJDIR)/kb_store/tool_registry.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/kb_store/kb_service_backend.o $(OBJDIR)/kb_store/kb_service_backend_ingest.o $(OBJDIR)/kb_store/learning.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/sketch.o $(OBJDIR)/kb_store/pgvec_transport.o $(OBJDIR)/kb_store/kb_vectors.o $(OBJDIR)/kb_store/vector_status.o $(OBJDIR)/kb_store/pgvec_kb_service.o $(OBJDIR)/kb/kb.o $(OBJDIR)/kb/kb_fusion.o $(OBJDIR)/kb/intelligence/kb_neardup.o $(OBJDIR)/sketch.o $(OBJDIR)/approach_store.o \
-                 $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o \
+                 $(OBJDIR)/render/render.o \
+                 $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/kb_store/agent_hints.o $(OBJDIR)/kb_store/agent_outcomes.o $(OBJDIR)/kb_store/anti_patterns.o $(OBJDIR)/kb_store/collab_rules.o $(OBJDIR)/kb_store/curiosity.o $(OBJDIR)/kb_store/decision_log.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/kb_store/entity_edges.o $(OBJDIR)/kb_store/entity_nodes.o $(OBJDIR)/kb_store/code_projection.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/kb_store/feedback.o $(OBJDIR)/kb_store/notes.o $(OBJDIR)/kb_store/rules.o $(OBJDIR)/kb_store/tasks.o $(OBJDIR)/kb_store/tool_registry.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/kb_store/kb_service_backend.o $(OBJDIR)/kb_store/kb_service_backend_ingest.o $(OBJDIR)/kb_store/learning.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/sketch.o $(OBJDIR)/kb_store/pgvec_transport.o $(OBJDIR)/kb_store/kb_vectors.o $(OBJDIR)/kb_store/vector_status.o $(OBJDIR)/kb_store/pgvec_kb_service.o $(OBJDIR)/kb/kb.o $(OBJDIR)/kb/kb_fusion.o $(OBJDIR)/kb/intelligence/kb_neardup.o $(OBJDIR)/lib/sketch.o $(OBJDIR)/approach_store.o \
+                 $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/runtime/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o \
                  $(OBJDIR)/modules/learning/learning_evidence.o $(OBJDIR)/kb_store/learning_synth_ops.o \
                  $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/kb_store/demotion.o $(OBJDIR)/kb_store/calibration.o \
                  $(OBJDIR)/kb_store/feature_rows.o $(OBJDIR)/kb/intelligence/kb_features.o $(OBJDIR)/kb/intelligence/kb_ranker.o $(OBJDIR)/kb/intelligence/kb_detect.o \
@@ -309,7 +309,7 @@ TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/test
                  $(OBJDIR)/kb/intelligence/kb_mdl.o \
                  $(OBJDIR)/server/computer_use.o
 
-TEST_DATA_OBJS += $(DB1_CLIENT_OBJS) $(BUS_TEST_OBJS) $(OBJDIR)/module_json_call.o
+TEST_DATA_OBJS += $(DB1_CLIENT_OBJS) $(BUS_TEST_OBJS) $(OBJDIR)/clients/module_json_call.o
 
 # Same as TEST_DATA_OBJS but with the agent_http_* mock appended. Used by
 # targets that exercise the embedding/vector path without pulling in the
@@ -825,7 +825,7 @@ TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-token-authority-ipc
 TEST_TARGETS += $(TESTPREFIX)/unit-test-kb-mgmt-offline-hardening
 TEST_TARGETS += $(TESTPREFIX)/unit-test-communication
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-proxy-bound
-$(TESTPREFIX)/unit-test-cli-proxy-bound: $(OBJDIR)/tests/test_cli_proxy_bound.o $(OBJDIR)/cli_proxy.o $(CORE_CONNECTION_LIB)
+$(TESTPREFIX)/unit-test-cli-proxy-bound: $(OBJDIR)/tests/test_cli_proxy_bound.o $(OBJDIR)/clients/cli_proxy.o $(CORE_CONNECTION_LIB)
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-server-learning-approaches
@@ -886,7 +886,7 @@ $(TESTPREFIX)/unit-test-server-native-runtime: $(OBJDIR)/tests/test_server_nativ
     $(OBJDIR)/modules/tools/agent_tools_tool_source.o \
     $(OBJDIR)/tests/support/log_stub.o \
     $(OBJDIR)/server/agent/agent_tools.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/agent/agent_source_authority.o $(OBJDIR)/modules/ir/aimee_ir.o \
-    $(OBJDIR)/server/native/server_native_runtime.o $(OBJDIR)/server/native/server_native_cli.o $(OBJDIR)/modules/protocols/mcp/mcp_tools_extended.o $(OBJDIR)/server/native/server_native_history.o $(OBJDIR)/server/native/server_native_tool_admission.o $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/server/native/server_native_tool_source.o $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/cli_proxy.o \
+    $(OBJDIR)/server/native/server_native_runtime.o $(OBJDIR)/server/native/server_native_cli.o $(OBJDIR)/modules/protocols/mcp/mcp_tools_extended.o $(OBJDIR)/server/native/server_native_history.o $(OBJDIR)/server/native/server_native_tool_admission.o $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/server/native/server_native_tool_source.o $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/clients/cli_proxy.o \
     $(OBJDIR)/modules/translation/wire_codec.o \
     $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o \
     $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
@@ -1301,7 +1301,7 @@ $(TESTPREFIX)/unit-test-rules: $(OBJDIR)/tests/test_rules.o $(DB1_TEST_OBJS) $(D
                        $(OBJDIR)/platform_random.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-context-discover: $(OBJDIR)/tests/test_context_discover.o $(OBJDIR)/context_discover.o \
+$(TESTPREFIX)/unit-test-context-discover: $(OBJDIR)/tests/test_context_discover.o $(OBJDIR)/runtime/context_discover.o \
 $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o \
                        $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/platform_random.o $(OBJDIR)/log.o \
                        $(PLATFORM_BASIC_OBJS) $(OBJDIR)/cJSON.o
@@ -1323,7 +1323,7 @@ $(TESTPREFIX)/unit-test-cli-index-bootstrap: $(OBJDIR)/tests/test_cli_index_boot
 $(TESTPREFIX)/unit-test-server-mcp-roundtable: \
                     $(OBJDIR)/tests/test_server_mcp_roundtable.o \
                     $(OBJDIR)/server/mcp/server_mcp_roundtable.o \
-                    $(OBJDIR)/server/mcp/server_mcp_ensemble.o $(OBJDIR)/ensemble_render.o \
+                    $(OBJDIR)/server/mcp/server_mcp_ensemble.o $(OBJDIR)/render/ensemble_render.o \
                     $(OBJDIR)/dstr.o $(OBJDIR)/modules/ir/aimee_ir.o \
                     $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
@@ -1342,7 +1342,7 @@ $(TESTPREFIX)/unit-test-cli-index-worktree: $(OBJDIR)/tests/support/suites/suite
                                   $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o \
                                   $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                                   $(OBJDIR)/cli/cli_client.o $(OBJDIR)/posix/cli_client.o \
-                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o \
+                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o \
                                   $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -1351,7 +1351,7 @@ $(TESTPREFIX)/unit-test-cli-v1-delegate: $(OBJDIR)/tests/test_cli_v1_delegate.o 
                                   $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/posix/platform_random.o \
                                   $(OBJDIR)/modules/workspace/workspace_client_diff.o \
                                   $(OBJDIR)/cJSON.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/posix/util.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o \
-                                  $(OBJDIR)/codex_auth.o $(OBJDIR)/posix/platform_path.o \
+                                  $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/posix/platform_path.o \
                                   $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_client.o \
                                   $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o \
                                   $(CORE_CONNECTION_LIB)
@@ -1364,16 +1364,16 @@ $(TESTPREFIX)/unit-test-workspace-add-noscan: $(OBJDIR)/tests/test_workspace_add
                                   $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o \
                                   $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                                   $(OBJDIR)/cli/cli_client.o $(OBJDIR)/posix/cli_client.o \
-                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o \
+                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o \
                                   $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(OBJDIR)/cli/cli_argspec.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-cli-native-bridge: $(OBJDIR)/tests/test_cli_native_bridge.o $(OBJDIR)/cli_proxy.o \
+$(TESTPREFIX)/unit-test-cli-native-bridge: $(OBJDIR)/tests/test_cli_native_bridge.o $(OBJDIR)/clients/cli_proxy.o \
                                   $(OBJDIR)/server/native/server_native_cli.o $(OBJDIR)/modules/protocols/mcp/mcp_tools_extended.o \
                                   $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o \
                                   $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                                   $(OBJDIR)/cli/cli_client.o $(OBJDIR)/posix/cli_client.o \
-                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o \
+                                  $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o \
                                   $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -1404,7 +1404,7 @@ $(TESTPREFIX)/unit-test-cmd-hooks-scope: $(OBJDIR)/tests/test_cmd_hooks_scope.o 
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-agent-apikey: $(OBJDIR)/tests/support/agent_admission_stub.o $(OBJDIR)/tests/test_agent_apikey.o \
-                     $(OBJDIR)/db1_store_ready.o \
+                     $(OBJDIR)/clients/db1_store_ready.o \
                       $(OBJDIR)/tests/support/role_template_toolset_stub.o \
                       $(OBJDIR)/server/policy/execution_policy_bus.o \
                       $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
@@ -1416,7 +1416,7 @@ $(TESTPREFIX)/unit-test-agent-apikey: $(OBJDIR)/tests/support/agent_admission_st
                       $(OBJDIR)/server/middleware.o $(OBJDIR)/server/liveness.o \
                       $(OBJDIR)/cli_runners/cli_session.o \
                       $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/server/ingress_preinject.o $(OBJDIR)/server/policy/server_governed_action.o $(OBJDIR)/server/otel.o,$(filter-out $(OBJDIR)/role_templates.o,$^)) $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 $(OBJDIR)/tests/test_script_rpc_admission.o: C_FLAGS += -Imodules/execution-policy/include
@@ -1441,9 +1441,9 @@ $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_lang
                            $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/util.o $(OBJDIR)/text.o \
                            $(OBJDIR)/platform_random.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) \
                            $(TEST_DATA_OBJS_MOCK) \
-                           $(OBJDIR)/dogfood.o $(OBJDIR)/working_profile.o \
+                           $(OBJDIR)/dogfood.o $(OBJDIR)/runtime/working_profile.o \
                            $(OBJDIR)/kb/intelligence/kb_mdl.o $(OBJDIR)/kb_store/feature_rows.o \
-                           $(OBJDIR)/render.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+                           $(OBJDIR)/render/render.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # --- New tests ---
@@ -1492,7 +1492,7 @@ $(TESTPREFIX)/unit-test-ir-module-plan: $(OBJDIR)/tests/test_ir_module_plan.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-codex-auth: $(OBJDIR)/tests/test_codex_auth.o \
-                     $(OBJDIR)/codex_auth.o $(OBJDIR)/cJSON.o
+                     $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-attention-guard: $(OBJDIR)/tests/test_attention_guard.o \
@@ -1502,7 +1502,7 @@ $(TESTPREFIX)/unit-test-attention-guard: $(OBJDIR)/tests/test_attention_guard.o 
 
 # THE worktree/branch key (server-side workspace.c). Pure; links only its own TU.
 $(TESTPREFIX)/unit-test-session-worktree-key: $(OBJDIR)/tests/test_session_worktree_key.o \
-                     $(OBJDIR)/session_worktree_key.o
+                     $(OBJDIR)/runtime/session_worktree_key.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # Thin-client session-id rendezvous tests.
@@ -1535,11 +1535,11 @@ $(TESTPREFIX)/unit-test-kb-store-code-audit: $(OBJDIR)/tests/test_kb_store_code_
 $(TESTPREFIX)/unit-test-server-memory-benchmark: \
                      $(OBJDIR)/tests/test_server_memory_benchmark.o \
                      $(OBJDIR)/server/server_memory_benchmark.o \
-                     $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+                     $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-delegate-sandbox-image: $(OBJDIR)/tests/test_delegate_sandbox_image.o \
-                      $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
+                      $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                       $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                       $(OBJDIR)/modules/guardrails/guardrails_tdd.o \
                       $(OBJDIR)/harness_memory_common.o $(TEST_CORE_OBJS)
@@ -1601,7 +1601,7 @@ $(TESTPREFIX)/unit-test-gateway-mutate: $(OBJDIR)/tests/test_gateway_mutate.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm -lpthread
 
 $(TESTPREFIX)/unit-test-gateway-mutate-wire: $(OBJDIR)/tests/test_gateway_mutate_wire.o \
-                     $(OBJDIR)/modules/economizer/gateway_mutate_wire.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/economizer/gateway_mutate.o \
+                     $(OBJDIR)/modules/economizer/gateway_mutate_wire.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/economizer/gateway_mutate.o \
                      $(BUS_TEST_OBJS) \
                      $(OBJDIR)/server/msg_session_key.o \
                      $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/session/session_compact.o $(OBJDIR)/server/rounds_to_resume.o \
@@ -1669,11 +1669,11 @@ $(TESTPREFIX)/unit-test-server-session-pools: $(OBJDIR)/tests/test_server_sessio
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-presence: $(OBJDIR)/tests/test_presence.o \
-	                               $(OBJDIR)/server/presence.o $(OBJDIR)/delivery_target.o
+	                               $(OBJDIR)/server/presence.o $(OBJDIR)/runtime/delivery_target.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-turn-registry: $(OBJDIR)/tests/test_turn_registry.o \
-                                       $(OBJDIR)/server/server_session.o $(OBJDIR)/json_fluent.o \
+                                       $(OBJDIR)/server/server_session.o $(OBJDIR)/lib/json_fluent.o \
                                        $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
 	                               $(OBJDIR)/server/turn_registry.o \
 	                               $(OBJDIR)/core/turn_integrity/turn_integrity.o \
@@ -1694,8 +1694,8 @@ $(TESTPREFIX)/unit-test-cli-provider: $(OBJDIR)/tests/test_cli_provider.o $(OBJD
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-dashboard: $(OBJDIR)/tests/test_dashboard.o \
-                          $(OBJDIR)/dashboard_kb.o $(OBJDIR)/server/dashboard_server.o $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o \
-                          $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes_f.o \
+                          $(OBJDIR)/runtime/dashboard_kb.o $(OBJDIR)/server/dashboard_server.o $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o \
+                          $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                           $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/kb_store/decision_log.o $(OBJDIR)/kb_store/kb_audit_worm.o \
                           $(CONFIG_CLIENT_TEST_OBJS) \
 $(OBJDIR)/yaml.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o \
@@ -1732,8 +1732,8 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/session/server_session_cap
 $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_server_dispatch.o $(OBJDIR)/tests/support/module_bus_stub.o $(filter-out $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/conversation.o,$(DB1_CLIENT_OBJS)) $(OBJDIR)/server/server.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/server/server_seed_config.o $(OBJDIR)/server/server_api_status.o $(OBJDIR)/server/server_provider.o $(OBJDIR)/server/agent/agent_adapter.o $(OBJDIR)/server/server_insights.o $(OBJDIR)/server/policy/server_eval.o \
 	$(OBJDIR)/server/policy/s2_native_gate_hook.o $(OBJDIR)/modules/workflows/wfe_native_gate.o $(OBJDIR)/modules/workflows/wfe_externalization.o $(OBJDIR)/modules/workflows/tool_egress.o \
  $(OBJDIR)/modules/workflows/wfe_enforce.o \
-	$(OBJDIR)/wfe_store_lists.o \
- $(OBJDIR)/harness_memory_common.o $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
+	$(OBJDIR)/clients/wfe_store_lists.o \
+ $(OBJDIR)/harness_memory_common.o $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
  $(OBJDIR)/harness_memory_scope.o $(OBJDIR)/harness_memory_audit.o \
  $(OBJDIR)/server/server_config.o \
  $(OBJDIR)/tests/support/skill_jobs_stub.o \
@@ -1755,7 +1755,7 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDI
  $(OBJDIR)/platform_random.o \
  $(OBJDIR)/linux/secret_store.o $(OBJDIR)/posix/util.o \
  $(OBJDIR)/text.o \
- $(OBJDIR)/json_fluent.o
+ $(OBJDIR)/lib/json_fluent.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 unit-test-server-dispatch: $(TESTPREFIX)/unit-test-server-dispatch
@@ -1767,7 +1767,7 @@ $(TESTPREFIX)/unit-test-server-error-kind: $(OBJDIR)/tests/test_server_error_kin
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-code-index-batch: $(OBJDIR)/tests/test_server_code_index_batch.o \
-	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+	                                 $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-client-index-remote: $(OBJDIR)/tests/test_kb_client_index_remote.o \
@@ -1778,12 +1778,12 @@ $(TESTPREFIX)/unit-test-kb-client-index-remote: $(OBJDIR)/tests/test_kb_client_i
 	                                 $(OBJDIR)/kb/http/kb_http_code_graphfb.o \
 	                                 $(OBJDIR)/tests/support/log_stub.o \
 	                                 $(OBJDIR)/modules/kb_client/kb_client_index_parse.o \
-	                                 $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+	                                 $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-index-investigate-status: $(OBJDIR)/tests/test_index_investigate_status.o \
 	                                  $(OBJDIR)/server/state/server_state_index.o \
-	                                  $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o \
+	                                  $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o \
 	                                  $(OBJDIR)/tests/support/log_stub.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -1793,7 +1793,7 @@ $(TESTPREFIX)/unit-test-kb-client-search: $(OBJDIR)/tests/test_kb_client_search.
 	                                  $(OBJDIR)/modules/kb_client/kb_client_code_graph.o \
 	                                  $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o \
 	                                  $(OBJDIR)/modules/kb_client/kb_client_index_parse.o \
-	                                  $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o $(OBJDIR)/posix/cli_client.o \
+	                                  $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o $(OBJDIR)/posix/cli_client.o \
 	                                  $(OBJDIR)/tests/support/mock_agent_http.o \
 	                                  $(OBJDIR)/aimee_home.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cJSON.o \
 	                                  $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/log_stub.o
@@ -1808,7 +1808,7 @@ $(TESTPREFIX)/unit-test-kb-client-memory: $(OBJDIR)/tests/test_kb_client_memory.
 	                                  $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o \
 	                                  $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o \
 	                                  $(OBJDIR)/modules/kb_client/kb_client_index_parse.o \
-	                                  $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o $(OBJDIR)/posix/cli_client.o \
+	                                  $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o $(OBJDIR)/posix/cli_client.o \
 	                                  $(OBJDIR)/tests/support/mock_agent_http.o \
 	                                  $(OBJDIR)/aimee_home.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cJSON.o \
 	                                  $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/log_stub.o
@@ -1850,7 +1850,7 @@ $(TESTPREFIX)/unit-test-wfe-manager-blocks: $(OBJDIR)/tests/test_wfe_manager_blo
 
 $(TESTPREFIX)/unit-test-web-search-fusion: $(OBJDIR)/tests/test_web_search_fusion.o \
                                     $(OBJDIR)/server/web_search/web_search.o \
-                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/rrf.o \
+                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/lib/rrf.o \
                                     $(OBJDIR)/server/web_search/web_read.o \
                                     $(OBJDIR)/dstr.o $(OBJDIR)/util.o $(OBJDIR)/log.o \
                                     $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o
@@ -1860,9 +1860,9 @@ $(TESTPREFIX)/unit-test-web-search-fuse: $(OBJDIR)/tests/test_web_search_fuse.o 
                                     $(OBJDIR)/server/web_search/web_search_fuse.o \
                                     $(OBJDIR)/server/web_search/web_search.o \
                                     $(OBJDIR)/server/web_search/web_read.o \
-                                    $(OBJDIR)/rrf.o \
+                                    $(OBJDIR)/lib/rrf.o \
                                           $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
@@ -1907,7 +1907,7 @@ $(TESTPREFIX)/unit-test-wfe-router: $(OBJDIR)/tests/test_wfe_router.o \
 # S4 autonomous-parity routing policy (pure; no engine/DB deps).
 $(TESTPREFIX)/unit-test-wfe-autonomous-route: $(OBJDIR)/tests/test_wfe_autonomous_route.o \
                                     $(OBJDIR)/modules/workflows/wfe_autonomous_route.o \
-                                    $(OBJDIR)/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -1920,7 +1920,7 @@ $(TESTPREFIX)/unit-test-git-pr-stage: $(OBJDIR)/tests/test_git_pr_stage.o \
                                     $(OBJDIR)/modules/git/git_pr_api.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                                    $(OBJDIR)/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
@@ -1929,7 +1929,7 @@ $(TESTPREFIX)/unit-test-git-pr-failures-log: $(OBJDIR)/tests/test_git_pr_failure
                                     $(OBJDIR)/modules/git/git_pr_api.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                                    $(OBJDIR)/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
@@ -1993,7 +1993,7 @@ $(TESTPREFIX)/unit-test-kb-http-client: $(OBJDIR)/tests/test_kb_http_client.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-bedrock-live: $(OBJDIR)/tests/test_kb_bedrock_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(OBJDIR)/modules/translation/aimee_backend_bedrock.o \
                               $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/ir/aimee_ir.o \
@@ -2013,7 +2013,7 @@ $(TESTPREFIX)/unit-test-kb-mgmt-endpoint: $(OBJDIR)/tests/support/suites/suite_d
 $(TESTPREFIX)/unit-test-server-mgmt-status: $(OBJDIR)/tests/test_server_mgmt_status.o \
                                             $(OBJDIR)/server/mgmt/server_mgmt_status.o \
                                                                   $(OBJDIR)/cJSON.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OURO_RING_LIB)
@@ -2042,7 +2042,7 @@ $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
-                           $(OBJDIR)/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
+                           $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
                            $(OBJDIR)/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lcrypto $(PQ_LIB)
@@ -2085,7 +2085,7 @@ $(TESTPREFIX)/unit-test-server-write-tier-db1: \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
-                           $(OBJDIR)/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
+                           $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
                            $(OBJDIR)/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
@@ -2344,7 +2344,7 @@ $(TESTPREFIX)/unit-test-cmd-core: $(OBJDIR)/tests/test_cmd_core.o $(TEST_DATA_OB
                          $(OBJDIR)/cli/cmd_init.o \
                          $(OBJDIR)/modules/git/mcp_git_query.o $(OBJDIR)/tests/support/git_cred_inject_stub.o $(OBJDIR)/modules/git/forge_credentials.o $(OBJDIR)/modules/git/git_host_resolve.o $(OBJDIR)/modules/git/mcp_git_write.o $(OBJDIR)/modules/git/mcp_git_integrate.o \
                          $(OBJDIR)/modules/git/mcp_git_branch.o $(OBJDIR)/modules/git/mcp_git_pr.o $(OBJDIR)/tests/support/git_pr_api_stub.o $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 # Restored, with test_agent_delegate_root.c which shares the binary. 826 + 103
@@ -2368,7 +2368,7 @@ $(TESTPREFIX)/unit-test-agent: $(OBJDIR)/tests/test_agent_mcp_permissions.o $(OB
 $(TESTPREFIX)/unit-test-agent: $(OBJDIR)/modules/delegates/delegate_routing.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/command_registry.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/module_commands.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/tests/test_agent.o $(OBJDIR)/tests/test_agent_caps.o \
                       $(OBJDIR)/core/turn_integrity/turn_integrity.o \
                       $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/tests/support/store_module_fixture.o $(DB1_CLIENT_OBJS) \
-                     $(OBJDIR)/db1_store_ready.o \
+                     $(OBJDIR)/clients/db1_store_ready.o \
                       $(OBJDIR)/tests/support/delegate_role_seam_stub.o \
                       $(OBJDIR)/tests/support/role_template_toolset_stub.o \
                       $(OBJDIR)/server/policy/execution_policy_bus.o \
@@ -2419,13 +2419,13 @@ $(TESTPREFIX)/unit-test-git-verify-select: $(OBJDIR)/tests/support/suites/suite_
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-trajectory-batch: $(OBJDIR)/tests/test_trajectory_batch.o \
-                               $(OBJDIR)/trajectory_batch.o $(OBJDIR)/trajectory_export.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o \
+                               $(OBJDIR)/trajectory_batch.o $(OBJDIR)/runtime/trajectory_export.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o \
                                $(CONFIG_CLIENT_TEST_OBJS) \
 \
 \
                                $(OBJDIR)/log.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/yaml.o $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o \
-                               $(PLATFORM_BASIC_OBJS) $(OBJDIR)/interaction_event_names.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/module_runtime_fixture.o \
+                               $(PLATFORM_BASIC_OBJS) $(OBJDIR)/runtime/interaction_event_names.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/module_runtime_fixture.o \
                            $(OURO_RING_LIB) \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
@@ -2460,7 +2460,7 @@ $(TESTPREFIX)/unit-test-kb-graph: $(OBJDIR)/tests/test_kb_graph.o \
 	$(TESTLINK) -o $@ $^ $(L_CORE)
 
 # Reciprocal Rank Fusion core (§5 hybrid retrieval scoring model). Pure: no DB.
-$(TESTPREFIX)/unit-test-kb-rrf: $(OBJDIR)/tests/support/suites/suite_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf_purity.o $(OBJDIR)/rrf.o
+$(TESTPREFIX)/unit-test-kb-rrf: $(OBJDIR)/tests/support/suites/suite_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf_purity.o $(OBJDIR)/lib/rrf.o
 	$(TESTLINK) -o $@ $^ $(L_CORE) -lm
 
 # Graph analytics: degree-centrality hub ranking (§4). Pure: no DB.
@@ -2516,7 +2516,7 @@ $(TESTPREFIX)/unit-test-module-json-call: $(OBJDIR)/tests/test_module_json_call.
                                         $(OBJDIR)/config_client_contract.o \
                                         $(OBJDIR)/server/module_stage_adapters.o \
                                         $(OBJDIR)/module_commands.o \
-                                        $(OBJDIR)/module_json_call.o \
+                                        $(OBJDIR)/clients/module_json_call.o \
                                         $(OBJDIR)/cJSON.o $(OURO_RING_LIB)
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
@@ -2535,14 +2535,14 @@ unit-test-delegate-egress-adapter: $(TESTPREFIX)/unit-test-delegate-egress-adapt
 $(TESTPREFIX)/unit-test-economizer-module-client: \
                                         $(OBJDIR)/tests/test_economizer_module_client.o \
                                         $(OBJDIR)/modules/economizer/economizer_module_client.o \
-                                        $(OBJDIR)/module_json_call.o $(OBJDIR)/cJSON.o
+                                        $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
 unit-test-economizer-module-client: $(TESTPREFIX)/unit-test-economizer-module-client
 	$<
 
 $(TESTPREFIX)/unit-test-sandbox-learned-observe: $(OBJDIR)/tests/test_sandbox_learned_observe.o \
-                                        $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/module_json_call.o \
+                                        $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o \
                                         $(OBJDIR)/modules/guardrails/guardrails_tdd.o \
                                         $(OBJDIR)/util.o \
                                         $(OBJDIR)/cJSON.o
@@ -2560,7 +2560,7 @@ unit-test-module-runtime: $(TESTPREFIX)/unit-test-module-runtime
 $(TESTPREFIX)/unit-test-server-prospective: $(OBJDIR)/tests/test_server_prospective.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-server-memory-get: $(OBJDIR)/tests/test_server_memory_get.o $(OBJDIR)/server/server_memory.o $(OBJDIR)/server/server_memory_review.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-server-memory-get: $(OBJDIR)/tests/test_server_memory_get.o $(OBJDIR)/server/server_memory.o $(OBJDIR)/server/server_memory_review.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm -lcrypto
 
 $(TESTPREFIX)/unit-test-chatlog-synth: $(OBJDIR)/tests/test_chatlog_synth.o $(OBJDIR)/server/server_chatlog_synth.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/vendor/cJSON.o
@@ -2656,7 +2656,7 @@ $(TESTPREFIX)/unit-test-git-verify-state-bus: $(OBJDIR)/modules/ir/aimee_ir.o $(
                                            $(OBJDIR)/modules/git/git_verify_ops.o \
                                            $(OBJDIR)/modules/git/git_verify_select.o \
                                            $(OBJDIR)/modules/git/git_verify_step.o \
-                                           $(OBJDIR)/module_json_call.o $(OBJDIR)/cJSON.o \
+                                           $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o \
                                            $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread
 
@@ -2734,7 +2734,7 @@ $(TESTPREFIX)/unit-test-bus-audit-durability: $(OBJDIR)/tests/support/suites/sui
 $(OBJDIR)/tests/test_obs_bus_module_concurrency.o: modules/audit/obs_bus.c
 
 $(TESTPREFIX)/unit-test-obs-bus-module-concurrency: $(OBJDIR)/tests/test_obs_bus_module_concurrency.o \
-                                              $(OBJDIR)/module_commands.o $(OBJDIR)/module_json_call.o $(OBJDIR)/command_registry.o $(OBJDIR)/modules/ir/aimee_ir.o \
+                                              $(OBJDIR)/module_commands.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/command_registry.o $(OBJDIR)/modules/ir/aimee_ir.o \
                                               $(filter-out $(OBJDIR)/modules/audit/obs_bus.o,$(OBS_BUS_LINK_OBJS)) \
                                               $(OBJDIR)/modules/audit/audit_ledger.o \
                                               $(OBJDIR)/aimee_home.o \
@@ -2895,7 +2895,7 @@ $(TESTPREFIX)/unit-test-bus-shutdown-race: $(OBJDIR)/tests/test_bus_shutdown_rac
                                            $(OBJDIR)/modules/audit/audit_ledger.o \
                                            $(OBJDIR)/aimee_home.o \
                                            $(OURO_RING_LIB) \
-                                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread $(PQ_LIB)
@@ -2982,7 +2982,7 @@ $(TESTPREFIX)/unit-test-code-local-index: $(OBJDIR)/tests/test_code_local_index.
                                           $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o \
                                           $(OBJDIR)/code_index/extractors_new_langs.o $(OBJDIR)/cJSON.o \
                                           $(OBJDIR)/modules/workspace/workspace_identity.o \
-                                          $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/report_enrichment.o \
+                                          $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/render/report_enrichment.o \
                                           $(OBJDIR)/util.o $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o \
                                           $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_CORE) $(TS_TEST_LIB) -lm
@@ -3013,13 +3013,13 @@ $(TESTPREFIX)/unit-test-util-url: $(OBJDIR)/tests/test_util_url.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-delivery-target: $(OBJDIR)/tests/test_delivery_target.o \
-                                         $(OBJDIR)/delivery_target.o
+                                         $(OBJDIR)/runtime/delivery_target.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-mcp-gateway-tools: $(OBJDIR)/tests/test_mcp_gateway_tools.o \
                                             $(OBJDIR)/modules/protocols/mcp/mcp_tools_gateway.o \
                                             $(OBJDIR)/server/mcp/server_mcp_gateway.o \
-                                            $(OBJDIR)/delivery_target.o \
+                                            $(OBJDIR)/runtime/delivery_target.o \
                                             $(OBJDIR)/util.o \
                                         $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
@@ -3037,18 +3037,18 @@ $(TESTPREFIX)/unit-test-cron-runtime: $(OBJDIR)/tests/test_cron_runtime.o $(OBJD
                                       $(OBJDIR)/server/scheduling/trigger_scheduler.o \
                                       $(OBJDIR)/modules/workflows/gw_orch_workflows.o \
                                       $(OBJDIR)/pipeline/gw_orchestration_seam.o \
-                                      $(OBJDIR)/delivery_target.o \
-                                      $(OBJDIR)/json_fluent.o \
+                                      $(OBJDIR)/runtime/delivery_target.o \
+                                      $(OBJDIR)/lib/json_fluent.o \
                                       $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-report-enrichment: $(OBJDIR)/tests/test_report_enrichment.o \
-                                           $(OBJDIR)/report_enrichment.o \
+                                           $(OBJDIR)/render/report_enrichment.o \
                                            $(OBJDIR)/util.o \
                                         $(OBJDIR)/cJSON.o $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-kb-client-cache: $(OBJDIR)/tests/support/suites/suite_dom_kb_client.o $(OBJDIR)/tests/subtests/test_kb_client_cache.o $(OBJDIR)/tests/subtests/test_kb_client_docs.o $(OBJDIR)/tests/subtests/test_kb_client_index.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/modules/kb_client/kb_client_docs.o $(OBJDIR)/kb/ingest/kb_doc_hash.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/json_fluent.o
+$(TESTPREFIX)/unit-test-kb-client-cache: $(OBJDIR)/tests/support/suites/suite_dom_kb_client.o $(OBJDIR)/tests/subtests/test_kb_client_cache.o $(OBJDIR)/tests/subtests/test_kb_client_docs.o $(OBJDIR)/tests/subtests/test_kb_client_index.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/modules/kb_client/kb_client_docs.o $(OBJDIR)/kb/ingest/kb_doc_hash.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/lib/json_fluent.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # The differential proof that a served argument spec builds the same body the
@@ -3056,7 +3056,7 @@ $(TESTPREFIX)/unit-test-kb-client-cache: $(OBJDIR)/tests/support/suites/suite_do
 # against the SHIPPING marshallers, not a copy of them.
 $(TESTPREFIX)/unit-test-cli-argspec: $(OBJDIR)/tests/test_cli_argspec.o \
                                      $(OBJDIR)/cli/cli_argspec.o \
-                                     $(OBJDIR)/cli/cli_client.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
+                                     $(OBJDIR)/cli/cli_client.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                                      $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -3068,7 +3068,7 @@ $(OBJDIR)/tests/cli_http_transport_client.o: cli/cli_client.c
 	$(CC) -c $(CLIENT_C_FLAGS) -fno-lto -o $@ $<
 
 $(TESTPREFIX)/unit-test-cli-http-transport: $(OBJDIR)/tests/test_cli_http_transport.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
-                                            $(OBJDIR)/tests/cli_http_transport_client.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
+                                            $(OBJDIR)/tests/cli_http_transport_client.o $(OBJDIR)/posix/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/cli/cli_argspec.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                                             $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) $(CLI_HTTP_TEST_CONNECT_WRAP)
 
@@ -3091,7 +3091,7 @@ $(TESTPREFIX)/unit-test-http-retry: $(OBJDIR)/tests/test_http_retry.o $(OBJDIR)/
                             $(OBJDIR)/tests/support/interaction_events_stub.o \
                             $(OBJDIR)/server/model_provider.o $(OBJDIR)/tests/support/providers_module_stub.o \
                             $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/agent/agent_request_shaping.o \
-                            $(OBJDIR)/server/agent/posix_agent_bridge.o $(TEST_CORE_OBJS) $(OBJDIR)/interaction_event_names.o
+                            $(OBJDIR)/server/agent/posix_agent_bridge.o $(TEST_CORE_OBJS) $(OBJDIR)/runtime/interaction_event_names.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-diff: $(OBJDIR)/tests/test_diff.o $(OBJDIR)/diff.o $(OBJDIR)/dstr.o \
@@ -3099,11 +3099,11 @@ $(TESTPREFIX)/unit-test-diff: $(OBJDIR)/tests/test_diff.o $(OBJDIR)/diff.o $(OBJ
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-anchor-snapshot: $(OBJDIR)/tests/test_anchor_snapshot.o \
-                      $(OBJDIR)/anchor_snapshot.o $(OBJDIR)/dstr.o
+                      $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/dstr.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-edit-anchored: $(OBJDIR)/tests/test_edit_anchored.o \
-                      $(OBJDIR)/edit_anchored.o $(OBJDIR)/anchor_snapshot.o $(OBJDIR)/dstr.o \
+                      $(OBJDIR)/lib/edit_anchored.o $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/dstr.o \
                       $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
@@ -3138,7 +3138,7 @@ $(TESTPREFIX)/unit-test-webuser-runtime: \
 $(TESTPREFIX)/unit-test-peer-client: \
                       $(OBJDIR)/tests/test_peer_client.o \
                       $(OBJDIR)/peer_client/peer_client.o \
-                      $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o
+                      $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-cli-kb-smoke: \
@@ -3241,7 +3241,7 @@ $(TESTPREFIX)/unit-test-anthropic-ingress: $(OBJDIR)/tests/test_anthropic_ingres
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
-$(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/server/request_context.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/server/request_context.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
     $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
@@ -3254,7 +3254,7 @@ $(TESTPREFIX)/unit-test-anthropic-http: $(OBJDIR)/modules/translation/aimee_resp
 # response. The shape tests stub the request-side policy helpers so they
 # don't have to deal with guardrails dependencies; this test exercises the
 # full wiring end-to-end.
-$(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
     $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
@@ -3266,7 +3266,7 @@ $(TESTPREFIX)/unit-test-anthropic-http-p2c: $(OBJDIR)/modules/translation/aimee_
 # Same minimal-link pattern as the buffered P2c test above; the SSE replay
 # helper + police function exercise the buffered-fetch + replay flow when
 # `gateway_prevent_subagents` is ON.
-$(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_streaming_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
+$(TESTPREFIX)/unit-test-anthropic-http-streaming-p2c: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_anthropic_http_streaming_p2c.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/governance/gw_stage_completion.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/server/providers/anthropic_ingress.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/tests/support/ir_ingress_stubs.o $(OBJDIR)/wire_fence.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_backend_openai.o $(OBJDIR)/modules/translation/aimee_backend_responses.o \
     $(OBJDIR)/server/aimee_ir_serve.o $(OBJDIR)/tests/support/ir_seam_memory_stub.o \
     $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/modules/ir/aimee_ir_session.o $(OBJDIR)/text.o $(OBJDIR)/util.o \
@@ -3292,7 +3292,7 @@ $(TESTPREFIX)/unit-test-gw-orch-delegates: $(OBJDIR)/tests/support/suites/suite_
 # Workflows orchestration module (second port): toggle + module runner over the seam, proven
 # with a fake capability (no real work item created). Self-contained.
 
-$(TESTPREFIX)/unit-test-gateway-p4-delegate: $(OBJDIR)/tests/test_gateway_p4_delegate.o $(OBJDIR)/modules/gateway/gateway_delegate.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-gateway-p4-delegate: $(OBJDIR)/tests/test_gateway_p4_delegate.o $(OBJDIR)/modules/gateway/gateway_delegate.o $(OBJDIR)/modules/gateway/gateway_policy.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(OBJDIR)/tests/subtests/%.o: tests/%.c
@@ -3318,8 +3318,8 @@ $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o: modules/kb_client/k
 	@mkdir -p $(dir $@)
 	$(CC) -c $(TEST_C_FLAGS) -o $@ $<
 
-$(TESTPREFIX)/unit-test-events: $(OBJDIR)/tests/test_events.o $(OBJDIR)/events.o \
-                                $(OBJDIR)/delivery_target.o $(TEST_CORE_OBJS) \
+$(TESTPREFIX)/unit-test-events: $(OBJDIR)/tests/test_events.o $(OBJDIR)/lib/events.o \
+                                $(OBJDIR)/runtime/delivery_target.o $(TEST_CORE_OBJS) \
                                 $(OBJDIR)/posix/events.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -3329,7 +3329,7 @@ $(TESTPREFIX)/unit-test-events: $(OBJDIR)/tests/test_events.o $(OBJDIR)/events.o
 
 $(TESTPREFIX)/unit-test-role-templates: $(OBJDIR)/tests/test_role_templates.o \
                                $(OBJDIR)/modules/delegates/delegate_prompt.o $(PROVIDER_IR_OBJS) \
-                               $(OBJDIR)/persona.o $(OBJDIR)/prompts.o $(OBJDIR)/working_profile.o \
+                               $(OBJDIR)/persona.o $(OBJDIR)/prompts.o $(OBJDIR)/runtime/working_profile.o \
                                $(OBJDIR)/server/agent/agent_coord.o $(OBJDIR)/server/delegate/server_delegate_input.o \
                                $(OBJDIR)/role_templates.o $(TEST_CORE_OBJS) \
                                $(OBJDIR)/dstr.o
@@ -3343,7 +3343,7 @@ $(TESTPREFIX)/unit-test-skill: $(OBJDIR)/tests/test_skill.o \
 
 $(TESTPREFIX)/unit-test-web-search: $(OBJDIR)/tests/test_web_search.o \
                             $(OBJDIR)/server/web_search/web_search.o $(TEST_CORE_OBJS) \
-                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/rrf.o \
+                                    $(OBJDIR)/server/web_search/web_search_fuse.o $(OBJDIR)/server/web_search/web_search_breaker.o $(OBJDIR)/lib/rrf.o \
                             $(OBJDIR)/dstr.o $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
                             $(OBJDIR)/server/agent/agent_request_shaping.o \
                             $(OBJDIR)/server/agent/posix_agent_bridge.o $(OBJDIR)/server/http_retry.o
@@ -3437,7 +3437,7 @@ $(TESTPREFIX)/unit-test-entity-registry: $(OBJDIR)/tests/test_entity_registry.o 
 # Real MCP maintenance transport with a stubbed Go owner and KB, plus mutation grades.
 $(TESTPREFIX)/unit-test-mcp-memory-gate: $(OBJDIR)/tests/test_mcp_memory_gate.o \
                                $(OBJDIR)/server/mcp/server_mcp_memory_gate.o \
-                               $(OBJDIR)/server/auth/server_auth.o $(OBJDIR)/server/request_context.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+                               $(OBJDIR)/server/auth/server_auth.o $(OBJDIR)/server/request_context.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-fact-lifecycle: $(OBJDIR)/tests/test_fact_lifecycle.o \
@@ -3495,7 +3495,7 @@ $(TESTPREFIX)/unit-test-anthropic-shape: $(OBJDIR)/tests/test_anthropic_shape.o 
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-token-audit-load: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_token_audit_load.o \
-                              $(DB1_CLIENT_OBJS) $(OBJDIR)/module_json_call.o \
+                              $(DB1_CLIENT_OBJS) $(OBJDIR)/clients/module_json_call.o \
                               $(OBJDIR)/tests/support/store_module_fixture.o \
                               $(OBJDIR)/tests/support/db1_init_mock.o \
                               $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
@@ -3732,7 +3732,7 @@ $(TESTPREFIX)/unit-test-toolset: \
 $(TESTPREFIX)/unit-test-db1-git-ownership-client: \
                                        $(OBJDIR)/tests/test_db1_git_ownership_client.o \
                                        $(OBJDIR)/db1_client/git_ownership.o $(OBJDIR)/db1_client/transport.o \
-                                       $(OBJDIR)/module_json_call.o $(OBJDIR)/log.o
+                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 # The composition, not either half: the real module binary, the real bus, and
@@ -3751,7 +3751,7 @@ $(TESTPREFIX)/unit-test-db1-conversation-client: \
                                        $(OBJDIR)/tests/test_db1_conversation_client.o \
                                        $(OBJDIR)/db1_client/sessions.o \
                                        $(OBJDIR)/db1_client/conversation.o $(OBJDIR)/db1_client/transport.o \
-                                       $(OBJDIR)/module_json_call.o $(OBJDIR)/log.o \
+                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o \
                                        $(OBJDIR)/db1_client/agent_work.o \
                                        $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
@@ -3761,7 +3761,7 @@ $(TESTPREFIX)/unit-test-roundtable-pipeline-eval: $(OBJDIR)/tests/support/suites
 
 $(TESTPREFIX)/unit-test-roundtable-pipeline-chunk: \
                                        $(OBJDIR)/tests/test_roundtable_pipeline_chunk.o \
-                                       $(OBJDIR)/modules/roundtable/roundtable_pipeline_chunk.o $(OBJDIR)/module_json_call.o $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o \
+                                       $(OBJDIR)/modules/roundtable/roundtable_pipeline_chunk.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o \
                                        $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -3798,9 +3798,9 @@ $(TESTPREFIX)/unit-test-delegate-liveness: $(OBJDIR)/tests/test_delegate_livenes
 
 $(TESTPREFIX)/unit-test-delegate-exit-classify: \
                                     $(OBJDIR)/tests/test_delegate_exit_classify.o \
-                                    $(OBJDIR)/delegate_exit_classify.o \
+                                    $(OBJDIR)/runtime/delegate_exit_classify.o \
                                     $(OBJDIR)/modules/delegates/delegate_run_phases.o \
-                                    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/cJSON.o $(OBJDIR)/log.o
+                                    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/cJSON.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-agent-parallel: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_agent_parallel.o \
@@ -3847,7 +3847,7 @@ $(TESTPREFIX)/unit-test-sandbox: $(OBJDIR)/tests/test_sandbox.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-slop-detect: $(OBJDIR)/tests/test_slop_detect.o \
-                              $(OBJDIR)/slop_detect.o
+                              $(OBJDIR)/lib/slop_detect.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-vault-principal: $(OBJDIR)/tests/test_vault_principal.o \
@@ -3898,7 +3898,7 @@ $(TESTPREFIX)/unit-test-org-vault-rewrap: $(OBJDIR)/tests/test_org_vault_rewrap.
 # Live forge: the pure check-runs/combined-status -> CI verdict aggregation.
 $(TESTPREFIX)/unit-test-git-pr-ci-grade: $(OBJDIR)/tests/test_git_pr_ci_grade.o \
                               $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                              $(OBJDIR)/module_json_call.o $(OBJDIR)/cJSON.o
+                              $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-sweep-logic: $(OBJDIR)/tests/support/suites/suite_dom_sweep.o $(OBJDIR)/tests/subtests/test_sweep_logic.o $(OBJDIR)/tests/subtests/test_sweep_parse.o $(OBJDIR)/tests/subtests/test_sweep_scope.o $(OBJDIR)/server/sweep/sweep_exclude.o $(OBJDIR)/server/sweep/sweep_score.o $(OBJDIR)/server/sweep/sweep_parse.o $(OBJDIR)/cJSON.o $(OBJDIR)/server/sweep/sweep_scope.o
@@ -3970,14 +3970,14 @@ $(TESTPREFIX)/unit-test-kb-vault-key-use: $(OBJDIR)/tests/test_kb_vault_key_use.
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-kb-vault-key-use-live: $(OBJDIR)/tests/test_kb_vault_key_use_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-kb-p2b-egress-live: $(OBJDIR)/tests/test_kb_p2b_egress_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(OBJDIR)/modules/translation/aimee_backend_bedrock.o \
                               $(OBJDIR)/modules/translation/aimee_frontend_openai.o \
@@ -4003,7 +4003,7 @@ $(TESTPREFIX)/unit-test-kb-vault-rotation-aws: $(OBJDIR)/tests/test_kb_vault_rot
 # aimee-kb; the KB closure already carries its own runtime_secret object.
 $(TESTPREFIX)/unit-test-kb-vault-rotation-worker-live: \
                               $(OBJDIR)/tests/test_kb_vault_rotation_worker_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS) \
@@ -4012,7 +4012,7 @@ $(TESTPREFIX)/unit-test-kb-vault-rotation-worker-live: \
 
 $(TESTPREFIX)/unit-test-kb-vault-rotation-ops-live: \
                               $(OBJDIR)/tests/test_kb_vault_rotation_ops_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
@@ -4028,21 +4028,21 @@ $(TESTPREFIX)/unit-test-kb-vault-rotation-ops-live: \
 # through the ordinary KB_STORE runtime rather than a shim.
 $(OBJDIR)/tests/test_pgvec_generation_pg.o: C_FLAGS += -Imodules/kb/include
 $(TESTPREFIX)/unit-test-pgvec-generation-pg: $(OBJDIR)/tests/test_pgvec_generation_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-vault-pg: $(OBJDIR)/tests/test_vault_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-kb-vault-rotation-live: $(OBJDIR)/tests/test_kb_vault_rotation_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
@@ -4051,7 +4051,7 @@ $(TESTPREFIX)/unit-test-kb-vault-rotation-live: $(OBJDIR)/tests/test_kb_vault_ro
 # P7-reseal-c owner-only mock driver. Explicit standalone target: it is intentionally
 # absent from TEST_TARGETS because it requires an otherwise empty real-PG scratch vault.
 $(TESTPREFIX)/p7-vault-rewrap-live: $(OBJDIR)/tests/test_kb_vault_rewrap_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
@@ -4063,63 +4063,63 @@ $(TESTPREFIX)/p7-vault-rewrap-live: $(OBJDIR)/tests/test_kb_vault_rewrap_live.o 
 # without AIMEE_TEST_PG_URL, because RLS and current_setting mean nothing on the
 # SQLite shim.
 $(TESTPREFIX)/unit-test-content-scope-pg: $(OBJDIR)/tests/test_content_scope_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-kb-audit-worm-pg: $(OBJDIR)/tests/test_kb_audit_worm_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-witness-checkpoint-produce-pg: $(OBJDIR)/tests/test_witness_checkpoint_produce_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-witness-emit-pg: $(OBJDIR)/tests/test_witness_emit_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/aimee-witness-boot-tpm-harness: $(OBJDIR)/tools/witness_boot_tpm_harness.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB) $(KB_TPM2_LDLIBS)
 
 $(TESTPREFIX)/aimee-witness-cadence-harness: $(OBJDIR)/tools/witness_cadence_harness.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-witness-canary-pg: $(OBJDIR)/tests/test_witness_canary_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-witness-recovery-pg: $(OBJDIR)/tests/test_witness_recovery_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_KB)
 
 $(TESTPREFIX)/unit-test-witness-tamper-pg: $(OBJDIR)/tests/test_witness_tamper_pg.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
@@ -4302,7 +4302,7 @@ $(TESTPREFIX)/p7-pkcs11-harness: $(OBJDIR)/tests/test_vault_custody_pkcs11.o \
 # D2a Postgres adapter, and D2b default orchestrator adapter.
 $(TESTPREFIX)/p7-reseal-d2b-live: \
                               $(OBJDIR)/tests/test_vault_reseal_orchestrator_live.o \
-                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/dashboard_kb.o \
+                              $(filter-out $(OBJDIR)/kb/kb_main.o,$(KB_OBJS)) $(OBJDIR)/runtime/dashboard_kb.o \
                               $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o \
                               $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) \
                               $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(TS_VENDOR_OBJS)
@@ -4379,13 +4379,13 @@ $(TESTPREFIX)/unit-test-server-ready: $(OBJDIR)/tests/test_server_ready.o \
 
 $(TESTPREFIX)/unit-test-persona: $(OBJDIR)/tests/test_persona.o \
                            $(OBJDIR)/persona.o $(OBJDIR)/prompts.o $(OBJDIR)/dstr.o \
-                           $(OBJDIR)/working_profile.o \
+                           $(OBJDIR)/runtime/working_profile.o \
                            $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR)/server/http/server_http_body.o \
                      $(OBJDIR)/server/mgmt/server_mgmt_jwks_cache.o \
-                     $(OBJDIR)/wfe_store_lists.o \
+                     $(OBJDIR)/clients/wfe_store_lists.o \
                      $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                      $(OBJDIR)/tests/delegate_permissions_stub.o \
                       $(OBJDIR)/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
@@ -4396,7 +4396,7 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                            $(OBJDIR)/cli_runners/cli_session_pty.o $(OBJDIR)/cli_runners/cli_session.o $(OBJDIR)/posix/workspace_provider.o \
                            $(OBJDIR)/modules/workspace/workspace_runner_registry.o $(OBJDIR)/modules/workspace/workspace_runner_queue.o \
                            $(OBJDIR)/modules/git/forge_credentials.o \
-                           $(OBJDIR)/delivery_target.o \
+                           $(OBJDIR)/runtime/delivery_target.o \
                            $(OBJDIR)/server/providers/openai_shape.o \
                            $(OBJDIR)/server/providers/openai_runs_store.o $(OBJDIR)/server/auth/server_auth.o $(OBJDIR)/server/server_error_kind.o \
                            $(OBJDIR)/server/compute_pool.o \
@@ -4404,11 +4404,11 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                            $(OBJDIR)/persona.o $(OBJDIR)/prompts.o \
                            $(OBJDIR)/modules/roundtable/roundtable_preset.o \
                            $(OBJDIR)/role_templates.o \
-                           $(OBJDIR)/dstr.o $(OBJDIR)/working_profile.o \
+                           $(OBJDIR)/dstr.o $(OBJDIR)/runtime/working_profile.o \
                            $(OBJDIR)/modules/roundtable/roundtable_pipeline_capture.o \
                            $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o \
                            $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OURO_RING_LIB) \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                           $(BUS_MEM_OBJS)
@@ -4469,7 +4469,7 @@ $(TESTPREFIX)/unit-test-agent-http: $(OBJDIR)/tests/test_agent_http.o \
     $(OBJDIR)/db1_client/git_ownership.o \
     $(OBJDIR)/db1_client/sessions.o \
     $(OBJDIR)/db1_client/guardrail_state.o \
-    $(OBJDIR)/db1_store_ready.o \
+    $(OBJDIR)/clients/db1_store_ready.o \
     $(OBJDIR)/server/ingress_preinject.o \
     $(OBJDIR)/server/liveness.o \
     $(OBJDIR)/server/middleware.o \
@@ -4512,7 +4512,7 @@ AGENT_CONTEXT_REFUSAL_TEST_COMMON = $(OBJDIR)/server/agent/agent_admission.o \
                                 $(OBJDIR)/server/agent/agent_tools.o \
                                 $(OBJDIR)/modules/delegates/delegate_role.o \
                                 $(TEST_DATA_OBJS) $(filter-out $(OBJDIR)/server/http_retry.o $(OBJDIR)/role_templates.o,$(TEST_WORKSPACE_OBJS_EXTRA)) \
-                                $(DB1_CLIENT_OBJS) $(OBJDIR)/db1_store_ready.o \
+                                $(DB1_CLIENT_OBJS) $(OBJDIR)/clients/db1_store_ready.o \
                                 $(OBJDIR)/server/agent/agent_fallback.o $(OBJDIR)/server/server_error_kind.o \
                                 $(OBJDIR)/cli_runners/cli_session.o $(OBJDIR)/server/middleware.o \
                                 $(OBJDIR)/server/liveness.o $(OBJDIR)/server/otel.o \
@@ -4532,19 +4532,19 @@ $(TESTPREFIX)/unit-test-agent-context-refusal: $(OBJDIR)/tests/test_agent_contex
 # dependencies). The provider itself is faked in the test: the point under test is
 # the routing, not any MCP handler.
 $(TESTPREFIX)/unit-test-mcp-native-dispatch: \
-                     $(OBJDIR)/db1_store_ready.o \
+                     $(OBJDIR)/clients/db1_store_ready.o \
                       $(OBJDIR)/tests/support/role_template_toolset_stub.o \
                                        $(OBJDIR)/tests/test_mcp_native_dispatch.o \
                                        $(OBJDIR)/modules/tools/agent_tools_dispatch.o \
                                        $(OBJDIR)/modules/tools/agent_tools_effect_contract.o \
                                        $(OBJDIR)/core/turn_integrity/turn_integrity.o \
-                                       $(OBJDIR)/db1_store_ready.o \
+                                       $(OBJDIR)/clients/db1_store_ready.o \
                                        $(OBJDIR)/modules/tools/agent_tools_completion.o \
                                        $(OBJDIR)/server/agent/agent_tools.o \
                                        $(OBJDIR)/modules/delegates/delegate_role.o \
                                        $(OBJDIR)/toolset.o \
                                        $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/role_templates.o,$^) $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 # Catalog/render-only fixture: real registry, all provider renderers and their
@@ -4614,7 +4614,7 @@ $(TESTPREFIX)/unit-test-kb-curator-llm: $(OBJDIR)/tests/support/curator_config_s
                                   $(OBJDIR)/cJSON.o $(OBJDIR)/tests/support/mock_agent_http.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-json-fluent: $(OBJDIR)/tests/test_json_fluent.o $(OBJDIR)/json_fluent.o \
+$(TESTPREFIX)/unit-test-json-fluent: $(OBJDIR)/tests/test_json_fluent.o $(OBJDIR)/lib/json_fluent.o \
                                            $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -4657,7 +4657,7 @@ $(TESTPREFIX)/unit-test-oauth-pkce: $(OBJDIR)/tests/test_oauth_pkce.o \
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -4670,7 +4670,7 @@ $(TESTPREFIX)/unit-test-oauth-reauth: $(OBJDIR)/tests/test_oauth_reauth.o \
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
@@ -4684,7 +4684,7 @@ $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics: $(OBJDIR)/tests/test_oauth_re
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
@@ -4895,16 +4895,16 @@ unit-test-memory-audit-hook: $(TESTPREFIX)/unit-test-bus-memory-audit
 # only cJSON.o is needed at link time.
 
 $(TESTPREFIX)/unit-test-curiosity-resolve: $(OBJDIR)/tests/test_curiosity_resolve.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
-                                          $(OBJDIR)/curiosity_resolve.o \
+                                          $(OBJDIR)/runtime/curiosity_resolve.o \
                      $(TEST_DATA_OBJS_MOCK)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
 $(TESTPREFIX)/unit-test-policy-arms: $(OBJDIR)/tests/test_policy_arms.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4919,7 +4919,7 @@ $(TESTPREFIX)/unit-test-learning-attribution: $(OBJDIR)/tests/support/suites/sui
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4928,7 +4928,7 @@ $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o 
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
 $(TESTPREFIX)/unit-test-eval-candidates: $(OBJDIR)/tests/test_eval_candidates.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -5031,7 +5031,7 @@ $(TESTPREFIX)/unit-test-session-degraded-notice: $(OBJDIR)/tests/test_session_de
 $(TESTPREFIX)/unit-test-kb-http-json: $(OBJDIR)/tests/test_kb_http_json.o $(OBJDIR)/kb/http/kb_http_json.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-kb-http-routes: $(OBJDIR)/json_fluent.o $(OBJDIR)/tests/test_kb_http_routes.o $(OBJDIR)/kb/http/kb_http_common.o $(OBJDIR)/kb/http/kb_http_json.o \
+$(TESTPREFIX)/unit-test-kb-http-routes: $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/tests/test_kb_http_routes.o $(OBJDIR)/kb/http/kb_http_common.o $(OBJDIR)/kb/http/kb_http_json.o \
                      $(OBJDIR)/tests/support/corpus_jobs_http_stub.o \
                      $(OBJDIR)/tests/support/pdf_route_stubs.o \
                      $(OBJDIR)/kb/http/kb_http_grants.o \
@@ -5072,7 +5072,7 @@ $(TESTPREFIX)/unit-test-kb-http-routes: $(OBJDIR)/json_fluent.o $(OBJDIR)/tests/
                      $(OBJDIR)/kb/http/kb_http_code_context.o \
                      $(OBJDIR)/kb/http/kb_http_code_graphfb.o $(OBJDIR)/kb/lessons_reflect.o \
                                     $(OBJDIR)/kb/lessons_session_capture.o $(OBJDIR)/kb/lessons_cite_tracker.o \
-                     $(OBJDIR)/rrf.o \
+                     $(OBJDIR)/lib/rrf.o \
                      $(OBJDIR)/kb/kb_graph_analytics.o \
                      $(OBJDIR)/kb/prompt_sanitizer.o \
                      $(OBJDIR)/kb/http/kb_http_pdf.o \
@@ -5107,7 +5107,7 @@ $(TESTPREFIX)/unit-test-kb-releases: $(OBJDIR)/tests/test_kb_releases.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-sketch: $(OBJDIR)/tests/test_sketch.o \
-                     $(OBJDIR)/sketch.o \
+                     $(OBJDIR)/lib/sketch.o \
                      $(PLATFORM_BASIC_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm
 
@@ -5222,7 +5222,7 @@ $(TESTPREFIX)/unit-test-features: $(OBJDIR)/tests/test_features.o \
                      $(OBJDIR)/kb/intelligence/kb_detect.o \
                      $(OBJDIR)/kb_store/feature_rows.o \
                      $(OBJDIR)/kb_store/sketch.o \
-                     $(OBJDIR)/sketch.o \
+                     $(OBJDIR)/lib/sketch.o \
                      $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
                      $(OBJDIR)/kb/intelligence/kb_mdl.o \
                      $(OBJDIR)/kb_store/calibration.o \
@@ -5237,7 +5237,7 @@ $(TESTPREFIX)/unit-test-ranker-fit: $(OBJDIR)/tests/test_ranker_fit.o \
                      $(OBJDIR)/kb/intelligence/kb_detect.o \
                      $(OBJDIR)/kb_store/feature_rows.o \
                      $(OBJDIR)/kb_store/sketch.o \
-                     $(OBJDIR)/sketch.o \
+                     $(OBJDIR)/lib/sketch.o \
                      $(OBJDIR)/kb_store/artifacts.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o \
                      $(OBJDIR)/kb/intelligence/kb_mdl.o \
                      $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o \
@@ -5495,31 +5495,31 @@ $(TESTPREFIX)/unit-test-module-commands: $(OBJDIR)/tests/test_module_commands.o 
 unit-test-module-commands: $(TESTPREFIX)/unit-test-module-commands
 	$<
 
-$(TESTPREFIX)/unit-test-trajectory-screen: $(OBJDIR)/tests/test_trajectory_screen.o $(OBJDIR)/trajectory_export.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-trajectory-screen: $(OBJDIR)/tests/test_trajectory_screen.o $(OBJDIR)/runtime/trajectory_export.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-mcp-memory-answer: $(OBJDIR)/tests/test_mcp_memory_answer.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-mcp-memory-answer: $(OBJDIR)/tests/test_mcp_memory_answer.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-mcp-directive-transport: $(OBJDIR)/tests/test_mcp_directive_transport.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-mcp-directive-transport: $(OBJDIR)/tests/test_mcp_directive_transport.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-learning-memory-transport: $(OBJDIR)/tests/support/suites/suite_cjson_transport.o $(OBJDIR)/tests/subtests/test_learning_memory_transport.o $(OBJDIR)/tests/subtests/test_module_source_ref.o $(OBJDIR)/tests/subtests/test_kb_rules_transport.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-memory-reference-transport: $(OBJDIR)/tests/test_memory_reference_transport.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-memory-reference-transport: $(OBJDIR)/tests/test_memory_reference_transport.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-memory-source-ref-provenance: $(OBJDIR)/tests/test_memory_source_ref_provenance.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-memory-source-ref-provenance: $(OBJDIR)/tests/test_memory_source_ref_provenance.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-server-memory-domain: $(OBJDIR)/tests/test_server_memory_domain.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-server-memory-domain: $(OBJDIR)/tests/test_server_memory_domain.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-server-facts-transport: $(OBJDIR)/tests/test_server_facts_transport.o $(OBJDIR)/kb/service/kb_service_memory.o $(OBJDIR)/server/server_facts.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-server-facts-transport: $(OBJDIR)/tests/test_server_facts_transport.o $(OBJDIR)/kb/service/kb_service_memory.o $(OBJDIR)/server/server_facts.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-memory-view-transport: $(OBJDIR)/tests/test_memory_view_transport.o $(OBJDIR)/session_briefing.o $(OBJDIR)/dashboard_kb.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-memory-view-transport: $(OBJDIR)/tests/test_memory_view_transport.o $(OBJDIR)/session_briefing.o $(OBJDIR)/runtime/dashboard_kb.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 # Test-only compatibility is opt-in. No bundled owner or native ABI parity is
@@ -5537,26 +5537,26 @@ legacy-memory-compatibility-tests: $(LEGACY_MEMORY_COMPAT_TARGETS)
 	  env -i PATH="$$PATH" HOME="$$th" TMPDIR="$$th" AIMEE_TEST_RUNTIME_FIXTURE="$(abspath $(OBJDIR)/aimee-memory-fixture)" "$$t" || exit $$?; \
 	done
 
-$(TESTPREFIX)/unit-test-task-check-drift: $(OBJDIR)/tests/test_task_check_drift.o $(OBJDIR)/kb/kb_store_adapters/kb_service_backend_memory.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-task-check-drift: $(OBJDIR)/tests/test_task_check_drift.o $(OBJDIR)/kb/kb_store_adapters/kb_service_backend_memory.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-memory-demotion-transport: $(OBJDIR)/tests/test_memory_demotion_transport.o $(OBJDIR)/kb/service/kb_service_agent.o $(OBJDIR)/kb/intelligence/kb_intel_payload.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-workflow-transport: $(OBJDIR)/tests/test_workflow_transport.o $(OBJDIR)/workflow_learn.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o $(OBJDIR)/tests/support/module_runtime_fixture.o | $(OBJDIR)/aimee-memory-fixture
+$(TESTPREFIX)/unit-test-workflow-transport: $(OBJDIR)/tests/test_workflow_transport.o $(OBJDIR)/runtime/workflow_learn.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o $(OBJDIR)/tests/support/module_runtime_fixture.o | $(OBJDIR)/aimee-memory-fixture
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm -lpthread
 
-$(TESTPREFIX)/unit-test-agent-memory-transport: $(OBJDIR)/tests/test_agent_memory_transport.o $(OBJDIR)/server/web_search/td_search_render.o $(OBJDIR)/util.o $(OBJDIR)/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-agent-memory-transport: $(OBJDIR)/tests/test_agent_memory_transport.o $(OBJDIR)/server/web_search/td_search_render.o $(OBJDIR)/util.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-session-memory-transport: $(OBJDIR)/tests/test_session_memory_transport.o $(OBJDIR)/util.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
-$(TESTPREFIX)/unit-test-server-task-projection: $(OBJDIR)/tests/test_server_task_projection.o $(OBJDIR)/server/server_task_projection.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-server-task-projection: $(OBJDIR)/tests/test_server_task_projection.o $(OBJDIR)/server/server_task_projection.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-learning-application: $(OBJDIR)/tests/test_learning_application.o \
-                     $(OBJDIR)/server/request_context.o $(OBJDIR)/server/state/server_state_audit.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+                     $(OBJDIR)/server/request_context.o $(OBJDIR)/server/state/server_state_audit.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-server-governed-action: $(OBJDIR)/tests/test_server_governed_action.o $(OBJDIR)/server/policy/server_governed_action.o $(OBJDIR)/vendor/cJSON.o
@@ -5568,7 +5568,7 @@ $(TESTPREFIX)/unit-test-server-clean-retry: $(OBJDIR)/tests/test_server_clean_re
 $(TESTPREFIX)/unit-test-workspace-hook-scope: $(OBJDIR)/tests/test_workspace_hook_scope.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-fidelity-transport: $(OBJDIR)/tests/test_fidelity_transport.o $(OBJDIR)/kb/service/kb_service_memory.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
+$(TESTPREFIX)/unit-test-fidelity-transport: $(OBJDIR)/tests/test_fidelity_transport.o $(OBJDIR)/kb/service/kb_service_memory.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-postgres-session-transport: $(OBJDIR)/tests/test_postgres_session_transport.o $(OBJDIR)/modules/postgres/client/session.o $(OBJDIR)/modules/postgres/client/local_session.o
@@ -5586,7 +5586,7 @@ $(TESTPREFIX)/unit-test-server-native-primitive: $(OBJDIR)/tests/test_server_nat
 $(TESTPREFIX)/unit-test-server-native-tools: $(OBJDIR)/tests/test_server_native_tools.o $(OBJDIR)/server/native/server_native_tools.o $(OBJDIR)/server/native/server_native_runtime_helpers.o $(OBJDIR)/server/cli_defs/cli_command_defs.o $(OBJDIR)/server/cli_defs/cli_dispatch_defs.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CODEC_LIB) $(EXTRA_L_FLAGS) -lcrypto
 
-$(TESTPREFIX)/unit-test-server-memory-setup: $(OBJDIR)/tests/test_server_memory_setup.o $(OBJDIR)/server/server_config.o $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-server-memory-setup: $(OBJDIR)/tests/test_server_memory_setup.o $(OBJDIR)/server/server_config.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(CORE_CONNECTION_LIB) $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-kb-http-common: $(OBJDIR)/tests/test_kb_http_common.o $(OBJDIR)/kb/http/kb_http_common.o $(OBJDIR)/cJSON.o
@@ -5620,7 +5620,7 @@ $(TESTPREFIX)/unit-test-claude-headless: $(OBJDIR)/tests/test_claude_headless.o 
 $(TESTPREFIX)/unit-test-server-chat-ir: $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/tests/test_server_chat_ir.o \
     $(OBJDIR)/server/request_context.o $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -5637,7 +5637,7 @@ $(TESTPREFIX)/unit-test-primary-session-adapter: $(OBJDIR)/tests/test_primary_se
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-primary-history-client: $(OBJDIR)/tests/test_primary_history_client.o \
-    $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/primary_session_release.o $(OBJDIR)/module_json_call.o $(OBJDIR)/log.o
+    $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/runtime/primary_session_release.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-server-session-capture: $(OBJDIR)/tests/test_server_session_capture.o \
@@ -5660,7 +5660,7 @@ $(TESTPREFIX)/unit-test-server-session-log: $(OBJDIR)/tests/test_server_session_
     $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/session/server_session_control.o \
     $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/platform_random.o $(OBJDIR)/posix/platform_random.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -5668,7 +5668,7 @@ $(TESTPREFIX)/unit-test-server-original-input-created: $(OBJDIR)/tests/test_serv
     $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/session/server_session_control.o \
     $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/platform_random.o $(OBJDIR)/posix/platform_random.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -Wl,--wrap=RAND_bytes
 
@@ -5676,7 +5676,7 @@ $(TESTPREFIX)/unit-test-server-original-input-delivery: $(OBJDIR)/tests/test_ser
     $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/session/server_session_control.o \
     $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/platform_random.o $(OBJDIR)/posix/platform_random.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -Wl,--wrap=RAND_bytes
 
@@ -5728,7 +5728,7 @@ $(TESTPREFIX)/unit-test-server-learning-approaches: $(OBJDIR)/tests/test_server_
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 $(TESTPREFIX)/unit-test-server-learning-recovery: $(OBJDIR)/tests/test_server_learning_recovery.o \
     $(OBJDIR)/server/learning/server_learning_recovery.o $(OBJDIR)/server/learning/server_learning_outcome.o \
-    $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/interaction_event_names.o $(OBJDIR)/cJSON.o
+    $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lpthread
 
 $(TESTPREFIX)/unit-test-server-kb-heartbeat: $(OBJDIR)/tests/test_server_kb_heartbeat.o \
@@ -5821,7 +5821,7 @@ $(TESTPREFIX)/unit-test-server-chat-original-input: $(OBJDIR)/tests/test_server_
     $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -5831,7 +5831,7 @@ $(TESTPREFIX)/unit-test-server-chat-original-handoff: $(OBJDIR)/tests/test_serve
     $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
 
@@ -5850,7 +5850,7 @@ $(TESTPREFIX)/unit-test-server-capture-documentary: $(OBJDIR)/tests/test_server_
     $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o \
     $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -lm
 
@@ -5883,7 +5883,7 @@ $(OBJDIR)/server/session/server_session_capture.o: server/original_input_deliver
 
 $(TESTPREFIX)/unit-test-server-session-delivery-conflict: $(OBJDIR)/tests/test_server_session_delivery_conflict.o \
     $(OBJDIR)/server/server_session.o $(OBJDIR)/server/http/server_http_response.o \
-    $(OBJDIR)/json_fluent.o $(OBJDIR)/cJSON.o
+    $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-db1-original-input-delivery-client: $(OBJDIR)/tests/test_db1_original_input_delivery_client.o $(OBJDIR)/tests/support/log_stub.o \
@@ -5897,7 +5897,7 @@ $(TESTPREFIX)/unit-test-server-original-input-plan: $(OBJDIR)/tests/test_server_
     $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/session/server_session_control.o \
     $(OBJDIR)/server/session/server_session_question.o $(OBJDIR)/platform_random.o $(OBJDIR)/posix/platform_random.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
+    $(OBJDIR)/runtime/interaction_event_names.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o \
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/util.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto -Wl,--wrap=RAND_bytes
 $(TESTPREFIX)/unit-test-db1-original-input-plan-client: $(OBJDIR)/tests/test_db1_original_input_plan_client.o $(OBJDIR)/tests/support/log_stub.o \
@@ -5935,25 +5935,25 @@ $(TESTPREFIX)/unit-test-delegate-result-envelope: $(OBJDIR)/tests/support/log_st
 $(TESTPREFIX)/unit-test-openai-run-terminal: $(OBJDIR)/modules/translation/aimee_responses_frontend_stream.o $(OBJDIR)/server/server_model_execution.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/tests/test_openai_run_terminal.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 	$(TESTLINK_MIN) $(LEAN_GC_FLAGS) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-delegate-status-ir: $(OBJDIR)/tests/test_delegate_status_ir.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/json_fluent.o
+$(TESTPREFIX)/unit-test-delegate-status-ir: $(OBJDIR)/tests/test_delegate_status_ir.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/lib/json_fluent.o
 	$(TESTLINK_MIN) $(LEAN_GC_FLAGS) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-db1-agent-job-observation: $(OBJDIR)/tests/test_db1_agent_job_observation.o $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/module_json_call.o $(OBJDIR)/log.o
+$(TESTPREFIX)/unit-test-db1-agent-job-observation: $(OBJDIR)/tests/test_db1_agent_job_observation.o $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
-$(TESTPREFIX)/unit-test-agent-generate-ir: $(OBJDIR)/tests/test_agent_generate_ir.o $(OBJDIR)/server/server_error_kind.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/json_fluent.o
+$(TESTPREFIX)/unit-test-agent-generate-ir: $(OBJDIR)/tests/test_agent_generate_ir.o $(OBJDIR)/server/server_error_kind.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/lib/json_fluent.o
 	$(TESTLINK_MIN) $(LEAN_GC_FLAGS) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-native-provider-turn-limit: $(OBJDIR)/tests/test_native_provider_turn_limit.o $(OBJDIR)/tests/support/native_provider_turn_limit_stubs.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lcrypto -lm
 
-$(TESTPREFIX)/unit-test-canonical-cancel-compute: $(OBJDIR)/tests/test_canonical_cancel_compute.o $(OBJDIR)/json_fluent.o \
+$(TESTPREFIX)/unit-test-canonical-cancel-compute: $(OBJDIR)/tests/test_canonical_cancel_compute.o $(OBJDIR)/lib/json_fluent.o \
     $(OBJDIR)/server/request_context.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/server_chat_ir.o \
     $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/server/turn_registry.o $(OBJDIR)/core/turn_integrity/turn_integrity.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
-    $(OBJDIR)/aimee_sha256.o $(OBJDIR)/interaction_event_names.o \
+    $(OBJDIR)/aimee_sha256.o $(OBJDIR)/runtime/interaction_event_names.o \
     $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL) -lcrypto
 
@@ -5993,7 +5993,7 @@ $(TESTPREFIX)/unit-test-workspace-add-noscan: $(WORKSPACE_IDENTITY_OBJS)
 # Exercise the real retired delegate reply compatibility handler through HTTP.
 $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/compute/server_compute_mailbox.o $(OBJDIR)/server/session/server_session_question.o
 
-$(TESTPREFIX)/unit-test-server-aux-ir: $(OBJDIR)/tests/test_server_aux_ir.o $(OBJDIR)/json_fluent.o $(OBJDIR)/server/server_jobs_aux.o $(OBJDIR)/server/delegate/server_delegate_input.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-server-aux-ir: $(OBJDIR)/tests/test_server_aux_ir.o $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/server/server_jobs_aux.o $(OBJDIR)/server/delegate/server_delegate_input.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) $(LEAN_GC_FLAGS) -o $@ $^ $(L_MINIMAL) -lcrypto
 
 $(TESTPREFIX)/unit-test-server-sweep-ir: $(OBJDIR)/tests/test_server_sweep_ir.o $(OBJDIR)/dstr.o $(IR_CONTRACT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
@@ -6056,7 +6056,7 @@ $(TESTPREFIX)/unit-test-mcp-native-surface: \
     $(OBJDIR)/db1_client/git_ownership.o \
     $(OBJDIR)/db1_client/sessions.o \
     $(OBJDIR)/db1_client/guardrail_state.o \
-    $(OBJDIR)/db1_store_ready.o \
+    $(OBJDIR)/clients/db1_store_ready.o \
     $(OBJDIR)/server/ingress_preinject.o \
     $(OBJDIR)/server/liveness.o \
     $(OBJDIR)/server/middleware.o \
@@ -6113,7 +6113,7 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OURO_RING_LIB)
 # The recent-jobs list against a stubbed bus: only the DB1 client is under test.
 $(TESTPREFIX)/unit-test-db1-agent-job-list: $(OBJDIR)/tests/test_db1_agent_job_list.o \
     $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o \
-    $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/module_json_call.o $(OBJDIR)/cJSON.o
+    $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 # The working-tree patch for server-side reconstruction: whole or absent.

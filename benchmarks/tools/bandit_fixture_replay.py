@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 SCRIPT_DIR = Path(__file__).parent
-DEFAULT_FIXTURES = SCRIPT_DIR.parent / "benchmarks" / "bandit" / "queries.json"
+DEFAULT_FIXTURES = SCRIPT_DIR.parent / "bandit" / "queries.json"
 
 THIN_DATA_THRESHOLD = 3
 

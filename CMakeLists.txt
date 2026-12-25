@@ -283,7 +283,7 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/code_index/extractors_new_langs.c
     ${AIMEE_SRC_DIR}/code_index/code_treesitter.c
     ${AIMEE_SRC_DIR}/cli/cli_launch.c
-    ${AIMEE_SRC_DIR}/cli_proxy.c
+    ${AIMEE_SRC_DIR}/clients/cli_proxy.c
     ${AIMEE_SRC_DIR}/cli/cli_proxy_cmd.c
     ${AIMEE_SRC_DIR}/cli/cli_mcp_serve.c
     # handle_tools_list calls mcp_tool_prose_lean/mcp_compact_tool_prose to build
@@ -397,7 +397,7 @@ add_executable(aimee
     ${CLIENT_SUPPORT_SRCS}
     ${AIMEE_SRC_DIR}/aimee_home.c
     ${AIMEE_SRC_DIR}/code_index/code_collect.c
-    ${AIMEE_SRC_DIR}/codex_auth.c
+    ${AIMEE_SRC_DIR}/clients/codex_auth.c
     ${AIMEE_SRC_DIR}/artifact_trust.c
     ${AIMEE_SRC_DIR}/dstr.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
@@ -419,7 +419,7 @@ if(NOT WIN32)
     target_sources(aimee PRIVATE
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_identity.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_manifest.c
-        ${AIMEE_SRC_DIR}/report_enrichment.c)
+        ${AIMEE_SRC_DIR}/render/report_enrichment.c)
 endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}

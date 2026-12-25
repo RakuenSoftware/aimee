@@ -7,8 +7,8 @@
 #include <string.h>
 #include <ctype.h>
 
-#include "headers/yaml.h"
-#include "headers/dstr.h"
+#include "yaml.h"
+#include "dstr.h"
 
 /* ============================================================ */
 /* Parser                                                       */

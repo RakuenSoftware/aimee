@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 SCRIPT_DIR = Path(__file__).parent
-DEFAULT_FIXTURES = SCRIPT_DIR.parent / "benchmarks" / "graph" / "queries.json"
-SIDECAR = SCRIPT_DIR.parent / "scripts" / "datalog-sidecar.py"
+DEFAULT_FIXTURES = SCRIPT_DIR.parent / "graph" / "queries.json"
+SIDECAR = SCRIPT_DIR.parent / "sidecars" / "datalog-sidecar.py"
 
 
 def load_fixtures(path: Path) -> Dict[str, Any]:

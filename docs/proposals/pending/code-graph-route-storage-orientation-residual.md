@@ -9,7 +9,7 @@
 The code graph and retrieval stack (documented in [`docs/CODE_INTELLIGENCE.md`](../../CODE_INTELLIGENCE.md)) already deliver:
 
 - stable project identities, generations, and local-first active-project scoping (`scope_required`, `stale_generation`);
-- symbol, reference, call, import, cross-repository dependency, and git co-change indexing via `src/code_treesitter.c`, `src/code_collect.c`, and the native KB knowledge host under `src/modules/kb/c/` (backed by PostgreSQL through `server-go/modules/postgres`);
+- symbol, reference, call, import, cross-repository dependency, and git co-change indexing via `src/code_index/code_treesitter.c`, `src/code_index/code_collect.c`, and the native KB knowledge host under `src/modules/kb/c/` (backed by PostgreSQL through `server-go/modules/postgres`);
 - persisted graph node/relation codes in `src/modules/kb/include/aimee/kb/graph_kinds.h` pinned by Go conformance tests in `server-go/modules/memory`;
 - bounded task-conditioned ingress (`GET /v1/code/context`, `code_context_mode=on`), provenance/confidence/freshness edge metadata, and language-aware blast-radius queries.
 

@@ -14,7 +14,7 @@ The per-plugin Go MCP host (`server-go/modules/mcp/`, shipped under the now-reti
 
 ## Current gaps and remaining work
 
-Legacy in-process C MCP federation (`src/modules/protocols/mcp/mcp_client.c` and `src/modules/protocols/mcp/mcp_client_registry.c`, configured via `mcp_clients` in `aimee.yaml`) still remains active alongside `server-go/modules/mcp/` and serves live consumers (`mcp_tools.c`, `src/server/agent_tools.c`, `src/modules/tools/agent_tools_dispatch.c`, `src/server/agent_policy.c`). Completing general bus routing requires:
+Legacy in-process C MCP federation (`src/modules/protocols/mcp/mcp_client.c` and `src/modules/protocols/mcp/mcp_client_registry.c`, configured via `mcp_clients` in `aimee.yaml`) still remains active alongside `server-go/modules/mcp/` and serves live consumers (`mcp_tools.c`, `src/server/agent/agent_tools.c`, `src/modules/tools/agent_tools_dispatch.c`, `src/server/agent/agent_policy.c`). Completing general bus routing requires:
 
 - **Full bus invocation semantics:** Ensure MCP `StageInvoke` calls over the general event bus enforce end-to-end correlation IDs, caller cancellation propagation, bounded deadlines, and bounded payload sizes without blocking the daemon bus host.
 - **Identity, collision, audit & egress parity:** Preserve authenticated tool identity, deterministic collision handling across multiple plugin instances, full bus-tap audit records (`audit`), and `egress` policy enforcement across both Server and KB placements.

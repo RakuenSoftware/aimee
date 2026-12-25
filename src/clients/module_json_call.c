@@ -8,7 +8,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "headers/module_json_call.h"
+#include "module_json_call.h"
 
 #include <stdlib.h>
 #include <string.h>

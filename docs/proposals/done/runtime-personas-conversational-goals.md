@@ -1,5 +1,7 @@
 # Runtime personas and conversational goals
 
+- **State:** Done (shipped 2026-10-10).
+
 Implemented in the Discord bridge on 2026-10-10:
 
 - Versioned operator persona profiles and exact guild/channel/thread selection.
