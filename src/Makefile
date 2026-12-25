@@ -285,7 +285,7 @@ CORE_SRCS = interaction_event_names.c diagnose_render.c clarify_render.c ensembl
             wire_fence.c modules/economizer/economizer_module_client.c platform_random.c artifact_trust.c slop_detect.c proxy_bootstrap.c \
             client_integrations.c modules/protocols/mcp/mcp_group_tool.c modules/protocols/mcp/mcp_tools.c modules/protocols/mcp/mcp_tool_profile.c modules/protocols/mcp/mcp_tools_extended.c modules/protocols/mcp/mcp_skill_tools.c modules/protocols/mcp/mcp_tools_gateway.c events.c \
             model_registry.c modules/lsp/lsp_client.c modules/lsp/lsp_manager.c modules/lsp/lsp_context.c \
-            modules/module-runtime/pre_llm_hook.c code_collect.c codex_auth.c \
+            modules/module-runtime/pre_llm_hook.c code_index/code_collect.c codex_auth.c \
             modules/workflows/wfe_iface.c modules/workflows/wfe_def.c modules/workflows/wfe_validate.c modules/workflows/wfe_canonical.c modules/workflows/wfe_custom.c modules/workflows/wfe_externalization.c modules/workflows/tool_egress.c modules/workflows/wfe_native_gate.c modules/workflows/wfe_enforce.c modules/workflows/wfe_advance.c modules/workflows/wfe_advance_exec.c modules/workflows/wfe_block_resolve.c modules/workflows/wfe_bind_ingress.c modules/workflows/wfe_router.c modules/workflows/wfe_router_catalog.c modules/workflows/wfe_autonomous_route.c \
             harness_memory_common.c harness_memory_scope.c harness_memory_audit.c harness_memory_spill.c
 CORE_OBJS = $(CORE_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o
@@ -398,8 +398,8 @@ endif
 # --- Layer 1: Data & policy (index, rules, guardrails, workspace) ---
 # Memory policy and persistence live in server-go/modules/memory. C retains only
 # the ring connection adapters compiled with the server/KB products.
-DATA_SRCS = code_match.c rel_types.c code_local_index.c code_local_tools.c \
-            index.c cochange.c extractors.c extractors_extra.c extractors_new_langs.c code_treesitter.c \
+DATA_SRCS = code_index/code_match.c rel_types.c code_index/code_local_index.c code_index/code_local_tools.c \
+            index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
             context_discover.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c modules/learning/learning_eval_synthesis.c eval_synthesis.c approach_store.c dogfood.c working_profile.c modules/guardrails/guardrails.c modules/guardrails/guardrails_orchestrator.c modules/guardrails/guardrails_action_audit.c modules/guardrails/guardrails_tdd.c workflow_learn.c session_state.c session_briefing.c file_safety.c branch_ownership.c integrity_gate.c conversation_context.c payload_rewrite.c modules/guardrails/guardrails_semantic.c modules/guardrails/guardrails_blast_radius.c modules/gateway/gateway_policy.c modules/gateway/gateway_delegate.c \
             modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_session_lookup.c session_worktree_key.c worktree_gc.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/routing/agent_config.c modules/vault/agent_credentials.c modules/routing/agent_registry.c modules/routing/routing.c cmd_describe.c \
             role_templates.c modules/skills/skill.c \
@@ -517,11 +517,11 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_collect.o $(OBJDIR)/code_local_index.o $(OBJDIR)/code_local_tools.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/code_index/code_local_index.o $(OBJDIR)/code_index/code_local_tools.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
 # The thin client's local code index parses with tree-sitter, like the server and KB:
 # it links code_treesitter.o and the vendored grammars (TS_VENDOR_OBJS). Only an
 # AIMEE_TREESITTER=0 build falls back to the stub and the hand-rolled extractors.
-$(OBJDIR)/cli_code_treesitter.o: code_treesitter.c
+$(OBJDIR)/cli_code_treesitter.o: code_index/code_treesitter.c
 	@mkdir -p $(@D)
 	$(CC) $(filter-out -DAIMEE_TREESITTER,$(C_FLAGS)) -UAIMEE_TREESITTER -c -o $@ $<
 # Canonical identity is filesystem/Git-only; the thin client never links the
@@ -782,8 +782,8 @@ SERVER_KB_STORE_PG_OBJS = $(KB_STORE_PG_SRCS:%.c=$(OBJDIR)/server/%.o) $(POSTGRE
 SERVER_MEMORY_OBJS =
 
 KB_MEMORY_SPLIT_SRCS =
-KB_DATA_SRCS = code_match.c rel_types.c \
-               index.c cochange.c extractors.c extractors_extra.c extractors_new_langs.c code_treesitter.c \
+KB_DATA_SRCS = code_index/code_match.c rel_types.c \
+               index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
                dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c integrity_gate.c session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/kb_neardup.c sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/kb_calibrate.c kb/kb_features.c kb/kb_ranker.c kb/kb_ranker_fit.c kb/kb_detect.c kb/kb_reasoning.c kb/kb_bandit.c kb/roadmap.c kb/kb_mdl.c
 KB_DATA_SRCS += integrity_ingress.c
 KB_DATA_OBJS = $(KB_DATA_SRCS:%.c=$(OBJDIR)/kb/%.o)
@@ -793,12 +793,12 @@ KB_PLATFORM_OBJS = $(CLIENT_TRANSPORT_OBJS) $(PLATFORM_BASIC_OBJS) $(filter %/ag
 # The runtime + grammars are fetched (scripts/fetch-treesitter.sh) and compiled (with -w,
 # since vendored generated code does not pass -Werror), and every code_treesitter.o — the
 # client's, the server's and the KB's — is built with -DAIMEE_TREESITTER. With
-# AIMEE_TREESITTER=0, code_treesitter.c compiles to a stub, nothing is fetched or linked
+# AIMEE_TREESITTER=0, code_index/code_treesitter.c compiles to a stub, nothing is fetched or linked
 # (TS_VENDOR_OBJS is empty) and the hand-rolled extractors answer alone.
 ifdef AIMEE_TREESITTER
 # Runtime + one object per grammar parser.c, plus a scanner object for grammars that ship
-# an external scanner. The language set mirrors the hand-rolled extractors (extractors.c).
-# Add a language by vendoring it (fetch-treesitter.sh), registering it in code_treesitter.c,
+# an external scanner. The language set mirrors the hand-rolled extractors (code_index/extractors.c).
+# Add a language by vendoring it (fetch-treesitter.sh), registering it in code_index/code_treesitter.c,
 # adding its object(s) to TS_VENDOR_OBJS + its source(s) to the fetch prerequisite list, and
 # a $(call ts_obj,...) below. ts_obj compiles one vendored source with -w (vendored generated
 # code does not pass -Werror), -fPIC (the client and server link as PIE whatever the
@@ -827,13 +827,13 @@ TS_VENDOR_OBJS = $(OBJDIR)/vendor/ts_runtime.o \
                  $(OBJDIR)/vendor/ts_objc.o \
                  $(OBJDIR)/vendor/ts_elixir.o $(OBJDIR)/vendor/ts_elixir_scan.o \
                  $(OBJDIR)/vendor/ts_powershell.o $(OBJDIR)/vendor/ts_powershell_scan.o
-TS_FRONTEND_OBJS = $(OBJDIR)/code_treesitter.o $(OBJDIR)/server/code_treesitter.o $(OBJDIR)/kb/code_treesitter.o
+TS_FRONTEND_OBJS = $(OBJDIR)/code_index/code_treesitter.o $(OBJDIR)/server/code_index/code_treesitter.o $(OBJDIR)/kb/code_index/code_treesitter.o
 $(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
-# code_treesitter.c includes tree_sitter/api.h, which the fetch produces — so on a cold
+# code_index/code_treesitter.c includes tree_sitter/api.h, which the fetch produces — so on a cold
 # checkout the fetch must run before these objects compile. Order-only: trigger the fetch
 # if the headers are missing, but don't recompile just because lib.c is newer.
 $(TS_FRONTEND_OBJS): | vendor/tree-sitter/lib/src/lib.c
-CLIENT_TREESITTER_OBJS = $(OBJDIR)/code_treesitter.o $(TS_VENDOR_OBJS)
+CLIENT_TREESITTER_OBJS = $(OBJDIR)/code_index/code_treesitter.o $(TS_VENDOR_OBJS)
 # Test binaries link the grammars from an archive (TEST_L_FLAGS), so a test pulls in
 # only what its code_treesitter.o needs and the test rules need not name them. A
 # binary linking a code_treesitter.o gets the archive built first; one that does

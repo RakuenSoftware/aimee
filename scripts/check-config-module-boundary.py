@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN = ("config_" + "t", "config_" + "load")
 EXTERNAL_MODULE = "github.com/RakuenSoftware/aimee-module-config"
 FROZEN_EVIDENCE = (
-    Path("benchmarks/fixtures/gemma4-unified/ab-v1"),
-    Path("benchmarks/results/gemma4-unified/ab-v1"),
     Path("benchmarks/hashline/corpus.generated.json"),
 )
 

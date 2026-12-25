@@ -276,12 +276,12 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli_index_bootstrap.c
     ${AIMEE_SRC_DIR}/cli_local_index.c
-    ${AIMEE_SRC_DIR}/code_local_index.c
-    ${AIMEE_SRC_DIR}/code_local_tools.c
-    ${AIMEE_SRC_DIR}/extractors.c
-    ${AIMEE_SRC_DIR}/extractors_extra.c
-    ${AIMEE_SRC_DIR}/extractors_new_langs.c
-    ${AIMEE_SRC_DIR}/code_treesitter.c
+    ${AIMEE_SRC_DIR}/code_index/code_local_index.c
+    ${AIMEE_SRC_DIR}/code_index/code_local_tools.c
+    ${AIMEE_SRC_DIR}/code_index/extractors.c
+    ${AIMEE_SRC_DIR}/code_index/extractors_extra.c
+    ${AIMEE_SRC_DIR}/code_index/extractors_new_langs.c
+    ${AIMEE_SRC_DIR}/code_index/code_treesitter.c
     ${AIMEE_SRC_DIR}/cli_launch.c
     ${AIMEE_SRC_DIR}/cli_proxy.c
     ${AIMEE_SRC_DIR}/cli_proxy_cmd.c
@@ -396,7 +396,7 @@ add_executable(aimee
     ${CLI_SRCS}
     ${CLIENT_SUPPORT_SRCS}
     ${AIMEE_SRC_DIR}/aimee_home.c
-    ${AIMEE_SRC_DIR}/code_collect.c
+    ${AIMEE_SRC_DIR}/code_index/code_collect.c
     ${AIMEE_SRC_DIR}/codex_auth.c
     ${AIMEE_SRC_DIR}/artifact_trust.c
     ${AIMEE_SRC_DIR}/dstr.c
@@ -514,7 +514,7 @@ if(AIMEE_TREESITTER)
     else()
         target_compile_options(aimee-treesitter PRIVATE -w -Os)
     endif()
-    set_source_files_properties(${AIMEE_SRC_DIR}/code_treesitter.c PROPERTIES
+    set_source_files_properties(${AIMEE_SRC_DIR}/code_index/code_treesitter.c PROPERTIES
         COMPILE_DEFINITIONS AIMEE_TREESITTER
         INCLUDE_DIRECTORIES "${AIMEE_TS_VENDOR}/tree-sitter/lib/include")
     target_link_libraries(aimee PRIVATE aimee-treesitter)
