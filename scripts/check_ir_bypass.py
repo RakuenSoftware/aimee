@@ -283,7 +283,7 @@ CANONICAL_MODEL_FILES = DISCORD_MODEL_FILES | {
 CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 CANONICAL_TREES = ("server-go/modules/economizer/", "server-go/modules/memory/",
                    "server-go/modules/aimee/peer/", "server-go/modules/roundtable/panel/",
-                   "server-go/internal/engine/", "server-go/delegate/", "server-go/memory/")
+                   "server-go/modules/workflows/engine/", "server-go/delegate/", "server-go/memory/")
 # String-only tool entries are retired throughout production C.
 CANONICAL_PROFILE_FUNCTIONS = {
     "prepare_host_profile", "agent_prepare_seeded_request_ir", "agent_build_seeded_request_ir",

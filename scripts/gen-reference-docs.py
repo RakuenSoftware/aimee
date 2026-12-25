@@ -536,7 +536,7 @@ def render_config(fields, sections, flat):
            "> Auto-generated from the canonical source tables by "
            "`scripts/gen-reference-docs.py`: config keys from the pinned pure-Go config "
            "module, env vars scanned from native and Go runtime sources, and the "
-           "workflow catalog from `server-go/internal/wfe/catalog.go`. Do not edit by hand; run "
+           "workflow catalog from `server-go/modules/workflows/wfe/catalog.go`. Do not edit by hand; run "
            "`make -C src docs-gen` to regenerate.",
            "",
            "This reference covers every configurable surface:",
@@ -1296,7 +1296,7 @@ def render_external_env(found):
 # ─── Workflow engine config (src/modules/workflows/) ───────────────────────────────────
 
 def parse_block_catalog():
-    text = (ROOT / "server-go" / "internal" / "wfe" / "catalog.go").read_text(
+    text = (ROOT / "server-go" / "modules" / "workflows" / "wfe" / "catalog.go").read_text(
         encoding="utf-8")
     start = text.index("var BuiltinBlocks = []BlockDefinition{")
     body = text[start:text.index("\n}", start)]

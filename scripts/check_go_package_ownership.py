@@ -126,32 +126,6 @@ UNOWNED_PACKAGES: dict[str, tuple[str, str]] = {
         "//go:build tools — pins build-time modules compiled as standalone "
         "executables by the container build.",
     ),
-    "server-go/internal/api": (
-        "debt",
-        "WFE vertical slice: the /v1 HTTP surface. Owns no durable state itself "
-        "but is the writer's front door. Resolving it means deciding whether the "
-        "WFE control plane becomes a module or stays the host's own internals.",
-    ),
-    "server-go/internal/engine": (
-        "debt",
-        "WFE vertical slice: the workflow state machine and scheduler. Owns "
-        "durable workflow state with no principal ref, so the governance tap "
-        "cannot observe it.",
-    ),
-    "server-go/internal/wfe": (
-        "debt",
-        "WFE vertical slice: workflow definitions, registry and artifact store.",
-    ),
-    "server-go/internal/workflowstore": (
-        "debt",
-        "WFE vertical slice: the engine's view of the aimee domain module. A second "
-        "caller-side mapping alongside server-go/aimee, which is itself worth "
-        "resolving.",
-    ),
-    "server-go/internal/workflowstore/workflowstoretest": (
-        "debt",
-        "Test support for the slice above; carried with it.",
-    ),
 }
 
 # Existing modules also own exact public, pure wire-contract packages. This is
