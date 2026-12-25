@@ -1590,6 +1590,7 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(write_text_file(path, "model: test\nplugins:\n  enabled: [existing]\n", 0600) == 0);
 
    ensure_opencode_worktree_integration(tmpdir);
+   ensure_opencode_session_worktree_plugin(tmpdir);
    snprintf(path, sizeof path, "%s/.config/opencode/opencode.json", tmpdir);
    ensure_opencode_mcp_entry(path, "/usr/local/bin/aimee", NULL);
    ensure_opencode_mcp_entry(path, "/usr/local/bin/aimee", NULL); /* idempotent */
@@ -1625,6 +1626,19 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "<aimee-session-id>") != NULL);
    assert(strstr(dstr_cstr(&text), "'session.inbox.enqueued'") != NULL);
    assert(strstr(dstr_cstr(&text), "yield_only: true") != NULL);
+   dstr_free(&text);
+
+   /* Verify the OpenCode session worktree lifecycle plugin is generated. */
+   dstr_init(&text);
+   snprintf(path, sizeof path, "%s/.config/opencode/plugins/aimee-session-worktree.js", tmpdir);
+   assert(dstr_read_file(&text, path) == 0);
+   assert(strstr(dstr_cstr(&text), "id: 'aimee-session-worktree'") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.worktree.create") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.session.move") != NULL);
+   assert(strstr(dstr_cstr(&text), "ctx.worktree.remove") != NULL);
+   assert(strstr(dstr_cstr(&text), "'session.created'") != NULL);
+   assert(strstr(dstr_cstr(&text), "'session.deleted'") != NULL);
+   assert(strstr(dstr_cstr(&text), "AIMEE_OPENCODE_AUTO_WORKTREE") != NULL);
    dstr_free(&text);
 
    /* Verify OpenCode opencode.json MCP registration preserves existing keys. */
