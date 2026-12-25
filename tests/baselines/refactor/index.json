@@ -571,7 +571,7 @@
         },
         {
           "path": "src/headers/cli_client.h",
-          "sha256": "0918dab81ce45066ebb3d3847b5b4b02771c253d4e03702b3cf7ca0a00853621"
+          "sha256": "cec6e406122fb4e35c7de3ccf0e2327e04b2d77be0dc0bc760d67254e1dc08ce"
         },
         {
           "path": "src/headers/cli_code_audit.h",
@@ -2196,7 +2196,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "b0e97a2c11ea909f180c271c6cde61ca1c4eb9f9c02176ec938d3fc0b13f5da1",
+      "sha256": "116fe176f8643eab9222010af280471075a09dfd1edaca965fb257d8c923d8b4",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

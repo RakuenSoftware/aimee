@@ -357,13 +357,8 @@ int cli_index_scan_remote(int argc, char **argv);
  * when the remote index does not already contain this project/root pair. */
 int cli_index_ensure_remote(const char *root);
 
-/* Bind one session id and worktree, then exec the client in place. */
-int client_launch_exec(int argc, char **argv);
-
-/* Start any interactive client inside an Aimee-owned session worktree. The
- * command after an optional `--` is exec'd in place, inheriting one stable
- * AIMEE_SESSION_ID. This is the client-neutral cwd boundary; SessionStart hooks
- * only rehydrate context and cannot mutate their parent process directory. */
+/* Start any interactive client with one stable AIMEE_SESSION_ID (and optional
+ * --gateway proxy), exec'd in place in the caller's current working directory. */
 int client_launch_exec(int argc, char **argv);
 
 /* Client-local command handlers (run in the client so they see its working

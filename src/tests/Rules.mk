@@ -1530,20 +1530,18 @@ $(TESTPREFIX)/unit-test-codex-auth: $(OBJDIR)/tests/test_codex_auth.o \
 
 $(TESTPREFIX)/unit-test-attention-guard: $(OBJDIR)/tests/test_attention_guard.o \
                      $(OBJDIR)/cli_attention_guard.o $(OBJDIR)/client_session_worktree.o \
-                     $(OBJDIR)/session_worktree_key.o \
                      $(OBJDIR)/client_config.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm
 
-# THE worktree/branch key. Pure; links only its own TU.
+# THE worktree/branch key (server-side workspace.c). Pure; links only its own TU.
 $(TESTPREFIX)/unit-test-session-worktree-key: $(OBJDIR)/tests/test_session_worktree_key.o \
                      $(OBJDIR)/session_worktree_key.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-# Exercises real `git` against throwaway repos: the bug this guards (a session
-# inheriting the shared checkout's branch) is invisible to a mocked git.
+# Thin-client session-id rendezvous tests.
 $(TESTPREFIX)/unit-test-client-session-worktree: $(OBJDIR)/tests/test_client_session_worktree.o \
                      $(OBJDIR)/client_session_worktree.o $(OBJDIR)/cli_attention_guard.o \
-                     $(OBJDIR)/client_config.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o
+                     $(OBJDIR)/client_config.o $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-hook-session-token: $(OBJDIR)/tests/test_hook_session_token.o \
