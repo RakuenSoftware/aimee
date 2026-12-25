@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Button, Panel } from '@rakuensoftware/smoothgui';
+import { Button } from '@rakuensoftware/smoothgui';
 import {
   AlertsBanner,
   CachePanel,

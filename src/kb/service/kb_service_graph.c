@@ -12,7 +12,7 @@
 #include "modules/kb/c/entity_edges.h"
 #include "modules/kb/c/entity_nodes.h"
 #include "modules/kb/c/kb_service_backend.h" /* kb_store_kb_service_code_audit_json */
-#include "../kb_graph_analytics.h"              /* kb_graph_communities */
+#include "../kb_graph_analytics.h"           /* kb_graph_communities */
 
 #include <stdlib.h>
 #include <string.h>

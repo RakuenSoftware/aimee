@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, EmptyState, Button } from "@rakuensoftware/smoothgui";
+import type { Message } from "../../ir/session";
 import { renderMd } from "../chat/markdown";
 import {
   getJSON,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Panel, KeyValue, Button } from "@rakuensoftware/smoothgui";
+import { KeyValue, Button } from "@rakuensoftware/smoothgui";
 import {
   FOREACH_BLOCK,
   IMPLEMENT_BLOCK,
