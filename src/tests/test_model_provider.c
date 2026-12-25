@@ -49,7 +49,7 @@ static void test_openrouter_profile_headers(void)
    assert(p != NULL);
    assert(p->default_headers != NULL);
    assert(strcmp(p->default_headers[0], "HTTP-Referer") == 0);
-   assert(strcmp(p->default_headers[1], "https://github.com/RakuenSoftware/aimee") == 0);
+   assert(strcmp(p->default_headers[1], "https://github.com/JBailes/aimee") == 0);
    assert(strcmp(p->default_headers[2], "X-Title") == 0);
    assert(strcmp(p->default_headers[3], "aimee") == 0);
    assert(p->default_headers[4] == NULL);
