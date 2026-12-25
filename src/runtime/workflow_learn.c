@@ -3,7 +3,7 @@
 #include "aimee.h"
 #include "cJSON.h"
 #include "json_fluent.h"
-#include "headers/module_commands.h"
+#include "module_commands.h"
 #include "kb_client.h"
 #include "modules/learning/learning_implicit.h"
 #include "log.h"
