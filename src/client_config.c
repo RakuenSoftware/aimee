@@ -144,6 +144,16 @@ void client_config_invalidate_workspaces_cache(void)
 #endif
 }
 
+void client_config_invalidate_for_method(const char *method)
+{
+   if (!method)
+      return;
+   if (strcmp(method, "workspace.add") == 0 || strcmp(method, "workspace.remove") == 0)
+      client_config_invalidate_workspaces_cache();
+   else if (strcmp(method, "config.set") == 0)
+      client_config_invalidate_cache();
+}
+
 void client_config_set_provider(cJSON *(*provider)(const char *key))
 {
    g_provider = provider;

@@ -53,6 +53,7 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms);
  * endpoint when one is set, else the co-located local server. Used by flows (e.g.
  * `agent setup`) that must run against the same server that stores the result. */
 cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms);
+void cli_v1_set_cache_invalidator(void (*fn)(const char *method));
 
 /* ── /v1 HTTP transport (aimee.api.client_transport) ───────────────────────
  * First-party clients can reach aimee-server over its /v1 HTTP surface

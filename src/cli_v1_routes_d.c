@@ -4,7 +4,6 @@
  * =================================================================== */
 
 #include "cli_v1_routes_internal.h"
-#include "client_config.h"
 #include "mirror_sync_wire.h"
 #include "json_wire.h"
 #include <stdint.h> /* uint64_t: the manifest cache key must be 64-bit on LLP64 too */
@@ -1878,6 +1877,13 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms)
    return cli_v1_dispatch_impl(req, timeout_ms, 1);
 }
 
+static void (*g_cli_cache_invalidator)(const char *method);
+
+void cli_v1_set_cache_invalidator(void (*fn)(const char *method))
+{
+   g_cli_cache_invalidator = fn;
+}
+
 cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms)
 {
    return cli_v1_dispatch_impl(req, timeout_ms, 0);
@@ -1998,14 +2004,8 @@ static int cli_v1_finish_response(const cli_v1_route_t *route, cJSON *resp, int 
          exit_rc = 1;
    }
 
-   if (exit_rc == 0)
-   {
-      if (strcmp(route->method, "workspace.add") == 0 ||
-          strcmp(route->method, "workspace.remove") == 0)
-         client_config_invalidate_workspaces_cache();
-      else if (strcmp(route->method, "config.set") == 0)
-         client_config_invalidate_cache();
-   }
+   if (exit_rc == 0 && g_cli_cache_invalidator)
+      g_cli_cache_invalidator(route->method);
 
    if (!effective_json_output && strcmp(route->method, "delegate") == 0)
    {

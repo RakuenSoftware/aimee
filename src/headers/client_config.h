@@ -15,6 +15,7 @@ void client_config_set_operation_provider(cJSON *(*provider)(const char *operati
 void client_config_set_cache_enabled(int enabled);
 void client_config_invalidate_cache(void);
 void client_config_invalidate_workspaces_cache(void);
+void client_config_invalidate_for_method(const char *method);
 
 /* Mutations travel through the server's authenticated config.set route; the
  * server then invokes the external module over its event bus. Takes ownership

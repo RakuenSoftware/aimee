@@ -1989,6 +1989,7 @@ int main(int argc, char **argv)
 #ifdef SIGPIPE
    signal(SIGPIPE, SIG_IGN); /* not defined on Windows; sockets there don't raise it */
 #endif
+   cli_v1_set_cache_invalidator(client_config_invalidate_for_method);
 
    /* A model-owned child may only use its retained host capability. Dispatch
     * before profile/remote files, integrations, local hooks or workspace upload. */
