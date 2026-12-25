@@ -20,7 +20,7 @@ TEMPORARY_ENSEMBLE_CONSUMERS = {
     # dead (the compiler builds the TU without it), so it was deleted rather
     # than migrated. The list only ever shrinks.
     "src/server/compute/server_compute.c",
-    "src/server/server_sweep.c",
+    "src/server/sweep/server_sweep.c",
 }
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 

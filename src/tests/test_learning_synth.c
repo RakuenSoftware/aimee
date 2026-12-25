@@ -4,7 +4,7 @@
 #include "json_fluent.h"
 #include <assert.h>
 /* test_learning_synth.c — unit tests for the candidate-generation pass
- * (kb/kb_learning_synth.c).
+ * (kb/intelligence/kb_learning_synth.c).
  *
  * We stub memory_embed_text (so the neighbourhood bundle is deterministic) and
  * stub the canonical provider with owned typed IR responses, so the worker's

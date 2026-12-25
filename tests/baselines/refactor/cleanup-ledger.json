@@ -1136,7 +1136,7 @@
       "fallbacks": [
         "learning.h is a de-facto public contract included repository-wide including by aimee.h, but is declared private because it sits at the module root; promoting it under include/aimee/learning would move the file and rewrite every include site and is deferred to a separate header-layout slice",
         "CMake compiles three of the four sources and omits learning_bundle.c whose callers are entirely server/kb/db2/config-side, the same intentional thin-client boundary recorded for gateway and audit, not drift",
-        "test_learning_synth.c and test_learning_version.c carry the learning name but are KB tests of kb/kb_learning_synth.c and kb/kb_learning_version.c and are not claimed",
+        "test_learning_synth.c and test_learning_version.c carry the learning name but are KB tests of kb/intelligence/kb_learning_synth.c and kb/intelligence/kb_learning_version.c and are not claimed",
         "DB2 learning persistence and the KB synthesis lane remain outside the module root as physical-ownership debt"
       ],
       "net_growth": {

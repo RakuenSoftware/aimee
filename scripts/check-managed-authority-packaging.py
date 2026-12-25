@@ -71,8 +71,8 @@ def main() -> int:
             failures.append(f"least-privilege {dsn}")
 
     for offline_main in (
-        ROOT / "src/kb/kb_mgmt_token_roots_provision_main.c",
-        ROOT / "src/kb/kb_mgmt_jwks_publish_main.c",
+        ROOT / "src/kb/management/kb_mgmt_token_roots_provision_main.c",
+        ROOT / "src/kb/management/kb_mgmt_jwks_publish_main.c",
     ):
         text = offline_main.read_text(encoding="utf-8")
         if "kb_mgmt_offline_harden_process()" not in text:

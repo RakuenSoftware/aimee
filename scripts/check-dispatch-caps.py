@@ -56,7 +56,7 @@ def main():
     args = ap.parse_args()
 
     server_c = f"{args.src_dir}/server/server.c"
-    server_auth_c = f"{args.src_dir}/server/server_auth.c"
+    server_auth_c = f"{args.src_dir}/server/auth/server_auth.c"
 
     methods = parse_dispatch(server_c)
     exact, prefixes = parse_registry(server_auth_c)
@@ -78,7 +78,7 @@ def main():
               "policy in method_registry[] (they silently require CAPS_ALL = UDS-only):")
         for m in missing:
             print(f"  - {m}")
-        print("Add an explicit { \"method\", CAP_..., \"desc\" } entry in server/server_auth.c.")
+        print("Add an explicit { \"method\", CAP_..., \"desc\" } entry in server/auth/server_auth.c.")
         return 1
 
     print(f"dispatch-caps: ok ({len(methods)} methods, all covered)")

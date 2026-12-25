@@ -404,8 +404,8 @@ DATA_SRCS = code_index/code_match.c rel_types.c code_index/code_local_index.c co
             modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_session_lookup.c session_worktree_key.c worktree_gc.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/routing/agent_config.c modules/vault/agent_credentials.c modules/routing/agent_registry.c modules/routing/routing.c cli/cmd_describe.c \
             role_templates.c modules/skills/skill.c \
             trajectory_export.c trajectory_batch.c \
-            kb/kb.c kb/kb_fusion.c kb/kb_neardup.c sketch.c modules/learning/learning_evidence.c kb/kb_calibrate.c kb/kb_features.c kb/kb_ranker.c kb/kb_ranker_fit.c kb/kb_detect.c \
-            kb/kb_reasoning.c kb/kb_bandit.c kb/roadmap.c kb/kb_mdl.c
+            kb/kb.c kb/kb_fusion.c kb/intelligence/kb_neardup.c sketch.c modules/learning/learning_evidence.c kb/intelligence/kb_calibrate.c kb/intelligence/kb_features.c kb/intelligence/kb_ranker.c kb/intelligence/kb_ranker_fit.c kb/intelligence/kb_detect.c \
+            kb/intelligence/kb_reasoning.c kb/intelligence/kb_bandit.c kb/roadmap.c kb/intelligence/kb_mdl.c
 DATA_SRCS += integrity_ingress.c
 DATA_OBJS = $(DATA_SRCS:%.c=$(OBJDIR)/%.o)
 
@@ -486,16 +486,16 @@ endif
 OBS_BUS_RUNTIME_OBJ = $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_call.o $(OBJDIR)/modules/audit/instance_identity.o
 AUDIT_REPLAY_OBJ = $(OBJDIR)/modules/audit/audit_replay.o
 
-$(OBJDIR)/server/execution_policy_bus.o: C_FLAGS += -Imodules/execution-policy/include
+$(OBJDIR)/server/policy/execution_policy_bus.o: C_FLAGS += -Imodules/execution-policy/include
 
 # --- Layer 2: Agent execution (agent loop, tools, HTTP, policy) ---
-AGENT_SRCS = server/module_native_tools.c server/host_original_text.c server/host_original_submission.c core/turn_integrity/turn_integrity.c agent_job_release.c delegate_exit_classify.c primary_session_release.c server/agent_runtime.c server/agent/agent_request_build.c server/agent/agent_logging.c server/agent/agent_parallel.c server/agent/agent_runtime_liveness.c server/agent/agent_fallback.c server/agent/agent_context_budget.c server/agent/agent_bridge.c server/agent/agent_request_shaping.c server/agent/agent_adapter.c server/session/primary_session_adapter.c server/session/primary_cli_ingestor.c server/agent/agent_policy.c server/execution_policy_bus.c modules/benchmarks/agent_eval.c modules/benchmarks/agent_eval_memory_support.c server/agent/agent_coord.c \
-             server/agent/agent_tasks.c server/agent/agent_tools.c server/computer_use.c server/script_runner.c server/script_rpc.c server/script_tool_execution.c toolset.c server/tool_args_coerce.c server/tool_schema_sanitizer.c server/osv_check.c server/http_retry.c server/failover.c \
-             server/web_search/web_search.c server/web_search/web_search_fuse.c server/web_search/web_search_breaker.c server/token_tracker.c server/token_tracker_registry.c server/token_tracker_db1.c server/middleware.c server/agent/agent_pipeline.c \
+AGENT_SRCS = server/module_native_tools.c server/host_original_text.c server/host_original_submission.c core/turn_integrity/turn_integrity.c agent_job_release.c delegate_exit_classify.c primary_session_release.c server/agent_runtime.c server/agent/agent_request_build.c server/agent/agent_logging.c server/agent/agent_parallel.c server/agent/agent_runtime_liveness.c server/agent/agent_fallback.c server/agent/agent_context_budget.c server/agent/agent_bridge.c server/agent/agent_request_shaping.c server/agent/agent_adapter.c server/session/primary_session_adapter.c server/session/primary_cli_ingestor.c server/agent/agent_policy.c server/policy/execution_policy_bus.c modules/benchmarks/agent_eval.c modules/benchmarks/agent_eval_memory_support.c server/agent/agent_coord.c \
+             server/agent/agent_tasks.c server/agent/agent_tools.c server/computer_use.c server/scripting/script_runner.c server/scripting/script_rpc.c server/scripting/script_tool_execution.c toolset.c server/tool_args_coerce.c server/tool_schema_sanitizer.c server/osv_check.c server/http_retry.c server/failover.c \
+             server/web_search/web_search.c server/web_search/web_search_fuse.c server/web_search/web_search_breaker.c server/token_tracker/token_tracker.c server/token_tracker/token_tracker_registry.c server/token_tracker/token_tracker_db1.c server/middleware.c server/agent/agent_pipeline.c \
               server/liveness.c cli_runners/cli_session.c cli_runners/cli_session_pty.c cli_runners/cli_codex.c cli_runners/cli_codex_profile.c cli_runners/provider_cli_adapter.c cli_runners/cli_claude.c cli_runners/cli_claude_native.c cli_runners/claude_headless.c cli_runners/cli_gemini.c cli_runners/gemini_headless.c cli_runners/gemini_host_bridge.c server/session/server_session_control.c server/session/server_session_capture.c server/session/server_session_question.c server/session/server_session_log.c server/agent/agent_response_projection.c cli_runners/cli_mistral.c server/session/session_compact.c server/rounds_to_resume.c \
              modules/delegates/delegate_backend.c modules/delegates/delegate_backend_docker.c modules/delegates/delegate_launch_args.c modules/delegates/delegate_driver.c modules/delegates/delegate_openai.c  modules/delegates/delegate_xml_fallback.c modules/delegates/delegate_verify.c \
              server/model_provider.c server/model_sampling.c  server/aux_router.c \
-             server/otel.c server/oauth_pkce.c server/oauth_tokens.c modules/protocols/mcp/mcp_client.c modules/protocols/mcp/mcp_client_registry.c modules/protocols/mcp/mcp_osv_gate.c
+             server/otel.c server/auth/oauth_pkce.c server/auth/oauth_tokens.c modules/protocols/mcp/mcp_client.c modules/protocols/mcp/mcp_client_registry.c modules/protocols/mcp/mcp_osv_gate.c
 AGENT_OBJS = $(AGENT_SRCS:%.c=$(OBJDIR)/%.o) $(PLATFORM_AGENT_OBJS)
 
 CORE_SRCS += $(IR_CONTRACT_SRCS)
@@ -532,30 +532,30 @@ CLIENT_COMPILE_OBJS = $(CLI_OBJS) $(CLIENT_PLATFORM_OBJS) $(OBJDIR)/dstr.o
 $(CLIENT_COMPILE_OBJS): C_FLAGS := $(CLIENT_C_FLAGS)
 
 # --- Server ---
-SERVER_SRCS = server/http/server_http_module_console.c server/http/server_http_owned_source.c peer_client/peer_client.c db1_store_probe.c server/embedder_catalog.c cli/cli_v1_routes.c cli/cli_v1_routes_b.c cli/cli_v1_routes_c.c cli/cli_v1_routes_d.c cli/cli_native_bridge.c cli/cli_v1_routes_e.c cli/cli_v1_routes_f.c server/server_main.c server/vault_bootstrap_privilege.c server/server.c server/server_kb_heartbeat.c server/s2_native_gate_hook.c server/server_provider.c server/server_insights.c server/server_eval.c server/server_api_status.c server/server_error_kind.c server/server_bearer_auth.c server/server_seed_config.c server/http/server_http.c server/delegate_egress_adapter.c server/http/server_http_surfaces.c server/http/server_http_management.c server/server_http_routes.c server/http/server_http_op_runs.c server/compute/server_compute_owner.c server/server_learning_outcome.c server/server_learning_recovery.c server/server_verification.c server/server_learning_application.c server/server_learning_approaches.c server/http/server_http_mgmt_read_routes.c server/http/server_http_routes_git.c server/http/server_http_routes_workspace.c server/server_dev_submit.c server/server_ci_route.c server/appliance_admin.c server/http/server_http_config_routes.c server/http/server_http_response.c server/http/server_http_sse.c server/http/server_http_conn_worker.c server/server_conn_io.c server/server_tls.c server/http/server_http_reqctx.c server/http/server_http_identity.c server/http/server_http_authz.c server/request_context.c server/response_dedup.c server/providers/anthropic_ingress.c server/providers/anthropic_http.c server/server_model_execution.c server/providers/openai_shape.c server/providers/openai_chat.c server/msg_session_key.c modules/economizer/gateway_mutate.c server/ingress_preinject.c server/retrieval_outcome_bridge.c server/code_span.c modules/ir/aimee_ir_module_plan.c server/ir_host_bindings.c pipeline/gw_response_registry.c modules/governance/gw_stage_governance.c modules/governance/gw_stage_completion.c pipeline/gw_orchestration_seam.c modules/delegates/gw_orch_delegates.c modules/workflows/gw_orch_workflows.c server/providers/openai_runs_store.c server/server_api.c server/native/server_native_primitive.c server/native/server_native_tools.c server/native/server_native_runtime_helpers.c server/server_chatlog_synth.c server/server_ready.c server/server_auth.c server/server_session.c server/server_hooks.c server/server_state.c server/server_memory.c server/server_task_projection.c server/server_state_freshness.c server/server_memory_review.c server/server_facts.c server/server_audit_replay_routes.c server/server_runner_endpoints.c server/workspace_register_args.c server/server_state_audit.c server/server_workspace_scan.c server/server_state_index.c server/server_active_project.c server/server_state_vectors.c server/server_memory_benchmark.c server/roundtable_review_bus.c modules/roundtable/roundtable_review_panel.c server/workflow_control_bus.c modules/workspace/workspace_provider_detached.c modules/workspace/workspace_provider_container.c modules/workspace/workspace_runner_queue.c modules/workspace/workspace_runner_registry.c modules/workspace/workspace_turn.c modules/workspace/workspace_scope.c modules/delegates/delegate_sandbox_image.c modules/sandbox/sandbox_learned.c modules/runtime-web/webuser/webuser_runtime.c \
+SERVER_SRCS = server/http/server_http_module_console.c server/http/server_http_owned_source.c peer_client/peer_client.c db1_store_probe.c server/embedder_catalog.c cli/cli_v1_routes.c cli/cli_v1_routes_b.c cli/cli_v1_routes_c.c cli/cli_v1_routes_d.c cli/cli_native_bridge.c cli/cli_v1_routes_e.c cli/cli_v1_routes_f.c server/server_main.c server/vault_bootstrap_privilege.c server/server.c server/server_kb_heartbeat.c server/policy/s2_native_gate_hook.c server/server_provider.c server/server_insights.c server/policy/server_eval.c server/server_api_status.c server/server_error_kind.c server/auth/server_bearer_auth.c server/server_seed_config.c server/http/server_http.c server/delegate_egress_adapter.c server/http/server_http_surfaces.c server/http/server_http_management.c server/server_http_routes.c server/http/server_http_op_runs.c server/compute/server_compute_owner.c server/learning/server_learning_outcome.c server/learning/server_learning_recovery.c server/policy/server_verification.c server/learning/server_learning_application.c server/learning/server_learning_approaches.c server/http/server_http_mgmt_read_routes.c server/http/server_http_routes_git.c server/http/server_http_routes_workspace.c server/server_dev_submit.c server/server_ci_route.c server/appliance_admin.c server/http/server_http_config_routes.c server/http/server_http_response.c server/http/server_http_sse.c server/http/server_http_conn_worker.c server/server_conn_io.c server/auth/server_tls.c server/http/server_http_reqctx.c server/http/server_http_identity.c server/http/server_http_authz.c server/request_context.c server/response_dedup.c server/providers/anthropic_ingress.c server/providers/anthropic_http.c server/server_model_execution.c server/providers/openai_shape.c server/providers/openai_chat.c server/msg_session_key.c modules/economizer/gateway_mutate.c server/ingress_preinject.c server/retrieval_outcome_bridge.c server/code_span.c modules/ir/aimee_ir_module_plan.c server/ir_host_bindings.c pipeline/gw_response_registry.c modules/governance/gw_stage_governance.c modules/governance/gw_stage_completion.c pipeline/gw_orchestration_seam.c modules/delegates/gw_orch_delegates.c modules/workflows/gw_orch_workflows.c server/providers/openai_runs_store.c server/server_api.c server/native/server_native_primitive.c server/native/server_native_tools.c server/native/server_native_runtime_helpers.c server/server_chatlog_synth.c server/server_ready.c server/auth/server_auth.c server/server_session.c server/server_hooks.c server/server_state.c server/server_memory.c server/server_task_projection.c server/state/server_state_freshness.c server/server_memory_review.c server/server_facts.c server/server_audit_replay_routes.c server/server_runner_endpoints.c server/workspace_register_args.c server/state/server_state_audit.c server/server_workspace_scan.c server/state/server_state_index.c server/server_active_project.c server/server_state_vectors.c server/server_memory_benchmark.c server/roundtable_review_bus.c modules/roundtable/roundtable_review_panel.c server/workflow_control_bus.c modules/workspace/workspace_provider_detached.c modules/workspace/workspace_provider_container.c modules/workspace/workspace_runner_queue.c modules/workspace/workspace_runner_registry.c modules/workspace/workspace_turn.c modules/workspace/workspace_scope.c modules/delegates/delegate_sandbox_image.c modules/sandbox/sandbox_learned.c modules/runtime-web/webuser/webuser_runtime.c \
               server/delegate/server_delegate_monitor.c server/server_coord_dispatcher.c server/server_coord_owner.c server/session/server_session_pools.c server/presence.c server/turn_registry.c modules/workflows/wfe_scheduler.c \
               server/server_agent.c cli_runners/server_cli_oauth.c server/compute/server_compute.c server/delegate/server_delegate_input.c server/server_chat_ir.c server/compute/server_compute_mailbox.c server/compute/server_compute_episodes.c server/router_advise.c modules/ir/aimee_ir_session.c modules/ir/aimee_ir_metrics.c modules/translation/aimee_backend_bedrock.c server/aimee_ir_serve.c modules/translation/aimee_responses_frontend_stream.c server/providers/server_responses_stream.c server/native/server_native_cache.c modules/translation/harness_ir.c modules/translation/history_ir.c modules/translation/codec_stdio.c modules/delegates/aimee_ir_rescue.c server/shadow_mirror.c server/delegate/server_delegate_ondemand.c server/server_skill_jobs.c server/delegate/server_delegate_status.c server/delegate/server_delegate_reservation.c server/compute/server_compute_async.c server/server_jobs_aux.c server/server_skill.c server/server_mcp.c server/mcp/server_mcp_roundtable.c server/mcp/server_mcp_surface.c server/server_mcp_call_table.c server/mcp/server_mcp_memory_gate.c server/mcp/server_mcp_ast_grep.c server/mcp/server_mcp_tools.c server/mcp/server_mcp_delegate.c server/mcp/server_mcp_process.c server/mcp/server_mcp_skill.c server/mcp/server_mcp_learning.c server/mcp/server_mcp_ensemble.c server/mcp/server_mcp_gateway.c server/session/session_search_tool.c server/compute_pool.c $(CLIENT_TRANSPORT_SRCS) \
-              modules/roundtable/roundtable_pipeline_eval.c modules/roundtable/roundtable_pipeline_capture.c modules/roundtable/roundtable_pipeline_chunk.c server/server_pipeline.c server/server_pipeline_merge.c \
+              modules/roundtable/roundtable_pipeline_eval.c modules/roundtable/roundtable_pipeline_capture.c modules/roundtable/roundtable_pipeline_chunk.c server/pipeline/server_pipeline.c server/pipeline/server_pipeline_merge.c \
               server/agent/agent_admission.c server/provider_catalog.c \
               server/dashboard_server.c hud.c cli/cmd_identity.c prompts.c persona.c modules/roundtable/roundtable_preset.c modules/roundtable/roundtable_seat_resolve.c working_profile.c \
-              modules/delegates/delegate_role.c modules/delegates/delegate_depth.c modules/delegates/delegate_prompt.c modules/delegates/delegate_run_phases.c modules/delegates/delegate_routing.c modules/delegates/delegate_launch.c modules/delegates/delegate_source_authority.c modules/delegates/delegate_economics.c modules/delegates/delegate_credentials.c modules/delegates/delegate_credential_retry.c modules/delegates/delegate_patch_coordinator.c modules/roundtable/delegate_ensemble.c modules/roundtable/ensemble_request.c modules/roundtable/roundtable_activation.c server/sweep_exclude.c server/sweep_score.c server/sweep_scope.c server/sweep_parse.c server/server_sweep.c modules/delegates/delegate_checkout.c cli/cmd_init.c \
-              server/trigger_scheduler.c server/server_trigger.c server/server_cron.c server/server_trajectory.c server/server_config.c modules/vault/vault_principal.c modules/vault/vault_crypto.c modules/vault/vault_kek_check.c modules/vault/vault_server_key.c modules/vault/vault_store.c modules/vault/vault_service.c modules/vault/vault_content_privacy.c modules/vault/vault_env_bootstrap.c modules/vault/vault_config_bootstrap.c egress_credential_envelope.c modules/git/git_forge_vault.c modules/git/git_cred_inject.c modules/git/git_host_resolve.c modules/git/git_ssh_agent.c modules/git/git_project.c server/ws_registry.c modules/git/git_ops.c modules/git/git_host_cred.c modules/git/git_org_repos.c modules/git/git_oauth_github.c modules/git/git_oauth_gh.c modules/git/git_oauth_device.c server/deploy_apply.c modules/git/git_pr_api.c modules/git/git_pr_ci_grade.c modules/runtime-web/webuser/webuser_editor.c modules/vault/vault_capability.c server/vault/server_vault.c server/vault/server_vault_bootstrap.c server/vault/server_vault_agent_migration.c server/pki.c server/server_cert.c \
+              modules/delegates/delegate_role.c modules/delegates/delegate_depth.c modules/delegates/delegate_prompt.c modules/delegates/delegate_run_phases.c modules/delegates/delegate_routing.c modules/delegates/delegate_launch.c modules/delegates/delegate_source_authority.c modules/delegates/delegate_economics.c modules/delegates/delegate_credentials.c modules/delegates/delegate_credential_retry.c modules/delegates/delegate_patch_coordinator.c modules/roundtable/delegate_ensemble.c modules/roundtable/ensemble_request.c modules/roundtable/roundtable_activation.c server/sweep/sweep_exclude.c server/sweep/sweep_score.c server/sweep/sweep_scope.c server/sweep/sweep_parse.c server/sweep/server_sweep.c modules/delegates/delegate_checkout.c cli/cmd_init.c \
+              server/scheduling/trigger_scheduler.c server/scheduling/server_trigger.c server/scheduling/server_cron.c server/server_trajectory.c server/server_config.c modules/vault/vault_principal.c modules/vault/vault_crypto.c modules/vault/vault_kek_check.c modules/vault/vault_server_key.c modules/vault/vault_store.c modules/vault/vault_service.c modules/vault/vault_content_privacy.c modules/vault/vault_env_bootstrap.c modules/vault/vault_config_bootstrap.c egress_credential_envelope.c modules/git/git_forge_vault.c modules/git/git_cred_inject.c modules/git/git_host_resolve.c modules/git/git_ssh_agent.c modules/git/git_project.c server/ws_registry.c modules/git/git_ops.c modules/git/git_host_cred.c modules/git/git_org_repos.c modules/git/git_oauth_github.c modules/git/git_oauth_gh.c modules/git/git_oauth_device.c server/deploy_apply.c modules/git/git_pr_api.c modules/git/git_pr_ci_grade.c modules/runtime-web/webuser/webuser_editor.c modules/vault/vault_capability.c server/vault/server_vault.c server/vault/server_vault_bootstrap.c server/vault/server_vault_agent_migration.c server/auth/pki.c server/auth/server_cert.c \
               modules/workflows/wfe_engine.c modules/workflows/wfe_approval.c \
               modules/workflows/wfe_autonomy.c \
               server/server_workflow_api.c
 SERVER_SRCS += server/agent/agent_result_cache.c server/compute/server_compute_lifetime.c
-SERVER_SRCS += server/server_governed_action.c server/server_clean_retry.c
+SERVER_SRCS += server/policy/server_governed_action.c server/server_clean_retry.c
 SERVER_SRCS += server/server_code_index.c
 SERVER_SRCS += server/mcp/server_mcp_project.c
 SERVER_SRCS += server/server_runtime_identity.c
 # The command catalogue the thin client renders (served via /v1/cli/manifest).
-SERVER_SRCS += server/cli_command_defs.c
+SERVER_SRCS += server/cli_defs/cli_command_defs.c
 # The CLI dispatch rows (cmd/verb -> method) the thin client resolves against.
-SERVER_SRCS += server/cli_dispatch_defs.c
+SERVER_SRCS += server/cli_defs/cli_dispatch_defs.c
 # Methods whose request body is empty, served so a new no-arg command is usable.
-SERVER_SRCS += server/cli_marshal_defs.c server/cli_argspec_defs.c
+SERVER_SRCS += server/cli_defs/cli_marshal_defs.c server/cli_defs/cli_argspec_defs.c
 SERVER_SRCS += server/ingress_project_scope.c
-SERVER_SRCS += server/server_write_tier.c server/server_write_tier_db1.c shared/auth_token_verify.c kb/auth_oidc.c server/mgmt/server_mgmt_jwks_cache.c server/mgmt/server_mgmt_audit.c server/mgmt/server_mgmt_endpoint.c shared/management_read.c server/mgmt/server_mgmt_read_endpoint.c server/mgmt/server_mgmt_read_source.c server/mgmt/server_mgmt_status.c server/mgmt/server_mgmt_checkpoint_client.c kb/kb_mgmt_status.c kb/kb_mgmt_client.c kb/kb_mgmt_endpoint.c
+SERVER_SRCS += server/server_write_tier.c server/server_write_tier_db1.c shared/auth_token_verify.c kb/auth_oidc.c server/mgmt/server_mgmt_jwks_cache.c server/mgmt/server_mgmt_audit.c server/mgmt/server_mgmt_endpoint.c shared/management_read.c server/mgmt/server_mgmt_read_endpoint.c server/mgmt/server_mgmt_read_source.c server/mgmt/server_mgmt_status.c server/mgmt/server_mgmt_checkpoint_client.c kb/management/kb_mgmt_status.c kb/management/kb_mgmt_client.c kb/management/kb_mgmt_endpoint.c
 SERVER_SRCS += server/http/server_http_keepalive.c server/http/server_http_body.c
 SERVER_SRCS += modules/economizer/gateway_mutate_wire.c
 # The one object that links vault_service to the (D7-confined) audit bus, keeping
@@ -563,24 +563,24 @@ SERVER_SRCS += modules/economizer/gateway_mutate_wire.c
 SERVER_SRCS += server/vault/vault_audit_bridge.c
 # Likewise, the sole object linking sandbox.c to the audit bus (sandbox.o stays
 # bus-free). Server-only.
-SERVER_SRCS += server/sandbox_audit_bridge.c
+SERVER_SRCS += server/audit_bridges/sandbox_audit_bridge.c
 # The sole object linking kb_client's memory mutations to the audit bus (kb_client
 # stays bus-free). Server-only.
-SERVER_SRCS += server/memory_audit_bridge.c
+SERVER_SRCS += server/audit_bridges/memory_audit_bridge.c
 # The sole object linking the tools dispatcher to the audit bus (agent_tools stays
 # bus-free — it exposes only a NULL-default completion hook). Server-only.
-SERVER_SRCS += server/tool_completion_audit_bridge.c
+SERVER_SRCS += server/audit_bridges/tool_completion_audit_bridge.c
 # The sole server-to-bus adapter for bounded turn-integrity observations.
-SERVER_SRCS += server/turn_integrity_audit_bridge.c
+SERVER_SRCS += server/audit_bridges/turn_integrity_audit_bridge.c
 # Bind the shared daemon bus to the server-owned DB1 guardrail sink. The KB does
 # not link this adapter and therefore needs no fake DB1 implementation.
-SERVER_SRCS += server/obs_bus_adapter.c
+SERVER_SRCS += server/audit_bridges/obs_bus_adapter.c
 # Pure policy: which provider names may be persisted as the durable primary
 # (unit tested standalone, so it stays out of the server/server_provider.c handler TU).
 SERVER_SRCS += 
 SERVER_SRCS += server/module_routing_adapter.c
 SERVER_SRCS += server/module_stage_adapters.c
-SERVER_SRCS += server/native/server_native_delegate.c server/native/server_native_history.c server/server_unknown_effect_policy.c server/native/server_native_execution.c server/native/server_native_cache_lease.c server/native/server_native_containment.c server/native/server_native_launch.c cli_proxy.c server/native/server_native_runtime.c server/native/server_native_cli.c server/native/server_native_tool_source.c server/native/server_native_replay.c server/native/server_native_tool_admission.c
+SERVER_SRCS += server/native/server_native_delegate.c server/native/server_native_history.c server/policy/server_unknown_effect_policy.c server/native/server_native_execution.c server/native/server_native_cache_lease.c server/native/server_native_containment.c server/native/server_native_launch.c cli_proxy.c server/native/server_native_runtime.c server/native/server_native_cli.c server/native/server_native_tool_source.c server/native/server_native_replay.c server/native/server_native_tool_admission.c
 SERVER_SRCS += $(MODEL_WIRE_SRCS)
 SERVER_OBJS = $(SERVER_SRCS:%.c=$(OBJDIR)/%.o)
 SERVER_DATA_SRCS = $(filter-out $(SERVER_SRCS) modules/guardrails/guardrails_orchestrator.c,$(DATA_SRCS))
@@ -596,7 +596,7 @@ SERVER_CMD_OBJS = $(OBJDIR)/server/cmd_session_lifecycle.o \
 # kb_client objects — request-side glue from the daemon to the
 # aimee-kb sidecar. The daemon needs these so server_state /
 # server_mcp_learning can route KB_STORE-bound work over the kb socket.
-KB_CLIENT_OBJS = $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_ws.o $(OBJDIR)/modules/kb_client/kb_client_docs.o $(OBJDIR)/kb/kb_doc_hash.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_pdf.o $(OBJDIR)/modules/kb_client/kb_client_code_graph.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o \
+KB_CLIENT_OBJS = $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_ws.o $(OBJDIR)/modules/kb_client/kb_client_docs.o $(OBJDIR)/kb/ingest/kb_doc_hash.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_pdf.o $(OBJDIR)/modules/kb_client/kb_client_code_graph.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o \
                  $(OBJDIR)/modules/kb_client/kb_client_tasks.o \
                  $(OBJDIR)/modules/kb_client/kb_client_tool_registry.o \
                  $(OBJDIR)/modules/kb_client/kb_client_roadmap.o \
@@ -605,7 +605,7 @@ KB_CLIENT_OBJS = $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_cl
 SERVER_KB_CLIENT_OBJS = $(KB_CLIENT_OBJS)
 
 # --- KB Service ---
-KB_SRCS = kb/kb_main.c kb/kb_module_stage_adapters.c kb/kb_vault_policy.c kb/kb_witness_cadence.c kb/kb_witness_gate_state.c kb/kb_background.c kb/kb_service.c kb/kb_service_workers.c kb/kb_ingest_workers.c kb/kb_service_kb.c kb/kb_service_memory.c kb/kb_service_agent.c kb/kb_service_graph.c kb/kb_graph_analytics.c kb/lessons_cite_tracker.c kb/lessons_reflect.c kb/lessons_session_capture.c kb/prompt_sanitizer.c kb/kb_surprising_judge.c kb/kb_service_artifacts.c kb/kb_service_roadmap.c kb/kb_intel_payload.c kb/kb_bandit_registry.c kb/kb_reflection.c curiosity_resolve.c kb/kb_evidence_embed.c kb/kb_learning_synth.c kb/kb_learning_version.c kb/kb_mining.c kb/http/kb_http.c kb/http/kb_http_json.c kb/http/kb_http_common.c kb/http/kb_http_listener.c kb/http/kb_http_client.c kb/http/kb_tls.c kb/http/kb_tls_serve.c kb/http/kb_http_conn.c kb/http/kb_http_ws.c kb/http/kb_http_search.c kb/http/kb_route_acl.c kb/http/kb_ingress.c kb/http/kb_http_team.c kb/http/kb_http_models.c kb/http/kb_models_validate.c kb/http/kb_http_insights.c kb/http/kb_insights_util.c kb/http/kb_http_budget.c kb/http/kb_http_rate.c kb/http/kb_http_telemetry.c kb/http/kb_http_console.c kb/http/kb_http_accounts.c kb/http/kb_http_bootstrap.c kb/http/kb_http_identity_login.c kb/http/kb_http_grants.c kb/http/kb_http_governance.c kb/kb_scope.c kb/kb_identity_resolve.c kb/kb_oidc_jwks_fleet.c kb/kb_reqctx.c kb/http/kb_http_code.c kb/http/kb_http_code_graphfb.c kb/http/kb_http_pdf.c kb/http/kb_http_ingest.c kb/http/kb_http_jobs.c kb/kb_doc_hash.c kb/kb_doc_pdf.c kb/kb_tsr_sidecar.c kb/kb_blob_store.c kb/kb_blob_reconcile.c kb/kb_ocr_sidecar.c kb/http/kb_http_releases.c kb/http/kb_http_reflections.c kb/kb_ingest_normalize.c kb/kb_service_code_embed.c kb/enroll.c kb/verifier.c kb/auth_oidc.c kb/kb_oidc_login.c kb/kb_oidc_login_store.c kb/kb_oidc_token_exchange.c kb/kb_oidc_token_exchange_post.c kb/pki.c kb/kb_sidecar_identity.c modules/providers/aws/aws_sigv4.c modules/providers/aws/aws_sts.c modules/providers/aws/bedrock_policy.c modules/providers/aws/aws_eventstream.c
+KB_SRCS = kb/kb_main.c kb/kb_module_stage_adapters.c kb/vault/kb_vault_policy.c kb/witness/kb_witness_cadence.c kb/witness/kb_witness_gate_state.c kb/kb_background.c kb/kb_service.c kb/service/kb_service_workers.c kb/ingest/kb_ingest_workers.c kb/service/kb_service_kb.c kb/service/kb_service_memory.c kb/service/kb_service_agent.c kb/service/kb_service_graph.c kb/kb_graph_analytics.c kb/lessons_cite_tracker.c kb/lessons_reflect.c kb/lessons_session_capture.c kb/prompt_sanitizer.c kb/kb_surprising_judge.c kb/service/kb_service_artifacts.c kb/service/kb_service_roadmap.c kb/intelligence/kb_intel_payload.c kb/intelligence/kb_bandit_registry.c kb/intelligence/kb_reflection.c curiosity_resolve.c kb/kb_evidence_embed.c kb/intelligence/kb_learning_synth.c kb/intelligence/kb_learning_version.c kb/kb_mining.c kb/http/kb_http.c kb/http/kb_http_json.c kb/http/kb_http_common.c kb/http/kb_http_listener.c kb/http/kb_http_client.c kb/http/kb_tls.c kb/http/kb_tls_serve.c kb/http/kb_http_conn.c kb/http/kb_http_ws.c kb/http/kb_http_search.c kb/http/kb_route_acl.c kb/http/kb_ingress.c kb/http/kb_http_team.c kb/http/kb_http_models.c kb/http/kb_models_validate.c kb/http/kb_http_insights.c kb/http/kb_insights_util.c kb/http/kb_http_budget.c kb/http/kb_http_rate.c kb/http/kb_http_telemetry.c kb/http/kb_http_console.c kb/http/kb_http_accounts.c kb/http/kb_http_bootstrap.c kb/http/kb_http_identity_login.c kb/http/kb_http_grants.c kb/http/kb_http_governance.c kb/kb_scope.c kb/kb_identity_resolve.c kb/kb_oidc_jwks_fleet.c kb/kb_reqctx.c kb/http/kb_http_code.c kb/http/kb_http_code_graphfb.c kb/http/kb_http_pdf.c kb/http/kb_http_ingest.c kb/http/kb_http_jobs.c kb/ingest/kb_doc_hash.c kb/ingest/kb_doc_pdf.c kb/kb_tsr_sidecar.c kb/kb_blob_store.c kb/kb_blob_reconcile.c kb/ingest/kb_ocr_sidecar.c kb/http/kb_http_releases.c kb/http/kb_http_reflections.c kb/ingest/kb_ingest_normalize.c kb/service/kb_service_code_embed.c kb/enroll.c kb/verifier.c kb/auth_oidc.c kb/kb_oidc_login.c kb/kb_oidc_login_store.c kb/kb_oidc_token_exchange.c kb/kb_oidc_token_exchange_post.c kb/pki.c kb/kb_sidecar_identity.c modules/providers/aws/aws_sigv4.c modules/providers/aws/aws_sts.c modules/providers/aws/bedrock_policy.c modules/providers/aws/aws_eventstream.c
 KB_SRCS += kb/kb_obs_bus_adapter.c
 KB_SRCS += kb/http/kb_metrics_listener.c
 KB_SRCS += kb/http/kb_http_code_scan_phase.c
@@ -635,37 +635,37 @@ $(KB_STORE_GRAPH_KIND_OBJS): C_FLAGS += -Imodules/kb/include
 KB_SRCS += kb/managed_server_identity.c kb/managed_server_identity_install.c
 KB_SRCS += kb/http/kb_http_content_policy.c
 KB_SRCS += kb/http/kb_http_entry.c
-KB_SRCS += kb/kb_document_inspector.c
+KB_SRCS += kb/ingest/kb_document_inspector.c
 KB_SRCS += kb/http/kb_http_code_context.c
 KB_SRCS += kb/http/kb_http_code_lifecycle.c
 KB_SRCS += kb/kb_tenancy_cli.c
-KB_SRCS += kb/kb_bedrock_egress.c kb/kb_vault_key_use.c kb/kb_vault_protected_use.c kb/kb_vault_rotation.c kb/kb_vault_rotation_ops.c kb/kb_vault_rotation_aws.c kb/kb_vault_rotation_worker.c kb/kb_vault_rotation_cli.c kb/kb_mgmt_endpoint.c kb/kb_mgmt_client.c kb/kb_mgmt_token.c kb/kb_identity_token.c kb/kb_mgmt_status.c kb/http/kb_http_servers.c kb/http/kb_http_egress.c 
+KB_SRCS += kb/aws/kb_bedrock_egress.c kb/vault/kb_vault_key_use.c kb/vault/kb_vault_protected_use.c kb/vault/kb_vault_rotation.c kb/vault/kb_vault_rotation_ops.c kb/aws/kb_vault_rotation_aws.c kb/vault/kb_vault_rotation_worker.c kb/vault/kb_vault_rotation_cli.c kb/management/kb_mgmt_endpoint.c kb/management/kb_mgmt_client.c kb/management/kb_mgmt_token.c kb/kb_identity_token.c kb/management/kb_mgmt_status.c kb/http/kb_http_servers.c kb/http/kb_http_egress.c 
 KB_SRCS += kb/kb_workload_provider.c kb/kb_workload_helper_posix.c kb/kb_workload_wire.c \
            kb/kb_workload_proof.c kb/kb_workload_jwt.c
-KB_SRCS += kb/kb_management_cert_codec.c kb/kb_management_cert_crypto.c \
-           kb/kb_management_cert_binding.c \
-           kb/kb_management_cert_storage.c kb/kb_management_cert_lifecycle.c \
-           kb/kb_management_health_exchange.c kb/kb_mgmt_status_client.c \
-           kb/kb_management_action.c kb/kb_management_runtime.c shared/management_read.c
-KB_SRCS += kb/kb_mgmt_token_authority_ipc.c
+KB_SRCS += kb/management/kb_management_cert_codec.c kb/management/kb_management_cert_crypto.c \
+           kb/management/kb_management_cert_binding.c \
+           kb/management/kb_management_cert_storage.c kb/management/kb_management_cert_lifecycle.c \
+           kb/management/kb_management_health_exchange.c kb/management/kb_mgmt_status_client.c \
+           kb/management/kb_management_action.c kb/management/kb_management_runtime.c shared/management_read.c
+KB_SRCS += kb/management/kb_mgmt_token_authority_ipc.c
 # The pre-auth login brute-force budget. In KB_SRCS rather than a route-local
 # helper because the accept loop in kb/http/kb_http.c also calls it, to record the
 # peer address before the request is served.
 KB_SRCS +=
 KB_SRCS += shared/auth_token_verify.c kb/kb_caller_token.c
-KB_SRCS += kb/kb_vault_operator_status.c kb/kb_vault_protected_secret.c \
-           kb/kb_vault_activation_latch.c kb/kb_vault_operator_mutation.c \
-           kb/kb_vault_operator_runtime.c \
-           kb/kb_vault_tpm_runtime_lock.c \
+KB_SRCS += kb/vault/kb_vault_operator_status.c kb/vault/kb_vault_protected_secret.c \
+           kb/vault/kb_vault_activation_latch.c kb/vault/kb_vault_operator_mutation.c \
+           kb/vault/kb_vault_operator_runtime.c \
+           kb/vault/kb_vault_tpm_runtime_lock.c \
            modules/kb/c/vault_operator_status_runtime.c modules/kb/c/vault_operator_rewrap_runtime.c
 $(OBJDIR)/kb/kb_workload_jwt.o: C_FLAGS += -Imodules/providers/aws
 
 # P5-B1c online authority. This hand-maintained closure intentionally excludes
 # the offline provisioner and every ordinary KB/server route and client.
-STATUS_AUTHORITY_SRCS = kb/kb_mgmt_status_authority_main.c \
-                        kb/kb_mgmt_status_listener.c kb/kb_mgmt_status_peer.c \
-                        kb/kb_mgmt_status_authority.c kb/kb_mgmt_status_custody.c \
-                        kb/kb_mgmt_status.c kb/kb_vault_protected_use.c \
+STATUS_AUTHORITY_SRCS = kb/management/kb_mgmt_status_authority_main.c \
+                        kb/management/kb_mgmt_status_listener.c kb/management/kb_mgmt_status_peer.c \
+                        kb/management/kb_mgmt_status_authority.c kb/management/kb_mgmt_status_custody.c \
+                        kb/management/kb_mgmt_status.c kb/vault/kb_vault_protected_use.c \
                         modules/kb/c/management_status_key.c modules/kb/c/management_status_runtime.c \
                         modules/kb/c/db_postgres.c
 STATUS_AUTHORITY_OBJS = $(STATUS_AUTHORITY_SRCS:%.c=$(OBJDIR)/%.o) $(POSTGRES_LOCAL_CLIENT_OBJS)
@@ -679,16 +679,16 @@ STATUS_AUTHORITY_VAULT_OBJS = $(OBJDIR)/modules/vault/vault_crypto.o \
 # P5-C2d online token authority.  The private database adapter, protected
 # signer, and daemon never enter ordinary KB/server/publisher/provisioner
 # targets; ordinary KB links only the bounded IPC client object above.
-TOKEN_AUTHORITY_OBJS = $(OBJDIR)/kb/kb_mgmt_token_authority_main.o \
-                       $(OBJDIR)/kb/kb_mgmt_token_authority_daemon.o \
-                       $(OBJDIR)/kb/kb_mgmt_token_authority_ipc.o \
-                       $(OBJDIR)/kb/kb_mgmt_token_authority_service.o \
-                       $(OBJDIR)/kb/kb_mgmt_token_authority.o \
-                       $(OBJDIR)/kb/kb_vault_protected_use.o \
-                       $(OBJDIR)/kb/kb_mgmt_token.o \
+TOKEN_AUTHORITY_OBJS = $(OBJDIR)/kb/management/kb_mgmt_token_authority_main.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token_authority_daemon.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token_authority_ipc.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token_authority_service.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token_authority.o \
+                       $(OBJDIR)/kb/vault/kb_vault_protected_use.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token.o \
                        $(OBJDIR)/kb/kb_identity_token.o \
-                       $(OBJDIR)/server/oauth_pkce.o \
-                       $(OBJDIR)/kb/kb_mgmt_token_public.o \
+                       $(OBJDIR)/server/auth/oauth_pkce.o \
+                       $(OBJDIR)/kb/management/kb_mgmt_token_public.o \
                        $(OBJDIR)/modules/kb/c/management_token_authority.o \
                        $(OBJDIR)/modules/kb/c/db_postgres.o $(POSTGRES_LOCAL_CLIENT_OBJS)
 TOKEN_AUTHORITY_VAULT_OBJS = $(STATUS_AUTHORITY_VAULT_OBJS)
@@ -700,8 +700,8 @@ status-authority-core: status-authority-package-check $(KB_STATUS_AUTHORITY)
 
 # Offline, owner-only bootstrap tool. It is deliberately absent from `all`,
 # install targets, runtime images, and ordinary KB linkage.
-STATUS_PROVISIONER_OBJS = $(OBJDIR)/kb/kb_mgmt_status_provision_main.o \
-                          $(OBJDIR)/kb/kb_mgmt_status_provision.o \
+STATUS_PROVISIONER_OBJS = $(OBJDIR)/kb/management/kb_mgmt_status_provision_main.o \
+                          $(OBJDIR)/kb/management/kb_mgmt_status_provision.o \
                           $(OBJDIR)/modules/kb/c/management_status_provision.o \
                           $(OBJDIR)/modules/kb/c/db_postgres.o $(POSTGRES_LOCAL_CLIENT_OBJS)
 STATUS_PROVISIONER_VAULT_OBJS = $(OBJDIR)/kb/modules/vault/vault_crypto.o \
@@ -715,10 +715,10 @@ STATUS_PROVISIONER_VAULT_OBJS = $(OBJDIR)/kb/modules/vault/vault_crypto.o \
 STATUS_PROVISIONER_PLATFORM_OBJS = $(filter %/platform_path.o,$(PLATFORM_BASIC_OBJS))
 # Offline, owner-only P5-C2 trust-root bootstrap/export tool. Keep this exact
 # closure out of every runtime target and installation surface.
-TOKEN_ROOTS_PROVISIONER_OBJS = $(OBJDIR)/kb/kb_mgmt_token_roots_provision_main.o \
-                               $(OBJDIR)/kb/kb_mgmt_offline_hardening.o \
-                               $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o \
-                               $(OBJDIR)/kb/kb_mgmt_token_public.o \
+TOKEN_ROOTS_PROVISIONER_OBJS = $(OBJDIR)/kb/management/kb_mgmt_token_roots_provision_main.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_offline_hardening.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_token_roots_provision.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_token_public.o \
                                $(OBJDIR)/modules/kb/c/management_token_roots.o \
                                $(OBJDIR)/modules/kb/c/db_postgres.o $(POSTGRES_LOCAL_CLIENT_OBJS)
 TOKEN_ROOTS_PROVISIONER_VAULT_OBJS = $(OBJDIR)/kb/modules/vault/vault_crypto.o \
@@ -729,11 +729,11 @@ TOKEN_ROOTS_PROVISIONER_VAULT_OBJS = $(OBJDIR)/kb/modules/vault/vault_crypto.o \
                                      $(OBJDIR)/kb/modules/vault/vault_store.o
 # Offline, owner-only P5-C2b publisher.  This exact closure must remain absent
 # from online binaries, ordinary install targets, and the C2a provisioner.
-JWKS_PUBLISHER_OBJS = $(OBJDIR)/kb/kb_mgmt_jwks_publish_main.o \
-                      $(OBJDIR)/kb/kb_mgmt_offline_hardening.o \
-                      $(OBJDIR)/kb/kb_mgmt_jwks_publication.o \
-                      $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o \
-                      $(OBJDIR)/kb/kb_mgmt_token_public.o \
+JWKS_PUBLISHER_OBJS = $(OBJDIR)/kb/management/kb_mgmt_jwks_publish_main.o \
+                      $(OBJDIR)/kb/management/kb_mgmt_offline_hardening.o \
+                      $(OBJDIR)/kb/management/kb_mgmt_jwks_publication.o \
+                      $(OBJDIR)/kb/management/kb_mgmt_token_roots_provision.o \
+                      $(OBJDIR)/kb/management/kb_mgmt_token_public.o \
                       $(OBJDIR)/modules/kb/c/management_jwks_publication.o \
                       $(OBJDIR)/modules/kb/c/db_postgres.o $(POSTGRES_LOCAL_CLIENT_OBJS)
 JWKS_PUBLISHER_VAULT_OBJS = $(TOKEN_ROOTS_PROVISIONER_VAULT_OBJS)
@@ -784,7 +784,7 @@ SERVER_MEMORY_OBJS =
 KB_MEMORY_SPLIT_SRCS =
 KB_DATA_SRCS = code_index/code_match.c rel_types.c \
                index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
-               dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c integrity_gate.c session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/kb_neardup.c sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/kb_calibrate.c kb/kb_features.c kb/kb_ranker.c kb/kb_ranker_fit.c kb/kb_detect.c kb/kb_reasoning.c kb/kb_bandit.c kb/roadmap.c kb/kb_mdl.c
+               dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c integrity_gate.c session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/intelligence/kb_neardup.c sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/intelligence/kb_calibrate.c kb/intelligence/kb_features.c kb/intelligence/kb_ranker.c kb/intelligence/kb_ranker_fit.c kb/intelligence/kb_detect.c kb/intelligence/kb_reasoning.c kb/intelligence/kb_bandit.c kb/roadmap.c kb/intelligence/kb_mdl.c
 KB_DATA_SRCS += integrity_ingress.c
 KB_DATA_OBJS = $(KB_DATA_SRCS:%.c=$(OBJDIR)/kb/%.o)
 KB_PLATFORM_OBJS = $(CLIENT_TRANSPORT_OBJS) $(PLATFORM_BASIC_OBJS) $(filter %/agent_bridge.o %/cli_client.o %/memory.o,$(PLATFORM_EXTRA_OBJS) $(PLATFORM_AGENT_OBJS))
@@ -926,7 +926,7 @@ TS_TEST_LIB =
 endif
 
 # All source files for linting (excluding vendored cJSON)
-ALL_SRCS = $(sort $(patsubst $(OBJDIR)/%.o,%.c,$(OBS_BUS_RUNTIME_OBJ)) $(CORE_CODEC_SRCS) $(POSTGRES_CLIENT_SRCS) $(KB_MEMORY_SPLIT_SRCS) $(CORE_SRCS) $(DB1_SRCS) $(DB1_CLIENT_SRCS) $(DB1_INPUT_PLAN_CLIENT_SRCS) $(KB_STORE_PG_SRCS) $(KB_STORE_SRCS) $(KB_STORE_HOST_ADAPTER_SRCS) $(STATUS_AUTHORITY_SRCS) kb/kb_mgmt_token_authority_main.c kb/kb_mgmt_token_authority_daemon.c kb/kb_mgmt_token_authority_service.c kb/kb_mgmt_token_authority.c kb/kb_mgmt_token_public.c modules/kb/c/management_token_authority.c kb/kb_mgmt_status_provision_main.c kb/kb_mgmt_offline_hardening.c kb/kb_mgmt_token_roots_provision_main.c kb/kb_mgmt_token_roots_provision.c modules/kb/c/management_token_roots.c kb/kb_mgmt_jwks_publish_main.c kb/kb_mgmt_jwks_publication.c modules/kb/c/management_jwks_publication.c $(MCP_GIT_SRCS) $(DATA_SRCS) $(AGENT_SRCS) \
+ALL_SRCS = $(sort $(patsubst $(OBJDIR)/%.o,%.c,$(OBS_BUS_RUNTIME_OBJ)) $(CORE_CODEC_SRCS) $(POSTGRES_CLIENT_SRCS) $(KB_MEMORY_SPLIT_SRCS) $(CORE_SRCS) $(DB1_SRCS) $(DB1_CLIENT_SRCS) $(DB1_INPUT_PLAN_CLIENT_SRCS) $(KB_STORE_PG_SRCS) $(KB_STORE_SRCS) $(KB_STORE_HOST_ADAPTER_SRCS) $(STATUS_AUTHORITY_SRCS) kb/management/kb_mgmt_token_authority_main.c kb/management/kb_mgmt_token_authority_daemon.c kb/management/kb_mgmt_token_authority_service.c kb/management/kb_mgmt_token_authority.c kb/management/kb_mgmt_token_public.c modules/kb/c/management_token_authority.c kb/management/kb_mgmt_status_provision_main.c kb/management/kb_mgmt_offline_hardening.c kb/management/kb_mgmt_token_roots_provision_main.c kb/management/kb_mgmt_token_roots_provision.c modules/kb/c/management_token_roots.c kb/management/kb_mgmt_jwks_publish_main.c kb/management/kb_mgmt_jwks_publication.c modules/kb/c/management_jwks_publication.c $(MCP_GIT_SRCS) $(DATA_SRCS) $(AGENT_SRCS) \
            $(CORE_CONNECTION_SRCS) $(CLI_SRCS) $(SERVER_SRCS) $(KB_SRCS) $(KB_SYNTHESIS_SRCS) $(PLATFORM_SRCS) $(PLATFORM_AGENT_SRCS))
 LINT_SRCS = $(ALL_SRCS) kb/http/kb_http_resolver.c $(wildcard tests/test_*.c) $(wildcard tests/fuzz_*.c) $(wildcard tests/bench_*.c)
 
@@ -1427,7 +1427,7 @@ $(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS)
 # oauth_pkce.o provides the base64url encoder kb/enroll.c uses to mint
 # enrollment tokens (now reachable from `aimee-kb enroll`). It is a leaf crypto
 # util (openssl + platform_random only), so the kb sidecar links it directly.
-$(KB): $(KB_OBJS) $(KB_SYNTHESIS_OBJS) $(OBJDIR)/dashboard_kb.o $(OBJDIR)/server/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o $(KB_BEDROCK_IR_OBJS) $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) $(KB_KB_STORE_HOST_ADAPTER_OBJS) $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(KB_MCP_OBJS) $(TS_VENDOR_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(OBJDIR)/kb/kb_mcp_audit_bridge.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB) | $(KB_RESOLVER)
+$(KB): $(KB_OBJS) $(KB_SYNTHESIS_OBJS) $(OBJDIR)/dashboard_kb.o $(OBJDIR)/server/auth/oauth_pkce.o $(OBJDIR)/server/embedder_probe.o $(KB_BEDROCK_IR_OBJS) $(KB_DATA_OBJS) $(KB_CORE_OBJS) $(KB_KB_STORE_PG_OBJS) $(KB_KB_STORE_OBJS) $(KB_KB_STORE_HOST_ADAPTER_OBJS) $(KB_VAULT_OBJS) $(KB_PLATFORM_OBJS) $(KB_MCP_OBJS) $(TS_VENDOR_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(OBJDIR)/kb/kb_mcp_audit_bridge.o $(OURO_RING_LIB) $(CORE_CONNECTION_LIB) | $(KB_RESOLVER)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	$(CC) -o $@ $^ $(L_KB) $(CORE_CODEC_LIB) $(KB_TPM2_LDLIBS) $(KB_PKCS11_LDLIBS)
 
@@ -1535,7 +1535,7 @@ $(KB_TOKEN_AUTHORITY): $(TOKEN_AUTHORITY_OBJS) $(TOKEN_AUTHORITY_VAULT_OBJS) \
 #
 # It reuses TOKEN_AUTHORITY_OBJS minus the daemon's own main, so the path it
 # exercises is the daemon's rather than a convenient approximation of it.
-../identity-mint-live: $(filter-out $(OBJDIR)/kb/kb_mgmt_token_authority_main.o,$(TOKEN_AUTHORITY_OBJS)) \
+../identity-mint-live: $(filter-out $(OBJDIR)/kb/management/kb_mgmt_token_authority_main.o,$(TOKEN_AUTHORITY_OBJS)) \
                       $(TOKEN_AUTHORITY_VAULT_OBJS) $(STATUS_PROVISIONER_PLATFORM_OBJS) \
                       $(OBJDIR)/tests/identity_mint_live_main.o $(OBJDIR)/cJSON.o \
                       $(CONFIG_CLIENT_OBJS) $(OBJDIR)/aimee_home.o
@@ -1562,7 +1562,7 @@ identity-mint-live: ../identity-mint-live
                     $(OBJDIR)/kb/kb_oidc_token_exchange_post.o $(OBJDIR)/kb/auth_oidc.o \
                     $(OBJDIR)/kb/verifier.o $(OBJDIR)/kb/kb_scope.o \
                     $(OBJDIR)/kb/kb_identity.o $(OBJDIR)/kb/http/kb_http_client.o \
-                    $(OBJDIR)/kb/http/kb_tls.o $(OBJDIR)/server/oauth_pkce.o \
+                    $(OBJDIR)/kb/http/kb_tls.o $(OBJDIR)/server/auth/oauth_pkce.o \
                     $(KB_PLATFORM_OBJS) $(OBJDIR)/cJSON.o $(OBJDIR)/util.o $(OBJDIR)/dstr.o \
                     $(OBJDIR)/log.o $(CONFIG_CLIENT_OBJS) $(OBJDIR)/aimee_home.o \
                     | $(KB_RESOLVER)
@@ -1580,11 +1580,11 @@ oidc-login-live: ../oidc-login-live
 # See scripts/run-write-tier-enforce-live.sh.
 ../write-tier-enforce-live: $(OBJDIR)/tests/write_tier_enforce_live_main.o \
                             $(OBJDIR)/server/mgmt/server_mgmt_jwks_cache.o \
-                            $(OBJDIR)/kb/kb_mgmt_jwks_publication.o \
-                            $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o \
-                            $(OBJDIR)/kb/kb_mgmt_token_public.o \
+                            $(OBJDIR)/kb/management/kb_mgmt_jwks_publication.o \
+                            $(OBJDIR)/kb/management/kb_mgmt_token_roots_provision.o \
+                            $(OBJDIR)/kb/management/kb_mgmt_token_public.o \
                             $(OBJDIR)/kb/kb_identity_token.o \
-                            $(OBJDIR)/server/oauth_pkce.o \
+                            $(OBJDIR)/server/auth/oauth_pkce.o \
                             $(OBJDIR)/modules/vault/vault_crypto.o \
                             $(DB1_CLIENT_OBJS) $(OBJDIR)/cJSON.o \
                             $(OBJDIR)/tests/support/store_module_fixture.o \
@@ -1622,15 +1622,15 @@ $(OBJDIR)/server/session/server_session_pools.o: server/session/server_session_p
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -o $@ $<
 
-$(OBJDIR)/server/trigger_scheduler.o: server/trigger_scheduler.c
+$(OBJDIR)/server/scheduling/trigger_scheduler.o: server/scheduling/trigger_scheduler.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -I. -o $@ $<
 
-$(OBJDIR)/server/server_trigger.o: server/server_trigger.c
+$(OBJDIR)/server/scheduling/server_trigger.o: server/scheduling/server_trigger.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -I. -o $@ $<
 
-$(OBJDIR)/server/server_cron.o: server/server_cron.c
+$(OBJDIR)/server/scheduling/server_cron.o: server/scheduling/server_cron.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -I. -o $@ $<
 
@@ -1654,8 +1654,8 @@ $(OBJDIR)/kb/%.o: %.c
 # includes the kb/ prefix), while dual-compiled vault objects use the kb rule
 # above. Apply the conspicuous integration-only release macro exactly to the
 # two kb translation units that gate and audit it.
-$(OBJDIR)/kb/kb_vault_policy.o $(OBJDIR)/kb/kb_main.o: C_FLAGS += $(KB_P2B_CFLAGS)
-$(OBJDIR)/kb/kb_vault_tpm_runtime_lock.o: C_FLAGS += $(KB_TPM2_CFLAGS)
+$(OBJDIR)/kb/vault/kb_vault_policy.o $(OBJDIR)/kb/kb_main.o: C_FLAGS += $(KB_P2B_CFLAGS)
+$(OBJDIR)/kb/vault/kb_vault_tpm_runtime_lock.o: C_FLAGS += $(KB_TPM2_CFLAGS)
 
 $(OBJDIR)/server/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -1693,7 +1693,7 @@ $(OBJDIR)/posix/cli_client.o: posix/cli_client.c $(BUILD_ID_FILE)
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_BUILD_ID='"$(BUILD_ID)"' -o $@ $<
 
-$(OBJDIR)/server/server.o: server/server.c server/server_provider.c server/server_insights.c server/server_eval.c server/server_api_status.c server/server_seed_config.c $(BUILD_ID_FILE)
+$(OBJDIR)/server/server.o: server/server.c server/server_provider.c server/server_insights.c server/policy/server_eval.c server/server_api_status.c server/server_seed_config.c $(BUILD_ID_FILE)
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_BUILD_ID='"$(BUILD_ID)"' -o $@ $<
 
@@ -2487,25 +2487,25 @@ FUZZ_SERVER_MGMT_TOKEN_OBJS = $(OBJDIR)/tests/fuzz_server_mgmt_token.o \
                               $(OBJDIR)/shared/auth_token_verify.o $(OBJDIR)/cJSON.o
 
 FUZZ_KB_MGMT_TOKEN_OBJS = $(OBJDIR)/tests/fuzz_kb_mgmt_token.o \
-                          $(OBJDIR)/kb/kb_mgmt_token.o
+                          $(OBJDIR)/kb/management/kb_mgmt_token.o
 
 FUZZ_KB_MGMT_TOKEN_AUTHORITY_IPC_OBJS = \
     $(OBJDIR)/tests/fuzz_kb_mgmt_token_authority_ipc.o \
-    $(OBJDIR)/kb/kb_mgmt_token_authority_ipc.o
+    $(OBJDIR)/kb/management/kb_mgmt_token_authority_ipc.o
 
 FUZZ_KB_MGMT_JWKS_PUBLICATION_OBJS = $(OBJDIR)/tests/fuzz_kb_mgmt_jwks_publication.o \
-                                     $(OBJDIR)/kb/kb_mgmt_jwks_publication.o \
-                                     $(OBJDIR)/kb/kb_mgmt_token_roots_provision.o \
-                                     $(OBJDIR)/kb/kb_mgmt_token_public.o
+                                     $(OBJDIR)/kb/management/kb_mgmt_jwks_publication.o \
+                                     $(OBJDIR)/kb/management/kb_mgmt_token_roots_provision.o \
+                                     $(OBJDIR)/kb/management/kb_mgmt_token_public.o
 
 FUZZ_KB_MGMT_CHECKPOINT_OBJS = $(OBJDIR)/tests/fuzz_kb_mgmt_checkpoint.o \
-                               $(OBJDIR)/kb/kb_mgmt_status_authority.o \
-                               $(OBJDIR)/kb/kb_mgmt_status_listener.o \
-                               $(OBJDIR)/kb/kb_mgmt_status_peer.o \
-                               $(OBJDIR)/kb/kb_mgmt_status.o $(OBJDIR)/cJSON.o
+                               $(OBJDIR)/kb/management/kb_mgmt_status_authority.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_status_listener.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_status_peer.o \
+                               $(OBJDIR)/kb/management/kb_mgmt_status.o $(OBJDIR)/cJSON.o
 
 FUZZ_KB_MANAGEMENT_ACTION_OBJS = $(OBJDIR)/tests/fuzz_kb_management_action.o \
-                                 $(OBJDIR)/kb/kb_management_action.o $(OBJDIR)/cJSON.o
+                                 $(OBJDIR)/kb/management/kb_management_action.o $(OBJDIR)/cJSON.o
 
 FUZZ_SERVER_MGMT_ACTION_OBJS = $(OBJDIR)/tests/fuzz_server_mgmt_action.o \
                                $(OBJDIR)/server/mgmt/server_mgmt_endpoint.o $(OBJDIR)/cJSON.o
@@ -2655,7 +2655,7 @@ coverage:
 coverage-check: coverage
 	@echo "Checking coverage floors for high-risk modules..."
 	@fail=0; \
-	for spec in server/server.c:80 server/server_auth.c:90; do \
+	for spec in server/server.c:80 server/auth/server_auth.c:90; do \
 		file=$${spec%%:*}; floor=$${spec##*:}; \
 		file_pct=$$(lcov --extract coverage.info "*/$${file}" --quiet \
 			--ignore-errors inconsistent 2>&1 \

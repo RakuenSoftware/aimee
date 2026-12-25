@@ -1,5 +1,5 @@
 /* Concurrency regression guard for the witness release-gate verification cell
- * (kb/kb_witness_gate_state.c).
+ * (kb/witness/kb_witness_gate_state.c).
  *
  * The cell is written by the cadence (kb_main periodic-loop) thread and read by the
  * HTTP egress gate (listener thread). A prior version used a bare `volatile int`,

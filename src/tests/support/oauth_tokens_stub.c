@@ -1,7 +1,7 @@
 /* oauth_tokens_stub.c: stub the server-hosted OAuth token accessors for unit
  * tests that link agent_config.o (agent_resolve_auth consults them for
  * server-hosted-OAuth agents) but don't exercise OAuth. The real implementation
- * (server/oauth_tokens.c) pulls in secret_store + oauth_pkce + http_retry, which
+ * (server/auth/oauth_tokens.c) pulls in secret_store + oauth_pkce + http_retry, which
  * a unit test shouldn't need. "no token available" is the correct test default. */
 #include "oauth_flow.h"
 #include "vault_service.h"

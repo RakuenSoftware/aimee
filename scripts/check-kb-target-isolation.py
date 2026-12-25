@@ -30,13 +30,13 @@ ALLOWED_AGENT_NAMED_SOURCES = {
 }
 
 STATUS_AUTHORITY_ONLINE_PRIVATE_SOURCES = {
-    "kb/kb_mgmt_status_custody.c",
+    "kb/management/kb_mgmt_status_custody.c",
     "modules/kb/c/management_status_key.c",
     "modules/kb/c/management_status_runtime.c",
 }
 
 STATUS_PROVISIONER_PRIVATE_SOURCES = {
-    "kb/kb_mgmt_status_provision.c",
+    "kb/management/kb_mgmt_status_provision.c",
     "modules/kb/c/management_status_provision.c",
 }
 
@@ -270,7 +270,7 @@ def plant_test() -> int:
         root = Path(tmp)
         mk = root / "Makefile"
         mk.write_text(
-            "KB_SRCS = kb_main.c agent_loop.c db1/db.c kb_client.c kb/kb_mgmt_status_custody.c\n"
+            "KB_SRCS = kb_main.c agent_loop.c db1/db.c kb_client.c kb/management/kb_mgmt_status_custody.c\n"
             "KB_DATA_SRCS = kb.c missing_kb.c\n"
             "KB_CORE_SRCS = util.c\n"
             "KB_STORE_SRCS = kb_store/kb_store_init.c\n"
@@ -288,7 +288,7 @@ def plant_test() -> int:
             "util.c",
             "kb_store/kb_store_init.c",
             "kb_store/db_postgres.c",
-            "kb/kb_mgmt_status_custody.c",
+            "kb/management/kb_mgmt_status_custody.c",
         ):
             path = root / src
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -315,7 +315,7 @@ def plant_test() -> int:
             "KB_SRCS includes forbidden source agent_loop.c",
             "KB_SRCS includes forbidden source db1/db.c",
             "KB_SRCS includes forbidden source kb_client.c",
-            "KB_SRCS includes status-authority-private source kb/kb_mgmt_status_custody.c",
+            "KB_SRCS includes status-authority-private source kb/management/kb_mgmt_status_custody.c",
             "STATUS_AUTHORITY_SRCS group is missing or empty",
             "STATUS_AUTHORITY_OBJS group is missing or empty",
             "KB_DATA_SRCS references missing source missing_kb.c",

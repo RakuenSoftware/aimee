@@ -433,9 +433,9 @@ text = 'ordinary \"quoted\" data'
         with self.assertRaisesRegex(ValueError, "retired-api"):
             checker.check(self.root)
         path.unlink()
-        self.source("src/server/server_auth.c", "db1_session_ir_history_save(session, digest, scope, actor, json);")
+        self.source("src/server/auth/server_auth.c", "db1_session_ir_history_save(session, digest, scope, actor, json);")
         checker.check(self.root)
-        self.source("src/server/server_auth.c", "db1_primary_session_save(session, client, provider, json);")
+        self.source("src/server/auth/server_auth.c", "db1_primary_session_save(session, client, provider, json);")
         with self.assertRaisesRegex(ValueError, "legacy-transcript-write"):
             checker.check(self.root)
 
@@ -495,8 +495,8 @@ text = 'ordinary \"quoted\" data'
         self.source("src/admin/legacy_approach_inspect.c", "approach_store_recall(goal, results, 5); approach_store_render(results, 5, out, 1024);")
         self.source("src/server/compute/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
         checker.check(self.root)
-        for relative in ("src/server/compute/server_compute.c", "src/server/server_eval.c",
-                         "src/server/server_learning_approaches.c"):
+        for relative in ("src/server/compute/server_compute.c", "src/server/policy/server_eval.c",
+                         "src/server/learning/server_learning_approaches.c"):
             for call in ("approach_store_retry_context(goal)", "approach_store_recall(goal, out, 5)",
                          "approach_store_render(out, 5, prompt, 1024)"):
                 with self.subTest(relative=relative, call=call):
@@ -520,7 +520,7 @@ text = 'ordinary \"quoted\" data'
 
     def test_migrated_dispatch_consumers_require_owner_status(self):
         for relative in ("src/posix/agent_runtime.c", "src/server/compute/server_compute_async.c",
-                         "src/server/script_rpc.c", "src/server/script_tool_execution.c",
+                         "src/server/scripting/script_rpc.c", "src/server/scripting/script_tool_execution.c",
                          "src/server/native/server_native_runtime.c",
                          "src/other_module/new_consumer.c"):
             for name in ("dispatch_tool_call", "dispatch_tool_call_ctx"):

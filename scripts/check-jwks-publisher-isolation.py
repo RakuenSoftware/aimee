@@ -10,15 +10,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "src" / "Makefile"
-MAIN = ROOT / "src" / "kb" / "kb_mgmt_jwks_publish_main.c"
+MAIN = ROOT / "src" / "kb" / "management" / "kb_mgmt_jwks_publish_main.c"
 PRIVATE = {
-    "kb/kb_mgmt_jwks_publish_main.o",
-    "kb/kb_mgmt_jwks_publication.o",
+    "kb/management/kb_mgmt_jwks_publish_main.o",
+    "kb/management/kb_mgmt_jwks_publication.o",
     "modules/kb/c/management_jwks_publication.o",
 }
 SHARED_OFFLINE = {
-    "kb/kb_mgmt_offline_hardening.o",
-    "kb/kb_mgmt_token_roots_provision.o",
+    "kb/management/kb_mgmt_offline_hardening.o",
+    "kb/management/kb_mgmt_token_roots_provision.o",
 }
 REQUIRED = PRIVATE | SHARED_OFFLINE
 
@@ -102,8 +102,8 @@ def main() -> int:
     parser.add_argument("--plant-test", action="store_true")
     args = parser.parse_args()
     if args.plant_test:
-        failures = check("KB_SRCS += kb/kb_mgmt_jwks_publication.c")
-        expected = "KB_OBJS includes private object kb/kb_mgmt_jwks_publication.o"
+        failures = check("KB_SRCS += kb/management/kb_mgmt_jwks_publication.c")
+        expected = "KB_OBJS includes private object kb/management/kb_mgmt_jwks_publication.o"
         if expected not in failures:
             print("JWKS publisher isolation plant test: failed", file=sys.stderr)
             return 1

@@ -38,7 +38,7 @@ static vault_status_t refresh_test_store(const char *client, const vault_store_w
  * failed persistence result. The normal store and subprocess remain real. */
 #define aimee_log                        refresh_test_log
 #define vault_service_write_server_batch refresh_test_store
-#include "../server/oauth_tokens.c"
+#include "../server/auth/oauth_tokens.c"
 #undef vault_service_write_server_batch
 #undef aimee_log
 

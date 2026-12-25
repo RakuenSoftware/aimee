@@ -1,5 +1,5 @@
 /* Inspect the actual request origin without starting a sweep or a model. */
-#include "../server/server_sweep.c"
+#include "../server/sweep/server_sweep.c"
 #include "platform_test_util.h"
 #include <assert.h>
 int main(void)

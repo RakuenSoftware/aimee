@@ -135,7 +135,7 @@ static int test_accept4(int fd, struct sockaddr *address, socklen_t *length, int
 #define poll       test_poll
 #define prctl      test_prctl
 #define setrlimit  test_setrlimit
-#include "../kb/kb_mgmt_token_authority_daemon.c"
+#include "../kb/management/kb_mgmt_token_authority_daemon.c"
 #undef accept4
 #undef close
 #undef fcntl
