@@ -90,7 +90,8 @@ func ValidDelegateChildIdentity(parent string, child canonical.ChildExecutionPay
 	return child.Session == "delegate-"+hex.EncodeToString(digest[:])
 }
 
-func projectionEligible(raw string) bool {
+// ProjectionEligible reports whether a session IR event is eligible for the learning projection outbox.
+func ProjectionEligible(raw string) bool {
 	var event struct {
 		Kind    string          `json:"kind"`
 		Payload json.RawMessage `json:"payload"`
@@ -109,7 +110,7 @@ func projectionEligible(raw string) bool {
 // EnqueueLearningProjection inserts an eligible session IR event into the
 // learning projection outbox and notifies the delivery worker.
 func EnqueueLearningProjection(ctx context.Context, q store.Queryer, f []string, sequence int64) error {
-	if !projectionEligible(f[4]) {
+	if !ProjectionEligible(f[4]) {
 		return nil
 	}
 	tag, err := q.Exec(ctx, `INSERT INTO learning_projection_outbox(session_id,sequence,event_id,turn_id,actor) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, f[0], sequence, f[1], f[2], f[3])
