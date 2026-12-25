@@ -2577,7 +2577,7 @@ postgres-knowledge-replay: tests/test_postgres_local_session.c
 .PHONY: workflow-db-e2e
 workflow-db-e2e: server $(OBJDIR)/aimee-module $(OBJDIR)/aimee-module-config
 	@test -n "$$AIMEE_TEST_STORE_URL" || { echo "workflow-db-e2e requires AIMEE_TEST_STORE_URL" >&2; exit 1; }
-	cd ../server-go && AIMEE_TEST_STORE_REQUIRED=1 go test -race -count=1 ./internal/workflowstore/... ./internal/api ./internal/engine
+	cd ../server-go && AIMEE_TEST_STORE_REQUIRED=1 go test -race -count=1 ./modules/workflows/workflowstore/... ./modules/workflows/api ./modules/workflows/engine
 
 # --- Postgres-backed unit tests -------------------------------------------
 #

@@ -40,7 +40,7 @@
         },
         {
           "primitive": "http",
-          "path": "src/server/anthropic_http.c",
+          "path": "src/server/providers/anthropic_http.c",
           "count": 1
         },
         {
@@ -168,7 +168,7 @@
         },
         {
           "primitive": "inet_socket",
-          "path": "src/server/server_http.c",
+          "path": "src/server/http/server_http.c",
           "count": 2
         }
       ]
@@ -259,7 +259,7 @@
       "matches": [
         {
           "primitive": "inet_socket",
-          "path": "src/server/gemini_host_bridge.c",
+          "path": "src/cli_runners/gemini_host_bridge.c",
           "count": 1
         }
       ]

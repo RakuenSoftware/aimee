@@ -1327,7 +1327,7 @@ def parse_block_catalog():
 
 
 def parse_engine_default_rounds():
-    engine = (ROOT / "server-go" / "internal" / "engine" / "engine.go").read_text(
+    engine = (ROOT / "server-go" / "modules" / "workflows" / "engine" / "engine.go").read_text(
         encoding="utf-8")
     rounds = re.search(r'const\s+defaultMax\s*=\s*(\d+)', engine)
     return rounds.group(1) if rounds else "?"

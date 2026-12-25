@@ -4,10 +4,10 @@
  * the response. All policy + crypto lives below in vault_service. */
 #include "server.h" /* server_conn_t, server_send_*, handle_vault_* decls */
 #include "vault_service.h"
-#include "vault_store.h"        /* legacy actor-vault existence check */
-#include "vault_crypto.h"       /* VAULT_ROOT_KEY_LEN */
-#include "vault_capability.h"   /* vault:write:server gate (D2c) */
-#include "log.h"                /* audit_log dedicated 0600 audit sink (D2/D2c) */
+#include "vault_store.h"           /* legacy actor-vault existence check */
+#include "vault_crypto.h"          /* VAULT_ROOT_KEY_LEN */
+#include "vault_capability.h"      /* vault:write:server gate (D2c) */
+#include "log.h"                   /* audit_log dedicated 0600 audit sink (D2/D2c) */
 #include "../vault_audit_bridge.h" /* publish server-principal writes onto the audit bus */
 #include "appliance_admin.h"
 #include "cJSON.h"

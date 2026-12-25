@@ -198,7 +198,7 @@ func copyShippedWorkflowDefinitions(t *testing.T) string {
 		t.Fatal(err)
 	}
 	_, thisFile, _, _ := runtime.Caller(0)
-	shippedDir := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "config", "workflows")
+	shippedDir := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "..", "config", "workflows")
 	entries, err := os.ReadDir(shippedDir)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func copyShippedWorkflowDefinitions(t *testing.T) string {
 func shippedRoundtableStore(t *testing.T) *roundtablecfg.Store {
 	t.Helper()
 	_, thisFile, _, _ := runtime.Caller(0)
-	dir := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "config", "roundtables")
+	dir := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "..", "config", "roundtables")
 	store, err := roundtablecfg.NewStore(dir)
 	if err != nil {
 		t.Fatal(err)

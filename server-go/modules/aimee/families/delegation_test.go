@@ -699,7 +699,7 @@ func TestAgentJobRowWidth(t *testing.T) {
 	}
 	row := make([]any, 16)
 	for i, c := range agentJobCols {
-		switch c.kind {
+		switch c.Kind {
 		case kInt:
 			row[i] = int64(1)
 		case kFloat:

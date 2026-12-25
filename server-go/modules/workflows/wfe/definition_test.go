@@ -58,7 +58,7 @@ nodes:
 
 func TestCurrentBuildWorkflowParses(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join("..", "..", "..", "config", "workflows", "build.yaml")
+	path := filepath.Join("..", "..", "..", "..", "config", "workflows", "build.yaml")
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ nodes:
 // ships, or the gate parks on a preset that does not exist.
 func TestShippedWorkflowsNameAShippedRoundtable(t *testing.T) {
 	t.Parallel()
-	workflowDir := filepath.Join("..", "..", "..", "config", "workflows")
+	workflowDir := filepath.Join("..", "..", "..", "..", "config", "workflows")
 	entries, err := os.ReadDir(workflowDir)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestShippedWorkflowsNameAShippedRoundtable(t *testing.T) {
 			}
 			gates++
 			name, _ := node.Params["roundtable"].(string)
-			preset := filepath.Join("..", "..", "..", "config", "roundtables", name+".json")
+			preset := filepath.Join("..", "..", "..", "..", "config", "roundtables", name+".json")
 			if _, err := os.Stat(preset); err != nil {
 				t.Errorf("%s node %q names roundtable %q, which ships no preset: %v",
 					entry.Name(), node.ID, name, err)
