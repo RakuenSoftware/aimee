@@ -347,10 +347,11 @@ static void test_changes_table_ignores_route_mentions(void)
 
 static void test_backtick_fallback_rejects_route_literals(void)
 {
-   const char *proposal = "# Proposal: Routes Only\n"
-                          "\n"
-                          "Wire `src/server/scheduling/server_trigger.c` for `POST /v1/trigger` and "
-                          "`/v1/trigger`.\n";
+   const char *proposal =
+       "# Proposal: Routes Only\n"
+       "\n"
+       "Wire `src/server/scheduling/server_trigger.c` for `POST /v1/trigger` and "
+       "`/v1/trigger`.\n";
 
    char err[256] = "";
    cJSON *plan = delegate_plan_build_from_text("docs/p.md", proposal, err, sizeof(err));

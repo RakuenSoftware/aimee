@@ -21,10 +21,7 @@
     "src/modules/tools/agent_tools_completion.c",
     "src/modules/tools/agent_tools_dispatch.c",
     "src/modules/tools/agent_tools_effect_contract.c",
-    "src/modules/tools/agent_tools_tool_source.c",
-    "src/modules/tools/lsp/lsp_client.c",
-    "src/modules/tools/lsp/lsp_context.c",
-    "src/modules/tools/lsp/lsp_manager.c"
+    "src/modules/tools/agent_tools_tool_source.c"
   ],
   "go_sources": [
     "server-go/modules/tools/tools.go",
@@ -43,12 +40,9 @@
   ],
   "private_headers": [
     "src/modules/tools/agent_tools_internal.h",
-    "src/modules/tools/lsp/lsp.h",
-    "src/modules/tools/lsp/lsp_context.h",
     "src/modules/tools/tool_catalog_data.h"
   ],
   "tests": [
-    "src/tests/test_lsp.c",
     "src/tests/test_tool_output_cap.c"
   ],
   "docs": [

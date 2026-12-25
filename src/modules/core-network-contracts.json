@@ -163,7 +163,7 @@
         },
         {
           "primitive": "inet_socket",
-          "path": "src/modules/runtime-web/webuser/webuser_editor.c",
+          "path": "src/modules/webuser/webuser_editor.c",
           "count": 2
         },
         {
@@ -237,7 +237,7 @@
         },
         {
           "primitive": "credentialed_git",
-          "path": "src/modules/runtime-web/webuser/webuser_editor.c",
+          "path": "src/modules/webuser/webuser_editor.c",
           "count": 1
         },
         {

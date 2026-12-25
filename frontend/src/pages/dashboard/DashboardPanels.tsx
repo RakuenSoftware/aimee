@@ -1,4 +1,4 @@
-import { Badge, DataTable, EmptyState, StatusDot } from '@rakuensoftware/smoothgui';
+import { Badge, DataTable, EmptyState, Panel, StatusDot } from '@rakuensoftware/smoothgui';
 import type { BadgeVariant, Column } from '@rakuensoftware/smoothgui';
 
 export interface Delegation {

@@ -88,7 +88,7 @@ export function loadDraft(): Draft {
   return emptyDraft();
 }
 
-async function getJSON<T>(url: string): Promise<T> {
+export async function getJSON<T>(url: string): Promise<T> {
   const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
   let data: unknown = {};
   try { data = await r.json(); } catch { /* the status still carries the failure */ }
@@ -100,7 +100,7 @@ async function getJSON<T>(url: string): Promise<T> {
   }
   return data as T;
 }
-async function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
+export async function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
@@ -115,11 +115,11 @@ async function postJSON<T>(url: string, body: unknown): Promise<{ status: number
   return { status: r.status, data };
 }
 
-async function loadWorkflowConfig(): Promise<Record<string, unknown>> {
+export async function loadWorkflowConfig(): Promise<Record<string, unknown>> {
   return (await getJSON<{ config: Record<string, unknown> }>("/api/workflow/config")).config || {};
 }
 
-async function saveWorkflowConfig(key: string, value: unknown, previousVersion?: string): Promise<{ ok: boolean; status: number; value?: unknown; error?: string }> {
+export async function saveWorkflowConfig(key: string, value: unknown, previousVersion?: string): Promise<{ ok: boolean; status: number; value?: unknown; error?: string }> {
   const response = await postJSON<{ ok?: boolean; key?: string; value?: unknown; error?: string }>("/api/workflow/config/set", { key, value, ...(previousVersion ? { previous_version: previousVersion } : {}) });
   return response.status >= 200 && response.status < 300 && response.data.ok === true && response.data.key === key && !response.data.error
     ? { ok: true, status: response.status, value: response.data.value ?? value }
@@ -128,7 +128,7 @@ async function saveWorkflowConfig(key: string, value: unknown, previousVersion?:
 
 // A bare method call (POST/DELETE) with no body — used for the lifecycle actions.
 // Returns the status + parsed body (best effort) like postJSON.
-async function sendAction<T>(url: string, method: "POST" | "DELETE"): Promise<{ status: number; data: T }> {
+export async function sendAction<T>(url: string, method: "POST" | "DELETE"): Promise<{ status: number; data: T }> {
   const r = await fetch(url, {
     method,
     headers: { "X-CSRF-Token": window._csrf || "" },

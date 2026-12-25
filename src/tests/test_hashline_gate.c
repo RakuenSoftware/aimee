@@ -347,9 +347,10 @@ int main(void)
    /* (4) once retry loops are counted, hashline is net output-token-negative. */
    assert(hl_out_total < sr_out_retry && "hashline must shed output tokens once retries count");
 
-   printf("\nGATE: PASS - hashline applies every fixture (str_replace %d/%d), stays safe under "
-          "collision/drift, reproduces zero read bytes, and is net output-token-negative once "
-          "retry loops count. Model-roster pass@1 remains for benchmarks/tools/hashline_replay.py.\n",
-          sr_ok, nfx);
+   printf(
+       "\nGATE: PASS - hashline applies every fixture (str_replace %d/%d), stays safe under "
+       "collision/drift, reproduces zero read bytes, and is net output-token-negative once "
+       "retry loops count. Model-roster pass@1 remains for benchmarks/tools/hashline_replay.py.\n",
+       sr_ok, nfx);
    return 0;
 }
