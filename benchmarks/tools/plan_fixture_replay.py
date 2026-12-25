@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 SCRIPT_DIR = Path(__file__).parent
-SCRIPTS_DIR = SCRIPT_DIR.parent / "scripts"
-DEFAULT_FIXTURES = SCRIPT_DIR.parent / "benchmarks" / "plan" / "fixtures.json"
+SIDECARS_DIR = SCRIPT_DIR.parent / "sidecars"
+DEFAULT_FIXTURES = SCRIPT_DIR.parent / "plan" / "fixtures.json"
 
-MCTS_PLANNER = SCRIPTS_DIR / "mcts-planner.py"
-Z3_SOLVER = SCRIPTS_DIR / "z3-solver.py"
+MCTS_PLANNER = SIDECARS_DIR / "mcts-planner.py"
+Z3_SOLVER = SIDECARS_DIR / "z3-solver.py"
 
 TIMEOUT_SECS = 30
 
