@@ -61,10 +61,6 @@ UNREACHABLE = {
     # section of these owners is removed by --gc-sections (seen with
     # -Wl,--print-gc-sections on a -fno-lto link): no server path reaches them,
     # so their providers are never consulted there.
-    ("server", "aimee_kb_store_register_css_analysis_providers"):
-        "modules/kb/c/canonical_index.c is linked into aimee-server, and the linker removes all of it.",
-    ("server", "aimee_kb_store_register_css_render_compare_provider"):
-        "modules/kb/c/css_render.c is linked into aimee-server, and the linker removes all of it.",
     ("server", "aimee_kb_store_register_embed_provider"):
         "modules/kb/c/kb_payload.c is linked into aimee-server, and the linker removes all of it.",
     ("server", "aimee_kb_store_register_identity_key_provider"):

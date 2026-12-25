@@ -190,21 +190,6 @@ The local audit reports file-level health. The graph audit reports dead exports,
 clones, and near clones from an indexed project. `--fix` is non-mutating unless the installed help
 explicitly says otherwise.
 
-## CSS migration
-
-The CSS index records selectors, declarations, variables, conflicts, component use, and migration
-units:
-
-```bash
-aimee css report <project>
-aimee css dead-rules <project>
-aimee css conflicts <project>
-```
-
-Computed-style verification uses an isolated Chromium sidecar. Capture a before and after snapshot,
-then compare them with `aimee css render-verify`. See the
-[CSS render sidecar](../deploy/css-render/README.md).
-
 ## Refresh and failure behavior
 
 Incremental scan updates changed content. Use `--force` after extractor/schema changes or when a

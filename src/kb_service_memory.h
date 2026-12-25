@@ -18,7 +18,6 @@ int kb_handle_evidence_trace_retrieval_event(int fd, cJSON *req);
 int kb_handle_evidence_provenance(int fd, cJSON *req);
 /* Auditable-correctness P3: the /v1/audit/fidelity read (answer-level report). */
 int kb_handle_evidence_fidelity(int fd, cJSON *req);
-int kb_handle_css_signals(int fd, cJSON *req);
 
 /* Typed-fact §4 correction + §3 entity merge/unmerge surface. */
 int kb_handle_entities_merge(int fd, cJSON *req);

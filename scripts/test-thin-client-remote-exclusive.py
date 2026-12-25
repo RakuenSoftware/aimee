@@ -656,18 +656,13 @@ def main() -> int:
             )
 
             # Each independently special-cased path must obey the same exclusive
-            # selection rule as ordinary /v1 routing. Both hooks phases and every
-            # optimize export subcommand share one dispatch change, so cover more
-            # than one of each. Their semantic response rendering is not under
-            # test here; the remote request and local sentinel are the transport
-            # assertions.
-            # `optimize baseline` needs --point before it dispatches; the point
-            # need not exist, since only the transport is under assertion.
+            # selection rule as ordinary /v1 routing. Both hooks phases share
+            # one dispatch change, so cover both. Their semantic response
+            # rendering is not under test here; the remote request and local
+            # sentinel are the transport assertions.
             reachable = (
                 ["hooks", "pre"],
                 ["hooks", "post"],
-                ["optimize", "points"],
-                ["optimize", "baseline", "--point", "router"],
             )
             for command in reachable:
                 before = RemoteHandler.count()
@@ -693,10 +688,6 @@ def main() -> int:
                 # hooks intentionally fail open when the policy server is
                 # unavailable; that is not a local fallback and is therefore a
                 # valid result for this transport-only assertion.
-                if command[0] == "optimize":
-                    assert failed.returncode != 0, (
-                        f"{command}: unreachable remote unexpectedly succeeded"
-                    )
                 assert sentinel.contacts_after_settle() == 0, (
                     f"{command}: remote failure fell back to local UDS"
                 )

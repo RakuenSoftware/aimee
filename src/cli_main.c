@@ -11,7 +11,6 @@
 #include "cli_attention_guard.h"
 #include "cli_agent_setup.h"
 #include "cli_code_audit.h"
-#include "cli_css.h"
 #include "cli_mcp_serve.h"
 #include "cli_proxy.h"
 #include <aimee/translation/hook_ir.h>
@@ -217,7 +216,7 @@ static client_cmd_tier_t tier_from_name(const char *t)
 static int client_cmd_available(const char *name)
 {
 #ifdef _WIN32
-   static const char *const unavailable[] = {"manuscript", "persona", "roles", NULL};
+   static const char *const unavailable[] = {"persona", "roles", NULL};
    for (int i = 0; unavailable[i]; i++)
       if (strcmp(name, unavailable[i]) == 0)
          return 0;
@@ -2021,10 +2020,6 @@ int main(int argc, char **argv)
       return cmd_profile_run(sub_argc, sub_argv, json_output);
    if (strcmp(cmd, "claude-proxy") == 0)
       return cli_claude_proxy(sub_argc, sub_argv);
-   /* optimize: dispatches optimize.export to its first-class /v1 route, then
-    * renders points/baseline/replay client-side. */
-   if (strcmp(cmd, "optimize") == 0)
-      return cmd_optimize_run(sub_argc, sub_argv, json_output);
    /* workflow definitions are local files; inspect/validate without a server. */
    if (strcmp(cmd, "workflow") == 0)
       return cmd_workflow_client_run(sub_argc, sub_argv, json_output);
@@ -2060,11 +2055,7 @@ int main(int argc, char **argv)
    if (strcmp(cmd, "remote") == 0)
       return cli_remote_cmd(sub_argc, sub_argv, json_output);
 #ifndef _WIN32
-   /* manuscript mode talks to the server over the Unix-domain /v1 socket
-    * (http_uds_client, AF_UNIX), which the Windows client does not build. */
-   if (strcmp(cmd, "manuscript") == 0)
-      return cmd_manuscript_run(sub_argc, sub_argv, json_output);
-   /* persona management likewise goes over the /v1 socket (server-owned config). */
+   /* persona management goes over the /v1 socket (server-owned config). */
    if (strcmp(cmd, "persona") == 0)
       return cmd_persona_client_run(sub_argc, sub_argv, json_output);
    /* roles (delegate role templates) — same server-owned-config story. */
@@ -2158,10 +2149,6 @@ int main(int argc, char **argv)
               "usage: aimee code audit [dir] [--json] [--project NAME] [--graph] [--fix]\n");
       return 2;
    }
-
-   /* CSS migration assistant signals (style graph + component join + pipeline). */
-   if (strcmp(cmd, "css") == 0)
-      return handle_css(sub_argc, sub_argv, json_output);
 
    /* SessionStart hook (settings.json wires it as `aimee session-start`). */
    if (strcmp(cmd, "session-start") == 0)

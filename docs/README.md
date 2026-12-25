@@ -59,7 +59,6 @@ Architecture figures live in `docs/images/architecture/`. Regenerate their SVGs 
 - [Choosing a synthesis model](SYNTHESIS_MODELS.md): which model to run, measured
 - [KB inference](KB_LLM_BACKENDS.md), [local inference](LOCAL_INFERENCE.md) and [synthesis tiers](AIMEE_KB_SYNTH_TIERS.md)
 - [Embedder selection](embedder-sweep.md)
-- [CSS render sidecar](../deploy/css-render/README.md)
 - [Browser workspace](DASHBOARD.md), [VS Code](VSCODE.md), and [KB console](KB_CONSOLE.md)
 - [Context economizer](features/economizer.md), [tool-output condensation](features/tool-output-condensation.md),
   and [canonical response parsing](features/ir-only-response-parsing.md)

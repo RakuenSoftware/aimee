@@ -1749,7 +1749,7 @@
         "kb_client_memory_scope_context_set"
       ],
       "sha256": "585f9567de0ba7cac6ab26ee1b3a69dd531be00d4a8245e191a15cfa71011a79",
-      "boundary_review": "2026-12-25: removed client-side worktree registration, checkout, cap enforcement, and isolated-checkout brief injection from session_start_emit(). Memory symbols, conversation scanning, and Go memory ownership are unchanged.",
+      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -1774,8 +1774,7 @@
           ],
           "sha256": "090a87fdb07dd49f5ecff202a4cc8b4e8ce42d5be0b3ab19d792b44da16246d3"
         }
-      ],
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+      ]
     },
     "src/headers/memory_stage_contract.h": {
       "disposition": "host-transport",
@@ -1888,13 +1887,25 @@
         "AIMEE_MEMORY_STAGE_EMBED",
         "kb_module_memory_data"
       ],
-      "sha256": "1960dac6df1c31df9e72a649b901907f87a2eaa1b12911716b5dede7a6a13467",
+      "sha256": "61a52f54aa4c121981c35f08f4927ba56ab7374e022d6753917615978ce0d8a5",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "AIMEE_MEMORY_EVENT_DATA",
+            "AIMEE_MEMORY_EVENT_EMBED",
+            "AIMEE_MEMORY_STAGE_DATA",
+            "AIMEE_MEMORY_STAGE_EMBED",
+            "kb_module_memory_data"
+          ],
+          "sha256": "1960dac6df1c31df9e72a649b901907f87a2eaa1b12911716b5dede7a6a13467",
+          "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -1952,7 +1963,7 @@
           "boundary_review": "Require explicit separate-owner deletion acknowledgment for native and other backends; unsupported and unavailable cleanup fails. The fixture verifies the production JSON transport, erasure payload and refusal, without implementing memory policy in the host."
         }
       ],
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced."
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged."
     },
     "src/kb/kb_module_stage_adapters.h": {
       "disposition": "host-transport",
@@ -2003,8 +2014,16 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "0f6fa22df0b6893d13e28005cccd2dd012c339c39a09504d4409985fa3f6fe9e",
+      "sha256": "91401aabe4992e14c0ef0e18d5951a8626923488312648ee5a2889f8d4f0d570",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "0f6fa22df0b6893d13e28005cccd2dd012c339c39a09504d4409985fa3f6fe9e",
+          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [
@@ -2013,7 +2032,7 @@
           "sha256": "cecf3d6f50e6194dc90f2ad77658911f6d2715c7eedfb9945470c08618602f68"
         }
       ],
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged."
     },
     "src/modules/kb/include/aimee/kb/graph_kinds.h": {
       "disposition": "storage-protocol",
@@ -2858,9 +2877,17 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "355d50ef543c3bae88d4372f41f68f2bc43ed148a53789e5d540f31ac36f5add",
-      "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history dispatch entry beside index.span. The memory_stats catalog symbol and memory routing are unchanged.",
+      "sha256": "b43809dad87fa048253ada73d3660a61ffd6feb362b6807d8c14008fe6705290",
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "355d50ef543c3bae88d4372f41f68f2bc43ed148a53789e5d540f31ac36f5add",
+          "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history dispatch entry beside index.span. The memory_stats catalog symbol and memory routing are unchanged."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [
@@ -2908,10 +2935,18 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "98636b97a6313f2d1bf5e134bb4a753d88b2f7c0c27b713c87a4614d58829892",
+      "sha256": "12ceb25ef9e900e7a4e39019b9e6307987d1c02bc74b6ce49a53bf4d452886fe",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "boundary_review": "2026-12-24 Wave 6: added register:true immediate channel handshake to rh_runner_poll so CLI/MCP runner startup does not block 20s waiting on V1_RUNNER_POLL_MS. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "memory_stats"
+          ],
+          "sha256": "98636b97a6313f2d1bf5e134bb4a753d88b2f7c0c27b713c87a4614d58829892",
+          "boundary_review": "2026-12-24 Wave 6: added register:true immediate channel handshake to rh_runner_poll so CLI/MCP runner startup does not block 20s waiting on V1_RUNNER_POLL_MS. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [
@@ -3266,9 +3301,18 @@
         "kb_client_memory_audit_note",
         "memory_stats"
       ],
-      "sha256": "83cce2385663d5d9f1c42fef14429b20f330e30fafea0e2a2dbe621702a295eb",
+      "sha256": "38a1d4c60a48e1be217560f86d894d099ea8dfb4e537d2940504717d72c88c86",
       "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged. 2026-12-07 (2): dashboard_local_memory_stats asks the personal runtime for the account's statistics through memory_stats_command (user-stats, the owner `aimee memory stats` uses) instead of the memory data stage, which has no stats operation and refused every poll as 'unsupported memory data operation'. server_module_memory_data is no longer called here. Actor checks and ownership are unchanged; the user-stats call carries the request's account context.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_audit_note",
+            "memory_stats"
+          ],
+          "sha256": "83cce2385663d5d9f1c42fef14429b20f330e30fafea0e2a2dbe621702a295eb",
+          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -3280,7 +3324,7 @@
           "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval."
         }
       ],
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged."
     },
     "src/tests/support/kb_client_test_stub.c": {
       "disposition": "host-fixture",
@@ -3554,9 +3598,19 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "c949412203520f0fcc655482d9999b3417e5e45e854b6d2e4654dbce02705d43",
-      "boundary_review": "2026-12-25: updated launch.run dispatch test to assert no client worktree_cwd is provisioned or saved. Memory symbols and their stubs are unchanged.",
+      "sha256": "4e9500b3171e08da02b6d08d3503161ebc9365f0ea81d805ddd52ad764714c00",
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "memory_stats",
+            "server_module_memory_data"
+          ],
+          "sha256": "c949412203520f0fcc655482d9999b3417e5e45e854b6d2e4654dbce02705d43",
+          "boundary_review": "2026-12-25: updated launch.run dispatch test to assert no client worktree_cwd is provisioned or saved. Memory symbols and their stubs are unchanged."
+        },
         {
           "disposition": "host-fixture",
           "symbols": [
@@ -4084,13 +4138,26 @@
         "AIMEE_MEMORY_HEALTH_ENABLED",
         "memory_stats"
       ],
-      "sha256": "1c0bb035160fb41e0e900ff9f62f54ce12b79e3f4afaa07865c61e1a8204be0c",
+      "sha256": "30eea3adb05c0b9820d011498e6714e877362c8a8a3ff0d9c55a20a85c2bab00",
       "inputs": {
         "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
-        "api/openapi-server-v1.yaml": "46b55ad6aa779dcbe2e927fa5c61f496de21394944185071dd1628fafe10a414"
+        "api/openapi-server-v1.yaml": "8a9fecbc31d8c86438431d57524ba98a8b6dee838eb78983d82b0dbd2bc9b4d1"
       },
-      "boundary_review": "2026-12-06 feat/local-code-index: reviewed only the added /index/history documentation path, a read of a published file's retained revisions by digest and size served by the aims-db memory module's code index. Regenerated with the unchanged pinned generator; the previous spec reproduces the previously pinned output exactly. Memory routes, symbols and Go ownership are unchanged.",
+      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of the retired /css/signals CSS migration assistant endpoint documentation. Regenerated with the unchanged pinned generator; memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "protocol-catalog",
+          "symbols": [
+            "AIMEE_MEMORY_HEALTH_ENABLED",
+            "memory_stats"
+          ],
+          "sha256": "1c0bb035160fb41e0e900ff9f62f54ce12b79e3f4afaa07865c61e1a8204be0c",
+          "inputs": {
+            "src/gen_openapi_server.py": "8fcf9f6981b68deed2ead14165396dec7d9f784e06a80d83be1dff7d3248e916",
+            "api/openapi-server-v1.yaml": "46b55ad6aa779dcbe2e927fa5c61f496de21394944185071dd1628fafe10a414"
+          },
+          "boundary_review": "2026-12-06 feat/local-code-index: reviewed only the added /index/history documentation path, a read of a published file's retained revisions by digest and size served by the aims-db memory module's code index. Regenerated with the unchanged pinned generator; the previous spec reproduces the previously pinned output exactly. Memory routes, symbols and Go ownership are unchanged."
+        },
         {
           "disposition": "protocol-catalog",
           "symbols": [

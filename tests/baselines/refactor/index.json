@@ -7,11 +7,11 @@
       "files": [
         {
           "path": "docs/gen/cli-commands.md",
-          "sha256": "1e8ae0a431de52911534faf4fb8eb914918ed889d8d71fac4cf836c4aeb556cb"
+          "sha256": "5d321e851d49cf609ab8b697471808aa32e2011ae57579fbaa4c4139e669730a"
         },
         {
           "path": "src/kb/kb_main.c",
-          "sha256": "c5f9bc30b312b9eeda24b390dae99d44680acebd9a3af4a56b4bba970a5cc473"
+          "sha256": "25e5915454cac3cb6f2f738bcf56869614378eb95211028b1487a816fbbbe3c2"
         },
         {
           "path": "src/server/server_main.c",
@@ -571,7 +571,7 @@
         },
         {
           "path": "src/headers/cli_client.h",
-          "sha256": "cec6e406122fb4e35c7de3ccf0e2327e04b2d77be0dc0bc760d67254e1dc08ce"
+          "sha256": "4f6923d3ea366fd8e99d8e4da9c8b85974e4b1d3b404d7f5aaaaa58e7bdf3630"
         },
         {
           "path": "src/headers/cli_code_audit.h",
@@ -588,10 +588,6 @@
         {
           "path": "src/headers/cli_command_defs.h",
           "sha256": "abfebfb09ae36d99d4db53381c7cc47b51a0b7845e52c619896835c748661293"
-        },
-        {
-          "path": "src/headers/cli_css.h",
-          "sha256": "adcc3f53c8c73ff4fae9d7b7b1ea373c5542d009e4b3c31194a5083ecd383194"
         },
         {
           "path": "src/headers/cli_dispatch_defs.h",
@@ -1258,10 +1254,6 @@
           "sha256": "34e5c3bfc3b4d156d0c6643d3895441bf3cc2579b9726aebbeb78e0da5595cbf"
         },
         {
-          "path": "src/headers/manuscript.h",
-          "sha256": "cb88c11bf325a9672fdd91337b345d8957f144e49108d19376072d231b0981de"
-        },
-        {
           "path": "src/headers/memory.h",
           "sha256": "277288eb26167acf14a1761713d30e4da0a2f7e5141e99a029c5fad59318f211"
         },
@@ -1495,7 +1487,7 @@
         },
         {
           "path": "src/headers/server.h",
-          "sha256": "60f37d5405b479ea8d4c198bf1ceaf9023db307d971d6421501c465bf071269b"
+          "sha256": "5433a3c2b7d62c02b1f7ec88717c1f04e2731abe1ab0094dcebabf2a85c2f65a"
         },
         {
           "path": "src/headers/server_cli_oauth.h",
@@ -2031,7 +2023,7 @@
         },
         {
           "path": "src/modules/kb/include/aimee/kb/host_contracts.h",
-          "sha256": "90428eb3873aa766ef42d2c534fde2e4953196230f82b1c4eee8022ca57ea3c6"
+          "sha256": "15890418edb4c20b21594a69462c9ac3ca75c5b8ac3508d645ed41991b92076d"
         },
         {
           "path": "src/modules/kb/include/aimee/kb/index_observer.h",
@@ -2196,14 +2188,14 @@
       ]
     },
     "public-symbols": {
-      "sha256": "dbbfa9e61d8973c6daf0d34eef7a73fbe1149cbe4c74633241306035c31ad67d",
+      "sha256": "faa99bffb5de1712ff71ef8f556a8a60b3823b9159ca4cf1231ed26e6f89f4af",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
       "files": [
         {
           "path": "docs/gen/v1-route-descriptor.json",
-          "sha256": "4b8fced3108482504f170920d5f4df944d525398eb3c05684c42510d356f1236"
+          "sha256": "3a0002dbd21827aabe5a38252db5ea95a33a920b776a20f7ad01d7b7b88d6016"
         }
       ]
     }

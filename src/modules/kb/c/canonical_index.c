@@ -16,7 +16,6 @@
 #include "code_index.h"
 #include "cross_repo_resolver.h" /* H0b: xrepo_lang_name / xrepo_path_is_vendored */
 #include "config.h"
-#include "css_graph.h" /* CSS migration assistant: style graph + component join (WP-C/D) */
 #include "kb_store.h"
 #include "kb_store_bounded_text.h"
 #include "kb_store_internal.h"
@@ -40,104 +39,8 @@
 #define CI_LOG_TAG         "kb_store.canonical_index"
 #define CI_MAX_DEFS        256
 #define CI_EXEC_MAX_OUTPUT (64u * 1024u * 1024u)
-#define CI_CSS_MAX_RULES   200000
-#define CI_CSS_MAX_DECLS   8192
-#define CI_CSS_MAX_TOKENS  512
 
 static canonical_index_exec_capture_fn ci_exec_capture;
-static kb_store_css_analyze_fn ci_css_analyze_provider;
-static kb_store_css_stylesheet_free_fn ci_css_stylesheet_free_provider;
-static kb_store_css_extract_class_tokens_fn ci_css_extract_tokens_provider;
-
-_Static_assert(CSS_CLASS_TOKEN_MAX == 128, "CSS class-token ABI drift");
-
-void aimee_kb_store_register_css_analysis_providers(
-    kb_store_css_analyze_fn analyze, kb_store_css_stylesheet_free_fn release,
-    kb_store_css_extract_class_tokens_fn extract_class_tokens)
-{
-   ci_css_analyze_provider = analyze;
-   ci_css_stylesheet_free_provider = release;
-   ci_css_extract_tokens_provider = extract_class_tokens;
-}
-
-static int ci_css_stylesheet_valid(const css_stylesheet_t *stylesheet)
-{
-   if (!stylesheet || stylesheet->rule_count < 0 || stylesheet->rule_count > CI_CSS_MAX_RULES ||
-       (stylesheet->truncated != 0 && stylesheet->truncated != 1) ||
-       (stylesheet->rule_count > 0 && !stylesheet->rules))
-      return 0;
-   for (int i = 0; i < stylesheet->rule_count; ++i)
-   {
-      const css_rule_t *rule = &stylesheet->rules[i];
-      if (kb_store_bounded_len(rule->selector, sizeof(rule->selector)) == 0 ||
-          kb_store_bounded_len(rule->selector, sizeof(rule->selector)) == sizeof(rule->selector) ||
-          kb_store_bounded_len(rule->at_context, sizeof(rule->at_context)) ==
-              sizeof(rule->at_context) ||
-          rule->spec_a < 0 || rule->spec_b < 0 || rule->spec_c < 0 ||
-          (rule->specificity_uncertain != 0 && rule->specificity_uncertain != 1) ||
-          rule->line < 1 || rule->decl_count < 0 || rule->decl_count > CI_CSS_MAX_DECLS ||
-          (rule->decl_count > 0 && !rule->decls))
-         return 0;
-      for (int d = 0; d < rule->decl_count; ++d)
-      {
-         const css_declaration_t *decl = &rule->decls[d];
-         if (kb_store_bounded_len(decl->property, sizeof(decl->property)) == 0 ||
-             kb_store_bounded_len(decl->property, sizeof(decl->property)) ==
-                 sizeof(decl->property) ||
-             kb_store_bounded_len(decl->value, sizeof(decl->value)) == sizeof(decl->value) ||
-             (decl->important != 0 && decl->important != 1))
-            return 0;
-      }
-   }
-   return 1;
-}
-
-css_stylesheet_t *canonical_index_css_analyze(const char *text, size_t len)
-{
-   if (!text || !ci_css_analyze_provider || !ci_css_stylesheet_free_provider)
-      return NULL;
-   css_stylesheet_t *stylesheet = ci_css_analyze_provider(text, len);
-   if (stylesheet && !ci_css_stylesheet_valid(stylesheet))
-   {
-      ci_css_stylesheet_free_provider(stylesheet);
-      return NULL;
-   }
-   return stylesheet;
-}
-
-void canonical_index_css_stylesheet_free(css_stylesheet_t *stylesheet)
-{
-   if (stylesheet && ci_css_stylesheet_free_provider)
-      ci_css_stylesheet_free_provider(stylesheet);
-}
-
-int canonical_index_css_extract_class_tokens(const char *text, size_t len,
-                                             char (*out)[CSS_CLASS_TOKEN_MAX], int max)
-{
-   if (!text || !out || max < 1 || max > CI_CSS_MAX_TOKENS || !ci_css_extract_tokens_provider)
-      return -1;
-   memset(out, 0, (size_t)max * CSS_CLASS_TOKEN_MAX);
-   int count = ci_css_extract_tokens_provider(text, len, out, max);
-   if (count < 0 || count > max)
-      goto invalid;
-   for (int i = 0; i < count; ++i)
-   {
-      size_t token_len = kb_store_bounded_len(out[i], CSS_CLASS_TOKEN_MAX);
-      if (token_len == 0 || token_len == CSS_CLASS_TOKEN_MAX)
-         goto invalid;
-      for (size_t j = 0; j < token_len; ++j)
-         if (isspace((unsigned char)out[i][j]) || out[i][j] == '$' || out[i][j] == '{' ||
-             out[i][j] == '}' || out[i][j] == '`')
-            goto invalid;
-      for (int previous = 0; previous < i; ++previous)
-         if (strcmp(out[previous], out[i]) == 0)
-            goto invalid;
-   }
-   return count;
-invalid:
-   memset(out, 0, (size_t)max * CSS_CLASS_TOKEN_MAX);
-   return -1;
-}
 
 void canonical_index_set_exec_capture(canonical_index_exec_capture_fn capture)
 {
@@ -488,42 +391,6 @@ static int ci_replace_file_data(void *conn, const char *project, int64_t file_id
       return -1;
    }
    return kb_index_mutation_finish(&observer);
-}
-
-/* CSS migration assistant (WP-C/D): build the style graph for .css files and the
- * component->style join for markup files. Called AFTER ci_replace_file_data
- * (whose transaction has committed) because kb_store_css_graph_replace /
- * kb_store_css_component_resolve run their own transactions — never nest them. Gated
- * by css_style_graph_enabled (read once per scan). Plain CSS only (.css); SCSS is
- * indexed from compiled output. Thread-safe (heap token buffer — the KB indexer
- * runs in worker threads). */
-static void ci_css_index_file(int64_t file_id, const char *ext, const char *content, int css_on)
-{
-   if (!css_on || !ext || !content)
-      return;
-   size_t len = strlen(content);
-   if (strcmp(ext, ".css") == 0)
-   {
-      css_stylesheet_t *ss = canonical_index_css_analyze(content, len);
-      if (ss)
-      {
-         (void)kb_store_css_graph_replace(file_id, ss->rules, ss->rule_count);
-         canonical_index_css_stylesheet_free(ss);
-      }
-      return;
-   }
-   if (strcmp(ext, ".tsx") == 0 || strcmp(ext, ".jsx") == 0 || strcmp(ext, ".ts") == 0 ||
-       strcmp(ext, ".js") == 0 || strcmp(ext, ".html") == 0 || strcmp(ext, ".vue") == 0 ||
-       strcmp(ext, ".svelte") == 0)
-   {
-      char(*tokens)[CSS_CLASS_TOKEN_MAX] = malloc((size_t)512 * CSS_CLASS_TOKEN_MAX);
-      if (!tokens)
-         return;
-      int nt = canonical_index_css_extract_class_tokens(content, len, tokens, 512);
-      if (nt > 0)
-         (void)kb_store_css_component_resolve(file_id, tokens, nt);
-      free(tokens);
-   }
 }
 
 /* ---- File system traversal ------------------------------------- */
@@ -1695,38 +1562,6 @@ int canonical_index_scan_seal(const char *scan_id, int expected_files,
       out->files_indexed = indexed;
       out->files_retracted = retracted;
    }
-   /* Optional CSS projections own their own transactions, so converge them
-    * only after the source snapshot is visible. */
-   if (config_present() && config_css_style_graph_enabled())
-   {
-      aimee_pg_stmt_t *css = aimee_pg_prepare(
-          conn,
-          "SELECT f.id,m.path,m.content FROM code_scan_manifest_files m "
-          "JOIN code_scan_sessions s ON s.scan_id=m.scan_id "
-          "JOIN files f ON f.project_id=s.project_id AND f.generation=s.generation "
-          "AND f.path=m.path WHERE m.scan_id=?1 ORDER BY m.path",
-          err, sizeof(err));
-      if (css)
-      {
-         aimee_pg_bind_text(css, "?1", scan_id);
-         while (aimee_pg_step(css, err, sizeof(err)) == AIMEE_PG_ROW)
-         {
-            int64_t file_id = aimee_pg_column_int64(css, 0);
-            char *path = strdup(aimee_pg_column_text(css, 1));
-            char *content = strdup(aimee_pg_column_text(css, 2));
-            if (!path || !content)
-            {
-               free(path);
-               free(content);
-               break;
-            }
-            ci_css_index_file(file_id, ci_get_extension(path), content, 1);
-            free(path);
-            free(content);
-         }
-         aimee_pg_finalize(css);
-      }
-   }
    return kb_index_mutation_finish(&observer);
 
 stale:
@@ -1997,9 +1832,8 @@ int canonical_index_scan_files(const char *name, const char *root_label,
    if (!name || !name[0] || !files || file_count < 0)
       return -1;
 
-   /* CSS style-graph and git co-change write paths are opt-in; read once per scan. */
+   /* Git co-change write path is opt-in; read once per scan. */
    int cfg_ok = (config_present());
-   int css_on = cfg_ok && config_css_style_graph_enabled();
    int cochange_on = cfg_ok && config_code_cochange_git_enabled();
 
    void *conn = ci_conn();
@@ -2055,8 +1889,8 @@ int canonical_index_scan_files(const char *name, const char *root_label,
          continue;
       }
 
-      const char *css_ext = ci_get_extension(rel);
-      if (ci_replace_file_data(conn, name, file_id, css_ext, clean_content) != 0)
+      const char *ext = ci_get_extension(rel);
+      if (ci_replace_file_data(conn, name, file_id, ext, clean_content) != 0)
       {
          /* Purge fence: abort the whole scan for this project. */
          aimee_log(LOG_ERROR, "canonical_index",
@@ -2067,7 +1901,6 @@ int canonical_index_scan_files(const char *name, const char *root_label,
             *inspected_out = inspected;
          return -1;
       }
-      ci_css_index_file(file_id, css_ext, clean_content, css_on);
       free(clean_content);
       scanned++;
    }

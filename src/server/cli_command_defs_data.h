@@ -16,7 +16,6 @@
 {"init", "Run server initialization", AIMEE_CMD_TIER_CORE, 1, NULL},
     {"doctor", "Diagnose server runtime state", AIMEE_CMD_TIER_ADVANCED, 1,
      "  forensics       Show current process generation and interrupted async runs\n"},
-    {"manuscript", "Novel-mode manuscript tools", AIMEE_CMD_TIER_CORE, 0, NULL},
     {"claude-proxy", "Route Claude Code through aimee's primary model", AIMEE_CMD_TIER_ADVANCED, 0,
      "  enable [url] [token]  Point Claude Code at aimee's /v1/messages ingress\n"
      "                        (url/token default to AIMEE_SERVER_URL/AIMEE_SERVER_TOKEN);\n"
@@ -341,23 +340,6 @@
     {"graph", "Code-graph projection and explain", AIMEE_CMD_TIER_ADVANCED, 0,
      "  sync-code        Project the code graph\n"
      "  explain          Explain a code-graph relationship\n"},
-    {"css", "CSS migration analysis and render verification", AIMEE_CMD_TIER_ADVANCED, 0,
-     "  report           Show a CSS-health overview\n"
-     "  dead-rules | conflicts | duplicate-declarations | duplicate-selectors\n"
-     "  unresolved | important-audit | high-specificity | unused-vars | token-candidates\n"
-     "  migrate-enumerate | migrate-list | rules-doc | assert-conventions | conventions\n"
-     "  render-store <project> <unit> <before|after> <snapshot.json>\n"
-     "  render-capture <project> <unit> <before|after> <html-file> <css-file>\n"
-     "  render-verify <project> <unit>\n"},
-    {"optimize", "Bandit optimization loop", AIMEE_CMD_TIER_ADVANCED, 0,
-     "  points                          List registered decision points\n"
-     "  baseline --point <name>         Show current arm posteriors for a point\n"
-     "  replay --point <name>           Emit a point's closed-decision log for replay\n"
-     "  replay-record --point <n> --file <f>  Record a replay result (benchmark_trace)\n"
-     "  run [--suite <s>] [--arm <a>]   Run the offline benchmark suite (ranks baseline vs on)\n"
-     "  compare --baseline <a> --candidate <b>  Per-metric delta between two arms\n"
-     "  promote --point <p> --candidate <a> [--guarded] [--apply]  Gate/apply a promotion "
-     "(credible interval)\n"},
     {"workflow", "Author, validate, run, and inspect workflow graphs", AIMEE_CMD_TIER_ADVANCED, 0,
      "  blocks                 List the composable block catalog\n"
      "  validate <file.yaml>   Typed-graph validate a workflow definition\n"

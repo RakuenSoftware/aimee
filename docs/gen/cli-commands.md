@@ -5,7 +5,7 @@
 
 `aimee` is a thin client: each command either runs a small local operation or forwards a typed request to `aimee-server`. Server-backed commands accept `--json` for machine-readable output. Run `aimee help <command>` for per-command help, or `aimee help --all` for every tier.
 
-Total commands: 79
+Total commands: 76
 
 ## Core commands
 
@@ -139,10 +139,6 @@ Subcommands:
                                       then exec the client
                          (Codex, Claude, OpenCode, or any executable)
 ```
-
-### `aimee manuscript`
-
-Novel-mode manuscript tools.
 
 ### `aimee mcp`
 
@@ -458,22 +454,6 @@ Subcommands:
   remove <id>      Remove a cron job
 ```
 
-### `aimee css`
-
-CSS migration analysis and render verification.
-
-Subcommands:
-
-```
-  report           Show a CSS-health overview
-  dead-rules | conflicts | duplicate-declarations | duplicate-selectors
-  unresolved | important-audit | high-specificity | unused-vars | token-candidates
-  migrate-enumerate | migrate-list | rules-doc | assert-conventions | conventions
-  render-store <project> <unit> <before|after> <snapshot.json>
-  render-capture <project> <unit> <before|after> <html-file> <css-file>
-  render-verify <project> <unit>
-```
-
 ### `aimee curator`
 
 Knowledge curator queries.
@@ -653,22 +633,6 @@ Subcommands:
 
 ```
   search           Search investigation notes by content or title
-```
-
-### `aimee optimize`
-
-Bandit optimization loop.
-
-Subcommands:
-
-```
-  points                          List registered decision points
-  baseline --point <name>         Show current arm posteriors for a point
-  replay --point <name>           Emit a point's closed-decision log for replay
-  replay-record --point <n> --file <f>  Record a replay result (benchmark_trace)
-  run [--suite <s>] [--arm <a>]   Run the offline benchmark suite (ranks baseline vs on)
-  compare --baseline <a> --candidate <b>  Per-metric delta between two arms
-  promote --point <p> --candidate <a> [--guarded] [--apply]  Gate/apply a promotion (credible interval)
 ```
 
 ### `aimee pipeline`

@@ -235,8 +235,6 @@ KNOWLEDGE_HOST_REACH = {
     ('src/modules/kb-synthesis/kb_curator_version.c', 'modules/kb/c/artifacts.h'),
     ('src/modules/kb-synthesis/kb_curator_version.c', 'modules/kb/c/kb_payload.h'),
     ('src/modules/kb-synthesis/kb_curator_version.c', 'modules/kb/c/kb_runtime_state.h'),
-    ('src/modules/kb/c/canonical_index.h', 'css/css_analyze.h'),
-    ('src/modules/kb/c/css_graph.h', 'css/css_analyze.h'),
     ('src/modules/kb/c/kb_store_learning.h', 'aimee/learning/learning.h'),
     ('src/modules/kb/c/kb_store_vault_witness_provider.h', 'modules/vault/vault_witness_checkpoint.h'),
     ('src/modules/kb/c/kb_store_vault_witness_provider.h', 'modules/vault/vault_witness_merkle.h'),
