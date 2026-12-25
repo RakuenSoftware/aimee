@@ -2,6 +2,7 @@ package families
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
@@ -16,21 +17,41 @@ func (r conversationResumeRow) Scan(dest ...any) error {
 }
 
 type conversationResumeTx struct {
-	*scriptedTx
+	db     *conversationResumeDB
 	reason string
 }
 
+func (t *conversationResumeTx) Exec(context.Context, string, ...any) (store.Tag, error) {
+	return store.RowsAffected(1), nil
+}
+func (t *conversationResumeTx) Query(context.Context, string, ...any) (store.Rows, error) {
+	return nil, nil
+}
 func (t *conversationResumeTx) QueryRow(context.Context, string, ...any) store.Row {
 	return conversationResumeRow{t.reason}
 }
+func (t *conversationResumeTx) Commit(context.Context) error {
+	t.db.committed = true
+	return nil
+}
+func (t *conversationResumeTx) Rollback(context.Context) error { return nil }
 
 type conversationResumeDB struct {
-	scriptedDB
-	reason string
+	reason    string
+	committed bool
 }
 
+func (d *conversationResumeDB) Exec(context.Context, string, ...any) (store.Tag, error) {
+	return store.RowsAffected(0), errors.New("resume ops must run inside a transaction")
+}
+func (d *conversationResumeDB) Query(context.Context, string, ...any) (store.Rows, error) {
+	return nil, nil
+}
+func (d *conversationResumeDB) QueryRow(context.Context, string, ...any) store.Row {
+	return conversationResumeRow{d.reason}
+}
 func (d *conversationResumeDB) Begin(context.Context) (store.Tx, error) {
-	return &conversationResumeTx{&scriptedTx{&d.scriptedDB}, d.reason}, nil
+	return &conversationResumeTx{db: d, reason: d.reason}, nil
 }
 
 func TestOperatorResumeRechecksRunnersWithoutReleasingHumanGates(t *testing.T) {

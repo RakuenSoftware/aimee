@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	runtimefam "github.com/JBailes/aimee/server-go/modules/aimee/families/runtime"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
@@ -68,7 +69,7 @@ func TestSessionCachePostgresConcurrentNonceCASIsolationDeletion(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s, c, e := call(sessionCacheCAS, "session-a", "opaque-key", "0", "nonce-a", "alpha")
+			s, c, e := call(runtimefam.SessionCacheCAS, "session-a", "opaque-key", "0", "nonce-a", "alpha")
 			if e != nil || s != store.StatusOK || len(c) != 1 || c[0] != "1" {
 				errors <- fmt.Errorf("concurrent CAS status=%d cells=%v err=%v", s, c, e)
 			}
@@ -87,30 +88,30 @@ func TestSessionCachePostgresConcurrentNonceCASIsolationDeletion(t *testing.T) {
 		}
 		return c
 	}
-	check(sessionCacheCAS, store.StatusOK, "session-a", "opaque-key", "1", "nonce-b", "beta")
-	c := check(sessionCacheReceipt, store.StatusOK, "session-a", "opaque-key", "nonce-a")
+	check(runtimefam.SessionCacheCAS, store.StatusOK, "session-a", "opaque-key", "1", "nonce-b", "beta")
+	c := check(runtimefam.SessionCacheReceipt, store.StatusOK, "session-a", "opaque-key", "nonce-a")
 	if len(c) != 2 || c[0] != "alpha" || c[1] != "1" {
 		t.Fatal("nonce result changed after intervening CAS")
 	}
-	check(sessionCacheCAS, store.StatusOK, "session-a", "opaque-key", "0", "nonce-a", "alpha")
-	c = check(sessionCacheGet, store.StatusOK, "session-a", "opaque-key")
+	check(runtimefam.SessionCacheCAS, store.StatusOK, "session-a", "opaque-key", "0", "nonce-a", "alpha")
+	c = check(runtimefam.SessionCacheGet, store.StatusOK, "session-a", "opaque-key")
 	if len(c) != 2 || c[0] != "beta" || c[1] != "2" {
 		t.Fatal("retry reverted current state or advanced twice")
 	}
-	check(sessionCacheCAS, store.StatusInvalid, "session-a", "opaque-key", "0", "nonce-a", "forged")
-	check(sessionCacheGet, store.StatusMissing, "session-b", "opaque-key")
-	check(sessionCacheReceipt, store.StatusMissing, "session-b", "opaque-key", "nonce-a")
-	check(sessionCacheCAS, store.StatusMissing, "session-b", "opaque-key", "0", "nonce-c", "foreign")
-	check(sessionCacheDelete, store.StatusOK, "session-b")
-	check(sessionCacheGet, store.StatusOK, "session-a", "opaque-key")
-	check(sessionCacheDelete, store.StatusOK, "session-a")
-	check(sessionCacheGet, store.StatusMissing, "session-a", "opaque-key")
-	check(sessionCacheReceipt, store.StatusMissing, "session-a", "opaque-key", "nonce-a")
+	check(runtimefam.SessionCacheCAS, store.StatusInvalid, "session-a", "opaque-key", "0", "nonce-a", "forged")
+	check(runtimefam.SessionCacheGet, store.StatusMissing, "session-b", "opaque-key")
+	check(runtimefam.SessionCacheReceipt, store.StatusMissing, "session-b", "opaque-key", "nonce-a")
+	check(runtimefam.SessionCacheCAS, store.StatusMissing, "session-b", "opaque-key", "0", "nonce-c", "foreign")
+	check(runtimefam.SessionCacheDelete, store.StatusOK, "session-b")
+	check(runtimefam.SessionCacheGet, store.StatusOK, "session-a", "opaque-key")
+	check(runtimefam.SessionCacheDelete, store.StatusOK, "session-a")
+	check(runtimefam.SessionCacheGet, store.StatusMissing, "session-a", "opaque-key")
+	check(runtimefam.SessionCacheReceipt, store.StatusMissing, "session-a", "opaque-key", "nonce-a")
 }
 func TestSessionCacheRejectsMalformedBeforeDatabase(t *testing.T) {
 	t.Parallel()
 	for _, f := range [][]string{{"", "key", "0", "nonce", "v"}, {"s", "k", "01", "n", "v"}, {"s", "k", "-1", "n", "v"}, {"s", "k", "0", "", "v"}} {
-		s, _, e := sessionCacheCAS(t.Context(), nil, f)
+		s, _, e := runtimefam.SessionCacheCAS(t.Context(), nil, f)
 		if s != store.StatusInvalid || e != nil {
 			t.Fatal("malformed CAS reached DB")
 		}
