@@ -1,7 +1,7 @@
 #include "support/ir_response_fixture.h"
 /* Exercise the actual private envelope builder, without exporting a test API
  * or starting a delegate. Unused compute handlers are discarded at link time. */
-#include "../server/server_compute.c"
+#include "../server/compute/server_compute.c"
 #include <assert.h>
 
 int db1_token_audit_cost_for_delegation_ex(const char *id, double *cost)

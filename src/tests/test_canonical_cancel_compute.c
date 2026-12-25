@@ -13,7 +13,7 @@ static inline int no_steering(const char *sid, cJSON **out)
    return 0;
 }
 #define chat_steer_take no_steering
-#include "../server/server_compute_async.c"
+#include "../server/compute/server_compute_async.c"
 #undef chat_steer_take
 /* This fixture owns scheduling and has no source mirror or durable job. The
  * real context destructor must still reject unexpected release identities. */

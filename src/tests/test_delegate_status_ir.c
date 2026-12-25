@@ -3,7 +3,7 @@
 #include "request_context.h"
 #include <aimee/ir/session_event.h>
 int db1_agent_job_canonical_observation(int, const char *, char **);
-#include "../server/server_delegate_status.c"
+#include "../server/delegate/server_delegate_status.c"
 #include "../server/server_jobs_aux.c"
 #include <assert.h>
 

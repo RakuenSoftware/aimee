@@ -1,5 +1,5 @@
 /* Real private public-run adapter/renderer; no executor/provider starts. */
-#include "../server/openai_chat.c"
+#include "../server/providers/openai_chat.c"
 #include <assert.h>
 
 static int incomplete_events, completed_events, failed_events, text_events;

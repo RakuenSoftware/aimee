@@ -79,7 +79,7 @@ class PanelContractBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.fixture(root)
-            path = root / "src/server/server_compute.c"
+            path = root / "src/server/compute/server_compute.c"
             path.write_text(path.read_text(encoding="utf-8").replace(
                 '#include "delegate_ensemble.h"',
                 '#include <aimee/core/types/panel_result.h>',

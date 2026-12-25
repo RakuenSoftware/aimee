@@ -69,10 +69,10 @@ RULES = [
      r"vault_store_salt_readonly\s*\([^)]*\)\s*!=\s*0\s*\)\s*\n\s*return\s+VAULT_ERR_CRYPTO\s*;",
      "a rekey against a principal with no vault must fail closed, never report success"),
 
-    ("server/server_vault.c", "handle_vault_unlock", "forbid",
+    ("server/vault/server_vault.c", "handle_vault_unlock", "forbid",
      r"vault_status_t\s+st\s*=\s*VAULT_OK\s*;",
      "seeding the unlock status with a success value makes any skipped path authenticate nobody"),
-    ("server/server_vault.c", "handle_vault_unlock", "require",
+    ("server/vault/server_vault.c", "handle_vault_unlock", "require",
      r"return\s+vault_send_status_error\s*\(\s*conn\s*,\s*VAULT_NO_ENTRY\s*\)\s*;",
      "no legacy vault must return before the success tail, not fall through to it"),
 ]

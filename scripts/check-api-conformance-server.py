@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """API conformance gate for the aimee-server /v1 surface: every path documented
 in api/openapi-server-v1.yaml must be served by the server HTTP router
-(src/server/server_http.c).
+(src/server/http/server_http.c).
 
 This is the server-side twin of scripts/check-api-conformance.py (which guards
 the aimee-kb surface). It fails CI if the public OpenAPI contract drifts from
@@ -32,7 +32,7 @@ SPEC = ROOT / "api" / "openapi-server-v1.yaml"
 # (server_http_routes.c). Route path literals live in the registry now; the
 # router still holds the streaming-route literals handled before the table.
 SRC_GLOBS = [
-    str(ROOT / "src" / "server" / "server_http.c"),
+    str(ROOT / "src" / "server" / "http" / "server_http.c"),
     str(ROOT / "src" / "server" / "server_http_routes.c"),
 ]
 
@@ -101,7 +101,7 @@ def main() -> int:
         print("server-api-conformance-check: FAIL — documented paths with no route handler:")
         for p in missing:
             print(f"  /v1{p}")
-        print("Add a handler in src/server/server_http.c, or remove the path from "
+        print("Add a handler in src/server/http/server_http.c, or remove the path from "
               "api/openapi-server-v1.yaml.")
         return 1
 
@@ -112,7 +112,7 @@ def main() -> int:
         for lit in undocumented:
             print(f"  {lit}")
         print("Document it in api/openapi-server-v1.yaml, or remove the route from "
-              "src/server/server_http.c.")
+              "src/server/http/server_http.c.")
         return 1
 
     print(f"server-api-conformance-check: ok ({len(paths)} documented endpoints all routed, "

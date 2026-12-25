@@ -351,7 +351,7 @@ char *ingress_preinject_build(const char *query, int request_disabled)
    return g_stub_preinject_env ? strdup(g_stub_preinject_env) : NULL;
 }
 
-#include "../server/anthropic_http.c"
+#include "../server/providers/anthropic_http.c"
 
 /* --- captured SSE events for the replay path ------------------------- */
 
