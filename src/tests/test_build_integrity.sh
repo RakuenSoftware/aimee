@@ -539,8 +539,8 @@ fi
 
 # 7a2. Claude-style clients can report non-zero PreToolUse exits as hook
 # failures, so Aimee guardrail denials must be structured hook output.
-if grep -q 'permissionDecision", "deny"' ../src/cli_main.c &&
-   grep -q 'cli_hook_client_uses_pretool_json' ../src/cli_main.c; then
+if grep -q 'permissionDecision", "deny"' ../src/cli/cli_main.c &&
+   grep -q 'cli_hook_client_uses_pretool_json' ../src/cli/cli_main.c; then
     pass "PreToolUse guardrail denials are structured"
 else
     fail "PreToolUse guardrail denial regression"
@@ -563,9 +563,9 @@ else
     fail "PreToolUse denial hook output regression"
 fi
 
-if ! grep -q 'cJSON_AddItemToObject(hook_out, "updatedInput"' ../src/cli_main.c &&
-   ! grep -q 'emit_pretool_updated_json' ../src/cli_main.c &&
-   ! grep -q 'emit_pretool_rewrite_unsupported_json' ../src/cli_main.c; then
+if ! grep -q 'cJSON_AddItemToObject(hook_out, "updatedInput"' ../src/cli/cli_main.c &&
+   ! grep -q 'emit_pretool_updated_json' ../src/cli/cli_main.c &&
+   ! grep -q 'emit_pretool_rewrite_unsupported_json' ../src/cli/cli_main.c; then
     pass "PreToolUse hook path does not rewrite client tool inputs into worktrees"
 else
     fail "PreToolUse client worktree rewrite regression"
@@ -872,7 +872,7 @@ declare -A LAYER_EXEMPT=(
     ["git_verify_ops.c:guardrails.h"]=1
 )
 
-LAYER0_FILES="db.c db_migrations.c config.c util.c text.c render.c log.c dstr.c platform_random.c client_integrations.c mcp_tools.c git_verify.c git_verify_ops.c \
+LAYER0_FILES="db.c db_migrations.c config.c util.c text.c render.c log.c dstr.c platform_random.c cli/client_integrations.c mcp_tools.c git_verify.c git_verify_ops.c \
 posix/platform_ipc.c posix/platform_path.c posix/platform_process.c posix/platform_random.c posix/util.c \
 linux/platform_event.c linux/platform_ipc.c linux/platform_process.c"
 LAYER1_FILES="memory.c memory_promote.c memory_context.c memory_scan.c memory_graph.c memory_advanced.c trace_analysis.c index.c extractors.c extractors_extra.c rules.c tasks.c feedback.c guardrails.c branch_ownership.c workspace.c working_memory.c agent_config.c"
@@ -1421,8 +1421,8 @@ fi
 # shipped no hooks file at all -- so across the benchmark's aimee cells the agent
 # made 98 shell `git` calls and zero calls to the aimee git tool. The manifest
 # entry and the emitted file must both exist, and must name the same path.
-hooks_decl=$(grep -c 'hooks/codex-hooks.json' ../src/client_integrations.c 2>/dev/null || true)
-hooks_cmd=$(grep -c '%s hooks' ../src/client_integrations.c 2>/dev/null || true)
+hooks_decl=$(grep -c 'hooks/codex-hooks.json' ../src/cli/client_integrations.c 2>/dev/null || true)
+hooks_cmd=$(grep -c '%s hooks' ../src/cli/client_integrations.c 2>/dev/null || true)
 if [ "${hooks_decl:-0}" -ge 2 ] && [ "${hooks_cmd:-0}" -ge 1 ]; then
     pass "codex plugin registers a PreToolUse hook and emits the file it declares"
 else
@@ -1443,7 +1443,7 @@ fi
 # banned.
 
 # 1. The /v1 transport must not construct a local socket path of its own.
-if grep -nE '"unix:%s/aimee-http\.sock"|/aimee-http\.sock"' cli_v1_routes_d.c >/dev/null 2>&1; then
+if grep -nE '"unix:%s/aimee-http\.sock"|/aimee-http\.sock"' cli/cli_v1_routes_d.c >/dev/null 2>&1; then
     fail "cli_v1_routes_d.c builds a co-located aimee-http.sock path; the /v1 transport must use the configured endpoint only"
 else
     pass "/v1 transport has no co-located socket path"
@@ -1497,7 +1497,7 @@ fi
 #    someone was stuck, and following it "fixed" the symptom.
 #    Comment lines are skipped so the note explaining WHY this is banned (which
 #    necessarily quotes the old advice) does not trip its own guard.
-if grep -nE 'systemctl --user start aimee-server|aimee server start' cli_main.c \
+if grep -nE 'systemctl --user start aimee-server|aimee server start' cli/cli_main.c \
         | grep -qvE '^[0-9]+: *(\*|/\*|//)'; then
     fail "cli_main.c still advises starting a local aimee-server"
 else

@@ -1,6 +1,6 @@
 /* Actual ACP CLI callbacks and serializer, without running CLI dispatch/model I/O. */
 #define main cli_application_main
-#include "../cli_main.c"
+#include "../cli/cli_main.c"
 #undef main
 #include <assert.h>
 #include <aimee/ir/session_event.h>

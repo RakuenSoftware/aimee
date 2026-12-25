@@ -548,7 +548,7 @@ cJSON *cli_v1_dispatch_local(cJSON *request, int timeout_ms)
    return NULL;
 }
 
-#include "../cli_mcp_serve.c"
+#include "../cli/cli_mcp_serve.c"
 
 static cJSON *capture_response(cJSON *req)
 {
