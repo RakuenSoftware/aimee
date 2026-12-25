@@ -10,7 +10,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("model_ir", ROOT / "integrations/discord/model_ir.py")
+spec = importlib.util.spec_from_file_location("model_ir", ROOT / "modules/discord/model_ir.py")
 model_ir = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(model_ir)
 

@@ -74,6 +74,35 @@ type delDB struct {
 	args     [][]any
 }
 
+type rtRows struct {
+	rows [][]any
+	at   int
+}
+
+func (r *rtRows) Close()     {}
+func (r *rtRows) Err() error { return nil }
+func (r *rtRows) Next() bool {
+	if r.at >= len(r.rows) {
+		return false
+	}
+	r.at++
+	return true
+}
+func (r *rtRows) Scan(dest ...any) error {
+	row := r.rows[r.at-1]
+	for i := range dest {
+		switch p := dest[i].(type) {
+		case *string:
+			*p = row[i].(string)
+		case *int64:
+			*p = row[i].(int64)
+		case *bool:
+			*p = row[i].(bool)
+		}
+	}
+	return nil
+}
+
 func newDelDB() *delDB { return &delDB{present: true, execRows: 1} }
 
 func (d *delDB) Exec(_ context.Context, sql string, args ...any) (store.Tag, error) {
@@ -670,7 +699,7 @@ func TestAgentJobRowWidth(t *testing.T) {
 	}
 	row := make([]any, 16)
 	for i, c := range agentJobCols {
-		switch c.kind {
+		switch c.Kind {
 		case kInt:
 			row[i] = int64(1)
 		case kFloat:

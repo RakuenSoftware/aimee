@@ -50,7 +50,7 @@ PROVIDERS = {
 # explicit: these are the two translation units the manifest work touches, and
 # guessing an object name from a path is how a check quietly stops matching.
 CALLERS = {
-    "src/server/server_http_config_routes.c": "server/server_http_config_routes.o",
+    "src/server/http/server_http_config_routes.c": "server/http/server_http_config_routes.o",
     "src/cli/cli_v1_routes_b.c": "cli/cli_v1_routes_b.o",
 }
 

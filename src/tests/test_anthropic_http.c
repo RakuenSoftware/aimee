@@ -486,7 +486,7 @@ gw_post_action_t gw_buffered_after_status(cJSON *container, const char *key, int
    return GW_POST_RESEND;
 }
 
-#include "../server/anthropic_http.c"
+#include "../server/providers/anthropic_http.c"
 
 /* Sized for the longest relayed sequence a test drives (a full thinking turn is
  * message_start + two content blocks + message_delta/stop = 10 events). */

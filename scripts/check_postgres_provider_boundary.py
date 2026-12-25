@@ -82,7 +82,7 @@ def check(root: Path) -> list[str]:
     for path in (root / "server-go").rglob("*.go"):
         relative = path.relative_to(root).as_posix()
         if path.name.endswith("_test.go") or relative.startswith((
-            "server-go/modules/postgres/", "server-go/internal/workflowstore/workflowstoretest/")):
+            "server-go/modules/postgres/", "server-go/modules/workflows/workflowstore/workflowstoretest/")):
             continue
         if GO_DRIVER.search(path.read_text()):
             errors.append(f"database connection opened outside postgres: {relative}")

@@ -8,6 +8,9 @@ import (
 	"github.com/JBailes/aimee/server-go/modules/aimee/families/auth"
 	"github.com/JBailes/aimee/server-go/modules/aimee/families/conversation"
 	"github.com/JBailes/aimee/server-go/modules/aimee/families/economizer"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/ensemble"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/governance"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
 	runtimefam "github.com/JBailes/aimee/server-go/modules/aimee/families/runtime"
 	"github.com/JBailes/aimee/server-go/modules/aimee/families/workflow"
 )
@@ -16,18 +19,28 @@ import (
 const (
 	EventAgentWork    = agentwork.EventAgentWork
 	StageAgentWork    = agentwork.StageAgentWork
+	EventCheckpoints  = governance.EventCheckpoints
+	StageCheckpoints  = governance.StageCheckpoints
 	EventConversation = conversation.EventConversation
 	StageConversation = conversation.StageConversation
+	EventEnsemble     = ensemble.EventEnsemble
+	StageEnsemble     = ensemble.StageEnsemble
+	EventGitOwnership = governance.EventGitOwnership
+	StageGitOwnership = governance.StageGitOwnership
 	EventIdentity     = auth.EventIdentity
 	StageIdentity     = auth.StageIdentity
 	EventJTIReplay    = auth.EventJTIReplay
 	StageJTIReplay    = auth.StageJTIReplay
+	EventLifecycle    = lifecycle.EventLifecycle
+	StageLifecycle    = lifecycle.StageLifecycle
 	EventMgmtJWKS     = auth.EventMgmtJWKS
 	StageMgmtJWKS     = auth.StageMgmtJWKS
 	EventMgmtNonce    = auth.EventMgmtNonce
 	StageMgmtNonce    = auth.StageMgmtNonce
 	EventPKI          = auth.EventPKI
 	StagePKI          = auth.StagePKI
+	EventRoundtable   = ensemble.EventRoundtable
+	StageRoundtable   = ensemble.StageRoundtable
 	EventRuntime      = runtimefam.EventRuntime
 	StageRuntime      = runtimefam.StageRuntime
 	EventWorkflow     = workflow.EventWorkflow
@@ -41,12 +54,17 @@ const (
 // Re-exported store.Family bindings from domain subpackages.
 var (
 	AgentWork    = agentwork.AgentWork
+	Checkpoints  = governance.Checkpoints
 	Conversation = conversation.Conversation
+	Ensemble     = ensemble.Ensemble
+	GitOwnership = governance.GitOwnership
 	Identity     = auth.Identity
 	JTIReplay    = auth.JTIReplay
+	Lifecycle    = lifecycle.Lifecycle
 	MgmtJWKS     = auth.MgmtJWKS
 	MgmtNonce    = auth.MgmtNonce
 	PKI          = auth.PKI
+	Roundtable   = ensemble.Roundtable
 	Runtime      = runtimefam.Runtime
 	Workflow     = workflow.Workflow
 )

@@ -414,12 +414,12 @@ jobs:
         with:
           python-version: "3.13"
       - name: Memory maintenance and Discord syntax
-        run: python3 -m py_compile scripts/validation/memory/*.py integrations/discord/*.py
+        run: python3 -m py_compile scripts/validation/memory/*.py modules/discord/*.py
       - name: Backend-neutral Discord episode, source and delivery tests
         run: |
           python3 -m venv "$RUNNER_TEMP/discord-venv"
-          "$RUNNER_TEMP/discord-venv/bin/pip" install -r integrations/discord/requirements.txt
-          (cd integrations/discord && "$RUNNER_TEMP/discord-venv/bin/python" -m unittest discover)
+          "$RUNNER_TEMP/discord-venv/bin/pip" install -r modules/discord/requirements.txt
+          (cd modules/discord && "$RUNNER_TEMP/discord-venv/bin/python" -m unittest discover)
 
   go-unit-tests:
     needs: change-scope

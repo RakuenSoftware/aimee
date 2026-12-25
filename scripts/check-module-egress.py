@@ -18,6 +18,10 @@ EXEMPT = {
     "observability/metrics_server.go",
     "sandbox/proxy.go",
     "delegates/cmd/aimee-delegate-egress/main.go",
+    # Host-embedded WFE runner/forge adapters compiled into aimee-server
+    # (promoted from server-go/internal/engine/).
+    "workflows/engine/forge.go",
+    "workflows/engine/http_runner.go",
 }
 
 DIRECT = re.compile(r"\b(?:http\.(?:Get|Post|PostForm)|net\.Dial|DialContext)\s*\(|\.Do\s*\(")

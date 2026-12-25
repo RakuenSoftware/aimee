@@ -241,8 +241,8 @@ RULES = {
 # Only these migrated model consumers join the guard, not Python fixtures,
 # Discord delivery, or the distinct KB/external service clients.
 DISCORD_MODEL_FILES = {
-    "integrations/discord/bridge.py", "integrations/discord/model_client.py",
-    "integrations/discord/model_ir.py", "integrations/discord/workflow_chat.py",
+    "modules/discord/bridge.py", "modules/discord/model_client.py",
+    "modules/discord/model_ir.py", "modules/discord/workflow_chat.py",
 }
 PYTHON_HISTORY_FIELD = re.compile('(?P<quote>["\'])' +
     RULES["native-history-field"].pattern[1:-1] + r"(?P=quote)")
@@ -250,16 +250,16 @@ PYTHON_HISTORY_FIELD = re.compile('(?P<quote>["\'])' +
 # These consumers have completed their history/algorithm cutover. Provider
 # adapters are intentionally outside this set; newly migrated consumers join it.
 CANONICAL_FILES = DISCORD_MODEL_FILES | {
-    "src/posix/agent_runtime.c", "src/posix/server_compute.c", "src/server/session_compact.c",
-    "src/server/router_advise.c", "src/server/server_compute.c",
+    "src/posix/agent_runtime.c", "src/posix/server_compute.c", "src/server/session/session_compact.c",
+    "src/server/router_advise.c", "src/server/compute/server_compute.c",
     "src/server/aux_router.c", "src/server/server_cron.c",
     "src/modules/roundtable/delegate_ensemble.c", "src/modules/roundtable/ensemble_request.c",
     "src/modules/delegates/delegate_prompt.c",
     "src/server/script_tool_execution.c",
-    "src/server/agent_request_build.c",
-    "src/server/server_session_log.c", "src/server/server_chat_ir.c",
-    "src/server/primary_session_adapter.c", "src/server/server_native_cache.c",
-    "src/server/server_native_execution.c", "src/server/session_search_tool.c",
+    "src/server/agent/agent_request_build.c",
+    "src/server/session/server_session_log.c", "src/server/server_chat_ir.c",
+    "src/server/session/primary_session_adapter.c", "src/server/native/server_native_cache.c",
+    "src/server/native/server_native_execution.c", "src/server/session/session_search_tool.c",
     "server-go/modules/aimee/families/session_ir_search.go",
 }
 CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
@@ -267,7 +267,7 @@ CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 # native output/compatibility boundaries are not declared globally migrated.
 CLASSIFIED_DISPATCH_FILES = {
     "src/posix/agent_runtime.c", "src/server/script_rpc.c",
-    "src/server/server_compute_async.c", "src/server/script_tool_execution.c",
+    "src/server/compute/server_compute_async.c", "src/server/script_tool_execution.c",
 }
 # Business JSON is allowed after canonical terminal admission. These model
 # consumers cannot obtain model results from arbitrary command stdout.
@@ -283,7 +283,7 @@ CANONICAL_MODEL_FILES = DISCORD_MODEL_FILES | {
 CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 CANONICAL_TREES = ("server-go/modules/economizer/", "server-go/modules/memory/",
                    "server-go/modules/aimee/peer/", "server-go/modules/roundtable/panel/",
-                   "server-go/internal/engine/", "server-go/delegate/", "server-go/memory/")
+                   "server-go/modules/workflows/engine/", "server-go/delegate/", "server-go/memory/")
 # String-only tool entries are retired throughout production C.
 CANONICAL_PROFILE_FUNCTIONS = {
     "prepare_host_profile", "agent_prepare_seeded_request_ir", "agent_build_seeded_request_ir",
@@ -357,12 +357,12 @@ def findings(root: Path) -> list[dict]:
         original = path.read_text(encoding="utf-8")
         source = without_python_comments(original) if relative in DISCORD_MODEL_FILES else without_comments(original)
         canonical = relative in CANONICAL_FILES or relative.startswith(CANONICAL_TREES)
-        profile_spans = profile_function_spans(source) if relative == "src/server/agent_bridge.c" else []
+        profile_spans = profile_function_spans(source) if relative == "src/server/agent/agent_bridge.c" else []
         # Public delegate result/view metadata uses a numeric tool_calls counter,
         # not provider-native assistant/tool history. The worker remains guarded.
         view_spans = (profile_function_spans(source, {
             "compute_terminal_outcome", "delegate_build_result_response"})
-            if relative == "src/server/server_compute.c" else [])
+            if relative == "src/server/compute/server_compute.c" else [])
         native_control_spans = (profile_function_spans(source, {
             "aimee_claude_frame_ir_decode", "aimee_codex_frame_ir_decode", "aimee_codex_reply_ir_decode",
             "aimee_claude_frame_ir", "aimee_codex_frame_ir", "aimee_codex_reply_ir"})
@@ -386,7 +386,7 @@ def findings(root: Path) -> list[dict]:
                 continue
             if rule in {"native-control-reparse", "native-control-history"} and relative != "src/modules/translation/harness_ir.c":
                 continue
-            if rule == "codex-ambient-launch" and relative != "src/server/cli_codex.c":
+            if rule == "codex-ambient-launch" and relative != "src/cli_runners/cli_codex.c":
                 continue
             if rule == "provider-probe-exec" and Path(relative).parent.as_posix() != "server-go/modules/providers":
                 continue
@@ -398,7 +398,7 @@ def findings(root: Path) -> list[dict]:
                     "src/server/server_auth.c", "src/posix/server_compute.c"}:
                 continue
             if rule == "legacy-session-search" and relative not in {
-                    "src/server/session_search_tool.c",
+                    "src/server/session/session_search_tool.c",
                     "server-go/modules/aimee/families/session_ir_search.go"}:
                 continue
             # Legacy storage/read-only administration is not prompt admission.
@@ -408,15 +408,15 @@ def findings(root: Path) -> list[dict]:
             if rule == "unscoped-approach-prompt":
                 if relative in {"src/approach_store.c", "src/headers/approach_store.h"}:
                     continue
-                if relative not in {"src/server/server_compute.c", "src/server/server_eval.c", "src/server/server_learning_approaches.c"}:
+                if relative not in {"src/server/compute/server_compute.c", "src/server/server_eval.c", "src/server/server_learning_approaches.c"}:
                     pattern = re.compile(r"\bapproach_store_retry_context\s*\(")
             if rule == "unqualified-learning-prompt" and relative in {"src/db1_client/delegation.c", "src/db1_client/delegate_learning.h"}:
                 continue
             if rule == "dead-tool-builder-abi" and relative != "src/modules/delegates/include/aimee/delegates/delegate_driver.h" and not relative.startswith("src/modules/delegates/"):
                 continue
-            if rule == "native-tool-reparse" and relative not in {"src/server/agent_bridge.c", "src/server/agent_tools.c", "src/posix/agent_runtime.c", "src/server/server_native_execution.c"}:
+            if rule == "native-tool-reparse" and relative not in {"src/server/agent/agent_bridge.c", "src/server/agent/agent_tools.c", "src/posix/agent_runtime.c", "src/server/native/server_native_execution.c"}:
                 continue
-            if rule == "post-render-profile" and relative != "src/server/agent_request_build.c":
+            if rule == "post-render-profile" and relative != "src/server/agent/agent_request_build.c":
                 continue
             if rule in {"canonical-dispatch-cache", "unclassified-tool-dispatch"} and not relative.endswith(".c"):
                 continue
@@ -433,7 +433,7 @@ def findings(root: Path) -> list[dict]:
                 if rule == "native-history-field" and any(
                         start <= match.start() < end for start, end in view_spans):
                     continue
-                if rule == "native-tool-reparse" and relative == "src/server/agent_bridge.c" and not any(
+                if rule == "native-tool-reparse" and relative == "src/server/agent/agent_bridge.c" and not any(
                         start <= match.start() < end for start, end in profile_spans):
                     continue
                 if rule == "native-profile-rebuild" and not any(

@@ -1,7 +1,7 @@
 /* Exercise the CURRENT static guard itself with real IR/source preservation.
  * Only transport/session endpoints are controlled peers; this is not Native
  * receipt, grant, Model permission or historical proof qualification. */
-#include "../server/server_native_runtime.c"
+#include "../server/native/server_native_runtime.c"
 #include <assert.h>
 static int restores, imports, failures, refuse_import, refuse_restore;
 int server_native_replay_restore(aimee_request_t *request, void *context)

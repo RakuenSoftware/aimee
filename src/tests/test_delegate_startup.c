@@ -1,5 +1,5 @@
 /* Exercise the production barrier, including a committed cleanup with a lost ACK. */
-#include "../server/server_delegate_monitor.c"
+#include "../server/delegate/server_delegate_monitor.c"
 #include <assert.h>
 
 /* Unrelated monitor paths must never execute in this admission fixture. */

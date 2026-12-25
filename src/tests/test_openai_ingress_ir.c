@@ -1,5 +1,5 @@
 /* Actual HTTP ingress request assembly cannot bypass canonical admission. */
-#include "../server/openai_chat.c"
+#include "../server/providers/openai_chat.c"
 #include <assert.h>
 #include <stdatomic.h>
 static atomic_int shadow_deliveries;

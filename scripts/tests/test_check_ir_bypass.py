@@ -35,33 +35,33 @@ class IRBypassTests(unittest.TestCase):
                 with self.subTest(relative=relative, quote=quote), self.assertRaisesRegex(ValueError, "native-history-field"):
                     checker.check(self.root)
                 path.unlink()
-        path = self.source("integrations/discord/workflow_chat.py",
+        path = self.source("modules/discord/workflow_chat.py",
                            "await session.post(self.bot.config.endpoint, json=body)\n")
         with self.assertRaisesRegex(ValueError, "discord-model-endpoint"):
             checker.check(self.root)
         path.unlink()
-        self.source("integrations/discord/model_client.py", "subprocess.run(command)\n")
+        self.source("modules/discord/model_client.py", "subprocess.run(command)\n")
         with self.assertRaisesRegex(ValueError, "model-command-bypass"):
             checker.check(self.root)
 
     def test_discord_canonical_chat_and_domain_JSON_are_allowed(self):
-        self.source("integrations/discord/workflow_chat.py", """
+        self.source("modules/discord/workflow_chat.py", """
 await client.chat(chat_message(instructions, prompt), "workflow-task", alias)
 await client.request("POST", "/v1/dev/submit", {"proposal_md": text, "workflow": name})
 """)
-        self.source("integrations/discord/bridge.py", """
+        self.source("modules/discord/bridge.py", """
 await client.request('POST', '/v1/memory/search', {'store': 'user', 'keywords': words})
 await session.post(config.knowledge_endpoint + '/memory.store', json=body)
 """)
-        self.source("integrations/discord/model_client.py", "result['messages']; lib.cli_chat_request_stream_json(handle, options, body)\n")
-        self.source("integrations/discord/model_ir.py", "{'role': 'user', 'blocks': [text_block(task)]}\n")
+        self.source("modules/discord/model_client.py", "result['messages']; lib.cli_chat_request_stream_json(handle, options, body)\n")
+        self.source("modules/discord/model_ir.py", "{'role': 'user', 'blocks': [text_block(task)]}\n")
         # Fixtures and genuine external clients are outside this bounded scope.
-        self.source("integrations/discord/test_model_client.py", "value['choices']\n")
+        self.source("modules/discord/test_model_client.py", "value['choices']\n")
         self.source("integrations/other/provider_client.py", "value['choices']\n")
         checker.check(self.root)
 
     def test_discord_Python_comments_preserve_quote_and_URL_boundaries(self):
-        path = self.source("integrations/discord/workflow_chat.py", """
+        path = self.source("modules/discord/workflow_chat.py", """
 # self.bot.config.endpoint; value['choices']
 url = "https://example.org/#fragment"
 text = 'ordinary \"quoted\" data'
@@ -215,11 +215,11 @@ text = 'ordinary \"quoted\" data'
         for call in ('execlp("codex", "codex", "app-server", 0)',
                      'execvp(command, arguments)', 'setenv("HOME", borrowed, 1)',
                      'unsetenv("OPENAI_API_KEY")'):
-            path = self.source("src/server/cli_codex.c", "void renamed(void) { " + call + "; }")
+            path = self.source("src/cli_runners/cli_codex.c", "void renamed(void) { " + call + "; }")
             with self.subTest(call=call), self.assertRaisesRegex(ValueError, "codex-ambient-launch"):
                 checker.check(self.root)
             path.unlink()
-        self.source("src/server/cli_codex.c", "void owned(void) { fexecve(fd, argv, environment); }")
+        self.source("src/cli_runners/cli_codex.c", "void owned(void) { fexecve(fd, argv, environment); }")
         checker.check(self.root)
 
     def test_unowned_acp_state_and_spawn_stay_retired(self):
@@ -304,7 +304,7 @@ text = 'ordinary \"quoted\" data'
                 with self.assertRaisesRegex(ValueError,"retired-api"): checker.check(self.root)
                 path.unlink()
         for symbol in ("openai_ir_parse_tool", "anthropic_ir_parse_tool"):
-            path=self.source("src/server/agent_bridge.c","int agent_prepare_seeded_request_ir(void) { return "+symbol+"(tool); }")
+            path=self.source("src/server/agent/agent_bridge.c","int agent_prepare_seeded_request_ir(void) { return "+symbol+"(tool); }")
             with self.assertRaisesRegex(ValueError,"native-tool-reparse"): checker.check(self.root)
             path.unlink()
         path=self.source("src/modules/delegates/driver.c","driver.build_tools = renamed_builder;")
@@ -402,8 +402,8 @@ text = 'ordinary \"quoted\" data'
         self.source("src/db1_client/sessions.c", "db1_primary_session_get_latest(id, row);")
         checker.check(self.root)  # The retained one-time import owns this source read.
         for relative, text in [
-            ("src/server/session_search_tool.c", "db1_primary_session_alloc_search(query, rows, 4);"),
-            ("src/server/session_search_tool.c", "db1_primary_session_get_latest(id, row);"),
+            ("src/server/session/session_search_tool.c", "db1_primary_session_alloc_search(query, rows, 4);"),
+            ("src/server/session/session_search_tool.c", "db1_primary_session_get_latest(id, row);"),
             ("server-go/modules/aimee/families/session_ir_search.go", 'const sql = `SELECT messages_json FROM primary_sessions`'),
         ]:
             with self.subTest(relative=relative, text=text):
@@ -493,9 +493,9 @@ text = 'ordinary \"quoted\" data'
         self.source("src/approach_store.c", "char *approach_store_retry_context(const char *goal) { return 0; }")
         self.source("src/headers/approach_store.h", "char *approach_store_retry_context(const char *goal);")
         self.source("src/admin/legacy_approach_inspect.c", "approach_store_recall(goal, results, 5); approach_store_render(results, 5, out, 1024);")
-        self.source("src/server/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
+        self.source("src/server/compute/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
         checker.check(self.root)
-        for relative in ("src/server/server_compute.c", "src/server/server_eval.c",
+        for relative in ("src/server/compute/server_compute.c", "src/server/server_eval.c",
                          "src/server/server_learning_approaches.c"):
             for call in ("approach_store_retry_context(goal)", "approach_store_recall(goal, out, 5)",
                          "approach_store_render(out, 5, prompt, 1024)"):
@@ -504,7 +504,7 @@ text = 'ordinary \"quoted\" data'
                     with self.assertRaisesRegex(ValueError, "unscoped-approach-prompt"):
                         checker.check(self.root)
                     path.unlink()
-        self.source("src/server/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
+        self.source("src/server/compute/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
         self.source("src/server/new.c", "approach_store_retry_context(goal);")
         with self.assertRaisesRegex(ValueError, "unscoped-approach-prompt"):
             checker.check(self.root)
@@ -519,9 +519,9 @@ text = 'ordinary \"quoted\" data'
                 path.unlink()
 
     def test_migrated_dispatch_consumers_require_owner_status(self):
-        for relative in ("src/posix/agent_runtime.c", "src/server/server_compute_async.c",
+        for relative in ("src/posix/agent_runtime.c", "src/server/compute/server_compute_async.c",
                          "src/server/script_rpc.c", "src/server/script_tool_execution.c",
-                         "src/server/server_native_runtime.c",
+                         "src/server/native/server_native_runtime.c",
                          "src/other_module/new_consumer.c"):
             for name in ("dispatch_tool_call", "dispatch_tool_call_ctx"):
                 path = self.source(relative, name + '(tool, args, timeout);')
@@ -563,14 +563,14 @@ text = 'ordinary \"quoted\" data'
         checker.check(self.root)
 
     def test_delegate_worker_is_guarded_but_numeric_public_metrics_are_views(self):
-        path = self.source("src/server/server_compute.c", 'void delegate_build_result_response(void) { counter("tool_calls", count); }')
+        path = self.source("src/server/compute/server_compute.c", 'void delegate_build_result_response(void) { counter("tool_calls", count); }')
         checker.check(self.root)
         path.write_text('void delegate_worker_run(void) { lookup(message, "tool_calls"); }')
         with self.assertRaisesRegex(ValueError, "native-history-field"):
             checker.check(self.root)
 
     def test_model_consumers_cannot_reuse_read_only_context_text_views(self):
-        for relative in ("src/posix/agent_runtime.c", "src/server/server_native_execution.c", "src/another_model.c"):
+        for relative in ("src/posix/agent_runtime.c", "src/server/native/server_native_execution.c", "src/another_model.c"):
             path = self.source(relative, 'agent_build_exec_context_checked(agent, network, role, prompt, 0, error, size);')
             with self.assertRaisesRegex(ValueError, "untyped-exec-context"):
                 checker.check(self.root)
@@ -610,10 +610,10 @@ text = 'ordinary \"quoted\" data'
     def test_plain_consumer_cannot_patch_native_profiles(self):
         for function in ("model_sampling_apply_openai", "model_sampling_apply_anthropic",
                          "agent_anthropic_set_system", "agent_request_shape_openai_messages"):
-            self.source("src/server/agent_request_build.c", function + "(agent, request);")
+            self.source("src/server/agent/agent_request_build.c", function + "(agent, request);")
             with self.assertRaisesRegex(ValueError, "post-render-profile"):
                 checker.check(self.root)
-        self.source("src/server/agent_request_build.c", "sampling = model_sampling_resolve(agent, 0.5);")
+        self.source("src/server/agent/agent_request_build.c", "sampling = model_sampling_resolve(agent, 0.5);")
         checker.check(self.root)
 
     def test_canonical_execution_cannot_reload_native_schema_authority(self):
@@ -623,21 +623,21 @@ text = 'ordinary \"quoted\" data'
                 checker.check(self.root)
             path.unlink()
         self.source("src/posix/agent_runtime.c", "tool_validate_ir(admitted, args, error, capacity);")
-        self.source("src/server/agent_policy.c", "kb_client_tool_registry_lookup(name, enabled);")
+        self.source("src/server/agent/agent_policy.c", "kb_client_tool_registry_lookup(name, enabled);")
         checker.check(self.root)
 
     def test_native_mcp_cannot_reintroduce_kb_read_fallback(self):
-        self.source("src/server/server_native_tool_admission.c", "tool_side_effect(tool);")
+        self.source("src/server/native/server_native_tool_admission.c", "tool_side_effect(tool);")
         with self.assertRaisesRegex(ValueError, "retired-api"):
             checker.check(self.root)
-        self.source("src/server/server_native_tool_admission.c", "tool_policy_metadata(tool, metadata);")
+        self.source("src/server/native/server_native_tool_admission.c", "tool_policy_metadata(tool, metadata);")
         checker.check(self.root)
 
     def test_canonical_host_profiles_cannot_rebuild_native_requests(self):
         for function in checker.CANONICAL_PROFILE_FUNCTIONS:
             for wire in ("openai", "anthropic", "responses"):
                 with self.subTest(function=function, wire=wire):
-                    self.source("src/server/agent_bridge.c", f"""
+                    self.source("src/server/agent/agent_bridge.c", f"""
                     cJSON *{function}(void) {{
                         if (condition) {{ log("literal close brace: }}"); }}
                         /* }} */ return agent_build_request_{wire}(agent);
@@ -645,7 +645,7 @@ text = 'ordinary \"quoted\" data'
                     """)
                     with self.assertRaisesRegex(ValueError, "native-profile-rebuild"):
                         checker.check(self.root)
-        self.source("src/server/agent_bridge.c", """
+        self.source("src/server/agent/agent_bridge.c", """
             cJSON *agent_build_request_ir(void) { return render(ir); }
             cJSON *compatibility_boundary(void) {
                 return agent_build_request_openai(agent);
@@ -670,14 +670,14 @@ text = 'ordinary \"quoted\" data'
         checker.check(self.root)
 
     def test_comments_and_literal_comment_markers(self):
-        self.source("src/server/session_compact.c", '// "tool_calls"\n/* raw_responses */\n"https://example.org";')
+        self.source("src/server/session/session_compact.c", '// "tool_calls"\n/* raw_responses */\n"https://example.org";')
         checker.check(self.root)
-        self.source("src/server/session_compact.c", '"/* literal */"; lookup(x, "tool_calls");')
+        self.source("src/server/session/session_compact.c", '"/* literal */"; lookup(x, "tool_calls");')
         with self.assertRaisesRegex(ValueError, "native-history-field"):
             checker.check(self.root)
 
     def test_exact_exception_expires_and_cannot_move_or_expand(self):
-        path = self.source("src/server/session_compact.c", 'lookup(x, "tool_calls");\n')
+        path = self.source("src/server/session/session_compact.c", 'lookup(x, "tool_calls");\n')
         finding = checker.findings(self.root)[0]
         exception = {**finding, "owner": "history", "reason": "bounded migration seam",
                      "expires": "2026-11-01", "retirement": "replace this exact reader"}

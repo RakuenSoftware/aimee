@@ -252,7 +252,7 @@ func TestCodexDeclaredCompatibilityMatchesQualifiedInstallerAndCI(t *testing.T) 
 			t.Fatalf("declared/installer compatibility %s differs from qualified SDK %s", declared[1], pin[1])
 		}
 	}
-	for _, rel := range []string{"src/server/server_cli_oauth.c", "src/modules/vault/vault_env_bootstrap.c"} {
+	for _, rel := range []string{"src/cli_runners/server_cli_oauth.c", "src/modules/vault/vault_env_bootstrap.c"} {
 		src, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
 			t.Fatal(err)

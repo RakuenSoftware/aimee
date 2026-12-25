@@ -586,9 +586,9 @@ var agentJobCols = []col{
 	num("id", false), text("role", false), text("prompt", false), text("agent_name", false),
 	text("participant_token", false), text("status", false), text("result", false),
 	text("cursor", false), text("lease_owner", false),
-	{name: "heartbeat_at", kind: kNullStamp}, text("current_tool", false),
+	{Name: "heartbeat_at", Kind: kNullStamp}, text("current_tool", false),
 	num("api_call_count", false), real_("cost_usd", false), num("cost_known", false),
-	{name: "created_at", kind: kStamp}, {name: "updated_at", kind: kStamp},
+	{Name: "created_at", Kind: kStamp}, {Name: "updated_at", Kind: kStamp},
 }
 
 const (
@@ -999,7 +999,7 @@ var agentLogCols = []col{
 	text("agent_name", false), text("role", false), num("turns", false),
 	num("tool_calls", false), boolint("success", false), num("confidence", false),
 	num("prompt_tokens", false), num("completion_tokens", false), num("latency_ms", false),
-	{name: "created_at", kind: kStamp},
+	{Name: "created_at", Kind: kStamp},
 }
 
 func agentLogEntryList(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {

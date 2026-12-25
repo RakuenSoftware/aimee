@@ -1,7 +1,7 @@
 /* Exercise the actual pure summary builder without starting the economizer bus. */
 #include <assert.h>
 #include "agent_runtime_messages.h"
-#include "../server/session_compact.c"
+#include "../server/session/session_compact.c"
 
 cJSON *econ_module_record_build(const cJSON *messages, int start, int end, char **closet,
                                 int *evict)
