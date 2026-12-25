@@ -3,7 +3,7 @@
  * Kept in a leaf translation unit (libc only) so it is trivially unit-testable
  * without the HTTP/command machinery in cmd_self_update.c. See cmd_self_update.h. */
 
-#include "headers/cmd_self_update.h"
+#include "cmd_self_update.h"
 
 #include <ouroboros/codec/semver.h>
 

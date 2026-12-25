@@ -1358,7 +1358,7 @@ typedef cJSON *(*marshal_method_fn)(const char *method, int argc, char **argv);
 static const char *const MARSHAL_NO_ARGS[] = {
 /* Rows live in server/cli_marshal_defs_data.h: the server serves them, and
  * this compiled-in copy is the last resort when it cannot be asked. */
-#include "server/cli_marshal_defs_data.h"
+#include "../server/cli_marshal_defs_data.h"
 };
 
 static const struct

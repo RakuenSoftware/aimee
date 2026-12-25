@@ -137,7 +137,7 @@ typedef cli_dispatch_def_t cli_dispatch_row_t;
 static const cli_dispatch_row_t cli_command_routes[] = {
 /* Rows live in server/cli_dispatch_defs_data.h: the server serves them, and
  * this compiled-in copy is the last resort when it cannot be asked. */
-#include "server/cli_dispatch_defs_data.h"
+#include "../server/cli_dispatch_defs_data.h"
 };
 
 /* The dispatch rows in effect.

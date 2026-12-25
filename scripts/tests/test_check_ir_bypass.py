@@ -108,7 +108,7 @@ text = 'ordinary \"quoted\" data'
                         ValueError, "gateway-display-conversation"):
                     checker.check(self.root)
                 path.unlink()
-        self.source("src/cli_chat_stream.c", "void display() { cli_chat_request_stream(text); }")
+        self.source("src/cli/cli_chat_stream.c", "void display() { cli_chat_request_stream(text); }")
         self.source("src/gateway/gateway_ctx.c", "void f() { rpc_chat_send_stream_ir(message); }")
         checker.check(self.root)
 
@@ -120,8 +120,8 @@ text = 'ordinary \"quoted\" data'
         checker.check(self.root)
 
     def test_first_party_transports_cannot_emit_text_messages(self):
-        for relative in ("src/cli_chat_stream.c", "src/cli_v1_routes.c",
-                         "src/cli_v1_routes_e.c", "src/gateway/gateway_ctx.c"):
+        for relative in ("src/cli/cli_chat_stream.c", "src/cli/cli_v1_routes.c",
+                         "src/cli/cli_v1_routes_e.c", "src/gateway/gateway_ctx.c"):
             for field in ("message", "prompt", "system_prompt", "original_request"):
                 path = self.source(relative, f'cJSON_AddStringToObject(req, "{field}", text);')
                 with self.subTest(relative=relative, field=field), self.assertRaisesRegex(
@@ -148,8 +148,8 @@ text = 'ordinary \"quoted\" data'
                 path.unlink()
 
     def test_canonical_message_and_external_error_text_are_allowed(self):
-        self.source("src/cli_chat_stream.c", 'cJSON_AddItemToObject(req, "message", canonical);')
-        self.source("src/cli_mcp_serve.c", 'cJSON_AddStringToObject(error, "message", text);')
+        self.source("src/cli/cli_chat_stream.c", 'cJSON_AddItemToObject(req, "message", canonical);')
+        self.source("src/cli/cli_mcp_serve.c", 'cJSON_AddStringToObject(error, "message", text);')
         checker.check(self.root)
 
     def test_unmanaged_child_env_exporters_stay_retired(self):
@@ -495,7 +495,7 @@ text = 'ordinary \"quoted\" data'
         self.source("src/admin/legacy_approach_inspect.c", "approach_store_recall(goal, results, 5); approach_store_render(results, 5, out, 1024);")
         self.source("src/server/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")
         checker.check(self.root)
-        for relative in ("src/server/server_compute.c", "src/server_eval.c",
+        for relative in ("src/server/server_compute.c", "src/server/server_eval.c",
                          "src/server/server_learning_approaches.c"):
             for call in ("approach_store_retry_context(goal)", "approach_store_recall(goal, out, 5)",
                          "approach_store_render(out, 5, prompt, 1024)"):

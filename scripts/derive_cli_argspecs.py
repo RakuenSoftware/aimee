@@ -27,7 +27,7 @@ was supplied.
 import pathlib
 import re
 
-SRC = "".join(p.read_text() for p in sorted(pathlib.Path("src").glob("cli_v1_routes*.c")))
+SRC = "".join(p.read_text() for p in sorted(pathlib.Path("src/cli").glob("cli_v1_routes*.c")))
 FUNCS = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(
     r"^(?:static )?cJSON \*(marshal_\w+)\(([^)]*)\)\s*\n\{(.*?)^\}", SRC, re.S | re.M)}
 # VOID helpers too. marshal_add_memory_scope() adds cwd and $AIMEE_SESSION_ID
