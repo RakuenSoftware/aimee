@@ -874,11 +874,44 @@ static cJSON *marshal_get_help(int argc, char **argv)
    return req;
 }
 
-static cJSON *marshal_provider_set(int argc, char **argv)
+static const struct
 {
-   cJSON *req = marshal_no_args("provider.set");
-   if (argc > 0 && argv[0] && argv[0][0])
-      cJSON_AddStringToObject(req, "name", argv[0]);
+   const char *method;
+   const char *keys[3];
+   int allow_empty;
+} MARSHAL_POSITIONAL_SPECS[] = {
+    {"cert.revoke", {"serial", NULL, NULL}, 1},
+    {"graph.sync_code", {"project", NULL, NULL}, 1},
+    {"provider.quota", {"name", NULL, NULL}, 0},
+    {"provider.set", {"name", NULL, NULL}, 0},
+    {"provider.show", {"name", NULL, NULL}, 0},
+    {"provider.test", {"name", NULL, NULL}, 0},
+    {"vault.capability", {"action", "principal", NULL}, 1},
+    {"vault.delete", {"agent", "cred", NULL}, 1},
+    {"vault.set", {"agent", "cred", "secret"}, 1},
+    {"vault.set_server", {"agent", "cred", "secret"}, 1},
+};
+
+static cJSON *marshal_positional_route(const char *method, int argc, char **argv)
+{
+   cli_args_t opts;
+   cli_args_parse(argc, argv, NULL, &opts);
+   cJSON *req = marshal_no_args(method);
+   if (!req)
+      return NULL;
+   for (size_t i = 0; i < sizeof(MARSHAL_POSITIONAL_SPECS) / sizeof(MARSHAL_POSITIONAL_SPECS[0]);
+        i++)
+   {
+      if (strcmp(MARSHAL_POSITIONAL_SPECS[i].method, method) != 0)
+         continue;
+      for (int k = 0; k < 3 && MARSHAL_POSITIONAL_SPECS[i].keys[k] && k < opts.pos_count; k++)
+      {
+         const char *val = opts.positional[k];
+         if (val && (MARSHAL_POSITIONAL_SPECS[i].allow_empty || val[0]))
+            cJSON_AddStringToObject(req, MARSHAL_POSITIONAL_SPECS[i].keys[k], val);
+      }
+      return req;
+   }
    return req;
 }
 
@@ -896,18 +929,6 @@ static cJSON *marshal_provider_list(int argc, char **argv)
       cJSON_AddTrueToObject(req, "all");
    if (cli_args_get(&opts, "json"))
       cJSON_AddTrueToObject(req, "json");
-   return req;
-}
-
-static cJSON *marshal_provider_name_method(const char *method, int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args(method);
-   if (!req)
-      return NULL;
-   if (opts.pos_count > 0 && opts.positional[0] && opts.positional[0][0])
-      cJSON_AddStringToObject(req, "name", opts.positional[0]);
    return req;
 }
 
@@ -1086,19 +1107,6 @@ static cJSON *marshal_api_enable(int argc, char **argv)
    return req;
 }
 
-/* graph sync-code <project> → graph.sync_code (server runs the code-graph
- * projection off-thread). Without this marshaler the route table entry existed
- * but the thin CLI reported "no /v1 route". */
-static cJSON *marshal_graph_sync_code(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("graph.sync_code");
-   if (opts.pos_count >= 1)
-      cJSON_AddStringToObject(req, "project", opts.positional[0]);
-   return req;
-}
-
 /* graph explain <entity> [--limit N] → graph.explain. */
 static cJSON *marshal_graph_explain(int argc, char **argv)
 {
@@ -1266,62 +1274,6 @@ static cJSON *marshal_vault_unlock(int argc, char **argv)
    return req;
 }
 
-/* `aimee vault set <agent> <cred> <secret>` */
-static cJSON *marshal_vault_set(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("vault.set");
-   if (opts.pos_count > 0)
-      cJSON_AddStringToObject(req, "agent", opts.positional[0]);
-   if (opts.pos_count > 1)
-      cJSON_AddStringToObject(req, "cred", opts.positional[1]);
-   if (opts.pos_count > 2)
-      cJSON_AddStringToObject(req, "secret", opts.positional[2]);
-   return req;
-}
-
-/* `aimee vault set-server <agent> <cred> <secret>` */
-static cJSON *marshal_vault_set_server(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("vault.set_server");
-   if (opts.pos_count > 0)
-      cJSON_AddStringToObject(req, "agent", opts.positional[0]);
-   if (opts.pos_count > 1)
-      cJSON_AddStringToObject(req, "cred", opts.positional[1]);
-   if (opts.pos_count > 2)
-      cJSON_AddStringToObject(req, "secret", opts.positional[2]);
-   return req;
-}
-
-/* `aimee vault capability <grant|revoke|list> [principal]` */
-static cJSON *marshal_vault_capability(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("vault.capability");
-   if (opts.pos_count > 0)
-      cJSON_AddStringToObject(req, "action", opts.positional[0]);
-   if (opts.pos_count > 1)
-      cJSON_AddStringToObject(req, "principal", opts.positional[1]);
-   return req;
-}
-
-/* `aimee vault delete <agent> <cred>` */
-static cJSON *marshal_vault_delete(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("vault.delete");
-   if (opts.pos_count > 0)
-      cJSON_AddStringToObject(req, "agent", opts.positional[0]);
-   if (opts.pos_count > 1)
-      cJSON_AddStringToObject(req, "cred", opts.positional[1]);
-   return req;
-}
-
 /* `aimee cert issue <cn> [--days N]` */
 static cJSON *marshal_cert_issue(int argc, char **argv)
 {
@@ -1333,17 +1285,6 @@ static cJSON *marshal_cert_issue(int argc, char **argv)
    const char *days = cli_args_get(&opts, "days");
    if (days && days[0])
       cJSON_AddNumberToObject(req, "days", atoi(days));
-   return req;
-}
-
-/* `aimee cert revoke <serial>` */
-static cJSON *marshal_cert_revoke(int argc, char **argv)
-{
-   cli_args_t opts;
-   cli_args_parse(argc, argv, NULL, &opts);
-   cJSON *req = marshal_no_args("cert.revoke");
-   if (opts.pos_count > 0)
-      cJSON_AddStringToObject(req, "serial", opts.positional[0]);
    return req;
 }
 
@@ -1371,7 +1312,6 @@ static const struct
     {"api.enable", marshal_api_enable},
     {"aux.test", marshal_aux_test},
     {"cert.issue", marshal_cert_issue},
-    {"cert.revoke", marshal_cert_revoke},
     {"config.get", marshal_config_get},
     {"config.set", marshal_config_set},
     {"cron.add", marshal_cron_add},
@@ -1402,7 +1342,6 @@ static const struct
     {"git.cli", marshal_git_cli},
     {"git.verify", marshal_git_verify},
     {"graph.explain", marshal_graph_explain},
-    {"graph.sync_code", marshal_graph_sync_code},
     {"identity.diff", marshal_identity_diff},
     {"identity.snapshot", marshal_identity_snapshot},
     {"index.blast_radius", marshal_index_blast_radius},
@@ -1462,7 +1401,6 @@ static const struct
     {"primary.set", marshal_primary},
     {"provider.list", marshal_provider_list},
     {"provider.models", marshal_provider_models},
-    {"provider.set", marshal_provider_set},
     {"rules.delete", marshal_rules_delete},
     {"session.attach", marshal_session_attach},
     {"session.brief", marshal_session_brief},
@@ -1475,10 +1413,6 @@ static const struct
     {"trajectory.export", marshal_trajectory_export},
     {"trigger.fire", marshal_trigger_fire},
     {"trigger.list", marshal_trigger_list},
-    {"vault.capability", marshal_vault_capability},
-    {"vault.delete", marshal_vault_delete},
-    {"vault.set", marshal_vault_set},
-    {"vault.set_server", marshal_vault_set_server},
     {"vault.unlock", marshal_vault_unlock},
     {"wm.get", marshal_wm_get},
     {"wm.list", marshal_wm_list},
@@ -1494,6 +1428,7 @@ static const struct
    const char *method;
    marshal_method_fn fn;
 } MARSHAL_METHOD_ARGV[] = {
+    {"cert.revoke", marshal_positional_route},
     {"cron.disable", marshal_cron_id},
     {"cron.enable", marshal_cron_id},
     {"cron.history", marshal_cron_id},
@@ -1502,16 +1437,22 @@ static const struct
     {"cron.show", marshal_cron_id},
     {"curator.implements", marshal_curator_topic},
     {"curator.synthesize", marshal_curator_topic},
+    {"graph.sync_code", marshal_positional_route},
     {"job.cancel", marshal_job_id_request},
     {"job.status", marshal_job_id_request},
     {"jobs.cancel", marshal_job_id_request},
     {"jobs.logs", marshal_job_id_request},
     {"jobs.status", marshal_job_id_request},
-    {"provider.quota", marshal_provider_name_method},
-    {"provider.show", marshal_provider_name_method},
-    {"provider.test", marshal_provider_name_method},
+    {"provider.quota", marshal_positional_route},
+    {"provider.set", marshal_positional_route},
+    {"provider.show", marshal_positional_route},
+    {"provider.test", marshal_positional_route},
     {"trigger.cancel", marshal_trigger_id},
     {"trigger.status", marshal_trigger_id},
+    {"vault.capability", marshal_positional_route},
+    {"vault.delete", marshal_positional_route},
+    {"vault.set", marshal_positional_route},
+    {"vault.set_server", marshal_positional_route},
     {"workspace.get", marshal_agent_args},
     {"workspace.remove", marshal_agent_args},
 };
