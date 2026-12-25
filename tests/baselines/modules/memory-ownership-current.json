@@ -1748,8 +1748,20 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "30739e548f99c43f90473b653515e38daa5bb338e6f301c8fa7ab41db9d66435",
+      "sha256": "585f9567de0ba7cac6ab26ee1b3a69dd531be00d4a8245e191a15cfa71011a79",
+      "boundary_review": "2026-12-25: removed client-side worktree registration, checkout, cap enforcement, and isolated-checkout brief injection from session_start_emit(). Memory symbols, conversation scanning, and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-context",
+          "symbols": [
+            "kb_client_memory_learn_style",
+            "kb_client_memory_scan_conversations",
+            "kb_client_memory_scope_context_apply",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_set"
+          ],
+          "sha256": "30739e548f99c43f90473b653515e38daa5bb338e6f301c8fa7ab41db9d66435"
+        },
         {
           "disposition": "host-context",
           "symbols": [
@@ -2713,9 +2725,18 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "3cffae76d6f44831eb9c1b2df057fe218ad7cc7114ca08c1608ef3bb54a5a4d3",
-      "boundary_review": "2026-12-25 PR #3330: handle_hooks_pre skips client-side worktree provisioning while keeping pre_tool_check_client_workspace hook-identity and guardrail enforcement intact. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
+      "sha256": "93cafc36c4fdb8c36b559a50a1978024cfebfc99297fe65350679e971ab77c2b",
+      "boundary_review": "2026-12-25: removed client worktree provisioning and worktree_cwd from handle_launch_run() (launch.run RPC) and removed unused hooks_ensure_cwd_worktree extern. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "server_module_memory_data"
+          ],
+          "sha256": "3cffae76d6f44831eb9c1b2df057fe218ad7cc7114ca08c1608ef3bb54a5a4d3",
+          "boundary_review": "2026-12-25 PR #3330: handle_hooks_pre skips client-side worktree provisioning while keeping pre_tool_check_client_workspace hook-identity and guardrail enforcement intact. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -3533,9 +3554,19 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "c602e628042c87ac4c7c9ffe2d1551937892a8da55d2e7acd982352522a143d2",
-      "boundary_review": "2026-12-25 PR #3330: updated hooks.pre worktree test to assert client hooks skip client-side worktree provisioning. Memory symbols and their stubs are unchanged.",
+      "sha256": "c949412203520f0fcc655482d9999b3417e5e45e854b6d2e4654dbce02705d43",
+      "boundary_review": "2026-12-25: updated launch.run dispatch test to assert no client worktree_cwd is provisioned or saved. Memory symbols and their stubs are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "memory_stats",
+            "server_module_memory_data"
+          ],
+          "sha256": "c602e628042c87ac4c7c9ffe2d1551937892a8da55d2e7acd982352522a143d2",
+          "boundary_review": "2026-12-25 PR #3330: updated hooks.pre worktree test to assert client hooks skip client-side worktree provisioning. Memory symbols and their stubs are unchanged."
+        },
         {
           "disposition": "host-fixture",
           "symbols": [

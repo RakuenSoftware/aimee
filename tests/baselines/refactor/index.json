@@ -671,7 +671,7 @@
         },
         {
           "path": "src/headers/client_integrations_opencode.h",
-          "sha256": "7e7a49ab342be1cc86eacd58f42510c80165e308e1f75731e950a55a926fd946"
+          "sha256": "a60f5006f5897ebaa32b166aeb44c323e063a1e2af0b4cb64267f9086294aab1"
         },
         {
           "path": "src/headers/client_session_worktree.h",
@@ -2196,7 +2196,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "821b74b33e04fe404af41ecff68e1842d78efee5cc5088ef2f1f05149a6af5d6",
+      "sha256": "b0e97a2c11ea909f180c271c6cde61ca1c4eb9f9c02176ec938d3fc0b13f5da1",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

@@ -696,58 +696,6 @@ void prune_stale_sessions(void)
    }
 }
 
-static char *build_working_directories_text(const session_state_t *state)
-{
-   if (!state || state->worktree_count <= 0)
-      return strdup("");
-
-   int listed = 0;
-   for (int i = 0; i < state->worktree_count; i++)
-   {
-      struct stat st;
-      if (state->worktrees[i].git_root[0] && state->worktrees[i].worktree_path[0] &&
-          stat(state->worktrees[i].worktree_path, &st) == 0 && S_ISDIR(st.st_mode))
-         listed++;
-   }
-   if (listed == 0)
-      return strdup("");
-
-   size_t cap = 1024 + ((size_t)state->worktree_count * (MAX_PATH_LEN * 2 + 16));
-   char *buf = calloc(1, cap);
-   if (!buf)
-      return strdup("");
-
-   size_t off = 0;
-#define APPEND_WORKDIR_FMT(...)                                                                    \
-   do                                                                                              \
-   {                                                                                               \
-      if (off < cap)                                                                               \
-      {                                                                                            \
-         int _n = snprintf(buf + off, cap - off, __VA_ARGS__);                                     \
-         if (_n > 0)                                                                               \
-            off += (size_t)_n;                                                                     \
-         if (off >= cap)                                                                           \
-            off = cap - 1;                                                                         \
-      }                                                                                            \
-   } while (0)
-
-   APPEND_WORKDIR_FMT("# Isolated Checkout\n"
-                      "Aimee is forcing this session's tools into these worktrees. "
-                      "The source checkout may belong to another session.\n");
-   for (int i = 0; i < state->worktree_count; i++)
-   {
-      struct stat st;
-      if (state->worktrees[i].git_root[0] && state->worktrees[i].worktree_path[0] &&
-          stat(state->worktrees[i].worktree_path, &st) == 0 && S_ISDIR(st.st_mode))
-         APPEND_WORKDIR_FMT("- %s -> %s\n", state->worktrees[i].git_root,
-                            state->worktrees[i].worktree_path);
-   }
-   APPEND_WORKDIR_FMT("\n");
-
-#undef APPEND_WORKDIR_FMT
-   return buf;
-}
-
 /* session_start_emit: shared body for cmd_session_start (CLI dispatch) and
  * the hooks.session_start RPC. Callers supply the hook payload (already
  * read) and a sink for the brief text. The CLI wrapper uses stdout; the
@@ -795,183 +743,52 @@ static void session_enforce_session_cap(void)
    }
 }
 
-/* Enforce the max-worktrees cap across configured workspaces plus the CWD repo:
- * prune when at the cap, recount, then warn if still over. */
-static void session_enforce_worktree_cap(void)
+/* Collect deduplicated git roots for configured workspaces and client_cwd
+ * (used for the session-start changelog and background index check). Client
+ * sessions no longer provision or register client-side worktrees. */
+static int session_collect_git_roots(const char *client_cwd, char roots[][MAX_PATH_LEN], int cap)
 {
-   if (config_max_worktrees() <= 0)
-      return;
-   int wt_total = 0;
-   for (int i = 0; i < config_workspace_count(); i++)
-   {
-      char gr[MAX_PATH_LEN];
-      if (git_repo_root(config_workspaces(i), gr, sizeof(gr)) == 0)
-         wt_total += count_active_worktrees_for_root(gr);
-   }
-   /* Also count CWD's repo if not already covered by configured workspaces */
-   {
-      char cwd[MAX_PATH_LEN];
-      char gr[MAX_PATH_LEN];
-      if (getcwd(cwd, sizeof(cwd)) && git_repo_root(cwd, gr, sizeof(gr)) == 0)
-      {
-         int already = 0;
-         for (int i = 0; i < config_workspace_count(); i++)
-         {
-            char wgr[MAX_PATH_LEN];
-            if (git_repo_root(config_workspaces(i), wgr, sizeof(wgr)) == 0 && strcmp(wgr, gr) == 0)
-            {
-               already = 1;
-               break;
-            }
-         }
-         if (!already)
-            wt_total += count_active_worktrees_for_root(gr);
-      }
-   }
-   if (wt_total >= config_max_worktrees())
-   {
-      prune_stale_sessions();
-      /* Recount after pruning */
-      wt_total = 0;
-      for (int i = 0; i < config_workspace_count(); i++)
-      {
-         char gr[MAX_PATH_LEN];
-         if (git_repo_root(config_workspaces(i), gr, sizeof(gr)) == 0)
-            wt_total += count_active_worktrees_for_root(gr);
-      }
-      if (wt_total >= config_max_worktrees())
-         fprintf(stderr,
-                 "aimee: warning: %d active worktree(s) at cap (%d). "
-                 "Run 'aimee session clean' to remove idle sessions and their worktrees.\n",
-                 wt_total, config_max_worktrees());
-   }
-}
-
-/* Register sibling worktree mappings for configured workspaces and the client
- * CWD's git repo, deduplicating by git root and respecting MAX_WORKTREES. */
-static void session_register_worktrees(const char *client_cwd, const char *sid,
-                                       session_state_t *state)
-{
-   for (int i = 0; i < config_workspace_count() && state->worktree_count < MAX_WORKTREES; i++)
+   int count = 0;
+   for (int i = 0; i < config_workspace_count() && count < cap; i++)
    {
       struct stat ws_st;
       if (stat(config_workspaces(i), &ws_st) != 0 || !S_ISDIR(ws_st.st_mode))
-      {
-         LOG_DEBUG("workspace", "workspace '%s' does not exist, skipping worktree",
-                   config_workspaces(i));
          continue;
-      }
-
       char gr[MAX_PATH_LEN];
       if (git_repo_root(config_workspaces(i), gr, sizeof(gr)) == 0)
       {
-         /* Deduplicate by git_root */
-         if (!session_worktree_is_registered(state, gr))
-         {
-            worktree_mapping_t *m = &state->worktrees[state->worktree_count];
-            snprintf(m->git_root, sizeof(m->git_root), "%s", gr);
-            worktree_sibling_path(gr, sid, NULL, m->worktree_path, sizeof(m->worktree_path));
-            state->worktree_count++;
-         }
+         int dup = 0;
+         for (int j = 0; j < count; j++)
+            if (strcmp(roots[j], gr) == 0)
+               dup = 1;
+         if (!dup)
+            snprintf(roots[count++], MAX_PATH_LEN, "%s", gr);
       }
    }
 
-   /* Auto-detect: if the client CWD is inside a git repo and not already covered,
-    * register it. The server process CWD is often the install/runtime directory,
-    * so prefer the hook-provided client path when available. */
+   char cwd[MAX_PATH_LEN];
+   if (count < cap && ((client_cwd && client_cwd[0]) || getcwd(cwd, sizeof(cwd))))
    {
-      char cwd[MAX_PATH_LEN];
-      if (client_cwd[0] || getcwd(cwd, sizeof(cwd)))
+      if (client_cwd && client_cwd[0])
+         snprintf(cwd, sizeof(cwd), "%s", client_cwd);
+      char gr[MAX_PATH_LEN];
+      if (git_repo_root(cwd, gr, sizeof(gr)) == 0)
       {
-         if (client_cwd[0])
-            snprintf(cwd, sizeof(cwd), "%s", client_cwd);
-         char gr[MAX_PATH_LEN];
-         if (git_repo_root(cwd, gr, sizeof(gr)) == 0)
-         {
-            if (!session_worktree_is_registered(state, gr) && state->worktree_count < MAX_WORKTREES)
-            {
-               worktree_mapping_t *m = &state->worktrees[state->worktree_count];
-               snprintf(m->git_root, sizeof(m->git_root), "%s", gr);
-               worktree_sibling_path(gr, sid, NULL, m->worktree_path, sizeof(m->worktree_path));
-               state->worktree_count++;
-            }
-         }
+         int dup = 0;
+         for (int j = 0; j < count; j++)
+            if (strcmp(roots[j], gr) == 0)
+               dup = 1;
+         if (!dup)
+            snprintf(roots[count++], MAX_PATH_LEN, "%s", gr);
       }
    }
-}
-
-/* Prepare an isolated sibling checkout for the repo the session starts in. Never
- * touch the source checkout (it may belong to another session or the user); base
- * the session branch on the configured primary branch's remote ref when available.
- *
- * Only the cwd's repo is checked out up front. Every other registered repo keeps
- * its mapping and gets its checkout from the guardrail on the first write there.
- * Checking out every registered repo made each session start on the server copy
- * every server-local repo (a 280 MB aimee tree per session for a session working
- * on an unrelated project), and nothing removed them. */
-static void session_checkout_worktrees(const session_state_t *state, const char *sid,
-                                       const char *client_cwd)
-{
-   char cwd[MAX_PATH_LEN], cwd_root[MAX_PATH_LEN] = "";
-   if (client_cwd && client_cwd[0])
-      snprintf(cwd, sizeof(cwd), "%s", client_cwd);
-   else if (!getcwd(cwd, sizeof(cwd)))
-      cwd[0] = '\0';
-   if (!cwd[0] || git_repo_root(cwd, cwd_root, sizeof(cwd_root)) != 0)
-      return;
-
-   for (int i = 0; i < state->worktree_count; i++)
-   {
-      const char *gr = state->worktrees[i].git_root;
-      if (!gr[0] || strcmp(gr, cwd_root) != 0)
-         continue;
-
-      char primary_branch[256] = {0};
-      char base_ref[320] = {0};
-      if (project_primary_branch(gr, primary_branch, sizeof(primary_branch)) == 0)
-      {
-         const char *fetch_argv[] = {"fetch", "origin", primary_branch, NULL};
-         char *fetch_out = NULL;
-         int rc = git_net_exec(gr, fetch_argv, &fetch_out, 2048);
-         if (rc != 0)
-            LOG_WARN("session", "failed to fetch primary branch '%s' in %s: %s", primary_branch, gr,
-                     fetch_out ? fetch_out : "unknown");
-         free(fetch_out);
-
-         char remote_ref[320];
-         snprintf(remote_ref, sizeof(remote_ref), "origin/%s", primary_branch);
-         const char *verify_remote_argv[] = {"git",      "-C",       gr,  "rev-parse",
-                                             "--verify", remote_ref, NULL};
-         char *verify_out = NULL;
-         rc = safe_exec_capture(verify_remote_argv, &verify_out, 256);
-         free(verify_out);
-         if (rc == 0)
-         {
-            snprintf(base_ref, sizeof(base_ref), "%s", remote_ref);
-         }
-         else
-         {
-            const char *verify_local_argv[] = {"git",      "-C",           gr,  "rev-parse",
-                                               "--verify", primary_branch, NULL};
-            char *local_out = NULL;
-            rc = safe_exec_capture(verify_local_argv, &local_out, 256);
-            free(local_out);
-            if (rc == 0)
-               snprintf(base_ref, sizeof(base_ref), "%s", primary_branch);
-         }
-      }
-
-      int rc = base_ref[0] ? worktree_create_sibling_from_ref(gr, sid, NULL, base_ref)
-                           : worktree_create_sibling(gr, sid, NULL);
-      if (rc != 0)
-         LOG_WARN("session", "failed to prepare isolated worktree for %s", gr);
-   }
+   return count;
 }
 
 /* Compute the per-project changelog vs the previous session's main HEADs,
  * persist the new HEADs for next time, store the changelog in working memory,
  * and record which projects need a background main-index scan. */
-static void session_build_changelog(const session_state_t *state, const char *sid,
+static void session_build_changelog(const char *client_cwd, const char *sid,
                                     session_changelog_t *cl)
 {
    cl->has_changelog = 0;
@@ -1007,10 +824,12 @@ static void session_build_changelog(const session_state_t *state, const char *si
    /* For each workspace, get current main HEAD and build changelog */
    int cl_off = 0;
    cJSON *new_heads = cJSON_CreateObject();
+   char roots[MAX_WORKTREES][MAX_PATH_LEN];
+   int root_count = session_collect_git_roots(client_cwd, roots, MAX_WORKTREES);
 
-   for (int i = 0; i < state->worktree_count; i++)
+   for (int i = 0; i < root_count; i++)
    {
-      const char *ws_root = state->worktrees[i].git_root;
+      const char *ws_root = roots[i];
       if (!ws_root[0])
          continue;
 
@@ -1108,9 +927,9 @@ static void session_build_changelog(const session_state_t *state, const char *si
    }
 }
 
-/* Ensure .mcp.json + Claude Code trust exist in the CWD and each worktree path
- * so MCP-capable clients (including non-interactive delegates) get aimee tools. */
-static void session_ensure_mcp_files(const session_state_t *state)
+/* Ensure .mcp.json + Claude Code trust exist in the CWD so MCP-capable
+ * clients get aimee tools. */
+static void session_ensure_mcp_files(void)
 {
    char mcp_cwd[MAX_PATH_LEN];
    if (getcwd(mcp_cwd, sizeof(mcp_cwd)))
@@ -1118,29 +937,16 @@ static void session_ensure_mcp_files(const session_state_t *state)
       ensure_mcp_json(mcp_cwd);
       ensure_claude_code_trust(mcp_cwd);
    }
-   /* Also place in each worktree path */
-   for (int i = 0; i < state->worktree_count; i++)
-   {
-      if (state->worktrees[i].worktree_path[0])
-      {
-         ensure_mcp_json(state->worktrees[i].worktree_path);
-         ensure_claude_code_trust(state->worktrees[i].worktree_path);
-      }
-   }
 }
 
-/* Build and emit the session brief (working dirs + context + changelog) to
- * `out`, and persist a copy to session-<sid>.brief.md for later audit. */
-static void session_emit_brief(FILE *out, const char *sid, const char *client_cwd, int is_startup,
-                               const session_state_t *state, int has_changelog,
-                               const char *changelog_buf)
+/* Build and emit the session brief (context + changelog) to `out`, and persist
+ * a copy to session-<sid>.brief.md for later audit. */
+static void session_emit_brief(FILE *out, const char *sid, const char *client_cwd,
+                               int has_changelog, const char *changelog_buf)
 {
    char *brief = build_session_context(client_cwd[0] ? client_cwd : NULL);
-   char *working_dirs = is_startup ? build_working_directories_text(state) : strdup("");
 
    /* Output: for hooks, print to stdout (text mode) */
-   if (working_dirs && working_dirs[0])
-      fputs(working_dirs, out);
    if (brief[0])
       fputs(brief, out);
 
@@ -1151,15 +957,13 @@ static void session_emit_brief(FILE *out, const char *sid, const char *client_cw
    /* Persist the brief so operators can audit "what did aimee inject at session
     * start?" after the fact. Per-session file; ignore errors so no hook path
     * regresses on disk-full. */
-   if ((working_dirs && working_dirs[0]) || brief[0] || has_changelog)
+   if (brief[0] || has_changelog)
    {
       char brief_path[MAX_PATH_LEN];
       snprintf(brief_path, sizeof(brief_path), "%s/session-%s.brief.md", config_output_dir(), sid);
       FILE *bp = fopen(brief_path, "w");
       if (bp)
       {
-         if (working_dirs && working_dirs[0])
-            fputs(working_dirs, bp);
          if (brief[0])
             fputs(brief, bp);
          if (has_changelog)
@@ -1168,7 +972,6 @@ static void session_emit_brief(FILE *out, const char *sid, const char *client_cw
       }
    }
 
-   free(working_dirs);
    free(brief);
 }
 
@@ -1216,15 +1019,11 @@ void session_start_emit(app_ctx_t *ctx, const char *hook_input, FILE *out)
     * anti-pattern extraction, rules_generate) would pile onto every compact
     * otherwise — a major source of CPU storms. */
    if (is_startup)
-   {
       session_enforce_session_cap();
-      session_enforce_worktree_cap();
-   }
 
-   /* Build session state: compute sibling worktree paths for workspaces.
-    * Load existing state first to preserve user-set fields (session_mode, tdd_mode)
-    * that must survive context compact/resume events. Then reset only the
-    * fields that session-start owns (guardrail_mode, worktrees). */
+   /* Load existing state to preserve user-set fields (session_mode, tdd_mode)
+    * that must survive context compact/resume events. Client sessions do not
+    * provision or register client-side worktrees, so clear any stale mapping. */
    const char *sid = session_id();
    session_state_t state;
    session_state_load(&state, sid);
@@ -1235,24 +1034,17 @@ void session_start_emit(app_ctx_t *ctx, const char *hook_input, FILE *out)
    state.orch_nudge_sent = 0;
    snprintf(state.guardrail_mode, sizeof(state.guardrail_mode), "%s", config_guardrail_mode());
 
-   /* Register sibling worktrees for configured workspaces and CWD's git repo. */
-   session_register_worktrees(client_cwd, sid, &state);
-
-   /* Prepare isolated sibling checkouts (startup only). */
-   if (is_startup)
-      session_checkout_worktrees(&state, sid, client_cwd);
-
    /* Compute the changelog vs the previous session's HEADs and record any
     * projects needing a background main-index scan. */
    session_changelog_t cl;
-   session_build_changelog(&state, sid, &cl);
+   session_build_changelog(client_cwd, sid, &cl);
 
    /* Persist state to DB1. */
    state.dirty = 1;
    session_state_force_save(&state, sid);
 
-   session_ensure_mcp_files(&state);
-   session_emit_brief(out, sid, client_cwd, is_startup, &state, cl.has_changelog, cl.buf);
+   session_ensure_mcp_files();
+   session_emit_brief(out, sid, client_cwd, cl.has_changelog, cl.buf);
    session_run_janitor();
 
    if (cl.index_count > 0)
