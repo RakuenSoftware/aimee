@@ -1057,7 +1057,7 @@ static void test_provider_env_credentials_and_headers(void)
    assert(test_auth_header(&ag, auth, sizeof(auth)) == 0);
    assert(strcmp(auth, "Authorization: Bearer or-test-key") == 0);
    test_extra_headers(&ag, headers, sizeof(headers));
-   assert(strstr(headers, "HTTP-Referer: https://github.com/JBailes/aimee") != NULL);
+   assert(strstr(headers, "HTTP-Referer: https://github.com/RakuenSoftware/aimee") != NULL);
    assert(strstr(headers, "X-Title: aimee") != NULL);
 
    memset(&ag, 0, sizeof(ag));
