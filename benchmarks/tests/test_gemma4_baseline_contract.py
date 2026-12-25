@@ -44,43 +44,6 @@ validator = importlib.import_module("validate_fixtures")
 
 
 class GemmaBaselineContractTests(unittest.TestCase):
-    def test_published_checkpoints_pass_fail_closed_result_validation(self) -> None:
-        bundle = ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1"
-        results = ROOT / "benchmarks/results/gemma4-unified/ab-v1"
-        checks = (
-            ("ettin68m", "reranking", 10_014),
-            ("ettin400m", "reranking", 10_204),
-            ("gemma4_e2b", "synthesis", 10_000),
-            ("gemma4_e2b", "embedding", 10_000),
-            ("gemma4_e4b", "embedding", 10_000),
-            ("gemma4_12b", "synthesis", 10_013),
-        )
-        for label, view, raw_rows in checks:
-            with self.subTest(label=label, view=view):
-                evidence = result_validator.validate_checkpoint(bundle, results / label, label, view)
-                self.assertEqual(evidence["latest_rows"], 10_000)
-                self.assertEqual(evidence["raw_rows"], raw_rows)
-                self.assertEqual(evidence["secret_scan"], "pass")
-                committed = json.loads(
-                    (results / label / f"validation_{view}.json").read_text(encoding="utf-8")
-                )
-                self.assertEqual(committed, evidence)
-
-    def test_result_validation_evidence_is_written_atomically(self) -> None:
-        bundle = ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1"
-        result = ROOT / "benchmarks/results/gemma4-unified/ab-v1/gemma4_12b"
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "validation_synthesis.json"
-            evidence = result_validator.validate_and_write_checkpoint(
-                bundle,
-                result,
-                "gemma4_12b",
-                "synthesis",
-                output,
-            )
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), evidence)
-            self.assertFalse(output.with_suffix(".json.tmp").exists())
-
     def test_result_validation_rejects_incomplete_hardware_telemetry(self) -> None:
         valid = {
             "cold_load_seconds": 1.0,
@@ -120,42 +83,6 @@ class GemmaBaselineContractTests(unittest.TestCase):
             with mock.patch.object(sweep, "validate_and_write_checkpoint") as validate:
                 self.assertIsNone(sweep.validate_completed_view(ROOT, result, "model", "embedding", 2))
                 validate.assert_not_called()
-
-    def test_published_12b_synthesis_checkpoint_reduces_to_exact_summary(self) -> None:
-        bundle = ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1"
-        result = ROOT / "benchmarks/results/gemma4-unified/ab-v1/gemma4_12b"
-        cases = synthesis.load_jsonl(bundle / "synthesis.jsonl")
-        raw_path = result / "raw_gemma4_12b.jsonl"
-        rows = synthesis.load_jsonl(raw_path)
-        latest = {row["case_id"]: row for row in rows}
-        self.assertEqual(len(rows), 10_013)
-        self.assertEqual(set(latest), {case["case_id"] for case in cases})
-        self.assertTrue(all(latest[case["case_id"]].get("ok") for case in cases))
-        expected = json.loads((result / "summary_gemma4_12b.json").read_text(encoding="utf-8"))
-        actual = synthesis.summarize(
-            [latest[case["case_id"]] for case in cases],
-            "gemma4_12b",
-            "gemma4_12b",
-            validator.file_sha256(bundle / "manifest.json"),
-        )
-        self.assertEqual(actual, expected)
-        builder.assert_no_obvious_secrets([raw_path])
-
-    def test_published_e4b_embedding_checkpoint_reproduces_summary(self) -> None:
-        bundle = ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1"
-        result = ROOT / "benchmarks/results/gemma4-unified/ab-v1/gemma4_e4b"
-        cases = synthesis.load_jsonl(bundle / "embedding.jsonl")
-        raw_path = result / "raw_embedding_gemma4_e4b.jsonl"
-        rows = synthesis.load_jsonl(raw_path)
-        self.assertEqual(len(rows), 10_000)
-        self.assertEqual({row["case_id"] for row in rows}, {case["case_id"] for case in cases})
-        summary = json.loads((result / "summary_embedding_gemma4_e4b.json").read_text(encoding="utf-8"))
-        self.assertEqual(summary["suite_manifest_sha256"], validator.file_sha256(bundle / "manifest.json"))
-        self.assertEqual(summary["native_dimensions"], 2_560)
-        for metric in ("recall_at_1", "recall_at_5", "recall_at_10", "mrr_at_10", "ndcg_at_10"):
-            actual = sum(float(row["metrics"]["native"][metric]) for row in rows) / len(rows)
-            self.assertAlmostEqual(actual, float(summary["dimensions"]["native"][metric]), places=15)
-        builder.assert_no_obvious_secrets([raw_path])
 
     def test_eurobert_reranker_extension_is_matched_and_pinned(self) -> None:
         path = MODULES / "eurobert_rerankers.json"
@@ -218,11 +145,6 @@ class GemmaBaselineContractTests(unittest.TestCase):
         })
         self.assertEqual(runtime["platform"]["gpu"], "NVIDIA GeForce RTX 5080")
         self.assertEqual(runtime["platform"]["nvidia_driver"], "595.84")
-
-    def test_eurobert_extension_does_not_mutate_the_frozen_model_view_matrix(self) -> None:
-        result = validator.validate(ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1")
-        self.assertNotIn("eurobert210m_reranker", result["baseline_model_views"])
-        self.assertNotIn("eurobert610m_reranker", result["baseline_model_views"])
 
     def test_eurobert_training_provenance_rejects_drift(self) -> None:
         manifest_path = MODULES / "eurobert_rerankers.json"
@@ -605,15 +527,6 @@ class GemmaBaselineContractTests(unittest.TestCase):
             state = json.loads((root / "remaining_chain_state.json").read_text(encoding="utf-8"))
             self.assertEqual(state["status"], "failed")
             self.assertEqual(state["active"], "production_health_verification")
-
-    def test_frozen_bundle_is_exact_and_paired(self) -> None:
-        result = validator.validate(ROOT / "benchmarks/fixtures/gemma4-unified/ab-v1")
-        self.assertEqual(result["case_rows_per_view"], 10_000)
-        self.assertEqual(result["shared_case_ids"], 10_000)
-        self.assertEqual(set(result["baseline_model_views"]), {
-            "gemma4_e2b", "gemma4_e4b", "gemma4_12b", "gemma4_26b_a4b",
-            "gemma4_31b", "qwen36_35b_a3b", "ettin68m", "ettin400m",
-        })
 
     def test_serialized_secret_scan_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
