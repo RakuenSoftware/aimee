@@ -53,7 +53,7 @@
     "src/tests/test_ranker_fit.c": 2,
     "src/tests/test_role_templates.c": 1,
     "src/tests/test_script_runner.c": 4,
-    "src/tests/test_server_dispatch.c": 8,
+    "src/tests/test_server_dispatch.c": 7,
     "src/tests/test_skill.c": 4,
     "src/tests/test_synthesis_mtls_client.c": 1,
     "src/tests/test_token_audit_load.c": 1,

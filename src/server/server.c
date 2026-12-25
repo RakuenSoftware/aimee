@@ -121,7 +121,6 @@ static void server_park_sleep(int timeout_ms)
 #include <time.h>
 #include <unistd.h>
 #include <string.h>
-extern int hooks_ensure_cwd_worktree(session_state_t *state, const char *sid, const char *cwd);
 extern int server_session_pools_active_count(server_ctx_t *ctx);
 extern int server_session_pools_reap_idle(server_ctx_t *ctx, int idle_sec);
 
@@ -745,16 +744,13 @@ static cJSON *server_run_kb_bootstrap(void)
 }
 
 /* handle_launch_run: typed RPC for the no-arg `aimee` invocation. The
- * client uses the response (session_id, provider, worktree_cwd) to chdir
- * and exec the configured provider CLI. */
+ * client uses the response (session_id, provider) to exec the configured
+ * provider CLI in its current working directory (client-side worktrees have
+ * been removed). */
 static int handle_launch_run(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;
-
-   const char *cwd = NULL;
-   cJSON *jcwd_in = cJSON_GetObjectItemCaseSensitive(req, "cwd");
-   if (cJSON_IsString(jcwd_in) && jcwd_in->valuestring[0])
-      cwd = jcwd_in->valuestring;
+   (void)req;
 
    /* Fresh session ID per launch; never inherit a stale session-ppid file. */
    char sid[33];
@@ -766,60 +762,10 @@ static int handle_launch_run(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
          snprintf(sid + i * 2, sizeof(sid) - i * 2, "%02x", rnd[i]);
    }
 
-   /* Copied out: held across the worktree/session work below. */
    char provider_buf[CONFIG_COPY_MAX];
    config_provider_copy(provider_buf, sizeof(provider_buf));
    const char *provider = provider_buf[0] ? provider_buf : "claude";
    int builtin = 1;
-
-   /* Worktree mappings persist in DB1; load (or initialize) per sid. */
-   session_state_t state;
-   session_state_load(&state, sid);
-   hooks_ensure_cwd_worktree(&state, sid, cwd);
-
-   for (int i = 0; i < state.worktree_count; i++)
-      worktree_create_sibling(state.worktrees[i].git_root, sid, NULL);
-
-   char target_dir[MAX_PATH_LEN] = "";
-   if (cwd && state.worktree_count > 0)
-   {
-      const char *wt = worktree_for_cwd(&state, cwd);
-      if (wt)
-      {
-         for (int i = 0; i < state.worktree_count; i++)
-         {
-            size_t rlen = strlen(state.worktrees[i].git_root);
-            if (strncmp(cwd, state.worktrees[i].git_root, rlen) == 0 &&
-                (cwd[rlen] == '/' || cwd[rlen] == '\0'))
-            {
-               const char *suffix = cwd + rlen;
-               snprintf(target_dir, sizeof(target_dir), "%s%s", state.worktrees[i].worktree_path,
-                        suffix);
-               state.dirty = 1;
-               session_state_save(&state, sid);
-               break;
-            }
-         }
-      }
-      else
-      {
-         /* CWD is a parent of a tracked git root; map onto the worktree path. */
-         size_t cwd_len = strlen(cwd);
-         for (int i = 0; i < state.worktree_count; i++)
-         {
-            const char *gr = state.worktrees[i].git_root;
-            if (strncmp(gr, cwd, cwd_len) == 0 && (gr[cwd_len] == '/' || gr[cwd_len] == '\0'))
-            {
-               snprintf(target_dir, sizeof(target_dir), "%s", state.worktrees[i].worktree_path);
-               state.dirty = 1;
-               session_state_save(&state, sid);
-               break;
-            }
-         }
-      }
-   }
-   if (state.dirty)
-      session_state_save(&state, sid);
 
    cJSON *launch_resp = jo_ok();
    cJSON_AddStringToObject(launch_resp, "session_id", sid);
@@ -833,8 +779,6 @@ static int handle_launch_run(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    cJSON_AddBoolToObject(launch_resp, "builtin", builtin);
    if (config_autonomous())
       cJSON_AddBoolToObject(launch_resp, "autonomous", 1);
-   if (target_dir[0])
-      cJSON_AddStringToObject(launch_resp, "worktree_cwd", target_dir);
 
    return server_send_ok(conn, launch_resp);
 }

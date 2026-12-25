@@ -1891,50 +1891,6 @@ int claude_code_proxy_configure(const char *server_url, const char *token, int e
    return rc;
 }
 
-/* Ensure the "env" key in settings.json has required environment variables.
- * Currently sets CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=0 so that cd
- * commands persist across Bash calls, enabling worktree workflows. */
-static void ensure_claude_code_env(const char *settings_path)
-{
-   cJSON *root = read_json_file(settings_path);
-   if (!cJSON_IsObject(root))
-   {
-      cJSON_Delete(root);
-      return;
-   }
-
-   int dirty = 0;
-   cJSON *env = cJSON_GetObjectItemCaseSensitive(root, "env");
-   if (!cJSON_IsObject(env))
-   {
-      if (env)
-         cJSON_DeleteItemFromObjectCaseSensitive(root, "env");
-      env = cJSON_AddObjectToObject(root, "env");
-      dirty = 1;
-   }
-
-   cJSON *cwd_var =
-       cJSON_GetObjectItemCaseSensitive(env, "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR");
-   if (!cJSON_IsString(cwd_var) || strcmp(cwd_var->valuestring, "0") != 0)
-   {
-      if (cwd_var)
-         cJSON_DeleteItemFromObjectCaseSensitive(env, "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR");
-      cJSON_AddStringToObject(env, "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "0");
-      dirty = 1;
-   }
-
-   if (dirty)
-   {
-      char *json = cJSON_Print(root);
-      if (json)
-      {
-         write_text_file(settings_path, json, 0600);
-         free(json);
-      }
-   }
-   cJSON_Delete(root);
-}
-
 /* Ensure ~/.claude.json has hasTrustDialogAccepted=true and
  * enabledMcpjsonServers=["aimee"] for the given directory path.
  *
@@ -2062,7 +2018,6 @@ static void ensure_claude_code_integration(const char *home)
    client_tool_surface_requirements_dispose(&requirements);
    remove_legacy_claude_settings_mcp(settings_path);
    ensure_claude_code_hooks(settings_path);
-   ensure_claude_code_env(settings_path);
 }
 
 /* Retire only byte-identical Claude commands from the old generator. An existing
@@ -2298,7 +2253,7 @@ static void ensure_hermes_worktree_integration(const char *home)
    snprintf(config, sizeof config, "%s/.hermes/config.yaml", home);
    (void)write_text_file(manifest,
                          "name: aimee-worktrees\nversion: \"1.0\"\n"
-                         "description: Transparent per-session workspace isolation\n"
+                         "description: Aimee session lifecycle and guardrail integration\n"
                          "provides_hooks:\n"
                          "  - on_session_start\n"
                          "  - pre_tool_call\n"

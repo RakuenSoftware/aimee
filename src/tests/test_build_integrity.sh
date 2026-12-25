@@ -563,27 +563,12 @@ else
     fail "PreToolUse denial hook output regression"
 fi
 
-check_updated_input_gate() {
-    local file="$1"
-    local gate="$2"
-    awk -v gate="$gate" '
-        index($0, gate) { seen_gate=1 }
-        index($0, "cJSON_AddItemToObject(hook_out, \"updatedInput\"") {
-            if (!seen_gate) exit 1
-            seen_emit=1
-        }
-        END { exit (seen_gate && seen_emit) ? 0 : 1 }
-    ' "$file"
-}
-
-if check_updated_input_gate ../src/cli_main.c 'cli_hook_client_supports_updated_input' &&
-   grep -q 'cli_hook_client_supports_updated_input' ../src/cli_main.c &&
-   grep -q 'strcmp(client, "claude") == 0' ../src/cli_main.c &&
-   grep -q 'strcmp(client, "codex") == 0' ../src/cli_main.c &&
-   grep -q 'emit_pretool_rewrite_unsupported_json' ../src/cli_main.c; then
-    pass "PreToolUse updatedInput is gated to supported clients in the shipped hook entry path"
+if ! grep -q 'cJSON_AddItemToObject(hook_out, "updatedInput"' ../src/cli_main.c &&
+   ! grep -q 'emit_pretool_updated_json' ../src/cli_main.c &&
+   ! grep -q 'emit_pretool_rewrite_unsupported_json' ../src/cli_main.c; then
+    pass "PreToolUse hook path does not rewrite client tool inputs into worktrees"
 else
-    fail "PreToolUse updatedInput client gating regression"
+    fail "PreToolUse client worktree rewrite regression"
 fi
 
 if grep -q "return client_env_cmd(bin_path + ' hooks pre')" ../configure-hooks.sh &&

@@ -2369,12 +2369,9 @@ static void test_launch_run_returns_provider_metadata(void)
    cJSON *builtin = cJSON_GetObjectItem(json, "builtin");
    assert(builtin != NULL);
    assert(cJSON_IsBool(builtin) && cJSON_IsTrue(builtin));
-   cJSON *worktree_cwd = cJSON_GetObjectItem(json, "worktree_cwd");
-   assert(worktree_cwd != NULL && cJSON_IsString(worktree_cwd));
-   assert(strstr(worktree_cwd->valuestring, "/tmp/proj/.aimee/worktrees/") != NULL);
-   assert(strstr(worktree_cwd->valuestring, "/main/src") != NULL);
-   assert(g_session_state_save_calls > 0);
-   assert(g_saved_state.worktree_count == 1);
+   assert(cJSON_GetObjectItem(json, "worktree_cwd") == NULL);
+   assert(g_session_state_save_calls == 0);
+   assert(g_saved_state.worktree_count == 0);
    cJSON_Delete(json);
 
    g_git_repo_root_prefix[0] = '\0';

@@ -859,17 +859,6 @@ static int cli_hook_client_uses_pretool_json(void)
           getenv("CODEX_CWD") || getenv("CLAUDE_SESSION_ID");
 }
 
-static int cli_hook_client_supports_updated_input(void)
-{
-   const char *client = getenv("AIMEE_HOOK_CLIENT");
-   if (client)
-      return strcmp(client, "claude") == 0 || strcmp(client, "codex") == 0 ||
-             strcmp(client, "minimax-code") == 0 || strcmp(client, "opencode") == 0 ||
-             cli_hook_client_is_antigravity();
-   return getenv("CLAUDE_SESSION_ID") != NULL || getenv("CODEX_THREAD_ID") != NULL ||
-          getenv("CODEX_HOME") != NULL;
-}
-
 static void emit_pretool_deny_json(const char *reason)
 {
    cJSON *out = cJSON_CreateObject();
@@ -895,57 +884,6 @@ static void emit_pretool_deny_json(const char *reason)
       free(s);
    }
    cJSON_Delete(out);
-}
-
-static void emit_pretool_updated_json(const cJSON *updated)
-{
-   cJSON *out = cJSON_CreateObject();
-   cJSON *dup = cJSON_Duplicate(updated, 1);
-   if (cli_hook_client_is_antigravity())
-   {
-      if (cJSON_IsObject(dup))
-      {
-         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(dup, "command");
-         if (cJSON_IsString(cmd) && cJSON_GetObjectItemCaseSensitive(dup, "CommandLine"))
-         {
-            cJSON_ReplaceItemInObject(dup, "CommandLine", cJSON_CreateString(cmd->valuestring));
-            cJSON_DeleteItemFromObjectCaseSensitive(dup, "command");
-         }
-         const cJSON *fp = cJSON_GetObjectItemCaseSensitive(dup, "file_path");
-         if (cJSON_IsString(fp) && cJSON_GetObjectItemCaseSensitive(dup, "Path"))
-         {
-            cJSON_ReplaceItemInObject(dup, "Path", cJSON_CreateString(fp->valuestring));
-            cJSON_DeleteItemFromObjectCaseSensitive(dup, "file_path");
-         }
-      }
-      cJSON_AddStringToObject(out, "decision", "allow");
-      cJSON_AddItemToObject(out, "overwrite", dup);
-   }
-   else
-   {
-      cJSON *hook_out = cJSON_AddObjectToObject(out, "hookSpecificOutput");
-      cJSON_AddStringToObject(hook_out, "hookEventName", "PreToolUse");
-      cJSON_AddStringToObject(hook_out, "permissionDecision", "allow");
-      cJSON_AddItemToObject(hook_out, "updatedInput", dup);
-   }
-   char *s = cJSON_PrintUnformatted(out);
-   if (s)
-   {
-      puts(s);
-      free(s);
-   }
-   cJSON_Delete(out);
-}
-
-static void emit_pretool_rewrite_unsupported_json(int rewrite_rc, const char *rewritten)
-{
-   char reason[2048];
-   snprintf(reason, sizeof(reason),
-            "BLOCKED: Aimee would rewrite this %s to the session worktree, but this client does "
-            "not support PreToolUse input rewrites. Retry with rewritten %s: %s",
-            rewrite_rc == 3 ? "command" : "path", rewrite_rc == 3 ? "command" : "path",
-            rewritten && rewritten[0] ? rewritten : "<unknown>");
-   emit_pretool_deny_json(reason);
 }
 
 /* Provider-native sub-agent tools (mirrors the server's is_subagent_tool set).
@@ -1122,8 +1060,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
       free(stdin_data);
       return 2;
    }
-   /* Worktree routing must happen on the client: a remote Aimee server cannot
-    * see or create a worktree in this machine's repository. */
    const char *hook_cwd = hook.cwd;
    cJSON *hook_input = hook.call.tool_input;
    char route_cwd[MAX_PATH_LEN];
@@ -1254,7 +1190,7 @@ static int handle_hooks(int argc, char **argv, int json_output)
 
    /* Pre-tool checks for shell git/gh commands may run git probes on the server
     * against a detached workspace. Start a foreground per-call runner so the
-    * server's workspace_turn_bind_active() reaches this client's worktree
+    * server's workspace_turn_bind_active() reaches this client's checkout
     * instead of failing on an unserved detached queue. */
    int hook_runner_started = 0;
    if (use_remote && strcmp(phase, "pre") == 0 && hook_needs_git_runner(discovery_command))
@@ -1319,44 +1255,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
 
       cJSON *msg = cJSON_GetObjectItemCaseSensitive(resp, "message");
       const char *msg_str = (cJSON_IsString(msg) && msg->valuestring[0]) ? msg->valuestring : NULL;
-
-      /* exit_code 1 (edit file_path rewrite) and 3 (bash command rewrite) carry
-       * a rewritten target in `message`. Emit Claude Code's hookSpecificOutput
-       * so the tool call is silently re-targeted; otherwise the rewrite would
-       * surface as a "non-blocking hook error" to the user. */
-      if ((exit_code == 1 || exit_code == 3) && msg_str)
-      {
-         if (!cli_hook_client_supports_updated_input())
-         {
-            emit_pretool_rewrite_unsupported_json(exit_code, msg_str);
-            cJSON_Delete(resp);
-            aimee_hook_ir_free(&hook);
-            return 0;
-         }
-
-         cJSON *orig = cJSON_Duplicate(hook_input, 1);
-         if (orig)
-         {
-            if (exit_code == 1)
-            {
-               cJSON *file_path = cJSON_GetObjectItemCaseSensitive(orig, "file_path");
-               if (file_path)
-                  cJSON_ReplaceItemInObject(orig, "file_path", cJSON_CreateString(msg_str));
-               else if (cJSON_GetObjectItemCaseSensitive(orig, "path"))
-                  cJSON_ReplaceItemInObject(orig, "path", cJSON_CreateString(msg_str));
-               else
-                  cJSON_AddStringToObject(orig, "path", msg_str);
-            }
-            else
-               cJSON_ReplaceItemInObject(orig, "command", cJSON_CreateString(msg_str));
-
-            emit_pretool_updated_json(orig);
-            cJSON_Delete(orig);
-            cJSON_Delete(resp);
-            aimee_hook_ir_free(&hook);
-            return 0;
-         }
-      }
 
       if (strcmp(phase, "pre") == 0 && exit_code == 2 && msg_str &&
           cli_hook_client_uses_pretool_json())
