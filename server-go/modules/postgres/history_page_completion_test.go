@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/db"
-	domain "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
+	"github.com/RakuenSoftware/aimee/server-go/db"
+	domain "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline native record <-> external catalog bridge; see integrations/memory/CONTRACT.md.
+"""Offline native record <-> external catalog bridge; see docs/architecture/external-memory-contract.md.
 
 Uses an operator's normal PG* environment and psql (never a DSN argument).
 Stop the target memory owner before importing. No provider graph/index is copied.

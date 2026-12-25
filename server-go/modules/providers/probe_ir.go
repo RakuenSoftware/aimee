@@ -7,8 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	"github.com/JBailes/aimee/server-go/modules/translation"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/translation"
 	"unicode/utf8"
 )
 

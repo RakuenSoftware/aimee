@@ -404,7 +404,7 @@ text = 'ordinary \"quoted\" data'
         for relative, text in [
             ("src/server/session/session_search_tool.c", "db1_primary_session_alloc_search(query, rows, 4);"),
             ("src/server/session/session_search_tool.c", "db1_primary_session_get_latest(id, row);"),
-            ("server-go/modules/aimee/families/session_ir_search.go", 'const sql = `SELECT messages_json FROM primary_sessions`'),
+            ("server-go/modules/aimee/families/session/session_ir_search.go", 'const sql = `SELECT messages_json FROM primary_sessions`'),
         ]:
             with self.subTest(relative=relative, text=text):
                 path = self.source(relative, text)

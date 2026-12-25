@@ -8,7 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"os/exec"
 	"time"
 	"unicode/utf8"

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	appconfig "github.com/JBailes/aimee/server-go/config"
+	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
 )
 
 func (s *Server) configGet(w http.ResponseWriter, _ *http.Request) {

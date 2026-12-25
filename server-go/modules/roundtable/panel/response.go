@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panelwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panelwire"
 	"strings"
 	"time"
 )

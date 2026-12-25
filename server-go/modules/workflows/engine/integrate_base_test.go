@@ -3,16 +3,16 @@ package engine
 import (
 	"context"
 	"errors"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 )
 
 // gitRun runs a git command in dir, failing the test on error.

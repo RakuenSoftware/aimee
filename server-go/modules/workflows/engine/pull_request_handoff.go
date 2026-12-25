@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
 const (

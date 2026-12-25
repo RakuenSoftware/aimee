@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
 type Scheduler struct {

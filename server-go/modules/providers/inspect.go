@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 func (m *Manager) SetEgress(client egress.Executor) { m.egress = client }

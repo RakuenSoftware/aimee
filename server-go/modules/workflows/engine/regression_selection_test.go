@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
 func regressionCandidate(signature, state, suite, originRef, task string) workflowstore.EvalCandidate {

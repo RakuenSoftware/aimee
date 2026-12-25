@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 )
 
 // POST /api/dev/submit {proposal_md, workflow?, repo?} — autonomous-development

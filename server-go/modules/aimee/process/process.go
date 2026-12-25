@@ -10,11 +10,11 @@ import (
 	"os"
 	"time"
 
-	database "github.com/JBailes/aimee/server-go/db"
-	"github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
-	"github.com/JBailes/aimee/server-go/modules/aimee/peer"
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	database "github.com/RakuenSoftware/aimee/server-go/db"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/providers/vaultresource"
+	"github.com/RakuenSoftware/aimee/server-go/modules/providers/vaultresource"
 )
 
 // A model service belongs to its local composition, whether Server or KB. Its

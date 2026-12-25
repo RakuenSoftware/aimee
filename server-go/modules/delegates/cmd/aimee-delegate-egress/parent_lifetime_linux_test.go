@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/delegates"
+	"github.com/RakuenSoftware/aimee/server-go/modules/delegates"
 )
 
 func TestVerifierParentDeathRemovesWorker(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 )
 
 // newTestStore starts a real module for this test and returns a store on it,

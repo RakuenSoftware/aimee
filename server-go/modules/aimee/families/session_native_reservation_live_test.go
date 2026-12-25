@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"strings"
@@ -275,16 +275,16 @@ func TestSessionNativeLivePreexecReservationAndSharedEpoch(t *testing.T) {
 		t.Fatal("post-config owner was not bound to reservation", status, err)
 	}
 	v = lookup(next)
-	if v.Expected != claim.token("pending") || v.Claim != claim.Claim || v.Scope != claim.Scope || v.Context != claim.Context || v.Epoch != next.Epoch {
+	if v.Expected != claim.Token("pending") || v.Claim != claim.Claim || v.Scope != claim.Scope || v.Context != claim.Context || v.Epoch != next.Epoch {
 		t.Fatal("post-config binding was not atomic", v)
 	}
-	claim.Expected = claim.token("pending")
+	claim.Expected = claim.Token("pending")
 	status, _, err = run(opSessionNativeReconcile, claim)
 	if err != nil || status != store.StatusInvalid {
 		t.Fatal("qualified owner bypassed shared epoch reconciliation", status, err)
 	}
-	current := claim.token("finishing")
-	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, claim.Session, claim.key(), current); err != nil {
+	current := claim.Token("finishing")
+	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, claim.Session, claim.Key(), current); err != nil {
 		t.Fatal(err)
 	}
 	reconcile = next
@@ -295,10 +295,10 @@ func TestSessionNativeLivePreexecReservationAndSharedEpoch(t *testing.T) {
 		t.Fatal("postclaim epoch did not advance", status, recovered, err)
 	}
 	var actual string
-	if err := pool.QueryRow(ctx, `SELECT native_id FROM session_harness_handles WHERE session_id=$1 AND harness=$2`, claim.Session, claim.key()).Scan(&actual); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT native_id FROM session_harness_handles WHERE session_id=$1 AND harness=$2`, claim.Session, claim.Key()).Scan(&actual); err != nil {
 		t.Fatal(err)
 	}
-	if actual != claim.token("invalid") {
+	if actual != claim.Token("invalid") {
 		t.Fatal("exact pending/finishing claim was not invalidated", actual)
 	}
 	status, retry, err = run(opSessionNativeReservationReconcile, reconcile)
@@ -306,7 +306,7 @@ func TestSessionNativeLivePreexecReservationAndSharedEpoch(t *testing.T) {
 		t.Fatal("postclaim crash-after-commit retry failed", status, retry, err)
 	}
 	wrong := reconcile
-	wrong.Expected = claim.token("pending")
+	wrong.Expected = claim.Token("pending")
 	status, _, err = run(opSessionNativeReservationReconcile, wrong)
 	if err != nil || status != store.StatusMissing {
 		t.Fatal("non-exact recovery token accepted", status, err)
@@ -378,13 +378,13 @@ func TestSessionNativeLivePreexecReservationAndSharedEpoch(t *testing.T) {
 	if err := end.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	finish.Expected = cleanClaim.token("pending")
+	finish.Expected = cleanClaim.Token("pending")
 	status, _, err = run(opSessionNativeReservationFinish, finish)
 	if err != nil || status != store.StatusMissing {
 		t.Fatal("pending cache owner was declared clean", status, err)
 	}
-	finish.Expected = cleanClaim.token("complete")
-	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, clean.Session, cleanClaim.key(), finish.Expected); err != nil {
+	finish.Expected = cleanClaim.Token("complete")
+	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, clean.Session, cleanClaim.Key(), finish.Expected); err != nil {
 		t.Fatal(err)
 	}
 	status, finished, err := run(opSessionNativeReservationFinish, finish)

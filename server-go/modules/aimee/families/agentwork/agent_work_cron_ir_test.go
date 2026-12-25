@@ -3,8 +3,8 @@ package agentwork
 import (
 	"context"
 	"encoding/json"
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"strings"
 	"testing"
 )

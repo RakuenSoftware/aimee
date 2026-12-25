@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 )
 
 type workflowBinding struct {

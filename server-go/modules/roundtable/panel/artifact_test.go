@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 type artifactEgress struct{ client *http.Client }

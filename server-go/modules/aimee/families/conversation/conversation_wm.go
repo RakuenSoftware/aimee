@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // Working memory: per-session key/value entries with an optional expiry.

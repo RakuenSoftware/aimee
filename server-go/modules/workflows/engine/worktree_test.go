@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 )
 
 func TestParentUsesFeatureWorktreeAndChildBranchesFromIt(t *testing.T) {

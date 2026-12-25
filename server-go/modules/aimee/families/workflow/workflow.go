@@ -1,6 +1,6 @@
 package workflow
 
-import store "github.com/JBailes/aimee/server-go/modules/aimee"
+import store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 
 // The workflow family: execution plans and their steps, traces, pipelines,
 // roadmap dispatches, and the workflow-engine session binding.

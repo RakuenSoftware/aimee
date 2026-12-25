@@ -260,7 +260,7 @@ CANONICAL_FILES = DISCORD_MODEL_FILES | {
     "src/server/session/server_session_log.c", "src/server/server_chat_ir.c",
     "src/server/session/primary_session_adapter.c", "src/server/native/server_native_cache.c",
     "src/server/native/server_native_execution.c", "src/server/session/session_search_tool.c",
-    "server-go/modules/aimee/families/session_ir_search.go",
+    "server-go/modules/aimee/families/session/session_ir_search.go",
 }
 CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 # These call sites consume the tool/receipt owner's semantic outcome. The other
@@ -399,7 +399,7 @@ def findings(root: Path) -> list[dict]:
                 continue
             if rule == "legacy-session-search" and relative not in {
                     "src/server/session/session_search_tool.c",
-                    "server-go/modules/aimee/families/session_ir_search.go"}:
+                    "server-go/modules/aimee/families/session/session_ir_search.go"}:
                 continue
             # Legacy storage/read-only administration is not prompt admission.
             # The retry-context API may exist, but no production caller can use

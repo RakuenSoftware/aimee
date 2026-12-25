@@ -7,7 +7,7 @@ import (
 	"errors"
 	"log"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // EventMgmtJWKS is the management JWKS cache: the signed key set the management

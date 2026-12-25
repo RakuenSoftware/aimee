@@ -3,11 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"strings"
 	"testing"
 
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 type recordingPlaneAgents struct {

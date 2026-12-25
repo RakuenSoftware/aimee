@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 )
 
 func TestBlockerFingerprintSetIgnoresOrderIDsAndPresentation(t *testing.T) {

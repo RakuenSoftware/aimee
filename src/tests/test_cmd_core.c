@@ -227,58 +227,6 @@ static void test_handle_git_commit_in_repo(void)
    system(cmd);
 }
 
-/* A local fixture rather than a real command's table. These two cases test the
- * generic dispatcher, not any particular command — they used to borrow
- * get_work_subcmds(), which quietly coupled them to the work queue and broke
- * when it was removed. A fixture keeps them honest and linkable. */
-static void fixture_subcmd_noop(app_ctx_t *ctx, int argc, char **argv)
-{
-   (void)ctx;
-   (void)argc;
-   (void)argv;
-}
-
-static const subcmd_t fixture_subcmds[] = {
-    {"alpha", "First fixture subcommand", fixture_subcmd_noop},
-    {"beta", "Second fixture subcommand", fixture_subcmd_noop},
-    {NULL, NULL, NULL}};
-
-/* --- Test subcmd_dispatch returns -1 for unknown subcommand --- */
-
-static void test_subcmd_dispatch_unknown(void)
-{
-   const subcmd_t *table = fixture_subcmds;
-   assert(table != NULL);
-
-   app_ctx_t ctx;
-   memset(&ctx, 0, sizeof(ctx));
-
-   int rc = subcmd_dispatch(table, "zzz_does_not_exist", &ctx, 0, NULL);
-   assert(rc == -1);
-}
-
-/* --- Test subcmd_usage does not crash --- */
-
-static void test_subcmd_usage_no_crash(void)
-{
-   const subcmd_t *table = fixture_subcmds;
-
-   /* Redirect stdout to /dev/null */
-   fflush(stdout);
-   int saved = dup(STDOUT_FILENO);
-   int dev_null = open("/dev/null", O_WRONLY);
-   if (dev_null >= 0)
-   {
-      dup2(dev_null, STDOUT_FILENO);
-      close(dev_null);
-   }
-
-   subcmd_usage("fixture", table);
-
-   dup2(saved, STDOUT_FILENO);
-   close(saved);
-}
-
 /* --- Stack detection tests --- */
 
 static char *make_tmpdir(void)
@@ -578,8 +526,6 @@ int main(void)
    test_handle_git_pr_missing_action();
    test_handle_git_pr_create_missing_title();
    test_handle_git_commit_in_repo();
-   test_subcmd_dispatch_unknown();
-   test_subcmd_usage_no_crash();
    test_detect_stacks_rust();
    test_detect_stacks_go();
    test_detect_stacks_typescript();

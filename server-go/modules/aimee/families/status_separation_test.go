@@ -1,6 +1,7 @@
 package families
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,10 +33,6 @@ import (
 // Same integers, unrelated meanings.
 func TestNoFamilyNamesAStoreStatus(t *testing.T) {
 	t.Parallel()
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("read families package: %v", err)
-	}
 
 	// store.StoreStatusX, or a bare StoreStatusX if the package is ever dot
 	// imported.
@@ -48,7 +45,10 @@ func TestNoFamilyNamesAStoreStatus(t *testing.T) {
 
 	scanned := 0
 	usesOperationStatus := false
-	for _, entry := range entries {
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
 		name := entry.Name()
 		// PRODUCTION SOURCES ONLY, and skipping just this file was not enough.
 		//
@@ -62,11 +62,11 @@ func TestNoFamilyNamesAStoreStatus(t *testing.T) {
 		// building a fake store reply needs the store's vocabulary -- so they are
 		// out of scope for both halves.
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+			return nil
 		}
-		body, err := os.ReadFile(filepath.Join(".", name))
+		body, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
+			t.Fatalf("read %s: %v", path, err)
 		}
 		scanned++
 		for _, line := range strings.Split(string(body), "\n") {
@@ -81,9 +81,13 @@ func TestNoFamilyNamesAStoreStatus(t *testing.T) {
 					"    A store reply becomes an error; a family chooses the "+
 					"operation status that error deserves. The two enums agree "+
 					"today by coincidence and are separately owned.",
-					name, strings.TrimSpace(line))
+					path, strings.TrimSpace(line))
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk families package: %v", err)
 	}
 
 	// Guard the guard, and one line of it is not enough.

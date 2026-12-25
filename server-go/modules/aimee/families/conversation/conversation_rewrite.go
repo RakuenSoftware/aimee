@@ -3,7 +3,7 @@ package conversation
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Payload rewrite state: one row per session, tracking how often its prompt

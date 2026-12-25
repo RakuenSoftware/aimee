@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"strings"
 	"testing"
@@ -29,7 +29,7 @@ func TestSessionNativeRecoveryRequiresHostAndExactInput(t *testing.T) {
 		body := any(nativeRecoveryFixture())
 		if op == opSessionNativeReconcile {
 			r := nativeRecoveryFixture()
-			r.Expected = r.token("pending")
+			r.Expected = r.Token("pending")
 			body = r
 		}
 		if op >= opSessionNativeReserve {
@@ -69,7 +69,7 @@ func TestSessionNativeRecoveryRequiresHostAndExactInput(t *testing.T) {
 		}
 	}
 	r := nativeRecoveryFixture()
-	r.Expected = r.token("pending")
+	r.Expected = r.Token("pending")
 	status, _, err := sessionNativeOwnerClaim(context.Background(), newSessDB(), nativeRecoveryFields(r))
 	if err != nil || status != store.StatusInvalid {
 		t.Fatal("claim overwrote unresolved owner", status, err)

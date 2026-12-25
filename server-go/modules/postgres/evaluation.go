@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/db"
+	"github.com/RakuenSoftware/aimee/server-go/db"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"

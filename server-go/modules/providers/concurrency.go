@@ -1,6 +1,6 @@
 package providers
 
-import configclient "github.com/JBailes/aimee/server-go/config"
+import configclient "github.com/RakuenSoftware/aimee/server-go/config"
 
 // The roster is authoritative. Pending config projections share its atomic
 // commit and are replayed after a crash before serving the next request.

@@ -1642,11 +1642,6 @@ $(OBJDIR)/server/session/server_session_start_stubs.o: server/session/server_ses
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -o $@ $<
 
-$(OBJDIR)/kb_client_tool_registry.o: modules/kb_client/kb_client_tool_registry.c
-	@mkdir -p $(dir $@)
-	$(CC) -c $(C_FLAGS) -o $@ $<
-
-
 # $(KB_TPM2_CFLAGS) is empty by default (stub build, no libtss2) and becomes
 # `-DWITH_TPM2 <tss2-esys cflags>` under `make WITH_TPM2=1` — the only file that
 # reads WITH_TPM2 is modules/vault/vault_custody_tpm2.c, so applying it to every

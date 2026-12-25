@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	appconfig "github.com/JBailes/aimee/server-go/config"
+	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
 )
 
 type unavailableConfigCaller struct{}

@@ -2,7 +2,7 @@ package delegates
 
 import (
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/ir"
 	"math"
 	"strconv"
 	"strings"

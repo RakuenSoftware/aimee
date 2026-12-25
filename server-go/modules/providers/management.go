@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

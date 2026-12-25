@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	domain "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	domain "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

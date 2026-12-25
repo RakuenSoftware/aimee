@@ -3,9 +3,9 @@ package runtimeweb
 
 import (
 	"encoding/binary"
-	modulewire "github.com/JBailes/aimee/server-go/modules/module-runtime/wire"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 
-	"github.com/JBailes/aimee/server-go/modules/runtime-web/policy"
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/policy"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

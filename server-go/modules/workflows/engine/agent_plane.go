@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/JBailes/aimee/server-go/delegate"
+import "github.com/RakuenSoftware/aimee/server-go/delegate"
 
 // Delegate execution crosses the module bus through the repository-level
 // delegate contract. These aliases keep the workflow engine API stable without

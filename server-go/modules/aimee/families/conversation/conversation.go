@@ -1,6 +1,6 @@
 package conversation
 
-import store "github.com/JBailes/aimee/server-go/modules/aimee"
+import store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 
 // The conversation family: everything a session accumulates while it runs --
 // working memory, tool-event chains, context windows, payload rewrite state,

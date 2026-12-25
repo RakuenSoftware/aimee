@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	contract "github.com/JBailes/aimee/server-go/delegate"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	contract "github.com/RakuenSoftware/aimee/server-go/delegate"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

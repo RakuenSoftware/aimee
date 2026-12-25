@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/git/attribution"
+	"github.com/RakuenSoftware/aimee/server-go/modules/git/attribution"
 )
 
 // Retry only authenticated reads after transient transport/server failures. No

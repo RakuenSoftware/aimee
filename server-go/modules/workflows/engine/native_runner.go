@@ -14,13 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panelwire"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panelwire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 type Verifier interface {

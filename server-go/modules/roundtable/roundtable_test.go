@@ -2,7 +2,7 @@ package roundtable
 
 import (
 	"encoding/binary"
-	modulewire "github.com/JBailes/aimee/server-go/modules/module-runtime/wire"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"testing"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"

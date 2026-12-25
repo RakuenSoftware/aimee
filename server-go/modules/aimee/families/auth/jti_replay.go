@@ -10,7 +10,7 @@ import (
 	"context"
 	"log"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // The jti stores' result codes, from server_identity_jti.h and its management

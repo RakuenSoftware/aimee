@@ -3,7 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
-	configclient "github.com/JBailes/aimee/server-go/config"
+	configclient "github.com/RakuenSoftware/aimee/server-go/config"
 	"testing"
 )
 

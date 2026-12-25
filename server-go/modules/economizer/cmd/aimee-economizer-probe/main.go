@@ -14,7 +14,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/JBailes/aimee/server-go/modules/economizer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/economizer"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

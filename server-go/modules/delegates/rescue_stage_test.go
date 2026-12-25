@@ -3,7 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/ir"
 	"strings"
 	"testing"
 

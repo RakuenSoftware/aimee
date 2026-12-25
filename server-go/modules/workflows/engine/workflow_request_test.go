@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 )
 
 func assertWorkflowOrigin(t *testing.T, request *canonical.Request, marker string, origin, authority, trust int) {

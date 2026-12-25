@@ -4,7 +4,7 @@ import (
 	"context"
 	"math"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // The work-item budget: a lease-based, exactly-once reservation over a tree of
