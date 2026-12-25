@@ -7,6 +7,9 @@ Type=simple
 ExecStart=/usr/local/bin/aimee-server --persistent
 Restart=on-failure
 RestartSec=5
+# Do not tear down the whole service cgroup when an auxiliary child subprocess
+# (such as a test or build command) triggers the OOM killer.
+OOMPolicy=continue
 # Threads inherit the 8 MB RLIMIT_STACK default; the kb inotify watch
 # thread needs more headroom. 64 MB guards against large per-thread
 # frames (see server_kb_workers.c watch table).

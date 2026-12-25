@@ -7,14 +7,12 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -25,6 +23,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
 
@@ -622,24 +621,14 @@ func certSANsWithDiscovery(includeDiscovered bool) (dnsNames []string, ipAddrs [
 
 func generateSelfSignedCert(priv crypto.Signer) ([]byte, error) {
 	dnsNames, ipAddrs := certSANs()
-
-	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	tmpl := &x509.Certificate{
-		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "aimee-runtime-web"},
-		NotBefore:             time.Now().Add(-time.Minute),
-		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		DNSNames:              dnsNames,
-		IPAddresses:           ipAddrs,
-	}
-
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
-	if err != nil {
-		return nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}), nil
+	now := time.Now()
+	return webcommon.GenerateSelfSignedCertPEM(priv, webcommon.SelfSignedCertOptions{
+		CommonName:  "aimee-runtime-web",
+		DNSNames:    dnsNames,
+		IPAddresses: ipAddrs,
+		NotBefore:   now.Add(-time.Minute),
+		NotAfter:    now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		IsCA:        true,
+	})
 }
