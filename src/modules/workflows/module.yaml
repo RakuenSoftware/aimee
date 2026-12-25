@@ -56,6 +56,8 @@
     "server-go/modules/workflows/engine/forge.go",
     "server-go/modules/workflows/engine/http_runner.go",
     "server-go/modules/workflows/engine/native_runner.go",
+    "server-go/modules/workflows/engine/native_runner_git.go",
+    "server-go/modules/workflows/engine/native_runner_roundtable.go",
     "server-go/modules/workflows/engine/panel_delegates.go",
     "server-go/modules/workflows/engine/pull_request_handoff.go",
     "server-go/modules/workflows/engine/regression_selection.go",
