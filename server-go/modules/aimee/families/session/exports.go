@@ -53,6 +53,7 @@ const (
 	PersonaDelivered = personaDelivered
 	PersonaInFlight = personaInFlight
 	PersonaUnclaimed = personaUnclaimed
+	PrimaryGetLatestSQL = primaryGetLatestSQL
 	SessionHarnessBindSQL = sessionHarnessBindSQL
 	SessionIRExistingSQL = sessionIRExistingSQL
 	SessionIRHistoryExistingBatchSQL = sessionIRHistoryExistingBatchSQL

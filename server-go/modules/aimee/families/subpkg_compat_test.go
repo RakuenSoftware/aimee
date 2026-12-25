@@ -196,6 +196,7 @@ const (
 	personaDelivered = session.PersonaDelivered
 	personaInFlight = session.PersonaInFlight
 	personaUnclaimed = session.PersonaUnclaimed
+	primaryGetLatestSQL = session.PrimaryGetLatestSQL
 	sessionHarnessBindSQL = session.SessionHarnessBindSQL
 	sessionIRExistingSQL = session.SessionIRExistingSQL
 	sessionIRHistoryExistingBatchSQL = session.SessionIRHistoryExistingBatchSQL
