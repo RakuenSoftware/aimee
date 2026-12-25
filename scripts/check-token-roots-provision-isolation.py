@@ -10,11 +10,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "src" / "Makefile"
-MAIN = ROOT / "src" / "kb" / "kb_mgmt_token_roots_provision_main.c"
+MAIN = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_roots_provision_main.c"
 PRIVATE = {
-    "kb/kb_mgmt_offline_hardening.o",
-    "kb/kb_mgmt_token_roots_provision_main.o",
-    "kb/kb_mgmt_token_roots_provision.o",
+    "kb/management/kb_mgmt_offline_hardening.o",
+    "kb/management/kb_mgmt_token_roots_provision_main.o",
+    "kb/management/kb_mgmt_token_roots_provision.o",
     "modules/kb/c/management_token_roots.o",
 }
 
@@ -87,8 +87,8 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.plant_test:
-        failures = check("KB_SRCS += kb/kb_mgmt_token_roots_provision.c")
-        expected = "KB_OBJS includes private object kb/kb_mgmt_token_roots_provision.o"
+        failures = check("KB_SRCS += kb/management/kb_mgmt_token_roots_provision.c")
+        expected = "KB_OBJS includes private object kb/management/kb_mgmt_token_roots_provision.o"
         if expected not in failures:
             print("token-roots provisioner isolation plant test: failed", file=sys.stderr)
             return 1

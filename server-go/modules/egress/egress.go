@@ -327,7 +327,7 @@ func validDigest(value string) bool {
 
 // egressBlockedIPv4 are the ranges a module-initiated call must not reach.
 // Deliberately in step with server-go/modules/sandbox/proxy_policy.go and the
-// C web egress guard (src/posix/web_egress.c): the same destination must not be
+// C web egress guard (src/server/web_search/web_egress.c): the same destination must not be
 // refused on one plane and dialed on another. The stdlib predicates alone are
 // not enough -- IsPrivate covers RFC1918 and fc00::/7 but not CGNAT, the
 // TEST-NETs, or the reserved space.

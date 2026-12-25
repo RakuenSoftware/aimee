@@ -324,7 +324,7 @@ static void test_changes_table_ignores_route_mentions(void)
                           "### Changes\n"
                           "| File | Change |\n"
                           "|------|--------|\n"
-                          "| `src/server/server_trigger.c` | Handle `/v1/trigger`. |\n"
+                          "| `src/server/scheduling/server_trigger.c` | Handle `/v1/trigger`. |\n"
                           "| `scripts/relay.py` (new) | Relay webhooks to `POST /v1/trigger`. |\n"
                           "\n"
                           "## Acceptance Criteria\n"
@@ -339,7 +339,7 @@ static void test_changes_table_ignores_route_mentions(void)
    cJSON *packets = arr(plan, "packets");
    cJSON *first = cJSON_GetArrayItem(packets, 0);
    cJSON *second = cJSON_GetArrayItem(packets, 1);
-   assert(str_arr_contains(arr(first, "owned_files"), "src/server/server_trigger.c"));
+   assert(str_arr_contains(arr(first, "owned_files"), "src/server/scheduling/server_trigger.c"));
    assert(str_arr_contains(arr(second, "owned_files"), "scripts/relay.py"));
    cJSON_Delete(plan);
    printf("  PASS: test_changes_table_ignores_route_mentions\n");
@@ -347,17 +347,18 @@ static void test_changes_table_ignores_route_mentions(void)
 
 static void test_backtick_fallback_rejects_route_literals(void)
 {
-   const char *proposal = "# Proposal: Routes Only\n"
-                          "\n"
-                          "Wire `src/server/server_trigger.c` for `POST /v1/trigger` and "
-                          "`/v1/trigger`.\n";
+   const char *proposal =
+       "# Proposal: Routes Only\n"
+       "\n"
+       "Wire `src/server/scheduling/server_trigger.c` for `POST /v1/trigger` and "
+       "`/v1/trigger`.\n";
 
    char err[256] = "";
    cJSON *plan = delegate_plan_build_from_text("docs/p.md", proposal, err, sizeof(err));
    assert(plan != NULL);
    assert(num(plan, "implementation_packet_count") == 1);
    cJSON *packet = cJSON_GetArrayItem(arr(plan, "packets"), 0);
-   assert(str_arr_contains(arr(packet, "owned_files"), "src/server/server_trigger.c"));
+   assert(str_arr_contains(arr(packet, "owned_files"), "src/server/scheduling/server_trigger.c"));
    cJSON_Delete(plan);
    printf("  PASS: test_backtick_fallback_rejects_route_literals\n");
 }

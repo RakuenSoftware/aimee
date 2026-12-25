@@ -22,7 +22,7 @@ void reflection_test_release_idle(void);
 #include "modules/kb/c/db_postgres.h"
 
 /* The unit under test (pulls its own headers). */
-#include "../kb/kb_reflection.c"
+#include "../kb/intelligence/kb_reflection.c"
 #include "support/curator_model_fixture.h"
 #include "platform_test_util.h" /* platform_tmpdir: honour TMPDIR, do not leak into /tmp */
 #undef kb_store_lease_release_idle

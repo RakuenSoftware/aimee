@@ -10,17 +10,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "src" / "Makefile"
-MAIN = ROOT / "src" / "kb" / "kb_mgmt_token_authority_main.c"
-DAEMON = ROOT / "src" / "kb" / "kb_mgmt_token_authority_daemon.c"
-IPC = ROOT / "src" / "kb" / "kb_mgmt_token_authority_ipc.c"
+MAIN = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_main.c"
+DAEMON = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_daemon.c"
+IPC = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_ipc.c"
 PRIVATE = {
-    "kb/kb_mgmt_token_authority_main.o",
-    "kb/kb_mgmt_token_authority_daemon.o",
-    "kb/kb_mgmt_token_authority_service.o",
-    "kb/kb_mgmt_token_authority.o",
+    "kb/management/kb_mgmt_token_authority_main.o",
+    "kb/management/kb_mgmt_token_authority_daemon.o",
+    "kb/management/kb_mgmt_token_authority_service.o",
+    "kb/management/kb_mgmt_token_authority.o",
     "modules/kb/c/management_token_authority.o",
 }
-CLIENT = "kb/kb_mgmt_token_authority_ipc.o"
+CLIENT = "kb/management/kb_mgmt_token_authority_ipc.o"
 
 
 def make_var(name: str, extra: str = "") -> set[str]:
@@ -125,10 +125,10 @@ def main() -> int:
     parser.add_argument("--plant-test", action="store_true")
     args = parser.parse_args()
     if args.plant_test:
-        failures = check("KB_SRCS += kb/kb_mgmt_token_authority_service.c")
+        failures = check("KB_SRCS += kb/management/kb_mgmt_token_authority_service.c")
         expected = (
             "KB_OBJS includes token-authority private object "
-            "kb/kb_mgmt_token_authority_service.o"
+            "kb/management/kb_mgmt_token_authority_service.o"
         )
         if expected not in failures:
             print("token authority isolation plant test: failed", file=sys.stderr)

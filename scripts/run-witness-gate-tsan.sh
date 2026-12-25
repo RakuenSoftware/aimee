@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ThreadSanitizer lane for the witness release-gate verification cell.
 #
-# The cell (src/kb/kb_witness_gate_state.c) is the one cross-thread hand-off in the
+# The cell (src/kb/witness/kb_witness_gate_state.c) is the one cross-thread hand-off in the
 # witness egress path: written by the cadence (kb_main loop) thread, read by the HTTP
 # egress gate (listener thread). It MUST be a C11 atomic — a bare volatile/plain int
 # shared across threads is a data race the C memory model leaves undefined, and this
@@ -31,7 +31,7 @@ export TSAN_OPTIONS="halt_on_error=1 exitcode=99 ${TSAN_OPTIONS:-}"
 echo "== witness-gate TSan lane: building cell + race harness under -fsanitize=thread =="
 "$CC" -std=c11 -fsanitize=thread -O1 -g -Wall -Wextra -Werror \
   -I"$SRC" \
-  "$SRC/kb/kb_witness_gate_state.c" \
+  "$SRC/kb/witness/kb_witness_gate_state.c" \
   "$SRC/tests/test_witness_gate_race.c" \
   -o "$OUT/witness-gate-race-tsan" -lpthread
 

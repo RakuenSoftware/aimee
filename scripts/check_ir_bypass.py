@@ -250,12 +250,12 @@ PYTHON_HISTORY_FIELD = re.compile('(?P<quote>["\'])' +
 # These consumers have completed their history/algorithm cutover. Provider
 # adapters are intentionally outside this set; newly migrated consumers join it.
 CANONICAL_FILES = DISCORD_MODEL_FILES | {
-    "src/posix/agent_runtime.c", "src/posix/server_compute.c", "src/server/session/session_compact.c",
+    "src/server/agent/posix_agent_runtime.c", "src/server/compute/server_compute_stream.c", "src/server/session/session_compact.c",
     "src/server/router_advise.c", "src/server/compute/server_compute.c",
-    "src/server/aux_router.c", "src/server/server_cron.c",
+    "src/server/aux_router.c", "src/server/scheduling/server_cron.c",
     "src/modules/roundtable/delegate_ensemble.c", "src/modules/roundtable/ensemble_request.c",
     "src/modules/delegates/delegate_prompt.c",
-    "src/server/script_tool_execution.c",
+    "src/server/scripting/script_tool_execution.c",
     "src/server/agent/agent_request_build.c",
     "src/server/session/server_session_log.c", "src/server/server_chat_ir.c",
     "src/server/session/primary_session_adapter.c", "src/server/native/server_native_cache.c",
@@ -266,14 +266,14 @@ CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 # These call sites consume the tool/receipt owner's semantic outcome. The other
 # native output/compatibility boundaries are not declared globally migrated.
 CLASSIFIED_DISPATCH_FILES = {
-    "src/posix/agent_runtime.c", "src/server/script_rpc.c",
-    "src/server/compute/server_compute_async.c", "src/server/script_tool_execution.c",
+    "src/server/agent/posix_agent_runtime.c", "src/server/scripting/script_rpc.c",
+    "src/server/compute/server_compute_async.c", "src/server/scripting/script_tool_execution.c",
 }
 # Business JSON is allowed after canonical terminal admission. These model
 # consumers cannot obtain model results from arbitrary command stdout.
 CANONICAL_MODEL_FILES = DISCORD_MODEL_FILES | {
-    "src/kb/kb_reflection.c",
-    "src/kb/kb_surprising_judge.c", "src/kb/kb_learning_synth.c",
+    "src/kb/intelligence/kb_reflection.c",
+    "src/kb/kb_surprising_judge.c", "src/kb/intelligence/kb_learning_synth.c",
     "src/modules/kb-synthesis/kb_curator_llm.c",
     "src/modules/kb-synthesis/kb_curator_extract.c",
     "src/modules/kb-synthesis/kb_curator_extract_code.c",
@@ -375,7 +375,7 @@ def findings(root: Path) -> list[dict]:
             if rule == "gateway-display-conversation" and not relative.startswith("src/gateway/"):
                 continue
             if rule == "public-context-reset" and relative not in {
-                    "src/posix/server_compute.c", "src/server/server_agent.c"}:
+                    "src/server/compute/server_compute_stream.c", "src/server/server_agent.c"}:
                 continue
             if rule == "first-party-text-message" and relative not in {
                     "src/cli/cli_chat_stream.c", "src/cli/cli_v1_routes.c",
@@ -395,7 +395,7 @@ def findings(root: Path) -> list[dict]:
             if rule == "model-command-bypass" and relative not in CANONICAL_MODEL_FILES:
                 continue
             if rule == "legacy-transcript-write" and relative not in {
-                    "src/server/server_auth.c", "src/posix/server_compute.c"}:
+                    "src/server/auth/server_auth.c", "src/server/compute/server_compute_stream.c"}:
                 continue
             if rule == "legacy-session-search" and relative not in {
                     "src/server/session/session_search_tool.c",
@@ -408,13 +408,13 @@ def findings(root: Path) -> list[dict]:
             if rule == "unscoped-approach-prompt":
                 if relative in {"src/approach_store.c", "src/headers/approach_store.h"}:
                     continue
-                if relative not in {"src/server/compute/server_compute.c", "src/server/server_eval.c", "src/server/server_learning_approaches.c"}:
+                if relative not in {"src/server/compute/server_compute.c", "src/server/policy/server_eval.c", "src/server/learning/server_learning_approaches.c"}:
                     pattern = re.compile(r"\bapproach_store_retry_context\s*\(")
             if rule == "unqualified-learning-prompt" and relative in {"src/db1_client/delegation.c", "src/db1_client/delegate_learning.h"}:
                 continue
             if rule == "dead-tool-builder-abi" and relative != "src/modules/delegates/include/aimee/delegates/delegate_driver.h" and not relative.startswith("src/modules/delegates/"):
                 continue
-            if rule == "native-tool-reparse" and relative not in {"src/server/agent/agent_bridge.c", "src/server/agent/agent_tools.c", "src/posix/agent_runtime.c", "src/server/native/server_native_execution.c"}:
+            if rule == "native-tool-reparse" and relative not in {"src/server/agent/agent_bridge.c", "src/server/agent/agent_tools.c", "src/server/agent/posix_agent_runtime.c", "src/server/native/server_native_execution.c"}:
                 continue
             if rule == "post-render-profile" and relative != "src/server/agent/agent_request_build.c":
                 continue

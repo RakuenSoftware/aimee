@@ -44,7 +44,7 @@ import math
 import sys
 
 # The v1 feature set, in a fixed order. These keys are the contract with
-# kb_ranker_model_load (src/kb/kb_ranker.c) — the ranker looks up exactly these.
+# kb_ranker_model_load (src/kb/intelligence/kb_ranker.c) — the ranker looks up exactly these.
 FEATURES = [
     "dense.cos",
     "lex.cos",

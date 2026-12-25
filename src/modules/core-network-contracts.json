@@ -13,7 +13,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/agent_bridge.c",
+          "path": "src/server/agent/posix_agent_bridge.c",
           "count": 12
         }
       ]
@@ -77,7 +77,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/kb/kb_ocr_sidecar.c",
+          "path": "src/kb/ingest/kb_ocr_sidecar.c",
           "count": 1
         },
         {
@@ -141,7 +141,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/web_egress.c",
+          "path": "src/server/web_search/web_egress.c",
           "count": 1
         }
       ]
@@ -190,12 +190,12 @@
         },
         {
           "primitive": "dns",
-          "path": "src/kb/kb_mgmt_endpoint.c",
+          "path": "src/kb/management/kb_mgmt_endpoint.c",
           "count": 1
         },
         {
           "primitive": "dns",
-          "path": "src/kb/kb_mgmt_status_listener.c",
+          "path": "src/kb/management/kb_mgmt_status_listener.c",
           "count": 1
         }
       ]

@@ -383,6 +383,16 @@
     },
     {
       "make": true,
+      "module": "providers",
+      "test": "src/tests/test_aws_auth.c"
+    },
+    {
+      "make": true,
+      "module": "providers",
+      "test": "src/tests/test_aws_eventstream.c"
+    },
+    {
+      "make": true,
       "module": "roundtable",
       "test": "src/tests/test_delegate_ensemble.c"
     },

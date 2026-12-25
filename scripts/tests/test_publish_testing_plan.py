@@ -104,7 +104,7 @@ def main() -> None:
         "#2892 server and server OpenAPI change",
     )
     failures += expect(
-        ["src/server/oauth_pkce.c"],
+        ["src/server/auth/oauth_pkce.c"],
         set(planner.SERVER | planner.KB),
         "server leaf linked into KB",
     )
@@ -119,7 +119,7 @@ def main() -> None:
         "Go memory in images shipping the module runtime",
     )
     failures += expect(
-        ["src/kb/kb_mgmt_token_roots_provision_main.c"],
+        ["src/kb/management/kb_mgmt_token_roots_provision_main.c"],
         set(planner.AUTHORITY),
         "authority-only C source",
     )

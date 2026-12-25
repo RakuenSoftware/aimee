@@ -109,6 +109,10 @@ def build_files_match(candidate_commit: str) -> bool:
     if (ROOT / "src/modules/css").exists():
         return False
     candidate[0] = candidate[0].replace(" -Imodules/css", "")
+    # Flat src/kb_*.h headers moved into src/kb/headers; the LSP probe includes
+    # nothing from it. Model that exact include flag while src/kb/headers exists.
+    if (ROOT / "src/kb/headers").exists():
+        candidate[0] = candidate[0].replace("-Iheaders ", "-Iheaders -Ikb/headers ")
     # Oct 29: the aimee-gateway delivery binary and src/gateway were retired.
     # The probe includes nothing from it. Remove only that obsolete test
     # include flag, and only while the directory is truly gone.

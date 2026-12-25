@@ -18,7 +18,7 @@
 #include "kb_curator_resolve_entities.h"
 #include "kb_curator_index_code_unit.h"
 #include "kb_curator_link_artifacts.h"
-#include "../kb_curator_serve.h"
+#include "../kb/headers/kb_curator_serve.h"
 
 /* ── stubs: embedding + vector sinks (return "unavailable"/no-op) ─────────── */
 int aimee_module_commands_dispatch_internal(const char *method, const cJSON *args, cJSON **result)

@@ -295,7 +295,7 @@ CONTRACTS = (
         legacy_test_object="$(OBJDIR)/server/aimee_ir_rescue.o",
         consumers=(
             "src/modules/delegates/aimee_ir_rescue.c",
-            "src/posix/agent_ir_parse.c",
+            "src/server/agent/agent_ir_parse.c",
             "src/tests/test_aimee_ir_rescue.c",
         ),
         document="docs/modules/delegates.md",

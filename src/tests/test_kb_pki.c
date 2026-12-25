@@ -1,4 +1,4 @@
-/* test_kb_pki.c — unit tests for aimee-kb's internal CA (src/kb/pki.c):
+/* test_kb_pki.c — unit tests for aimee-kb's internal CA (src/kb/auth/pki.c):
  * CA generation, the sha256 CA fingerprint, client-cert issuance, and full
  * X509 chain verification (accept own-CA-issued, reject other-CA / garbage). */
 #include "kb_pki.h"

@@ -346,7 +346,7 @@ double wfe_autonomy_default_max_cost_usd(void)
 }
 
 /* Pull in static cron_matches / field_matches via direct .c include. */
-#include "../server/trigger_scheduler.c"
+#include "../server/scheduling/trigger_scheduler.c"
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */

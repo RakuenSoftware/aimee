@@ -3,7 +3,7 @@
 Command:
 
 ```sh
-python3 tools/guardrails_replay.py --fixtures benchmarks/guardrails/fixtures
+python3 benchmarks/tools/guardrails_replay.py --fixtures benchmarks/guardrails/fixtures
 ```
 
 Committed fixture corpus:

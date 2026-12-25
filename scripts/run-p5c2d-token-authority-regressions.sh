@@ -20,7 +20,7 @@ $compiler $common "$repo_dir/src/tests/test_kb_mgmt_token_authority_daemon_stop.
 "$scratch/client-commit"
 "$scratch/daemon-stop"
 
-main="$repo_dir/src/kb/kb_mgmt_token_authority_main.c"
+main="$repo_dir/src/kb/management/kb_mgmt_token_authority_main.c"
 signal_line=$(awk '/sigaction\(SIGINT/ { print NR; exit }' "$main")
 harden_line=$(awk '/kb_mgmt_token_authority_daemon_harden\(&daemon\)/ { print NR; exit }' "$main")
 custody_line=$(awk '/vault_custody_set_provider/ { print NR; exit }' "$main")

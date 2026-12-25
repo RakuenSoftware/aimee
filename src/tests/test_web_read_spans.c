@@ -23,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../posix/web_read.c"
+#include "../server/web_search/web_read.c"
 
 /* webread_extract takes ownership of text; hand it a private copy. */
 static char *extract(const char *text, const char *ref, const char *query, int span)

@@ -39,10 +39,10 @@ CMAKE = ROOT / "CMakeLists.txt"
 
 # provider object -> the source that defines its exported functions.
 PROVIDERS = {
-    "server/cli_command_defs.o": "src/server/cli_command_defs.c",
-    "server/cli_dispatch_defs.o": "src/server/cli_dispatch_defs.c",
-    "server/cli_marshal_defs.o": "src/server/cli_marshal_defs.c",
-    "server/cli_argspec_defs.o": "src/server/cli_argspec_defs.c",
+    "server/cli_defs/cli_command_defs.o": "src/server/cli_defs/cli_command_defs.c",
+    "server/cli_defs/cli_dispatch_defs.o": "src/server/cli_defs/cli_dispatch_defs.c",
+    "server/cli_defs/cli_marshal_defs.o": "src/server/cli_defs/cli_marshal_defs.c",
+    "server/cli_defs/cli_argspec_defs.o": "src/server/cli_defs/cli_argspec_defs.c",
     "cli/cli_argspec.o": "src/cli/cli_argspec.c",
 }
 

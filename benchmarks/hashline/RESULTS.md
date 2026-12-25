@@ -8,7 +8,7 @@ token-negative"):
    under collision/drift where str_replace silently mis-applies, and reproduces
    zero already-read bytes. This always passes and is the floor.
 
-2. **`tools/hashline_agentic_eval.py`**: multi-turn, live models. The *fair*
+2. **`benchmarks/tools/hashline_agentic_eval.py`**: multi-turn, live models. The *fair*
    test of the proposal's actual claim: real anchored reads (real FNV-1a-64
    hashes), and a retry loop that feeds the real structured tool errors back so
    fewer-retry-loops is measured, not assumed.
@@ -70,7 +70,7 @@ agentic harness are both in place to run it.
 
 The negative above was on the tiny hand corpus **and** used a wrong gate criterion
 (it required hashline to use *fewer turns*, penalising the safe drift re-anchor).
-Both are fixed: `tools/hashline_corpus_gen.py` mutates real repo files into 19
+Both are fixed: `benchmarks/tools/hashline_corpus_gen.py` mutates real repo files into 19
 verifiable tasks across collision / deep-indent / whole-func / drift, and the gate
 now uses the proposal's actual criterion, **pass@k ≥ str_replace AND net
 token-negative** (turns informational).
@@ -227,7 +227,7 @@ not because edit_symbol failed, but because the regressing model can't be measur
 reliably right now. `old_string` therefore stays. A clean recovery re-run is a
 single command once MiniMax's upstream is stable:
 
-    python3 tools/hashline_agentic_eval.py --endpoint … --token … --insecure \
+    python3 benchmarks/tools/hashline_agentic_eval.py --endpoint … --token … --insecure \
       --model MiniMax-M3 --runs 3 --max-turns 4 \
       --fixtures benchmarks/hashline/corpus.generated.json
 
