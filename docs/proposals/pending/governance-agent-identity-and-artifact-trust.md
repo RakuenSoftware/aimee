@@ -11,7 +11,7 @@
 
 Two parts of the original 2026-07-13 specification have already landed in the codebase and must not be rebuilt:
 
-1. **Authenticated hook channel (original C5 — shipped).** `src/hook_session_token.c`, `src/headers/hook_session_token.h`, `src/cli_session_start.c`, `src/cli_main.c`, and `src/server/server.c` mint, store, present, verify, and revoke session-scoped `hook_token` values bound to `(session_id, client, principal)`, covered by `src/tests/test_hook_session_token.c`.
+1. **Authenticated hook channel (original C5 — shipped).** `src/hook_session_token.c`, `src/headers/hook_session_token.h`, `src/cli/cli_session_start.c`, `src/cli/cli_main.c`, and `src/server/server.c` mint, store, present, verify, and revoke session-scoped `hook_token` values bound to `(session_id, client, principal)`, covered by `src/tests/test_hook_session_token.c`.
 2. **Core artifact integrity verification (partial original C4 — shipped).** `src/artifact_trust.c`, `src/headers/artifact_trust.h`, and `src/tests/test_artifact_trust.c` implement content-digest/approval verification wired into project skills (`src/modules/skills/skill.c`), MCP plugin manifests (`src/modules/protocols/mcp/mcp_client_registry.c`), roundtable presets (`src/modules/roundtable/roundtable_preset.c`), and custom workflow blocks (`src/modules/workflows/wfe_custom.c`).
 
 ## Remaining gaps

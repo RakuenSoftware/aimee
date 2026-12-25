@@ -46,7 +46,7 @@ Substantial portions of Phases 2–5 have already landed in `testing`:
 2. **Event-driven WFE scheduler & trigger scan (`server-go/internal/engine/scheduler.go`, `server-go/cmd/aimee-server/main.go`):**
    - `Scheduler.Run` sleeps until woken by `WorkItemChangedKind` notifications, `OnOverflow`, `configClient.OnChange`, or the next due pause (`untilDue`), making zero calls while idle.
    - Trigger scans react to `configClient.OnChange` and `wfe.WatchDefinitions`; with no triggers defined the loop sleeps indefinitely.
-3. **Event-driven core config & delegate monitor (`src/server/agent_runtime.c`, `src/server/server_delegate_monitor.c`):**
+3. **Event-driven core config & delegate monitor (`src/server/agent_runtime.c`, `src/server/delegate/server_delegate_monitor.c`):**
    - `admission_ensure_configured()` checks `config_client_changed()` backed by `config-changed` notifications.
    - `server_delegate_monitor.c` sleeps on `g_monitor_wake` (no timeout when idle and no container reap is due) until `aimee-delegation-changed` arrives.
 4. **Demand-driven readiness sampler (`src/server/server_ready.c`):**

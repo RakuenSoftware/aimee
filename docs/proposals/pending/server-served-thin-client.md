@@ -3,7 +3,7 @@
 - **State:** pending
 - **Updated for current system:** 2026-12-11
 - **Owns:** the distribution edge for the thin-client **binary** — how a client obtains a build matched to the Runtime it talks to, and the cryptographic trust model under which a client may replace its own executable.
-- **Consumes (does not redefine):** the server-driven CLI manifest ([`server-driven-thin-client.md`](server-driven-thin-client.md)); the existing self-update machinery (`src/cmd_self_update.c`, `update_mode`); the transport and principal classes of [`mtls-client-identity.md`](../done/mtls-client-identity.md).
+- **Consumes (does not redefine):** the server-driven CLI manifest ([`server-driven-thin-client.md`](server-driven-thin-client.md)); the existing self-update machinery (`src/cli/cmd_self_update.c`, `update_mode`); the transport and principal classes of [`mtls-client-identity.md`](../done/mtls-client-identity.md).
 - **Author:** JBailes
 - **Date:** 2026-08-08
 
@@ -17,7 +17,7 @@ Two of three preconditions are already landed:
 
 1. **Detection (landed, PR #2417):** Drift detection compares `commit_time` from `server.info` and warns at session start.
 2. **Obtainability (landed, PR #2418):** CI publishes Linux thin-client binaries on the same cadence as server images.
-3. **Delivery + cryptographic trust (pending — this proposal):** Neither `GET /v1/client/manifest`, `GET /v1/client/download`, `aimee self-update --from-server`, nor key-based release signing exists yet (`src/cmd_self_update.c` currently verifies only a keyless SHA-256 from the GitHub API).
+3. **Delivery + cryptographic trust (pending — this proposal):** Neither `GET /v1/client/manifest`, `GET /v1/client/download`, `aimee self-update --from-server`, nor key-based release signing exists yet (`src/cli/cmd_self_update.c` currently verifies only a keyless SHA-256 from the GitHub API).
 
 ## Security invariant: the server is a transport, never a signing authority
 
@@ -56,7 +56,7 @@ A server that hands its clients executables would become remote code execution b
 ## Acceptance criteria
 
 - `GET /v1/client/manifest` and `GET /v1/client/download?platform=<asset>` are registered in `src/server/server_http_routes.c` and documented in `api/openapi-server-v1.yaml`.
-- `aimee self-update --from-server` (`src/cmd_self_update.c`) downloads, verifies signature -> SHA-256 -> self-reported version, and atomically replaces the client binary in one command.
+- `aimee self-update --from-server` (`src/cli/cmd_self_update.c`) downloads, verifies signature -> SHA-256 -> self-reported version, and atomically replaces the client binary in one command.
 - Automated tests (mutation-verified so removing any check fails the test) prove fail-closed refusal on:
   - invalid or missing manifest signature;
   - SHA-256 digest mismatch;

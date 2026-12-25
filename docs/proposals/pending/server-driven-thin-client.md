@@ -13,8 +13,8 @@ Everything that describes **what the server can do** — routes, command catalog
 
 Significant phases of this proposal have already landed:
 
-1. **DONE — Route map served at runtime:** `GET /v1/cli/manifest` (`src/server/server_http_config_routes.c`) serves the live `/v1` route map from `g_v1_routes[]`; `src/cli_v1_routes_d.c` fetches it at runtime and the compiled 245-row client route table is gone (`scripts/gen-cli-v1-routes.py` is now an extractor for `scripts/check-cli-v1-routes.py` only).
-2. **DONE — Command catalogue served at runtime:** `src/server/cli_command_defs_data.h` rides `GET /v1/cli/manifest`, and `src/cli_main.c` keeps only a small bootstrap set while rendering server-supplied commands.
+1. **DONE — Route map served at runtime:** `GET /v1/cli/manifest` (`src/server/http/server_http_config_routes.c`) serves the live `/v1` route map from `g_v1_routes[]`; `src/cli/cli_v1_routes_d.c` fetches it at runtime and the compiled 245-row client route table is gone (`scripts/gen-cli-v1-routes.py` is now an extractor for `scripts/check-cli-v1-routes.py` only).
+2. **DONE — Command catalogue served at runtime:** `src/server/cli_command_defs_data.h` rides `GET /v1/cli/manifest`, and `src/cli/cli_main.c` keeps only a small bootstrap set while rendering server-supplied commands.
 3. **PARTIALLY DONE — Dynamic module command registration:** `src/module_commands.c` probes bus-attached modules (such as `server-go/modules/memory/commands.go` and `server-go/modules/mcp/`), decodes `DCMD`/`DCMR`, calls `aimee_command_register` / `aimee_command_unregister_module` in `src/command_registry.c`, dispatches `POST /v1/commands/<group>.<verb>`, and merges dynamic entries into `GET /v1/cli/manifest` and MCP `tools/list` (`notifications/tools/list_changed`).
 4. **PARTIALLY DONE — Served argument specs:** PR #2821 moved 160 of 181 CLI-reachable methods onto declarative argument specs in `src/server/cli_argspec_defs_data.h` served via `GET /v1/cli/manifest`. The remaining 21 compiled-marshaller methods are tracked in [`served-argspec-residual.md`](served-argspec-residual.md).
 
