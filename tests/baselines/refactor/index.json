@@ -1487,7 +1487,7 @@
         },
         {
           "path": "src/headers/server.h",
-          "sha256": "5433a3c2b7d62c02b1f7ec88717c1f04e2731abe1ab0094dcebabf2a85c2f65a"
+          "sha256": "60f37d5405b479ea8d4c198bf1ceaf9023db307d971d6421501c465bf071269b"
         },
         {
           "path": "src/headers/server_cli_oauth.h",
@@ -2188,7 +2188,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "faa99bffb5de1712ff71ef8f556a8a60b3823b9159ca4cf1231ed26e6f89f4af",
+      "sha256": "ad3658118e9fba6b31721b4f17cfdc9adc834ea20c208a2d67f152cf9b667580",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
