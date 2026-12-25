@@ -883,7 +883,6 @@ static const struct
     {"cert.revoke", {"serial", NULL, NULL}, 1},
     {"graph.sync_code", {"project", NULL, NULL}, 1},
     {"provider.quota", {"name", NULL, NULL}, 0},
-    {"provider.set", {"name", NULL, NULL}, 0},
     {"provider.show", {"name", NULL, NULL}, 0},
     {"provider.test", {"name", NULL, NULL}, 0},
     {"vault.capability", {"action", "principal", NULL}, 1},
@@ -912,6 +911,19 @@ static cJSON *marshal_positional_route(const char *method, int argc, char **argv
       }
       return req;
    }
+   return req;
+}
+
+static cJSON *marshal_provider_name_method(const char *method, int argc, char **argv)
+{
+   return marshal_positional_route(method, argc, argv);
+}
+
+static cJSON *marshal_provider_set(int argc, char **argv)
+{
+   cJSON *req = marshal_no_args("provider.set");
+   if (argc > 0 && argv[0] && argv[0][0])
+      cJSON_AddStringToObject(req, "name", argv[0]);
    return req;
 }
 
@@ -1401,6 +1413,7 @@ static const struct
     {"primary.set", marshal_primary},
     {"provider.list", marshal_provider_list},
     {"provider.models", marshal_provider_models},
+    {"provider.set", marshal_provider_set},
     {"rules.delete", marshal_rules_delete},
     {"session.attach", marshal_session_attach},
     {"session.brief", marshal_session_brief},
@@ -1443,10 +1456,9 @@ static const struct
     {"jobs.cancel", marshal_job_id_request},
     {"jobs.logs", marshal_job_id_request},
     {"jobs.status", marshal_job_id_request},
-    {"provider.quota", marshal_positional_route},
-    {"provider.set", marshal_positional_route},
-    {"provider.show", marshal_positional_route},
-    {"provider.test", marshal_positional_route},
+    {"provider.quota", marshal_provider_name_method},
+    {"provider.show", marshal_provider_name_method},
+    {"provider.test", marshal_provider_name_method},
     {"trigger.cancel", marshal_trigger_id},
     {"trigger.status", marshal_trigger_id},
     {"vault.capability", marshal_positional_route},
