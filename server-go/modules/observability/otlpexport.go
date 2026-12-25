@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-const ringOTLPScope = "github.com/JBailes/aimee/server-go/modules/observability"
+const ringOTLPScope = "github.com/RakuenSoftware/aimee/server-go/modules/observability"
 
 const ringOTLPMaxBatch = 2048
 

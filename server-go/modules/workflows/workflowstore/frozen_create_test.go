@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 )
 
 // Two stores on one module, which is what two engine processes would be. Starting

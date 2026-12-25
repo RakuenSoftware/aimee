@@ -1,6 +1,6 @@
 package main
 
-import controlwebpolicy "github.com/JBailes/aimee/server-go/modules/control-web/policy"
+import controlwebpolicy "github.com/RakuenSoftware/aimee/server-go/modules/control-web/policy"
 
 // consoleAdminAllows and fleetAllows keep the provider-facing names local while
 // sharing the exact authorization policy with the isolated control-web process.

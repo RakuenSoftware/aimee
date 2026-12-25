@@ -3,7 +3,7 @@ package ensemble
 import (
 	"encoding/json"
 	"fmt"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"path/filepath"
 	"regexp"
 	"strings"

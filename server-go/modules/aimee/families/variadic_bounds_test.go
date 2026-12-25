@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // A variadic operation must survive a frame narrower than it reads.

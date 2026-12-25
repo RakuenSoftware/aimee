@@ -189,7 +189,7 @@ def go_module_main(module_id: str, principal_ref: int,
 \tif err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 """
     if module_id == "aimee":
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/aimee/process"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/aimee/process"\n'
         handler = "moduleHandler.Handle"
         process_setup = """\tannouncer := process.NewAnnouncer()
 \tmoduleHandler, err := process.New(ctx, os.Args[1], announcer)
@@ -200,7 +200,7 @@ def go_module_main(module_id: str, principal_ref: int,
 """
         process_options = "\t\tStarted: func(publisher ring.Publisher) { announcer.Start(ctx, publisher) },\n"
     if module_id == "postgres":
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/postgres/storage"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/postgres/storage"\n'
         handler = "moduleHandler"
         watchdog = """\tif len(os.Args) == 2 && os.Args[1] == "__aimee_postgres_local_session" {
 \t\tif err := handler.ServeLocalSession(context.Background(), os.Stdin, os.Stdout); err != nil {
@@ -221,7 +221,7 @@ def go_module_main(module_id: str, principal_ref: int,
 \t}
 """
     if module_id in {"server", "kb"}:
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"\n'
         handler = "moduleHandler"
         watchdog = """\tif handled, code := identity.Bootstrap(os.Args); handled { os.Exit(code) }
 \tif len(os.Args) > 1 && os.Args[1] == "__aimee_supervise_modules" {
@@ -242,7 +242,7 @@ def go_module_main(module_id: str, principal_ref: int,
         setup = """\tmoduleStore, err := handler.NewStore(os.Getenv("AIMEE_HOME"))
 \tif err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 """
-    handler_import = f'\thandler "github.com/JBailes/aimee/server-go/modules/{module_id}"\n' if module_id != "aimee" else ""
+    handler_import = f'\thandler "github.com/RakuenSoftware/aimee/server-go/modules/{module_id}"\n' if module_id != "aimee" else ""
     return f"""package main
 
 import (
@@ -462,7 +462,7 @@ serve={serve}
                 indirect_text = "\nrequire (\n" + "\n".join(indirect_requirements) + "\n)\n"
             write_text(
                 repository / "go.mod",
-                f"""module github.com/JBailes/aimee
+                f"""module github.com/RakuenSoftware/aimee
 
 go {go_language_version()}
 

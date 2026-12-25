@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 type StepStatus string

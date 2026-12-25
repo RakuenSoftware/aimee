@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/control-web/policy"
+	"github.com/RakuenSoftware/aimee/server-go/modules/control-web/policy"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"syscall"
 
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 var (

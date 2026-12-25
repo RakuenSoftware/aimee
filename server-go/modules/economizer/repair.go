@@ -1,6 +1,6 @@
 package economizer
 
-import "github.com/JBailes/aimee/server-go/ir"
+import "github.com/RakuenSoftware/aimee/server-go/ir"
 
 const missingResultMsg = "[No tool result is available in this history. Execution outcome is unknown; reconcile before retrying.]"
 

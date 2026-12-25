@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/lifecycle"
 )
 
 // The catalog is the contract. This checks the served families against it

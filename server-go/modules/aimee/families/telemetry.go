@@ -1,6 +1,6 @@
 package families
 
-import store "github.com/JBailes/aimee/server-go/modules/aimee"
+import store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 
 // The telemetry family: what a run cost, what it did, and what went wrong.
 //

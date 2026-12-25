@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 type conversationResumeRow struct{ reason string }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 // PrivateTestRequest travels only from the configured verifier owner. Neither

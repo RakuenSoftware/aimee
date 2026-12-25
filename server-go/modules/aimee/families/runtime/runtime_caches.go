@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // Caches, context snapshots, file snapshots, decisions, and the OSV advisory

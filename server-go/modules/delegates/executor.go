@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	delegatecontract "github.com/JBailes/aimee/server-go/delegate"
+	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
 )
 
 var errNoConfiguredAgents = errors.New("agent registry has no agents")

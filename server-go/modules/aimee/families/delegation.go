@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // The delegation family: the spawn tree, the agent-job queue, the replay

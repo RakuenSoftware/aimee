@@ -3,8 +3,8 @@ package lifecycle
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // The lifecycle family: the work-item tree, its audit events, and the per-stage

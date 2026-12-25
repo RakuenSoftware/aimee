@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JBailes/aimee/server-go/thinclient"
+	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"io"
 	"net/http"
 	"path/filepath"

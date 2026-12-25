@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	contract "github.com/JBailes/aimee/server-go/aimee"
-	"github.com/JBailes/aimee/server-go/db"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
+	contract "github.com/RakuenSoftware/aimee/server-go/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/db"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

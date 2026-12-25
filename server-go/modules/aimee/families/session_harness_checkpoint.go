@@ -2,7 +2,7 @@ package families
 
 import (
 	"context"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Compare-and-swap native cache metadata under the existing session append lock.

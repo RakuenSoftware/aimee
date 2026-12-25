@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 )
 
 // The served families against src/modules/process-contracts.json.

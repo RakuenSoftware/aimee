@@ -3,8 +3,8 @@ package families
 import (
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/ensemble"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/ensemble"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/lifecycle"
 )
 
 // A reply's cells must arrive in the catalog's ORDER, not merely its count.

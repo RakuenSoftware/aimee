@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Guardrail session state: one parent row per session plus six child collections.

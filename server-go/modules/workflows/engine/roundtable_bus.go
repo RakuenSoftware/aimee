@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	roundtablemod "github.com/JBailes/aimee/server-go/modules/roundtable"
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 // Bus identity for this process, matching its generated grant. The contract

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

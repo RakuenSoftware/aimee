@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"testing"
 	"time"
 
-	roundtablemod "github.com/JBailes/aimee/server-go/modules/roundtable"
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 type recordingReviewCaller struct {

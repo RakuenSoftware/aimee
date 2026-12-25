@@ -3,7 +3,7 @@ package conversation
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Operation IDs 33–35 remain reserved for wire compatibility. Personal memory

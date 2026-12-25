@@ -3,8 +3,8 @@ package ensemble
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // The roundtable pipeline: a run has passes, a pass has attempts, a run has

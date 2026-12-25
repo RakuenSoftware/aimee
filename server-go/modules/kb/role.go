@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"
-	"github.com/JBailes/aimee/server-go/modules/module-runtime/supervisor"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/supervisor"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

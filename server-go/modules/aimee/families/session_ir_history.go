@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 var errSessionIRUnfinishedExecution = errors.New("unfinished canonical execution requires reconciliation")

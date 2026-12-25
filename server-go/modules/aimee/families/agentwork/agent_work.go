@@ -1,6 +1,6 @@
 package agentwork
 
-import store "github.com/JBailes/aimee/server-go/modules/aimee"
+import store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 
 // The agent-work family: the agent log, trigger runs,
 // coordination jobs and their tasks, and cron jobs.

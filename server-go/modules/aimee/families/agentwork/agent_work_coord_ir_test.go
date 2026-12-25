@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 func TestCoordQueueMessageCustodyAndLegacyStorageImport(t *testing.T) {

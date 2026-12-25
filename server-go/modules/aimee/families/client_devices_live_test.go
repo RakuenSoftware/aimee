@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/auth"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/auth"
 )
 
 const testBearer = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"

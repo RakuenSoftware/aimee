@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	memorycontract "github.com/JBailes/aimee/server-go/memory"
+	memorycontract "github.com/RakuenSoftware/aimee/server-go/memory"
 	configowner "github.com/RakuenSoftware/aimee-module-config/server-go/modules/config"
 )
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 var allowEgress egress.Client = testEgress{}

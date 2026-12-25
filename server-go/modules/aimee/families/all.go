@@ -3,16 +3,16 @@
 package families
 
 import (
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/agentwork"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/auth"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/conversation"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/economizer"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/ensemble"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/governance"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
-	runtimefam "github.com/JBailes/aimee/server-go/modules/aimee/families/runtime"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/workflow"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/agentwork"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/auth"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/conversation"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/economizer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/ensemble"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/governance"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/lifecycle"
+	runtimefam "github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/runtime"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/workflow"
 )
 
 // Re-exported family descriptors and event/stage constants from domain subpackages.

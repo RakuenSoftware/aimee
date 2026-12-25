@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 )
 
 // The fixture uses real daemon/module processes and PostgreSQL. A scheduling

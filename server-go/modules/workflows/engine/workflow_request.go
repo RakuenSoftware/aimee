@@ -1,6 +1,6 @@
 package engine
 
-import canonical "github.com/JBailes/aimee/server-go/ir"
+import canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 
 // Workflow instructions and domain artifacts become distinct blocks where the
 // runner creates a task. Neither labels nor artifact contents determine authority.

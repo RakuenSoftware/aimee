@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/thinclient"
+	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"net/url"
 	"path/filepath"

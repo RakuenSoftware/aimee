@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 )
 
 func validSessionIREvent(encoded []byte) bool { return canonical.ValidSessionEvent(encoded) }

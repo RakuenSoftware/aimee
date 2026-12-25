@@ -3,11 +3,11 @@ package benchmarks
 
 import (
 	"encoding/binary"
-	modulewire "github.com/JBailes/aimee/server-go/modules/module-runtime/wire"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"math"
 	"sort"
 
-	"github.com/JBailes/aimee/server-go/internal/retrievalmetrics"
+	"github.com/RakuenSoftware/aimee/server-go/internal/retrievalmetrics"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

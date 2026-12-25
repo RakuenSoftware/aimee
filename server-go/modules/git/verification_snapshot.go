@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 )
 
 const maxConvergenceBlockers = 64

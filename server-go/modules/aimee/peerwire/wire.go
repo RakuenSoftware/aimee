@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
 )
 
 // The aimee module speaks db1-fields-v2, the same counted-fields wire db1 uses,

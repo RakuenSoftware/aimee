@@ -34,7 +34,7 @@ import (
 	"math"
 	"time"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
 )
 
 // listCeiling bounds every list the engine asks for. The module refuses more

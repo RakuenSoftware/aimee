@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // A run's transitions. Each one is a guarded UPDATE plus its audit event in one

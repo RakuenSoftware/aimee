@@ -25,9 +25,9 @@ class GoModuleBoundaryTest(unittest.TestCase):
             (root / "alpha" / "detail").mkdir(parents=True)
             (root / "beta").mkdir()
             (root / "alpha" / "ok.go").write_text(
-                'package alpha\nimport "github.com/JBailes/aimee/server-go/modules/alpha/detail"\n')
+                'package alpha\nimport "github.com/RakuenSoftware/aimee/server-go/modules/alpha/detail"\n')
             (root / "alpha" / "bad.go").write_text(
-                'package alpha\nimport "github.com/JBailes/aimee/server-go/modules/beta"\n')
+                'package alpha\nimport "github.com/RakuenSoftware/aimee/server-go/modules/beta"\n')
             self.assertEqual(len(violations(root)), 1)
 
 

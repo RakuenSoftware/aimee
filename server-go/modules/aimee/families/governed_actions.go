@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	executionpolicy "github.com/JBailes/aimee/server-go/modules/execution-policy"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	executionpolicy "github.com/RakuenSoftware/aimee/server-go/modules/execution-policy"
 )
 
 // This envelope is accepted only on the authenticated host-only DB1 seam. The

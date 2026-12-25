@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 
-	appconfig "github.com/JBailes/aimee/server-go/config"
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
-	roundtablemod "github.com/JBailes/aimee/server-go/modules/roundtable"
-	roundtablecfg "github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 // unpinnedTestRoundtable saves a preset named "default" with one seat per

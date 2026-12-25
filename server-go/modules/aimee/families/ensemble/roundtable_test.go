@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

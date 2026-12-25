@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families/workflow"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/workflow"
 	"github.com/jackc/pgx/v5"
 )
 

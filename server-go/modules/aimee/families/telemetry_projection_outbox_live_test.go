@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	learning "github.com/JBailes/aimee/server-go/modules/learning"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	learning "github.com/RakuenSoftware/aimee/server-go/modules/learning"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

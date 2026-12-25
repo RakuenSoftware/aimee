@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	executionpolicy "github.com/JBailes/aimee/server-go/modules/execution-policy"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	executionpolicy "github.com/RakuenSoftware/aimee/server-go/modules/execution-policy"
 )
 
 // Runs only through the host-only transactional operation. Session ownership

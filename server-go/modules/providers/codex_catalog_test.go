@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 const accountCatalog = `{"models":[{"slug":"hidden","visibility":"hide"},{"slug":"dynamic-first","display_name":"Account first","visibility":"list","supported_in_api":false,"context_window":90000,"priority":1,"model_messages":{"instructions_template":"PRIVATE_PROMPT"}},{"slug":"dynamic-second","visibility":"list","supported_in_api":true}]}`

@@ -30,7 +30,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

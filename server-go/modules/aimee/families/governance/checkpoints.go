@@ -3,7 +3,7 @@ package governance
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Session checkpoints: a labelled snapshot per session, listed newest-first.

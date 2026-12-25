@@ -3,8 +3,8 @@ package families
 import (
 	"context"
 	"fmt"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	runtimefam "github.com/JBailes/aimee/server-go/modules/aimee/families/runtime"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	runtimefam "github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/runtime"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"

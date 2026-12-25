@@ -12,7 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/thinclient"
+	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"io"
 	"net/http"
 	"time"

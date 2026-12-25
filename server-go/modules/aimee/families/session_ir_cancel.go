@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 const opSessionIRCancel uint32 = 53

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 )
 
 // pathWithin reports whether child is parent or a descendant of it (both cleaned).

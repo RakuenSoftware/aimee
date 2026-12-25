@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/delegates"
+	"github.com/RakuenSoftware/aimee/server-go/modules/delegates"
 )
 
 func verifiedRunner(_ context.Context, _ string, args ...string) (string, error) {

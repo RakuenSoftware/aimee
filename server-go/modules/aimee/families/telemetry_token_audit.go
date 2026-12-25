@@ -3,7 +3,7 @@ package families
 import (
 	"context"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Token accounting: one row per model call, and the aggregates read off it.

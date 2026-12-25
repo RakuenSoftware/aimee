@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/JBailes/aimee/server-go/modules/providers"
+	"github.com/RakuenSoftware/aimee/server-go/modules/providers"
 )
 
 type fixtureVault struct{ home string }

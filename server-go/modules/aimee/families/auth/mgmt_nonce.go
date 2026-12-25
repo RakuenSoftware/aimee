@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // The management challenge postgres: a short-lived nonce per outstanding

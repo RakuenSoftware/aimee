@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	appconfig "github.com/JBailes/aimee/server-go/config"
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
+	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
 type Server struct {

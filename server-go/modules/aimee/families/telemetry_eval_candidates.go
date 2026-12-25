@@ -2,7 +2,7 @@ package families
 
 import (
 	"context"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Eval candidates and approach memory: operations 49-58.

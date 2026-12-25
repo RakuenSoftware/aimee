@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	configcontract "github.com/JBailes/aimee/server-go/config"
-	"github.com/JBailes/aimee/server-go/modules/workflows/wfe"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
+	configcontract "github.com/RakuenSoftware/aimee/server-go/config"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore/workflowstoretest"
 	appconfig "github.com/RakuenSoftware/aimee-module-config/server-go/modules/config"
 )
 

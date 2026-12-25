@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/JBailes/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
 func (s *Server) workflowGate(w http.ResponseWriter, r *http.Request) {

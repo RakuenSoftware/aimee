@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"strconv"
 
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Cost folding, interaction events, guardrail events and evaluation results.

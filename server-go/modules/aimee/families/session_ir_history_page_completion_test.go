@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Model the existing bounded SQL source, including the byte cut BEFORE the

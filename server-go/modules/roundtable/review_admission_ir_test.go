@@ -2,8 +2,8 @@ package roundtable
 
 import (
 	"encoding/json"
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"reflect"
 	"strings"

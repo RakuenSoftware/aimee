@@ -1,6 +1,6 @@
 package aimee
 
-import "github.com/JBailes/aimee/server-go/db"
+import "github.com/RakuenSoftware/aimee/server-go/db"
 
 // Domain families retain their existing API while the database implementation
 // and error identity have one owner. New database consumers import db directly;

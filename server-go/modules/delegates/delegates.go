@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	delegatecontract "github.com/JBailes/aimee/server-go/delegate"
+	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

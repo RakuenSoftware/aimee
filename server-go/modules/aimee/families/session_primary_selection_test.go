@@ -2,8 +2,8 @@ package families
 
 import (
 	"context"
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"strings"
 	"testing"

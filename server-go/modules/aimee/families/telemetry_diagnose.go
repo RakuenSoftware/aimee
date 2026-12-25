@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // Diagnoses: a symptom, the hypotheses raised about it, and the evidence for
