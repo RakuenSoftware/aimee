@@ -1793,6 +1793,11 @@ static void test_non_git_work_and_worktree_opt_out(void)
                                           "/client-only/documents", msg, sizeof(msg), 1) == 0);
    assert(pre_tool_check("Write", inputs[0], &state, MODE_APPROVE, "/client-only/documents", msg,
                          sizeof(msg)) == 2);
+   /* Remote client native worktrees (OpenCode/Claude/Codex) are already isolated
+    * even when their checkout path does not exist on the remote server. */
+   assert(pre_tool_check("Write", inputs[0], &state, MODE_APPROVE,
+                         "/client-only/.local/share/opencode/worktree/ab7f0a/rtx5080-perf", msg,
+                         sizeof(msg)) == 0);
    assert(config_set_require_session_worktree(0) == 0);
    /* Disabling worktrees does not disable plan-mode protection. */
    strcpy(state.session_mode, MODE_PLAN);

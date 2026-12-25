@@ -484,6 +484,11 @@ static void test_routes_reads_writes_shell_and_patch_per_session(void)
                                              routed, sizeof routed) == -3);
    assert(client_session_worktree_route_command(
               a, clone, "cat /tmp/.codex/worktrees/another/src/x.c", routed, sizeof routed) == -3);
+   assert(client_session_worktree_route_path(a, clone, "/work/opencode/worktree/ab7f0a/other/x.c",
+                                             routed, sizeof routed) == -3);
+   assert(client_session_worktree_route_command(a, clone,
+                                                "cat /work/opencode/worktree/ab7f0a/other/x.c",
+                                                routed, sizeof routed) == -3);
 
    assert(client_session_worktree_route_command(a, clone, "printf routed > shell.txt", routed,
                                                 sizeof routed) == 0);
@@ -797,6 +802,47 @@ static void test_publish_stops_at_the_host(void)
 }
 #endif /* __linux__ */
 
+static void test_opencode_native_worktree_preserved_and_isolated(void)
+{
+   char upstream[512], clone[512], oc_wt[1024], oc_other[1024];
+   make_repo("upstream-opencode", "testing", upstream, sizeof upstream);
+   make_clone(upstream, "clone-opencode", clone, sizeof clone);
+   snprintf(oc_wt, sizeof oc_wt, "%s/opencode/worktree/ab7f0a/feat-one", g_tmp_root);
+   snprintf(oc_other, sizeof oc_other, "%s/opencode/worktree/e4da31/feat-two/src/x.c", g_tmp_root);
+   shell("mkdir -p '%s/opencode/worktree/ab7f0a' && git -C '%s' worktree add -q -b feat-one '%s'",
+         g_tmp_root, clone, oc_wt);
+
+   const char *sid = "ses_opencode_native";
+   char wt[4200];
+   assert(client_session_worktree_ensure_at(sid, oc_wt, wt, sizeof wt) == 0);
+   assert(strcmp(wt, oc_wt) == 0);
+
+   /* Must NOT create a nested .aimee/worktrees directory inside OpenCode's worktree. */
+   char nested[4256];
+   snprintf(nested, sizeof nested, "%s/.aimee/worktrees", oc_wt);
+   assert(access(nested, F_OK) != 0);
+
+   /* Paths and commands inside this OpenCode worktree stay in place; another
+    * OpenCode worktree is still refused as a foreign session workspace. */
+   char routed[32768], expect[4256];
+   assert(client_session_worktree_route_path(sid, oc_wt, "src/app.c", routed, sizeof routed) == 0);
+   snprintf(expect, sizeof expect, "%s/src/app.c", oc_wt);
+   assert(strcmp(routed, expect) == 0);
+   assert(client_session_worktree_route_path(sid, oc_wt, oc_other, routed, sizeof routed) == -3);
+
+   char own_cmd[4300], foreign_cmd[4300];
+   snprintf(own_cmd, sizeof own_cmd, "cat '%s/seed.txt'", oc_wt);
+   assert(client_session_worktree_route_command(sid, oc_wt, own_cmd, routed, sizeof routed) == 0);
+   snprintf(foreign_cmd, sizeof foreign_cmd, "cat '%s'", oc_other);
+   assert(client_session_worktree_route_command(sid, oc_wt, foreign_cmd, routed, sizeof routed) ==
+          -3);
+
+   /* Release must leave OpenCode's own worktree untouched. */
+   assert(client_session_worktree_release_at(sid, oc_wt) == 1);
+   assert(access(oc_wt, F_OK) == 0);
+   printf("  PASS: OpenCode native worktree preserved and isolated\n");
+}
+
 int main(void)
 {
    printf("client session worktree bootstrap\n");
@@ -821,6 +867,7 @@ int main(void)
    test_external_path_does_not_provision_a_worktree();
    test_tool_workdir_overrides_session_directory();
    test_routes_reads_writes_shell_and_patch_per_session();
+   test_opencode_native_worktree_preserved_and_isolated();
    test_release_recycles_only_clean_session_worktrees();
    test_ensure_reclaims_pre_rekey_worktree();
    test_reclaim_keeps_a_dirty_pre_rekey_worktree();

@@ -506,6 +506,15 @@ static void test_session_isolation_decision(void)
    assert(attn_session_isolation_blocked(ATTN_OP_SOFT, "/home/u/.codex/x.c", primary_cwd, NULL) ==
           1);
 
+   /* OpenCode's native worktrees (/opencode/worktree/) are honoured the same way. */
+   const char *oc_wt = "/home/u/.local/share/opencode/worktree/ab7f0a/feat/src/x.c";
+   const char *oc_wt_cwd = "/home/u/.local/share/opencode/worktree/ab7f0a/feat";
+   assert(attn_session_isolation_blocked(ATTN_OP_SOFT, oc_wt, primary_cwd, NULL) == 0);
+   assert(attn_session_isolation_blocked(ATTN_OP_HARD, NULL, oc_wt_cwd, NULL) == 0);
+   /* The loose "/opencode/" config path is NOT a managed worktree. */
+   assert(attn_session_isolation_blocked(ATTN_OP_SOFT, "/home/u/.config/opencode/x.c", primary_cwd,
+                                         NULL) == 1);
+
    /* The loose "/.aimee-" prefix is NOT treated as a managed worktree (only the
     * canonical "/.aimee/worktrees/" counts) — avoids false-matching e.g. a
     * user's "/.aimee-notes" dir. */

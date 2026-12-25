@@ -99,7 +99,9 @@ int handle_workspace_get(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 static int workspace_is_ephemeral_worktree(const char *path)
 {
    return path && (strstr(path, "/.aimee/worktrees/") != NULL ||
-                   strstr(path, "\\.aimee\\worktrees\\") != NULL);
+                   strstr(path, "\\.aimee\\worktrees\\") != NULL ||
+                   strstr(path, "/opencode/worktree/") != NULL ||
+                   strstr(path, "\\opencode\\worktree\\") != NULL);
 }
 
 /* Reclaim the oldest ephemeral session-worktree registration when the 64-entry
@@ -823,7 +825,7 @@ int handle_index_ingest(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
           conn,
           "remote code index only accepts the repository's default branch; use local 'aimee index'",
           NULL);
-   if (strstr(root, "/.aimee/worktrees/") != NULL)
+   if (strstr(root, "/.aimee/worktrees/") != NULL || strstr(root, "/opencode/worktree/") != NULL)
       return server_send_error(
           conn, "remote code index does not accept session worktrees; use local 'aimee index'",
           NULL);

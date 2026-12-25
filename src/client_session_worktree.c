@@ -669,7 +669,8 @@ static int csw_has_server_snapshot_segment(const char *path)
 static int csw_has_native_worktree_marker(const char *path)
 {
    return path && (strstr(path, "/.claude/worktrees/") || strstr(path, "/.codex/worktrees/") ||
-                   strstr(path, "/wfe-worktrees/") || csw_has_server_snapshot_segment(path));
+                   strstr(path, "/opencode/worktree/") || strstr(path, "/wfe-worktrees/") ||
+                   csw_has_server_snapshot_segment(path));
 }
 
 /* Resolve the primary checkout behind cwd. `git --show-toplevel` returns the
@@ -1111,7 +1112,8 @@ int client_session_worktree_route_command(const char *sid, const char *cwd, cons
    {
       /* A command is opaque shell text. Conservatively reject a native marker
        * unless the command names this process's exact native worktree root. */
-      const char *markers[] = {"/.claude/worktrees/", "/.codex/worktrees/", NULL};
+      const char *markers[] = {"/.claude/worktrees/", "/.codex/worktrees/", "/opencode/worktree/",
+                               NULL};
       int foreign = !csw_has_native_worktree_marker(top);
       for (int i = 0; !foreign && markers[i]; i++)
       {

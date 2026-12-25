@@ -730,16 +730,18 @@ static void attn_lexical_normalize(const char *path, char *out, size_t out_n)
  *   "/.aimee/worktrees/"  — aimee's own launcher + delegate worktrees
  *   "/.claude/worktrees/" — Claude Code's native worktrees (EnterWorktree)
  *   "/.codex/worktrees/"  — Codex's native worktrees
+ *   "/opencode/worktree/" — OpenCode's native worktrees (~/.local/share/opencode/worktree/...)
  * All are isolated worktrees on a branch off the default branch — the exact
- * isolation this guard requires — so a Claude Code / Codex session working in its
- * own worktree is honoured, not blocked. Deliberately the full "/worktrees/" path,
- * NOT the looser "/.aimee-" / "/.claude" prefixes, which would false-match
- * unrelated dirs like "/home/u/.aimee-notes/..." or "~/.claude/". */
+ * isolation this guard requires — so a Claude Code / Codex / OpenCode session
+ * working in its own worktree is honoured, not blocked. Deliberately the full
+ * worktree path segment, NOT loose "/.aimee-" / "/.claude" / "/opencode/"
+ * prefixes, which would false-match unrelated dirs or config files. */
 static int attn_path_in_managed_worktree(const char *norm)
 {
    return norm && (strstr(norm, "/.aimee/worktrees/") != NULL ||
                    strstr(norm, "/.claude/worktrees/") != NULL ||
-                   strstr(norm, "/.codex/worktrees/") != NULL);
+                   strstr(norm, "/.codex/worktrees/") != NULL ||
+                   strstr(norm, "/opencode/worktree/") != NULL);
 }
 
 /* Returns 1 iff `norm` is harness-owned session state rather than repo content:
