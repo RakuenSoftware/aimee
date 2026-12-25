@@ -9,7 +9,7 @@
 
 Part of the user-facing fusion-mode surface has already shipped:
 
-- **Config & accessors:** `kb_fusion_mode` (`rrf` | `static_alpha` | `dynamic_alpha`) is wired in `src/clients/config_client_accessors.c` (`config_kb_fusion_mode`, `config_set_kb_fusion_mode`), `src/headers/kb.h`, and `src/modules/kb_client/kb_client.c`.
+- **Config & accessors:** `kb_fusion_mode` (`rrf` | `static_alpha` | `dynamic_alpha`) is wired in `src/config_client_accessors.c` (`config_kb_fusion_mode`, `config_set_kb_fusion_mode`), `src/headers/kb.h`, and `src/modules/kb_client/kb_client.c`.
 - **CLI override:** `aimee kb search --fusion-mode <mode>` is wired in `src/cmd_kb.c:192-215`, `src/cli_v1_routes.c:1194`, `src/server/cli_argspec_defs_data.h:209`, and `src/server/server_state.c:195`.
 - **Runtime-web settings:** `runtime-web/settings.go:32` and `frontend/src/pages/Settings.tsx` / `frontend/src/pages/settingsHelp.ts` expose `kb_fusion_mode` as an enum setting, and `frontend/src/pages/Dashboard.tsx:372` shows `graph_fusion_enabled`.
 

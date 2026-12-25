@@ -244,7 +244,7 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/cli_session_start.c
     # hook_session_token_mint uses the portable hex wrapper; the platform
     # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
-    ${AIMEE_SRC_DIR}/lib/platform_random.c
+    ${AIMEE_SRC_DIR}/platform_random.c
     # cli_session_start renders the degraded-dependency notice from here; the
     # CLI links it directly, so it must be listed in BOTH build systems.
     ${AIMEE_SRC_DIR}/cli/session_degraded_notice.c
@@ -401,7 +401,7 @@ add_executable(aimee
     ${AIMEE_SRC_DIR}/artifact_trust.c
     ${AIMEE_SRC_DIR}/dstr.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
-    ${AIMEE_SRC_DIR}/lib/yaml.c
+    ${AIMEE_SRC_DIR}/yaml.c
     ${AIMEE_SRC_DIR}/modules/workflows/wfe_iface.c
     ${AIMEE_SRC_DIR}/modules/workflows/wfe_def.c
     ${AIMEE_SRC_DIR}/modules/workflows/wfe_validate.c
@@ -582,7 +582,7 @@ add_library(aimee-client SHARED
     ${CLIENT_TRANSPORT_SRCS}
     ${AIMEE_SRC_DIR}/cli/cli_chat_stream.c
     ${AIMEE_SRC_DIR}/aimee_home.c
-    ${AIMEE_SRC_DIR}/lib/aimee_sha256.c
+    ${AIMEE_SRC_DIR}/aimee_sha256.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
     ${IR_BASE_SRCS})
 target_include_directories(aimee-client PUBLIC ${AIMEE_SRC_DIR}/headers

@@ -268,9 +268,9 @@ MCP_GIT_SRCS = modules/git/mcp_git_args.c modules/git/mcp_git_query.c modules/gi
 MCP_GIT_OBJS = $(MCP_GIT_SRCS:%.c=$(OBJDIR)/%.o)
 
 # --- Layer 0: Foundation (db, config, util, text, render, log, platform, cJSON) ---
-CONFIG_CLIENT_SRCS = config_client.c config_client_contract.c clients/config_client_accessors.c
+CONFIG_CLIENT_SRCS = config_client.c config_client_contract.c config_client_accessors.c
 CONFIG_CLIENT_OBJS = $(CONFIG_CLIENT_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/clients/module_json_call.o \
-	$(OBJDIR)/lib/session_id.o
+	$(OBJDIR)/session_id.o
 
 IR_BASE_SRCS = modules/ir/aimee_ir.c
 HOOK_IR_SRCS = modules/translation/hook_ir.c
@@ -280,9 +280,9 @@ MODEL_WIRE_SRCS = modules/translation/aimee_frontend_anthropic.c modules/transla
                   modules/translation/aimee_backend_anthropic.c modules/translation/aimee_backend_responses.c \
                   modules/translation/wire_codec.c modules/translation/aimee_ir_stream.c
 
-CORE_SRCS = runtime/interaction_event_names.c render/diagnose_render.c render/clarify_render.c render/ensemble_render.c render/ensemble_view.c remote_client_claim.c jti_replay_consume.c clients/wfe_store_lists.c clients/db1_store_ready.c command_registry.c module_commands.c $(CONFIG_CLIENT_SRCS) cli/client_config.c lib/session_id.c toolset.c util.c lib/aimee_sha256.c clients/module_json_call.c clients/providers_client.c kb/kb_identity.c modules/git/forge_credentials.c forge_app_token.c modules/vault/runtime_secret.c modules/workspace/workspace_mirror.c render/report_enrichment.c modules/audit/audit_action.c modules/audit/audit_worm.c modules/audit/audit_worm_chain.c modules/audit/audit_ledger.c runtime/delivery_target.c text.c render/render.c lib/json_fluent.c code_audit_graph.c log.c shutdown_forensics.c dstr.c lib/rrf.c lib/yaml.c diff.c lib/anchor_snapshot.c lib/edit_anchored.c lib/code_outline.c \
+CORE_SRCS = runtime/interaction_event_names.c render/diagnose_render.c render/clarify_render.c render/ensemble_render.c render/ensemble_view.c remote_client_claim.c jti_replay_consume.c clients/wfe_store_lists.c clients/db1_store_ready.c command_registry.c module_commands.c $(CONFIG_CLIENT_SRCS) cli/client_config.c session_id.c toolset.c util.c aimee_sha256.c clients/module_json_call.c clients/providers_client.c kb/kb_identity.c modules/git/forge_credentials.c forge_app_token.c modules/vault/runtime_secret.c modules/workspace/workspace_mirror.c render/report_enrichment.c modules/audit/audit_action.c modules/audit/audit_worm.c modules/audit/audit_worm_chain.c modules/audit/audit_ledger.c runtime/delivery_target.c text.c render/render.c lib/json_fluent.c code_audit_graph.c log.c shutdown_forensics.c dstr.c lib/rrf.c yaml.c diff.c lib/anchor_snapshot.c lib/edit_anchored.c lib/code_outline.c \
             aimee_home.c shared/kb_paths.c provider_client.c kb_curator_provider.c \
-            wire_fence.c modules/economizer/economizer_module_client.c lib/platform_random.c artifact_trust.c lib/slop_detect.c proxy_bootstrap.c \
+            wire_fence.c modules/economizer/economizer_module_client.c platform_random.c artifact_trust.c lib/slop_detect.c proxy_bootstrap.c \
             cli/client_integrations.c modules/protocols/mcp/mcp_group_tool.c modules/protocols/mcp/mcp_tools.c modules/protocols/mcp/mcp_tool_profile.c modules/protocols/mcp/mcp_tools_extended.c modules/protocols/mcp/mcp_skill_tools.c modules/protocols/mcp/mcp_tools_gateway.c lib/events.c \
             model_registry.c modules/lsp/lsp_client.c modules/lsp/lsp_manager.c modules/lsp/lsp_context.c \
             modules/module-runtime/pre_llm_hook.c code_index/code_collect.c clients/codex_auth.c \
@@ -517,7 +517,7 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/code_index/code_local_index.o $(OBJDIR)/code_index/code_local_tools.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/lib/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/code_index/code_local_index.o $(OBJDIR)/code_index/code_local_tools.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
 # The thin client's local code index parses with tree-sitter, like the server and KB:
 # it links code_treesitter.o and the vendored grammars (TS_VENDOR_OBJS). Only an
 # AIMEE_TREESITTER=0 build falls back to the stub and the hand-rolled extractors.
@@ -526,7 +526,7 @@ $(OBJDIR)/cli_code_treesitter.o: code_index/code_treesitter.c
 	$(CC) $(filter-out -DAIMEE_TREESITTER,$(C_FLAGS)) -UAIMEE_TREESITTER -c -o $@ $<
 # Canonical identity is filesystem/Git-only; the thin client never links the
 # workspace discovery/context or server store graph.
-WORKSPACE_IDENTITY_OBJS = $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/render/report_enrichment.o $(OBJDIR)/lib/yaml.o
+WORKSPACE_IDENTITY_OBJS = $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/render/report_enrichment.o $(OBJDIR)/yaml.o
 CLIENT_SUPPORT_OBJS += $(WORKSPACE_IDENTITY_OBJS)
 CLIENT_COMPILE_OBJS = $(CLI_OBJS) $(CLIENT_PLATFORM_OBJS) $(OBJDIR)/dstr.o
 $(CLIENT_COMPILE_OBJS): C_FLAGS := $(CLIENT_C_FLAGS)
@@ -1383,7 +1383,7 @@ $(BINARY): $(CLI_OBJS) $(CLIENT_SUPPORT_OBJS) $(CORE_CONNECTION_LIB)
 # Go webchat server: serves the browser UI, handles PAM auth, proxies chat to aimee-server.
 # The SDK compiles the same client and connection owners as the CLI, with only
 # its CLI-global convenience entrypoint excluded. No alternate HTTP implementation.
-THINCLIENT_LIBRARY_INPUTS = $(filter cli/cli_client.c cli/cli_chat_stream.c %/session_event.c,$(CLI_SRCS)) $(IR_BASE_SRCS) aimee_home.c lib/aimee_sha256.c vendor/cJSON.c $(CORE_CONNECTION_SRCS)
+THINCLIENT_LIBRARY_INPUTS = $(filter cli/cli_client.c cli/cli_chat_stream.c %/session_event.c,$(CLI_SRCS)) $(IR_BASE_SRCS) aimee_home.c aimee_sha256.c vendor/cJSON.c $(CORE_CONNECTION_SRCS)
 $(THINCLIENT_LIBRARY): Makefile $(THINCLIENT_LIBRARY_INPUTS) $(wildcard headers/*.h modules/ir/include/aimee/ir/*.h core/connection/*.h core/connection/include/aimee/core/connection/*.h vendor/headers/*.h) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB))
 	@mkdir -p $(dir $@)
 	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
@@ -1438,7 +1438,7 @@ $(KB): $(KB_OBJS) $(KB_SYNTHESIS_OBJS) $(OBJDIR)/runtime/dashboard_kb.o $(OBJDIR
 KB_WORM_OBJS = $(OBJDIR)/kb/kb_worm_worker_main.o $(POSTGRES_LOCAL_CLIENT_OBJS) \
                $(OBJDIR)/modules/audit/audit_worm.o \
                $(OBJDIR)/modules/audit/audit_worm_chain.o \
-               $(OBJDIR)/aimee_home.o $(OBJDIR)/lib/aimee_sha256.o \
+               $(OBJDIR)/aimee_home.o $(OBJDIR)/aimee_sha256.o \
                $(OBJDIR)/dstr.o $(OBJDIR)/cJSON.o \
                $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS))
 $(KB_WORM): $(KB_WORM_OBJS)
@@ -1590,7 +1590,7 @@ oidc-login-live: ../oidc-login-live
                             $(OBJDIR)/tests/support/store_module_fixture.o \
                             $(OBJDIR)/config_client_contract.o $(OBJDIR)/aimee_home.o \
                             $(PLATFORM_BASIC_OBJS) \
-                            $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/aimee_sha256.o \
+                            $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/aimee_sha256.o \
                             $(OBS_BUS_RUNTIME_OBJ) $(OURO_RING_LIB)
 	$(CC) -o $@ $^ $(L_SERVER) $(PQ_LIB)
 
