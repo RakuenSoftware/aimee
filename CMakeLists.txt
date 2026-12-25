@@ -113,7 +113,6 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/economizer"
     "${AIMEE_SRC_DIR}/modules/sandbox"
     "${AIMEE_SRC_DIR}/modules/lsp"
-    "${AIMEE_SRC_DIR}/modules/css"
     "${AIMEE_SRC_DIR}/modules/webuser"
     "${AIMEE_SRC_DIR}/modules/governance"
     "${AIMEE_SRC_DIR}/modules/vault"
@@ -264,7 +263,6 @@ set(CLI_SRCS
     # and the MCP proxy.
     ${AIMEE_SRC_DIR}/client_session_worktree.c
     ${AIMEE_SRC_DIR}/cli_code_audit.c
-    ${AIMEE_SRC_DIR}/cli_css.c
     ${AIMEE_SRC_DIR}/cli_chat_stream.c
     ${CLIENT_TRANSPORT_SRCS}
     ${AIMEE_SRC_DIR}/cli_kb_smoke.c
@@ -299,9 +297,6 @@ set(CLI_SRCS
     # the server; this is the caller-only dispatcher, not a config engine.
     ${AIMEE_SRC_DIR}/client_config.c
     ${AIMEE_SRC_DIR}/cmd_profile.c
-    ${AIMEE_SRC_DIR}/cmd_manuscript.c
-    ${AIMEE_SRC_DIR}/cmd_optimize.c
-    ${AIMEE_SRC_DIR}/manuscript.c
     ${AIMEE_SRC_DIR}/cli_persona.c
     ${AIMEE_SRC_DIR}/cli_roles.c
     ${AIMEE_SRC_DIR}/modules/workspace/cli_workspace_serve.c

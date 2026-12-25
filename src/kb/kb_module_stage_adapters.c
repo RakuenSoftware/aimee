@@ -8,8 +8,6 @@
 #include "kb_route_acl.h"
 #include "aimee.h"
 #include "cJSON.h"
-#include "css_analyze.h"
-#include "css_render_oracle.h"
 #include "log.h"
 #include "memory.h"
 #include "vault_crypto.h"
@@ -117,31 +115,6 @@ static const aimee_kb_store_vault_witness_provider_t vault_witness_provider = {
     .verify_checkpoint_run = vault_witness_verify_checkpoint_run_contract,
 };
 
-static int css_render_compare(const char *before_json, const char *after_json, int *before_valid,
-                              int *after_valid, int *available, int *equivalent, int *diff_count)
-{
-   if (!before_valid || !after_valid || !available || !equivalent || !diff_count)
-      return -1;
-   css_render_snapshot_t *before = before_json ? css_render_snapshot_parse(before_json) : NULL;
-   css_render_snapshot_t *after = after_json ? css_render_snapshot_parse(after_json) : NULL;
-   css_render_result_t *result = css_render_oracle_compare(before, after);
-   if (!result)
-   {
-      css_render_snapshot_free(before);
-      css_render_snapshot_free(after);
-      return -1;
-   }
-   *before_valid = before != NULL;
-   *after_valid = after != NULL;
-   *available = result->available;
-   *equivalent = result->equivalent;
-   *diff_count = result->diff_count;
-   css_render_result_free(result);
-   css_render_snapshot_free(before);
-   css_render_snapshot_free(after);
-   return 0;
-}
-
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_NONE == (int)KB_PRIN_NONE,
                "KB_STORE principal NONE ABI drift");
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_OIDC == (int)KB_PRIN_OIDC,
@@ -152,8 +125,6 @@ _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_OWNER == (int)KB_PRIN_OWNER,
                "KB_STORE principal OWNER ABI drift");
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_HOST == (int)KB_PRIN_HOST,
                "KB_STORE principal HOST ABI drift");
-_Static_assert(AIMEE_KB_STORE_CSS_CLASS_TOKEN_MAX == CSS_CLASS_TOKEN_MAX,
-               "KB_STORE CSS class-token ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_KEK_LEN == VAULT_KEK_LEN, "KB_STORE vault KEK ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_DEK_LEN == VAULT_DEK_LEN, "KB_STORE vault DEK ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_NONCE_LEN == VAULT_GCM_NONCE_LEN,
@@ -395,9 +366,6 @@ void kb_module_stage_adapters_configure(void)
    aimee_kb_store_register_mdl_score_provider(score_mdl);
    aimee_kb_store_register_embed_provider(embed_text);
    aimee_kb_store_register_identity_key_provider(kb_identity_key_from_fields);
-   aimee_kb_store_register_css_render_compare_provider(css_render_compare);
-   aimee_kb_store_register_css_analysis_providers(css_analyze, css_stylesheet_free,
-                                                  css_extract_class_tokens);
    aimee_kb_store_register_vault_crypto_provider(&vault_crypto_provider);
    aimee_kb_store_register_vault_reseal_provider(&vault_reseal_provider);
    aimee_kb_store_register_vault_witness_provider(&vault_witness_provider);

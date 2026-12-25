@@ -297,7 +297,7 @@ TEST_FACT_MUTATION_MIN_OBJS = $(OBJDIR)/kb_store/fact_mutation.o $(OBJDIR)/kb_st
 TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/tests/support/memory_migration_stub.o $(OBJDIR)/rel_types.o $(OBJDIR)/agent_job_release.o $(OBJDIR)/delegate_exit_classify.o $(OBJDIR)/diagnose_render.o $(OBJDIR)/clarify_render.o $(OBJDIR)/interaction_event_names.o $(OBJDIR)/modules/learning/learning_router.o $(OBJDIR)/modules/learning/learning_regret.o $(OBJDIR)/modules/learning/learning_implicit.o $(OBJDIR)/dogfood.o $(OBJDIR)/working_profile.o $(OBJDIR)/integrity_gate.o \
                  $(OBJDIR)/kb_store/kb_payload.o $(OBJDIR)/kb_store/vector_index_ops.o $(OBJDIR)/kb_store/code_index_ops.o \
                  $(OBJDIR)/workflow_learn.o \
-                 $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/css_graph.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o $(OBJDIR)/code_local_index.o \
+                 $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/extractors.o $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o $(OBJDIR)/code_local_index.o \
                  $(OBJDIR)/render.o \
                  $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(OBJDIR)/kb_store/agent_hints.o $(OBJDIR)/kb_store/agent_outcomes.o $(OBJDIR)/kb_store/anti_patterns.o $(OBJDIR)/kb_store/collab_rules.o $(OBJDIR)/kb_store/curiosity.o $(OBJDIR)/kb_store/decision_log.o $(OBJDIR)/kb_store/kb_audit_worm.o $(OBJDIR)/kb_store/entity_edges.o $(OBJDIR)/kb_store/entity_nodes.o $(OBJDIR)/kb_store/code_projection.o $(OBJDIR)/modules/kb_client/kb_client_code_embed.o $(OBJDIR)/kb_store/feedback.o $(OBJDIR)/kb_store/notes.o $(OBJDIR)/kb_store/rules.o $(OBJDIR)/kb_store/tasks.o $(OBJDIR)/kb_store/tool_registry.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/kb_store/kb_service_backend.o $(OBJDIR)/kb_store/kb_service_backend_ingest.o $(OBJDIR)/kb_store/learning.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/sketch.o $(OBJDIR)/kb_store/pgvec_transport.o $(OBJDIR)/kb_store/kb_vectors.o $(OBJDIR)/kb_store/vector_status.o $(OBJDIR)/kb_store/pgvec_kb_service.o $(OBJDIR)/kb/kb.o $(OBJDIR)/kb/kb_fusion.o $(OBJDIR)/kb/kb_neardup.o $(OBJDIR)/sketch.o $(OBJDIR)/approach_store.o \
                  $(OBJDIR)/modules/workspace/workspace.o $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/session_worktree_key.o $(OBJDIR)/modules/workspace/workspace_manifest.o \
@@ -361,7 +361,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-cochange \
                $(TESTPREFIX)/unit-test-cron-runtime \
                $(TESTPREFIX)/unit-test-index \
-               $(TESTPREFIX)/unit-test-manuscript \
                $(TESTPREFIX)/unit-test-persona \
                $(TESTPREFIX)/unit-test-server-http \
                $(TESTPREFIX)/unit-test-server-native-primitive \
@@ -376,7 +375,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-turn-integrity \
                $(TESTPREFIX)/unit-test-turn-registry \
                $(TESTPREFIX)/unit-test-git-pr-ci-grade $(TESTPREFIX)/unit-test-sweep-logic \
-               $(TESTPREFIX)/unit-test-css-analyze $(TESTPREFIX)/unit-test-css-graph     $(TESTPREFIX)/unit-test-css-render-cmd \
                $(TESTPREFIX)/unit-test-server-session-pools \
                $(TESTPREFIX)/unit-test-presence \
                $(TESTPREFIX)/unit-test-cli-provider \
@@ -654,7 +652,6 @@ TEST_TARGETS := $(TESTPREFIX)/unit-test-server-native-cache $(TESTPREFIX)/unit-t
                $(TESTPREFIX)/unit-test-memory-demotion-transport \
                $(TESTPREFIX)/unit-test-task-check-drift \
                $(TESTPREFIX)/unit-test-workflow-transport \
-               $(TESTPREFIX)/unit-test-assertion-transport \
                $(TESTPREFIX)/unit-test-server-facts-transport \
                $(TESTPREFIX)/unit-test-server-memory-domain \
                $(TESTPREFIX)/unit-test-server-prospective \
@@ -1274,19 +1271,6 @@ $(TESTPREFIX)/unit-test-cross-repo-acceptance: $(OBJDIR)/tests/support/suites/su
 
 # S4b review queue + adjudication over the sqlite shim.
 
-# CSS style-graph persistence (WP-B) over the sqlite shim.
-$(TESTPREFIX)/unit-test-css-graph: $(OBJDIR)/tests/support/suites/suite_dom_css.o $(OBJDIR)/tests/subtests/test_css_graph.o $(OBJDIR)/tests/subtests/test_css_insights.o $(OBJDIR)/tests/subtests/test_css_migration.o $(OBJDIR)/tests/subtests/test_css_render.o $(OBJDIR)/kb_store/css_graph.o $(OBJDIR)/kb_store/kb_runtime_state.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/code_index.o $(OBJDIR)/kb_store/cross_repo_resolver.o $(OBJDIR)/kb_store/kb_store_init.o $(OBJDIR)/kb_store/kb_store_hardening.o $(OBJDIR)/kb_store/db_schema.o $(TEST_CORE_OBJS) $(OBJDIR)/kb_store/css_insights.o $(OBJDIR)/kb_store/css_migration.o $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/rel_types.o $(OBJDIR)/kb_store/css_render.o $(OBJDIR)/modules/css/css_render_oracle.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
-
-# CSS analysis signals (!important / specificity / unused vars / token candidates).
-
-# Typed-fact coverage lives in Go: scripts/test_temporal_assertion_retrieval.sh.
-
-# CSS migration pipeline driver (WP-F) over the sqlite shim.
-
-# CSS rendered-oracle storage + evaluation (#4-full slice 2): kb_store/css_render.o
-# + the pure css_render_oracle.o, over the migration-unit + graph spine.
-
 $(TESTPREFIX)/unit-test-curator-notify: $(OBJDIR)/tests/test_curator_notify.o $(OBJDIR)/kb/modules/kb-synthesis/kb_curator_notify.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
@@ -1453,7 +1437,7 @@ $(TESTPREFIX)/unit-test-provider-cli-adapter: $(OBJDIR)/tests/test_provider_cli_
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-extractors: $(OBJDIR)/tests/test_extractors.o $(OBJDIR)/extractors.o \
-$(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/kb_store/css_graph.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o \
+$(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_treesitter.o $(OBJDIR)/index.o $(OBJDIR)/cochange.o $(KB_STORE_TEST_BACKEND_OBJ) $(OBJDIR)/kb_store/kb_store_test_shim.o \
                            $(CONFIG_CLIENT_TEST_OBJS) $(OBJDIR)/yaml.o $(OBJDIR)/dstr.o $(OBJDIR)/util.o $(OBJDIR)/text.o \
                            $(OBJDIR)/platform_random.o $(OBJDIR)/log.o $(PLATFORM_BASIC_OBJS) \
                            $(TEST_DATA_OBJS_MOCK) \
@@ -1463,23 +1447,6 @@ $(OBJDIR)/extractors_extra.o $(OBJDIR)/extractors_new_langs.o $(OBJDIR)/code_tre
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 # --- New tests ---
-
-# CSS analyzer (WP-A) — pure leaf, depends only on css_analyze.o + libc.
-$(TESTPREFIX)/unit-test-css-analyze: $(OBJDIR)/tests/support/suites/suite_dom_css_2.o $(OBJDIR)/tests/subtests/test_css_analyze.o $(OBJDIR)/tests/subtests/test_css_render_oracle.o $(OBJDIR)/modules/css/css_analyze.o $(OBJDIR)/modules/css/css_render_oracle.o $(OBJDIR)/cJSON.o
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
-
-# CSS rendered computed-style oracle core (#4-full) — leaf: css_render_oracle.o + cJSON + libc.
-
-# CSS command-driven render backend (#4-full slice 3) — adapter over platform_exec_pipe.
-$(TESTPREFIX)/unit-test-css-render-cmd: $(OBJDIR)/tests/test_css_render_cmd.o \
-                                       $(OBJDIR)/modules/css/css_render_cmd.o \
-                                       $(OBJDIR)/modules/css/css_render_oracle.o \
-                                       $(OBJDIR)/log.o \
-                                       $(OBJDIR)/posix/platform_process.o \
-                                       $(OBJDIR)/linux/platform_process.o \
-                                       $(OBJDIR)/cJSON.o \
-                                       $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lzstd
 
 # Keep the audit-owner call interposable in this timing regression under LTO.
 $(OBJDIR)/tests/ingress_preinject_receipt_order.o: server/ingress_preinject.c
@@ -3197,9 +3164,6 @@ $(TESTPREFIX)/unit-test-workspace-turn: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
                       $(OBJDIR)/modules/workspace/workspace_mirror.o $(OBJDIR)/modules/git/forge_credentials.o $(OBJDIR)/modules/git/git_host_resolve.o \
                       $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/posix/util.o $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) -lcrypto
-
-$(TESTPREFIX)/unit-test-manuscript: $(OBJDIR)/tests/test_manuscript.o $(OBJDIR)/manuscript.o
-	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-notes: $(OBJDIR)/tests/support/suites/suite_notes_tools.o $(OBJDIR)/tests/subtests/test_notes.o $(OBJDIR)/tests/subtests/test_file_ref.o $(OBJDIR)/tests/subtests/test_tool_validation.o \
                        $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
@@ -5581,9 +5545,6 @@ $(TESTPREFIX)/unit-test-memory-demotion-transport: $(OBJDIR)/tests/test_memory_d
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-workflow-transport: $(OBJDIR)/tests/test_workflow_transport.o $(OBJDIR)/workflow_learn.o $(OBJDIR)/server/server_mcp.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o $(OBJDIR)/tests/support/module_runtime_fixture.o | $(OBJDIR)/aimee-memory-fixture
-	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm -lpthread
-
-$(TESTPREFIX)/unit-test-assertion-transport: $(OBJDIR)/tests/test_assertion_transport.o $(OBJDIR)/kb/kb_store_adapters/kb_service_backend_context.o $(OBJDIR)/json_fluent.o $(OBJDIR)/vendor/cJSON.o
 	$(TESTLINK_MIN) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm -lpthread
 
 $(TESTPREFIX)/unit-test-agent-memory-transport: $(OBJDIR)/tests/test_agent_memory_transport.o $(OBJDIR)/posix/td_search_render.o $(OBJDIR)/util.o $(OBJDIR)/json_fluent.o $(OBJDIR)/dstr.o $(OBJDIR)/vendor/cJSON.o

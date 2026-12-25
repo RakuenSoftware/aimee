@@ -81,7 +81,7 @@
     {"kb.search", handle_kb_search}, {"evidence.trace_retrieval_event", handle_evidence_trace},
     {"evidence.provenance_retrieval_event", handle_evidence_provenance},
     {"evidence.fidelity_retrieval_event", handle_evidence_fidelity},
-    {"css.signals", handle_css_signals}, {"curator.implements", handle_curator_implements},
+    {"curator.implements", handle_curator_implements},
     {"curator.synthesize", handle_curator_synthesize},
     {"curator.contradictions", handle_curator_contradictions},
     {"curator.invalidated", handle_curator_invalidated}, {"kb.build", handle_kb_build},

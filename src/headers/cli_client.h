@@ -361,13 +361,9 @@ int cli_index_ensure_remote(const char *root);
  * --gateway proxy), exec'd in place in the caller's current working directory. */
 int client_launch_exec(int argc, char **argv);
 
-/* Client-local command handlers (run in the client so they see its working
- * tree). Defined in cmd_profile.c / cmd_manuscript.c. */
+/* Client-local command handler (runs in the client so it sees its working
+ * tree). Defined in cmd_profile.c. */
 int cmd_profile_run(int argc, char **argv, int json_output);
-int cmd_manuscript_run(int argc, char **argv, int json_output);
-/* `aimee optimize` — bandit optimization loop (points/baseline/replay).
- * Dispatches optimize.export to GET /v1/optimize/export. Defined in cmd_optimize.c. */
-int cmd_optimize_run(int argc, char **argv, int json_output);
 
 /* `aimee persona <list|show|edit|add|rm>` — manage personas over the server's
  * /v1 HTTP API. Defined in cli_persona.c. */

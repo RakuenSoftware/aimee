@@ -163,9 +163,6 @@ int handle_blast_radius_preview(server_ctx_t *ctx, server_conn_t *conn, cJSON *r
 /* Auditable-correctness /v1/audit/trace handler (kept in a textual include to
  * stay under the per-file line cap). */
 
-/* CSS migration assistant /v1/css/signals handler — a thin forward to the KB
- * (textual include for the line cap). */
-
 int handle_kb_search(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;
