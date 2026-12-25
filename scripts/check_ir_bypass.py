@@ -250,7 +250,7 @@ PYTHON_HISTORY_FIELD = re.compile('(?P<quote>["\'])' +
 # These consumers have completed their history/algorithm cutover. Provider
 # adapters are intentionally outside this set; newly migrated consumers join it.
 CANONICAL_FILES = DISCORD_MODEL_FILES | {
-    "src/posix/agent_runtime.c", "src/posix/server_compute.c", "src/server/session/session_compact.c",
+    "src/server/agent/posix_agent_runtime.c", "src/server/compute/server_compute_stream.c", "src/server/session/session_compact.c",
     "src/server/router_advise.c", "src/server/compute/server_compute.c",
     "src/server/aux_router.c", "src/server/scheduling/server_cron.c",
     "src/modules/roundtable/delegate_ensemble.c", "src/modules/roundtable/ensemble_request.c",
@@ -266,7 +266,7 @@ CANONICAL_HOOK_FILES = {"src/cmd_hooks.c", "src/server/server_hooks.c"}
 # These call sites consume the tool/receipt owner's semantic outcome. The other
 # native output/compatibility boundaries are not declared globally migrated.
 CLASSIFIED_DISPATCH_FILES = {
-    "src/posix/agent_runtime.c", "src/server/scripting/script_rpc.c",
+    "src/server/agent/posix_agent_runtime.c", "src/server/scripting/script_rpc.c",
     "src/server/compute/server_compute_async.c", "src/server/scripting/script_tool_execution.c",
 }
 # Business JSON is allowed after canonical terminal admission. These model
@@ -375,7 +375,7 @@ def findings(root: Path) -> list[dict]:
             if rule == "gateway-display-conversation" and not relative.startswith("src/gateway/"):
                 continue
             if rule == "public-context-reset" and relative not in {
-                    "src/posix/server_compute.c", "src/server/server_agent.c"}:
+                    "src/server/compute/server_compute_stream.c", "src/server/server_agent.c"}:
                 continue
             if rule == "first-party-text-message" and relative not in {
                     "src/cli/cli_chat_stream.c", "src/cli/cli_v1_routes.c",
@@ -395,7 +395,7 @@ def findings(root: Path) -> list[dict]:
             if rule == "model-command-bypass" and relative not in CANONICAL_MODEL_FILES:
                 continue
             if rule == "legacy-transcript-write" and relative not in {
-                    "src/server/auth/server_auth.c", "src/posix/server_compute.c"}:
+                    "src/server/auth/server_auth.c", "src/server/compute/server_compute_stream.c"}:
                 continue
             if rule == "legacy-session-search" and relative not in {
                     "src/server/session/session_search_tool.c",
@@ -414,7 +414,7 @@ def findings(root: Path) -> list[dict]:
                 continue
             if rule == "dead-tool-builder-abi" and relative != "src/modules/delegates/include/aimee/delegates/delegate_driver.h" and not relative.startswith("src/modules/delegates/"):
                 continue
-            if rule == "native-tool-reparse" and relative not in {"src/server/agent/agent_bridge.c", "src/server/agent/agent_tools.c", "src/posix/agent_runtime.c", "src/server/native/server_native_execution.c"}:
+            if rule == "native-tool-reparse" and relative not in {"src/server/agent/agent_bridge.c", "src/server/agent/agent_tools.c", "src/server/agent/posix_agent_runtime.c", "src/server/native/server_native_execution.c"}:
                 continue
             if rule == "post-render-profile" and relative != "src/server/agent/agent_request_build.c":
                 continue

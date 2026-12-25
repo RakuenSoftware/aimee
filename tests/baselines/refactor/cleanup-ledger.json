@@ -990,7 +990,7 @@
       },
       "fallbacks": [
         "No CMake target compiles the three gateway sources, which follows from CMakeLists.txt building only the aimee thin client plus the unit-test suite after the server, kb, gateway and webchat targets were removed for source-list drift; this is an intentional profile boundary rather than debt",
-        "CMake's aimee-agent library includes posix/agent_runtime.c, which calls gateway_delegate symbols that no CMake target compiles, so that archive is not self-contained with respect to gateway symbols; green CI shows no currently registered CTest binary pulls that object in a way that leaves the gateway symbols unresolved, and the inference was not reproduced locally because cmake was unavailable",
+        "CMake's aimee-agent library includes server/agent/posix_agent_runtime.c, which calls gateway_delegate symbols that no CMake target compiles, so that archive is not self-contained with respect to gateway symbols; green CI shows no currently registered CTest binary pulls that object in a way that leaves the gateway symbols unresolved, and the inference was not reproduced locally because cmake was unavailable",
         "CTest registers none of the three declared gateway tests, an audited condition consistent with the module being outside the thin-client profile though not derivable from it, since CMake owns a unit-test suite of its own",
         "gateway_policy_is_denied_tool has no tracked-tree caller outside the focused test and remains a privatization or deletion candidate pending an API compatibility decision",
         "src/tests/test_anthropic_http.c defines its own gateway_policy_pin_model stub, so that binary does not exercise the module implementation",
@@ -1001,7 +1001,7 @@
         "status": "none",
         "rationale": "The slice changes ownership metadata, validation coverage, documentation, and cleanup accounting only, not shipped production code.",
         "rejected_simpler_alternative": "Filesystem enumeration alone would hide the intentional CMake profile boundary, would confuse the identically named src/gateway delivery binary and its test-name prefix with this module, and would not separate the profile boundary from the latent aimee-agent dependency-closure gap.",
-        "revisit": "Decide the aimee-agent dependency closure if a CMake-built consumer ever pulls posix/agent_runtime.c, then resolve gateway_policy_is_denied_tool and assign an owner to src/gateway in a later layer-ownership slice."
+        "revisit": "Decide the aimee-agent dependency closure if a CMake-built consumer ever pulls server/agent/posix_agent_runtime.c, then resolve gateway_policy_is_denied_tool and assign an owner to src/gateway in a later layer-ownership slice."
       },
       "consumers": [
         "server Anthropic and OpenAI ingress",

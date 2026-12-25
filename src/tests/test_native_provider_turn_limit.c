@@ -1,6 +1,6 @@
 /* Exercise the actual adapter configuration path, not a duplicate cap reducer.
  * Only the host/OS boundary is substituted; no SDK/provider can be started. */
-#include "../posix/agent_runtime.c"
+#include "../server/agent/posix_agent_runtime.c"
 #include <assert.h>
 
 extern int native_limit_test_tls;

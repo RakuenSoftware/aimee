@@ -41,7 +41,7 @@ export const RESTART_KEYS = new Set<string>([
  *    curator from the live stage registry.
  *  - provider / claude_model / openai_*: owned by the Models tab. The openai_*
  *    trio only feeds the legacy fallback agent that chat_agent_add_legacy_openai
- *    (src/posix/server_compute.c) synthesizes when the roster has no match;
+ *    (src/server/compute/server_compute_stream.c) synthesizes when the roster has no match;
  *    PrimaryChooser is the supported way to set a primary.
  *  - default_persona: the Chat tab sets it per session and the Personas tab
  *    manages the roster; it already defaults to engineer.

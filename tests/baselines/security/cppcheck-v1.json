@@ -57,7 +57,7 @@
     {"id": "objectIndex", "file": "peer_client/peer_client.c", "max_count": 12},
     {"id": "memleak", "file": "persona.c", "max_count": 1},
     {"id": "nullPointerRedundantCheck", "file": "persona.c", "max_count": 1},
-    {"id": "memleak", "file": "posix/server_compute.c", "max_count": 1},
+    {"id": "memleak", "file": "server/compute/server_compute_stream.c", "max_count": 1},
     {"id": "nullPointerRedundantCheck", "file": "server/agent/agent_bridge.c", "max_count": 3},
     {"id": "legacyUninitvar", "file": "server/agent_runtime.c", "max_count": 1},
     {"id": "invalidPointerCast", "file": "server/server_agent.c", "max_count": 2},

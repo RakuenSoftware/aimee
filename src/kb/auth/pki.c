@@ -4,8 +4,8 @@
  * Self-signed CA + client-cert issuance + sha256 CA fingerprint + full X509
  * chain verification, all over PEM strings. RSA-2048, SHA-256 signatures. */
 #include "kb_pki.h"
-#include "../modules/vault/vault_server_key.h"
-#include "../modules/vault/vault_crypto.h"
+#include "../../modules/vault/vault_server_key.h"
+#include "../../modules/vault/vault_crypto.h"
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>

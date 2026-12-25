@@ -18,7 +18,7 @@ from pathlib import Path
 
 
 ALLOWED_TRANSPORT_SHIMS = {
-    "posix/agent_bridge.o",
+    "server/agent/posix_agent_bridge.o",
 }
 
 ALLOWED_AGENT_NAMED_SOURCES = {
@@ -275,7 +275,7 @@ def plant_test() -> int:
             "KB_CORE_SRCS = util.c\n"
             "KB_STORE_SRCS = kb_store/kb_store_init.c\n"
             "KB_STORE_PG_SRCS = kb_store/db_postgres.c\n"
-            "KB_PLATFORM_OBJS = build/obj/posix/agent_bridge.o build/obj/delegate_driver.o\n"
+            "KB_PLATFORM_OBJS = build/obj/server/agent/posix_agent_bridge.o build/obj/delegate_driver.o\n"
             "L_KB = -lsqlite3 -lpq -lm\n",
             encoding="utf-8",
         )

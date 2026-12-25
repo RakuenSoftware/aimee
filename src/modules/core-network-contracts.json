@@ -13,7 +13,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/agent_bridge.c",
+          "path": "src/server/agent/posix_agent_bridge.c",
           "count": 12
         }
       ]
@@ -141,7 +141,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/web_egress.c",
+          "path": "src/server/web_search/web_egress.c",
           "count": 1
         }
       ]

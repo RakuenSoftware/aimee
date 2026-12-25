@@ -1,4 +1,4 @@
-#include "kb_tenancy_cli.h"
+#include "../kb_tenancy_cli.h"
 
 #include "cJSON.h"
 #include "project.h"

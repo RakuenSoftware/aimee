@@ -118,7 +118,7 @@ func (stageDeadlineAgents) Delegate(ctx context.Context, request DelegateRequest
 }
 
 // budgetExhaustedAgents reproduces the diagnostic the C runtime emits when the
-// delegate's OWN tool-loop budget ends the loop first (src/posix/agent_runtime.c).
+// delegate's OWN tool-loop budget ends the loop first (src/server/agent/posix_agent_runtime.c).
 type budgetExhaustedAgents struct{}
 
 func (budgetExhaustedAgents) Delegate(ctx context.Context, request DelegateRequest) (DelegateResult, error) {

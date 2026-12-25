@@ -1,6 +1,6 @@
 /* Exercise the shipping buffered reader over real sockets, including binary
  * payloads that cannot be checked through the legacy NUL-terminated API. */
-#include "../posix/agent_bridge.c"
+#include "../server/agent/posix_agent_bridge.c"
 #include <assert.h>
 
 static void response(const char *name, const void *wire, size_t wire_length, int expected_status,

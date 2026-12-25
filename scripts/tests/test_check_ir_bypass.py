@@ -138,7 +138,7 @@ text = 'ordinary \"quoted\" data'
             path.unlink()
 
     def test_public_admission_cannot_erase_context_before_classifying(self):
-        for relative in ("src/posix/server_compute.c", "src/server/server_agent.c"):
+        for relative in ("src/server/compute/server_compute_stream.c", "src/server/server_agent.c"):
             for code in ('memset(&input.blocks[i].context, 0, sizeof(input.blocks[i].context));',
                          'message->blocks[0].context = (aimee_context_meta_t){0};'):
                 path = self.source(relative, code)
@@ -440,7 +440,7 @@ text = 'ordinary \"quoted\" data'
             checker.check(self.root)
 
     def test_chat_workers_cannot_restore_provider_transcript_writer(self):
-        for relative in ("src/posix/server_compute.c",):
+        for relative in ("src/server/compute/server_compute_stream.c",):
             with self.subTest(relative=relative):
                 path = self.source(relative, "db1_primary_session_save(session, agent, provider, json);")
                 with self.assertRaisesRegex(ValueError, "legacy-transcript-write"):
@@ -448,7 +448,7 @@ text = 'ordinary \"quoted\" data'
                 path.unlink()
 
     def test_chat_worker_cannot_rebuild_native_wire_history(self):
-        self.source("src/posix/server_compute.c", 'read(history, "tool_calls");')
+        self.source("src/server/compute/server_compute_stream.c", 'read(history, "tool_calls");')
         with self.assertRaisesRegex(ValueError, "native-history-field"):
             checker.check(self.root)
 
@@ -519,7 +519,7 @@ text = 'ordinary \"quoted\" data'
                 path.unlink()
 
     def test_migrated_dispatch_consumers_require_owner_status(self):
-        for relative in ("src/posix/agent_runtime.c", "src/server/compute/server_compute_async.c",
+        for relative in ("src/server/agent/posix_agent_runtime.c", "src/server/compute/server_compute_async.c",
                          "src/server/scripting/script_rpc.c", "src/server/scripting/script_tool_execution.c",
                          "src/server/native/server_native_runtime.c",
                          "src/other_module/new_consumer.c"):
@@ -532,10 +532,10 @@ text = 'ordinary \"quoted\" data'
         checker.check(self.root)
 
     def test_canonical_dispatch_cannot_recoerce_against_cached_schema(self):
-        self.source("src/posix/agent_runtime.c", 'dispatch_tool_call_ctx_status(name, args, timeout, &failed);')
+        self.source("src/server/agent/posix_agent_runtime.c", 'dispatch_tool_call_ctx_status(name, args, timeout, &failed);')
         with self.assertRaisesRegex(ValueError, "canonical-dispatch-cache"):
             checker.check(self.root)
-        self.source("src/posix/agent_runtime.c", 'dispatch_tool_call_ir_ctx_status(admitted, args, timeout, &failed);')
+        self.source("src/server/agent/posix_agent_runtime.c", 'dispatch_tool_call_ir_ctx_status(admitted, args, timeout, &failed);')
         checker.check(self.root)
 
     def test_plain_hooks_cannot_rebuild_original_user_text(self):
@@ -570,12 +570,12 @@ text = 'ordinary \"quoted\" data'
             checker.check(self.root)
 
     def test_model_consumers_cannot_reuse_read_only_context_text_views(self):
-        for relative in ("src/posix/agent_runtime.c", "src/server/native/server_native_execution.c", "src/another_model.c"):
+        for relative in ("src/server/agent/posix_agent_runtime.c", "src/server/native/server_native_execution.c", "src/another_model.c"):
             path = self.source(relative, 'agent_build_exec_context_checked(agent, network, role, prompt, 0, error, size);')
             with self.assertRaisesRegex(ValueError, "untyped-exec-context"):
                 checker.check(self.root)
             path.unlink()
-        self.source("src/posix/agent_runtime.c", 'agent_build_exec_context_ir_checked(agent, network, role, prompt, 0, &context, error, size);')
+        self.source("src/server/agent/posix_agent_runtime.c", 'agent_build_exec_context_ir_checked(agent, network, role, prompt, 0, &context, error, size);')
         checker.check(self.root)
 
     def test_internal_steer_contract_cannot_revert_to_text(self):
@@ -618,11 +618,11 @@ text = 'ordinary \"quoted\" data'
 
     def test_canonical_execution_cannot_reload_native_schema_authority(self):
         for name in ("tool_validate", "kb_client_tool_registry_lookup"):
-            path = self.source("src/posix/agent_runtime.c", name + '(name, args);')
+            path = self.source("src/server/agent/posix_agent_runtime.c", name + '(name, args);')
             with self.assertRaisesRegex(ValueError, "retired-api|native-schema-lookup"):
                 checker.check(self.root)
             path.unlink()
-        self.source("src/posix/agent_runtime.c", "tool_validate_ir(admitted, args, error, capacity);")
+        self.source("src/server/agent/posix_agent_runtime.c", "tool_validate_ir(admitted, args, error, capacity);")
         self.source("src/server/agent/agent_policy.c", "kb_client_tool_registry_lookup(name, enabled);")
         checker.check(self.root)
 
