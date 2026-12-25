@@ -1,9 +1,10 @@
-package families
+package lifecycle
 
 import (
 	"context"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // The engine's view of the work-item tree: what it can see, what it may resume,
@@ -30,7 +31,7 @@ const (
 	opWFELatestStageRetryDetail    uint32 = 68
 )
 
-// treeCTE is the subtree of a run, the run included.
+// TreeCTE is the subtree of a run, the run included.
 //
 // UNION, not UNION ALL, and no depth column. The C used UNION ALL with no
 // termination at all: parent_id had no cycle prevention on write, so one bad
@@ -40,7 +41,7 @@ const (
 // rows, and on a cycle these ids repeat exactly. Carrying a depth to bound it
 // instead would make every row distinct, defeat the dedup, and turn a three-row
 // answer into sixty-five identical ones -- terminating, but wrong.
-const treeCTE = `WITH RECURSIVE tree(id) AS (
+const TreeCTE = `WITH RECURSIVE tree(id) AS (
         SELECT $1::text
         UNION
         SELECT child.work_item_id
@@ -48,10 +49,10 @@ const treeCTE = `WITH RECURSIVE tree(id) AS (
           JOIN tree parent ON child.parent_id = parent.id
     ) `
 
-// orphanCTE finds active runs whose parent has already reached a terminal state,
+// OrphanCTE finds active runs whose parent has already reached a terminal state,
 // and their active descendants. Seeded from the children rather than a root:
 // this is a sweep looking for orphans anywhere, not a walk from somewhere known.
-const orphanCTE = `WITH RECURSIVE orphan(id) AS (
+const OrphanCTE = `WITH RECURSIVE orphan(id) AS (
         SELECT child.work_item_id
           FROM lifecycle_work_item child
           JOIN lifecycle_work_item parent ON parent.work_item_id = child.parent_id
@@ -98,7 +99,7 @@ const (
 	                                              WHERE work_item_id = $1
 	                                                AND kind IN ('advance', 'loop', 'create')), 0)`
 
-	wfeDescendantIDsSQL = treeCTE + `SELECT id FROM tree ORDER BY id LIMIT $2`
+	wfeDescendantIDsSQL = TreeCTE + `SELECT id FROM tree ORDER BY id LIMIT $2`
 
 	// The window is a bound interval; the C spliced the seconds into the text.
 	wfeResumeTransientSQL = `UPDATE lifecycle_work_item
@@ -197,7 +198,7 @@ const (
 	//                    holding a reservation it can no longer spend. The
 	//                    completed item is the exception: its invocation is over,
 	//                    which is why we are here.
-	wfeParkBudgetTreeSQL = treeCTE + `UPDATE lifecycle_work_item
+	wfeParkBudgetTreeSQL = TreeCTE + `UPDATE lifecycle_work_item
 	                                     SET pause_reason = 'budget_cap',
 	                                         paused_state = current_stage, updated_at = now()
 	                                   WHERE state = 'active' AND pause_reason = ''
@@ -211,7 +212,7 @@ func countSince(ctx context.Context, q store.Queryer, workItemID, stage string,
 	if workItemID == "" {
 		return store.StatusInvalid, nil, nil
 	}
-	return scalar(ctx, q, wfeSinceProgressSQL, workItemID, stage, capacity)
+	return famutil.Scalar(ctx, q, wfeSinceProgressSQL, workItemID, stage, capacity)
 }
 
 func wfeChildrenList(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -219,11 +220,11 @@ func wfeChildrenList(ctx context.Context, q store.Queryer, f []string) (uint32, 
 	if !ok || max <= 0 || max > lifecycleListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return collectStrings(ctx, q, wfeChildrenListSQL, f[0], max)
+	return famutil.CollectStrings(ctx, q, wfeChildrenListSQL, f[0], max)
 }
 
 func wfeActiveRootCount(ctx context.Context, q store.Queryer, _ []string) (uint32, []string, error) {
-	return scalar(ctx, q, wfeActiveRootCountSQL)
+	return famutil.Scalar(ctx, q, wfeActiveRootCountSQL)
 }
 
 func wfeIDByGitProposal(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -237,14 +238,14 @@ func wfeExecutedTurnCount(ctx context.Context, q store.Queryer, f []string) (uin
 	if f[0] == "" {
 		return store.StatusInvalid, nil, nil
 	}
-	return scalar(ctx, q, wfeExecutedTurnCountSQL, f[0])
+	return famutil.Scalar(ctx, q, wfeExecutedTurnCountSQL, f[0])
 }
 
 func wfeStageLoopCount(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
 	if f[0] == "" {
 		return store.StatusInvalid, nil, nil
 	}
-	return scalar(ctx, q, wfeStageLoopCountSQL, f[0], f[1])
+	return famutil.Scalar(ctx, q, wfeStageLoopCountSQL, f[0], f[1])
 }
 
 func wfeRunnerFailuresSince(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -260,29 +261,10 @@ func wfeDescendantIDs(ctx context.Context, q store.Queryer, f []string) (uint32,
 	if f[0] == "" || !ok || max <= 0 || max > lifecycleListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return collectStrings(ctx, q, wfeDescendantIDsSQL, f[0], max)
+	return famutil.CollectStrings(ctx, q, wfeDescendantIDsSQL, f[0], max)
 }
 
 // collectStrings runs a query returning one text column and flattens it.
-func collectStrings(ctx context.Context, q store.Queryer, sql string, args ...any) (uint32, []string, error) {
-	rows, err := q.Query(ctx, sql, args...)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer rows.Close()
-	var cells []string
-	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
-			return 0, nil, err
-		}
-		cells = append(cells, value)
-	}
-	if err := rows.Err(); err != nil {
-		return 0, nil, err
-	}
-	return store.StatusOK, cells, nil
-}
 
 // affected runs a sweep and answers with how many rows it moved.
 func affected(ctx context.Context, q store.Queryer, sql string, args ...any) (uint32, []string, error) {
@@ -420,7 +402,7 @@ func wfeStopTree(ctx context.Context, db store.DB, f []string) (uint32, []string
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	ids, err := endActiveSet(ctx, tx, treeCTE, "tree", "operator_stop", f[0])
+	ids, err := endActiveSet(ctx, tx, TreeCTE, "tree", "operator_stop", f[0])
 	if err != nil {
 		return 0, nil, err
 	}
@@ -445,7 +427,7 @@ func wfeReconcileOrphans(ctx context.Context, db store.DB, f []string) (uint32, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	ids, err := endActiveSet(ctx, tx, orphanCTE, "orphan", "ancestor_terminal")
+	ids, err := endActiveSet(ctx, tx, OrphanCTE, "orphan", "ancestor_terminal")
 	if err != nil {
 		return 0, nil, err
 	}
@@ -498,13 +480,13 @@ func wfeDeleteTree(ctx context.Context, q store.Queryer, f []string) (uint32, []
 		"wfe_frozen_create", "wfe_convergence", "lifecycle_stage_attempt", "lifecycle_event",
 	} {
 		if _, err := q.Exec(ctx,
-			treeCTE+`DELETE FROM `+table+` WHERE work_item_id IN (SELECT id FROM tree)`,
+			TreeCTE+`DELETE FROM `+table+` WHERE work_item_id IN (SELECT id FROM tree)`,
 			f[0]); err != nil {
 			return 0, nil, err
 		}
 	}
 	if _, err := q.Exec(ctx,
-		treeCTE+`DELETE FROM lifecycle_work_item WHERE work_item_id IN (SELECT id FROM tree)`,
+		TreeCTE+`DELETE FROM lifecycle_work_item WHERE work_item_id IN (SELECT id FROM tree)`,
 		f[0]); err != nil {
 		return 0, nil, err
 	}

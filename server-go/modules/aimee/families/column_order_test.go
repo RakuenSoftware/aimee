@@ -1,6 +1,11 @@
 package families
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/ensemble"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
+)
 
 // A reply's cells must arrive in the catalog's ORDER, not merely its count.
 //
@@ -27,14 +32,14 @@ import "testing"
 // TestEveryColumnListIsOrderChecked below.
 func columnOrder() map[string][]col {
 	return map[string][]col{
-		"work_item_get":                 workItemCols,
+		"work_item_get":                 lifecycle.WorkItemCols,
 		"agent_job_get":                 agentJobCols,
 		"agent_log_entry_list":          agentLogCols,
-		"roundtable_run_get":            runCols,
-		"roundtable_pass_get":           passCols,
-		"roundtable_attempt_get_by_run": attemptCols,
-		"roundtable_gate_get":           gateCols,
-		"lifecycle_event_list":          lifecycleEventCols,
+		"roundtable_run_get":            ensemble.RunCols,
+		"roundtable_pass_get":           ensemble.PassCols,
+		"roundtable_attempt_get_by_run": ensemble.AttemptCols,
+		"roundtable_gate_get":           ensemble.GateCols,
+		"lifecycle_event_list":          lifecycle.LifecycleEventCols,
 	}
 }
 
@@ -79,13 +84,13 @@ func TestReplyColumnsAreInTheCatalogsOrder(t *testing.T) {
 		checked++
 		alias := columnAlias()[opName]
 		for i := range cols {
-			expect := cols[i].name
+			expect := cols[i].Name
 			if a, ok := alias[i]; ok {
 				expect = a
 			}
 			if expect != want[i].Name {
 				t.Errorf("%s cell %d is %q, the catalog puts %q there",
-					opName, i, cols[i].name, want[i].Name)
+					opName, i, cols[i].Name, want[i].Name)
 			}
 		}
 	}
@@ -102,8 +107,8 @@ func TestEveryColumnListIsOrderChecked(t *testing.T) {
 	t.Parallel()
 	// Every []col in the package, whether or not it maps to one operation.
 	all := [][]col{
-		workItemCols, lifecycleEventCols, agentJobCols, agentLogCols,
-		runCols, passCols, attemptCols, gateCols,
+		lifecycle.WorkItemCols, lifecycle.LifecycleEventCols, agentJobCols, agentLogCols,
+		ensemble.RunCols, ensemble.PassCols, ensemble.AttemptCols, ensemble.GateCols,
 	}
 	const known = 8
 	if len(all) != known {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/lifecycle"
 )
 
 // The catalog is the contract. This checks the served families against it
@@ -311,12 +312,12 @@ func TestEveryRecursiveWalkTerminatesTheRightWay(t *testing.T) {
 		sql     string
 		byDepth bool
 	}{
-		{"work-item subtree", treeCTE, false},
-		{"orphan sweep", orphanCTE, false},
-		{"budget root climb", budgetRootSQL, false},
-		{"tree availability", treeAvailabilitySQL, false},
-		{"tree spend", treeSpentSQL, false},
-		{"tree spend except one", treeSpentExceptSQL, false},
+		{"work-item subtree", lifecycle.TreeCTE, false},
+		{"orphan sweep", lifecycle.OrphanCTE, false},
+		{"budget root climb", lifecycle.BudgetRootSQL, false},
+		{"tree availability", lifecycle.TreeAvailabilitySQL, false},
+		{"tree spend", lifecycle.TreeSpentSQL, false},
+		{"tree spend except one", lifecycle.TreeSpentExceptSQL, false},
 		{"delegation descendants", spawnCountDescendantsSQL, true},
 		{"delegation ancestors", spawnFindRootSQL, true},
 		{"delegation cancel subtree", spawnCancelRecursiveSQL, true},

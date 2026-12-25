@@ -1,4 +1,4 @@
-package families
+package lifecycle
 
 import (
 	"context"
@@ -45,13 +45,13 @@ var reservationHeld = []string{reservationReserved, reservationActual, reservati
 var reservationReplaceable = []string{reservationReserved, reservationUnresolved}
 
 const (
-	// budgetRootSQL climbs to the root of the tree, taking its cap.
+	// BudgetRootSQL climbs to the root of the tree, taking its cap.
 	//
 	// UNION rather than UNION ALL, and NO depth column. A recursive CTE stops
 	// when an iteration yields no new rows; on a cycle these rows repeat
 	// exactly, so the dedup is what terminates it. Carrying a depth would make
 	// every row distinct and defeat the very mechanism that stops the walk.
-	budgetRootSQL = `WITH RECURSIVE ancestors(id, parent_id, max_usd) AS (
+	BudgetRootSQL = `WITH RECURSIVE ancestors(id, parent_id, max_usd) AS (
 	        SELECT work_item_id, parent_id, work_item_max_cost_usd
 	          FROM lifecycle_work_item WHERE work_item_id = $1
 	        UNION
@@ -72,8 +72,8 @@ const (
 	// rather than failing, so the retry loop is gone.
 	lockRootSQL = `SELECT 1 FROM lifecycle_work_item WHERE work_item_id = $1 FOR UPDATE`
 
-	// treeAvailabilitySQL is what a fair share is computed from.
-	treeAvailabilitySQL = `WITH RECURSIVE tree(id) AS (
+	// TreeAvailabilitySQL is what a fair share is computed from.
+	TreeAvailabilitySQL = `WITH RECURSIVE tree(id) AS (
 	        SELECT $1::text
 	        UNION
 	        SELECT child.work_item_id
@@ -87,7 +87,7 @@ const (
 	      FROM lifecycle_work_item
 	     WHERE work_item_id IN (SELECT id FROM tree)`
 
-	treeSpentSQL = `WITH RECURSIVE tree(id) AS (
+	TreeSpentSQL = `WITH RECURSIVE tree(id) AS (
 	        SELECT $1::text
 	        UNION
 	        SELECT w.work_item_id
@@ -96,9 +96,9 @@ const (
 	    SELECT coalesce(sum(cum_cost_usd), 0)
 	      FROM lifecycle_work_item WHERE work_item_id IN (SELECT id FROM tree)`
 
-	// treeSpentExceptSQL is the reconcile's view: everything the tree has spent,
+	// TreeSpentExceptSQL is the reconcile's view: everything the tree has spent,
 	// plus everything OTHER items have outstanding.
-	treeSpentExceptSQL = `WITH RECURSIVE tree(id) AS (
+	TreeSpentExceptSQL = `WITH RECURSIVE tree(id) AS (
 	        SELECT $1::text
 	        UNION
 	        SELECT child.work_item_id
@@ -193,7 +193,7 @@ func budgetReply(rootID string, maxUSD, amount float64, allowed, busy, replayOnl
 func budgetRoot(ctx context.Context, q store.Queryer, workItemID string) (string, float64, error) {
 	var rootID string
 	var maxUSD float64
-	err := q.QueryRow(ctx, budgetRootSQL, workItemID).Scan(&rootID, &maxUSD)
+	err := q.QueryRow(ctx, BudgetRootSQL, workItemID).Scan(&rootID, &maxUSD)
 	return rootID, maxUSD, err
 }
 
@@ -273,7 +273,7 @@ func wfeBudgetReserve(ctx context.Context, db store.DB, f []string) (uint32, []s
 
 	var spent, outstanding float64
 	var runnable int64
-	if err := tx.QueryRow(ctx, treeAvailabilitySQL, rootID).
+	if err := tx.QueryRow(ctx, TreeAvailabilitySQL, rootID).
 		Scan(&spent, &outstanding, &runnable); err != nil {
 		return 0, nil, err
 	}
@@ -394,7 +394,7 @@ func wfeBudgetTotals(ctx context.Context, q store.Queryer, f []string) (uint32, 
 		return 0, nil, err
 	}
 	var spent float64
-	if err := q.QueryRow(ctx, treeSpentSQL, rootID).Scan(&spent); err != nil {
+	if err := q.QueryRow(ctx, TreeSpentSQL, rootID).Scan(&spent); err != nil {
 		return 0, nil, err
 	}
 	return store.StatusOK, []string{
@@ -490,7 +490,7 @@ func wfeBudgetReconcile(ctx context.Context, db store.DB, f []string) (uint32, [
 	allowed := true
 	if maxUSD > 0 {
 		var spent, otherReserved float64
-		if err := tx.QueryRow(ctx, treeSpentExceptSQL, rootID, workItemID).
+		if err := tx.QueryRow(ctx, TreeSpentExceptSQL, rootID, workItemID).
 			Scan(&spent, &otherReserved); err != nil {
 			return 0, nil, err
 		}

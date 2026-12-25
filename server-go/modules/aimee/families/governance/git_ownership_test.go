@@ -1,4 +1,4 @@
-package families
+package governance
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 
 	wire "github.com/JBailes/aimee/server-go/aimee"
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -96,8 +97,8 @@ func TestLikePrefixMatchesLiterallyNotAsAPattern(t *testing.T) {
 		{"_", `\_%`},
 		{`%_\`, `\%\_\\%`},
 	} {
-		if got := likePrefix(test.in); got != test.want {
-			t.Fatalf("likePrefix(%q) = %q, want %q", test.in, got, test.want)
+		if got := famutil.LikePrefix(test.in); got != test.want {
+			t.Fatalf("famutil.LikePrefix(%q) = %q, want %q", test.in, got, test.want)
 		}
 	}
 }
@@ -114,15 +115,15 @@ func TestLikeContainsWrapsAndEscapes(t *testing.T) {
 		{`back\slash`, `%back\\slash%`},
 		{"%", `%\%%`},
 	} {
-		if got := likeContains(test.in); got != test.want {
-			t.Fatalf("likeContains(%q) = %q, want %q", test.in, got, test.want)
+		if got := famutil.LikeContains(test.in); got != test.want {
+			t.Fatalf("famutil.LikeContains(%q) = %q, want %q", test.in, got, test.want)
 		}
 	}
 	// Without the wrapping, ILIKE on a bare word is an exact comparison and a
 	// search for it finds nothing.
-	got := likeContains("deploy")
+	got := famutil.LikeContains("deploy")
 	if got[0] != '%' || got[len(got)-1] != '%' {
-		t.Fatalf("likeContains(\"deploy\") = %q, which is not a substring pattern", got)
+		t.Fatalf("famutil.LikeContains(\"deploy\") = %q, which is not a substring pattern", got)
 	}
 }
 
@@ -132,8 +133,8 @@ func TestLikePrefixEscapesTheBackslashFirst(t *testing.T) {
 	t.Parallel()
 	// If the order were wrong this would come back as `100\\%%`: the backslash
 	// added for the % would itself have been doubled.
-	if got := likePrefix(`100\%`); got != `100\\\%%` {
-		t.Fatalf("likePrefix(`100\\%%`) = %q", got)
+	if got := famutil.LikePrefix(`100\%`); got != `100\\\%%` {
+		t.Fatalf("famutil.LikePrefix(`100\\%%`) = %q", got)
 	}
 }
 

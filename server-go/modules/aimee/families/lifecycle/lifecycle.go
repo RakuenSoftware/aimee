@@ -1,9 +1,10 @@
-package families
+package lifecycle
 
 import (
 	"context"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // The lifecycle family: the work-item tree, its audit events, and the per-stage
@@ -75,25 +76,25 @@ var reapableParkReasons = []string{
 	"stuck", "wall_cap_exceeded", "turn_cap_exceeded", "budget_exceeded",
 }
 
-// workItemCols is the twenty-two-cell row a work-item read answers with, in the
+// WorkItemCols is the twenty-two-cell row a work-item read answers with, in the
 // order the C's WI_COLS macro fixed.
-var workItemCols = []col{
-	text("work_item_id", false), text("repo", false), text("proposal_path", false),
-	text("workflow_name", false), text("workflow_version", false), text("current_stage", false),
-	text("state", false), text("mode", false), text("pause_reason", false),
-	text("paused_state", false), text("content_hash", false), text("pr_ref", false),
-	text("worktree", false), text("submitter", false), text("parent_id", false),
-	real_("cum_cost_usd", false), real_("work_item_max_cost_usd", false),
-	num("override_count", false), real_("reserved_cost_usd", false),
-	text("reservation_state", false),
-	text("source_path", false), {name: "updated_at", kind: kStamp},
+var WorkItemCols = []famutil.Col{
+	famutil.Text("work_item_id", false), famutil.Text("repo", false), famutil.Text("proposal_path", false),
+	famutil.Text("workflow_name", false), famutil.Text("workflow_version", false), famutil.Text("current_stage", false),
+	famutil.Text("state", false), famutil.Text("mode", false), famutil.Text("pause_reason", false),
+	famutil.Text("paused_state", false), famutil.Text("content_hash", false), famutil.Text("pr_ref", false),
+	famutil.Text("worktree", false), famutil.Text("submitter", false), famutil.Text("parent_id", false),
+	famutil.Real("cum_cost_usd", false), famutil.Real("work_item_max_cost_usd", false),
+	famutil.Num("override_count", false), famutil.Real("reserved_cost_usd", false),
+	famutil.Text("reservation_state", false),
+	famutil.Text("source_path", false), {Name: "updated_at", Kind: famutil.KStamp},
 }
 
-// lifecycleEventCols is the eight-cell audit row.
-var lifecycleEventCols = []col{
-	num("id", false), text("stage", false), text("kind", false), text("actor", false),
-	text("detail", false), text("content_hash", false), real_("cost_usd", false),
-	{name: "created_at", kind: kStamp},
+// LifecycleEventCols is the eight-cell audit row.
+var LifecycleEventCols = []famutil.Col{
+	famutil.Num("id", false), famutil.Text("stage", false), famutil.Text("kind", false), famutil.Text("actor", false),
+	famutil.Text("detail", false), famutil.Text("content_hash", false), famutil.Real("cost_usd", false),
+	{Name: "created_at", Kind: famutil.KStamp},
 }
 
 const (
@@ -258,9 +259,9 @@ func workItemGet(ctx context.Context, q store.Queryer, f []string) (uint32, []st
 	if f[0] == "" {
 		return store.StatusInvalid, nil, nil
 	}
-	return readOne(ctx, q,
-		`SELECT `+selectList(workItemCols)+` FROM lifecycle_work_item WHERE work_item_id = $1`,
-		workItemCols, f[0])
+	return famutil.ReadOne(ctx, q,
+		`SELECT `+famutil.SelectList(WorkItemCols)+` FROM lifecycle_work_item WHERE work_item_id = $1`,
+		WorkItemCols, f[0])
 }
 
 func lookupID(ctx context.Context, q store.Queryer, sql string, args ...any) (uint32, []string, error) {
@@ -377,7 +378,7 @@ func workItemCountActive(ctx context.Context, q store.Queryer, f []string) (uint
 	if f[0] == "" {
 		return store.StatusInvalid, nil, nil
 	}
-	return scalar(ctx, q, countActiveBySubmitterSQL, f[0])
+	return famutil.Scalar(ctx, q, countActiveBySubmitterSQL, f[0])
 }
 
 func workItemCountRecent(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -385,7 +386,7 @@ func workItemCountRecent(ctx context.Context, q store.Queryer, f []string) (uint
 	if f[0] == "" || !ok || secs < 0 {
 		return store.StatusInvalid, nil, nil
 	}
-	return scalar(ctx, q, countRecentBySubmitterSQL, f[0], secs)
+	return famutil.Scalar(ctx, q, countRecentBySubmitterSQL, f[0], secs)
 }
 
 // workItemSubmitCapped is op 14: create a work item, but only within the
@@ -598,9 +599,9 @@ func workItemList(ctx context.Context, q store.Queryer, f []string) (uint32, []s
 	if !ok || max <= 0 || max > lifecycleListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return readMany(ctx, q,
-		`SELECT `+selectList(workItemCols)+` FROM lifecycle_work_item
-		  ORDER BY id DESC LIMIT $1`, workItemCols, max)
+	return famutil.ReadMany(ctx, q,
+		`SELECT `+famutil.SelectList(WorkItemCols)+` FROM lifecycle_work_item
+		  ORDER BY id DESC LIMIT $1`, WorkItemCols, max)
 }
 
 // workItemListLRU is op 26: staleness first.
@@ -613,9 +614,9 @@ func workItemListLRU(ctx context.Context, q store.Queryer, f []string) (uint32, 
 	if !ok || max <= 0 || max > lifecycleListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return readMany(ctx, q,
-		`SELECT `+selectList(workItemCols)+` FROM lifecycle_work_item
-		  ORDER BY updated_at ASC, work_item_id ASC LIMIT $1`, workItemCols, max)
+	return famutil.ReadMany(ctx, q,
+		`SELECT `+famutil.SelectList(WorkItemCols)+` FROM lifecycle_work_item
+		  ORDER BY updated_at ASC, work_item_id ASC LIMIT $1`, WorkItemCols, max)
 }
 
 func lifecycleEventAdd(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -631,10 +632,10 @@ func lifecycleEventList(ctx context.Context, q store.Queryer, f []string) (uint3
 	if f[0] == "" || !ok || max <= 0 || max > lifecycleListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return readMany(ctx, q,
-		`SELECT `+selectList(lifecycleEventCols)+` FROM lifecycle_event
+	return famutil.ReadMany(ctx, q,
+		`SELECT `+famutil.SelectList(LifecycleEventCols)+` FROM lifecycle_event
 		  WHERE work_item_id = $1 ORDER BY id ASC LIMIT $2`,
-		lifecycleEventCols, f[0], max)
+		LifecycleEventCols, f[0], max)
 }
 
 func stageAttemptInc(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {

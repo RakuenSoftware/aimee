@@ -1,4 +1,4 @@
-package families
+package governance
 
 import (
 	"context"

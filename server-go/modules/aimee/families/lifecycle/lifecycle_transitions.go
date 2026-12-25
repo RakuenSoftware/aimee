@@ -1,4 +1,4 @@
-package families
+package lifecycle
 
 import (
 	"context"
@@ -1010,10 +1010,10 @@ var Lifecycle = store.Family{
 		opWorkItemIncOverride:            {Name: "work_item_inc_override", Args: 1, Tx: true, Run: workItemIncOverride},
 		opWorkItemDelete:                 {Name: "work_item_delete", Args: 1, Tx: true, Run: workItemDelete},
 		opWorkItemReapStaleParks:         {Name: "work_item_reap_stale_parks", Args: 1, Tx: true, Run: workItemReapStaleParks},
-		opWorkItemList:                   {Name: "work_item_list", Cells: len(workItemCols), Args: 1, Run: workItemList},
-		opWorkItemListLRU:                {Name: "work_item_list_lru", Cells: len(workItemCols), Args: 1, Run: workItemListLRU},
+		opWorkItemList:                   {Name: "work_item_list", Cells: len(WorkItemCols), Args: 1, Run: workItemList},
+		opWorkItemListLRU:                {Name: "work_item_list_lru", Cells: len(WorkItemCols), Args: 1, Run: workItemListLRU},
 		opLifecycleEventAdd:              {Name: "lifecycle_event_add", Args: 7, Tx: true, Run: lifecycleEventAdd},
-		opLifecycleEventList:             {Name: "lifecycle_event_list", Cells: len(lifecycleEventCols), Args: 2, Run: lifecycleEventList},
+		opLifecycleEventList:             {Name: "lifecycle_event_list", Cells: len(LifecycleEventCols), Args: 2, Run: lifecycleEventList},
 		opStageAttemptInc:                {Name: "stage_attempt_inc", Args: 2, Tx: true, Run: stageAttemptInc},
 		opStageAttemptReset:              {Name: "stage_attempt_reset", Args: 2, Tx: true, Run: stageAttemptReset},
 		opStageAttemptGet:                {Name: "stage_attempt_get", Args: 2, Run: stageAttemptGet},

@@ -1,4 +1,4 @@
-package families
+package ensemble
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 
 	wire "github.com/JBailes/aimee/server-go/aimee"
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -42,10 +43,10 @@ const cGateCols = "id, pipeline_id, gate_no, verdict, reason, actor, pr_number, 
 	"expected_head_sha, merge_sha, merge_executor, merge_command, merge_output, " +
 	"merge_exit_code, resolved_at, created_at"
 
-func colNames(cols []col) []string {
+func colNames(cols []famutil.Col) []string {
 	out := make([]string, len(cols))
 	for i, c := range cols {
-		out[i] = c.name
+		out[i] = c.Name
 	}
 	return out
 }
@@ -54,14 +55,14 @@ func TestColumnListsMatchTheWireContract(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name  string
-		cols  []col
+		cols  []famutil.Col
 		want  string
 		width int
 	}{
-		{"run", runCols, cRunCols, 36},
-		{"pass", passCols, cPassCols, 33},
-		{"attempt", attemptCols, cAttemptCols, 22},
-		{"gate", gateCols, cGateCols, 15},
+		{"run", RunCols, cRunCols, 36},
+		{"pass", PassCols, cPassCols, 33},
+		{"attempt", AttemptCols, cAttemptCols, 22},
+		{"gate", GateCols, cGateCols, 15},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			want := strings.Split(test.want, ", ")
@@ -87,33 +88,33 @@ func TestUpdateWritesExactlyTheColumnsTheCDid(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name string
-		cols []col
+		cols []famutil.Col
 		want string
 	}{
-		{"run", runCols, "idea, state, phase, admission_class, schema_version, done_bar, " +
+		{"run", RunCols, "idea, state, phase, admission_class, schema_version, done_bar, " +
 			"brief, gate_digest, proposal_ref, proposal_origin_hash, diff_ref, " +
 			"diff_origin_hash, chunk_index_ref, repo_root, remote, base_branch, " +
 			"head_branch, workspace_id, workspace_provider, worktree_path, head_sha, " +
 			"base_sha, proposal_pr_number, proposal_pr_url, impl_pr_number, impl_pr_url, " +
 			"cost_scope, cost_source, cost_version, proposal_phase_cost_usd, " +
 			"impl_phase_cost_usd, total_cost_usd, accepted_question_count"},
-		{"pass", passCols, "status, artifact_hash, converged, envelope_valid, blocking_count, " +
+		{"pass", PassCols, "status, artifact_hash, converged, envelope_valid, blocking_count, " +
 			"suggestion_count, nit_count, open_questions, coverage_gaps, items_round, " +
 			"artifact_round, best_round, rounds_run, cost_usd, result_hash, is_chunked, " +
 			"chunk_total, chunk_done, synthesis_done, chunk_group, chunk_index, " +
 			"answered_count, chunk_offset, chunk_len, chunk_omitted, chunk_over_budget"},
-		{"attempt", attemptCols, "is_current, capture_status, terminal_status, parse_status, " +
+		{"attempt", AttemptCols, "is_current, capture_status, terminal_status, parse_status, " +
 			"envelope_valid, items_truncated, truncated, degraded, cost_capped, " +
 			"deadline_hit, cancelled, lost_result, result_hash, result_snapshot, " +
 			"cost_usd, cost_known, terminal_at"},
-		{"gate", gateCols, "verdict, reason, actor, pr_number, expected_head_sha, merge_sha, " +
+		{"gate", GateCols, "verdict, reason, actor, pr_number, expected_head_sha, merge_sha, " +
 			"merge_executor, merge_command, merge_output, merge_exit_code, resolved_at"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var got []string
 			for _, c := range test.cols {
-				if c.set {
-					got = append(got, c.name)
+				if c.Set {
+					got = append(got, c.Name)
 				}
 			}
 			want := strings.Split(test.want, ", ")
@@ -133,7 +134,7 @@ func TestUpdateWritesExactlyTheColumnsTheCDid(t *testing.T) {
 // the id must be the last one.
 func TestUpdateSQLNumbersItsPlaceholdersInArgumentOrder(t *testing.T) {
 	t.Parallel()
-	sql := updateSQL("t", gateCols, false)
+	sql := famutil.UpdateSQL("t", GateCols, false)
 	for i, name := range []string{"verdict", "reason", "actor", "pr_number"} {
 		want := name + " = $" + store.Itoa(i+1)
 		if !strings.Contains(sql, want) {
@@ -148,7 +149,7 @@ func TestUpdateSQLNumbersItsPlaceholdersInArgumentOrder(t *testing.T) {
 		t.Fatalf("gates have no updated_at: %s", sql)
 	}
 
-	sql = updateSQL("t", runCols, true)
+	sql = famutil.UpdateSQL("t", RunCols, true)
 	if !strings.Contains(sql, "updated_at = now()") {
 		t.Fatalf("the run update does not touch updated_at: %s", sql)
 	}
@@ -162,7 +163,7 @@ func TestUpdateSQLNumbersItsPlaceholdersInArgumentOrder(t *testing.T) {
 // round-trips.
 func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
 	t.Parallel()
-	fields := make([]string, len(gateCols))
+	fields := make([]string, len(GateCols))
 	fields[0] = "7"          // id, not written
 	fields[3] = "approved"   // verdict
 	fields[4] = "looks good" // reason
@@ -170,7 +171,7 @@ func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
 	fields[12] = "0"         // merge_exit_code
 	fields[13] = ""          // resolved_at, unset
 
-	args, ok := updateArgs(gateCols, fields)
+	args, ok := famutil.UpdateArgs(GateCols, fields)
 	if !ok {
 		t.Fatalf("updateArgs refused a valid row")
 	}
@@ -189,7 +190,7 @@ func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
 	}
 
 	fields[13] = "2026-08-22 09:00:00"
-	args, _ = updateArgs(gateCols, fields)
+	args, _ = famutil.UpdateArgs(GateCols, fields)
 	if args[10] != "2026-08-22 09:00:00" {
 		t.Fatalf("a set resolved_at bound as %#v", args[10])
 	}
@@ -197,9 +198,9 @@ func TestUpdateArgsReadsTheFieldAtEachColumnsIndex(t *testing.T) {
 
 func TestUpdateArgsRefusesAMalformedNumber(t *testing.T) {
 	t.Parallel()
-	fields := make([]string, len(gateCols))
+	fields := make([]string, len(GateCols))
 	fields[6] = "forty-two"
-	if _, ok := updateArgs(gateCols, fields); ok {
+	if _, ok := famutil.UpdateArgs(GateCols, fields); ok {
 		t.Fatalf("updateArgs accepted a non-numeric pr_number")
 	}
 }
@@ -208,7 +209,7 @@ func TestUpdateArgsRefusesAMalformedNumber(t *testing.T) {
 // zero time.
 func TestSelectListRendersTimestampsForTheWire(t *testing.T) {
 	t.Parallel()
-	list := selectList(attemptCols)
+	list := famutil.SelectList(AttemptCols)
 	if !strings.Contains(list, "to_char(submitted_at AT TIME ZONE 'UTC'") {
 		t.Fatalf("submitted_at is not rendered: %s", list)
 	}
@@ -567,9 +568,9 @@ func TestSetStateLeavesAnEmptyPhaseAlone(t *testing.T) {
 // version 1, not version 0.
 func TestRunUpdateNormalisesAnUnsetSchemaVersion(t *testing.T) {
 	t.Parallel()
-	fields := make([]string, len(runCols))
-	for i, c := range runCols {
-		if c.kind == kInt || c.kind == kFloat {
+	fields := make([]string, len(RunCols))
+	for i, c := range RunCols {
+		if c.Kind == famutil.KInt || c.Kind == famutil.KFloat {
 			fields[i] = "0"
 		}
 	}

@@ -1,4 +1,4 @@
-package families
+package ensemble
 
 import (
 	"encoding/json"

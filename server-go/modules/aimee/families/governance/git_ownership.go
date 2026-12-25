@@ -1,10 +1,10 @@
-package families
+package governance
 
 import (
 	"context"
-	"strings"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // Git branch ownership: which session owns a branch, and which feature branch a
@@ -61,30 +61,7 @@ const (
 	                        WHERE repo_path = $1 AND session_id = $2`
 )
 
-// likePrefix turns a literal prefix into a LIKE pattern that matches it and
-// nothing else.
-//
-// The backslash must be escaped first: escaping it after the metacharacters
-// would double the backslashes this function had just introduced.
-func likePrefix(prefix string) string {
-	escaped := strings.ReplaceAll(prefix, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, "%", `\%`)
-	escaped = strings.ReplaceAll(escaped, "_", `\_`)
-	return escaped + "%"
-}
 
-// likeContains turns a caller's raw search text into a LIKE pattern matching it
-// as a SUBSTRING, escaped so the text is matched literally.
-//
-// The C wrapped searches in "%...%" by concatenation with no escaping, so a
-// query containing % or _ silently matched more than it asked for -- the same
-// shape as the prefix bug above, in a different family.
-func likeContains(query string) string {
-	escaped := strings.ReplaceAll(query, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, "%", `\%`)
-	escaped = strings.ReplaceAll(escaped, "_", `\_`)
-	return "%" + escaped + "%"
-}
 
 // lookup is the shape every read in this family has: one text answer, or
 // MISSING when there is no row.
@@ -164,7 +141,7 @@ func ownershipSessionByPrefix(ctx context.Context, q store.Queryer, f []string) 
 	if !nonEmpty(f[0]) {
 		return store.StatusInvalid, nil, nil
 	}
-	return lookup(ctx, q, sessionByPrefixSQL, likePrefix(f[0]))
+	return lookup(ctx, q, sessionByPrefixSQL, famutil.LikePrefix(f[0]))
 }
 
 func featureBranchUpsert(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {

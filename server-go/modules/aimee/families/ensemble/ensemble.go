@@ -1,4 +1,4 @@
-package families
+package ensemble
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"os"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // Ensembles: templated, turn-based multi-agent runs bound to a channel.
@@ -413,7 +414,7 @@ func ensemblePause(ctx context.Context, q store.Queryer, f []string) (uint32, []
 // ensembleList answers with every run. Unlike the reads above there is no
 // verdict to relay: every way this fails is the store failing.
 func ensembleList(ctx context.Context, q store.Queryer, _ []string) (uint32, []string, error) {
-	return collect(ctx, q, ensembleListSQL, ensembleCells, ensembleRow)
+	return famutil.Collect(ctx, q, ensembleListSQL, ensembleCells, ensembleRow)
 }
 
 func ensembleFindCurrentByChannel(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
