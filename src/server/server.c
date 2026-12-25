@@ -1106,8 +1106,12 @@ static int handle_hooks_pre(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
       }
    }
 
-   if (!detached && !client_non_git)
-      hooks_ensure_cwd_worktree(&state, sid, resource_cwd);
+   /* External client sessions manage their own working directory / worktrees
+    * (or run directly in their checkout). Server-side delegates and WFE retain
+    * server-side worktree isolation via pre_tool_check(), while client hooks
+    * invoke pre_tool_check_client_workspace() to run all non-worktree
+    * guardrails without requiring or provisioning client-side worktrees. */
+   (void)detached;
    int rc = pre_tool_check_client_workspace(tool_name, tool_input, &state, config_guardrail_mode(),
                                             resource_cwd, msg, sizeof(msg), client_non_git);
    session_state_save(&state, sid);

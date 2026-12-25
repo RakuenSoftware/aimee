@@ -2403,7 +2403,7 @@ static void hook_test_restore_workspaces(cJSON *saved)
    cJSON_Delete(saved);
 }
 
-static void test_hooks_pre_recovers_worktree_mapping_from_cwd(void)
+static void test_hooks_pre_skips_client_worktree_provisioning(void)
 {
    cJSON *saved_workspaces = hook_test_register_workspace("/workspace/project");
    server_ctx_t *ctx = calloc(1, sizeof(*ctx));
@@ -2422,12 +2422,9 @@ static void test_hooks_pre_recovers_worktree_mapping_from_cwd(void)
    cJSON *json = dispatch_json(ctx, conn, req, strlen(req));
    assert(strcmp(cJSON_GetObjectItem(json, "status")->valuestring, "ok") == 0);
    assert(g_pre_tool_seen_state == 1);
-   assert(g_pre_tool_state.worktree_count == 1);
-   assert(strcmp(g_pre_tool_state.worktrees[0].git_root, "/workspace/project") == 0);
-   assert(strcmp(g_pre_tool_state.worktrees[0].worktree_path,
-                 "/workspace/project/.aimee/worktrees/sessabcd/main") == 0);
+   assert(g_pre_tool_state.worktree_count == 0);
    assert(g_session_state_save_calls == 1);
-   assert(g_saved_state.worktree_count == 1);
+   assert(g_saved_state.worktree_count == 0);
    cJSON_Delete(json);
 
    g_git_repo_root_prefix[0] = '\0';
@@ -3020,7 +3017,7 @@ int main(void)
    test_routing();
    test_init_route_through_server_to_kb();
    test_launch_run_returns_provider_metadata();
-   test_hooks_pre_recovers_worktree_mapping_from_cwd();
+   test_hooks_pre_skips_client_worktree_provisioning();
    test_hooks_pre_unregistered_workspace();
    test_hooks_pre_remote_workspace_scope();
    test_hook_identity_session_binding();

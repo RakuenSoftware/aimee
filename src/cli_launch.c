@@ -1,8 +1,7 @@
-/* Launch an external client inside its Aimee-owned session worktree. */
+/* Launch an external client with an Aimee session id and optional gateway proxy. */
 #include "cli_client.h"
 #include "cli_proxy.h"
 #include "aimee_client.h"
-#include "client_session_worktree.h"
 #include "platform_process.h"
 #include "platform_path.h"
 #include "platform_random.h"
@@ -13,9 +12,7 @@
 #include <string.h>
 #include <time.h>
 #if defined(_WIN32) || defined(_WIN64)
-#include <direct.h>
 #include <process.h>
-#define launch_chdir _chdir
 /* _execvp takes a const-qualified vector where POSIX execvp does not, so the
  * one call site cannot spell both. Cast here rather than at the call, which
  * keeps that line one shape on both platforms -- and keeps the POSIX spelling
@@ -26,7 +23,6 @@ static int launch_execvp(const char *file, char *const argv[])
 }
 #else
 #include <unistd.h>
-#define launch_chdir  chdir
 #define launch_execvp execvp
 #endif
 
@@ -76,23 +72,9 @@ int client_launch_exec(int argc, char **argv)
       return 1;
    }
 
-   /* Workspace ownership is universal; provider routing is optional. A local
-    * client may use OAuth, its own API key, or any non-Aimee endpoint and still
-    * needs the same pre-exec isolation boundary. */
    if (route_gateway && !aimee_client_has_remote())
    {
       fprintf(stderr, "aimee: gateway launch requires a configured Aimee remote\n");
-      return 1;
-   }
-
-   char worktree[4096];
-   int wt = client_session_worktree_ensure(sid, worktree, sizeof(worktree));
-   if (wt == -2)
-      return 1;
-   if (wt == 0 && launch_chdir(worktree) != 0)
-   {
-      fprintf(stderr, "aimee: could not enter session worktree %s: %s\n", worktree,
-              strerror(errno));
       return 1;
    }
 

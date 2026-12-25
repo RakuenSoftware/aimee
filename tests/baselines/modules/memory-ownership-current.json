@@ -2713,9 +2713,18 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "abfae39fbaaff04d02c907a51c13004874f5af88e24fc232e5b2af2cf5a1a779",
-      "boundary_review": "2026-12-20 PR #3308: handle_hooks_session_end notifies weak-linked gemini_headless_clear_session to drop cached per-session agy resume entries on session end. Memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
+      "sha256": "3cffae76d6f44831eb9c1b2df057fe218ad7cc7114ca08c1608ef3bb54a5a4d3",
+      "boundary_review": "2026-12-25 PR #3330: handle_hooks_pre skips client-side worktree provisioning while keeping pre_tool_check_client_workspace hook-identity and guardrail enforcement intact. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-transport",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "server_module_memory_data"
+          ],
+          "sha256": "abfae39fbaaff04d02c907a51c13004874f5af88e24fc232e5b2af2cf5a1a779",
+          "boundary_review": "2026-12-20 PR #3308: handle_hooks_session_end notifies weak-linked gemini_headless_clear_session to drop cached per-session agy resume entries on session end. Memory symbols, hook identity verification, transport and Go memory ownership are unchanged."
+        },
         {
           "disposition": "host-transport",
           "symbols": [
@@ -3524,9 +3533,19 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "b32dd05fcc434c8c619ec3088a3d747fe0a6ddb3525cb1bdac1ed0627f37a937",
-      "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history stub handler beside index.span so the dispatch table links. Memory symbols and their stubs are unchanged.",
+      "sha256": "c602e628042c87ac4c7c9ffe2d1551937892a8da55d2e7acd982352522a143d2",
+      "boundary_review": "2026-12-25 PR #3330: updated hooks.pre worktree test to assert client hooks skip client-side worktree provisioning. Memory symbols and their stubs are unchanged.",
       "source_revisions": [
+        {
+          "disposition": "host-fixture",
+          "symbols": [
+            "kb_client_memory_scope_context_clear",
+            "memory_stats",
+            "server_module_memory_data"
+          ],
+          "sha256": "b32dd05fcc434c8c619ec3088a3d747fe0a6ddb3525cb1bdac1ed0627f37a937",
+          "boundary_review": "2026-12-06 feat/local-code-index: adds the index.history stub handler beside index.span so the dispatch table links. Memory symbols and their stubs are unchanged."
+        },
         {
           "disposition": "host-fixture",
           "symbols": [

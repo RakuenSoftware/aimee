@@ -518,20 +518,11 @@ int handle_session_start(int json_output)
       free(stdin_data);
       return 0;
    }
-   char worktree[4096];
-   int wt = client_session_worktree_ensure_at(sid, payload_cwd, worktree, sizeof worktree);
-   if (wt == -2)
-   {
-      fprintf(stderr, "aimee: could not initialize this session's isolated workspace\n");
-      cJSON_Delete(hook_json);
-      free(stdin_data);
-      return 2;
-   }
 
    /* Establish the authenticated identity used by every later pre/post hook.
-    * This remains fail-open for availability: worktree routing is local and a
-    * temporarily unavailable policy plane must not prevent the host starting.
-    * An old/stale token is removed whenever the authority cannot renew it. */
+    * This remains fail-open for availability so a temporarily unavailable
+    * policy plane does not prevent the host starting. An old/stale token is
+    * removed whenever the authority cannot renew it. */
    const char *hook_client = getenv("AIMEE_HOOK_CLIENT");
    if (sid && sid[0] && hook_client && hook_client[0])
    {
@@ -587,14 +578,6 @@ int handle_session_end(int json_output)
       }
       (void)hook_session_token_delete(aimee_home(), sid, hook_client);
    }
-   char cwd[4096];
-   const char *payload_cwd = NULL;
-   cJSON *jcwd = hook_json ? cJSON_GetObjectItemCaseSensitive(hook_json, "cwd") : NULL;
-   if (cJSON_IsString(jcwd) && jcwd->valuestring[0])
-      payload_cwd = jcwd->valuestring;
-   else if (getcwd(cwd, sizeof cwd))
-      payload_cwd = cwd;
-   (void)client_session_worktree_release_at(sid, payload_cwd);
    if (json_output)
       puts("{\"exit_code\":0}");
    else if (hook_client &&

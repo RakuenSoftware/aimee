@@ -1786,11 +1786,14 @@ static void test_non_git_work_and_worktree_opt_out(void)
       assert(pre_tool_check(names[i], inputs[i], &state, MODE_APPROVE, dir, msg, sizeof(msg)) == 0);
    snprintf(input, sizeof(input), "%s/.aimee", dir);
    assert(access(input, F_OK) != 0);
-   /* Authenticated client evidence also works when its folder is not mounted
-    * on the server; it cannot leak into the next native tool check. */
+   /* External client hooks (pre_tool_check_client_workspace) never demand
+    * client-side worktrees, even on a Git checkout with require_session_worktree=1,
+    * while server-side pre_tool_check still enforces worktree isolation. */
    assert(config_set_require_session_worktree(1) == 0);
    assert(pre_tool_check_client_workspace("Write", inputs[0], &state, MODE_APPROVE,
                                           "/client-only/documents", msg, sizeof(msg), 1) == 0);
+   assert(pre_tool_check_client_workspace("Write", inputs[0], &state, MODE_APPROVE, dir, msg,
+                                          sizeof(msg), 0) == 0);
    assert(pre_tool_check("Write", inputs[0], &state, MODE_APPROVE, "/client-only/documents", msg,
                          sizeof(msg)) == 2);
    /* Remote client native worktrees (OpenCode/Claude/Codex) are already isolated
