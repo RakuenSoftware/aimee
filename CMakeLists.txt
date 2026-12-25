@@ -260,13 +260,9 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/harness_memory_audit.c
     ${AIMEE_SRC_DIR}/harness_memory_spill.c
     ${AIMEE_SRC_DIR}/cli_attention_guard.c
-    # Per-session branch+worktree bootstrap, shared by the SessionStart hook
-    # (cli_session_start.c) and the MCP proxy (cli_mcp_serve.c). The client links
-    # no workspace.o, so this is its own git-subprocess implementation.
+    # Thin-client session-id rendezvous (session-ppid-<pid>) shared by hooks
+    # and the MCP proxy.
     ${AIMEE_SRC_DIR}/client_session_worktree.c
-    # THE session worktree/branch key. Shared with aimee-core so the client and
-    # the server agree on where a session's worktree is.
-    ${AIMEE_SRC_DIR}/session_worktree_key.c
     ${AIMEE_SRC_DIR}/cli_code_audit.c
     ${AIMEE_SRC_DIR}/cli_css.c
     ${AIMEE_SRC_DIR}/cli_chat_stream.c
