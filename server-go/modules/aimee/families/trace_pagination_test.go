@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/workflow"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -52,7 +53,7 @@ func TestTracePaginationPostgres(t *testing.T) {
 	after := "0"
 	var ids []string
 	for i := 0; i < 3; i++ {
-		status, fields, err := traceListAfterID(ctx, traceReplayQueryer{tx}, []string{after, "2"})
+		status, fields, err := workflow.TraceListAfterID(ctx, traceReplayQueryer{tx}, []string{after, "2"})
 		if err != nil || status != store.StatusOK {
 			t.Fatal(status, fields, err)
 		}

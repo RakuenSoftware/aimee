@@ -5,7 +5,11 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/auth"
 )
+
+const testBearer = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 
 // The upgrade runs the actual released identity schema and appended migration
 // around an existing owner and certificate. A transaction-local schema keeps
@@ -45,10 +49,10 @@ func TestClientDeviceMigrationPreservesExistingPairingLive(t *testing.T) {
 		t.Fatalf("missing migration %s", name)
 	}
 	apply("schema_identity.sql")
-	if _, err = tx.Exec(ctx, firstUserInsertSQL, "webuser:owner", int64(100)); err != nil {
+	if _, err = tx.Exec(ctx, auth.FirstUserInsertSQL, "webuser:owner", int64(100)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = tx.Exec(ctx, grantInsertSQL, testBearer, "webuser:owner", int64(100)); err != nil {
+	if _, err = tx.Exec(ctx, auth.GrantInsertSQL, testBearer, "webuser:owner", int64(100)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, "UPDATE remote_client_grants SET cert_serial='AABB',bound_at=101"); err != nil {
@@ -58,7 +62,7 @@ func TestClientDeviceMigrationPreservesExistingPairingLive(t *testing.T) {
 	var principal, hash, serial, tier, name string
 	var expiry int64
 	var revoked bool
-	if err = tx.QueryRow(ctx, grantForPrincipalSQL, "webuser:owner", int64(200)).Scan(&principal, &hash, &serial, &tier); err != nil {
+	if err = tx.QueryRow(ctx, auth.GrantForPrincipalSQL, "webuser:owner", int64(200)).Scan(&principal, &hash, &serial, &tier); err != nil {
 		t.Fatal(err)
 	}
 	if principal != "webuser:owner" || hash != testBearer || serial != "AABB" || tier != "full" {
@@ -70,10 +74,10 @@ func TestClientDeviceMigrationPreservesExistingPairingLive(t *testing.T) {
 	if name != "First client" || expiry != 0 || revoked {
 		t.Fatal("upgrade expired or revoked the existing device")
 	}
-	if err = tx.QueryRow(ctx, boundSerialSQL, testBearer, int64(200)).Scan(&serial); err != nil || serial != "AABB" {
+	if err = tx.QueryRow(ctx, auth.BoundSerialSQL, testBearer, int64(200)).Scan(&serial); err != nil || serial != "AABB" {
 		t.Fatal("existing certificate binding is not recoverable", err)
 	}
-	if err = tx.QueryRow(ctx, tierSQL, "AABB").Scan(&principal, &tier); err != nil || tier != "full" {
+	if err = tx.QueryRow(ctx, auth.TierSQL, "AABB").Scan(&principal, &tier); err != nil || tier != "full" {
 		t.Fatal("existing client lost write authority", err)
 	}
 }

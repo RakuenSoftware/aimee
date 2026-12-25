@@ -1,6 +1,55 @@
+// Package families implements the aimee module served families: the store
+// operations behind its nineteen event kinds, composed from domain subpackages.
 package families
 
-import store "github.com/JBailes/aimee/server-go/modules/aimee"
+import (
+	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/agentwork"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/auth"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/conversation"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/economizer"
+	runtimefam "github.com/JBailes/aimee/server-go/modules/aimee/families/runtime"
+	"github.com/JBailes/aimee/server-go/modules/aimee/families/workflow"
+)
+
+// Re-exported family descriptors and event/stage constants from domain subpackages.
+const (
+	EventAgentWork    = agentwork.EventAgentWork
+	StageAgentWork    = agentwork.StageAgentWork
+	EventConversation = conversation.EventConversation
+	StageConversation = conversation.StageConversation
+	EventIdentity     = auth.EventIdentity
+	StageIdentity     = auth.StageIdentity
+	EventJTIReplay    = auth.EventJTIReplay
+	StageJTIReplay    = auth.StageJTIReplay
+	EventMgmtJWKS     = auth.EventMgmtJWKS
+	StageMgmtJWKS     = auth.StageMgmtJWKS
+	EventMgmtNonce    = auth.EventMgmtNonce
+	StageMgmtNonce    = auth.StageMgmtNonce
+	EventPKI          = auth.EventPKI
+	StagePKI          = auth.StagePKI
+	EventRuntime      = runtimefam.EventRuntime
+	StageRuntime      = runtimefam.StageRuntime
+	EventWorkflow     = workflow.EventWorkflow
+	StageWorkflow     = workflow.StageWorkflow
+	EventState        = economizer.EventState
+	StageState        = economizer.StageState
+	StateMax          = economizer.StateMax
+	KeyMax            = economizer.KeyMax
+)
+
+// Re-exported store.Family bindings from domain subpackages.
+var (
+	AgentWork    = agentwork.AgentWork
+	Conversation = conversation.Conversation
+	Identity     = auth.Identity
+	JTIReplay    = auth.JTIReplay
+	MgmtJWKS     = auth.MgmtJWKS
+	MgmtNonce    = auth.MgmtNonce
+	PKI          = auth.PKI
+	Runtime      = runtimefam.Runtime
+	Workflow     = workflow.Workflow
+)
 
 // All is every family this module serves.
 //
@@ -46,14 +95,6 @@ func All() []store.Family {
 // than through Family dispatch.
 func Binds(db store.DB) []store.Bind {
 	return []store.Bind{
-		{
-			Name:  "economizer_state",
-			Event: EventState,
-			Stage: StageState,
-			// The keyed-blob wire: two operations, their own codec. Given the
-			// store rather than fetching one, so this module holds no database
-			// of its own anywhere.
-			Handler: newHandler(pgStore{db}),
-		},
+		economizer.Bind(db),
 	}
 }
