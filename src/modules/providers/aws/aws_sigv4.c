@@ -1,4 +1,4 @@
-/* modules/aws/aws_sigv4.c: AWS Signature Version 4 signer. See aws_sigv4.h.
+/* modules/providers/aws/aws_sigv4.c: AWS Signature Version 4 signer. See aws_sigv4.h.
  *
  * Pure transform: inputs -> canonical request -> string-to-sign -> HMAC signing
  * key chain -> signature -> Authorization header. OpenSSL HMAC + SHA-256 only.

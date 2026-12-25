@@ -13,8 +13,19 @@
     "supported": false
   },
   "ownership_complete": true,
-  "sources": [],
-  "private_headers": [],
+  "sources": [
+    "src/modules/providers/aws/aws_eventstream.c",
+    "src/modules/providers/aws/aws_sigv4.c",
+    "src/modules/providers/aws/aws_sts.c",
+    "src/modules/providers/aws/bedrock_policy.c"
+  ],
+  "private_headers": [
+    "src/modules/providers/aws/aws_eventstream.h",
+    "src/modules/providers/aws/aws_sigv4.h",
+    "src/modules/providers/aws/aws_sts.h",
+    "src/modules/providers/aws/bedrock_policy.h",
+    "src/modules/providers/aws/sts_cache.h"
+  ],
   "public_headers": [
     "src/modules/providers/include/aimee/providers/module_api.h"
   ],
@@ -61,7 +72,10 @@
     "server-go/modules/providers/connection_transport_test.go",
     "server-go/modules/providers/selector_name_test.go"
   ],
-  "tests": [],
+  "tests": [
+    "src/tests/test_aws_auth.c",
+    "src/tests/test_aws_eventstream.c"
+  ],
   "docs": [
     "docs/modules/providers.md"
   ]

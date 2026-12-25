@@ -1,4 +1,4 @@
-/* modules/aws/aws_sts.h: AWS STS request CONSTRUCTION + response PARSE (P6a).
+/* modules/providers/aws/aws_sts.h: AWS STS request CONSTRUCTION + response PARSE (P6a).
  *
  * Pure/offline: builds the form-encoded bodies for the two federation modes and
  * (for AssumeRole) the SigV4-signed request, verifies a web-identity JWT against

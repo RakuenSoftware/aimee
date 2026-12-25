@@ -368,7 +368,7 @@ class LiveSemanticContextS1Test(unittest.TestCase):
         }
         result = validator.validate(report, earlier, earlier_tree, 1)
         self.assertIn(
-            "src/modules/lsp/lsp_context.c", result["changed_protected_paths"]
+            "src/modules/tools/lsp/lsp_context.c", result["changed_protected_paths"]
         )
         self.assertFalse(result["release_candidate_matched"])
 
@@ -398,7 +398,7 @@ class LiveSemanticContextS1Test(unittest.TestCase):
         self.assertNotEqual(expected, validator.build_plan(
             makefile + "\nC_FLAGS += -DS1_BUILD_DRIFT\n", rules))
         self.assertNotEqual(expected, validator.build_plan(makefile, rules.replace(
-            "$(OBJDIR)/modules/lsp/lsp_context.o \\\n", "", 1)))
+            "$(OBJDIR)/modules/tools/lsp/lsp_context.o \\\n", "", 1)))
 
     def test_release_validator_only_allows_exact_memory_integration(self) -> None:
         validator = load_release_validator()

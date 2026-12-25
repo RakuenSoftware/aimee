@@ -1,5 +1,5 @@
 #include <aimee/core/codec/base64.h>
-/* modules/aws/aws_sts.c: STS request construction + parse + web-identity verify.
+/* modules/providers/aws/aws_sts.c: STS request construction + parse + web-identity verify.
  * See aws_sts.h. Pure/offline — no dispatch, no network, no clock. */
 
 #include "aws_sts.h"

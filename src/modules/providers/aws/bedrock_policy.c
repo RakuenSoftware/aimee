@@ -1,4 +1,4 @@
-/* modules/aws/bedrock_policy.c: least-privilege Bedrock session policy. See header.
+/* modules/providers/aws/bedrock_policy.c: least-privilege Bedrock session policy. See header.
  * Pure transform; fail-closed; canonical stable-ordered JSON output. */
 
 #include "bedrock_policy.h"

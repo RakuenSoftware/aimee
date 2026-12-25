@@ -112,15 +112,15 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/guardrails"
     "${AIMEE_SRC_DIR}/modules/economizer"
     "${AIMEE_SRC_DIR}/modules/sandbox"
-    "${AIMEE_SRC_DIR}/modules/lsp"
-    "${AIMEE_SRC_DIR}/modules/webuser"
+    "${AIMEE_SRC_DIR}/modules/tools/lsp"
+    "${AIMEE_SRC_DIR}/modules/runtime-web/webuser"
     "${AIMEE_SRC_DIR}/modules/governance"
     "${AIMEE_SRC_DIR}/modules/vault"
     "${AIMEE_SRC_DIR}/modules/roundtable"
     "${AIMEE_SRC_DIR}/modules/kb_client"
     "${AIMEE_SRC_DIR}/modules/kb-synthesis"
     "${AIMEE_SRC_DIR}/modules/benchmarks"
-    "${AIMEE_SRC_DIR}/modules/aws"
+    "${AIMEE_SRC_DIR}/modules/providers/aws"
     "${AIMEE_SRC_DIR}/pipeline")
 
 # LTO / IPO: must be set BEFORE any target is declared so the setting takes

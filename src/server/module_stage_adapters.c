@@ -20,7 +20,7 @@
 #include "server_error_kind.h"
 #include "modules/skills/skill_trigger_policy.h"
 #include "cmd_agent_delegate_impl.h" /* delegate_routing_register_capability_provider */
-#include "modules/webuser/webuser_runtime.h"
+#include "modules/runtime-web/webuser/webuser_runtime.h"
 #include "modules/workspace/workspace_scope.h"
 #include <aimee/audit/obs_bus.h>
 #include "log.h"

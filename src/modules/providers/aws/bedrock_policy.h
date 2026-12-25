@@ -1,4 +1,4 @@
-/* modules/aws/bedrock_policy.h: least-privilege Bedrock session-policy derivation.
+/* modules/providers/aws/bedrock_policy.h: least-privilege Bedrock session-policy derivation.
  *
  * Pure/offline: derives an EXACT, minimal IAM session policy (JSON) for a Bedrock
  * invocation target, FAIL-CLOSED. The action set is keyed ONLY on the streaming

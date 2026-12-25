@@ -15,8 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "modules/kb/c/kb_store_test_shim.h"
-#include "../kb_bandit.h"
-#include "../kb_bandit_registry.h"
+#include "../kb/headers/kb_bandit.h"
+#include "../kb/headers/kb_bandit_registry.h"
 #include "../modules/kb/c/bandit.h"
 #include "../modules/kb/c/kb_store_internal.h"
 #include "../modules/kb/c/db_postgres.h"

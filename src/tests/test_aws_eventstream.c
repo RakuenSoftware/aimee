@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "modules/aws/aws_eventstream.h"
+#include "modules/providers/aws/aws_eventstream.h"
 #include "tests/support/aws_eventstream_fixture.h"
 
 /* ============================ frame builder ============================ */

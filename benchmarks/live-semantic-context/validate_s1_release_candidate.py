@@ -35,10 +35,10 @@ CANDIDATE_BASE = "cccb1490560810a3da92691f381f9ab59040bb7c"
 # narrowing the release lineage boundary must be reviewable in the PR diff.
 PROTECTED_PATHS = (
     "src/Makefile",
-    "src/modules/lsp/lsp.h",
-    "src/modules/lsp/lsp_context.c",
-    "src/modules/lsp/lsp_context.h",
-    "src/modules/lsp/lsp_manager.c",
+    "src/modules/tools/lsp/lsp.h",
+    "src/modules/tools/lsp/lsp_context.c",
+    "src/modules/tools/lsp/lsp_context.h",
+    "src/modules/tools/lsp/lsp_manager.c",
     "src/modules/protocols/mcp/mcp_tools.c",
     "src/modules/protocols/mcp/mcp_tools_extended.c",
     "src/posix/platform_ipc.c",

@@ -1,4 +1,4 @@
-/* modules/aws/aws_sigv4.h: AWS Signature Version 4 signer (P6a).
+/* modules/providers/aws/aws_sigv4.h: AWS Signature Version 4 signer (P6a).
  *
  * A PURE, OFFLINE implementation of the AWS SigV4 request-signing algorithm:
  * canonical request -> string-to-sign -> derived signing key (HMAC chain) ->

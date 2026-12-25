@@ -1,4 +1,4 @@
-/* modules/aws/aws_eventstream.h: AWS eventstream framing decoder (P6b).
+/* modules/providers/aws/aws_eventstream.h: AWS eventstream framing decoder (P6b).
  *
  * A PURE, OFFLINE, memory-safety-hardened decoder for the AWS
  * `application/vnd.amazon.eventstream` wire framing that Bedrock streaming

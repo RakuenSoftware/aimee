@@ -1,4 +1,4 @@
-/* modules/aws/sts_cache.h: instance-local, NON-authoritative STS session cache.
+/* modules/providers/aws/sts_cache.h: instance-local, NON-authoritative STS session cache.
  *
  * A bounded in-memory cache of minted STS sessions, keyed on a tenant-and-policy-
  * COMPLETE key so a session minted for one identity/policy is NEVER returned for

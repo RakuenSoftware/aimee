@@ -12,7 +12,10 @@
     "supported": true
   },
   "ownership_complete": true,
-  "sources": [],
+  "sources": [
+    "src/modules/runtime-web/webuser/webuser_editor.c",
+    "src/modules/runtime-web/webuser/webuser_runtime.c"
+  ],
   "go_sources": [
     "server-go/modules/runtime-web/policy/status.go",
     "server-go/modules/runtime-web/runtime_web.go"
@@ -24,9 +27,15 @@
     "src/modules/runtime-web/include/aimee/runtime-web/module_api.h"
   ],
   "tests": [
-    "src/tests/test_server_error_kind.c"
+    "src/tests/test_server_error_kind.c",
+    "src/tests/test_webuser_editor.c",
+    "src/tests/test_webuser_runtime.c"
   ],
   "docs": [
     "docs/modules/runtime-web.md"
+  ],
+  "private_headers": [
+    "src/modules/runtime-web/webuser/webuser_editor.h",
+    "src/modules/runtime-web/webuser/webuser_runtime.h"
   ]
 }

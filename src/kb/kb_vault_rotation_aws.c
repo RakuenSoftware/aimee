@@ -5,7 +5,7 @@
 #endif
 #include "kb_vault_rotation_aws.h"
 
-#include "modules/aws/aws_sigv4.h"
+#include "modules/providers/aws/aws_sigv4.h"
 #include "http/kb_http_client.h"
 #include "kb_vault_key_use.h"
 

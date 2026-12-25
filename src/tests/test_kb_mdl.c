@@ -1,4 +1,4 @@
-#include "../kb_mdl.h"
+#include "../kb/headers/kb_mdl.h"
 #include "config.h"
 
 #include <assert.h>

@@ -1,4 +1,4 @@
-/* modules/aws/aws_eventstream.c: AWS eventstream framing decoder. See
+/* modules/providers/aws/aws_eventstream.c: AWS eventstream framing decoder. See
  * aws_eventstream.h.
  *
  * Pure transform: raw bytes -> a typed, zero-copy message view. Parses

@@ -9,7 +9,7 @@
 
 #include "aimee.h"
 #include "modules/kb/c/kb_store_test_shim.h"
-#include "../kb_curator_serve.h"
+#include "../kb/headers/kb_curator_serve.h"
 
 static void seed(sqlite3 *db, const char *sql)
 {
