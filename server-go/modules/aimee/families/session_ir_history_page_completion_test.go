@@ -157,7 +157,7 @@ func TestHistoryCompletionBoundedPageContinuationAndBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rows := &sessionIRHistoryRows{ctx: t.Context(), q: q, session: "owned-session", actor: "owner", after: after, rows: first}
+			rows := newSessionIRHistoryRows(t.Context(), q, "owned-session", "owner", after, first)
 			actual, err := completionCollect(rows)
 			if err != nil {
 				t.Fatal(err)
@@ -196,7 +196,7 @@ func TestHistoryCompletionMalformedMarkerAndFailuresAreWholeErrors(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &completionRows{rows: tc.rows, err: tc.err}
-			rows := &sessionIRHistoryRows{ctx: t.Context(), q: &completionQuery{}, session: "owned-session", actor: "owner", after: "0", rows: r}
+			rows := newSessionIRHistoryRows(t.Context(), &completionQuery{}, "owned-session", "owner", "0", r)
 			values, err := completionCollect(rows)
 			if err == nil || values != nil || !r.closed {
 				t.Fatal("malformed/error page became partial output", err)
@@ -210,14 +210,14 @@ func TestHistoryCompletionMalformedMarkerAndFailuresAreWholeErrors(t *testing.T)
 		} else {
 			rows = append(rows, []any{"257", "turn", "owner", "extra", "payload", false})
 		}
-		values, err := completionCollect(&sessionIRHistoryRows{ctx: t.Context(), q: &completionQuery{}, after: "0", rows: &completionRows{rows: rows}})
+		values, err := completionCollect(newSessionIRHistoryRows(t.Context(), &completionQuery{}, "", "", "0", &completionRows{rows: rows}))
 		if err == nil || values != nil {
 			t.Fatal("invalid terminal/page ceiling accepted")
 		}
 	}
 	first := &completionRows{rows: [][]any{{"1", "turn", "owner", "event", "payload", false}}}
 	q := &completionQuery{queryError: errors.New("controlled next-page error")}
-	if values, err := completionCollect(&sessionIRHistoryRows{ctx: t.Context(), q: q, session: "owned-session", actor: "owner", after: "0", rows: first}); err == nil || values != nil {
+	if values, err := completionCollect(newSessionIRHistoryRows(t.Context(), q, "owned-session", "owner", "0", first)); err == nil || values != nil {
 		t.Fatal("continuation error became partial output")
 	}
 }

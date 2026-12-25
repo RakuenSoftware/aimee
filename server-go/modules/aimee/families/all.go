@@ -7,11 +7,15 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/agentwork"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/auth"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/conversation"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/delegation"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/economizer"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/ensemble"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/governance"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/guardrails"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/lifecycle"
 	runtimefam "github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/runtime"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/session"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/telemetry"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/workflow"
 )
 
@@ -23,10 +27,14 @@ const (
 	StageCheckpoints  = governance.StageCheckpoints
 	EventConversation = conversation.EventConversation
 	StageConversation = conversation.StageConversation
+	EventDelegation   = delegation.EventDelegation
+	StageDelegation   = delegation.StageDelegation
 	EventEnsemble     = ensemble.EventEnsemble
 	StageEnsemble     = ensemble.StageEnsemble
-	EventGitOwnership = governance.EventGitOwnership
-	StageGitOwnership = governance.StageGitOwnership
+	EventGitOwnership   = governance.EventGitOwnership
+	StageGitOwnership   = governance.StageGitOwnership
+	EventGuardrailState = guardrails.EventGuardrailState
+	StageGuardrailState = guardrails.StageGuardrailState
 	EventIdentity     = auth.EventIdentity
 	StageIdentity     = auth.StageIdentity
 	EventJTIReplay    = auth.EventJTIReplay
@@ -43,8 +51,13 @@ const (
 	StageRoundtable   = ensemble.StageRoundtable
 	EventRuntime      = runtimefam.EventRuntime
 	StageRuntime      = runtimefam.StageRuntime
+	EventSessions     = session.EventSessions
+	StageSessions     = session.StageSessions
+	EventTelemetry    = telemetry.EventTelemetry
+	StageTelemetry    = telemetry.StageTelemetry
 	EventWorkflow     = workflow.EventWorkflow
 	StageWorkflow     = workflow.StageWorkflow
+	NoteLearningProjectionQueued = telemetry.NoteLearningProjectionQueued
 	EventState        = economizer.EventState
 	StageState        = economizer.StageState
 	StateMax          = economizer.StateMax
@@ -55,9 +68,11 @@ const (
 var (
 	AgentWork    = agentwork.AgentWork
 	Checkpoints  = governance.Checkpoints
-	Conversation = conversation.Conversation
+	Conversation   = conversation.Conversation
+	Delegation     = delegation.Delegation
 	Ensemble     = ensemble.Ensemble
-	GitOwnership = governance.GitOwnership
+	GitOwnership   = governance.GitOwnership
+	GuardrailState = guardrails.GuardrailState
 	Identity     = auth.Identity
 	JTIReplay    = auth.JTIReplay
 	Lifecycle    = lifecycle.Lifecycle
@@ -66,7 +81,9 @@ var (
 	PKI          = auth.PKI
 	Roundtable   = ensemble.Roundtable
 	Runtime      = runtimefam.Runtime
-	Workflow     = workflow.Workflow
+	Sessions       = session.Sessions
+	Telemetry      = telemetry.Telemetry
+	Workflow       = workflow.Workflow
 )
 
 // All is every family this module serves.

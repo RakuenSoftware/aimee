@@ -51,7 +51,7 @@ STATUS_WORD = {
 def handler_bodies() -> dict[str, str]:
     """Go function name -> its body text, across the families package."""
     bodies: dict[str, str] = {}
-    for path in sorted(FAMILIES.glob("*.go")):
+    for path in sorted(FAMILIES.rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text()
@@ -67,11 +67,11 @@ def handler_bodies() -> dict[str, str]:
 def operation_handlers() -> dict[str, str]:
     """Catalog operation name -> the Go function its Ops entry names."""
     mapping: dict[str, str] = {}
-    for path in sorted(FAMILIES.glob("*.go")):
+    for path in sorted(FAMILIES.rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         for entry in re.finditer(
-            r'\{\s*Name:\s*"(\w+)"[^}]*?(?:Run|RunDB):\s*(\w+)', path.read_text(), re.S
+            r'\{\s*Name:\s*"(\w+)"[^}]*?(?:Run|RunDB):\s*(?:\w+\.)?(\w+)', path.read_text(), re.S
         ):
             mapping[entry.group(1)] = entry.group(2)
     return mapping
