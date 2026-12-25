@@ -1394,7 +1394,7 @@ $(THINCLIENT_PC): $(THINCLIENT_LIBRARY) Makefile
 thinclient-library: $(THINCLIENT_LIBRARY) $(THINCLIENT_PC)
 
 RUNTIME_WEB_GO_SRCS := $(wildcard ../runtime-web/*.go) ../runtime-web/go.mod ../runtime-web/go.sum \
-	$(wildcard ../server-go/modules/runtime-web/policy/*.go) $(wildcard ../server-go/thinclient/*.go)
+	$(wildcard ../server-go/modules/runtime-web/policy/*.go) $(wildcard ../server-go/modules/runtime-web/webcommon/*.go) $(wildcard ../server-go/thinclient/*.go)
 $(RUNTIME_WEB): $(RUNTIME_WEB_GO_SRCS) $(THINCLIENT_PC)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	cd ../runtime-web && PKG_CONFIG_PATH="$(abspath $(OBJDIR)/thinclient/pkgconfig):$$PKG_CONFIG_PATH" CGO_LDFLAGS='-Wl,-rpath,$$ORIGIN -Wl,-rpath,$$ORIGIN/../lib' CGO_ENABLED=1 go build -buildvcs=false -o "$(abspath $@)" .

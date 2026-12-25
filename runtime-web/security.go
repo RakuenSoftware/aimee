@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 var inlineScript = regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
@@ -41,10 +43,7 @@ func contentSecurityPolicy(html []byte) string {
 // served by a TLS-terminating proxy; that proxy owns HSTS for its public name.
 func (s *server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
+		webcommon.ApplyBaselineSecurityHeaders(w.Header())
 		next.ServeHTTP(w, r)
 	})
 }

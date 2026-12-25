@@ -1,31 +1,24 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
-	"net"
 	"net/http"
 	"net/url"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	webcommon.WriteJSON(w, status, v)
 }
 
 // constEq is a constant-time string compare (for secrets like the break-glass
 // bearer and the CSRF token).
 func constEq(a, b string) bool {
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+	return webcommon.ConstEq(a, b)
 }
 
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return webcommon.ClientIP(r)
 }
 
 // oidcOrigin returns the scheme://host[:port] of an issuer URL, for the CSP

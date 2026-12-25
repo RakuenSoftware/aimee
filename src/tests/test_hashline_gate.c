@@ -2,7 +2,7 @@
  * (proposal: hashline-edit-and-lean-websearch, "Evaluation").
  *
  * The proposal's headline metric (pass@1 across a model roster) needs live
- * inference — that lives in tools/hashline_replay.py. THIS harness is the
+ * inference — that lives in benchmarks/tools/hashline_replay.py. THIS harness is the
  * deterministic half that runs in CI: a fixture corpus of the exact edit
  * scenarios the roundtable flagged (duplicated identical lines, stale-file
  * drift, whitespace recall, multi-edit batches) driven through BOTH the legacy
@@ -331,7 +331,7 @@ int main(void)
    printf("  NOTE: fixtures are intentionally tiny to exercise the failure modes exactly, so the\n"
           "  fixed per-read anchor header is worst-case here; it amortizes to ~6 bytes/line on\n"
           "  real files. The absolute net-token criterion is measured on real repo files by\n"
-          "  tools/hashline_replay.py; this harness gates correctness, safety, and the\n"
+          "  benchmarks/tools/hashline_replay.py; this harness gates correctness, safety, and the\n"
           "  structural output-token win.\n");
 
    /* --- ship-gate assertions (deterministic half; pass@1 is the replay's job) --- */
@@ -349,7 +349,7 @@ int main(void)
 
    printf("\nGATE: PASS - hashline applies every fixture (str_replace %d/%d), stays safe under "
           "collision/drift, reproduces zero read bytes, and is net output-token-negative once "
-          "retry loops count. Model-roster pass@1 remains for tools/hashline_replay.py.\n",
+          "retry loops count. Model-roster pass@1 remains for benchmarks/tools/hashline_replay.py.\n",
           sr_ok, nfx);
    return 0;
 }

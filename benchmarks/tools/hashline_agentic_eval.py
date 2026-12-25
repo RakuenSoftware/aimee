@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Multi-turn AGENTIC eval for the hashline edit core (proposal Part I).
 
-Why this exists: the one-shot `tools/hashline_replay.py` is not a fair test of
+Why this exists: the one-shot `benchmarks/tools/hashline_replay.py` is not a fair test of
 the proposal's claim. It scores a single JSON emission, which (a) penalises the
 unfamiliar anchored schema vs the ubiquitous str_replace format and (b) never
 credits the actual mechanism -- fewer RETRY LOOPS. This harness fixes both:
@@ -19,8 +19,8 @@ mean turns-to-success, mean completion tokens. The proposal's win is: equal-or-
 better pass@k at FEWER turns and FEWER tokens.
 
 Usage:
-    python3 tools/hashline_agentic_eval.py --mock            # offline plumbing check
-    python3 tools/hashline_agentic_eval.py \
+    python3 benchmarks/tools/hashline_agentic_eval.py --mock            # offline plumbing check
+    python3 benchmarks/tools/hashline_agentic_eval.py \
         --endpoint https://HOST:8743/v1/chat/completions --insecure --token TOK \
         --model mimo-v2.5-pro --model MiniMax-M3 --runs 2 --max-turns 4
 """
