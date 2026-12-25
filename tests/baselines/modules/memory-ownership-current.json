@@ -2016,7 +2016,7 @@
       "symbols": [
         "kb_client_memory_check_drift"
       ],
-      "sha256": "203ee58a50d5b8b0a1020ea63bcb99fa262a4e50dc2e1cb916ac5a9ca9df3d06",
+      "sha256": "a58362dd43ffb89150ba5c02909f828cb501fc03536c38d1fe41cbe1d25d96e0",
       "boundary_review": "2026-10-20 PR #3052: reviewed registered Aimee-tool origin discrimination in the subagent name heuristic and its shared guardrail wrapper argument. Reversing only this diff reproduces the previously pinned source exactly. The memory drift adapter, its inputs and Go-owned policy remain unchanged."
     },
     "src/modules/kb_client/kb_client.h": {
