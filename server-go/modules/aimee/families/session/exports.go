@@ -74,6 +74,9 @@ type InterruptionObservation = interruptionObservation
 type NativeHistorySource = nativeHistorySource
 type NativeOwnedMessage = nativeOwnedMessage
 type NativeOwnerRequest = nativeOwnerRequest
+
+func (r nativeOwnerRequest) Key() string                { return r.key() }
+func (r nativeOwnerRequest) Token(phase string) string  { return r.token(phase) }
 type NativeReservation = nativeReservation
 type NativeReservationRequest = nativeReservationRequest
 type SessionIRHistoryRows = sessionIRHistoryRows

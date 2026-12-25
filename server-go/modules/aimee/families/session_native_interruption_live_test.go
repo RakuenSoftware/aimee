@@ -157,14 +157,14 @@ func TestSessionNativeLiveInterruptionReceiptAndHistory(t *testing.T) {
 			appendEvent("actual-terminal", fmt.Sprintf(`{"kind":"execution","payload":{"status":%q}}`, terminal))
 		}
 		r.Descriptor = ""
-		r.Expected = claim.token("pending")
+		r.Expected = claim.Token("pending")
 		op := opSessionNativeReservationReconcile
 		expectedCells := 2
 		if mode == "normal-failed" {
 			op = opSessionNativeReservationFinish
 			expectedCells = 3
-			r.Expected = claim.token("invalid")
-			if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, claim.Session, claim.key(), r.Expected); err != nil {
+			r.Expected = claim.Token("invalid")
+			if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, claim.Session, claim.Key(), r.Expected); err != nil {
 				t.Fatal(err)
 			}
 		}

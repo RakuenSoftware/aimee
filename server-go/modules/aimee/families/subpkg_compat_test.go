@@ -8,14 +8,32 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/telemetry"
 )
 
+type colKind = famutil.ColKind
 type col = famutil.Col
 type executionGradeSource = famutil.ExecutionGradeSource
 
 const (
+	kText            = famutil.KText
+	kInt             = famutil.KInt
+	kFloat           = famutil.KFloat
+	kStamp           = famutil.KStamp
+	kNullStamp       = famutil.KNullStamp
+	kBoolInt         = famutil.KBoolInt
 	sessionIRLockSQL = famutil.SessionIRLockSQL
 )
 
 var (
+	text                    = famutil.Text
+	num                     = famutil.Num
+	real_                   = famutil.Real
+	boolint                 = famutil.BoolInt
+	selectList              = famutil.SelectList
+	readOne                 = famutil.ReadOne
+	readMany                = famutil.ReadMany
+	scalar                  = famutil.Scalar
+	likeContains            = famutil.LikeContains
+	likePrefix              = famutil.LikePrefix
+	collectStrings          = famutil.CollectStrings
 	encodeSessionIR         = famutil.EncodeSessionIR
 	newSessionIRHistoryRows = session.NewSessionIRHistoryRows
 )
@@ -54,6 +72,9 @@ const (
 	opDelegationSpawnRecord = delegation.OpDelegationSpawnRecord
 	opDelegationSpawnStatus = delegation.OpDelegationSpawnStatus
 	opDelegationSpawnStopReason = delegation.OpDelegationSpawnStopReason
+	spawnCancelRecursiveSQL = delegation.SpawnCancelRecursiveSQL
+	spawnCountDescendantsSQL = delegation.SpawnCountDescendantsSQL
+	spawnFindRootSQL = delegation.SpawnFindRootSQL
 	treeDepthMax = delegation.TreeDepthMax
 )
 type agentJobObservation = delegation.AgentJobObservation

@@ -48,6 +48,8 @@ type TaskProjectionItem = taskProjectionItem
 type TaskProjectionRequest = taskProjectionRequest
 type TaskProjectionState = taskProjectionState
 
+func (state *taskProjectionState) ReleasePending() { state.releasePending() }
+
 var (
 	CountIn = countIn
 	GovernedActionApply = governedActionApply

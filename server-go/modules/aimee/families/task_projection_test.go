@@ -263,11 +263,11 @@ func TestTaskProjectionPromotionProof(t *testing.T) {
 
 func TestTaskProjectionAbandonedAdmissionRetainsDigestOnly(t *testing.T) {
 	state := taskProjectionState{PendingPromotion: json.RawMessage(`{"preview_digest":"sha256:proof","content":"temporary hypothesis"}`)}
-	state.releasePending()
+	state.ReleasePending()
 	if len(state.PendingPromotion) != 0 || string(state.LastPromotion) != `{"preview_digest":"sha256:proof","state":"submission_unknown_reconciliation_required"}` {
 		t.Fatal(state.LastPromotion)
 	}
-	state.releasePending()
+	state.ReleasePending()
 	if len(state.LastPromotion) == 0 {
 		t.Fatal("lost reconciliation receipt")
 	}

@@ -35,6 +35,9 @@ const (
 	OpDelegationSpawnRecord = opDelegationSpawnRecord
 	OpDelegationSpawnStatus = opDelegationSpawnStatus
 	OpDelegationSpawnStopReason = opDelegationSpawnStopReason
+	SpawnCancelRecursiveSQL = spawnCancelRecursiveSQL
+	SpawnCountDescendantsSQL = spawnCountDescendantsSQL
+	SpawnFindRootSQL = spawnFindRootSQL
 	TreeDepthMax = treeDepthMax
 )
 
