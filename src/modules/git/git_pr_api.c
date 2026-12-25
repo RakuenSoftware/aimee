@@ -305,7 +305,7 @@ static int gh_get(const gh_ctx_t *cx, const char *path, char **resp)
  * default is e.g. "testing" would get its PR opened against the wrong branch. */
 #define FORGE_STAGE_MAX_BODY         (1024u * 1024u)
 #define FORGE_STAGE_TIMEOUT_MS       25000
-#define FORGE_MERGE_STAGE_TIMEOUT_MS 60000
+#define FORGE_MERGE_STAGE_TIMEOUT_MS 180000
 
 /* Run one forge operation in the git module (bus stage 4,
  * server-go/modules/git/forge_request.go). Which endpoint, which method and

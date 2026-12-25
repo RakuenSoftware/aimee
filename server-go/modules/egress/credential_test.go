@@ -205,3 +205,74 @@ func TestMergeCredentialCanReadOnlyRepositoryAttributionEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeCredentialAllowsExtendedLifetimeOnlyForPRMerge(t *testing.T) {
+	t.Parallel()
+	broker, err := newCredentialBroker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Second)
+	invocation := ring.ModuleInvocation{PrincipalClass: 1, PrincipalRef: GitClientRef}
+
+	// Non-merge operations remain capped at credentialMaxLifetime (60s).
+	infoTooLong := sealCredentialForTest(t, broker, "secret", now.Add(61*time.Second))
+	if pt, err := broker.decrypt(now, invocation, HTTPRequest{
+		CredentialHandle: credentialHandleForge, CredentialScope: "pr_info",
+		CredentialResource: "acme/widgets", Credential: &infoTooLong,
+	}, credentialHostForge); err == nil {
+		clear(pt)
+		t.Fatal("non-merge credential > 60s was accepted")
+	}
+
+	// pr_merge allows up to mergeCredentialMaxLifetime (180s), rejecting 181s.
+	sealMerge := func(lifetime time.Duration) CredentialEnvelope {
+		envelope := CredentialEnvelope{Version: credentialVersion, KeyID: broker.keyID,
+			ExpiresAt: now.Add(lifetime).Unix(), Handle: credentialHandleForge, Host: credentialHostForge,
+			Operation: "pr_merge", Resource: "acme/widgets", PrincipalRef: GitClientRef}
+		sender, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared, err := sender.ECDH(broker.private.PublicKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyInput := append([]byte(nil), credentialKDFDomain...)
+		keyInput = append(keyInput, shared...)
+		keyInput = append(keyInput, sender.PublicKey().Bytes()...)
+		keyInput = append(keyInput, broker.private.PublicKey().Bytes()...)
+		key := sha256.Sum256(keyInput)
+		block, _ := aes.NewCipher(key[:])
+		gcm, _ := cipher.NewGCM(block)
+		nonce := make([]byte, gcm.NonceSize())
+		_, _ = rand.Read(nonce)
+		aad, err := credentialAAD(envelope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envelope.EphemeralPublicKey = base64.StdEncoding.EncodeToString(sender.PublicKey().Bytes())
+		envelope.Nonce = base64.StdEncoding.EncodeToString(nonce)
+		envelope.Ciphertext = base64.StdEncoding.EncodeToString(gcm.Seal(nil, nonce, []byte("merge-secret"), aad))
+		return envelope
+	}
+
+	mergeOK := sealMerge(180 * time.Second)
+	pt, err := broker.decrypt(now, invocation, HTTPRequest{
+		CredentialHandle: credentialHandleForge, CredentialScope: "pr_merge",
+		CredentialResource: "acme/widgets", Credential: &mergeOK,
+	}, credentialHostForge)
+	if err != nil || string(pt) != "merge-secret" {
+		t.Fatalf("pr_merge 180s envelope rejected: %q, %v", pt, err)
+	}
+	clear(pt)
+
+	mergeTooLong := sealMerge(181 * time.Second)
+	if pt, err := broker.decrypt(now, invocation, HTTPRequest{
+		CredentialHandle: credentialHandleForge, CredentialScope: "pr_merge",
+		CredentialResource: "acme/widgets", Credential: &mergeTooLong,
+	}, credentialHostForge); err == nil {
+		clear(pt)
+		t.Fatal("pr_merge credential > 180s was accepted")
+	}
+}

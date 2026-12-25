@@ -141,6 +141,16 @@ func (e *rejectedPullEntry) matchIncoming(incoming map[string]bool) error {
 	return nil
 }
 
+type catalogPage struct {
+	maxUpdated time.Time
+	wg         sync.WaitGroup
+	done       chan struct{}
+	mu         sync.Mutex
+	errs       []error
+	rejected   map[int]*rejectedPullEntry
+	cleared    map[int]bool
+}
+
 func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) error {
 	watermark, cachedRejected := c.Cache.snapshot(c.Repository)
 	merged := make(map[int]*rejectedPullEntry, len(cachedRejected))
@@ -156,16 +166,57 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 	}
 
 	var (
-		mu       sync.Mutex
-		failures []error
+		failures    []error
+		pages       []*catalogPage
+		nextCommit  int
+		prefixClean = true
 	)
 	limit := make(chan struct{}, 8)
-	fail := func(err error) {
-		mu.Lock()
-		failures = append(failures, err)
-		mu.Unlock()
+
+	applyPage := func(pg *catalogPage) {
+		if len(pg.errs) > 0 {
+			failures = append(failures, pg.errs...)
+			prefixClean = false
+			return
+		}
+		if !prefixClean {
+			return
+		}
+		for number := range pg.cleared {
+			delete(merged, number)
+		}
+		for number, entry := range pg.rejected {
+			merged[number] = entry
+		}
+		if pg.maxUpdated.After(watermark) {
+			watermark = pg.maxUpdated
+			c.Cache.commit(c.Repository, watermark, merged)
+		}
 	}
-	finish := func(walkComplete bool, maxUpdated time.Time) error {
+
+	// Non-blockingly advance checkpoints over any contiguous prefix of pages
+	// whose async PR checks have finished. Because pages walk in ascending
+	// updated_at order, strict ordered checkpointing lets a cold walk on a
+	// large repository resume via since= if a later page hits the deadline,
+	// without stalling page N+1 behind page N's per-PR fetches.
+	advanceReady := func() {
+		for nextCommit < len(pages) {
+			select {
+			case <-pages[nextCommit].done:
+				applyPage(pages[nextCommit])
+				nextCommit++
+			default:
+				return
+			}
+		}
+	}
+
+	finish := func(walkComplete bool) error {
+		for nextCommit < len(pages) {
+			<-pages[nextCommit].done
+			applyPage(pages[nextCommit])
+			nextCommit++
+		}
 		judged := make(chan error, len(failures))
 		for _, err := range failures {
 			judged <- err
@@ -175,9 +226,6 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			return err
 		}
 		if walkComplete {
-			if maxUpdated.After(watermark) {
-				watermark = maxUpdated
-			}
 			c.Cache.commit(c.Repository, watermark, merged)
 		}
 		for _, entry := range merged {
@@ -189,22 +237,25 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 	}
 
 	seen := make(map[int]bool)
-	maxUpdated := watermark
 	path := basePath
 	for page := 1; page <= 10000; page++ {
 		raw, link, err := c.List(ctx, path)
 		if err != nil {
-			fail(err)
-			return finish(false, maxUpdated)
+			failures = append(failures, err)
+			return finish(false)
 		}
 		var issues []json.RawMessage
 		if json.Unmarshal(raw, &issues) != nil || issues == nil || len(issues) > 100 {
-			fail(fmt.Errorf("incomplete PR attribution catalog"))
-			return finish(false, maxUpdated)
+			failures = append(failures, fmt.Errorf("incomplete PR attribution catalog"))
+			return finish(false)
 		}
-		var pageWG sync.WaitGroup
-		pageMax := maxUpdated
-		pageErrsBefore := len(failures)
+		pg := &catalogPage{
+			maxUpdated: watermark,
+			done:       make(chan struct{}),
+			rejected:   make(map[int]*rejectedPullEntry),
+			cleared:    make(map[int]bool),
+		}
+		launched := false
 		for _, rawIssue := range issues {
 			var issue struct {
 				Number    int             `json:"number"`
@@ -212,67 +263,81 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 				UpdatedAt string          `json:"updated_at"`
 			}
 			if json.Unmarshal(rawIssue, &issue) != nil || issue.Number <= 0 || seen[issue.Number] {
-				fail(fmt.Errorf("invalid/duplicate attribution catalog entry"))
+				pg.mu.Lock()
+				pg.errs = append(pg.errs, fmt.Errorf("invalid/duplicate attribution catalog entry"))
+				pg.mu.Unlock()
 				continue
 			}
 			seen[issue.Number] = true
 			if issue.UpdatedAt != "" {
-				if ts, err := time.Parse(time.RFC3339, issue.UpdatedAt); err == nil && ts.After(pageMax) {
-					pageMax = ts
+				if ts, err := time.Parse(time.RFC3339, issue.UpdatedAt); err == nil && ts.After(pg.maxUpdated) {
+					pg.maxUpdated = ts
 				}
 			}
 			if len(issue.Pull) == 0 {
 				continue
 			}
 			if string(issue.Pull) == "null" {
-				fail(fmt.Errorf("malformed PR attribution catalog entry"))
+				pg.mu.Lock()
+				pg.errs = append(pg.errs, fmt.Errorf("malformed PR attribution catalog entry"))
+				pg.mu.Unlock()
 				continue
 			}
-			if err := c.checkIssue(ctx, rawIssue, issue.Number); err != nil {
-				limit <- struct{}{}
-				pageWG.Add(1)
-				go func(number int, reason error) {
-					defer pageWG.Done()
-					defer func() { <-limit }()
-					entry, collectErr := c.collectRejectedPull(ctx, number, reason)
-					if collectErr != nil {
-						fail(collectErr)
-						return
-					}
-					mu.Lock()
-					merged[number] = entry
-					mu.Unlock()
-				}(issue.Number, err)
-			} else {
-				mu.Lock()
-				delete(merged, issue.Number)
-				mu.Unlock()
+			_, pinned := approvedHistoricalPulls[issue.Number]
+			needsHistorical := pinned && c.Repository == "RakuenSoftware/aimee"
+			quickErr := CheckIssue(rawIssue, issue.Number)
+			if quickErr == nil && !needsHistorical {
+				pg.mu.Lock()
+				pg.cleared[issue.Number] = true
+				pg.mu.Unlock()
+				continue
 			}
+			launched = true
+			limit <- struct{}{}
+			pg.wg.Add(1)
+			go func(p *catalogPage, raw json.RawMessage, number int, fastErr error, historical bool) {
+				defer p.wg.Done()
+				defer func() { <-limit }()
+				reason := fastErr
+				if historical {
+					reason = c.checkIssue(ctx, raw, number)
+				}
+				if reason == nil {
+					p.mu.Lock()
+					p.cleared[number] = true
+					p.mu.Unlock()
+					return
+				}
+				entry, collectErr := c.collectRejectedPull(ctx, number, reason)
+				p.mu.Lock()
+				if collectErr != nil {
+					p.errs = append(p.errs, collectErr)
+				} else {
+					p.rejected[number] = entry
+				}
+				p.mu.Unlock()
+			}(pg, rawIssue, issue.Number, quickErr, needsHistorical)
 		}
-		pageWG.Wait()
-		if pageMax.After(maxUpdated) {
-			maxUpdated = pageMax
+		if launched {
+			go func(p *catalogPage) {
+				p.wg.Wait()
+				close(p.done)
+			}(pg)
+		} else {
+			close(pg.done)
 		}
-		// Because pages walk in ascending updated_at order, checkpointing after
-		// each clean page lets a cold walk on a large repository resume via since=
-		// if a later page hits the request deadline.
-		mu.Lock()
-		pageClean := len(failures) == pageErrsBefore
-		mu.Unlock()
-		if pageClean && maxUpdated.After(watermark) {
-			watermark = maxUpdated
-			c.Cache.commit(c.Repository, watermark, merged)
-		}
+		pages = append(pages, pg)
+		advanceReady()
 		cursor := nextCursor(link)
 		if cursor == "" {
 			if len(issues) == 100 && link == "" {
-				fail(fmt.Errorf("incomplete PR attribution catalog: a full page named no next page"))
-				return finish(false, maxUpdated)
+				failures = append(failures, fmt.Errorf("incomplete PR attribution catalog: a full page named no next page"))
+				return finish(false)
 			}
-			return finish(true, maxUpdated)
+			return finish(true)
 		}
 		path = basePath + "&after=" + url.QueryEscape(cursor)
 	}
-	fail(fmt.Errorf("PR attribution catalog exceeds pagination limit"))
-	return finish(false, maxUpdated)
+	failures = append(failures, fmt.Errorf("PR attribution catalog exceeds pagination limit"))
+	return finish(false)
 }

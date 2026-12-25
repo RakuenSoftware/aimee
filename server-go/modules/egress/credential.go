@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	credentialVersion      = 1
-	credentialHandleForge  = "forge"
-	credentialHostForge    = "api.github.com"
-	credentialMaxLifetime  = 60 * time.Second
-	credentialKeyIDBytes   = 16
+	credentialVersion          = 1
+	credentialHandleForge      = "forge"
+	credentialHostForge        = "api.github.com"
+	credentialMaxLifetime      = 60 * time.Second
+	mergeCredentialMaxLifetime = 180 * time.Second
+	credentialKeyIDBytes       = 16
 	credentialPublicBytes  = 32
 	credentialNonceBytes   = 12
 	credentialTagBytes     = 16
@@ -126,8 +127,12 @@ func (b *credentialBroker) decrypt(now time.Time, invocation ring.ModuleInvocati
 		!strings.EqualFold(targetHost, envelope.Host) || envelope.KeyID != b.keyID {
 		return nil, errors.New("credential scope mismatch")
 	}
+	maxLifetime := credentialMaxLifetime
+	if envelope.Handle == credentialHandleForge && envelope.Operation == "pr_merge" {
+		maxLifetime = mergeCredentialMaxLifetime
+	}
 	expires := time.Unix(envelope.ExpiresAt, 0)
-	if !now.Before(expires) || expires.Sub(now) > credentialMaxLifetime {
+	if !now.Before(expires) || expires.Sub(now) > maxLifetime {
 		return nil, errors.New("credential envelope is expired")
 	}
 	peerBytes, err := base64.StdEncoding.Strict().DecodeString(envelope.EphemeralPublicKey)

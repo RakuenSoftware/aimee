@@ -996,6 +996,7 @@ static int client_failopen_subagent_deny(const char *phase, const char *tool_nam
  * exit 0 with no output; deny = permissionDecision:deny (JSON clients) or exit 2. */
 static int handle_subagent_guard(void)
 {
+   client_config_set_cache_enabled(1);
    char *stdin_data = read_stdin();
    cJSON *json = stdin_data ? cJSON_Parse(stdin_data) : NULL;
    const char *tool_name = "";

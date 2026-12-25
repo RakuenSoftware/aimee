@@ -100,18 +100,22 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			settingField
 			Value interface{} `json:"value"`
 		}
+		// Fetch the full config snapshot in a single GET /v1/config instead of
+		// issuing an N+1 loop of sequential POST /v1/config/get calls.
+		var cfg map[string]interface{}
+		if st, data, err := s.v1Request(ctx, http.MethodGet, "/v1/config", nil); err == nil && st == http.StatusOK {
+			var d struct {
+				Config map[string]interface{} `json:"config"`
+			}
+			if json.Unmarshal(data, &d) == nil {
+				cfg = d.Config
+			}
+		}
 		out := make([]outField, 0, len(settingsAllow))
 		for _, f := range settingsAllow {
-			body, _ := json.Marshal(map[string]string{"key": f.Key})
-			st, data, err := s.v1Request(ctx, http.MethodPost, "/v1/config/get", body)
 			var val interface{}
-			if err == nil && st == http.StatusOK {
-				var d struct {
-					Value interface{} `json:"value"`
-				}
-				if json.Unmarshal(data, &d) == nil {
-					val = d.Value
-				}
+			if cfg != nil {
+				val = cfg[f.Key]
 			}
 			if f.Key == "default_persona" {
 				f.Options, _ = s.personaNames(ctx)

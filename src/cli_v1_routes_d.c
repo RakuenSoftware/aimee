@@ -4,6 +4,7 @@
  * =================================================================== */
 
 #include "cli_v1_routes_internal.h"
+#include "client_config.h"
 #include "mirror_sync_wire.h"
 #include "json_wire.h"
 #include <stdint.h> /* uint64_t: the manifest cache key must be 64-bit on LLP64 too */
@@ -1995,6 +1996,15 @@ static int cli_v1_finish_response(const cli_v1_route_t *route, cJSON *resp, int 
       cJSON *passed = cJSON_GetObjectItemCaseSensitive(resp, "passed");
       if (!cJSON_IsTrue(passed))
          exit_rc = 1;
+   }
+
+   if (exit_rc == 0)
+   {
+      if (strcmp(route->method, "workspace.add") == 0 ||
+          strcmp(route->method, "workspace.remove") == 0)
+         client_config_invalidate_workspaces_cache();
+      else if (strcmp(route->method, "config.set") == 0)
+         client_config_invalidate_cache();
    }
 
    if (!effective_json_output && strcmp(route->method, "delegate") == 0)

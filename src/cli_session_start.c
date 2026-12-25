@@ -477,6 +477,7 @@ int handle_pre_compact(void)
 
 int handle_session_start(int json_output)
 {
+   client_config_set_cache_enabled(1);
    char *stdin_data = read_stdin();
 
    /* Pin the aimee session_id to the host-provided value so DB1 session_state
