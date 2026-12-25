@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "831dead0148905d3e9010381c209fe68fa0205e3e83e9264f54f1a7c4196495b"
+          "sha256": "3fec1c1bc0088f58b2e9bd30252937d95094abe7578d360d085c363af5356be8"
         }
       ]
     },
@@ -268,6 +268,10 @@
         {
           "path": "server-go/modules/aimee/families/schema_telemetry.sql",
           "sha256": "4f6729db29183bd3b72139855af342ee88afcd876a562d453afafaa33bd871a9"
+        },
+        {
+          "path": "server-go/modules/aimee/families/schema_telemetry_grade_index.sql",
+          "sha256": "f383339ce9fcca03934f7ea042493a0eba21c3daa4450b254a404d8e423bd472"
         },
         {
           "path": "server-go/modules/aimee/families/schema_workflow.sql",
@@ -555,7 +559,7 @@
         },
         {
           "path": "src/headers/cli_attention_guard.h",
-          "sha256": "053c1c21366bcdca8de8ee4c241c75447f1d29768f1717d38c20a2377156f1ae"
+          "sha256": "2cf71d9adaea8ad5e04057254b2f62b9e0697f30ff94e41d2d8401a8bbe4f616"
         },
         {
           "path": "src/headers/cli_chat_stream.h",
@@ -567,7 +571,7 @@
         },
         {
           "path": "src/headers/cli_client.h",
-          "sha256": "3fd656cb420524adabf7cb11aa07f3a4fe55d74236619e63dd98655b55d05f6d"
+          "sha256": "0918dab81ce45066ebb3d3847b5b4b02771c253d4e03702b3cf7ca0a00853621"
         },
         {
           "path": "src/headers/cli_code_audit.h",
@@ -651,11 +655,11 @@
         },
         {
           "path": "src/headers/cli_v1_routes_internal.h",
-          "sha256": "01a81126e9019b81075f88fcb0921dd5e7b4693224bdc333a1e2bf64241e39a2"
+          "sha256": "c09946d573e70874afd41c938459f8e7f418ec07e2e562345e6c50a9eb27d3d5"
         },
         {
           "path": "src/headers/client_config.h",
-          "sha256": "eb0cd53e41f30dba2aad16ebc8d422f50a161705bb24bdc2c08e6f817c1468c8"
+          "sha256": "77bf97f15767041bf389da4ec1b92b95ae495ef3606888c282491ae838f12bf7"
         },
         {
           "path": "src/headers/client_constants.h",
@@ -667,11 +671,11 @@
         },
         {
           "path": "src/headers/client_integrations_opencode.h",
-          "sha256": "114faaa2339be545302030f5f716cb7761e7f2918687b21f4c0fd13d04f04f37"
+          "sha256": "7e7a49ab342be1cc86eacd58f42510c80165e308e1f75731e950a55a926fd946"
         },
         {
           "path": "src/headers/client_session_worktree.h",
-          "sha256": "c98000fc2573c7e5200478fe59224f28bcb95d9623dc68f00391187b6126c8a8"
+          "sha256": "a438348369ce6e02843c0ecc5c89d99951a4b3f4cb2b391fc2b12e901bf97bcc"
         },
         {
           "path": "src/headers/cmd_agent_delegate_impl.h",
@@ -1543,7 +1547,7 @@
         },
         {
           "path": "src/headers/server_http_internal.h",
-          "sha256": "f490fc7d2460c0e69bb2248dc90575715142106854e62a73c0dae29b8ec98083"
+          "sha256": "9a671fa3ffdd1ec56f30e213c410d16e70963266d194b80e467d1d167d8f5c02"
         },
         {
           "path": "src/headers/server_identity_token.h",
@@ -2192,7 +2196,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "0fa94c77293db52898f1525dbdbe751d9972887c48acf3061bb539563d8b049a",
+      "sha256": "821b74b33e04fe404af41ecff68e1842d78efee5cc5088ef2f1f05149a6af5d6",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

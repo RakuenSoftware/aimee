@@ -9,7 +9,6 @@
 #include "cli_session_start.h"
 #include "cmd_self_update.h"
 #include "cli_attention_guard.h"
-#include "client_session_worktree.h"
 #include "cli_agent_setup.h"
 #include "cli_code_audit.h"
 #include "cli_css.h"
@@ -1171,27 +1170,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
       return discovery_deny;
    }
 
-   cJSON *local_updated = NULL;
-   if (strcmp(phase, "pre") == 0)
-   {
-      int route = attn_route_tool_input(sid, hook_cwd, tool_name, hook_input, &local_updated);
-      if (route == -2 || route == -3)
-      {
-         /* Say why: the bare sentence gave a session no way to tell what to change. */
-         const char *why = client_session_worktree_refusal();
-         char reason[1200];
-         snprintf(reason, sizeof reason, "Session workspace isolation refused this tool call: %s",
-                  why ? why : "the session worktree could not be prepared");
-         if (cli_hook_client_uses_pretool_json())
-            emit_pretool_deny_json(reason);
-         else
-            fprintf(stderr, "aimee: %s\n", reason);
-         free(stdin_data);
-         aimee_hook_ir_free(&hook);
-         return cli_hook_client_uses_pretool_json() ? 0 : 2;
-      }
-   }
-
    /* Exclusive transport: with a remote configured, the whole pre_tool_check
     * (memory-file guard included) runs on the remote via cli_v1_dispatch below.
     * The client no longer runs any local pre-check — see the memory-guard note
@@ -1201,18 +1179,12 @@ static int handle_hooks(int argc, char **argv, int json_output)
    if (!use_remote && !sock)
    {
       int deny = client_failopen_subagent_deny(phase, tool_name);
-      /* A successful local rewrite is the complete worktree decision. Do not
-       * turn an otherwise invisible routing success into hook-warning noise
-       * just because the optional server-side policy plane is offline. */
-      if (deny < 0 && !local_updated)
+      if (deny < 0)
          fprintf(stderr, "aimee: hooks %s: server unavailable — tool call allowed\n", phase);
-      if (deny < 0 && local_updated && cli_hook_client_supports_updated_input())
-         emit_pretool_updated_json(local_updated);
-      else if (deny < 0 && !json_output && cli_hook_client_is_antigravity())
+      if (deny < 0 && !json_output && cli_hook_client_is_antigravity())
          puts(strcmp(phase, "pre") == 0 ? "{\"decision\":\"allow\"}" : "{}");
       free(stdin_data);
       aimee_hook_ir_free(&hook);
-      cJSON_Delete(local_updated);
       return deny < 0 ? 0 : deny;
    }
 
@@ -1224,24 +1196,18 @@ static int handle_hooks(int argc, char **argv, int json_output)
 
    cJSON *req = cJSON_CreateObject();
    cJSON_AddStringToObject(req, "method", method);
-   aimee_hook_ir_t intent = hook;
-   if (local_updated)
-      intent.call.tool_input = local_updated;
-   cJSON *canonical_hook = aimee_hook_ir_json(&intent);
+   cJSON *canonical_hook = aimee_hook_ir_json(&hook);
    if (!canonical_hook || !cJSON_AddNumberToObject(req, "ir_version", 1) ||
        !cJSON_AddItemToObject(req, "hook", canonical_hook))
    {
       cJSON_Delete(canonical_hook);
       cJSON_Delete(req);
       aimee_hook_ir_free(&hook);
-      cJSON_Delete(local_updated);
       free(stdin_data);
       return 2;
    }
    cJSON_AddStringToObject(req, "cwd", cwd);
-   if (strcmp(phase, "pre") == 0 &&
-       attn_tool_in_non_git_workspace(hook_cwd, tool_name,
-                                      local_updated ? local_updated : hook_input))
+   if (strcmp(phase, "pre") == 0 && attn_tool_in_non_git_workspace(hook_cwd, tool_name, hook_input))
       cJSON_AddBoolToObject(req, "client_non_git_workspace", 1);
 
    if (sid && sid[0])
@@ -1293,8 +1259,7 @@ static int handle_hooks(int argc, char **argv, int json_output)
    int hook_runner_started = 0;
    if (use_remote && strcmp(phase, "pre") == 0 && hook_needs_git_runner(discovery_command))
    {
-      const char *runner_cwd = local_updated ? attn_tool_cwd(cwd, local_updated)
-                                             : (hook_cwd && hook_cwd[0] ? hook_cwd : cwd);
+      const char *runner_cwd = (hook_cwd && hook_cwd[0]) ? hook_cwd : cwd;
       if (cli_workspace_git_runner_start(runner_cwd) == 0)
          hook_runner_started = 1;
    }
@@ -1342,7 +1307,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
       if (deny >= 0)
       {
          aimee_hook_ir_free(&hook);
-         cJSON_Delete(local_updated);
          return deny;
       }
       fprintf(stderr, "aimee: hooks %s: no response from server — tool call allowed\n", phase);
@@ -1367,11 +1331,10 @@ static int handle_hooks(int argc, char **argv, int json_output)
             emit_pretool_rewrite_unsupported_json(exit_code, msg_str);
             cJSON_Delete(resp);
             aimee_hook_ir_free(&hook);
-            cJSON_Delete(local_updated);
             return 0;
          }
 
-         cJSON *orig = cJSON_Duplicate(local_updated ? local_updated : hook_input, 1);
+         cJSON *orig = cJSON_Duplicate(hook_input, 1);
          if (orig)
          {
             if (exit_code == 1)
@@ -1391,7 +1354,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
             cJSON_Delete(orig);
             cJSON_Delete(resp);
             aimee_hook_ir_free(&hook);
-            cJSON_Delete(local_updated);
             return 0;
          }
       }
@@ -1402,7 +1364,6 @@ static int handle_hooks(int argc, char **argv, int json_output)
          emit_pretool_deny_json(msg_str);
          cJSON_Delete(resp);
          aimee_hook_ir_free(&hook);
-         cJSON_Delete(local_updated);
          return 0;
       }
 
@@ -1427,13 +1388,10 @@ static int handle_hooks(int argc, char **argv, int json_output)
       cJSON_Delete(resp);
    }
 
-   if (exit_code == 0 && local_updated && cli_hook_client_supports_updated_input())
-      emit_pretool_updated_json(local_updated);
-   else if (exit_code == 0 && !json_output && cli_hook_client_is_antigravity())
+   if (exit_code == 0 && !json_output && cli_hook_client_is_antigravity())
       puts(strcmp(phase, "pre") == 0 ? "{\"decision\":\"allow\"}" : "{}");
 
    aimee_hook_ir_free(&hook);
-   cJSON_Delete(local_updated);
    return exit_code;
 }
 

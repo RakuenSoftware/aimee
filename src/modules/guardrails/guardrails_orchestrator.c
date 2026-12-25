@@ -861,11 +861,18 @@ static int git_checkout_is_external_feature_worktree(const char *cwd)
    return git_checkout_on_non_default_branch(git_root);
 }
 
+static int is_client_native_worktree_path(const char *path)
+{
+   return path && (strstr(path, "/.claude/worktrees/") != NULL ||
+                   strstr(path, "/.codex/worktrees/") != NULL ||
+                   strstr(path, "/opencode/worktree/") != NULL);
+}
+
 static int session_cwd_is_worktree(const char *cwd)
 {
    if (!cwd || !cwd[0])
       return 0;
-   if (is_aimee_worktree_path(cwd))
+   if (is_aimee_worktree_path(cwd) || is_client_native_worktree_path(cwd))
       return 1;
    if (git_dir_is_linked_worktree(cwd))
       return 1;
@@ -914,7 +921,7 @@ static int shell_command_targets_worktree(const char *tool_name, cJSON *cmd,
 {
    if (!is_shell_tool(tool_name) || !cmd || !cJSON_IsString(cmd))
       return 0;
-   if (is_aimee_worktree_path(cmd->valuestring))
+   if (is_aimee_worktree_path(cmd->valuestring) || is_client_native_worktree_path(cmd->valuestring))
       return 1;
 
    char target_dir[MAX_PATH_LEN];
@@ -935,11 +942,11 @@ static int path_tool_targets_worktree(const char *tool_name, cJSON *fp, const ch
    if (!is_path_tool(tool_name))
       return 0;
    if (!fp || !cJSON_IsString(fp))
-      return is_aimee_worktree_path(effective_cwd);
+      return is_aimee_worktree_path(effective_cwd) || is_client_native_worktree_path(effective_cwd);
 
    char target[MAX_PATH_LEN];
    normalize_path(fp->valuestring, effective_cwd, target, sizeof(target));
-   return is_aimee_worktree_path(target);
+   return is_aimee_worktree_path(target) || is_client_native_worktree_path(target);
 }
 
 static const char *state_worktree_for_git_root(const session_state_t *state, const char *git_root)
@@ -1400,9 +1407,11 @@ static int pre_tool_check_impl(const char *tool_name, const char *input_json,
        * worktree. This handles "cd /path/.aimee-foo-sid/src && make" where cwd
        * is the real repo but the command operates inside the worktree. */
       int cmd_targets_worktree = command_targets_worktree;
-      int target_is_worktree =
-          is_aimee_worktree_path(target) || git_dir_is_linked_worktree(target_dir);
-      int cwd_is_aimee_worktree = is_aimee_worktree_path(effective_cwd);
+      int target_is_worktree = is_aimee_worktree_path(target) ||
+                               is_client_native_worktree_path(target) ||
+                               git_dir_is_linked_worktree(target_dir);
+      int cwd_is_aimee_worktree =
+          is_aimee_worktree_path(effective_cwd) || is_client_native_worktree_path(effective_cwd);
       /* Whether the *current directory* is itself a worktree. This gates shell
        * redirection only: relative shell paths resolve against the cwd, so a
        * shell already inside a worktree is left alone. Path tools (Edit/Write/

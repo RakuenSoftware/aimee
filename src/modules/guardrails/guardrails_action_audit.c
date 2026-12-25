@@ -147,13 +147,6 @@ static int emit_action_audit(const char *tool_name, const char *input_json,
    return 0;
 }
 
-int pre_tool_check(const char *tool_name, const char *input_json, session_state_t *state,
-                   const char *guardrail_mode, const char *cwd, char *msg_buf, size_t msg_len)
-{
-   return pre_tool_check_client_workspace(tool_name, input_json, state, guardrail_mode, cwd,
-                                          msg_buf, msg_len, 0);
-}
-
 static int check_tool_origin(const char *tool_name, const char *input_json, session_state_t *state,
                              const char *guardrail_mode, const char *cwd, char *msg_buf,
                              size_t msg_len, int client_non_git_workspace,
@@ -186,13 +179,23 @@ static int check_tool_origin(const char *tool_name, const char *input_json, sess
    return rc;
 }
 
+int pre_tool_check(const char *tool_name, const char *input_json, session_state_t *state,
+                   const char *guardrail_mode, const char *cwd, char *msg_buf, size_t msg_len)
+{
+   return check_tool_origin(tool_name, input_json, state, guardrail_mode, cwd, msg_buf, msg_len, 0,
+                            0);
+}
+
 int pre_tool_check_client_workspace(const char *tool_name, const char *input_json,
                                     session_state_t *state, const char *guardrail_mode,
                                     const char *cwd, char *msg_buf, size_t msg_len,
                                     int client_non_git_workspace)
 {
-   return check_tool_origin(tool_name, input_json, state, guardrail_mode, cwd, msg_buf, msg_len,
-                            client_non_git_workspace, 0);
+   /* External client hooks (handle_hooks_pre) no longer require or provision
+    * client-side worktrees; server-side agents enter via pre_tool_check(). */
+   (void)client_non_git_workspace;
+   return check_tool_origin(tool_name, input_json, state, guardrail_mode, cwd, msg_buf, msg_len, 1,
+                            0);
 }
 int pre_tool_check_registered_tool(const char *tool_name, const char *input_json,
                                    session_state_t *state, const char *guardrail_mode,
