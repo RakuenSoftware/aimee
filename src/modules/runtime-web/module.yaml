@@ -16,10 +16,13 @@
   "go_sources": [
     "server-go/modules/runtime-web/policy/status.go",
     "server-go/modules/runtime-web/runtime_web.go",
-    "server-go/modules/runtime-web/webcommon/headers.go"
+    "server-go/modules/runtime-web/webcommon/headers.go",
+    "server-go/modules/runtime-web/webcommon/ratelimit.go",
+    "server-go/modules/runtime-web/webcommon/tls.go"
   ],
   "go_tests": [
-    "server-go/modules/runtime-web/runtime_web_test.go"
+    "server-go/modules/runtime-web/runtime_web_test.go",
+    "server-go/modules/runtime-web/webcommon/webcommon_test.go"
   ],
   "public_headers": [
     "src/modules/runtime-web/include/aimee/runtime-web/module_api.h"

@@ -284,6 +284,21 @@ static int opencode_proxy_config(const char *base, char *const argv[])
       cJSON_Delete(root);
       return -1;
    }
+   /* Long agentic streaming turns can exceed OpenCode's default wall-clock cap
+    * while actively emitting SSE chunks/keepalives. Default total timeout off
+    * and bound only idle stalls between chunks unless the caller set them. */
+   if (!cJSON_GetObjectItemCaseSensitive(options, "timeout") &&
+       !cJSON_AddFalseToObject(options, "timeout"))
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
+   if (!cJSON_GetObjectItemCaseSensitive(options, "chunkTimeout") &&
+       !cJSON_AddNumberToObject(options, "chunkTimeout", 600000))
+   {
+      cJSON_Delete(root);
+      return -1;
+   }
 
    cJSON *models = cJSON_GetObjectItemCaseSensitive(aimee, "models");
    if (models && !cJSON_IsObject(models))

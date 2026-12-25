@@ -252,7 +252,7 @@ PLATFORM_EXTRA_SRCS = \
     posix/events.c \
     cli/cmd_hooks.c server/compute/server_compute_stream.c
 PLATFORM_AGENT_SRCS = \
-    server/agent/posix_agent_runtime.c server/agent/agent_ir_parse.c server/agent/agent_max_turns.c server/agent/agent_runtime_messages.c server/agent/agent_runtime_support.c server/agent/posix_agent_bridge.c modules/tools/agent_tools.c posix/workspace_provider.c server/agent/agent_source_authority.c modules/tools/agent_tools_dispatch.c modules/tools/agent_tools_effect_contract.c modules/tools/agent_tools_tool_source.c modules/tools/agent_tools_completion.c modules/tools/agent_tools_anchored.c server/web_search/web_egress.c server/web_search/web_read.c server/web_search/td_search_render.c posix/sandbox.c
+    server/agent/posix_agent_runtime.c server/agent/agent_ir_parse.c server/agent/agent_max_turns.c server/agent/agent_runtime_messages.c server/agent/agent_runtime_support.c server/agent/posix_agent_bridge.c server/agent/posix_agent_tunnel.c modules/tools/agent_tools.c posix/workspace_provider.c server/agent/agent_source_authority.c modules/tools/agent_tools_dispatch.c modules/tools/agent_tools_effect_contract.c modules/tools/agent_tools_tool_source.c modules/tools/agent_tools_completion.c modules/tools/agent_tools_anchored.c server/web_search/web_egress.c server/web_search/web_read.c server/web_search/td_search_render.c posix/sandbox.c
 
 PLATFORM_SRCS       = $(PLATFORM_BASIC_SRCS) $(PLATFORM_EXTRA_SRCS) $(PLATFORM_AGENT_SRCS)
 PLATFORM_BASIC_OBJS = $(PLATFORM_BASIC_SRCS:%.c=$(OBJDIR)/%.o)

@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 func main() {
@@ -98,7 +100,7 @@ func main() {
 		kbBearer: bearer, kbClient: kbClient,
 		oidcTokens:       oidcTokens,
 		fleetOIDCEnabled: cfg.fleetOIDCAligned(cfg.kbBaseURL, bearer, kbClient),
-		logins:           newRateLimiter(5, time.Minute),
+		logins:           webcommon.NewFailureLimiter(5, time.Minute),
 	}
 	srv.loadSPA()
 

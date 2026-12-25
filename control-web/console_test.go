@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 // newTestServer builds a server backed by a stub kb and a temp session store.
@@ -30,7 +32,7 @@ func newTestServer(t *testing.T, kbURL string) *server {
 		kbClient:         &http.Client{},
 		oidcTokens:       vault,
 		fleetOIDCEnabled: true,
-		logins:           newRateLimiter(5, time.Minute),
+		logins:           webcommon.NewFailureLimiter(5, time.Minute),
 	}
 }
 

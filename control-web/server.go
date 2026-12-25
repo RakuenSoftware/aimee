@@ -10,6 +10,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 const sessionCookie = "kbc_session"
@@ -24,7 +26,7 @@ type server struct {
 	fleetOIDCEnabled bool
 	spa              []byte // cached SPA bytes (read once at startup)
 	spaCSP           string // CSP for the SPA route, with inline-content hashes
-	logins           *rateLimiter
+	logins           *webcommon.FailureLimiter
 }
 
 var (
@@ -141,7 +143,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ipKey := clientIP(r) + "|login"
-	if !s.logins.allow(ipKey) {
+	if !s.logins.Allow(ipKey) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts; try again later"})
 		return
 	}
@@ -166,21 +168,21 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	case req.IDToken != "" && s.cfg.oidcConfigured():
 		pp, err := s.auth.verifyOIDC(req.IDToken)
 		if err != nil {
-			s.logins.fail(ipKey)
+			s.logins.Fail(ipKey)
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "oidc verification failed"})
 			return
 		}
 		p = pp
 	case req.BreakGlassBearer != "" && breakGlassEnabled(s.cfg.consoleHome):
 		if !constEq(req.BreakGlassBearer, s.kbBearer) {
-			s.logins.fail(ipKey)
+			s.logins.Fail(ipKey)
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "break-glass denied"})
 			return
 		}
 		p = &principal{iss: "break-glass", sub: "break-glass", viaBreakGlass: true}
 		breakGlass = true
 	default:
-		s.logins.fail(ipKey)
+		s.logins.Fail(ipKey)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no usable credential (oidc not configured / break-glass off)"})
 		return
 	}
@@ -198,7 +200,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		req.IDToken = ""
 	}
-	s.logins.reset(ipKey)
+	s.logins.Reset(ipKey)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: sess.id, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,

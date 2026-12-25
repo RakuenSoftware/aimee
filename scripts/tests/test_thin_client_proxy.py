@@ -782,6 +782,8 @@ config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
 base = config['provider']['aimee']['options']['baseURL']
 assert base == os.environ['OPENAI_BASE_URL']
 assert config['provider']['aimee']['options']['apiKey'] == '{env:OPENAI_API_KEY}'
+assert config['provider']['aimee']['options']['timeout'] is False
+assert config['provider']['aimee']['options']['chunkTimeout'] == 600000
 request = urllib.request.Request(
     base + '/chat/completions',
     data=b'{"model":"aimee","messages":[]}',
@@ -855,6 +857,18 @@ print(json.dumps({'argv': sys.argv[1:], 'config': json.loads(os.environ['OPENCOD
         self.assertEqual(config["provider"]["other"], {"name": "Other"})
         self.assertEqual(config["model"], "aimee/aimee")
         self.assertEqual(config["provider"]["aimee"]["npm"], "@ai-sdk/openai-compatible")
+        self.assertIs(config["provider"]["aimee"]["options"]["timeout"], False)
+        self.assertEqual(config["provider"]["aimee"]["options"]["chunkTimeout"], 600000)
+
+        custom_timeout_env = {**self.env, "OPENCODE_CONFIG_CONTENT": json.dumps({
+            "provider": {"aimee": {"options": {"timeout": 120000, "chunkTimeout": 45000}}},
+        })}
+        result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client)],
+                                cwd=self.root, env=custom_timeout_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        opts = json.loads(result.stdout)["config"]["provider"]["aimee"]["options"]
+        self.assertEqual(opts["timeout"], 120000)
+        self.assertEqual(opts["chunkTimeout"], 45000)
 
         bad_env = {**self.env, "OPENCODE_CONFIG_CONTENT": "not-json"}
         result = subprocess.run([str(BINARY), "launch", "--gateway", "--", str(client)],

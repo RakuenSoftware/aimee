@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { BadgeVariant } from "@rakuensoftware/smoothgui";
 
 export interface Item {
@@ -212,4 +213,13 @@ export function prHref(pr: string): string | null {
   if (/^https?:\/\//.test(pr)) return pr;
   return null;
 }
+
+export const inp: CSSProperties = {
+  fontSize: 13,
+  padding: "5px 7px",
+  border: "1px solid var(--sg-border-medium)",
+  borderRadius: 4,
+  width: "100%",
+  boxSizing: "border-box",
+};
 
