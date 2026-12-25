@@ -378,8 +378,8 @@ def findings(root: Path) -> list[dict]:
                     "src/posix/server_compute.c", "src/server/server_agent.c"}:
                 continue
             if rule == "first-party-text-message" and relative not in {
-                    "src/cli_chat_stream.c", "src/cli_v1_routes.c",
-                    "src/cli_v1_routes_e.c", "src/gateway/gateway_ctx.c"}:
+                    "src/cli/cli_chat_stream.c", "src/cli/cli_v1_routes.c",
+                    "src/cli/cli_v1_routes_e.c", "src/gateway/gateway_ctx.c"}:
                 continue
             if rule == "untyped-exec-context" and (
                     not relative.endswith(".c") or relative == "src/server/agent_runtime.c"):
@@ -408,7 +408,7 @@ def findings(root: Path) -> list[dict]:
             if rule == "unscoped-approach-prompt":
                 if relative in {"src/approach_store.c", "src/headers/approach_store.h"}:
                     continue
-                if relative not in {"src/server/server_compute.c", "src/server_eval.c", "src/server/server_learning_approaches.c"}:
+                if relative not in {"src/server/server_compute.c", "src/server/server_eval.c", "src/server/server_learning_approaches.c"}:
                     pattern = re.compile(r"\bapproach_store_retry_context\s*\(")
             if rule == "unqualified-learning-prompt" and relative in {"src/db1_client/delegation.c", "src/db1_client/delegate_learning.h"}:
                 continue

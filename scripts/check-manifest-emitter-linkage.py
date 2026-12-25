@@ -43,7 +43,7 @@ PROVIDERS = {
     "server/cli_dispatch_defs.o": "src/server/cli_dispatch_defs.c",
     "server/cli_marshal_defs.o": "src/server/cli_marshal_defs.c",
     "server/cli_argspec_defs.o": "src/server/cli_argspec_defs.c",
-    "cli_argspec.o": "src/cli_argspec.c",
+    "cli/cli_argspec.o": "src/cli/cli_argspec.c",
 }
 
 # Sources that might call them, mapped to the object they compile to. Kept
@@ -51,7 +51,7 @@ PROVIDERS = {
 # guessing an object name from a path is how a check quietly stops matching.
 CALLERS = {
     "src/server/server_http_config_routes.c": "server/server_http_config_routes.o",
-    "src/cli_v1_routes_b.c": "cli_v1_routes_b.o",
+    "src/cli/cli_v1_routes_b.c": "cli/cli_v1_routes_b.o",
 }
 
 TESTS_DIR = ROOT / "src/tests"
@@ -171,7 +171,7 @@ def main():
         # Drop one provider object everywhere and require the check to notice.
         # Removing it EVERYWHERE also exercises the include-style dependants,
         # which the first version of this check could not see at all.
-        text = text.replace("$(OBJDIR)/cli_argspec.o ", "")
+        text = text.replace("$(OBJDIR)/cli/cli_argspec.o ", "")
 
     edges = required_edges()
     # A target depends on a caller either by linking its object or by linking a

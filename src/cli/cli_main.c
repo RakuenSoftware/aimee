@@ -19,11 +19,11 @@
 #include "client_constants.h"
 #include "client_config.h"
 #include "client_integrations.h"
-#include "headers/util.h"
-#include "code_collect.h"          /* code_index_install_branch_hook (index watch) */
-#include "cli_local_index.h"       /* local per-repo working-tree code index */
-#include "harness_memory_audit.h"  /* hmem_audit (diagnostic when project unresolved) */
-#include "harness_memory_common.h" /* hmem_resolve_project (client-side project key) */
+#include "util.h"
+#include "code_collect.h"             /* code_index_install_branch_hook (index watch) */
+#include "cli_local_index.h"          /* local per-repo working-tree code index */
+#include "../harness_memory_audit.h"  /* hmem_audit (diagnostic when project unresolved) */
+#include "../harness_memory_common.h" /* hmem_resolve_project (client-side project key) */
 #include "hook_session_token.h"
 #include <aimee/delegates/delegate_plan.h>
 #include "cli_chat_stream.h"
@@ -186,7 +186,7 @@ static const client_help_t client_bootstrap_help[] = {
  * wins, and being out of date here costs a stale description -- never an
  * unreachable command, because ROUTING never consults it. */
 static const client_help_t client_builtin_help[] = {
-#include "server/cli_command_defs_data.h"
+#include "../server/cli_command_defs_data.h"
     {NULL, NULL, AIMEE_CMD_TIER_CORE, 0, NULL},
 };
 

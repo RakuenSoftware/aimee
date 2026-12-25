@@ -10,7 +10,7 @@
 #include "cJSON.h"
 
 /* Include the source directly to test static functions */
-#include "../client_integrations.c"
+#include "../cli/client_integrations.c"
 #include "platform_test_util.h"
 
 static int g_test_integrations_enabled = 1;

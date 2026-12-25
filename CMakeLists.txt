@@ -185,11 +185,11 @@ if(WIN32)
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/windows/workspace_provider.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
+        ${AIMEE_SRC_DIR}/cli/aimee_client.c
         # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
         # it provides http_uds_request so the shared CLI (cli_persona/cli_roles)
         # links. The Windows client uses the TCP/HTTP transport at runtime.
-        ${AIMEE_SRC_DIR}/http_uds_client.c
+        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
     )
 elseif(APPLE)
     set(CLIENT_SUPPORT_SRCS
@@ -204,8 +204,8 @@ elseif(APPLE)
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
-        ${AIMEE_SRC_DIR}/http_uds_client.c
+        ${AIMEE_SRC_DIR}/cli/aimee_client.c
+        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
     )
 else()
     set(CLIENT_SUPPORT_SRCS
@@ -221,8 +221,8 @@ else()
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
-        ${AIMEE_SRC_DIR}/http_uds_client.c
+        ${AIMEE_SRC_DIR}/cli/aimee_client.c
+        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
     )
 endif()
 
@@ -235,77 +235,77 @@ set(IR_BASE_SRCS
 set(HOOK_IR_SRCS
     ${AIMEE_SRC_DIR}/modules/translation/hook_ir.c
 )
-set(CLIENT_TRANSPORT_SRCS ${AIMEE_SRC_DIR}/cli_client.c)
+set(CLIENT_TRANSPORT_SRCS ${AIMEE_SRC_DIR}/cli/cli_client.c)
 set(CLI_SRCS
     ${HOOK_IR_SRCS}
     ${IR_BASE_SRCS}
-    ${AIMEE_SRC_DIR}/cli_main.c
-    ${AIMEE_SRC_DIR}/cli_agent_setup.c
-    ${AIMEE_SRC_DIR}/cli_session_start.c
+    ${AIMEE_SRC_DIR}/cli/cli_main.c
+    ${AIMEE_SRC_DIR}/cli/cli_agent_setup.c
+    ${AIMEE_SRC_DIR}/cli/cli_session_start.c
     # hook_session_token_mint uses the portable hex wrapper; the platform
     # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
     ${AIMEE_SRC_DIR}/platform_random.c
     # cli_session_start renders the degraded-dependency notice from here; the
     # CLI links it directly, so it must be listed in BOTH build systems.
-    ${AIMEE_SRC_DIR}/session_degraded_notice.c
+    ${AIMEE_SRC_DIR}/cli/session_degraded_notice.c
     # Thin-client self-update (cli_main dispatch + cli_session_start drift notice
     # both call these; the CLI links these directly, so they build in here).
-    ${AIMEE_SRC_DIR}/cmd_self_update.c
-    ${AIMEE_SRC_DIR}/self_update_util.c
+    ${AIMEE_SRC_DIR}/cli/cmd_self_update.c
+    ${AIMEE_SRC_DIR}/cli/self_update_util.c
     # Hook project resolution is still performed client-side so a remote server
     # receives the real workspace identity.
     ${AIMEE_SRC_DIR}/harness_memory_common.c
     ${AIMEE_SRC_DIR}/harness_memory_scope.c
     ${AIMEE_SRC_DIR}/harness_memory_audit.c
     ${AIMEE_SRC_DIR}/harness_memory_spill.c
-    ${AIMEE_SRC_DIR}/cli_attention_guard.c
+    ${AIMEE_SRC_DIR}/cli/cli_attention_guard.c
     # Thin-client session-id rendezvous (session-ppid-<pid>) shared by hooks
     # and the MCP proxy.
-    ${AIMEE_SRC_DIR}/client_session_worktree.c
-    ${AIMEE_SRC_DIR}/cli_code_audit.c
-    ${AIMEE_SRC_DIR}/cli_chat_stream.c
+    ${AIMEE_SRC_DIR}/cli/client_session_worktree.c
+    ${AIMEE_SRC_DIR}/cli/cli_code_audit.c
+    ${AIMEE_SRC_DIR}/cli/cli_chat_stream.c
     ${CLIENT_TRANSPORT_SRCS}
-    ${AIMEE_SRC_DIR}/cli_kb_smoke.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_d.c
-    ${AIMEE_SRC_DIR}/cli_native_bridge.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_e.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_c.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_b.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_f.c
-    ${AIMEE_SRC_DIR}/cli_argspec.c
-    ${AIMEE_SRC_DIR}/cli_index_bootstrap.c
-    ${AIMEE_SRC_DIR}/cli_local_index.c
+    ${AIMEE_SRC_DIR}/cli/cli_kb_smoke.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_d.c
+    ${AIMEE_SRC_DIR}/cli/cli_native_bridge.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_e.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_c.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_b.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_f.c
+    ${AIMEE_SRC_DIR}/cli/cli_argspec.c
+    ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c
+    ${AIMEE_SRC_DIR}/cli/cli_local_index.c
     ${AIMEE_SRC_DIR}/code_index/code_local_index.c
     ${AIMEE_SRC_DIR}/code_index/code_local_tools.c
     ${AIMEE_SRC_DIR}/code_index/extractors.c
     ${AIMEE_SRC_DIR}/code_index/extractors_extra.c
     ${AIMEE_SRC_DIR}/code_index/extractors_new_langs.c
     ${AIMEE_SRC_DIR}/code_index/code_treesitter.c
-    ${AIMEE_SRC_DIR}/cli_launch.c
+    ${AIMEE_SRC_DIR}/cli/cli_launch.c
     ${AIMEE_SRC_DIR}/cli_proxy.c
-    ${AIMEE_SRC_DIR}/cli_proxy_cmd.c
-    ${AIMEE_SRC_DIR}/cli_mcp_serve.c
+    ${AIMEE_SRC_DIR}/cli/cli_proxy_cmd.c
+    ${AIMEE_SRC_DIR}/cli/cli_mcp_serve.c
     # handle_tools_list calls mcp_tool_prose_lean/mcp_compact_tool_prose to build
     # the lean catalog. The client does not
     # link aimee-core, so the definer must build in directly (make links it via
     # CLIENT_SUPPORT_OBJS). Without it the CLI link fails undefined on Windows.
     ${AIMEE_SRC_DIR}/modules/protocols/mcp/mcp_tool_profile.c
-    ${AIMEE_SRC_DIR}/cli_profile.c
-    ${AIMEE_SRC_DIR}/client_integrations.c
+    ${AIMEE_SRC_DIR}/cli/cli_profile.c
+    ${AIMEE_SRC_DIR}/cli/client_integrations.c
     # Thin-client config reads and structured profile mutations route through
     # the server; this is the caller-only dispatcher, not a config engine.
-    ${AIMEE_SRC_DIR}/client_config.c
-    ${AIMEE_SRC_DIR}/cmd_profile.c
-    ${AIMEE_SRC_DIR}/cli_persona.c
-    ${AIMEE_SRC_DIR}/cli_roles.c
+    ${AIMEE_SRC_DIR}/cli/client_config.c
+    ${AIMEE_SRC_DIR}/cli/cmd_profile.c
+    ${AIMEE_SRC_DIR}/cli/cli_persona.c
+    ${AIMEE_SRC_DIR}/cli/cli_roles.c
     ${AIMEE_SRC_DIR}/modules/workspace/cli_workspace_serve.c
     ${AIMEE_SRC_DIR}/modules/workspace/workspace_client_diff.c
-    ${AIMEE_SRC_DIR}/cli_agent_keys.c
-    ${AIMEE_SRC_DIR}/cli_remote.c
+    ${AIMEE_SRC_DIR}/cli/cli_agent_keys.c
+    ${AIMEE_SRC_DIR}/cli/cli_remote.c
     ${AIMEE_SRC_DIR}/modules/delegates/delegate_plan.c
     ${AIMEE_SRC_DIR}/modules/protocols/acp/acp_server.c
-    ${AIMEE_SRC_DIR}/cmd_workflow.c
+    ${AIMEE_SRC_DIR}/cli/cmd_workflow.c
 )
 # `workspace serve` + the reverse-channel host the detached-workspace runner so
 # the client serves its working tree to a remote aimee-server. It now builds on
@@ -580,7 +580,7 @@ if(NOT AIMEE_USE_INSTALLED_CORE)
 endif()
 add_library(aimee-client SHARED
     ${CLIENT_TRANSPORT_SRCS}
-    ${AIMEE_SRC_DIR}/cli_chat_stream.c
+    ${AIMEE_SRC_DIR}/cli/cli_chat_stream.c
     ${AIMEE_SRC_DIR}/aimee_home.c
     ${AIMEE_SRC_DIR}/aimee_sha256.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c

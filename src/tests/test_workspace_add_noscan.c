@@ -22,7 +22,7 @@
 
 /* The marshaller is static; the suite's convention for those is to include the
  * translation unit (see test_anthropic_http.c and friends). */
-#include "../cli_v1_routes_b.c"
+#include "../cli/cli_v1_routes_b.c"
 
 static cJSON *marshal(int argc, char **argv)
 {

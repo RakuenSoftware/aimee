@@ -56,7 +56,7 @@ def main() -> int:
         failures.append("local Go configuration implementation remains under server-go/modules/config")
 
     native_boundaries = {
-        ROOT / "src" / "cmd_profile.c": ("aimee.yaml", "fopen("),
+        ROOT / "src" / "cli" / "cmd_profile.c": ("aimee.yaml", "fopen("),
         ROOT / "src" / "toolset.c": ("yaml_parse(", '#include "yaml.h"'),
     }
     for path, tokens in native_boundaries.items():

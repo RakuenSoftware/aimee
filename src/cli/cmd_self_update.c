@@ -16,15 +16,15 @@
  * itself) remains a further follow-up -- the release publishes no per-asset
  * signatures yet, only the API digest used here. */
 
-#include "headers/cmd_self_update.h"
+#include "cmd_self_update.h"
 
 #include "cli_client.h"
 #include "client_config.h"
 #include "cJSON.h"
-#include "headers/aimee_client.h"
-#include "headers/aimee_home.h"
-#include "headers/aimee_version.h"
-#include "headers/util.h"
+#include "aimee_client.h"
+#include "aimee_home.h"
+#include "aimee_version.h"
+#include "util.h"
 
 #include <fcntl.h>
 #include <limits.h>

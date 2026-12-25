@@ -2,9 +2,9 @@
   "schema_version": 1,
   "cppcheck_version": "2.13.0",
   "diagnostics": [
-    {"id": "nullPointerRedundantCheck", "file": "cli_v1_routes_b.c", "max_count": 1},
-    {"id": "integerOverflowCond", "file": "cli_v1_routes_d.c", "max_count": 1},
-    {"id": "legacyUninitvar", "file": "client_session_worktree.c", "max_count": 1},
+    {"id": "nullPointerRedundantCheck", "file": "cli/cli_v1_routes_b.c", "max_count": 1},
+    {"id": "integerOverflowCond", "file": "cli/cli_v1_routes_d.c", "max_count": 1},
+    {"id": "legacyUninitvar", "file": "cli/client_session_worktree.c", "max_count": 1},
     {"id": "nullPointerRedundantCheck", "file": "cmd_agent.c", "max_count": 1},
     {"id": "nullPointerRedundantCheck", "file": "cmd_agent_delegate.c", "max_count": 1},
     {"id": "uninitvar", "file": "cmd_memory_vector.c", "max_count": 1},

@@ -1,7 +1,7 @@
 /* cmd_hooks_scope.c: scope-aware section builder shared by cmd_hooks and
  * cmd_session_start. See headers/cmd_hooks_scope.h for rationale. */
 #include "aimee.h"
-#include "headers/cmd_hooks_scope.h"
+#include "cmd_hooks_scope.h"
 #include "config_accessors.h"
 #include <aimee/workspace/workspace.h>
 #include "cJSON.h"
