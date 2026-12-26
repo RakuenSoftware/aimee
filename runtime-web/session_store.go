@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/webcommon"
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
 

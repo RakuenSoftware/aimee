@@ -7,19 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-func isLowerHex(s string, n int) bool {
-	if len(s) != n {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return false
-		}
-	}
-	return true
-}
-
 // ToolSource is opaque host provenance, never provider input or memory policy.
 type ToolSource struct {
 	SchemaVersion int    `json:"schema_version"`

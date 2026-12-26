@@ -1,9 +1,11 @@
 package memory
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
 	"strconv"
-
-	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // MemoryRecordVersion identifies one observed owner/row/revision. It is a
@@ -19,7 +21,16 @@ type MemoryRecordVersion struct {
 func (v *MemoryRecordVersion) UnmarshalJSON(raw []byte) error {
 	type plain MemoryRecordVersion
 	var out plain
-	if err := jsonx.DecodeStrict(raw, &out); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&out); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return errors.New("trailing data after memory record version")
+		}
 		return err
 	}
 	*v = MemoryRecordVersion(out)
