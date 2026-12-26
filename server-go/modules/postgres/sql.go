@@ -106,7 +106,6 @@ const maxStatementTime = time.Minute
 const (
 	sqlStateNoActiveTransaction = "25P01"
 	sqlStateUnableToConnect     = "08001"
-	sqlStateInFailedTransaction = "25P02"
 )
 
 // txRegistry holds open transactions between calls.

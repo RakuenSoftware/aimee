@@ -50,9 +50,6 @@ func moduleConfig(executable string) (ring.ModuleProcessConfig, bool) {
 	return moduleConfigRuntime(nil, executable, "")
 }
 
-// Request-only identity declared as egress-config in process-contracts.json.
-const egressConfigPrincipalRef uint32 = 75
-
 func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string) (ring.ModuleProcessConfig, bool) {
 	name := strings.TrimPrefix(filepath.Base(executable), "aimee-module-")
 	config := ring.ModuleProcessConfig{PrincipalClass: 1}

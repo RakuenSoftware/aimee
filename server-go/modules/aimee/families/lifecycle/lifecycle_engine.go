@@ -174,15 +174,6 @@ const (
     )
     SELECT execution_key, job_id FROM claimed ORDER BY cancel_attempts, job_id`
 
-	// One terminal event per run being ended, carrying the stage and hash it
-	// was at when it ended. Written from the row itself so those values are the
-	// run's own rather than the caller's idea of them.
-	terminalEventFromSetSQL = `INSERT INTO lifecycle_event
-	        (work_item_id, stage, kind, actor, detail, content_hash)
-	    SELECT item.work_item_id, item.current_stage, 'terminal', 'go-wfe', $2, item.content_hash
-	      FROM lifecycle_work_item item
-	     WHERE item.work_item_id IN (SELECT id FROM %s) AND item.state = 'active'`
-
 	wfeParkBudgetChargeSQL = `UPDATE lifecycle_work_item
 	                             SET cum_cost_usd = cum_cost_usd + $2, reserved_cost_usd = 0,
 	                                 reservation_state = '', reservation_owner = '',

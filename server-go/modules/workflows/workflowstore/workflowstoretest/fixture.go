@@ -33,9 +33,9 @@ import (
 
 	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
 	serverconfig "github.com/RakuenSoftware/aimee/server-go/config"
-	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 	aimeeprocess "github.com/RakuenSoftware/aimee/server-go/modules/aimee/process"
-	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -519,16 +519,17 @@ func withDSNParams(dsn string, params map[string]string) string {
 func attach(f *fixture) (*wire.Client, error) {
 	ctx := context.Background()
 	busSock := filepath.Join(f.home, ".config", "aimee", "server-module-bus.sock")
-	attached, err := ring.ConnectClient(ctx, busSock, busPrincipalClass,
+	caller, closeBus, err := busclient.Connect(ctx, busSock, busPrincipalClass,
 		wfeBusPrincipalRef)
 	if err != nil {
 		return nil, err
 	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, attached)
+	client, err := wire.NewClient(caller, 0)
 	if err != nil {
+		closeBus()
 		return nil, err
 	}
-	return wire.NewClient(caller, 0)
+	return client, nil
 }
 
 // lifecycleKind is DB1's lifecycle stage, the one the engine's store calls.

@@ -17,6 +17,16 @@ import (
 
 const VerdictTitle = "Aimee attribution verdict v1"
 
+var (
+	histErrorLineRE      = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]`)
+	histExitCodeRE       = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]Process completed with exit code 1\.\r?$`)
+	histBodyAttrRE       = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]PR #([1-9][0-9]*) body carries AI attribution\r?$`)
+	histAppAttrRE        = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]PR #([1-9][0-9]*) carries GitHub app attribution: ([a-zA-Z0-9_-]+) \(performed_via_github_app\)\r?$`)
+	histDeniedAfterRE    = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z attribution denied after ([0-9a-z.µ]+) : (.+?)\r?$`)
+	histPriorRejectionRE = regexp.MustCompile(`^commit ([0-9a-f]{40}(?:[0-9a-f]{24})?) has a recorded attribution rejection \(check ([1-9][0-9]*)\)$`)
+	histPRAppReasonRE    = regexp.MustCompile(`^PR #([1-9][0-9]*) carries GitHub app attribution: [a-zA-Z0-9_-]+$`)
+)
+
 // Verdict is recorded as an ordinary Actions annotation belonging to the exact
 // check run. It records evaluation outcome, never an admission override.
 type Verdict struct {
@@ -196,11 +206,11 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 		}
 		count, exits, bodies, number, reason := 0, 0, 0, 0, ""
 		for _, line := range strings.Split(string(raw), "\n") {
-			if !regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]`).MatchString(line) {
+			if !histErrorLineRE.MatchString(line) {
 				continue
 			}
 			// The runner emits one termination annotation after the actual error.
-			if regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]Process completed with exit code 1\.\r?$`).MatchString(line) {
+			if histExitCodeRE.MatchString(line) {
 				if count != 1 || exits != 0 {
 					return false
 				}
@@ -213,7 +223,7 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 			// Some old shell gates reported the badge and a body footer separately.
 			// The live body must now pass the ordinary validator in the approved
 			// historical identity check; no stale/unknown content deny is waived.
-			body := regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]PR #([1-9][0-9]*) body carries AI attribution\r?$`).FindStringSubmatch(line)
+			body := histBodyAttrRE.FindStringSubmatch(line)
 			if len(body) == 2 {
 				subject, _ := strconv.Atoi(body[1])
 				if count != 1 || bodies != 0 || subject != number {
@@ -223,7 +233,7 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 				continue
 			}
 			count++
-			match := regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z ##\[error\]PR #([1-9][0-9]*) carries GitHub app attribution: ([a-zA-Z0-9_-]+) \(performed_via_github_app\)\r?$`).FindStringSubmatch(line)
+			match := histAppAttrRE.FindStringSubmatch(line)
 			if len(match) != 3 {
 				return false
 			}
@@ -239,7 +249,7 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 			continue
 		}
 		failures++
-		match := regexp.MustCompile(`^\d{4}-\d\d-\d\dT[0-9:.]+Z attribution denied after ([0-9a-z.µ]+) : (.+?)\r?$`).FindStringSubmatch(line)
+		match := histDeniedAfterRE.FindStringSubmatch(line)
 		if len(match) != 3 {
 			return false
 		}
@@ -256,7 +266,7 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 	}
 	// A later failed run can merely report an earlier failed check. Follow
 	// that exact immutable evidence chain instead of creating a new subject.
-	prior := regexp.MustCompile(`^commit ([0-9a-f]{40}(?:[0-9a-f]{24})?) has a recorded attribution rejection \(check ([1-9][0-9]*)\)$`).FindStringSubmatch(reason)
+	prior := histPriorRejectionRE.FindStringSubmatch(reason)
 	if len(prior) == 3 {
 		previous, err := strconv.ParseInt(prior[2], 10, 64)
 		if err != nil || !ValidSHA(prior[1]) || prior[1] != sha && !c.ancestor(ctx, prior[1], sha) {
@@ -264,7 +274,7 @@ func (c *Checker) historicalFailure(ctx context.Context, sha, base string, id in
 		}
 		return c.historicalFailure(ctx, prior[1], base, previous, seen)
 	}
-	subject := regexp.MustCompile(`^PR #([1-9][0-9]*) carries GitHub app attribution: [a-zA-Z0-9_-]+$`).FindStringSubmatch(reason)
+	subject := histPRAppReasonRE.FindStringSubmatch(reason)
 	if len(subject) != 2 {
 		return false
 	}

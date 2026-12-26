@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 const maxOIDCCredentials = 4096
@@ -31,9 +33,7 @@ func newCredentialVault(max int) *credentialVault {
 }
 
 func cleanseBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
+	webcommon.ZeroBytes(b)
 }
 
 func (v *credentialVault) purgeExpiredLocked(now time.Time) {
@@ -65,11 +65,19 @@ func (v *credentialVault) get(sess *session) (string, bool) {
 	if v == nil || sess == nil || sess.id == "" || sess.oidcExpires.IsZero() {
 		return "", false
 	}
+	now := time.Now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.purgeExpiredLocked(time.Now())
 	e, ok := v.entries[sess.id]
-	if !ok || e.iss != sess.iss || e.sub != sess.sub ||
+	if !ok {
+		return "", false
+	}
+	if !e.expires.After(now) {
+		cleanseBytes(e.token)
+		delete(v.entries, sess.id)
+		return "", false
+	}
+	if e.iss != sess.iss || e.sub != sess.sub ||
 		e.expires.Unix() != sess.oidcExpires.Unix() {
 		return "", false
 	}

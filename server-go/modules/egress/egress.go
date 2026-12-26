@@ -61,10 +61,6 @@ type Decision struct {
 	ResolvedIPs    []string `json:"resolved_ips,omitempty"`
 }
 
-type Authorizer interface {
-	Authorize(context.Context, uint64, Request) (Decision, error)
-}
-
 // Executor is the only production HTTP transport exposed to module callers.
 // Implementations reached by modules are bus clients; the network-owning
 // implementation lives in this package's separately registered process.
@@ -76,8 +72,6 @@ type Client interface {
 	Executor
 	Streamer
 }
-
-type AuthorizeFunc func(context.Context, uint64, Request) (Decision, error)
 
 type moduleCaller interface {
 	Call(context.Context, uint32, uint32, uint64, time.Duration, []byte) ([]byte, error)
@@ -284,6 +278,8 @@ func forgeTargetAllowed(method, path string) bool {
 	return len(parts) == 6 && parts[5] == "merge" && method == "PUT"
 }
 
+var forgeSHARE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
 // Only the read-only evidence used by the shared attribution policy. This is
 // also checked against the credential's exact repository and merge operation.
 func forgeAttributionReadAllowed(parts []string) bool {
@@ -292,7 +288,7 @@ func forgeAttributionReadAllowed(parts []string) bool {
 	}
 	positive := func(s string) bool { n, err := strconv.Atoi(s); return err == nil && n > 0 && strconv.Itoa(n) == s }
 	sha := func(s string) bool {
-		return regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`).MatchString(s) && strings.Trim(s, "0") != ""
+		return forgeSHARE.MatchString(s) && strings.Trim(s, "0") != ""
 	}
 	switch parts[3] {
 	case "issues":

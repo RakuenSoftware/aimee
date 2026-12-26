@@ -623,13 +623,6 @@ func (s *server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requireAuthMiddleware wraps an http.Handler.
-func (s *server) requireAuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.requireAuth(next.ServeHTTP)(w, r)
-	})
-}
-
 func isAPIPath(path string) bool {
 	return len(path) >= 4 && path[:4] == "/api"
 }

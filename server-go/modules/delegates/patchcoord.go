@@ -21,7 +21,6 @@ const (
 	patchMaxTasks     = 64
 	patchStateLen     = 32
 	patchNoteLen      = 256
-	patchFileLen      = 256
 	patchNextCmdLen   = 64
 	patchDefaultNext  = "./aimee git verify"
 	patchReviewSchema = "delegate_review_v1"

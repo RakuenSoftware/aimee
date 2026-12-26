@@ -144,14 +144,20 @@ const (
 
 	// A sibling that froze this path with DIFFERENT content. Identical content
 	// is two slices agreeing, and is allowed to coexist.
-	wfeFrozenClashSQL = `SELECT work_item_id FROM wfe_frozen_create
-	                      WHERE parent_id = $1 AND path = $2 AND work_item_id <> $3
-	                        AND content_hash <> $4
-	                      ORDER BY work_item_id LIMIT 1`
+	wfeFrozenClashSQL = `SELECT u.path, fc.work_item_id
+	                       FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(path, content_hash, ord)
+	                       JOIN wfe_frozen_create fc
+	                         ON fc.parent_id = $1
+	                        AND fc.path = u.path
+	                        AND fc.work_item_id <> $4
+	                        AND fc.content_hash <> u.content_hash
+	                      ORDER BY u.ord, fc.work_item_id
+	                      LIMIT 1`
 
 	wfeFrozenInsertSQL = `INSERT INTO wfe_frozen_create
 	                          (parent_id, path, work_item_id, content_hash)
-	                      VALUES ($1, $2, $3, $4)
+	                      SELECT $1, u.path, $4, u.content_hash
+	                        FROM unnest($2::text[], $3::text[]) AS u(path, content_hash)
 	                      ON CONFLICT (parent_id, path, work_item_id)
 	                      DO UPDATE SET content_hash = EXCLUDED.content_hash, updated_at = now()`
 

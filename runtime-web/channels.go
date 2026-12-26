@@ -49,7 +49,14 @@ func (b *channelBroker) unsubscribe(channel string, ch chan string) {
 	subs := b.subscribers[channel]
 	for i, s := range subs {
 		if s == ch {
-			b.subscribers[channel] = append(subs[:i], subs[i+1:]...)
+			copy(subs[i:], subs[i+1:])
+			subs[len(subs)-1] = nil
+			subs = subs[:len(subs)-1]
+			if len(subs) == 0 {
+				delete(b.subscribers, channel)
+			} else {
+				b.subscribers[channel] = subs
+			}
 			break
 		}
 	}

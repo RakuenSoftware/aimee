@@ -12,13 +12,10 @@ import (
 
 // Reply widths, from the catalog.
 const (
-	traceRecentCells     = 5
-	traceGetCells        = 10
-	traceToolCallCells   = 5
-	traceAfterIDCells    = 7
-	pipelineCells        = 12
-	roadmapDispatchCells = 10
-	roadmapUnitCells     = 17
+	traceRecentCells   = 5
+	traceToolCallCells = 5
+	traceAfterIDCells  = 7
+	pipelineCells      = 12
 )
 
 // --- execution traces ---------------------------------------------------------

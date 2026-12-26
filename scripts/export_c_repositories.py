@@ -286,7 +286,7 @@ GO_SHARED_CONTRACTS = {
     "server-go/ir": {"aimee", "memory", "economizer", "delegates", "governance", "roundtable", "providers"},
     "server-go/memory": {"memory"},
     "server-go/internal/retrievalmetrics": {"memory", "benchmarks"},
-    "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "providers"},
+    "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "providers", "workflows"},
     "server-go/modules/module-runtime/identity": {"server", "kb", "memory"},
     "server-go/modules/module-runtime/supervisor": {"server", "kb"},
     "server-go/config": {"config", "providers", "memory"},

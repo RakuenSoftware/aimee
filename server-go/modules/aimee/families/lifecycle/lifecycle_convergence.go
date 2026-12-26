@@ -246,24 +246,28 @@ func wfeClaimFrozenCreates(ctx context.Context, db store.DB, f []string) (uint32
 		return 0, nil, err
 	}
 
+	paths := make([]string, count)
+	hashes := make([]string, count)
 	for i := 0; i < count; i++ {
 		path := f[offFrozenCreates+i*2]
 		hash := f[offFrozenCreates+i*2+1]
 		if path == "" || hash == "" {
 			return store.StatusInvalid, nil, nil
 		}
-		var existing string
-		switch err := tx.QueryRow(ctx, wfeFrozenClashSQL, parentID, path, workItemID, hash).
-			Scan(&existing); {
-		case err == nil:
-			// Roll back by returning without committing.
-			return store.StatusOK, []string{path, existing, workItemID}, nil
-		case !store.IsNoRows(err):
-			return 0, nil, err
-		}
-		if _, err := tx.Exec(ctx, wfeFrozenInsertSQL, parentID, path, workItemID, hash); err != nil {
-			return 0, nil, err
-		}
+		paths[i] = path
+		hashes[i] = hash
+	}
+	var clashPath, existing string
+	switch err := tx.QueryRow(ctx, wfeFrozenClashSQL, parentID, paths, hashes, workItemID).
+		Scan(&clashPath, &existing); {
+	case err == nil:
+		// Roll back by returning without committing.
+		return store.StatusOK, []string{clashPath, existing, workItemID}, nil
+	case !store.IsNoRows(err):
+		return 0, nil, err
+	}
+	if _, err := tx.Exec(ctx, wfeFrozenInsertSQL, parentID, paths, hashes, workItemID); err != nil {
+		return 0, nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, nil, err

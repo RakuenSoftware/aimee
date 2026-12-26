@@ -30,9 +30,8 @@ type NativeRunner struct {
 }
 
 const (
-	roundtableDelegateRole        = "review"
-	roundtableDelegateMaxTurnsCap = 24
-	delegateDeadlineGraceReserve  = 5 * time.Second
+	roundtableDelegateRole       = "review"
+	delegateDeadlineGraceReserve = 5 * time.Second
 	delegateWriteVerifyReserve    = 5 * time.Minute
 	// Keep the Go admission boundary aligned with AGENT_LOOP_MIN_CALL_MS in
 	// agent_types.h. Dispatching a write delegate with less than one viable
