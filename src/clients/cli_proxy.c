@@ -368,6 +368,8 @@ static void proxy_request(proxy_worker_t *worker)
    if ((rc != 0 || !worker->sent) && !worker->sent)
       proxy_error(fd, 502,
                   "Aimee upstream connection failed; check remote identity and reachability");
+   else if (rc != 0 && worker->sent)
+      fprintf(stderr, "aimee: proxy stream ended with upstream error on %s %s\n", method, path);
    goto done;
 malformed:
    proxy_error(fd, 400, "invalid or unsupported HTTP request framing");

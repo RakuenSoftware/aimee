@@ -1372,8 +1372,6 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
          continue;
       if (pr <= 0)
          continue;
-      if (stream && (stream->on_text || stream->on_thinking))
-         last_keepalive = gemini_mono_ms();
       gemini_drain_pipe_chunk(pipefd[0], &st, cfg, &lbuf, &llen, &lcap, err_hint, sizeof(err_hint),
                               &bound, &eof);
       if (eof)

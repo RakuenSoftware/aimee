@@ -1013,15 +1013,29 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    }
    goto cleanup;
 failure:
-{
    LOG_WARN("openai_chat", "stream failed (chat=%d streamed=%d model=%s): %s", chat,
             chat_stream.streamed, model ? model : "?", error);
-   char failure[2048];
-   if (openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error) <= 0)
-      snprintf(failure, sizeof failure,
-               "{\"error\":{\"message\":\"upstream stream failed\",\"type\":\"server_error\"}}");
-   emit(ctx, failure);
-}
+   if (chat && chat_stream.streamed)
+   {
+      /* Deltas were already emitted on this HTTP 200 SSE stream. Appending a
+       * bare {"error":...} before [DONE] leaves OpenAI Chat SSE parsers
+       * without a finish_reason chunk (surfacing "OpenAI Chat stream ended
+       * without finish_reason" and hiding the real error). Surface the error
+       * inline and emit a terminal finish_reason:"stop" chunk before [DONE]. */
+      char note[640];
+      snprintf(note, sizeof(note), "\n\n[Error: %s]", error);
+      server_chat_stream_on_text(note, &chat_stream);
+      aimee_response_t partial = {.stop_reason = AIMEE_STOP_END_TURN, .usage_unobserved = 1};
+      (void)server_chat_stream_emit_terminal(&chat_stream, &partial);
+   }
+   else
+   {
+      char failure[2048];
+      if (openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error) <= 0)
+         snprintf(failure, sizeof failure,
+                  "{\"error\":{\"message\":\"upstream stream failed\",\"type\":\"server_error\"}}");
+      emit(ctx, failure);
+   }
 cleanup:
    /* server_http owns the single `data: [DONE]` trailer for both routes. */
    free(chat_stream.fallback_body);
