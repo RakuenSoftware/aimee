@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 )
 
 // clusterDigest rejects external tablespaces/WAL links and special files. The
@@ -197,7 +199,7 @@ func (v *Volume) migrateLegacy(ctx context.Context) error {
 				return err
 			}
 			if e.IsDir() {
-				return syncDirectory(path)
+				return fsx.SyncDir(path)
 			}
 			return nil
 		}); err != nil {
@@ -206,7 +208,7 @@ func (v *Volume) migrateLegacy(ctx context.Context) error {
 		if err := os.Rename(staging, target); err != nil {
 			return err
 		}
-		if err := syncDirectory(v.Mount); err != nil {
+		if err := fsx.SyncDir(v.Mount); err != nil {
 			return err
 		}
 	}

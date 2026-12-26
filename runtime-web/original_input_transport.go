@@ -18,23 +18,7 @@ type originalInputMetadata struct {
 }
 
 func canonicalOperationUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	nonzero := false
-	for i, c := range []byte(s) {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if c != '-' {
-				return false
-			}
-			continue
-		}
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-		nonzero = nonzero || c != '0'
-	}
-	return nonzero
+	return canonical.ValidInputOperationUUID(s)
 }
 func originalInputSessionID(s string) bool {
 	if len(s) > 127 || !strings.HasPrefix(s, "web-") {

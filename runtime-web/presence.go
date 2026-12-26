@@ -6,7 +6,6 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -92,7 +91,7 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
-	sock := filepath.Join(filepath.Dir(s.cfg.socketPath), "aimee-http.sock")
+	sock := s.aimeeHTTPSockPath()
 	client := &http.Client{
 		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
 	}

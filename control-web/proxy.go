@@ -20,7 +20,7 @@ const maxProxyResponseBytes = 1 << 20
 // verified OIDC credential bound to the current session.
 func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session) {
 	if r.URL.RawPath != "" {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "encoded proxy paths are forbidden"})
+		writeJSONError(w, http.StatusForbidden, "encoded proxy paths are forbidden")
 		return
 	}
 	// /api/v1/<...>  ->  /v1/<...>. Only the /v1 surface is proxyable.
@@ -31,7 +31,7 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 	fleetMutation := fleetRoute && r.Method == http.MethodPost
 	fleetAckToken := ""
 	if !strings.HasPrefix(kbPath, "/v1/") {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: not in console allowlist"})
+		writeJSONError(w, http.StatusForbidden, "forbidden: not in console allowlist")
 		return
 	}
 	credential := ""
@@ -40,25 +40,25 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 		credential = s.kbBearer
 	case fleetRoute:
 		if sess.breakGlass || !s.fleetOIDCEnabled {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "fleet access requires aligned OIDC login"})
+			writeJSONError(w, http.StatusForbidden, "fleet access requires aligned OIDC login")
 			return
 		}
 		var ok bool
 		credential, ok = s.oidcTokens.get(sess)
 		if !ok {
 			s.sessions.del(sess.id)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "OIDC session expired; sign in again"})
+			writeJSONError(w, http.StatusUnauthorized, "OIDC session expired; sign in again")
 			return
 		}
 	default:
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: not in console allowlist"})
+		writeJSONError(w, http.StatusForbidden, "forbidden: not in console allowlist")
 		return
 	}
 
 	// CSRF (double-submit) on every mutating method.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		if tok := r.Header.Get("X-CSRF-Token"); tok == "" || !constEq(tok, sess.csrf) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf token mismatch"})
+			writeJSONError(w, http.StatusForbidden, "csrf token mismatch")
 			return
 		}
 	}
@@ -66,17 +66,17 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 		var err error
 		fleetAckToken, err = randToken()
 		if err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "fleet mutation token unavailable"})
+			writeJSONError(w, http.StatusServiceUnavailable, "fleet mutation token unavailable")
 			return
 		}
 		claimed, err := s.sessions.claimFleetMutation(sess.id, fleetAckToken)
 		if err != nil {
 			s.sessions.del(sess.id)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "fleet mutation latch unavailable; sign in again"})
+			writeJSONError(w, http.StatusServiceUnavailable, "fleet mutation latch unavailable; sign in again")
 			return
 		}
 		if !claimed {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "prior fleet action result unresolved; sign in again only after operator resolution"})
+			writeJSONError(w, http.StatusConflict, "prior fleet action result unresolved; sign in again only after operator resolution")
 			return
 		}
 		sess.fleetIndeterminate = true
@@ -96,7 +96,7 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 		if fleetMutation {
 			s.transitionFleetMutationOrDelete(sess, fleetAckToken, 1, 0)
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "proxy build failed"})
+		writeJSONError(w, http.StatusBadGateway, "proxy build failed")
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+credential)
@@ -106,17 +106,17 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 
 	resp, err := s.kbClient.Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "kb unreachable"})
+		writeJSONError(w, http.StatusBadGateway, "kb unreachable")
 		return
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxProxyResponseBytes+1))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "kb response read failed"})
+		writeJSONError(w, http.StatusBadGateway, "kb response read failed")
 		return
 	}
 	if len(payload) > maxProxyResponseBytes {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "kb response too large"})
+		writeJSONError(w, http.StatusBadGateway, "kb response too large")
 		return
 	}
 	keepFleetLatch := fleetMutation && (resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusBadGateway)
@@ -125,7 +125,7 @@ func (s *server) proxyAPI(w http.ResponseWriter, r *http.Request, sess *session)
 	}
 	if fleetMutation && !keepFleetLatch && resp.StatusCode != http.StatusUnauthorized {
 		if !s.transitionFleetMutationOrDelete(sess, fleetAckToken, 1, 2) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "fleet result latch unavailable; sign in again"})
+			writeJSONError(w, http.StatusServiceUnavailable, "fleet result latch unavailable; sign in again")
 			return
 		}
 		w.Header().Set("X-Aimee-Fleet-Ack", fleetAckToken)

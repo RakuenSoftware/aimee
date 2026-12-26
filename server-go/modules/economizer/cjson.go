@@ -3,11 +3,13 @@ package economizer
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/RakuenSoftware/aimee/server-go/ir"
 	"io"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // cJSON-compatible JSON printing.
@@ -60,7 +62,7 @@ const (
 // ParseJSON parses raw into an order-preserving tree, or returns nil if raw is
 // not valid JSON (mirroring cJSON_ParseWithLength returning NULL).
 func ParseJSON(raw string) *JSONValue {
-	if !ir.ValidJSON([]byte(raw)) {
+	if !ir.ValidJSONScalarString(raw) {
 		return nil
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
@@ -194,46 +196,15 @@ func CJSONNumber(d float64) string {
 	if vi := cjsonInt(d); d == float64(vi) {
 		return strconv.FormatInt(int64(vi), 10)
 	}
-	s := fmt.Sprintf("%.15g", d)
+	s := strconv.FormatFloat(d, 'g', 15, 64)
 	if parsed, err := strconv.ParseFloat(s, 64); err != nil || !compareDouble(parsed, d) {
-		s = fmt.Sprintf("%.17g", d)
+		s = strconv.FormatFloat(d, 'g', 17, 64)
 	}
 	return s
 }
 
-// cjsonEscape writes a JSON string literal using cJSON's escape set.
-//
-// cJSON escapes only ", \, and the control characters; it does NOT escape '/',
-// and it does NOT escape '<', '>' or '&'. It also passes multi-byte UTF-8
-// through untouched rather than emitting \uXXXX surrogate pairs.
 func cjsonEscape(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			b.WriteString("\\\"")
-		case '\\':
-			b.WriteString("\\\\")
-		case '\b':
-			b.WriteString("\\b")
-		case '\f':
-			b.WriteString("\\f")
-		case '\n':
-			b.WriteString("\\n")
-		case '\r':
-			b.WriteString("\\r")
-		case '\t':
-			b.WriteString("\\t")
-		default:
-			if c < 32 {
-				fmt.Fprintf(b, "\\u%04x", c)
-			} else {
-				b.WriteByte(c)
-			}
-		}
-	}
-	b.WriteByte('"')
+	jsonx.WriteCJSONString(b, s)
 }
 
 // PrintJSONUnformatted renders v the way cJSON_PrintUnformatted does: no

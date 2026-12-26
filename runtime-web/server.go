@@ -399,6 +399,7 @@ func openDB(dbPath string) (*sql.DB, error) {
 
 	for _, m := range auth.Migrations {
 		if _, err := db.Exec(m); err != nil {
+			_ = db.Close()
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
 	}

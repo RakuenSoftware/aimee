@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -162,9 +161,9 @@ func sessionIRHistoryImport(ctx context.Context, q store.Queryer, f []string) (u
 	}
 	if report.Outcome == "exact" {
 		var before, after any
-		a := json.NewDecoder(bytes.NewReader([]byte(raw)))
+		a := json.NewDecoder(strings.NewReader(raw))
 		a.UseNumber()
-		b := json.NewDecoder(bytes.NewReader([]byte(f[6])))
+		b := json.NewDecoder(strings.NewReader(f[6]))
 		b.UseNumber()
 		if a.Decode(&before) != nil || b.Decode(&after) != nil || !historyImportPreserves(before, after) {
 			return store.StatusInvalid, nil, nil

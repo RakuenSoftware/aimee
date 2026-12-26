@@ -413,9 +413,9 @@ func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 	if isRunnerChannel(id) && channelWasClosed(id) {
 		switch op {
 		case IOOpPoll, IOOpDrain, IOOpRespond, IOOpRespondPartial:
-			return []byte("runner channel closed"), ring.ModuleStatusCancelled
+			return nil, ring.ModuleStatusCancelled
 		case IOOpSubmit:
-			return []byte("runner channel closed"), ring.ModuleStatusCapabilityAbsent
+			return nil, ring.ModuleStatusCapabilityAbsent
 		default:
 			return []byte("invalid op for closed runner channel"), ring.ModuleStatusInvalidRequest
 		}

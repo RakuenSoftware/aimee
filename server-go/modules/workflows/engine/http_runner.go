@@ -6,9 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"time"
+)
+
+const (
+	maxRunnerErrorBytes    = 64 << 10
+	maxRunnerResponseBytes = 16 << 20
 )
 
 type HTTPRunnerConfig struct {
@@ -64,13 +70,13 @@ func (r *HTTPRunner) Run(ctx context.Context, request StepRequest) (StepResult, 
 		var envelope struct {
 			Error string `json:"error"`
 		}
-		if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil || envelope.Error == "" {
+		if err := json.NewDecoder(io.LimitReader(response.Body, maxRunnerErrorBytes)).Decode(&envelope); err != nil || envelope.Error == "" {
 			envelope.Error = response.Status
 		}
 		return StepResult{}, fmt.Errorf("runner rejected request: %s", envelope.Error)
 	}
 	var result StepResult
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxRunnerResponseBytes)).Decode(&result); err != nil {
 		return StepResult{}, fmt.Errorf("decode runner response: %w", err)
 	}
 	return result, nil

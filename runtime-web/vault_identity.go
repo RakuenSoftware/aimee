@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 const (
@@ -130,9 +132,7 @@ func parseWebchatVaultExport(raw string) (webchatVaultSnapshot, error) {
 			return snap, errors.New("invalid webchat Vault record")
 		}
 		s := string(value)
-		for i := range value {
-			value[i] = 0
-		}
+		webcommon.ZeroBytes(value)
 		switch label {
 		case "user":
 			snap.PrimaryUser = s

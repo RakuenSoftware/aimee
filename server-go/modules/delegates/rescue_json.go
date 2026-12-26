@@ -1,11 +1,14 @@
 package delegates
 
 import (
+	"bytes"
 	"encoding/json"
-	"github.com/RakuenSoftware/aimee/server-go/ir"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // Ordered native-entry JSON values retain exact decimals. Keys and values never
@@ -58,7 +61,7 @@ func parseJSONPrefix(source string) (*jsonValue, bool) {
 	if decoder.Decode(&raw) != nil || !ir.ValidJSON(raw) {
 		return nil, false
 	}
-	decoder = json.NewDecoder(strings.NewReader(string(raw)))
+	decoder = json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	token, err := decoder.Token()
 	if err != nil {
@@ -206,39 +209,8 @@ func clampToInt(d float64) int {
 	return int(d)
 }
 
-// writeJSONString escapes exactly what cJSON escapes -- notably NOT <, > or &,
-// which encoding/json would turn into < and friends.
 func writeJSONString(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if c < 0x20 {
-				const hex = "0123456789abcdef"
-				b.WriteString(`\u00`)
-				b.WriteByte(hex[c>>4])
-				b.WriteByte(hex[c&0xf])
-			} else {
-				b.WriteByte(c)
-			}
-		}
-	}
-	b.WriteByte('"')
+	jsonx.WriteCJSONString(b, s)
 }
 
 // orderedObject builds an arguments object in insertion order.

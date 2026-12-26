@@ -123,10 +123,14 @@ func fetchOIDCConfigFromKB(kbBase, bearer string, client *http.Client) (oidcConf
 	}, true
 }
 
+func (c *config) oidcAlignedWith(active oidcConfig) bool {
+	return c.oidcConfigured() && c.oidc.Issuer == active.Issuer &&
+		c.oidc.Audience == active.Audience
+}
+
 func (c *config) fleetOIDCAligned(kbBase, bearer string, client *http.Client) bool {
 	active, ok := fetchOIDCConfigFromKB(kbBase, bearer, client)
-	return ok && c.oidcConfigured() && c.oidc.Issuer == active.Issuer &&
-		c.oidc.Audience == active.Audience
+	return ok && c.oidcAlignedWith(active)
 }
 
 // oidcConfigured reports whether OIDC login is available (vs break-glass-only).

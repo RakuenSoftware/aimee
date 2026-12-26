@@ -266,7 +266,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			return false
 		}
 		return len(value) == 198 && strings.HasPrefix(value, "ap1:") && value[68] == ':' && value[133] == ':' &&
-			strings.Trim(value[4:68]+value[69:133]+value[134:], "0123456789abcdef") == ""
+			isLowerHex(value[4:68], 64) && isLowerHex(value[69:133], 64) && isLowerHex(value[134:], 64)
 	case "projection":
 		var projection struct {
 			Model           string          `json:"model"`

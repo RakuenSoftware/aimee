@@ -5,13 +5,13 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"strings"
 	"sync"
 	"time"
 
@@ -290,7 +290,7 @@ func decodeReply(reply []byte) (Response, error) {
 		return Response{}, ErrMalformed
 	}
 	var response Response
-	decoder := json.NewDecoder(strings.NewReader(string(reply)))
+	decoder := json.NewDecoder(bytes.NewReader(reply))
 	decoder.UseNumber()
 	if err := decoder.Decode(&response); err != nil {
 		return Response{}, ErrMalformed

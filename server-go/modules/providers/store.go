@@ -403,12 +403,7 @@ func (s *Store) transactionBeforeCommit(write bool, fn func(object) (object, err
 		s.cachedRoot = nil
 		s.cacheMu.Unlock()
 	}
-	dir, err := os.Open(s.home)
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	if err = dir.Sync(); err != nil {
+	if err = fsx.SyncDir(s.home); err != nil {
 		return nil, err
 	}
 	return reply, nil

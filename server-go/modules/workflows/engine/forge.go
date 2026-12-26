@@ -238,7 +238,8 @@ func (f *HTTPForge) execute(ctx context.Context, input, output any) error {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("forge resource %s: %s", strconv.Itoa(resp.StatusCode), safeDiagnostic(string(data)))
 	}
-	if err := json.NewDecoder(resp.Body).Decode(output); err != nil {
+	const maxForgeResponseBytes = 4 << 20
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxForgeResponseBytes)).Decode(output); err != nil {
 		return fmt.Errorf("decode forge response: %w", err)
 	}
 	return nil

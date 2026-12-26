@@ -3,9 +3,11 @@ package runtime
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/RakuenSoftware/aimee/server-go/db"
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
@@ -47,7 +49,7 @@ func fsnapRecordFile(ctx context.Context, q store.Queryer, f []string) (uint32, 
 		return store.StatusInvalid, nil, nil
 	}
 
-	content, err := os.ReadFile(f[1])
+	file, err := os.Open(f[1])
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		// Recorded as absent, with no content.
@@ -60,6 +62,14 @@ func fsnapRecordFile(ctx context.Context, q store.Queryer, f []string) (uint32, 
 		// doing that would have the restore delete a file whose contents were
 		// never captured.
 		return store.StatusFailed, nil, err
+	}
+	content, err := io.ReadAll(io.LimitReader(file, db.MaxCellBytes+1))
+	_ = file.Close()
+	if err != nil {
+		return store.StatusFailed, nil, err
+	}
+	if len(content) > db.MaxCellBytes {
+		return store.StatusFailed, nil, errors.New("file snapshot content exceeds max cell size")
 	}
 
 	if _, err := q.Exec(ctx, fsnapRecordFileSQL, snapID, f[1], true, content); err != nil {
