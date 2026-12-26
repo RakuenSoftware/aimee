@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -287,31 +288,15 @@ func (d Definition) ValidateCatalog(catalog map[string]BlockDefinition) error {
 	for _, node := range d.Nodes {
 		block := catalog[node.Block]
 		for inputName, binding := range node.In {
-			if !containsString(block.InputPorts, inputName) {
+			if !slices.Contains(block.InputPorts, inputName) {
 				return fmt.Errorf("node %q has unknown input port %q for block %q", node.ID, inputName, node.Block)
 			}
 			producer, _, _ := ParseBinding(binding)
 			produced := produces[producer]
-			accepted := false
-			for _, kind := range block.Accepts {
-				if kind == produced {
-					accepted = true
-					break
-				}
-			}
-			if !accepted {
+			if !slices.Contains(block.Accepts, produced) {
 				return fmt.Errorf("node %q input %q cannot accept %s from %q", node.ID, inputName, produced, producer)
 			}
 		}
 	}
 	return nil
-}
-
-func containsString(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
 }

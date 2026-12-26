@@ -409,6 +409,12 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 				link    string
 				err     error
 			)
+			var timer *time.Timer
+			defer func() {
+				if timer != nil {
+					timer.Stop()
+				}
+			}()
 			for attempt := 0; attempt < 3; attempt++ {
 				status, payload, link, err = forgeCallLink(ctx, traceID, executor, methodGet,
 					repo+"/"+path, request.Op, resource, request.Credential, nil)
@@ -418,10 +424,15 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 				if err != nil || (status != 502 && status != 503 && status != 504) || attempt == 2 {
 					break
 				}
+				if timer == nil {
+					timer = time.NewTimer(500 * time.Millisecond)
+				} else {
+					timer.Reset(500 * time.Millisecond)
+				}
 				select {
 				case <-ctx.Done():
 					return nil, "", &attribution.ExecutionError{Code: "api_read", Message: ctx.Err().Error()}
-				case <-time.After(500 * time.Millisecond):
+				case <-timer.C:
 				}
 			}
 			if err != nil {

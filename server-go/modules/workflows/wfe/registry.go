@@ -385,16 +385,8 @@ func (r *Registry) Save(name string, content []byte, previousVersion string) (De
 	if err := r.writeSnapshot(report); err != nil {
 		return report, err
 	}
-	if err := atomicWrite(path, r.dir, name, []byte(report.Canonical)); err != nil {
-		return report, err
+	if err := fsx.WriteFileAtomic(path, []byte(report.Canonical), 0o600, "."+name+".*.tmp", true); err != nil {
+		return report, fmt.Errorf("publish workflow: %w", err)
 	}
 	return report, nil
-}
-
-func atomicWrite(path, dir, name string, content []byte) error {
-	_ = dir
-	if err := fsx.WriteFileAtomic(path, content, 0o600, "."+name+".*.tmp", true); err != nil {
-		return fmt.Errorf("publish workflow: %w", err)
-	}
-	return nil
 }

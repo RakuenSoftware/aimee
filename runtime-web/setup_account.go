@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
 
@@ -171,28 +172,7 @@ func writeMarkerFile(path string, data []byte) error {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".setup-account-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return fsx.WriteFileAtomic(path, data, 0o644, ".setup-account-*", false)
 }
 
 // writeReplacementMarker commits only non-secret account state. The password is

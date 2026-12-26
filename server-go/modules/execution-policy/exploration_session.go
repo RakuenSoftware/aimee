@@ -1,7 +1,6 @@
 package executionpolicy
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // SessionExploration applies a host operation to the session owner's locked
@@ -24,9 +25,7 @@ func SessionExploration(principal, session string, state, operationJSON []byte, 
 
 func sessionExploration(principal, session string, state, operationJSON []byte, now time.Time, calibration func(explorationContract, time.Time) string) ([]byte, []byte, error) {
 	var req sessionExplorationRequest
-	dec := json.NewDecoder(bytes.NewReader(operationJSON))
-	dec.DisallowUnknownFields()
-	if len(operationJSON) > 65536 || decodeSingle(dec, &req) != nil || principal == "" || session == "" || len(principal) >= 160 || len(session) > 128 {
+	if len(operationJSON) > 65536 || jsonx.DecodeStrict(operationJSON, &req) != nil || principal == "" || session == "" || len(principal) >= 160 || len(session) > 128 {
 		return nil, nil, errors.New("invalid host exploration request")
 	}
 	if req.Operation == "check_session" || req.Operation == "bind_session" {

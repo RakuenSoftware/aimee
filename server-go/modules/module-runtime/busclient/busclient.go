@@ -36,6 +36,8 @@ func ConnectWithRetry(ctx context.Context, socket string, principalClass, princi
 		interval = 250 * time.Millisecond
 	}
 	deadline := time.Now().Add(within)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	var last error
 	for {
 		caller, closeFn, err := Connect(ctx, socket, principalClass, principalRef)
@@ -49,7 +51,7 @@ func ConnectWithRetry(ctx context.Context, socket string, principalClass, princi
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-time.After(interval):
+		case <-ticker.C:
 		}
 	}
 }

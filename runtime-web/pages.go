@@ -212,17 +212,18 @@ func (iw *insecureCookieWriter) Write(b []byte) (int, error) {
 }
 
 func removeSecureFlag(cookie string) string {
-	out := ""
+	var out strings.Builder
+	out.Grow(len(cookie))
 	for _, part := range splitCookieParts(cookie) {
 		if part == "Secure" {
 			continue
 		}
-		if out != "" {
-			out += "; "
+		if out.Len() > 0 {
+			out.WriteString("; ")
 		}
-		out += part
+		out.WriteString(part)
 	}
-	return out
+	return out.String()
 }
 
 func splitCookieParts(s string) []string {

@@ -1,12 +1,11 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sort"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 )
 
@@ -178,23 +177,16 @@ type workflowYAMLRequest struct {
 
 func decodeWorkflowRequest(r *http.Request) (workflowYAMLRequest, error) {
 	var request workflowYAMLRequest
-	decoder := jsonDecoder(r.Body)
-	if err := decoder.Decode(&request); err != nil {
+	if err := jsonx.DecodeStrictReader(r.Body, &request); err != nil {
+		if errors.Is(err, jsonx.ErrTrailingData) {
+			return request, errors.New("request must contain one JSON value")
+		}
 		return request, err
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return request, errors.New("request must contain one JSON value")
 	}
 	if request.YAML == "" {
 		return request, errors.New("yaml is required")
 	}
 	return request, nil
-}
-
-func jsonDecoder(body io.Reader) *json.Decoder {
-	d := json.NewDecoder(body)
-	d.DisallowUnknownFields()
-	return d
 }
 
 func (s *Server) workflowValidate(w http.ResponseWriter, r *http.Request) {

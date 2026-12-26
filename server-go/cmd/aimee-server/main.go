@@ -387,20 +387,19 @@ func envInt(name string, fallback int) int {
 	return parsed
 }
 
-// waitForStore blocks until the DB1 module answers a trivial read. Logged once
-// when it has to wait, because a slow start and a store that never arrives look
-// identical from outside until something asks.
-func waitForStore(ctx context.Context, store *workflowstore.Store, within time.Duration) error {
+func waitForReady(ctx context.Context, within time.Duration, name, target string, probe func() error) error {
 	deadline := time.Now().Add(within)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
 	announced := false
 	for {
-		if _, err := store.ActiveRootCount(ctx); err == nil {
+		if err := probe(); err == nil {
 			if announced {
-				log.Printf("DB1 module is serving; workflow engine starting")
+				log.Printf("%s is serving; workflow engine starting", name)
 			}
 			return nil
 		} else if !announced {
-			log.Printf("waiting for the DB1 module to serve the store: %v", err)
+			log.Printf("waiting for the %s to serve %s: %v", name, target, err)
 			announced = true
 		}
 		if time.Now().After(deadline) {
@@ -409,31 +408,24 @@ func waitForStore(ctx context.Context, store *workflowstore.Store, within time.D
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
+		case <-ticker.C:
 		}
 	}
 }
 
+// waitForStore blocks until the DB1 module answers a trivial read. Logged once
+// when it has to wait, because a slow start and a store that never arrives look
+// identical from outside until something asks.
+func waitForStore(ctx context.Context, store *workflowstore.Store, within time.Duration) error {
+	return waitForReady(ctx, within, "DB1 module", "the store", func() error {
+		_, err := store.ActiveRootCount(ctx)
+		return err
+	})
+}
+
 func waitForConfig(ctx context.Context, client *appconfig.Client, within time.Duration) error {
-	deadline := time.Now().Add(within)
-	announced := false
-	for {
-		if _, err := client.Values(); err == nil {
-			if announced {
-				log.Printf("config module is serving; workflow engine starting")
-			}
-			return nil
-		} else if !announced {
-			log.Printf("waiting for the config module to serve configuration: %v", err)
-			announced = true
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("no answer within %s", within)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
+	return waitForReady(ctx, within, "config module", "configuration", func() error {
+		_, err := client.Values()
+		return err
+	})
 }

@@ -3,14 +3,12 @@
 package storage
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,9 +69,7 @@ func (v *Volume) RunPlain(ctx context.Context, command []string) error {
 		if err != nil || len(data) > 1024 {
 			return errors.New("postgres storage: invalid plain storage manifest")
 		}
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&v.state) != nil || decoder.Decode(new(any)) != io.EOF || v.state.Version != 1 || v.state.Phase != "plain" || v.state.UUID != "" || v.state.Bytes != 0 {
+		if jsonx.DecodeStrict(data, &v.state) != nil || v.state.Version != 1 || v.state.Phase != "plain" || v.state.UUID != "" || v.state.Bytes != 0 {
 			return errors.New("postgres storage: invalid plain storage manifest")
 		}
 	}

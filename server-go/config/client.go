@@ -341,6 +341,8 @@ func (c *Client) Snapshot() (map[string]any, error) {
 func (c *Client) SnapshotWhenServed(ctx context.Context, within time.Duration) (map[string]any, error) {
 	const interval = 100 * time.Millisecond
 	deadline := time.Now().Add(within)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
 		values, err := c.Snapshot()
 		if err == nil || !errors.Is(err, ring.ErrModuleCallCapabilityAbsent) || !time.Now().Before(deadline) {
@@ -349,7 +351,7 @@ func (c *Client) SnapshotWhenServed(ctx context.Context, within time.Duration) (
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
-		case <-time.After(interval):
+		case <-ticker.C:
 		}
 	}
 }

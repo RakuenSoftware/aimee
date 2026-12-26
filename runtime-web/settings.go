@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 )
 
 // Curated, safe-to-toggle aimee runtime settings exposed in the webchat Settings
@@ -67,15 +68,6 @@ func (s *server) personaNames(ctx context.Context) ([]string, bool) {
 	return names, true
 }
 
-func containsString(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 func settingAllowed(key string) bool {
 	for _, f := range settingsAllow {
 		if f.Key == key {
@@ -123,7 +115,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				// persona list is a fallback or has since dropped it — otherwise
 				// the dropdown would render an invalid selection or silently
 				// overwrite it on the next save.
-				if cur, ok := val.(string); ok && cur != "" && !containsString(f.Options, cur) {
+				if cur, ok := val.(string); ok && cur != "" && !slices.Contains(f.Options, cur) {
 					f.Options = append([]string{cur}, f.Options...)
 				}
 			}
@@ -151,7 +143,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		// fallback, rather than blocking a legitimate change on a transient outage.
 		if req.Key == "default_persona" {
 			name, _ := req.Value.(string)
-			if names, ok := s.personaNames(ctx); ok && !containsString(names, name) {
+			if names, ok := s.personaNames(ctx); ok && !slices.Contains(names, name) {
 				writeJSONError(w, http.StatusBadRequest, "unknown persona")
 				return
 			}

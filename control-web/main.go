@@ -74,6 +74,7 @@ func main() {
 	if err != nil {
 		die("session store: %v", err)
 	}
+	defer sessions.close()
 	// The session DB holds live session tokens: enforce 0600, fail-closed.
 	if err := os.Chmod(sessDB, 0o600); err != nil {
 		die("session db chmod: %v", err)

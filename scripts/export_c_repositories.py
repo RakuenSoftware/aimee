@@ -283,21 +283,22 @@ func main() {{
 
 
 GO_SHARED_CONTRACTS = {
-    "server-go/ir": {"aimee", "memory", "economizer", "delegates", "governance", "roundtable", "providers"},
+    "server-go/ir": {"aimee", "memory", "economizer", "delegates", "git", "governance", "learning", "roundtable", "providers", "workflows"},
     "server-go/memory": {"memory"},
     "server-go/internal/retrievalmetrics": {"memory", "benchmarks"},
     "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "providers", "workflows"},
-    "server-go/modules/module-runtime/fsx": {"providers", "sandbox", "workflows"},
+    "server-go/modules/module-runtime/fsx": {"postgres", "providers", "sandbox", "workflows"},
     "server-go/modules/module-runtime/identity": {"server", "kb", "memory"},
-    "server-go/modules/module-runtime/jsonx": {"delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "server", "tools", "workflows"},
+    "server-go/modules/module-runtime/jsonx": {"delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "server", "tools", "workflows"},
     "server-go/modules/module-runtime/supervisor": {"server", "kb"},
-    "server-go/config": {"config", "providers", "memory"},
-    "server-go/modules/egress": {"providers", "memory", "git", "roundtable", "delegates"},
+    "server-go/modules/module-runtime/wire": {"benchmarks", "control-web", "kb-synthesis", "roundtable", "runtime-web", "workflows"},
+    "server-go/config": {"config", "providers", "memory", "workflows"},
+    "server-go/modules/egress": {"providers", "memory", "git", "mcp", "roundtable", "delegates"},
     "server-go/modules/audit": {"memory"},
     "server-go/modules/translation": {"providers"},
     "server-go/modules/execution-policy": {"aimee", "tools"},
     "server-go/delegate": {"delegates", "roundtable", "workflows"},
-    "server-go/aimee": {"aimee", "economizer"},
+    "server-go/aimee": {"aimee", "economizer", "workflows"},
     "server-go/db": {"aimee", "memory", "postgres"},
 }
 
