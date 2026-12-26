@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import { apiFetch as api } from '../api/client';
 
 /* Wizard — Connection (git hosts). Authenticate aimee-server to the git hosts it
  * will clone from, so the next step (Workspaces & projects) can enumerate + clone
@@ -75,26 +76,6 @@ const PROVIDERS: Record<OAuthProvider, ProviderMeta> = {
     ),
   },
 };
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-Token': csrf(),
-      ...(init?.headers || {}),
-    },
-  });
-}
 
 export interface ConnectHostsProps {
   /** Continue to the next wizard step (or close the modal when reused stand-alone). */

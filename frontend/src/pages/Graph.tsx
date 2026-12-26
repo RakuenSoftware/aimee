@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Panel } from '@rakuensoftware/smoothgui';
 import { useSessions } from '../SessionContext';
 import ProjectPicker from '../components/ProjectPicker';
+import { getCsrf } from '../api/client';
 
 /* §8 code-graph visualization. A read-only, navigable view of the code projection
  * graph for the active session's project, backed by /api/graph/* (which forward
@@ -11,7 +12,7 @@ import ProjectPicker from '../components/ProjectPicker';
  * (semantically close yet structurally far file pairs). Off the agent's hot path. */
 
 async function api(path: string): Promise<Response> {
-  return fetch(path, { headers: { 'X-CSRF-Token': window._csrf || '' } });
+  return fetch(path, { headers: { 'X-CSRF-Token': getCsrf() } });
 }
 
 interface Hub { node: string; degree: number; in_degree: number; out_degree: number; weighted_degree: number; }

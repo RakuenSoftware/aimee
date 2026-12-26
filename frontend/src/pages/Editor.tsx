@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ProjectPicker from '../components/ProjectPicker';
 import { useSessions } from '../SessionContext';
+import { apiFetch as api } from '../api/client';
 
 /* In-app VSCode, bound to the active SESSION's project. The per-user code-server
  * (served by aimee-server, reverse-proxied at /vscode/) is rooted at the user's
@@ -10,13 +11,6 @@ import { useSessions } from '../SessionContext';
  * (/api/git/session-dir). Before the session has an aimee id (no turn yet) it
  * falls back to the project checkout. The browser never sees the editor's
  * loopback port or any git credential — creds stay server-side in the vault. */
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '', ...(init?.headers || {}) },
-  });
-}
-
 export default function Editor() {
   const { active, patchSession } = useSessions();
   const projectRoot = active?.projectRoot || '';

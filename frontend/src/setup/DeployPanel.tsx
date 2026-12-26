@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import { apiFetch as api } from '../api/client';
 
 /* Setup-wizard summary panel — server-orchestrated deploy.
  *
@@ -14,22 +15,6 @@ import { Button } from '@rakuensoftware/smoothgui';
  * Independent of the optional KB connection; the
  * wizard renders nothing here. When orchestration is disabled the panel falls back
  * to the copy-paste compose command, so the operator is never left without a path. */
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf(), ...(init?.headers || {}) },
-  });
-}
 
 interface DeployStatus {
   enabled: boolean;
