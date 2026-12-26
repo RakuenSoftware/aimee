@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -21,13 +20,8 @@ func (s *Server) devSubmit(w http.ResponseWriter, r *http.Request) {
 		Repo       string `json:"repo"`
 		SourcePath string `json:"source_path"`
 	}
-	decoder := jsonDecoder(r.Body)
-	if err := decoder.Decode(&request); err != nil {
+	if err := decodeStrictBody(r.Body, &request); err != nil {
 		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
 		return
 	}
 	if strings.TrimSpace(request.Proposal) == "" || request.Repo == "" {

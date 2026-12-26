@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	aimeeclient "github.com/RakuenSoftware/aimee/server-go/aimee"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
 )
 
@@ -431,37 +432,8 @@ func appendCells(frame []byte, cells []string) ([]byte, error) {
 }
 
 func decodeCells(body []byte) (uint32, []string, error) {
-	if len(body) < 8 {
-		return 0, nil, ErrWire
-	}
-	head := binary.LittleEndian.Uint32(body[0:])
-	count := binary.LittleEndian.Uint32(body[4:])
-	if count > FieldsMax {
-		return 0, nil, ErrWire
-	}
-	cells := make([]string, 0, count)
-	off := 8
-	for i := uint32(0); i < count; i++ {
-		if off+4 > len(body) {
-			return 0, nil, ErrWire
-		}
-		n := binary.LittleEndian.Uint32(body[off:])
-		off += 4
-		// Compared in the WIDER type on both sides. The earlier form narrowed
-		// len(body) to a u32, which was safe only by accident: a body over 4GiB
-		// wraps to a small number, and the comparison then refuses almost
-		// everything. Fail-closed, so it was never a bug -- but it was correct
-		// for a reason no reader could see, and the second clause was doing the
-		// real work regardless.
-		if uint64(n) > uint64(len(body)-off) {
-			return 0, nil, ErrWire
-		}
-		cells = append(cells, string(body[off:off+int(n)]))
-		off += int(n)
-	}
-	// Trailing bytes are an error rather than ignored: accepting them would let
-	// a sender believe it passed a field this version never read.
-	if off != len(body) {
+	head, cells, err := aimeeclient.DecodeFields(body)
+	if err != nil {
 		return 0, nil, ErrWire
 	}
 	return head, cells, nil
@@ -515,7 +487,7 @@ func DecodeReply(body []byte) (uint32, []string, error) { return decodeCells(bod
 // ---- scalars as text -----------------------------------------------------
 
 // Itoa renders an integer as the decimal text the wire carries.
-func Itoa(v int) string { return strconv.Itoa(v) }
+func Itoa(v int) string { return aimeeclient.Itoa(v) }
 
 // Btoa renders a bool as the wire's "1"/"0".
 func Btoa(v bool) string {
@@ -526,12 +498,7 @@ func Btoa(v bool) string {
 }
 
 // Atoi parses a decimal text cell, treating empty as zero.
-func Atoi(s string) (int, error) {
-	if s == "" {
-		return 0, nil
-	}
-	return strconv.Atoi(s)
-}
+func Atoi(s string) (int, error) { return aimeeclient.Atoi(s) }
 
 // Atob parses a wire bool, refusing anything that is not one.
 //

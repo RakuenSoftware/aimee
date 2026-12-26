@@ -17,10 +17,11 @@ type sseFrameLimits struct {
 }
 
 func defaultSSEFrameLimits() sseFrameLimits {
+	defaults := DefaultSSELimits()
 	return sseFrameLimits{
-		MaxLineBytes:       64 << 10,
-		MaxEventBytes:      1 << 20,
-		MaxConnectionBytes: 256 << 20,
+		MaxLineBytes:       defaults.MaxLineBytes,
+		MaxEventBytes:      defaults.MaxEventBytes,
+		MaxConnectionBytes: defaults.MaxConnectionBytes,
 	}
 }
 

@@ -27,6 +27,11 @@ func readAttributionAPI(ctx context.Context, client *http.Client, endpoint, toke
 
 // readAttributionPage is readAttributionAPI that also returns the response's
 // Link header, which names the next page of a cursor-paged listing.
+var (
+	githubJobLogsURLPattern = regexp.MustCompile(`^https://api\.github\.com/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/jobs/[1-9][0-9]*/logs$`)
+	githubRepoSlugPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+)
+
 func readAttributionPage(ctx context.Context, client *http.Client, endpoint, token string) ([]byte, string, error) {
 	var failure error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -54,7 +59,7 @@ func readAttributionPage(ctx context.Context, client *http.Client, endpoint, tok
 		status := response.StatusCode
 		// GitHub owns the first-hop job-log URL. Follow exactly one signed
 		// HTTPS download without forwarding the forge token or a cookie jar.
-		if status == http.StatusFound && regexp.MustCompile(`^https://api\.github\.com/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/jobs/[1-9][0-9]*/logs$`).MatchString(endpoint) {
+		if status == http.StatusFound && githubJobLogsURLPattern.MatchString(endpoint) {
 			location, parseErr := url.Parse(response.Header.Get("Location"))
 			response.Body.Close()
 			if parseErr != nil || location.Scheme != "https" || location.Hostname() == "" || location.User != nil || location.Fragment != "" || location.Port() != "" && location.Port() != "443" {
@@ -95,7 +100,7 @@ func readAttributionPage(ctx context.Context, client *http.Client, endpoint, tok
 
 func check(ctx context.Context, verdict *attribution.Verdict) error {
 	repo, token := os.Getenv("GITHUB_REPOSITORY"), os.Getenv("GH_TOKEN")
-	if !regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(repo) || token == "" {
+	if !githubRepoSlugPattern.MatchString(repo) || token == "" {
 		return fmt.Errorf("repository and authenticated read access are required")
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

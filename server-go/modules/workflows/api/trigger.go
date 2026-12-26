@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -326,13 +325,12 @@ type triggerFireRequest struct {
 
 func (s *Server) triggerFire(w http.ResponseWriter, r *http.Request) {
 	var request triggerFireRequest
-	decoder := jsonDecoder(r.Body)
-	if err := decoder.Decode(&request); err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("decode trigger: %w", err))
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
+	if err := decodeStrictBody(r.Body, &request); err != nil {
+		if err.Error() == "request must contain one JSON value" {
+			writeError(w, http.StatusBadRequest, err)
+		} else {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("decode trigger: %w", err))
+		}
 		return
 	}
 	if request.Source != "proposals" && request.Source != "watch-dir" {

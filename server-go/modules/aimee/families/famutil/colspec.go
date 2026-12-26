@@ -125,7 +125,7 @@ func ScanRow(cols []Col, scan func(...any) error) ([]string, error) {
 // UpdateSQL builds the UPDATE for the columns the entity writes, with the row's
 // id as the last parameter.
 func UpdateSQL(table string, cols []Col, touchUpdatedAt bool) string {
-	var sets []string
+	sets := make([]string, 0, len(cols)+1)
 	n := 0
 	for _, c := range cols {
 		if !c.Set {
@@ -143,7 +143,7 @@ func UpdateSQL(table string, cols []Col, touchUpdatedAt bool) string {
 
 // UpdateArgs converts the request fields for the columns the update writes.
 func UpdateArgs(cols []Col, fields []string) ([]any, bool) {
-	var args []any
+	args := make([]any, 0, len(cols))
 	for i, c := range cols {
 		if !c.Set {
 			continue

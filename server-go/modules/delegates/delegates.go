@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"io"
 	"log"
 	"strings"
 	"time"
 
 	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -49,15 +49,9 @@ func NewHandler(executor Executor) ring.ModuleHandler {
 				log.Print("delegates: group plan requested but this executor cannot plan groups")
 				return nil, ring.ModuleStatusInternal
 			}
-			decoder := json.NewDecoder(bytes.NewReader(request))
-			decoder.DisallowUnknownFields()
 			var decoded delegatecontract.GroupPlan
-			if decoder.Decode(&decoded) != nil || decoded.Version != delegatecontract.WireVersion ||
+			if jsonx.DecodeStrict(request, &decoded) != nil || decoded.Version != delegatecontract.WireVersion ||
 				len(decoded.Seats) == 0 || len(decoded.Seats) > 64 {
-				return nil, ring.ModuleStatusInvalidRequest
-			}
-			var trailing any
-			if err := decoder.Decode(&trailing); err != io.EOF {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
 			for i := range decoded.Seats {
@@ -126,14 +120,8 @@ func NewHandler(executor Executor) ring.ModuleHandler {
 		if executor == nil {
 			return nil, ring.ModuleStatusInternal
 		}
-		decoder := json.NewDecoder(bytes.NewReader(request))
-		decoder.DisallowUnknownFields()
 		var decoded delegatecontract.Invocation
-		if err := decoder.Decode(&decoded); err != nil {
-			return nil, ring.ModuleStatusInvalidRequest
-		}
-		var trailing any
-		if err := decoder.Decode(&trailing); err != io.EOF ||
+		if err := jsonx.DecodeStrict(request, &decoded); err != nil ||
 			decoded.Version != delegatecontract.WireVersion ||
 			strings.TrimSpace(decoded.Role) == "" || strings.TrimSpace(decoded.Persona) == "" ||
 			decoded.Input == nil || !decoded.Input.Valid() || decoded.MaxTurns < 0 ||
