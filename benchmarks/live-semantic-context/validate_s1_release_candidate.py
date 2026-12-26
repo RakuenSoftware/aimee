@@ -133,8 +133,14 @@ def build_files_match(candidate_commit: str) -> bool:
     # existing util wrappers now link the portable Base64 archive. Model the
     # exact added include paths, archive rule and dependency in the frozen build;
     # compare every other command/flag/input as before (no Makefile exemption).
-    candidate[0] = candidate[0].replace("posix/platform_net.c", "shared/platform_net.c").replace(
-        "windows/platform_net.c", "shared/platform_net.c")
+    # Dead platform_net.{c,h} shim was retired; LSP uses POSIX pipes/IPC only
+    # and never references platform_net. Remove it from the frozen recipe only
+    # while src/shared/platform_net.c is absent.
+    if (ROOT / "src/shared/platform_net.c").exists():
+        return False
+    candidate[0] = candidate[0].replace(" posix/platform_net.c", "").replace(
+        " windows/platform_net.c", "").replace("posix/platform_net.c ", "").replace(
+        "windows/platform_net.c ", "")
     candidate[0] = candidate[0].replace(
         " -Icore/connection/include", " -Icore/codec/include -Icore/types/include -Icore/connection/include")
     codec = """OURO_AUDIT_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
