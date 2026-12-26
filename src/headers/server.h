@@ -260,6 +260,7 @@ typedef struct
 typedef struct
 {
    int listen_fd;
+   platform_evloop_t evloop;
    char socket_path[4096];
    server_conn_t conns[SERVER_MAX_CONNECTIONS];
    int conn_count;

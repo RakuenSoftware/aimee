@@ -2034,6 +2034,16 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
     * no capability token to load. `fd` stays -1 so the shared error-cleanup paths
     * below remain valid no-ops (close(-1) and unlink of an absent path). */
    int fd = -1;
+   /* Event loop retained for shutdown symmetry (platform_evloop_destroy); the
+    * in-process /v1 dispatch path uses stack-allocated server_conn_t with no
+    * evloop registration. */
+   if (platform_evloop_create(&ctx->evloop) < 0)
+   {
+      int saved_errno = errno;
+      perror("aimee-server: evloop create");
+      errno = saved_errno;
+      return -1;
+   }
    /* Ensure the config dir (parent of the socket, pid file, and DB1 file)
     * exists before we write the pid file. On a fresh AIMEE_HOME (e.g. a deploy
     * not seeded by install.sh) nothing else has created it yet, so without this
@@ -2089,6 +2099,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
    {
       LOG_ERROR("server", "delegate credential Vault bootstrap failed");
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       return -1;
    }
    int compute_threads = aimee_resolve_compute_threads(config_compute_threads());
@@ -2108,6 +2119,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       LOG_ERROR("server", "failed to initialize compute pool");
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2117,6 +2129,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       compute_pool_shutdown(&ctx->pool);
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2130,6 +2143,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       compute_pool_shutdown(&ctx->pool);
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2146,6 +2160,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       compute_pool_shutdown(&ctx->pool);
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2160,6 +2175,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       compute_pool_shutdown(&ctx->pool);
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2173,6 +2189,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
       compute_pool_shutdown(&ctx->pool);
       pthread_mutex_destroy(&ctx->conns_mutex);
       close(fd);
+      platform_evloop_destroy(&ctx->evloop);
       unlink(socket_path);
       return -1;
    }
@@ -2365,6 +2382,7 @@ void server_shutdown(server_ctx_t *ctx)
    pthread_mutex_destroy(&ctx->conns_mutex);
    /* No NDJSON listen socket to close any more; the /v1 HTTP listener is stopped
     * separately by server_http_stop() in run_server(). */
+   platform_evloop_destroy(&ctx->evloop);
    /* Drop our pid file so a future server can detect that we are gone. */
    server_pid_clear(ctx->socket_path);
    /* Drain any audit rows still queued in the async writer, so rows enqueued
