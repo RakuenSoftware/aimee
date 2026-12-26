@@ -56,8 +56,8 @@ func scanInterruptionObservations(ctx context.Context, q store.Queryer, session,
 				}
 				rawBytes := []byte(raw)
 				var env interruptionEventEnvelope
-				if !canonical.DecodeValidSessionEvent(rawBytes, &env) {
-					return fmt.Errorf("invalid interruption source")
+				if json.Unmarshal(rawBytes, &env) != nil {
+					return fmt.Errorf("invalid interruption source envelope")
 				}
 				if err := visit(source, rawBytes, &env); err != nil {
 					return err
@@ -94,6 +94,9 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 	for _, o := range observations {
 		var e interruptionEventEnvelope
 		if o.envelope != nil {
+			if !canonical.ValidSessionEvent(o.Event) {
+				return nil, fmt.Errorf("invalid native interruption source")
+			}
 			e = *o.envelope
 		} else if !canonical.DecodeValidSessionEvent(o.Event, &e) {
 			return nil, fmt.Errorf("invalid native interruption source")
