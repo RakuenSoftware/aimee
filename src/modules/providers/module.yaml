@@ -37,6 +37,7 @@
     "server-go/modules/providers/inspect.go",
     "server-go/modules/providers/local.go",
     "server-go/modules/providers/management.go",
+    "server-go/modules/providers/management_models.go",
     "server-go/modules/providers/metadata.go",
     "server-go/modules/providers/metadata_download.go",
     "server-go/modules/providers/metadata_seed.go",

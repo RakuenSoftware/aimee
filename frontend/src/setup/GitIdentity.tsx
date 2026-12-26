@@ -1,15 +1,8 @@
 import { useState } from 'react';
 import { Button, useToast } from '@rakuensoftware/smoothgui';
+import { getCsrf as csrf } from '../api/client';
 
 type FetchLike = typeof fetch;
-
-function csrf(): string {
-  try {
-    return typeof window === 'undefined' ? '' : (window as { _csrf?: string })._csrf || '';
-  } catch {
-    return '';
-  }
-}
 
 function safeError(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;

@@ -2,9 +2,11 @@ import { parseJSON, stringifyJSON } from '../ir/json';
 import './chat.css';
 import { mergeChannelMessages, type ChannelMessage } from './chat/channelMessages';
 import { useSessionPreference } from './chat/useSessionPreference';
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { AutoGrowTextarea, Button, Tabs, TypingIndicator, tokens } from '@rakuensoftware/smoothgui';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { Button, Tabs, TypingIndicator, tokens } from '@rakuensoftware/smoothgui';
 import { BootstrapBanner } from './chat/ChatPrimitives';
+import ChatComposer, { type ChatComposerHandle } from './chat/ChatComposer';
+import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 import ProjectPicker from '../components/ProjectPicker';
 import { useSessions } from '../SessionContext';
 import IRTranscript from '../ir/Transcript';
@@ -121,7 +123,6 @@ export default function Chat() {
   const working = !!activeWork && (activeWork.pending > 0 || activeWork.queued > 0);
   const iterCur = activeWork?.iterCur ?? 0;
   const iterMax = activeWork?.iterMax ?? 0;
-  const [inputText, setInputText] = useState('');
   const stoppingSessions = useRef(new Set<string>());
   const [banner, setBanner] = useState<{ stacks: BootstrapStack[] } | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -163,7 +164,7 @@ export default function Chat() {
   const presenceSseRef = useRef<EventSource | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ChatComposerHandle>(null);
   const workflowUpdatedAtRef = useRef<string | null>(null);
   // Controller → originSid, so a finishing send can decrement work for the tab it
   // belonged to (not whatever tab is active when it lands).
@@ -366,6 +367,7 @@ export default function Chat() {
     };
   }, [activeAimeeSid, activeAttached, irReconnect, updateIRReady]);
   const canonicalState = irSessions.current[activeAimeeSid];
+  const fallbackSession = useMemo(() => emptySession(activeAimeeSid), [activeAimeeSid]);
   // Execution activity is a canonical projection, not separately copied UI state.
   // Keeping a second state/effect pair can lag a replayed running turn.
   const remoteTurnActive = !!irReady[activeAimeeSid] && !!canonicalState?.activeTurns.length;
@@ -757,12 +759,9 @@ export default function Chat() {
     return () => window.clearTimeout(timer);
   }, [workflowChanged]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      void refreshWorkflow();
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, [refreshWorkflow]);
+  useVisibilityInterval(() => {
+    void refreshWorkflow();
+  }, 10000);
 
   function setCurrentWorkflowChannel(value: string) {
     if (activeSession) patchSession(activeSession.id, { workflowChannel: value });
@@ -820,15 +819,15 @@ export default function Chat() {
   }
 
   /* Send message */
-  async function sendMessage() {
-    const text = inputText.trim();
-    if (!text || primary.pending || persona.pending) return;
+  function sendMessage(rawText: string): boolean {
+    const text = rawText.trim();
+    if (!text || primary.pending || persona.pending) return false;
 
     // A new message during a turn explicitly stops that exact canonical turn.
     // The browser submits the new text only after its terminal is replayed.
     const owner = activeSession;
     const sid = owner?.aimeeSid ?? '';
-    if (!owner || !activeSessionMatched || !sid || activeContextSid.current !== sid || !irReadyRef.current[sid] || failedHistory.current.has(sid)) return;
+    if (!owner || !activeSessionMatched || !sid || activeContextSid.current !== sid || !irReadyRef.current[sid] || failedHistory.current.has(sid)) return false;
     const origin: QueuedChatSend = { message: { role: 'user', blocks: [{ type: 'text', text }] }, sessionId: owner.id, originSid: sid, projectRoot: owner.projectRoot,
       version: sendQueueVersionRef.current, historyVersion: historyGeneration.current.get(sid) ?? 0 };
     if (retainedSendDrafts[sid] === text) setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[sid]; return next; });
@@ -838,11 +837,11 @@ export default function Chat() {
       atBottomRef.current = true;
       // The eventual admitted user message comes from the canonical session log.
       void steerInterrupt(origin);
-      return;
+      return false;
     }
 
-    setInputText('');
     enqueueChatMessage(origin);
+    return true;
   }
 
   // Explicitly stop the exact canonical turn, then send this new text once.
@@ -886,7 +885,7 @@ export default function Chat() {
         throw new Error('Conversation changed while stopping. Your message is retained; select the conversation before continuing.');
       if (activeContextSid.current !== sid || !ownsQueuedOrigin(origin) || !irReadyRef.current[sid] || failedHistory.current.has(sid) || historyVersion !== (historyGeneration.current.get(sid) ?? 0))
         throw new Error('Conversation connection changed while stopping. Your message is retained; review it before sending.');
-      setInputText(current => current.trim() === text ? '' : current);
+      composerRef.current?.clearIfMatches(text);
       pushToSendQueue(sid, origin);
       recomputeWorkCounts();
       void drainSendQueue(sid);
@@ -1052,7 +1051,7 @@ export default function Chat() {
       // may be ambiguous, so never restore or automatically retry that request.
       if (!dispatchStarted && item.version === sendQueueVersionRef.current) {
         setRetainedSendDrafts(prev => ({ ...prev, [aimeeSid]: prev[aimeeSid] && prev[aimeeSid] !== text ? `${prev[aimeeSid]}\n\n${text}` : text }));
-        if (activeContextSid.current === aimeeSid) setInputText(current => current || text);
+        if (activeContextSid.current === aimeeSid) composerRef.current?.restoreIfEmpty(text);
       }
       if (isAbortError(e)) return;
       const errMsg = e instanceof Error ? e.message : 'Unknown error';
@@ -1064,14 +1063,7 @@ export default function Chat() {
       }).catch(() => {});
       activeSendAbortRefs.current.delete(controller);
       recomputeWorkCounts(); // clears this sid's busy/iteration once it has no work left
-      textareaRef.current?.focus();
-    }
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
+      composerRef.current?.focus();
     }
   }
 
@@ -1184,7 +1176,7 @@ export default function Chat() {
             Show earlier messages ({hiddenCount})
           </Button>
         )}
-        <IRTranscript state={canonicalState ?? emptySession(activeAimeeSid)} onReply={replyControl}
+        <IRTranscript state={canonicalState ?? fallbackSession} onReply={replyControl}
           controlsReady={!!irReady[activeAimeeSid]} messageLimit={visibleCount}
           pendingReplies={pendingReplies[activeAimeeSid]} pendingRepliesBySession={pendingReplies} />
         {(sendErrors[activeAimeeSid] || irTransportErrors[activeAimeeSid]) ? <div role="alert">
@@ -1259,16 +1251,15 @@ export default function Chat() {
         </div>
       )}
 
-      {activeSessionMatched && retainedSendDrafts[activeAimeeSid] && retainedSendDrafts[activeAimeeSid] !== inputText && <aside role="status" style={{ padding: '8px 16px', flexShrink: 0, minWidth: 0, maxHeight: 160, overflowY: 'auto', borderTop: `1px solid ${tokens.borderLight}` }}>
-        <span>Unsent message retained for this conversation.</span>
-        <details><summary>View unsent message</summary><pre style={{ maxHeight: 96, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{retainedSendDrafts[activeAimeeSid]}</pre></details>
-        <button type="button" onClick={() => {
-          const text = retainedSendDrafts[activeAimeeSid];
-          setInputText(current => current ? `${text}\n\n${current}` : text);
-          setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[activeAimeeSid]; return next; });
-        }}>Restore unsent message</button>
-      </aside>}
-
+      <ChatComposer
+        ref={composerRef}
+        retainedDraft={activeSessionMatched ? retainedSendDrafts[activeAimeeSid] : undefined}
+        onDismissRetainedDraft={() => setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[activeAimeeSid]; return next; })}
+        onSend={sendMessage}
+        steering={working || remoteTurnActive}
+        busy={queueActive || working || remoteTurnActive}
+        disabled={primary.pending || persona.pending || !activeSessionMatched || !irReady[activeAimeeSid] || failedHistory.current.has(activeAimeeSid)}
+      >
       {/* Prompt tier selector */}
       <div role="group" aria-label="Session preferences" style={{
         padding: '4px 16px', background: tokens.surfaceAlt,
@@ -1387,57 +1378,7 @@ export default function Chat() {
       </div>
       {(primary.error || persona.error) && <p role="alert">{primary.error || persona.error}</p>}
       {(primary.pending || persona.pending) && <p role="status">Saving session selection…</p>}
-
-      {/* Input area */}
-      <div style={{
-        padding: '12px 16px', background: tokens.surfaceAlt, borderTop: `1px solid ${tokens.border}`,
-        display: 'flex', gap: '8px', flexShrink: 0,
-      }}>
-        <AutoGrowTextarea
-          ref={textareaRef}
-          value={inputText}
-          onChange={setInputText}
-          onKeyDown={handleKeyDown}
-          maxHeight={200}
-          placeholder={(working || remoteTurnActive)
-            ? 'Steer the running turn…'
-            : 'Type a message…'}
-          title="Shift+Enter for newline"
-          style={{ flex: 1, minHeight: '44px' }}
-          onFocus={e => (e.target.style.borderColor = tokens.primary)}
-          onBlur={e => (e.target.style.borderColor = tokens.borderMedium)}
-          autoFocus
-        />
-        {/* A turn in flight for the active tab (local or a server/foreign turn)
-            means sending will interrupt-and-steer; show the spinner + "Steer" and
-            keep aria-busy aligned so the announced and visible state agree. */}
-        {(() => {
-          const steering = working || remoteTurnActive;
-          const busy = queueActive || steering;
-          const label = steering ? 'Steer' : 'Send';
-          return (
-            <Button
-              variant="primary"
-              busy={busy}
-              disabled={primary.pending || persona.pending || !activeSessionMatched || !irReady[activeAimeeSid] || failedHistory.current.has(activeAimeeSid)}
-              onClick={sendMessage}
-              title={steering ? 'Interrupt the running turn and continue with this message' : 'Send'}
-              style={{
-                padding: '10px 12px', minHeight: 44, alignSelf: 'flex-end', flexShrink: 0, background: tokens.primary,
-                color: tokens.surface, border: 'none', borderRadius: '6px',
-                cursor: 'pointer', fontSize: '14px', whiteSpace: 'nowrap',
-              }}
-            >
-              {busy ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="chat-send-spinner" aria-hidden="true" />
-                  {label}
-                </span>
-              ) : label}
-            </Button>
-          );
-        })()}
-      </div>
+      </ChatComposer>
 
         </>)}{/* end chat/channel conditional */}
         </div>{/* end chat column */}

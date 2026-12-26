@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { healthBanner, type HealthBanner as Banner, type HealthSnapshot } from '../setup/health';
+import { getCsrf as csrf } from '../api/client';
+import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
 /* Full-width strip below the header, shown only when a dependency is actually
  * down. It exists because a degraded instance is otherwise indistinguishable
@@ -12,15 +14,6 @@ import { healthBanner, type HealthBanner as Banner, type HealthSnapshot } from '
  * setup/health module; this component only polls and renders. */
 
 const POLL_MS = 30_000;
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
 
 export default function HealthBanner() {
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -43,12 +36,21 @@ export default function HealthBanner() {
     };
 
     poll();
-    const id = setInterval(poll, POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(id);
     };
   }, []);
+
+  useVisibilityInterval(() => {
+    void (async () => {
+      try {
+        const snap = await fetchHealthSnapshot(csrf());
+        setBanner(healthBanner(snap));
+      } catch {
+        /* Keep last known banner on transient fetch failure. */
+      }
+    })();
+  }, POLL_MS);
 
   if (!banner) return null;
 

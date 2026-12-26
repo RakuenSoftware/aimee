@@ -202,9 +202,9 @@ $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentia
                              $(OBJDIR)/modules/protocols/mcp/mcp_client.o $(OBJDIR)/modules/protocols/mcp/mcp_client_registry.o \
                              $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                              $(OBJDIR)/posix/cli_client.o           $(OBJDIR)/posix/cli_main.o \
-	                             $(OBJDIR)/modules/guardrails/guardrails.o $(OBJDIR)/modules/guardrails/guardrails_orchestrator.o $(OBJDIR)/modules/guardrails/guardrails_action_audit.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/guardrails/guardrails_tdd.o $(OBJDIR)/modules/guardrails/guardrails_semantic.o $(OBJDIR)/modules/guardrails/guardrails_blast_radius.o $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/session_state.o $(OBJDIR)/file_safety.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o \
+	                             $(OBJDIR)/modules/guardrails/guardrails.o $(OBJDIR)/modules/guardrails/guardrails_orchestrator.o $(OBJDIR)/modules/guardrails/guardrails_action_audit.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/guardrails/guardrails_tdd.o $(OBJDIR)/modules/guardrails/guardrails_semantic.o $(OBJDIR)/modules/guardrails/guardrails_blast_radius.o $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/session_state.o $(OBJDIR)/lib/file_safety.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o \
                              $(OBJDIR)/branch_ownership.o \
-                             $(OBJDIR)/dstr.o $(OBJDIR)/diff.o $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/lib/edit_anchored.o \
+                             $(OBJDIR)/dstr.o $(OBJDIR)/lib/diff.o $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/lib/edit_anchored.o \
                              $(OBJDIR)/lib/code_outline.o $(OBJDIR)/modules/tools/agent_tools_anchored.o \
                              $(OBJDIR)/server/web_search/web_read.o \
                              $(OBJDIR)/server/web_search/web_search.o \
@@ -1523,7 +1523,7 @@ $(TESTPREFIX)/unit-test-artifact-trust: $(OBJDIR)/tests/test_artifact_trust.o \
                      $(OBJDIR)/artifact_trust.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
-$(TESTPREFIX)/unit-test-code-audit: $(OBJDIR)/tests/support/suites/suite_dom_code.o $(OBJDIR)/tests/subtests/test_code_audit.o $(OBJDIR)/tests/subtests/test_code_audit_graph.o $(OBJDIR)/tests/subtests/test_code_match.o $(OBJDIR)/cli/cli_code_audit.o $(OBJDIR)/cJSON.o $(OBJDIR)/code_audit_graph.o $(OBJDIR)/code_index/code_match.o
+$(TESTPREFIX)/unit-test-code-audit: $(OBJDIR)/tests/support/suites/suite_dom_code.o $(OBJDIR)/tests/subtests/test_code_audit.o $(OBJDIR)/tests/subtests/test_code_audit_graph.o $(OBJDIR)/tests/subtests/test_code_match.o $(OBJDIR)/cli/cli_code_audit.o $(OBJDIR)/cJSON.o $(OBJDIR)/code_index/code_audit_graph.o $(OBJDIR)/code_index/code_match.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-cochange: $(OBJDIR)/tests/test_cochange.o \
@@ -1532,7 +1532,7 @@ $(TESTPREFIX)/unit-test-cochange: $(OBJDIR)/tests/test_cochange.o \
 
 $(TESTPREFIX)/unit-test-kb-store-code-audit: $(OBJDIR)/tests/test_kb_store_code_audit.o \
                      $(OBJDIR)/kb_store/code_audit.o $(OBJDIR)/kb_store/entity_nodes.o \
-                     $(OBJDIR)/code_audit_graph.o $(OBJDIR)/cJSON.o
+                     $(OBJDIR)/code_index/code_audit_graph.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-memory-benchmark: \
@@ -1867,7 +1867,7 @@ $(TESTPREFIX)/unit-test-web-search-fuse: $(OBJDIR)/tests/test_web_search_fuse.o 
                                           $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OURO_RING_LIB)
@@ -2043,7 +2043,7 @@ $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
                            $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
-                           $(OBJDIR)/jti_replay_consume.o \
+                           $(OBJDIR)/server/auth/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lcrypto $(PQ_LIB)
 
@@ -2086,7 +2086,7 @@ $(TESTPREFIX)/unit-test-server-write-tier-db1: \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
                            $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
-                           $(OBJDIR)/jti_replay_consume.o \
+                           $(OBJDIR)/server/auth/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
@@ -3094,7 +3094,7 @@ $(TESTPREFIX)/unit-test-http-retry: $(OBJDIR)/tests/test_http_retry.o $(OBJDIR)/
                             $(OBJDIR)/server/agent/posix_agent_bridge.o $(TEST_CORE_OBJS) $(OBJDIR)/runtime/interaction_event_names.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-diff: $(OBJDIR)/tests/test_diff.o $(OBJDIR)/diff.o $(OBJDIR)/dstr.o \
+$(TESTPREFIX)/unit-test-diff: $(OBJDIR)/tests/test_diff.o $(OBJDIR)/lib/diff.o $(OBJDIR)/dstr.o \
                       $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
@@ -4309,7 +4309,7 @@ $(TESTPREFIX)/unit-test-server-cert-grant: $(OBJDIR)/tests/test_server_cert_gran
                               $(TEST_CORE_OBJS)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
-$(TESTPREFIX)/unit-test-db1-store-probe: $(OBJDIR)/tests/test_db1_store_probe.o $(OBJDIR)/db1_store_probe.o
+$(TESTPREFIX)/unit-test-db1-store-probe: $(OBJDIR)/tests/test_db1_store_probe.o $(OBJDIR)/server/db1_store_probe.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-ready: $(OBJDIR)/tests/test_server_ready.o \
@@ -4349,7 +4349,7 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                            $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OURO_RING_LIB) \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                           $(BUS_MEM_OBJS)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
@@ -4611,7 +4611,7 @@ $(TESTPREFIX)/unit-test-oauth-reauth: $(OBJDIR)/tests/test_oauth_reauth.o \
                      $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -4625,7 +4625,7 @@ $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics: $(OBJDIR)/tests/test_oauth_re
                      $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/jti_replay_consume.o $(OBJDIR)/remote_client_claim.o $(OBJDIR)/secrets.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 

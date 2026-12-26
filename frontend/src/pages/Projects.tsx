@@ -5,6 +5,8 @@ import { useSessions } from '../SessionContext';
 import { groupProjectsByOrg, parseOwnerOnly, repoAlreadyCloned, type CloneKbAnnotations, type GitProjectsResponse, type OwnerRef, type ProjectDetail, type ProjectDeleteResponse } from '../setup/ownerUrl';
 import { notifySetupUpdated } from '../setup/setupState';
 import { cloneRepos, type CloneProgress } from '../setup/cloneRepos';
+import { apiFetch as api } from '../api/client';
+import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
 /* Git projects (webchat-git WP-F2). The page is focused on managing repos: it
  * lists the user's cloned projects, connects new ones, and runs per-project git
@@ -30,17 +32,6 @@ const OP_HELP: Record<string, string> = {
   pull: 'Pull and merge remote changes.',
   push: 'Push local commits to the remote.',
 };
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-Token': window._csrf || '',
-      ...(init?.headers || {}),
-    },
-  });
-}
 
 const input: React.CSSProperties = {
   padding: '6px 8px', borderRadius: '4px', border: '1px solid var(--sg-border-medium)', fontSize: '13px',
@@ -115,17 +106,9 @@ export default function Projects() {
   }, []);
 
   useEffect(() => { loadProjects(); loadHosts(); }, [loadProjects, loadHosts]);
-  useEffect(() => {
-    const refresh = () => { void loadProjects(false); };
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') refresh();
-    }, 5000);
-    window.addEventListener('focus', refresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [loadProjects]);
+  useVisibilityInterval(() => {
+    void loadProjects(false);
+  }, 5000, { refreshOnFocus: true });
 
   // Close the Connect-account modal on Escape (works regardless of focus).
   useEffect(() => {

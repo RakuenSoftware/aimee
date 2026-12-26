@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { apiGet } from '../api';
+import { useVisibilityInterval } from '../../hooks/useVisibilityInterval';
 
 interface Component {
   name: string;
@@ -32,11 +33,9 @@ export default function ConsoleDashboard() {
     }
   }
 
-  useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, 15000);
-    return () => clearInterval(t);
-  }, []);
+  useVisibilityInterval(() => {
+    void refresh();
+  }, 15000, { immediate: true });
 
   return (
     <section>

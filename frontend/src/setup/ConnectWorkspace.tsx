@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
 import { parseOwner, repoAlreadyCloned, type GitProjectsResponse, type ProjectDetail } from './ownerUrl';
 import { cloneRepos, type CloneProgress, type CloneResult } from './cloneRepos';
 import { notifySetupUpdated } from './setupState';
+import { apiFetch as api } from '../api/client';
+import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
 /* Wizard — Workspaces & projects. A workspace is your collection of projects: the
  * repos under an owner/org (e.g. github.com/RakuenSoftware). Point at that owner,
@@ -15,26 +17,6 @@ import { notifySetupUpdated } from './setupState';
  *   POST /api/git/clone-org {host,owner,repos:[{name,clone_url}]} → { results:[…] }
  *   POST /api/git/credentials {host,token} (optional, for a private/self-hosted org)
  *   GET  /api/git/projects → already-cloned projects (so re-runs are clear). */
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-Token': csrf(),
-      ...(init?.headers || {}),
-    },
-  });
-}
 
 interface Repo {
   name: string;
@@ -83,18 +65,9 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
     }
   }, [onProjectsChanged]);
 
-  useEffect(() => {
-    loadProjects();
-    const refresh = () => { void loadProjects(); };
-    window.addEventListener('focus', refresh);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') refresh();
-    }, 5000);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      window.clearInterval(timer);
-    };
-  }, [loadProjects]);
+  useVisibilityInterval(() => {
+    void loadProjects();
+  }, 5000, { immediate: true, refreshOnFocus: true });
 
   async function listRepos() {
     const parsed = parseOwner(ownerInput);

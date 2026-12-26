@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Picker } from '@rakuensoftware/smoothgui';
 import type { GitProjectsResponse } from '../setup/ownerUrl';
 import { notifySetupUpdated } from '../setup/setupState';
+import { apiFetch as api } from '../api/client';
 
 /* The session owns the selected project. Loading or refreshing the options must
  * never change that binding; only an explicit selection or clone emits a change. */
@@ -9,13 +10,6 @@ import { notifySetupUpdated } from '../setup/setupState';
 export interface ProjectSelection {
   project: string;
   root: string;
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '', ...(init?.headers || {}) },
-  });
 }
 
 const input: React.CSSProperties = { padding: '5px 8px', borderRadius: 4, border: '1px solid var(--sg-border-medium)', fontSize: 13 };

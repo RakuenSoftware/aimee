@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
-
-function csrf(): string {
-  try {
-    return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    return '';
-  }
-}
+import { getCsrf as csrf } from '../api/client';
 
 /** Mirror of setupAccountMinPassword (runtime-web/setup_account.go). */
 const MIN_PASSWORD = 6;

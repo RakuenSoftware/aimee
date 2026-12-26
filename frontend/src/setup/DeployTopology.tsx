@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, useToast } from '@rakuensoftware/smoothgui';
+import { getCsrf as csrf } from '../api/client';
 import { loadConfig, saveConfigValue, type ConfigMap } from './configApi';
 import { isRestartKey } from './wizardSteps';
 import {
@@ -15,15 +16,6 @@ import {
 
 /* Configure the Server's embedding and optional synthesis services independently
  * of any shared KB connection. */
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
 
 async function fetchEmbedders(fetchImpl?: typeof fetch): Promise<EmbedderChoice[]> {
   const f = fetchImpl ?? fetch;

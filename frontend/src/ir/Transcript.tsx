@@ -1,6 +1,6 @@
 import { parseJSON, stringifyJSON } from './json';
 import { toolInterruptionText } from './interruption';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Message, ThinkingBlock, ToolBlock } from '../pages/chat/ChatPrimitives';
 import { emptySession, reduceSession, toolResults, toolBlockKey } from './session';
 import type { ChildExecution, Envelope, SessionState } from './session';
@@ -52,6 +52,19 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
     readyRef.current = false;
     setReady(false);
     let disposed = false;
+    let flushTimer: number | null = null;
+    const flushState = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (!disposed) setState(current.current);
+    };
+    const scheduleFlush = () => {
+      if (flushTimer === null) {
+        flushTimer = window.setTimeout(flushState, 50);
+      }
+    };
     const stream = new EventSource(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(reference.session_id)}&cursor=${current.current.sequence}`);
     stream.addEventListener('ir', (message) => {
       if (disposed) return;
@@ -59,11 +72,15 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
         const envelope = parseJSON((message as MessageEvent).data) as Envelope;
         const next = reduceSession(current.current, envelope);
         current.current = next;
-        setState(next);
+        scheduleFlush();
         // Post-terminal lifecycle metadata can follow the execution terminal.
         // The expanded view owns this read-only stream until collapse/unmount.
       } catch {
         disposed = true;
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
         readyRef.current = false;
         setReady(false);
         setError('Delegate history could not be read. Close and reopen to retry.');
@@ -77,10 +94,15 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
         if (boundary.session_id !== reference.session_id || typeof boundary.cursor !== 'string' ||
             !/^(0|[1-9][0-9]*)$/.test(boundary.cursor) || BigInt(boundary.cursor) > BigInt(current.current.sequence))
           throw new Error('Invalid delegate replay boundary');
+        flushState();
         readyRef.current = true;
         setReady(true);
       } catch {
         disposed = true;
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
         readyRef.current = false;
         setReady(false);
         setError('Delegate history could not be read. Close and reopen to retry.');
@@ -90,12 +112,24 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
     stream.onerror = () => {
       if (disposed) return;
       disposed = true;
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
       readyRef.current = false;
       setReady(false);
       setError('Delegate history is unavailable. Close and reopen to retry.');
       stream.close();
     };
-    return () => { disposed = true; readyRef.current = false; stream.close(); };
+    return () => {
+      disposed = true;
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      readyRef.current = false;
+      stream.close();
+    };
   }, [expanded, cyclic, reference.session_id, reference.turn_id]);
   return <details onToggle={event => { expandedRef.current = event.currentTarget.open; setExpanded(event.currentTarget.open); }}>
     <summary>Delegate: {reference.role} — {reference.status}</summary>
@@ -136,50 +170,71 @@ function ProjectionNotice({ report }: { report: SessionState['projections'][numb
     {(report.omitted_cache_controls ?? 0) > 0 && <> {report.omitted_cache_controls} requested cache {report.omitted_cache_controls === 1 ? 'setting was' : 'settings were'} not applied for {report.model}.</>}
   </>;
 }
-export default function IRTranscript({ state, onReply, ancestors = [], controlsReady = true, messageLimit, pendingReplies, pendingRepliesBySession, historicalRoles = false }: {
+const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = [], controlsReady = true, messageLimit, pendingReplies, pendingRepliesBySession, historicalRoles = false }: {
   state: SessionState; historicalRoles?: boolean; onReply?: ReplyControl; ancestors?: string[]; controlsReady?: boolean; messageLimit?: number; pendingReplies?: ReadonlySet<string>;
   pendingRepliesBySession?: Readonly<Record<string, ReadonlySet<string>>>;
 }) {
-  const { byCall, matched } = toolResults(state);
-  const messages = messageLimit === undefined ? state.messages : state.messages.slice(-messageLimit);
-  const visibleTurns = new Set(messages.map(message => message.turn));
-  const messageTurns = new Set(state.messages.map(message => message.turn));
-  const pendingControls = controlsReady ? Object.entries(state.controls).filter(([, control]) => !control.response && !control.closed) : [];
-  const resolvedControls = Object.entries(state.controls).filter(([, control]) =>
-    (control.response || control.closed) && (messageLimit === undefined || visibleTurns.has(control.turn) || !messageTurns.has(control.turn)));
-  // A stream diagnostic and its failed terminal describe one turn. Retain both
-  // observations, but give the terminal's actionable explanation priority.
-  const secondary = new Map<number, number[]>();
-  const folded = new Set<number>();
-  const diagnosticsByTurn = new Map<string, number[]>();
-  state.errors.forEach((error, index) => {
-    const source = state.errorOrigins?.[index];
-    if (error !== incompleteResponse || !source?.turn || source.terminal) return;
-    const indices = diagnosticsByTurn.get(source.turn) ?? [];
-    indices.push(index);
-    diagnosticsByTurn.set(source.turn, indices);
-  });
-  state.errors.forEach((error, index) => {
-    const origin = state.errorOrigins?.[index];
-    const terminal = origin && state.terminalSources[origin.turn];
-    if (!origin?.turn || !origin.terminal || !error.trim() || terminal?.status !== 'failed' || terminal.sequence !== origin.sequence ||
-        terminal.error !== error || error === incompleteResponse) return;
-    const details = (diagnosticsByTurn.get(origin.turn) ?? []).filter(prior =>
-      BigInt(state.errorOrigins![prior].sequence) < BigInt(origin.sequence));
-    if (details.length) { secondary.set(index, details); details.forEach(prior => folded.add(prior)); }
-  });
-  const lastMessageByTurn = new Map(messages.map(message => [message.turn, message.id]));
-  const errorsByTurn = new Map<string, number[]>();
-  const unanchoredErrors: number[] = [];
-  state.errors.forEach((_, index) => {
-    if (folded.has(index)) return;
-    const turn = state.errorOrigins?.[index]?.turn;
-    if (turn && lastMessageByTurn.has(turn)) {
-      const indices = errorsByTurn.get(turn) ?? [];
+  const { byCall, matched } = useMemo(() => toolResults(state), [state]);
+  const {
+    messages,
+    messageTurns,
+    pendingControls,
+    resolvedControls,
+    secondary,
+    lastMessageByTurn,
+    errorsByTurn,
+    unanchoredErrors,
+  } = useMemo(() => {
+    const msgs = messageLimit === undefined ? state.messages : state.messages.slice(-messageLimit);
+    const visTurns = new Set(msgs.map(message => message.turn));
+    const msgTurns = new Set(state.messages.map(message => message.turn));
+    const pending = controlsReady ? Object.entries(state.controls).filter(([, control]) => !control.response && !control.closed) : [];
+    const resolved = Object.entries(state.controls).filter(([, control]) =>
+      (control.response || control.closed) && (messageLimit === undefined || visTurns.has(control.turn) || !msgTurns.has(control.turn)));
+    // A stream diagnostic and its failed terminal describe one turn. Retain both
+    // observations, but give the terminal's actionable explanation priority.
+    const sec = new Map<number, number[]>();
+    const fld = new Set<number>();
+    const diagnosticsByTurn = new Map<string, number[]>();
+    state.errors.forEach((error, index) => {
+      const source = state.errorOrigins?.[index];
+      if (error !== incompleteResponse || !source?.turn || source.terminal) return;
+      const indices = diagnosticsByTurn.get(source.turn) ?? [];
       indices.push(index);
-      errorsByTurn.set(turn, indices);
-    } else unanchoredErrors.push(index);
-  });
+      diagnosticsByTurn.set(source.turn, indices);
+    });
+    state.errors.forEach((error, index) => {
+      const origin = state.errorOrigins?.[index];
+      const terminal = origin && state.terminalSources[origin.turn];
+      if (!origin?.turn || !origin.terminal || !error.trim() || terminal?.status !== 'failed' || terminal.sequence !== origin.sequence ||
+          terminal.error !== error || error === incompleteResponse) return;
+      const details = (diagnosticsByTurn.get(origin.turn) ?? []).filter(prior =>
+        BigInt(state.errorOrigins![prior].sequence) < BigInt(origin.sequence));
+      if (details.length) { sec.set(index, details); details.forEach(prior => fld.add(prior)); }
+    });
+    const lastByTurn = new Map(msgs.map(message => [message.turn, message.id]));
+    const errsByTurn = new Map<string, number[]>();
+    const unanchored: number[] = [];
+    state.errors.forEach((_, index) => {
+      if (fld.has(index)) return;
+      const turn = state.errorOrigins?.[index]?.turn;
+      if (turn && lastByTurn.has(turn)) {
+        const indices = errsByTurn.get(turn) ?? [];
+        indices.push(index);
+        errsByTurn.set(turn, indices);
+      } else unanchored.push(index);
+    });
+    return {
+      messages: msgs,
+      messageTurns: msgTurns,
+      pendingControls: pending,
+      resolvedControls: resolved,
+      secondary: sec,
+      lastMessageByTurn: lastByTurn,
+      errorsByTurn: errsByTurn,
+      unanchoredErrors: unanchored,
+    };
+  }, [state, messageLimit, controlsReady]);
   const renderDiagnostic = (index: number, earlier = false) => <div key={`error:${index}`}>
     {earlier && <p className="text-xs text-muted-foreground">Earlier turn</p>}
     <div role="alert"><ExecutionError error={state.errors[index]} /></div>
@@ -261,4 +316,6 @@ export default function IRTranscript({ state, onReply, ancestors = [], controlsR
       return renderDiagnostic(index, !!turn && messageTurns.has(turn));
     })}
   </>;
-}
+});
+
+export default IRTranscript;

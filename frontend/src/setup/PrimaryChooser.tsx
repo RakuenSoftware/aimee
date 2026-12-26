@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import { getCsrf as csrf } from '../api/client';
 
 /* Provider chooser — wizard page 1 AND the Models tab's "add model" first
  * window. Four supported providers, two shapes:
@@ -106,13 +107,6 @@ const input: React.CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
   border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
 };
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch { /* ignore */ }
-  return '';
-}
 
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {

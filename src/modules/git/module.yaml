@@ -48,6 +48,8 @@
   "go_sources": [
     "server-go/modules/git/attribution/cache.go",
     "server-go/modules/git/attribution/check.go",
+    "server-go/modules/git/attribution/check_history.go",
+    "server-go/modules/git/attribution/check_issue.go",
     "server-go/modules/git/ci_grade.go",
     "server-go/modules/git/cred_resolve.go",
     "server-go/modules/git/forge_request.go",

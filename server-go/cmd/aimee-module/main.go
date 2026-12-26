@@ -1,21 +1,18 @@
 // Command aimee-module is a multicall executable for isolated Go module processes.
 package main
 
+
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 
-	aimeecontract "github.com/RakuenSoftware/aimee/server-go/aimee"
-	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	aimeeprocess "github.com/RakuenSoftware/aimee/server-go/modules/aimee/process"
 	"github.com/RakuenSoftware/aimee/server-go/modules/benchmarks"
@@ -29,9 +26,7 @@ import (
 	kbrole "github.com/RakuenSoftware/aimee/server-go/modules/kb"
 	kbsynthesis "github.com/RakuenSoftware/aimee/server-go/modules/kb-synthesis"
 	"github.com/RakuenSoftware/aimee/server-go/modules/learning"
-	mcpmodule "github.com/RakuenSoftware/aimee/server-go/modules/mcp"
 	memoryadapter "github.com/RakuenSoftware/aimee/server-go/modules/memory/adapter"
-	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"
 	"github.com/RakuenSoftware/aimee/server-go/modules/observability"
 	"github.com/RakuenSoftware/aimee/server-go/modules/postgres"
@@ -39,7 +34,6 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/providers"
 	responsecomposition "github.com/RakuenSoftware/aimee/server-go/modules/response-composition"
 	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
-	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/aimee/server-go/modules/routing"
 	runtimeweb "github.com/RakuenSoftware/aimee/server-go/modules/runtime-web"
 	"github.com/RakuenSoftware/aimee/server-go/modules/sandbox"
@@ -51,97 +45,6 @@ import (
 )
 
 var errUsage = errors.New("usage: aimee-module-NAME DAEMON_MODULE_BUS_SOCKET")
-
-// roundtableReviewer assembles the review capability from this process's own
-// environment: the saved roundtables on disk, and the delegate bus stage it
-// seats them over. Both are required -- a review with no configured panel,
-// or with no way to reach an agent, is not a degraded review but no review.
-const roundtableDelegatePrincipalRef uint32 = 65
-
-// economizerStorePrincipalRef is the economizer's OUTBOUND identity. A module's
-// serving grant requests nothing, so reaching another module's stage needs a
-// second principal that is granted exactly that request and nothing else.
-const economizerStorePrincipalRef uint32 = 66
-
-// economizerStore seats the economizer's reducer state on DB1.
-//
-// A failure here is not fatal to the module. Reducer state makes the NEXT turn
-// cheaper, so a module that cannot reach the store still reduces -- it just
-// never warms up. Refusing to serve would turn a lost optimization into a lost
-// feature, so this returns a nil store and lets the caller carry on.
-func economizerStore(ctx context.Context, moduleBusSocket string) economizer.StateStore {
-	if ctx == nil || moduleBusSocket == "" {
-		return nil
-	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, economizerStorePrincipalRef)
-	if err != nil {
-		return nil
-	}
-	store, err := aimeecontract.NewClient(caller, 0)
-	if err != nil {
-		cleanup()
-		return nil
-	}
-	return store
-}
-
-// moduleEgress attaches a second, request-only identity for outbound transport.
-// Serving rights never imply calling rights, so the module's serving principal
-// is deliberately not reused here.
-func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint32) egress.Client {
-	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
-		return nil
-	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, principalRef)
-	if err != nil {
-		log.Printf("egress: could not attach outbound principal %d: %v", principalRef, err)
-		return nil
-	}
-	transport, err := egress.NewBusAuthorizer(caller)
-	if err != nil {
-		cleanup()
-		return nil
-	}
-	return transport
-}
-
-func roundtableReviewer(ctx context.Context, moduleBusSocket string) (*roundtable.PanelReviewer, error) {
-	home := os.Getenv("AIMEE_HOME")
-	if home == "" {
-		return nil, errors.New("AIMEE_HOME is unset")
-	}
-	if ctx == nil || moduleBusSocket == "" {
-		return nil, errors.New("no module bus is configured")
-	}
-	presets, err := panel.NewStore(filepath.Join(home, "roundtables"))
-	if err != nil {
-		return nil, err
-	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, roundtableDelegatePrincipalRef)
-	if err != nil {
-		return nil, err
-	}
-	client, err := delegatecontract.NewBusClient(caller, 0)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	return roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),
-		moduleEgress(ctx, moduleBusSocket, egress.RoundtableClientRef))
-}
-
-// sandboxHome resolves the learned store's root the same way the WFE resolves
-// its own: AIMEE_HOME, else the per-user config directory.
-func sandboxHome() string {
-	if home := os.Getenv("AIMEE_HOME"); home != "" {
-		return home
-	}
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		return os.TempDir()
-	}
-	return filepath.Join(userHome, ".config", "aimee")
-}
 
 func moduleConfig(executable string) (ring.ModuleProcessConfig, bool) {
 	return moduleConfigRuntime(nil, executable, "")
@@ -441,150 +344,6 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 		return ring.ModuleProcessConfig{}, false
 	}
 	return config, true
-}
-
-// mcpModuleConfig builds the process config for one MCP plugin instance.
-//
-// PRINCIPAL REF IS NOT ALLOCATED HERE, DELIBERATELY. Every other module carries
-// a compile-time constant (7..28), which cannot work for a set whose membership
-// is a deployment decision. Inventing an allocation -- hashing the instance name
-// into a band, say -- would be inventing an AUTHORIZATION policy, and a
-// collision there means two plugins sharing one grant. So the ref is supplied by
-// whatever provisions the instance, and a module with no ref refuses to start
-// rather than defaulting to something. Fail closed; the allocation scheme is its
-// own decision.
-//
-// The plugin itself is NOT started here. Attaching a plugin means running
-// third-party code, and the supply-chain gate that covers aimee.yaml-declared
-// MCP clients (the OSV scan in src/cmd_mcp.c, plus permission and egress
-// admission) does not yet cover module-hosted ones. Until it does, this module
-// serves its stages with no plugin attached: it declares zero commands and
-// answers CapabilityAbsent. That is a working, inert module -- not a gap left
-// open.
-func mcpModuleConfig(ctx context.Context, config ring.ModuleProcessConfig, moduleBusSocket,
-	name, instance string) (ring.ModuleProcessConfig, bool) {
-	if instance == "" {
-		log.Printf("mcp module: executable names no instance (want aimee-module-mcp-NAME)")
-		return ring.ModuleProcessConfig{}, false
-	}
-	// The permission ceiling is what this instance may do at most. Unset means
-	// `read` -- the least privilege -- matching plugin_permission_from_str().
-	ceiling := mcpmodule.ParsePermission(os.Getenv("AIMEE_MCP_PLUGIN_PERMISSION"))
-	module := mcpmodule.New(instance, ceiling)
-	if module.Group() == "" {
-		log.Printf("mcp module: instance %q has no usable command group", instance)
-		return ring.ModuleProcessConfig{}, false
-	}
-	ref, err := principalRefFromEnv()
-	if err != nil {
-		log.Printf("mcp module %s: %v", name, err)
-		return ring.ModuleProcessConfig{}, false
-	}
-	// The kinds come from the ref, not from a second environment variable. An
-	// independently supplied base is a second allocation authority for one
-	// namespace, which is exactly how the old range came to squat postgres's
-	// kinds; see the derivation comment in modules/mcp.
-	invoke, declare, err := mcpmodule.EventKinds(ref)
-	if err != nil {
-		log.Printf("mcp module %s: %v", name, err)
-		return ring.ModuleProcessConfig{}, false
-	}
-	if err := checkLegacyEventBase(invoke); err != nil {
-		log.Printf("mcp module %s: %v", name, err)
-		return ring.ModuleProcessConfig{}, false
-	}
-
-	config.ModuleName = name
-	config.PrincipalRef = ref
-	config.Stages = []ring.ModuleStage{
-		{EventKind: invoke, StageID: mcpmodule.StageInvoke},
-		{EventKind: declare, StageID: mcpmodule.StageDeclareCommands},
-	}
-	config.Handler = module.Handle
-	module.SetEgressClient(moduleEgress(ctx, moduleBusSocket, ref+egress.PluginClientOffset))
-
-	// The plugin is RECORDED, not started.
-	//
-	// Starting it executes third-party code, so it waits for the daemon's
-	// admission verdict -- the same OSV malware gate that has always guarded an
-	// aimee.yaml-declared MCP server (mcp_osv_gate.c, shared by both paths).
-	// With no argv the module runs inert: it serves its stages, declares zero
-	// commands, and answers CapabilityAbsent.
-	if argv := pluginArgvFromEnv(); len(argv) > 0 {
-		module.SetPending(argv, os.Getenv("AIMEE_MCP_PLUGIN_CWD"), ceiling)
-		log.Printf("%s: plugin recorded, awaiting admission (ceiling %s)", name, ceiling)
-	}
-	if ctx != nil {
-		// Reap the plugin on shutdown rather than orphaning it.
-		go func() {
-			<-ctx.Done()
-			module.Detach()
-		}()
-	}
-	return config, true
-}
-
-// pluginArgvFromEnv reads the plugin command line as a JSON array.
-//
-// JSON rather than a shell string so an argument containing a space is exact:
-// splitting on whitespace is how a path with a space becomes two broken
-// arguments, and the failure shows up as "plugin did not start" with no clue.
-func pluginArgvFromEnv() []string {
-	raw := os.Getenv("AIMEE_MCP_PLUGIN_ARGV")
-	if raw == "" {
-		return nil
-	}
-	var argv []string
-	if err := json.Unmarshal([]byte(raw), &argv); err != nil {
-		log.Printf("AIMEE_MCP_PLUGIN_ARGV is not a JSON array of strings: %v", err)
-		return nil
-	}
-	if len(argv) == 0 || argv[0] == "" {
-		log.Printf("AIMEE_MCP_PLUGIN_ARGV names no executable")
-		return nil
-	}
-	return argv
-}
-
-// checkLegacyEventBase rejects an instance still carrying the retired
-// AIMEE_MODULE_EVENT_BASE variable when it disagrees with the ref-derived kinds.
-//
-// Kinds are now derived from the principal ref, so the variable is obsolete. It
-// is not merely ignored: a deployment provisioned under the old scheme has a
-// .grant whose `serve=` list names the OLD kinds, and those kinds sit in the
-// blocks belonging to postgres, kb_store and aimeecontract. Starting such an instance would
-// either be denied at attach or, worse, win the race and deny a core module.
-// Failing here with a pointer to re-provisioning is the safe outcome.
-func checkLegacyEventBase(invoke uint32) error {
-	raw := os.Getenv("AIMEE_MODULE_EVENT_BASE")
-	if raw == "" {
-		return nil
-	}
-	base, err := strconv.ParseUint(raw, 10, 32)
-	if err != nil {
-		return fmt.Errorf("AIMEE_MODULE_EVENT_BASE=%q is not a 32-bit id", raw)
-	}
-	if uint32(base) == invoke {
-		return nil // agrees with the derivation; harmless leftover
-	}
-	return fmt.Errorf("AIMEE_MODULE_EVENT_BASE=%d is stale: event kinds are now derived "+
-		"from the principal ref (this instance's invoke kind is %d). Re-run "+
-		"scripts/provision-plugin-module.py for this instance to rewrite its .grant",
-		base, invoke)
-}
-
-// principalRefFromEnv reads the instance's provisioned principal reference.
-func principalRefFromEnv() (uint32, error) {
-	raw := os.Getenv("AIMEE_MODULE_PRINCIPAL_REF")
-	if raw == "" {
-		return 0, errors.New("AIMEE_MODULE_PRINCIPAL_REF is not set; an instanced module " +
-			"cannot allocate its own authorization identity")
-	}
-	ref, err := strconv.ParseUint(raw, 10, 32)
-	if err != nil || ref == 0 {
-		return 0, fmt.Errorf("AIMEE_MODULE_PRINCIPAL_REF=%q is not a positive 32-bit id", raw)
-	}
-	return uint32(ref), nil
 }
 
 func run(ctx context.Context, args []string) error {
