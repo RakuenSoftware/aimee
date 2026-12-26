@@ -647,10 +647,8 @@ prepare_embedded_module_grants() {
   fi
 }
 
-install_common_support_files() {
-  local src_repo="$1"
-  local dst_root="$2"
-
+ensure_embedded_stage_dirs() {
+  local dst_root="$1"
   mkdir -p \
     "${dst_root}${BIN_DIR}" \
     "${dst_root}${LIB_DIR}" \
@@ -659,6 +657,46 @@ install_common_support_files() {
     "${dst_root}/opt/aimee/defaults" \
     "${dst_root}/opt/aimee/module-grants" \
     "${dst_root}/etc/pam.d"
+}
+
+stage_embedded_modules() {
+  local src_modules_dir="$1"
+  local dst_root="$2"
+  [[ -d "${src_modules_dir}" ]] || return 0
+  local mpath mbase mid
+  for mpath in "${src_modules_dir}"/aimee-module-*; do
+    [[ -f "${mpath}" ]] || continue
+    mbase="$(basename "${mpath}")"
+    mid="${mbase#aimee-module-}"
+    is_excluded_module "${mid}" && continue
+    install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
+  done
+}
+
+stage_embedded_payload_common() {
+  local src_prefix="$1"
+  local src_root="$2"
+  local dst_root="$3"
+  if [[ -f "${src_prefix}/share/aimee-runtime-web/index.html" ]]; then
+    install -m 0644 "${src_prefix}/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
+  fi
+  if [[ -f "${src_root}/opt/aimee/embedders.json" ]]; then
+    install -m 0644 "${src_root}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
+  fi
+  if [[ -d "${src_root}/opt/aimee/memory" ]] && [[ -n "$(ls -A "${src_root}/opt/aimee/memory" 2>/dev/null)" ]]; then
+    mkdir -p "${dst_root}/opt/aimee/memory"
+    cp -a "${src_root}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
+  fi
+  if [[ -f "${src_root}/etc/pam.d/aimee" ]]; then
+    install -m 0644 "${src_root}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
+  fi
+}
+
+install_common_support_files() {
+  local src_repo="$1"
+  local dst_root="$2"
+
+  ensure_embedded_stage_dirs "${dst_root}"
 
   # Entrypoints & POSIX helper libs
   local helper
@@ -782,14 +820,7 @@ extract_from_oci_image() {
     "${engine}" cp "${cid}:${item}" "${tmp_extract}${item}" >/dev/null 2>&1 || true
   done
 
-  mkdir -p \
-    "${dst_root}${BIN_DIR}" \
-    "${dst_root}${LIB_DIR}" \
-    "${dst_root}${LIBEXEC_MODULES_DIR}" \
-    "${dst_root}${SHARE_WEB_DIR}" \
-    "${dst_root}/opt/aimee/defaults" \
-    "${dst_root}/opt/aimee/module-grants" \
-    "${dst_root}/etc/pam.d"
+  ensure_embedded_stage_dirs "${dst_root}"
 
   # Core binaries
   local req_bin
@@ -833,39 +864,12 @@ extract_from_oci_image() {
     install -m 0755 "${tmp_extract}/usr/local/lib/libsqlite3.so.0" "${dst_root}${LIB_DIR}/aimee/libsqlite3.so.0"
   fi
 
-  # SPA
-  if [[ -f "${tmp_extract}/usr/local/share/aimee-runtime-web/index.html" ]]; then
-    install -m 0644 "${tmp_extract}/usr/local/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
-  fi
-
-  # Required Go modules (filtering out excluded full-fat modules)
-  if [[ -d "${tmp_extract}/usr/local/libexec/aimee-modules" ]]; then
-    local mpath mbase mid
-    for mpath in "${tmp_extract}/usr/local/libexec/aimee-modules"/aimee-module-*; do
-      [[ -f "${mpath}" ]] || continue
-      mbase="$(basename "${mpath}")"
-      mid="${mbase#aimee-module-}"
-      if is_excluded_module "${mid}"; then
-        continue
-      fi
-      install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
-    done
-  fi
-
-  # Optional memory bundle & defaults
+  # SPA, required Go modules, optional memory bundle & defaults
+  stage_embedded_modules "${tmp_extract}/usr/local/libexec/aimee-modules" "${dst_root}"
   if [[ -f "${tmp_extract}/opt/aimee/defaults/aimee.yaml" ]]; then
     install -m 0644 "${tmp_extract}/opt/aimee/defaults/aimee.yaml" "${dst_root}/opt/aimee/defaults/aimee.yaml"
   fi
-  if [[ -f "${tmp_extract}/opt/aimee/embedders.json" ]]; then
-    install -m 0644 "${tmp_extract}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
-  fi
-  if [[ -d "${tmp_extract}/opt/aimee/memory" ]] && [[ -n "$(ls -A "${tmp_extract}/opt/aimee/memory" 2>/dev/null)" ]]; then
-    mkdir -p "${dst_root}/opt/aimee/memory"
-    cp -a "${tmp_extract}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
-  fi
-  if [[ -f "${tmp_extract}/etc/pam.d/aimee" ]]; then
-    install -m 0644 "${tmp_extract}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
-  fi
+  stage_embedded_payload_common "${tmp_extract}/usr/local" "${tmp_extract}" "${dst_root}"
 
   prepare_embedded_module_grants \
     "${tmp_extract}/opt/aimee/module-grants/server" \
@@ -914,16 +918,9 @@ extract_from_tarball() {
     exit 1
   fi
 
-  mkdir -p \
-    "${dst_root}${BIN_DIR}" \
-    "${dst_root}${LIB_DIR}" \
-    "${dst_root}${LIBEXEC_MODULES_DIR}" \
-    "${dst_root}${SHARE_WEB_DIR}" \
-    "${dst_root}/opt/aimee/defaults" \
-    "${dst_root}/opt/aimee/module-grants" \
-    "${dst_root}/etc/pam.d"
+  ensure_embedded_stage_dirs "${dst_root}"
 
-  local f base mid
+  local f base
   for f in "${src_prefix}/bin/"*; do
     [[ -f "$f" ]] || continue
     base="$(basename "$f")"
@@ -937,31 +934,11 @@ extract_from_tarball() {
   if [[ -d "${src_prefix}/lib" ]]; then
     cp -a "${src_prefix}/lib/." "${dst_root}${LIB_DIR}/"
   fi
-  if [[ -d "${src_prefix}/libexec/aimee-modules" ]]; then
-    for f in "${src_prefix}/libexec/aimee-modules"/aimee-module-*; do
-      [[ -f "$f" ]] || continue
-      base="$(basename "$f")"
-      mid="${base#aimee-module-}"
-      is_excluded_module "${mid}" && continue
-      install -m 0755 "$f" "${dst_root}${LIBEXEC_MODULES_DIR}/${base}"
-    done
-  fi
-  if [[ -f "${src_prefix}/share/aimee-runtime-web/index.html" ]]; then
-    install -m 0644 "${src_prefix}/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
-  fi
+  stage_embedded_modules "${src_prefix}/libexec/aimee-modules" "${dst_root}"
   if [[ -d "${tmp_unpack}/opt/aimee/defaults" ]]; then
     cp -a "${tmp_unpack}/opt/aimee/defaults/." "${dst_root}/opt/aimee/defaults/"
   fi
-  if [[ -f "${tmp_unpack}/opt/aimee/embedders.json" ]]; then
-    install -m 0644 "${tmp_unpack}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
-  fi
-  if [[ -d "${tmp_unpack}/opt/aimee/memory" ]]; then
-    mkdir -p "${dst_root}/opt/aimee/memory"
-    cp -a "${tmp_unpack}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
-  fi
-  if [[ -f "${tmp_unpack}/etc/pam.d/aimee" ]]; then
-    install -m 0644 "${tmp_unpack}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
-  fi
+  stage_embedded_payload_common "${src_prefix}" "${tmp_unpack}" "${dst_root}"
   if [[ ! -x "${dst_root}${BIN_DIR}/aimee-embedded-install" ]]; then
     install -m 0755 "${SCRIPT_PATH}" "${dst_root}${BIN_DIR}/aimee-embedded-install"
   fi
@@ -1074,14 +1051,7 @@ install_from_source() {
     mb="${src_dir}/build/module-runtime"
   fi
   if [[ -n "${mb}" && -d "${mb}/bin" ]]; then
-    local mpath mbase mid
-    for mpath in "${mb}/bin"/aimee-module-*; do
-      [[ -f "${mpath}" ]] || continue
-      mbase="$(basename "${mpath}")"
-      mid="${mbase#aimee-module-}"
-      is_excluded_module "${mid}" && continue
-      install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
-    done
+    stage_embedded_modules "${mb}/bin" "${dst_root}"
     prepare_embedded_module_grants \
       "${mb}/grants/server" \
       "${mb}/server.modules" \

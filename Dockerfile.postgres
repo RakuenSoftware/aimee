@@ -3,11 +3,14 @@
 FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS storage-build
 WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 COPY server-go/modules/module-runtime/fsx ./modules/module-runtime/fsx
 COPY server-go/modules/module-runtime/jsonx ./modules/module-runtime/jsonx
 COPY server-go/modules/postgres/storage ./modules/postgres/storage
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-postgres-storage ./modules/postgres/storage/cmd/aimee-postgres-storage
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-postgres-storage ./modules/postgres/storage/cmd/aimee-postgres-storage
 
 FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS pgvectorscale-build
 ARG PG_MAJOR=18
@@ -41,10 +44,8 @@ RUN apt-get update \
     && test -n "$deb" \
     && echo "installing pgvectorscale ${PGVECTORSCALE_VERSION} (pg${PG_MAJOR}/${TARGETARCH}) from ${deb##*/}" \
     && dpkg-deb -x "$deb" /pgvectorscale \
-    && rm -rf /pgvectorscale/usr/share/doc "/tmp/$zip" /tmp/pgvs
-# Fail here rather than shipping a kb that silently falls back to HNSW: the .deb
-# lays the files down at the paths the runtime reads, so assert they arrived.
-RUN test -n "$(find "/pgvectorscale/usr/lib/postgresql/${PG_MAJOR}/lib" -name 'vectorscale*.so' -print -quit)" \
+    && rm -rf /pgvectorscale/usr/share/doc "/tmp/$zip" /tmp/pgvs \
+    && test -n "$(find "/pgvectorscale/usr/lib/postgresql/${PG_MAJOR}/lib" -name 'vectorscale*.so' -print -quit)" \
     && test -s "/pgvectorscale/usr/share/postgresql/${PG_MAJOR}/extension/vectorscale.control"
 
 # Match the extension ABI to the PostgreSQL server major from the build stage.

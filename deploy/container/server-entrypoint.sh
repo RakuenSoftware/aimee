@@ -305,42 +305,55 @@ seed_managed_defaults() {
     seed_dst="$3"
     [ -d "$seed_src" ] || return 0
     mkdir -p "$seed_dst/.seeded"
+    _smd_has_sha=0
+    command -v sha256sum >/dev/null 2>&1 && _smd_has_sha=1
     for shipped_file in "$seed_src"/*"$seed_ext"; do
         [ -e "$shipped_file" ] || continue
-        base=$(basename "$shipped_file")
+        base=${shipped_file##*/}
         dst="$seed_dst/$base"
         rec="$seed_dst/.seeded/$base"
-        if ! command -v sha256sum >/dev/null 2>&1; then
+        if [ "$_smd_has_sha" -eq 0 ]; then
             # No hasher available: fall back to conservative never-clobber seed.
             [ -f "$dst" ] || cp "$shipped_file" "$dst"
             continue
         fi
-        shipped=$(sha256sum "$shipped_file" | cut -d' ' -f1)
+        # Warm-boot fast path: destination and seed record exist and match shipped.
+        if [ -f "$dst" ] && [ -f "$rec" ] && cmp -s "$shipped_file" "$dst"; then
+            continue
+        fi
+        set -- $(sha256sum "$shipped_file")
+        shipped=$1
         if [ ! -f "$dst" ]; then
             cp "$shipped_file" "$dst" && printf '%s\n' "$shipped" > "$rec"
         elif [ -f "$rec" ]; then
-            disk=$(sha256sum "$dst" | cut -d' ' -f1)
-            if [ "$disk" = "$(cat "$rec")" ] && [ "$disk" != "$shipped" ]; then
+            set -- $(sha256sum "$dst")
+            disk=$1
+            _rec_hash=""
+            IFS= read -r _rec_hash < "$rec" 2>/dev/null || true
+            if [ "$disk" = "$_rec_hash" ] && [ "$disk" != "$shipped" ]; then
                 cp "$shipped_file" "$dst" && printf '%s\n' "$shipped" > "$rec"
             fi
-        elif [ "$(sha256sum "$dst" | cut -d' ' -f1)" = "$shipped" ]; then
+        elif cmp -s "$shipped_file" "$dst"; then
             # No record yet, but already identical to the shipped default: adopt
             # it as managed so a future image can refresh it.
             printf '%s\n' "$shipped" > "$rec"
         fi
     done
-    if command -v sha256sum >/dev/null 2>&1; then
+    if [ "$_smd_has_sha" -eq 1 ]; then
         for rec in "$seed_dst/.seeded/"*"$seed_ext"; do
             [ -f "$rec" ] || continue
-            base=$(basename "$rec")
+            base=${rec##*/}
             [ -f "$seed_src/$base" ] && continue
             dst="$seed_dst/$base"
             if [ ! -f "$dst" ]; then
                 rm -f -- "$rec"
                 continue
             fi
-            disk=$(sha256sum "$dst" | cut -d' ' -f1)
-            if [ "$disk" = "$(cat "$rec")" ]; then
+            set -- $(sha256sum "$dst")
+            disk=$1
+            _rec_hash=""
+            IFS= read -r _rec_hash < "$rec" 2>/dev/null || true
+            if [ "$disk" = "$_rec_hash" ]; then
                 rm -f -- "$dst" "$rec"
             fi
         done
@@ -391,32 +404,40 @@ AIMEE_MODULE_GRANT_SRC="${AIMEE_MODULE_GRANT_SRC:-/opt/aimee/module-grants/serve
 # above. The policy loader selects entries by a ".grant" suffix, so this
 # subdirectory is skipped rather than parsed -- worth stating, because the loader
 # rejects the WHOLE directory on one bad entry.
-grant_seed_record() { printf '%s/.seeded/%s\n' "$(dirname "$1")" "$(basename "$1")"; }
+_grant_has_sha256=0
+command -v sha256sum >/dev/null 2>&1 && _grant_has_sha256=1
+
+grant_seed_record() { printf '%s/.seeded/%s\n' "${1%/*}" "${1##*/}"; }
 
 grant_record_seed() {
-    command -v sha256sum >/dev/null 2>&1 || return 0
-    _rec=$(grant_seed_record "$1")
-    mkdir -p "$(dirname "$_rec")" 2>/dev/null || return 0
-    sha256sum "$1" | cut -d' ' -f1 > "$_rec" 2>/dev/null || return 0
+    [ "${_grant_has_sha256:-0}" -eq 1 ] || return 0
+    _rec="${1%/*}/.seeded/${1##*/}"
+    mkdir -p "${_rec%/*}" 2>/dev/null || return 0
+    set -- $(sha256sum "$1" 2>/dev/null)
+    [ -n "${1:-}" ] || return 0
+    printf '%s\n' "$1" > "$_rec" 2>/dev/null || return 0
     chmod 0600 "$_rec" 2>/dev/null || true
 }
 
 grant_untouched_since_seed() {
-    command -v sha256sum >/dev/null 2>&1 || return 1
-    _rec=$(grant_seed_record "$1")
+    [ "${_grant_has_sha256:-0}" -eq 1 ] || return 1
+    _rec="${1%/*}/.seeded/${1##*/}"
     [ -f "$_rec" ] || return 1
-    [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$(cat "$_rec" 2>/dev/null)" ]
+    _recorded=""
+    IFS= read -r _recorded < "$_rec" 2>/dev/null || return 1
+    set -- $(sha256sum "$1" 2>/dev/null)
+    [ "${1:-}" = "$_recorded" ]
 }
 
 grant_known_historical_default() { # <persisted> <shipped>
     _persisted=$1
     _shipped=$2
-    [ ! -e "$(grant_seed_record "$_persisted")" ] || return 1
+    [ ! -e "${_persisted%/*}/.seeded/${_persisted##*/}" ] || return 1
     # These exact image defaults predate stages added to their providers.
     # Match the entire remaining policy so an operator change to identity,
     # executable, or any other capability is never mistaken for an old image
     # default.
-    _historical="$(basename "$_persisted"):$(grep '^serve=' "$_persisted" 2>/dev/null || true)"
+    _historical="${_persisted##*/}:$(grep '^serve=' "$_persisted" 2>/dev/null || true)"
     case "$_historical" in
         git.grant:serve=7425|skills.grant:serve=7681|roundtable.grant:serve=9473|benchmarks.grant:serve=10497|memory.grant:serve=5889,5890,5891,5892,5893,5894|postgres.grant:serve=11265,11266) ;;
         *) return 1 ;;
@@ -426,7 +447,8 @@ grant_known_historical_default() { # <persisted> <shipped>
 
 for module_grant in "$AIMEE_MODULE_GRANT_SRC"/*.grant; do
     [ -f "$module_grant" ] || continue
-    grant_target="$AIMEE_HOME/modules.d/server/$(basename "$module_grant")"
+    _gbase=${module_grant##*/}
+    grant_target="$AIMEE_HOME/modules.d/server/$_gbase"
     if [ ! -e "$grant_target" ]; then
         cp "$module_grant" "$grant_target"
         grant_record_seed "$grant_target"
@@ -440,30 +462,29 @@ for module_grant in "$AIMEE_MODULE_GRANT_SRC"/*.grant; do
     # No record yet but already byte-identical to what this image ships: adopt it
     # as managed so a LATER image can refresh it. Existing installs come under
     # management this way instead of staying unmanageable forever.
-    if [ ! -f "$(grant_seed_record "$grant_target")" ] && cmp -s "$module_grant" "$grant_target"; then
-        grant_record_seed "$grant_target"
+    if cmp -s "$module_grant" "$grant_target"; then
+        [ -f "${grant_target%/*}/.seeded/$_gbase" ] || grant_record_seed "$grant_target"
+        continue
     fi
     shipped_serve=$(grep '^serve=' "$module_grant" 2>/dev/null || true)
     persisted_serve=$(grep '^serve=' "$grant_target" 2>/dev/null || true)
-    if ! cmp -s "$module_grant" "$grant_target"; then
-        # log() is not defined this early in the script, so match its format.
-        if grant_untouched_since_seed "$grant_target" ||
-           grant_known_historical_default "$grant_target" "$module_grant"; then
-            # Still exactly what this installation seeded, so the difference is
-            # image drift and adopting it overrides nobody.
-            printf '[server-entrypoint] %s grant is a known unmodified image default and this image ships %s; adopting it\n' \
-                "$(basename "$module_grant" .grant)" "${shipped_serve:-<none>}" >&2
-            cp "$module_grant" "$grant_target"
-            grant_record_seed "$grant_target"
-        else
-            printf '[server-entrypoint] warning: %s grant differs from this image\n' \
-                "$(basename "$module_grant" .grant)" >&2
-            printf '[server-entrypoint]   persisted: %s\n' "${persisted_serve:-<none>}" >&2
-            printf '[server-entrypoint]   shipped:   %s\n' "${shipped_serve:-<none>}" >&2
-            printf '[server-entrypoint]   this file was edited after seeding, so it is treated as operator policy\n' >&2
-            printf '[server-entrypoint]   stages only in the shipped grant are refused until %s is updated\n' \
-                "$grant_target" >&2
-        fi
+    # log() is not defined this early in the script, so match its format.
+    if grant_untouched_since_seed "$grant_target" ||
+       grant_known_historical_default "$grant_target" "$module_grant"; then
+        # Still exactly what this installation seeded, so the difference is
+        # image drift and adopting it overrides nobody.
+        printf '[server-entrypoint] %s grant is a known unmodified image default and this image ships %s; adopting it\n' \
+            "${_gbase%.grant}" "${shipped_serve:-<none>}" >&2
+        cp "$module_grant" "$grant_target"
+        grant_record_seed "$grant_target"
+    else
+        printf '[server-entrypoint] warning: %s grant differs from this image\n' \
+            "${_gbase%.grant}" >&2
+        printf '[server-entrypoint]   persisted: %s\n' "${persisted_serve:-<none>}" >&2
+        printf '[server-entrypoint]   shipped:   %s\n' "${shipped_serve:-<none>}" >&2
+        printf '[server-entrypoint]   this file was edited after seeding, so it is treated as operator policy\n' >&2
+        printf '[server-entrypoint]   stages only in the shipped grant are refused until %s is updated\n' \
+            "$grant_target" >&2
     fi
 done
 
@@ -483,20 +504,26 @@ done
 # admission policy would be worse than the failure.
 for grant_target in "$AIMEE_HOME"/modules.d/server/*.grant; do
     [ -f "$grant_target" ] || continue
-    pinned=$(sed -n 's/^executable=//p' "$grant_target" | head -1)
+    pinned=""
+    while IFS= read -r _gline; do
+        case "$_gline" in
+            executable=*) pinned=${_gline#executable=}; break ;;
+        esac
+    done < "$grant_target"
     [ -n "$pinned" ] && [ ! -x "$pinned" ] || continue
-    shipped="$AIMEE_MODULE_GRANT_SRC/$(basename "$grant_target")"
+    _gbase=${grant_target##*/}
+    shipped="$AIMEE_MODULE_GRANT_SRC/$_gbase"
     if [ -f "$shipped" ]; then
-        printf '[server-entrypoint] %s grant pins %s, which this image does not ship; adopting the shipped grant
-'             "$(basename "$grant_target" .grant)" "$pinned" >&2
+        printf '[server-entrypoint] %s grant pins %s, which this image does not ship; adopting the shipped grant\n' \
+            "${_gbase%.grant}" "$pinned" >&2
         cp "$shipped" "$grant_target"
         # Now byte-identical to the image default again, so a later stage change
         # is recognisable as drift rather than as an operator edit.
         grant_record_seed "$grant_target"
     else
-        printf '[server-entrypoint] %s grant pins %s and this image ships no such module; removing the stale grant
-'             "$(basename "$grant_target" .grant)" "$pinned" >&2
-        rm -f "$grant_target" "$(grant_seed_record "$grant_target")"
+        printf '[server-entrypoint] %s grant pins %s and this image ships no such module; removing the stale grant\n' \
+            "${_gbase%.grant}" "$pinned" >&2
+        rm -f "$grant_target" "${grant_target%/*}/.seeded/$_gbase"
     fi
 done
 # <<< module-grant-seeding
@@ -637,9 +664,10 @@ for _dsock in $_dhost_sock /var/run/docker.sock /run/docker.sock; do
         _dgrp=dockerhost
         groupadd -g "$_dgid" "$_dgrp" 2>/dev/null || true
     fi
-    if ! id -nG aimee 2>/dev/null | tr ' ' '\n' | grep -qx "$_dgrp"; then
-        usermod -aG "$_dgrp" aimee 2>/dev/null || true
-    fi
+    case " $(id -nG aimee 2>/dev/null) " in
+        *" $_dgrp "*) ;;
+        *) usermod -aG "$_dgrp" aimee 2>/dev/null || true ;;
+    esac
     log "delegate sandbox: granted 'aimee' the docker socket group ($_dgrp/$_dgid)"
     # Every present socket, not just the first: the managed composition mounts the
     # host socket (model services) beside the private delegate runtime.
