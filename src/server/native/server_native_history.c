@@ -698,7 +698,7 @@ int server_native_history_tool_sources_preserved(const aimee_request_t *canonica
    tool_source_key_t *keys = count ? calloc(count, sizeof *keys) : NULL;
    if (count && !keys)
       return -1;
-   char (*bodies)[65] = count ? calloc(count, sizeof *bodies) : NULL;
+   char(*bodies)[65] = count ? calloc(count, sizeof *bodies) : NULL;
    if (count && !bodies)
    {
       free(keys);

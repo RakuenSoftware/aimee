@@ -40,9 +40,8 @@
 #include <string.h>
 #include <time.h>
 
-#define KB_MODULE_STAGE_DEADLINE_NS       (500ULL * 1000000ULL)
-#define KB_MODULE_EMBED_DEADLINE_NS       (25ULL * 1000000000ULL)
-#define KB_MODULE_MEMORY_DATA_DEADLINE_NS (5ULL * 1000000000ULL)
+#define KB_MODULE_STAGE_DEADLINE_NS (500ULL * 1000000ULL)
+#define KB_MODULE_EMBED_DEADLINE_NS (25ULL * 1000000000ULL)
 
 static atomic_uint_fast64_t next_trace = 1;
 
@@ -337,5 +336,3 @@ void kb_module_stage_adapters_configure(void)
    kb_route_acl_register_authorization_provider(control_web_authorize);
    learning_router_register_signal_classifier(learning_classify);
 }
-
-/* Called only by the existing authenticated erasure coordinator. */
