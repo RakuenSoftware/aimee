@@ -58,6 +58,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 		fleet_indeterminate INTEGER NOT NULL DEFAULT 0,
 		fleet_ack_token TEXT NOT NULL DEFAULT ''
 	)`); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN oidc_expires INTEGER NOT NULL DEFAULT 0`); err != nil &&

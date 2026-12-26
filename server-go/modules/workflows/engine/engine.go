@@ -83,15 +83,25 @@ const maxRunnerFailuresWithoutProgress = 8
 // throttled credential cannot hold an item forever.
 const maxCapacityWaitsWithoutProgress = 240
 
+const budgetLockStripes = 64
+
 type Engine struct {
 	db            *workflowstore.Store
 	artifacts     *wfe.ArtifactStore
 	workflows     *wfe.Registry
 	runner        Runner
 	maxNoProgress int
-	budgetMu      sync.Mutex
-	budgetLocks   map[string]*sync.Mutex
+	budgetLocks   [budgetLockStripes]sync.Mutex
 	invocationSeq uint64
+}
+
+func budgetStripe(rootID string) int {
+	var h uint32 = 2166136261
+	for i := 0; i < len(rootID); i++ {
+		h ^= uint32(rootID[i])
+		h *= 16777619
+	}
+	return int(h % budgetLockStripes)
 }
 
 func New(db *workflowstore.Store, artifacts *wfe.ArtifactStore, workflowDir string, runner Runner) (*Engine, error) {
@@ -103,7 +113,7 @@ func New(db *workflowstore.Store, artifacts *wfe.ArtifactStore, workflowDir stri
 		return nil, err
 	}
 	return &Engine{db: db, artifacts: artifacts, workflows: registry, runner: runner,
-		maxNoProgress: 3, budgetLocks: make(map[string]*sync.Mutex)}, nil
+		maxNoProgress: 3}, nil
 }
 
 type AdvanceResult struct {
@@ -227,13 +237,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 	// permits capped siblings to execute concurrently; only the short actual-cost
 	// reconciliation and lifecycle commit remain ordered per root.
 	if budget.MaxUSD > 0 {
-		e.budgetMu.Lock()
-		budgetLock := e.budgetLocks[budget.RootID]
-		if budgetLock == nil {
-			budgetLock = &sync.Mutex{}
-			e.budgetLocks[budget.RootID] = budgetLock
-		}
-		e.budgetMu.Unlock()
+		budgetLock := &e.budgetLocks[budgetStripe(budget.RootID)]
 		budgetLock.Lock()
 		defer budgetLock.Unlock()
 	}

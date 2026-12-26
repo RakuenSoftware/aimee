@@ -106,9 +106,17 @@ func run(cfg *config) error {
 
 	addr := cfg.listenAddr()
 
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
+
 	if !cfg.tlsEnabled() {
 		log.Printf("aimee-runtime-web: http on %s", addr)
-		return http.ListenAndServe(addr, handler)
+		return srv.ListenAndServe()
 	}
 
 	tlsCert, err := ensureTLSCertificate(cfg, vault)
@@ -116,15 +124,9 @@ func run(cfg *config) error {
 		return fmt.Errorf("tls: %w", err)
 	}
 
-	tlsCfg := &tls.Config{
+	srv.TLSConfig = &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
 		MinVersion:   tls.VersionTLS12,
-	}
-
-	srv := &http.Server{
-		Addr:      addr,
-		Handler:   handler,
-		TLSConfig: tlsCfg,
 	}
 
 	log.Printf("aimee-runtime-web: https on %s", addr)

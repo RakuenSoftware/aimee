@@ -25,7 +25,9 @@ typedef struct
    unsigned port;
    volatile int stop;
    atomic_int in_flight;
+   atomic_int channel_dead;
    pthread_t thread;
+   pthread_mutex_t tx_mu;
    char runner_channel[129];
    char token[65];
    gemini_host_transport_fn transport;

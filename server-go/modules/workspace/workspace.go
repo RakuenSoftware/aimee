@@ -201,7 +201,18 @@ func channelClose(id string) {
 	point := channels[id]
 	delete(channels, id)
 	if len(closedChannels) >= runnerChannelMax*4 {
-		clear(closedChannels)
+		// Evict only the oldest tombstone so recently closed channels stay tombstoned.
+		var oldestID string
+		var oldestAt time.Time
+		for other, closedAt := range closedChannels {
+			if oldestID == "" || closedAt.Before(oldestAt) {
+				oldestID = other
+				oldestAt = closedAt
+			}
+		}
+		if oldestID != "" {
+			delete(closedChannels, oldestID)
+		}
 	}
 	closedChannels[id] = now
 	runnersMu.Unlock()

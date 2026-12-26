@@ -4,6 +4,7 @@
 #include "kb_mgmt_cli_common.h"
 #include "kb_mgmt_jwks_publication.h"
 #include "../kb_mgmt_offline_hardening.h"
+#include "lib/protected_arena.h"
 #include "management_jwks_publication.h"
 #include "vault_custody_kms.h"
 #include "vault_crypto.h"
@@ -170,39 +171,12 @@ static int key_use_id(uint64_t generation, uint64_t seal_epoch, const char *cand
 
 static sign_arena_t *arena_new(size_t *mapped)
 {
-#if defined(__linux__) && defined(MADV_DONTDUMP) && defined(MADV_WIPEONFORK)
-   long page = mapped ? sysconf(_SC_PAGESIZE) : -1;
-   if (page <= 0)
-      return NULL;
-   size_t size = (sizeof(sign_arena_t) + (size_t)page - 1) & ~((size_t)page - 1);
-   void *value = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if (value == MAP_FAILED)
-      return NULL;
-   if (mlock(value, size) || madvise(value, size, MADV_DONTDUMP) ||
-       madvise(value, size, MADV_WIPEONFORK))
-   {
-      OPENSSL_cleanse(value, size);
-      (void)munlock(value, size);
-      (void)munmap(value, size);
-      return NULL;
-   }
-   *mapped = size;
-   return value;
-#else
-   (void)mapped;
-   return NULL;
-#endif
+   return aimee_protected_arena_alloc(sizeof(sign_arena_t), mapped);
 }
 
 static void arena_free(sign_arena_t *arena, size_t mapped)
 {
-   if (!arena)
-      return;
-   OPENSSL_cleanse(arena, mapped);
-#if defined(__linux__)
-   (void)munlock(arena, mapped);
-   (void)munmap(arena, mapped);
-#endif
+   aimee_protected_arena_free(arena, mapped);
 }
 
 static int sign_with_kek(const uint8_t kek[VAULT_KEK_LEN], void *opaque)

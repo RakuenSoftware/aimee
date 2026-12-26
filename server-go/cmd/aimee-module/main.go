@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -399,6 +400,13 @@ func run(ctx context.Context, args []string) error {
 }
 
 func main() {
+	// Cap default scheduler width for lightweight multicall IPC modules on
+	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden.
+	if os.Getenv("GOMAXPROCS") == "" {
+		if n := runtime.NumCPU(); n > 4 {
+			runtime.GOMAXPROCS(4)
+		}
+	}
 	if handled, code := providers.ModelServicesBootstrap(os.Args); handled {
 		os.Exit(code)
 	}

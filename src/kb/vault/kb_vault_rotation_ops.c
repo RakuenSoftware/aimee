@@ -3,6 +3,7 @@
 #include "modules/kb/c/kb_store_tenant.h"
 #include "../kb_vault_policy.h"
 #include "../kb_vault_rotation.h"
+#include "lib/protected_arena.h"
 #include "vault_crypto.h"
 #include "vault_server_key.h"
 
@@ -10,11 +11,6 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
-
-#if defined(__linux__)
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
 
 typedef struct
 {
@@ -41,40 +37,12 @@ static int g_provider_started;
 
 static rotation_secret_arena_t *arena_new(size_t *mapped)
 {
-#if defined(__linux__) && defined(MADV_DONTDUMP)
-   long page = sysconf(_SC_PAGESIZE);
-   if (page <= 0)
-      return NULL;
-   size_t n = (sizeof(rotation_secret_arena_t) + (size_t)page - 1) & ~((size_t)page - 1);
-   void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if (p == MAP_FAILED)
-      return NULL;
-   if (mlock(p, n) != 0 || madvise(p, n, MADV_DONTDUMP) != 0)
-   {
-      OPENSSL_cleanse(p, n);
-      (void)munlock(p, n);
-      (void)munmap(p, n);
-      return NULL;
-   }
-   *mapped = n;
-   return p;
-#else
-   (void)mapped;
-   return NULL;
-#endif
+   return aimee_protected_arena_alloc(sizeof(rotation_secret_arena_t), mapped);
 }
 
 static void arena_free(rotation_secret_arena_t *arena, size_t mapped)
 {
-   if (!arena)
-      return;
-   OPENSSL_cleanse(arena, mapped);
-#if defined(__linux__)
-   (void)munlock(arena, mapped);
-   (void)munmap(arena, mapped);
-#else
-   (void)mapped;
-#endif
+   aimee_protected_arena_free(arena, mapped);
 }
 
 static int provider_complete(const kb_vault_rotation_provider_t *p)

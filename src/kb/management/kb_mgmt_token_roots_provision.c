@@ -1,5 +1,6 @@
 #include <aimee/core/codec/base64.h>
 #include "kb_mgmt_token_roots_provision.h"
+#include "lib/protected_arena.h"
 #include "wire_endian.h"
 
 #include "vault_server_key.h"
@@ -14,10 +15,6 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(__linux__)
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
 
 #define TOKEN_PRINCIPAL    "org:p5-token"
 #define TOKEN_AGENT        "management"
@@ -377,38 +374,12 @@ int kb_mgmt_root_envelope_digest(kb_mgmt_root_kind_t kind, const kb_mgmt_root_en
 
 static root_secret_arena_t *arena_new(size_t *mapped)
 {
-#if defined(__linux__) && defined(MADV_DONTDUMP) && defined(MADV_WIPEONFORK)
-   long page = mapped ? sysconf(_SC_PAGESIZE) : -1;
-   if (page <= 0)
-      return NULL;
-   size_t n = (sizeof(root_secret_arena_t) + (size_t)page - 1) & ~((size_t)page - 1);
-   void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if (p == MAP_FAILED)
-      return NULL;
-   if (mlock(p, n) || madvise(p, n, MADV_DONTDUMP) || madvise(p, n, MADV_WIPEONFORK))
-   {
-      OPENSSL_cleanse(p, n);
-      (void)munlock(p, n);
-      (void)munmap(p, n);
-      return NULL;
-   }
-   *mapped = n;
-   return p;
-#else
-   (void)mapped;
-   return NULL;
-#endif
+   return aimee_protected_arena_alloc(sizeof(root_secret_arena_t), mapped);
 }
 
 static void arena_free(root_secret_arena_t *arena, size_t mapped)
 {
-   if (!arena)
-      return;
-   OPENSSL_cleanse(arena, mapped);
-#if defined(__linux__)
-   (void)munlock(arena, mapped);
-   (void)munmap(arena, mapped);
-#endif
+   aimee_protected_arena_free(arena, mapped);
 }
 
 static int token_key_generate(root_secret_arena_t *arena, size_t *secret_len)
