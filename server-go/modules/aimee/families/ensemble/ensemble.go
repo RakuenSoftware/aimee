@@ -341,7 +341,7 @@ func ensembleAdvance(ctx context.Context, q store.Queryer, f []string) (uint32, 
 	}
 	sender := f[1]
 	var message canonical.Message
-	if !canonical.ValidMessage([]byte(f[2])) || !canonical.Decode([]byte(f[2]), &message) {
+	if !canonical.DecodeValidMessage([]byte(f[2]), &message) {
 		return store.StatusInvalid, nil, nil
 	}
 

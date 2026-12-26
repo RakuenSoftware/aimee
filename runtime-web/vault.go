@@ -9,11 +9,8 @@ package main
 // which strips Authorization.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/RakuenSoftware/aimee/server-go/thinclient"
-	"io"
 	"net/http"
 	"time"
 )
@@ -47,34 +44,11 @@ func (s *server) v1RequestWebuserTCapabilityHeaders(ctx context.Context, usernam
 	if username == "" {
 		return http.StatusUnauthorized, nil, nil, errNoVaultTrust
 	}
-	sock := s.aimeeHTTPSockPathFor(path)
-	client := &http.Client{
-		Timeout:   timeout,
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
-	}
-	defer client.CloseIdleConnections()
-	var rdr io.Reader
-	if body != nil {
-		rdr = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
-	if err != nil {
-		return 0, nil, nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	req.Header.Set("X-Aimee-Webuser", username)
+	headers := map[string]string{"X-Aimee-Webuser": username}
 	if workflowOperator {
-		req.Header.Set("X-Aimee-Workflow-Operator", "true")
+		headers["X-Aimee-Workflow-Operator"] = "true"
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, data, resp.Header.Clone(), err
+	return s.v1RequestDo(ctx, method, path, body, timeout, headers)
 }
 
 var errNoVaultTrust = &vaultErr{"vault trust unavailable (webchat session missing)"}

@@ -75,7 +75,7 @@ func DecodeExperienceChild(raw string) (canonical.ChildExecutionPayload, bool) {
 		Kind    string                          `json:"kind"`
 		Payload canonical.ChildExecutionPayload `json:"payload"`
 	}
-	if !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &event) || event.Kind != "child_execution" || event.Payload.Status != "running" || event.Payload.LearningBinding == nil {
+	if !canonical.DecodeValidSessionEvent([]byte(raw), &event) || event.Kind != "child_execution" || event.Payload.Status != "running" || event.Payload.LearningBinding == nil {
 		return canonical.ChildExecutionPayload{}, false
 	}
 	return event.Payload, true
@@ -96,15 +96,19 @@ func ProjectionEligible(raw string) bool {
 		Kind    string          `json:"kind"`
 		Payload json.RawMessage `json:"payload"`
 	}
-	if !canonical.ValidSessionEvent([]byte(raw)) || json.Unmarshal([]byte(raw), &event) != nil {
+	if !canonical.DecodeValidSessionEvent([]byte(raw), &event) {
 		return false
 	}
-	if event.Kind == "execution" {
+	switch event.Kind {
+	case "execution":
 		var payload canonical.ExecutionPayload
-		return canonical.Decode(event.Payload, &payload) && payload.Status != "running"
+		return json.Unmarshal(event.Payload, &payload) == nil && payload.Status != "running"
+	case "child_execution":
+		var payload canonical.ChildExecutionPayload
+		return json.Unmarshal(event.Payload, &payload) == nil && payload.Status == "running" && payload.LearningBinding != nil
+	default:
+		return false
 	}
-	_, ok := DecodeExperienceChild(raw)
-	return ok
 }
 
 // EnqueueLearningProjection inserts an eligible session IR event into the

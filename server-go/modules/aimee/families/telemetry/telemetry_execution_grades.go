@@ -113,7 +113,7 @@ func executionTestGradeRecord(ctx context.Context, q store.Queryer, f []string) 
 		Kind    string                     `json:"kind"`
 		Payload canonical.ExecutionPayload `json:"payload"`
 	}
-	if !canonical.ValidSessionEvent([]byte(payload)) || json.Unmarshal([]byte(payload), &terminal) != nil ||
+	if !canonical.DecodeValidSessionEvent([]byte(payload), &terminal) ||
 		terminal.Kind != "execution" || terminal.Payload.Status != "completed" || !executionProofInTerminal(grade.Proof, terminal.Payload) {
 		return store.StatusInvalid, nil, nil
 	}

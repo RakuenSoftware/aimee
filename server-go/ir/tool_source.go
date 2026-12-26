@@ -17,10 +17,17 @@ type ToolSource struct {
 }
 
 func ValidToolSource(raw, content json.RawMessage) bool {
+	if !ValidJSON(raw) || !ValidJSON(content) {
+		return false
+	}
+	return validToolSourceValidated(raw, content)
+}
+
+func validToolSourceValidated(raw, content json.RawMessage) bool {
 	var fields map[string]json.RawMessage
 	var source ToolSource
 	var visible string
-	if !Decode(raw, &fields) || len(fields) != 4 || !Decode(raw, &source) || !Decode(content, &visible) || source.SchemaVersion != 1 || len(source.Owner) != 36 || source.Owner == "00000000-0000-0000-0000-000000000000" || len(source.VisibleSHA256) != 64 || strings.Trim(source.VisibleSHA256, "0123456789abcdef") != "" || len(source.Receipt) == 0 || len(source.Receipt) > 524288 || !utf8.ValidString(source.Receipt) || !ValidJSON([]byte(source.Receipt)) {
+	if !decodeValidated(raw, &fields) || len(fields) != 4 || !decodeValidated(raw, &source) || !decodeValidated(content, &visible) || source.SchemaVersion != 1 || len(source.Owner) != 36 || source.Owner == "00000000-0000-0000-0000-000000000000" || len(source.VisibleSHA256) != 64 || strings.Trim(source.VisibleSHA256, "0123456789abcdef") != "" || len(source.Receipt) == 0 || len(source.Receipt) > 524288 || !utf8.ValidString(source.Receipt) || !ValidJSON([]byte(source.Receipt)) {
 		return false
 	}
 	for i, c := range source.Owner {

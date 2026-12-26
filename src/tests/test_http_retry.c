@@ -517,6 +517,9 @@ static void test_failover_status_classification(void)
    assert(failover_classify(NULL, -1, NULL) == FAILOVER_TIMEOUT);
    assert(failover_classify(NULL, 402, "{\"error\":\"out of credits\"}") == FAILOVER_BILLING);
    assert(failover_classify(NULL, 429, "{\"error\":\"rate limit\"}") == FAILOVER_RATE_LIMIT);
+   assert(failover_classify(NULL, 429,
+                            "Token Plan usage limit reached: Upgrade your Token Plan or purchase "
+                            "Credits for more usage. (2056)") == FAILOVER_BILLING);
    assert(failover_classify(NULL, 404, "{\"error\":\"model not found\"}") ==
           FAILOVER_MODEL_NOT_FOUND);
    assert(failover_classify(NULL, 413, "{\"error\":\"payload too large\"}") ==
@@ -566,6 +569,66 @@ static void test_provider_specific_failover_classification(void)
    printf("  provider-specific failover classification: ok\n");
 }
 
+static void *billing_429_server(void *arg)
+{
+   int srv = *(int *)arg;
+   struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+   setsockopt(srv, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+   int cli = accept(srv, NULL, NULL);
+   if (cli >= 0)
+   {
+      char req[1024];
+      (void)recv(cli, req, sizeof(req), 0);
+      const char *body =
+          "{\"error\":\"Token Plan usage limit reached: purchase Credits for more usage\"}";
+      char resp[512];
+      int n = snprintf(resp, sizeof(resp),
+                       "HTTP/1.1 429 Too Many Requests\r\n"
+                       "Content-Type: application/json\r\n"
+                       "Content-Length: %zu\r\n"
+                       "Connection: close\r\n\r\n%s",
+                       strlen(body), body);
+      if (n > 0)
+         (void)send(cli, resp, (size_t)n, 0);
+      close(cli);
+   }
+   return NULL;
+}
+
+static void test_billing_429_does_not_retry(void)
+{
+   int srv = socket(AF_INET, SOCK_STREAM, 0);
+   assert(srv >= 0);
+   struct sockaddr_in addr;
+   memset(&addr, 0, sizeof(addr));
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = 0;
+   assert(bind(srv, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+   assert(listen(srv, 4) == 0);
+   socklen_t alen = sizeof(addr);
+   assert(getsockname(srv, (struct sockaddr *)&addr, &alen) == 0);
+   int port = ntohs(addr.sin_port);
+
+   pthread_t th;
+   assert(pthread_create(&th, NULL, billing_429_server, &srv) == 0);
+
+   char url[64];
+   snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/messages", port);
+   g_progress_calls = 0;
+   http_set_progress_cb(count_progress);
+   char *resp = NULL;
+   int status = http_retry_post_context(url, NULL, "{}", &resp, 2000, NULL, 3, 1, 1, "anthropic",
+                                        "MiniMax-M3.1-Flash", NULL);
+   http_set_progress_cb(NULL);
+   pthread_join(th, NULL);
+   close(srv);
+   assert(status == 429);
+   assert(g_progress_calls == 1);
+   free(resp);
+   printf("  PASS: test_billing_429_does_not_retry\n");
+}
+
 int main(void)
 {
    printf("test_http_retry:\n");
@@ -581,6 +644,7 @@ int main(void)
    test_failover_status_classification();
    test_failover_priority_and_actions();
    test_provider_specific_failover_classification();
+   test_billing_429_does_not_retry();
    test_progress_cb_fires_per_attempt();
    test_stall_caps_retries();
    test_observer_refuses_initial_dispatch();

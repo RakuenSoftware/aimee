@@ -140,7 +140,7 @@ func loadDelegateExecutionSource(ctx context.Context, q store.Queryer, f []strin
 		Kind    string                     `json:"kind"`
 		Payload canonical.ExecutionPayload `json:"payload"`
 	}
-	if !canonical.ValidSessionEvent([]byte(terminal)) || !canonical.Decode([]byte(terminal), &event) || event.Kind != "execution" {
+	if !canonical.DecodeValidSessionEvent([]byte(terminal), &event) || event.Kind != "execution" {
 		return delegateExecutionSource{}, store.StatusInvalid, nil
 	}
 	return delegateExecutionSource{parent, child, source, event.Payload, terminal}, store.StatusOK, nil
@@ -236,7 +236,7 @@ func delegateExecutionExperienceRecord(ctx context.Context, q store.Queryer, f [
 				Kind    string            `json:"kind"`
 				Payload canonical.Message `json:"payload"`
 			}
-			if !canonical.ValidSessionEvent([]byte(raw)) || json.Unmarshal([]byte(raw), &message) != nil || message.Payload.Role != "assistant" {
+			if !canonical.DecodeValidSessionEvent([]byte(raw), &message) || message.Payload.Role != "assistant" {
 				continue
 			}
 			for _, block := range message.Payload.Blocks {

@@ -252,7 +252,7 @@ func (s *server) handleChannelPost(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	var message canonical.Message
-	if err != nil || !canonical.Decode(raw, &body) || !canonical.ValidMessage(body.Message) || !canonical.Decode(body.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
+	if err != nil || !canonical.Decode(raw, &body) || !canonical.DecodeValidMessage(body.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
 		http.Error(w, "canonical user message required", http.StatusBadRequest)
 		return
 	}
