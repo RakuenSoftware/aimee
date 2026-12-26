@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #endif
 #include "server_http.h"
+#include "lib/ct_equal.h"
 #include "aimee/core/connection/auth.h"
 #include "kb_identity_token.h"
 #include "request_context.h"
@@ -35,14 +36,7 @@ uint32_t server_http_resolve_bind_addr(int want_external, int allow_external)
 /* Constant-time string compare (avoid leaking the proxy secret via timing). */
 static int reqctx_ct_equal(const char *a, const char *b)
 {
-   if (!a || !b)
-      return 0;
-   size_t la = strlen(a), lb = strlen(b);
-   unsigned char diff = (unsigned char)(la ^ lb);
-   size_t n = la > lb ? la : lb;
-   for (size_t i = 0; i < n; i++)
-      diff |= (unsigned char)((i < la ? a[i] : 0) ^ (i < lb ? b[i] : 0));
-   return diff == 0;
+   return aimee_ct_equal(a, b);
 }
 
 /* Capture the Unix-domain peer's uid via SO_PEERCRED; returns -1 on TCP or when

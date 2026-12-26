@@ -911,6 +911,7 @@ static int http_read_response_hdr(http_conn_t *conn, char **out_body, size_t *ou
       /* Decode chunked transfer encoding */
       char *body = NULL;
       size_t body_len = 0;
+      size_t body_cap = 0;
 
       /* Start from data after headers */
       size_t pos = header_end;
@@ -1050,14 +1051,23 @@ static int http_read_response_hdr(http_conn_t *conn, char **out_body, size_t *ou
             return -1;
          }
 
-         char *tmp = realloc(body, body_len + chunk_size + 1);
-         if (!tmp)
+         size_t need = body_len + chunk_size + 1;
+         if (need > body_cap)
          {
-            free(body);
-            free(buf);
-            return -1;
+            size_t new_cap = body_cap ? body_cap : 4096;
+            while (new_cap < need)
+               new_cap = new_cap <= (HTTP_MAX_RESPONSE_SIZE + 1) / 2 ? new_cap * 2
+                                                                     : HTTP_MAX_RESPONSE_SIZE + 1;
+            char *tmp = realloc(body, new_cap);
+            if (!tmp)
+            {
+               free(body);
+               free(buf);
+               return -1;
+            }
+            body = tmp;
+            body_cap = new_cap;
          }
-         body = tmp;
          memcpy(body + body_len, buf + pos, chunk_size);
          body_len += chunk_size;
          body[body_len] = '\0';

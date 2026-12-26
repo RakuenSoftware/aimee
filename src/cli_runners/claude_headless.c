@@ -9,6 +9,7 @@
 #include <aimee/translation/aimee_backend.h>
 #include "cJSON.h"
 #include "log.h"
+#include "mono_time.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -23,9 +24,12 @@
 #include <unistd.h>
 static uint64_t mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+   return aimee_monotonic_ms();
+}
+static int elapsed_ms_since(uint64_t started)
+{
+   uint64_t elapsed = mono_ms() - started;
+   return elapsed > INT_MAX ? INT_MAX : (int)elapsed;
 }
 static char *claude_input_line(cJSON *frame)
 {
@@ -516,10 +520,7 @@ stop:
                    ? "Claude provider rejected the request."
                    : "Claude structured turn failed");
 finish:
-{
-   uint64_t elapsed = mono_ms() - execution_started;
-   out->latency_ms = elapsed > INT_MAX ? INT_MAX : (int)elapsed;
-}
+   out->latency_ms = elapsed_ms_since(execution_started);
    if (capture_failed)
    {
       rc = AGENT_RC_CAPTURE_FAILED;

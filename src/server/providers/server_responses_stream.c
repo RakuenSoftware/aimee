@@ -16,9 +16,35 @@ typedef struct
    sse_parser_t parser;
    char event[128];
    char *data;
-   size_t length, bytes;
+   size_t length, data_cap, bytes;
    int failed, terminal;
 } response_transport_t;
+
+static int sse_data_append(char **buf, size_t *len, size_t *cap, const char *src, size_t size)
+{
+   size_t sep = *len ? 1 : 0;
+   if (size + sep > RESPONSE_FRAME_LIMIT || *len > RESPONSE_FRAME_LIMIT - size - sep)
+      return -1;
+   size_t need = *len + size + sep + 1;
+   if (need > *cap)
+   {
+      size_t new_cap = *cap ? *cap : 256;
+      while (new_cap < need)
+         new_cap =
+             new_cap <= (RESPONSE_FRAME_LIMIT + 1) / 2 ? new_cap * 2 : RESPONSE_FRAME_LIMIT + 1;
+      char *grown = realloc(*buf, new_cap);
+      if (!grown)
+         return -1;
+      *buf = grown;
+      *cap = new_cap;
+   }
+   if (sep)
+      (*buf)[(*len)++] = '\n';
+   memcpy(*buf + *len, src, size);
+   *len += size;
+   (*buf)[*len] = 0;
+   return 0;
+}
 
 int server_responses_stream_publish(server_responses_stream_t *stream, const aimee_delta_t *delta)
 {
@@ -55,6 +81,7 @@ static int flush(response_transport_t *transport)
       free(transport->data);
       transport->data = NULL;
       transport->length = 0;
+      transport->data_cap = 0;
       transport->event[0] = 0;
       return 0;
    }
@@ -70,6 +97,7 @@ static int flush(response_transport_t *transport)
    free(transport->data);
    transport->data = NULL;
    transport->length = 0;
+   transport->data_cap = 0;
    transport->event[0] = 0;
    return rc ? -1 : 0;
 }
@@ -90,19 +118,8 @@ static int line(const char *text, size_t length, void *context)
    else if (length >= 5 && !strncmp(text, "data:", 5))
    {
       size_t offset = length > 5 && text[5] == ' ' ? 6 : 5;
-      size_t size = length - offset, separator = transport->length ? 1 : 0;
-      if (size + separator > RESPONSE_FRAME_LIMIT ||
-          transport->length > RESPONSE_FRAME_LIMIT - size - separator)
-         return -1;
-      char *grown = realloc(transport->data, transport->length + size + separator + 1);
-      if (!grown)
-         return -1;
-      transport->data = grown;
-      if (separator)
-         grown[transport->length++] = '\n';
-      memcpy(grown + transport->length, text + offset, size);
-      transport->length += size;
-      grown[transport->length] = 0;
+      return sse_data_append(&transport->data, &transport->length, &transport->data_cap,
+                             text + offset, length - offset);
    }
    return 0;
 }
@@ -307,7 +324,7 @@ typedef struct
    char event[128];
    char last_event[128];
    char *data;
-   size_t data_len;
+   size_t data_len, data_cap;
    char *raw;
    size_t raw_len, raw_cap;
    size_t bytes;
@@ -414,6 +431,7 @@ static int chat_flush_event(chat_transport_t *transport)
       free(transport->data);
       transport->data = NULL;
       transport->data_len = 0;
+      transport->data_cap = 0;
       transport->event[0] = 0;
       return 0;
    }
@@ -460,6 +478,7 @@ static int chat_flush_event(chat_transport_t *transport)
    free(transport->data);
    transport->data = NULL;
    transport->data_len = 0;
+   transport->data_cap = 0;
    transport->event[0] = 0;
    return rc ? -1 : 0;
 }
@@ -484,19 +503,8 @@ static int chat_line(const char *text, size_t length, void *context)
       {
          transport->saw_sse = 1;
          size_t offset = length > 5 && text[5] == ' ' ? 6 : 5;
-         size_t size = length - offset, sep = transport->data_len ? 1 : 0;
-         if (size + sep > RESPONSE_FRAME_LIMIT ||
-             transport->data_len > RESPONSE_FRAME_LIMIT - size - sep)
-            return -1;
-         char *grown = realloc(transport->data, transport->data_len + size + sep + 1);
-         if (!grown)
-            return -1;
-         transport->data = grown;
-         if (sep)
-            grown[transport->data_len++] = '\n';
-         memcpy(grown + transport->data_len, text + offset, size);
-         transport->data_len += size;
-         grown[transport->data_len] = 0;
+         return sse_data_append(&transport->data, &transport->data_len, &transport->data_cap,
+                                text + offset, length - offset);
       }
       return 0;
    }

@@ -12,9 +12,6 @@ typedef struct
    void (*handler)(app_ctx_t *ctx, int argc, char **argv);
 } subcmd_t;
 
-/* Look up and call a subcommand handler. Returns 0 on match, -1 if not found. */
-int subcmd_dispatch(const subcmd_t *table, const char *name, app_ctx_t *ctx, int argc, char **argv);
-
 /* Advisory session lifecycle hook; server-owned implementation. */
 void ensure_mcp_json(const char *dir);
 void ensure_client_integrations(void);

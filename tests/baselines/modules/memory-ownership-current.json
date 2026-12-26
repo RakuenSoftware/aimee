@@ -1884,7 +1884,7 @@
         "AIMEE_MEMORY_EVENT_EMBED",
         "AIMEE_MEMORY_STAGE_EMBED"
       ],
-      "sha256": "bd18a552be827179b67d8b81b97ad3bb7a2d698f70a451f3e0920f029e8d3213",
+      "sha256": "2b0f3b020d70a24d3c05004a25919f86a71a11a7ba8cdf25ea8b3c980ea88252",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"

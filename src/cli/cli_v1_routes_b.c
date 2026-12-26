@@ -859,13 +859,16 @@ static cJSON *marshal_get_help(int argc, char **argv)
          cJSON_Delete(args);
          return NULL;
       }
-      topic[0] = '\0';
+      size_t pos = 0;
       for (int i = 0; i < argc; i++)
       {
          if (i > 0)
-            strcat(topic, " ");
-         strcat(topic, argv[i]);
+            topic[pos++] = ' ';
+         size_t n = strlen(argv[i]);
+         memcpy(topic + pos, argv[i], n);
+         pos += n;
       }
+      topic[pos] = '\0';
       cJSON_AddStringToObject(args, "topic", topic);
       free(topic);
    }

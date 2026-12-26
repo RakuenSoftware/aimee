@@ -61,11 +61,11 @@
 #define RING_TEXT_COALESCE_BYTES 2048
 #define RING_TEXT_COALESCE_MS    50
 
+#include "mono_time.h"
+
 static uint64_t mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+   return aimee_monotonic_ms();
 }
 
 /* All ring/coalescing helpers below run with cctx->write_mutex held, so the

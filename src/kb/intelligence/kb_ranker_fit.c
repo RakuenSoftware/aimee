@@ -484,14 +484,18 @@ static double query_ndcg(const cJSON *cands, int k, const double *weights)
       free(idx);
       return -1.0;
    }
-   for (int i = 0; i < n; i++)
+   int i = 0;
+   const cJSON *c = NULL;
+   cJSON_ArrayForEach(c, cands)
    {
-      cJSON *c = cJSON_GetArrayItem((cJSON *)cands, i);
+      if (i >= n)
+         break;
       cJSON *feats = cJSON_GetObjectItemCaseSensitive(c, "features");
       cJSON *r = cJSON_GetObjectItemCaseSensitive(c, "relevance");
       score[i] = score_features(feats, weights);
       rel[i] = cJSON_IsNumber(r) ? r->valuedouble : 0.0;
       idx[i] = i;
+      i++;
    }
 
    /* Rank by model score (desc) — insertion sort, n is tiny. */

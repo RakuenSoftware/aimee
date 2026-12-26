@@ -6,6 +6,7 @@
 #include "request_context.h"
 #include "db1_client/session_state.h"
 #include "agent_exec.h"
+#include "lib/hex_codec.h"
 #include "util.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -24,8 +25,7 @@ static void retry_digest(const void *data, size_t len, char out[65])
    out[0] = 0;
    if (EVP_Digest(data, len, hash, &n, EVP_sha256(), NULL) != 1 || n != 32)
       return;
-   for (unsigned int i = 0; i < n; i++)
-      snprintf(out + i * 2, 3, "%02x", hash[i]);
+   aimee_hex_encode_lower(hash, n, out);
 }
 static cJSON *retry_store(const char *principal, const char *sid, const char *op, cJSON *body)
 {

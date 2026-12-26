@@ -269,12 +269,18 @@ int kb_reasoning_query(const char *query, const char *bindings_json, const char 
       }
    }
 
-   for (int i = 0; i < n; i++)
+   int i = 0;
+   cJSON *row = NULL;
+   cJSON_ArrayForEach(row, bindings)
    {
-      cJSON *row = cJSON_GetArrayItem(bindings, i);
+      if (i >= n)
+         break;
       if (!cJSON_IsObject(row))
+      {
+         i++;
          continue;
-      kb_reasoning_binding_t *b = &result_out->rows[i];
+      }
+      kb_reasoning_binding_t *b = &result_out->rows[i++];
       result_out->n_rows++;
 
       cJSON *vars_obj = cJSON_GetObjectItemCaseSensitive(row, "vars");
@@ -296,10 +302,11 @@ int kb_reasoning_query(const char *query, const char *bindings_json, const char 
       if (cJSON_IsArray(citations))
       {
          size_t pos = 0;
-         int nc = cJSON_GetArraySize(citations);
-         for (int ci = 0; ci < nc && pos < sizeof(b->citations) - 2; ci++)
+         cJSON *c = NULL;
+         cJSON_ArrayForEach(c, citations)
          {
-            cJSON *c = cJSON_GetArrayItem(citations, ci);
+            if (pos >= sizeof(b->citations) - 2)
+               break;
             if (!cJSON_IsString(c))
                continue;
             if (pos > 0)

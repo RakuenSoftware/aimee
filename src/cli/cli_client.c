@@ -149,47 +149,6 @@ int cli_remote_read_at_home(const char *home, char *url, size_t url_size, char *
    fclose(file);
    return url_size && url[0];
 }
-int cli_http_profile_resolve(const char *client_home, const char *profile, cli_http_profile_t *out)
-{
-   if (!out)
-      return -1;
-   memset(out, 0, sizeof(*out));
-   const char *home = client_home ? client_home : aimee_home_profile(profile);
-   if (!home || !(out->tls_home = strdup(home)))
-      return -1;
-   char url[512], token[256];
-   cli_remote_read_at_home(home, url, sizeof(url), token, sizeof(token));
-   const char *endpoint = getenv("AIMEE_API_ENDPOINT");
-   const char *server = getenv("AIMEE_SERVER_URL");
-   const char *bearer = getenv("AIMEE_API_BEARER");
-   const char *server_token = getenv("AIMEE_SERVER_TOKEN");
-   if (!endpoint || !endpoint[0])
-      endpoint = server && server[0] ? server : url;
-   if (!bearer || !bearer[0])
-      bearer = server_token && server_token[0] ? server_token : token;
-   if (endpoint && endpoint[0])
-      out->endpoint = cli_http_endpoint_normalize(endpoint);
-   if (bearer && bearer[0])
-      out->bearer = strdup(bearer);
-   if ((endpoint && endpoint[0] && !out->endpoint) || (bearer && bearer[0] && !out->bearer))
-   {
-      cli_http_profile_free(out);
-      return -1;
-   }
-   return 0;
-}
-void cli_http_profile_free(cli_http_profile_t *profile)
-{
-   if (!profile)
-      return;
-   if (profile->bearer)
-      for (volatile char *p = profile->bearer; *p; ++p)
-         *p = 0;
-   free(profile->endpoint);
-   free(profile->bearer);
-   free(profile->tls_home);
-   memset(profile, 0, sizeof(*profile));
-}
 cli_http_stream_t *cli_http_stream_new(void)
 {
    cli_http_stream_t *s = calloc(1, sizeof(*s));
@@ -227,10 +186,6 @@ void cli_http_stream_free(cli_http_stream_t *s)
       aimee_core_socket_close(fd);
    free(s->headers);
    free(s);
-}
-int cli_http_stream_status(const cli_http_stream_t *s)
-{
-   return s ? s->status : 0;
 }
 const char *cli_http_stream_headers(const cli_http_stream_t *s)
 {

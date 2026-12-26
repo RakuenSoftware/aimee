@@ -253,13 +253,20 @@ static int detached_list(const workspace_provider_t *p, const char *dir, const c
          if (n == 0 || arr)
          {
             int ok = 1;
-            for (int i = 0; i < n && ok; i++)
+            int i = 0;
+            const cJSON *e = NULL;
+            cJSON_ArrayForEach(e, entries)
             {
-               const cJSON *e = cJSON_GetArrayItem(entries, i);
+               if (i >= n)
+                  break;
                const char *s = cJSON_IsString(e) ? e->valuestring : NULL;
                arr[i] = s ? strdup(s) : strdup("");
                if (!arr[i])
+               {
                   ok = 0;
+                  break;
+               }
+               i++;
             }
             if (ok)
             {
@@ -552,10 +559,13 @@ cJSON *ws_detached_runner_handle_stream(const cJSON *request,
       free(argv);
       return resp;
    }
-   for (int i = 0; i < n; i++)
+   int i = 0;
+   const cJSON *a = NULL;
+   cJSON_ArrayForEach(a, jargv)
    {
-      const cJSON *a = cJSON_GetArrayItem(jargv, i);
-      argv[i] = (cJSON_IsString(a) && a->valuestring) ? a->valuestring : "";
+      if (i >= n)
+         break;
+      argv[i++] = (cJSON_IsString(a) && a->valuestring) ? a->valuestring : "";
    }
 
    char *stdin_buf = NULL;
@@ -658,10 +668,13 @@ cJSON *ws_detached_runner_handle(const cJSON *request)
       }
       else
       {
-         for (int i = 0; i < n; i++)
+         int i = 0;
+         const cJSON *a = NULL;
+         cJSON_ArrayForEach(a, jargv)
          {
-            const cJSON *a = cJSON_GetArrayItem(jargv, i);
-            argv[i] = (cJSON_IsString(a) && a->valuestring) ? a->valuestring : "";
+            if (i >= n)
+               break;
+            argv[i++] = (cJSON_IsString(a) && a->valuestring) ? a->valuestring : "";
          }
          char *out = NULL;
          int rc = ws->exec(ws, argv, &out, max_out);

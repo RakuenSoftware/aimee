@@ -1,4 +1,5 @@
 #include "vault_mutation_budget.h"
+#include "mono_time.h"
 
 #include <limits.h>
 #include <stddef.h>
@@ -11,11 +12,8 @@ static _Thread_local unsigned current_depth;
 static int64_t monotonic_ms(void *opaque)
 {
    (void)opaque;
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || now.tv_sec < 0 ||
-       (uint64_t)now.tv_sec > (uint64_t)INT64_MAX / 1000u)
-      return -1;
-   return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+   int64_t ms = 0;
+   return aimee_monotonic_ms_checked(&ms) == 0 ? ms : -1;
 }
 
 static int64_t now_ms(vault_mutation_budget_t *budget)

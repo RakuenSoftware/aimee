@@ -358,13 +358,16 @@ static char *join_argv(int argc, char **argv)
    char *out = malloc(total);
    if (!out)
       return NULL;
-   out[0] = '\0';
+   size_t pos = 0;
    for (int i = 0; i < argc; i++)
    {
       if (i > 0)
-         strcat(out, " ");
-      strcat(out, argv[i]);
+         out[pos++] = ' ';
+      size_t n = strlen(argv[i]);
+      memcpy(out + pos, argv[i], n);
+      pos += n;
    }
+   out[pos] = '\0';
    return out;
 }
 

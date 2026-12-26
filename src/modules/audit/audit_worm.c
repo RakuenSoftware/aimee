@@ -639,7 +639,7 @@ struct mem_rows_ctx
 {
    const char *principal;
    const char *from;
-   const cJSON *request_ids;
+   const char *id_table[256];
    long head;
    cJSON *out;
    cJSON *wanted;
@@ -685,7 +685,9 @@ static int mem_rows_cb(sqlite3 *db, void *opaque)
       if (!index)
          continue;
       int i = (int)index->valuedouble;
-      const char *id = cJSON_GetStringValue(cJSON_GetArrayItem(c->request_ids, i));
+      if (i < 0 || i >= 256)
+         continue;
+      const char *id = c->id_table[i];
       cJSON *list = cJSON_GetObjectItemCaseSensitive(c->out, id);
       if (!cJSON_IsArray(list))
          continue;
@@ -722,17 +724,23 @@ cJSON *audit_worm_memory_request_rows(const char *principal, const char *from,
    if (!w)
       return NULL;
    struct mem_rows_ctx ctx = {
-       principal,           from, request_ids, head, cJSON_CreateObject(), cJSON_CreateObject(),
+       principal,           from, {0}, head, cJSON_CreateObject(), cJSON_CreateObject(),
        cJSON_CreateObject()};
    if (!ctx.out || !ctx.wanted || !ctx.attempts)
       goto fail;
-   for (int i = 0; i < count; i++)
+   int i = 0;
+   const cJSON *req_item = NULL;
+   cJSON_ArrayForEach(req_item, request_ids)
    {
-      const char *id = cJSON_GetStringValue(cJSON_GetArrayItem(request_ids, i));
+      if (i >= count)
+         break;
+      const char *id = cJSON_GetStringValue(req_item);
       if (!id || !*id || cJSON_GetObjectItemCaseSensitive(ctx.wanted, id))
          goto fail;
+      ctx.id_table[i] = id;
       cJSON_AddNumberToObject(ctx.wanted, id, i);
       cJSON_AddItemToObject(ctx.out, id, cJSON_CreateArray());
+      i++;
    }
    if (ouro_worm_with_reader(w, mem_rows_cb, &ctx) != 0)
       goto fail;

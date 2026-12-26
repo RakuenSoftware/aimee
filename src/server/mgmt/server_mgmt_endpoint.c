@@ -1,6 +1,7 @@
 #include "../server_mgmt_endpoint.h"
 #include "cJSON.h"
 #include "json_wire.h"
+#include "lib/hex_codec.h"
 #include <openssl/sha.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,8 +11,7 @@ static int lower_hex_sha256(const char *bytes, size_t n, char out[65])
    unsigned char digest[SHA256_DIGEST_LENGTH];
    if (!bytes || !out || !SHA256((const unsigned char *)bytes, n, digest))
       return -1;
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    return 0;
 }
 
