@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib.make_isolation import make_var_objects
+from lib.make_isolation import make_vars_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,25 +25,27 @@ SHARED_OFFLINE = {
 REQUIRED = PRIVATE | SHARED_OFFLINE
 
 
-def make_var(name: str, extra: str = "") -> set[str]:
-    return make_var_objects(MAKEFILE, name, extra)
-
-
 def check(extra: str = "") -> list[str]:
     failures: list[str] = []
-    closure = make_var("JWKS_PUBLISHER_OBJS", extra)
-    for obj in sorted(REQUIRED - closure):
-        failures.append(f"publisher closure omits {obj}")
-    for variable in (
+    forbidden_vars = (
         "KB_OBJS",
         "KB_KB_STORE_OBJS",
         "SERVER_OBJS",
         "STATUS_AUTHORITY_OBJS",
         "STATUS_PROVISIONER_OBJS",
-    ):
-        for obj in sorted(REQUIRED & make_var(variable, extra)):
+    )
+    objs = make_vars_objects(
+        MAKEFILE,
+        ("JWKS_PUBLISHER_OBJS", "TOKEN_ROOTS_PROVISIONER_OBJS", *forbidden_vars),
+        extra=extra,
+    )
+    closure = objs["JWKS_PUBLISHER_OBJS"]
+    for obj in sorted(REQUIRED - closure):
+        failures.append(f"publisher closure omits {obj}")
+    for variable in forbidden_vars:
+        for obj in sorted(REQUIRED & objs[variable]):
             failures.append(f"{variable} includes private object {obj}")
-    for obj in sorted(PRIVATE & make_var("TOKEN_ROOTS_PROVISIONER_OBJS", extra)):
+    for obj in sorted(PRIVATE & objs["TOKEN_ROOTS_PROVISIONER_OBJS"]):
         failures.append(f"TOKEN_ROOTS_PROVISIONER_OBJS includes private object {obj}")
 
     text = MAKEFILE.read_text(encoding="utf-8")

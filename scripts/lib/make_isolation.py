@@ -43,10 +43,17 @@ def make_vars(makefile: Path, names: Iterable[str], extra: str = "") -> dict[str
     return result
 
 
-def make_var_objects(makefile: Path, name: str, extra: str = "") -> set[str]:
-    value = make_vars(makefile, (name,), extra=extra)[name]
+def make_vars_objects(makefile: Path, names: Iterable[str], extra: str = "") -> dict[str, set[str]]:
+    values = make_vars(makefile, names, extra=extra)
     return {
-        word.removeprefix("build/obj/")
-        for word in value.split()
-        if word.endswith(".o")
+        name: {
+            word.removeprefix("build/obj/")
+            for word in value.split()
+            if word.endswith(".o")
+        }
+        for name, value in values.items()
     }
+
+
+def make_var_objects(makefile: Path, name: str, extra: str = "") -> set[str]:
+    return make_vars_objects(makefile, (name,), extra=extra)[name]

@@ -2613,9 +2613,8 @@ unit-tests-pg:
 # Every Go source the binary is built from, not just the two directories it
 # served when it was git-only: a family edited without a rebuild here means
 # the suites test the previous binary and say nothing about it.
-AIMEE_MODULE_GO_SRCS := $(shell find ../server-go -name '*.go' -not -name '*_test.go' 2>/dev/null) \
-                        ../server-go/go.mod ../server-go/go.sum \
-                        $(shell find ../server-go -name '*.sql' -o -name '*.json' 2>/dev/null)
+AIMEE_MODULE_GO_SRCS := $(shell find ../server-go \( -name '*.go' -not -name '*_test.go' -o -name '*.sql' -o -name '*.json' \) 2>/dev/null) \
+                        ../server-go/go.mod ../server-go/go.sum
 
 $(OBJDIR)/aimee-module: $(AIMEE_MODULE_GO_SRCS)
 	@test -n "$(GO)" || { echo "aimee-module: ERROR go is required for the bus fixture"; exit 1; }
