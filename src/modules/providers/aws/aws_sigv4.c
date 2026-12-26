@@ -225,6 +225,7 @@ int aws_sigv4_sign(const aws_sigv4_request_t *req, aws_sigv4_result_t *out)
 
    /* 2. Canonical query string. */
    norm_qp_t qps[AWS_SIGV4_MAX_QUERY];
+   memset(qps, 0, sizeof(qps));
    size_t nq = 0;
    for (size_t i = 0; i < req->n_query; i++)
    {

@@ -161,7 +161,7 @@ def native_toolset_names(src: Path) -> dict:
 
 def declared_toolsets(src: Path) -> set:
     """Toolset names the builtin registry actually defines."""
-    body = (src / "toolset.c").read_text()
+    body = (src / "runtime" / "toolset.c").read_text()
     m = re.search(r"BUILTINS\[\] = \{(.*?)\n\};", body, re.S)
     if not m:
         # Loud rather than an empty set, which would pass every tool vacuously.
@@ -213,7 +213,7 @@ def native_tools(src: Path) -> set:
 
 def known_tools(src: Path) -> set:
     """The toolset name allowlist. A native tool missing here is pruned at runtime."""
-    body = (src / "toolset.c").read_text()
+    body = (src / "runtime" / "toolset.c").read_text()
     m = re.search(r"KNOWN_TOOLS\[\] = \{(.*?)NULL,?\s*\};", body, re.S)
     if not m:
         sys.exit("check-native-tool-parity: FAIL - could not find KNOWN_TOOLS[]")

@@ -1,11 +1,11 @@
 /* harness_memory_spill.c — see harness_memory_spill.h. */
 
-#include "harness_memory_spill.h"
+#include "../../harness_memory_spill.h"
 
 #include "aimee_home.h" /* aimee_home() — honors AIMEE_HOME/AIMEE_PROFILE */
 #include "cJSON.h"
-#include "harness_memory_common.h" /* hmem_sha256_hex */
-#include "platform_path.h"         /* platform_mkdir_p (portable mkdir -p) */
+#include "../../harness_memory_common.h" /* hmem_sha256_hex */
+#include "platform_path.h"               /* platform_mkdir_p (portable mkdir -p) */
 
 #include <stdio.h>
 #include <stdlib.h>

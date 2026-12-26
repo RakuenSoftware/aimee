@@ -6,7 +6,7 @@
  * each "client:projects_root:memory_seg" line adds a new client or overrides a
  * built-in's paths, with no detection/hydrate code changes. */
 
-#include "harness_memory_scope.h"
+#include "../../harness_memory_scope.h"
 
 #include "aimee_home.h" /* aimee_home() — honors AIMEE_HOME/AIMEE_PROFILE */
 

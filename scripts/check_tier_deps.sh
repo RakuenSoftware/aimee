@@ -133,7 +133,7 @@ public_header_scan '\\b(KB_STORE_FORK_SPEC_SHIM|kb_store_shim_|kb_store_is_shim|
 scan '\\bkb_store_(open|close)_legacy_shared_store' "KB_STORE shared-store lifecycle alias outside src/modules/kb/c"
 path_scan 'legacy_state_path|load_legacy_state_file|session-[^[:space:]]+\\.state' \
   "legacy file-backed session state migration path" \
-  src/session_state.c src/modules/guardrails/guardrails.h
+  src/server/session/session_state.c src/modules/guardrails/guardrails.h
 path_scan 'legacy db handle|server-side db handle|legacy DB1 tables' \
   "legacy database-handle vocabulary outside tier internals" \
   src/cmd_index.c src/tasks.c src/cmd_memory_core.c src/headers/memory.h

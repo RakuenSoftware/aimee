@@ -490,7 +490,7 @@ text = 'ordinary \"quoted\" data'
             checker.check(self.root)
 
     def test_unscoped_approaches_cannot_enter_automatic_delegate_context(self):
-        self.source("src/approach_store.c", "char *approach_store_retry_context(const char *goal) { return 0; }")
+        self.source("src/runtime/approach_store.c", "char *approach_store_retry_context(const char *goal) { return 0; }")
         self.source("src/headers/approach_store.h", "char *approach_store_retry_context(const char *goal);")
         self.source("src/admin/legacy_approach_inspect.c", "approach_store_recall(goal, results, 5); approach_store_render(results, 5, out, 1024);")
         self.source("src/server/compute/server_compute.c", "db1_execution_test_grade_recall(owner, project, NULL);")

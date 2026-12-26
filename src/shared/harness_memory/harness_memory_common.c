@@ -1,6 +1,6 @@
 /* harness_memory_common.c — see harness_memory_common.h. */
 
-#include "harness_memory_common.h"
+#include "../../harness_memory_common.h"
 
 #include "cJSON.h"
 

@@ -131,34 +131,23 @@ if(LTO_SUPPORTED AND NOT WIN32)
 endif()
 
 if(AIMEE_LEAN)
-    set(AIMEE_COMMON_WARNINGS
-        -Os
-        -g0
-        -Wall
-        -Wextra
-        -Werror
-        -Wno-unused-parameter
-        -Wformat=2
-        -Wformat-security
-        -Wno-unused-result
-        -ffunction-sections
-        -fdata-sections
-    )
+    set(AIMEE_OPT_FLAGS -Os -g0)
 else()
-    set(AIMEE_COMMON_WARNINGS
-        -O2
-        -g
-        -Wall
-        -Wextra
-        -Werror
-        -Wno-unused-parameter
-        -Wformat=2
-        -Wformat-security
-        -Wno-unused-result
-        -ffunction-sections
-        -fdata-sections
-    )
+    set(AIMEE_OPT_FLAGS -O2 -g)
 endif()
+
+set(AIMEE_COMMON_WARNINGS
+    ${AIMEE_OPT_FLAGS}
+    -Wall
+    -Wextra
+    -Werror
+    -Wno-unused-parameter
+    -Wformat=2
+    -Wformat-security
+    -Wno-unused-result
+    -ffunction-sections
+    -fdata-sections
+)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_options(-D_FORTIFY_SOURCE=3 -fstack-protector-strong
@@ -175,54 +164,40 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_link_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-pie>)
 endif()
 
+set(CLIENT_SUPPORT_COMMON_SRCS
+    ${AIMEE_SRC_DIR}/util.c
+    ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
+    ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
+    ${AIMEE_SRC_DIR}/cli/aimee_client.c
+    # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
+    # it provides http_uds_request so the shared CLI (cli_persona/cli_roles)
+    # links. The Windows client uses the TCP/HTTP transport at runtime.
+    ${AIMEE_SRC_DIR}/cli/http_uds_client.c
+)
+
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
-        ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/windows/workspace_provider.c
-        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/cli/aimee_client.c
-        # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
-        # it provides http_uds_request so the shared CLI (cli_persona/cli_roles)
-        # links. The Windows client uses the TCP/HTTP transport at runtime.
-        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
-    )
-elseif(APPLE)
-    set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/posix/platform_path.c
-        ${AIMEE_SRC_DIR}/posix/platform_process.c
-        # cli_mcp_serve mints the session id when none is published yet.
-        ${AIMEE_SRC_DIR}/posix/platform_random.c
-        ${AIMEE_SRC_DIR}/posix/cli_client.c
-        ${AIMEE_SRC_DIR}/posix/cli_main.c
-        ${AIMEE_SRC_DIR}/posix/util.c
-        ${AIMEE_SRC_DIR}/util.c
-        ${AIMEE_SRC_DIR}/posix/workspace_provider.c
-        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/cli/aimee_client.c
-        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
+        ${CLIENT_SUPPORT_COMMON_SRCS}
     )
 else()
     set(CLIENT_SUPPORT_SRCS
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
-        ${AIMEE_SRC_DIR}/linux/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
         ${AIMEE_SRC_DIR}/posix/cli_main.c
         ${AIMEE_SRC_DIR}/posix/util.c
-        ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
-        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/cli/aimee_client.c
-        ${AIMEE_SRC_DIR}/cli/http_uds_client.c
+        ${CLIENT_SUPPORT_COMMON_SRCS}
     )
+    if(NOT APPLE)
+        list(APPEND CLIENT_SUPPORT_SRCS ${AIMEE_SRC_DIR}/linux/platform_process.c)
+    endif()
 endif()
 
 set(IR_BASE_SRCS
@@ -253,10 +228,10 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/self_update_util.c
     # Hook project resolution is still performed client-side so a remote server
     # receives the real workspace identity.
-    ${AIMEE_SRC_DIR}/harness_memory_common.c
-    ${AIMEE_SRC_DIR}/harness_memory_scope.c
-    ${AIMEE_SRC_DIR}/harness_memory_audit.c
-    ${AIMEE_SRC_DIR}/harness_memory_spill.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_common.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_scope.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_audit.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_spill.c
     ${AIMEE_SRC_DIR}/cli/cli_attention_guard.c
     # Thin-client session-id rendezvous (session-ppid-<pid>) shared by hooks
     # and the MCP proxy.
