@@ -53,7 +53,10 @@ type Streamer interface {
 	OpenSSE(context.Context, uint64, SSERequest) (SSEStream, error)
 }
 
-const maxSSEStreams = 256
+const (
+	maxSSEStreams     = 256
+	sseExitGraceDelay = 30 * time.Second
+)
 
 type streamKey struct {
 	principal uint32
@@ -70,6 +73,18 @@ type streamService struct {
 
 func newStreamService(policy policy, credentials credentialResolver) *streamService {
 	return &streamService{policy: policy, credentials: credentials, streams: make(map[streamKey]*networkSSE)}
+}
+
+func (s *streamService) reapExpiredLocked(now time.Time) []*networkSSE {
+	var expired []*networkSSE
+	for k, st := range s.streams {
+		exitedAt := st.exitedAt.Load()
+		if exitedAt != 0 && now.Sub(time.Unix(0, exitedAt)) >= sseExitGraceDelay {
+			delete(s.streams, k)
+			expired = append(expired, st)
+		}
+	}
+	return expired
 }
 
 type streamOpenReply struct {
@@ -95,8 +110,12 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		s.mu.Lock()
+		expired := s.reapExpiredLocked(time.Now())
 		full := len(s.streams) >= maxSSEStreams
 		s.mu.Unlock()
+		for _, st := range expired {
+			_ = st.Close()
+		}
 		if full {
 			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
 			return encoded, ring.ModuleStatusOK
@@ -112,21 +131,21 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 		}
 		key := streamKey{invocation.PrincipalRef, handle}
 		s.mu.Lock()
+		expired = s.reapExpiredLocked(time.Now())
 		if len(s.streams) >= maxSSEStreams {
 			s.mu.Unlock()
+			for _, st := range expired {
+				_ = st.Close()
+			}
 			_ = stream.Close()
 			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
 			return encoded, ring.ModuleStatusOK
 		}
 		s.streams[key] = stream
 		s.mu.Unlock()
-		stream.setOnExit(func() {
-			s.mu.Lock()
-			if s.streams[key] == stream {
-				delete(s.streams, key)
-			}
-			s.mu.Unlock()
-		})
+		for _, st := range expired {
+			_ = st.Close()
+		}
 		encoded, _ := json.Marshal(streamOpenReply{Handle: handle})
 		return encoded, ring.ModuleStatusOK
 	}
@@ -238,9 +257,7 @@ type networkSSE struct {
 	errCh        chan error
 	closed       chan struct{}
 	closeOnce    sync.Once
-	exitMu       sync.Mutex
-	exited       bool
-	onExit       func()
+	exitedAt     atomic.Int64
 }
 
 func pinnedTransport(target string, ips []string, timeout time.Duration) (*http.Transport, error) {
@@ -340,28 +357,11 @@ func (t *networkSSE) resolveEndpoint(value string) string {
 	return sameOriginResolve(t.baseURL, value)
 }
 
-func (t *networkSSE) setOnExit(fn func()) {
-	t.exitMu.Lock()
-	alreadyExited := t.exited
-	t.onExit = fn
-	t.exitMu.Unlock()
-	if alreadyExited && fn != nil {
-		fn()
-	}
-}
-
 func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- string) {
 	defer func() {
 		cancel()
 		close(t.frames)
-		t.exitMu.Lock()
-		t.exited = true
-		fn := t.onExit
-		t.onExit = nil
-		t.exitMu.Unlock()
-		if fn != nil {
-			fn()
-		}
+		t.exitedAt.Store(time.Now().UnixNano())
 	}()
 	idle := time.AfterFunc(time.Duration(t.limits.IdleTimeoutMS)*time.Millisecond, func() { _ = t.body.Close() })
 	defer idle.Stop()
