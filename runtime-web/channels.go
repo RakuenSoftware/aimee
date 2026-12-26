@@ -198,7 +198,7 @@ func (s *server) handleChannelsCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := decodeBoundedJSON(r, &body); err != nil || body.Name == "" {
 		http.Error(w, `{"error":"name required"}`, http.StatusBadRequest)
 		return
 	}

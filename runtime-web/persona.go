@@ -209,7 +209,7 @@ func (s *server) handleChatPersona(w http.ResponseWriter, r *http.Request) {
 			Sid  string `json:"sid"`
 			Name string `json:"name"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" || req.Name == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" || req.Name == "" {
 			writeJSONError(w, http.StatusBadRequest, "sid and name required")
 			return
 		}
@@ -273,7 +273,7 @@ func (s *server) handleChatPrimary(w http.ResponseWriter, r *http.Request) {
 			Sid   string `json:"sid"`
 			Agent string `json:"agent"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" || req.Agent == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" || req.Agent == "" {
 			writeJSONError(w, http.StatusBadRequest, "sid and agent required")
 			return
 		}

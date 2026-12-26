@@ -285,20 +285,7 @@ func (s *server) setupDismissalScope(bootstrapUsername string) string {
 	if err := os.MkdirAll(s.setupAccountDir(), 0o755); err != nil {
 		return ""
 	}
-	tmp, err := os.CreateTemp(s.setupAccountDir(), ".setup-dismissal-*")
-	if err != nil {
-		return ""
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write([]byte(hex.EncodeToString(nonce[:])))
-	if writeErr == nil {
-		writeErr = tmp.Sync()
-	}
-	closeErr := tmp.Close()
-	if writeErr != nil || closeErr != nil {
-		return ""
-	}
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+	if _, err := fsx.WriteFileExclusive(path, []byte(hex.EncodeToString(nonce[:])), 0o600, ".setup-dismissal-*", false); err != nil {
 		return ""
 	}
 	return read()
@@ -368,7 +355,7 @@ func (s *server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 		Password             string `json:"password"`
 		PasswordConfirmation string `json:"password_confirmation"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -481,7 +468,7 @@ func (s *server) retireBootstrapLogin(w http.ResponseWriter, r *http.Request, bo
 		// side effect of some other intent.
 		RetireBootstrap bool `json:"retire_bootstrap"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

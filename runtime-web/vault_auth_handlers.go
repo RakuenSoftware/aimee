@@ -46,7 +46,7 @@ func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		authError(w, http.StatusBadRequest, "invalid request body", "auth.invalid_request")
 		return
 	}
@@ -108,7 +108,7 @@ func (s *server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		authError(w, http.StatusBadRequest, "invalid request body", "auth.invalid_request")
 		return
 	}

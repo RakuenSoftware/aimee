@@ -1,11 +1,7 @@
 package main
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/x509"
-	"encoding/pem"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,10 +22,11 @@ func ensureTLS(cfg *config) (string, string, error) {
 		return certPath, keyPath, nil
 	}
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, keyPEM, err := webcommon.GenerateP256KeyPEM()
 	if err != nil {
 		return "", "", err
 	}
+	defer webcommon.ZeroBytes(keyPEM)
 	now := time.Now()
 	certPEM, err := webcommon.GenerateSelfSignedCertPEM(priv, webcommon.SelfSignedCertOptions{
 		CommonName: "aimee-control-web",
@@ -44,16 +41,7 @@ func ensureTLS(cfg *config) (string, string, error) {
 	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
 		return "", "", err
 	}
-	keyBytes, err := x509.MarshalECPrivateKey(priv)
-	if err != nil {
-		return "", "", err
-	}
-	keyOut, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return "", "", err
-	}
-	defer keyOut.Close()
-	if err := pem.Encode(keyOut, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyBytes}); err != nil {
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
 		return "", "", err
 	}
 	return certPath, keyPath, nil

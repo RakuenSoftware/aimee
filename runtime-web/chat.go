@@ -145,7 +145,7 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 			decodeErr = json.Unmarshal(encoded, &req)
 		}
 	} else {
-		decodeErr = json.NewDecoder(r.Body).Decode(&req)
+		decodeErr = decodeBoundedChatJSON(r, &req)
 	}
 	if decodeErr != nil {
 		http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
@@ -402,7 +402,7 @@ func (s *server) handleChatInitRules(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Cwd string `json:"cwd"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = decodeBoundedJSON(r, &req)
 
 	cwd, err := resolveProjectRoot(req.Cwd)
 	if err != nil {

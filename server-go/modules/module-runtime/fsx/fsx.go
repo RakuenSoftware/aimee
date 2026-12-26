@@ -57,6 +57,51 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode, tempPattern str
 	return nil
 }
 
+// WriteFileExclusive durably creates path via a temporary file + hard link so
+// an existing file at path is never overwritten. Returns created=false, nil
+// when path already existed.
+func WriteFileExclusive(path string, data []byte, perm os.FileMode, tempPattern string, syncParent bool) (bool, error) {
+	dir := filepath.Dir(path)
+	if tempPattern == "" {
+		tempPattern = "." + filepath.Base(path) + ".*.tmp"
+	}
+	tmp, err := os.CreateTemp(dir, tempPattern)
+	if err != nil {
+		return false, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return false, err
+	}
+	if perm != 0 {
+		if err := tmp.Chmod(perm); err != nil {
+			_ = tmp.Close()
+			return false, err
+		}
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
+	}
+	if err := os.Link(tmpPath, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if syncParent {
+		if err := SyncDir(dir); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
 // SyncDir fsyncs a directory path so renames within it survive power loss.
 // Filesystems such as SmoothFS make file fsync durable while rejecting fsync
 // on directory descriptors with EINVAL or ENOTSUP; treat those explicit

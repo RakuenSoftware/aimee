@@ -55,3 +55,50 @@ func ConnectWithRetry(ctx context.Context, socket string, principalClass, princi
 		}
 	}
 }
+
+// InvocationContext bridges an atomic bus cancellation predicate into a
+// context.Context. If timeout > 0 the context carries that deadline; otherwise
+// it is cancel-only. Callers must invoke the returned release function, which
+// cancels the context and joins the polling goroutine before returning.
+func InvocationContext(parent context.Context, timeout, pollInterval time.Duration, cancelled func() bool) (context.Context, func()) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if pollInterval <= 0 {
+		pollInterval = 25 * time.Millisecond
+	}
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, timeout)
+	} else {
+		ctx, cancel = context.WithCancel(parent)
+	}
+	if cancelled != nil && cancelled() {
+		cancel()
+		return ctx, cancel
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(pollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if cancelled != nil && cancelled() {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel()
+		<-done
+	}
+}

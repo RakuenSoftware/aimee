@@ -20,3 +20,17 @@ func NonzeroText(value []byte) bool {
 	}
 	return true
 }
+
+// IsLowerHex reports whether value is an exact-length lowercase hex string.
+func IsLowerHex(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}

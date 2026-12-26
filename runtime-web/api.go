@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -50,8 +51,31 @@ func (s *server) mcpStructured(r *http.Request, tool string, arguments map[strin
 	return raw, nil
 }
 
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	webcommon.WriteJSON(w, status, v)
+}
+
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	webcommon.WriteJSONError(w, status, msg)
+}
+
+const (
+	maxControlJSONBodyBytes = 1 << 20
+	maxChatJSONBodyBytes    = 16 << 20
+)
+
+func decodeBoundedJSON(r *http.Request, dst any) error {
+	return webcommon.DecodeJSONBounded(r, maxControlJSONBodyBytes, dst)
+}
+
+func decodeBoundedChatJSON(r *http.Request, dst any) error {
+	return webcommon.DecodeJSONBounded(r, maxChatJSONBodyBytes, dst)
+}
+
+func decodeStrictBoundedJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxControlJSONBodyBytes))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
 }
 
 func (s *server) socketCallForRequest(r *http.Request, req map[string]any) (map[string]json.RawMessage, error) {
@@ -247,7 +271,7 @@ func (s *server) modelOpHandler(method string) http.HandlerFunc {
 			Args []string `json:"args"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			_ = decodeBoundedJSON(r, &body)
 		}
 		req := map[string]any{"method": method}
 		if body.Args != nil {
@@ -282,7 +306,7 @@ func (s *server) cliOauthHandler(method string, timeout time.Duration) http.Hand
 			Code    string `json:"code"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			_ = decodeBoundedJSON(r, &body)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if body.Vendor == "" {
@@ -345,7 +369,7 @@ func (s *server) handleModelAdd(w http.ResponseWriter, r *http.Request) {
 		Args []string `json:"args"`
 	}
 	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = decodeBoundedJSON(r, &body)
 	}
 	w.Header().Set("Content-Type", "application/json")
 
@@ -417,123 +441,73 @@ func (s *server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+func (s *server) fieldHandler(method, field, fallback string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := s.socketCallForRequest(r, map[string]any{"method": method})
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil || resp == nil {
+			fmt.Fprint(w, fallback)
+			return
+		}
+		if data, ok := resp[field]; ok {
+			w.Write(data)
+		} else {
+			fmt.Fprint(w, fallback)
+		}
+	}
+}
+
 func (s *server) handleDelegations(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "dashboard.delegations"})
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil || resp == nil {
-		fmt.Fprintf(w, "[]")
-		return
-	}
-	if data, ok := resp["data"]; ok {
-		w.Write(data)
-	} else {
-		fmt.Fprintf(w, "[]")
-	}
+	s.fieldHandler("dashboard.delegations", "data", "[]")(w, r)
 }
 
 func (s *server) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "dashboard.metrics"})
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil || resp == nil {
-		fmt.Fprintf(w, "[]")
-		return
-	}
-	if data, ok := resp["data"]; ok {
-		w.Write(data)
-	} else {
-		fmt.Fprintf(w, "[]")
-	}
+	s.fieldHandler("dashboard.metrics", "data", "[]")(w, r)
 }
 
 func (s *server) handleCollabRulesList(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "collab_rules.list"})
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil || resp == nil {
-		fmt.Fprintf(w, "[]")
-		return
-	}
-	if rules, ok := resp["rules"]; ok {
-		w.Write(rules)
-	} else {
-		fmt.Fprintf(w, "[]")
-	}
+	s.fieldHandler("collab_rules.list", "rules", "[]")(w, r)
 }
 
 func (s *server) handleCollabRulesActive(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "collab_rules.list_active"})
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil || resp == nil {
-		fmt.Fprintf(w, "{}")
-		return
-	}
-	if active, ok := resp["active"]; ok {
-		w.Write(active)
-	} else {
-		fmt.Fprintf(w, "{}")
-	}
+	s.fieldHandler("collab_rules.list_active", "active", "{}")(w, r)
 }
 
 func (s *server) handleCollabRuleAction(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	idStr := r.PathValue("id")
 	action := r.PathValue("action")
 	id, err := strconv.Atoi(idStr)
 	if err != nil || id <= 0 {
-		http.Error(w, `{"error":"invalid id"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
 	switch action {
 	case "approve", "reject", "retire":
 	default:
-		http.Error(w, `{"error":"unknown action"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "unknown action")
 		return
 	}
 	_, serr := s.socketCallForRequest(r, map[string]any{
 		"method": "collab_rules." + action,
 		"id":     id,
 	})
-	w.Header().Set("Content-Type", "application/json")
 	if serr != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, `{"error":%q}`, serr.Error())
+		writeJSONError(w, http.StatusInternalServerError, serr.Error())
 		return
 	}
-	fmt.Fprintf(w, `{"status":"ok"}`)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (s *server) dataArrayHandler(method string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		resp, err := s.socketCallForRequest(r, map[string]any{"method": method})
-		w.Header().Set("Content-Type", "application/json")
-		if err != nil || resp == nil {
-			fmt.Fprintf(w, "[]")
-			return
-		}
-		if data, ok := resp["data"]; ok {
-			w.Write(data)
-		} else {
-			fmt.Fprintf(w, "[]")
-		}
-	}
+	return s.fieldHandler(method, "data", "[]")
 }
 
 func (s *server) dataObjectHandler(method string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		resp, err := s.socketCallForRequest(r, map[string]any{"method": method})
-		w.Header().Set("Content-Type", "application/json")
-		if err != nil || resp == nil {
-			fmt.Fprintf(w, "{}")
-			return
-		}
-		if data, ok := resp["data"]; ok {
-			w.Write(data)
-		} else {
-			fmt.Fprintf(w, "{}")
-		}
-	}
+	return s.fieldHandler(method, "data", "{}")
 }
 
 type pluginInfo struct {
@@ -688,7 +662,7 @@ func (s *server) handleWorkflowPause(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = decodeBoundedJSON(r, &body)
 	if body.Reason == "" {
 		body.Reason = "manual"
 	}

@@ -2,9 +2,6 @@ package main
 
 import (
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -33,21 +30,17 @@ func ensureTLSCertificate(cfg *config, vault webchatVaultStore) (tls.Certificate
 	}
 	keyPEM := []byte(snap.TLSKey)
 	if len(keyPEM) == 0 {
-		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		_, generated, err := webcommon.GenerateP256KeyPEM()
 		if err != nil {
 			return tls.Certificate{}, err
 		}
-		der, err := x509.MarshalECPrivateKey(priv)
-		if err != nil {
-			return tls.Certificate{}, err
-		}
-		keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
+		keyPEM = generated
 		if err := vault.Seal("tls_key", keyPEM); err != nil {
-			wipeBytes(keyPEM)
+			webcommon.ZeroBytes(keyPEM)
 			return tls.Certificate{}, err
 		}
 	}
-	defer wipeBytes(keyPEM)
+	defer webcommon.ZeroBytes(keyPEM)
 	signer, err := parseTLSPrivateKey(keyPEM)
 	if err != nil {
 		return tls.Certificate{}, err
@@ -97,10 +90,6 @@ func certificateCoversCurrentSANs(certPEM []byte) bool {
 		}
 	}
 	return true
-}
-
-func wipeBytes(value []byte) {
-	webcommon.ZeroBytes(value)
 }
 
 func parseTLSPrivateKey(keyPEM []byte) (crypto.Signer, error) {
