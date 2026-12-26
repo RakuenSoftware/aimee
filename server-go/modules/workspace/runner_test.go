@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -115,12 +116,21 @@ func TestRunnerRegistrationIsIdempotentAndBounded(t *testing.T) {
 
 	reset()
 	for index := 0; index < runnerMax; index++ {
-		call(t, RunnerOpRegister, "/srv/"+strings.Repeat("a", index+1))
+		call(t, RunnerOpRegister, fmt.Sprintf("/srv/repo-%04d", index))
 	}
 	_, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
 		runnerRequest(RunnerOpRegister, "/srv/one-too-many"))
 	if status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("registering past the ceiling status = %d", status)
+	}
+
+	// An idle runner past runnerIdleTTL is evicted to make room for a new tree.
+	runnersMu.Lock()
+	runners["/srv/repo-0000"].created = time.Now().Add(-(runnerIdleTTL + time.Minute))
+	runnersMu.Unlock()
+	call(t, RunnerOpRegister, "/srv/reclaimed")
+	if got := call(t, RunnerOpResolve, "/srv/reclaimed/file.go"); got != "/srv/reclaimed" {
+		t.Fatalf("resolved after idle eviction = %q, want /srv/reclaimed", got)
 	}
 }
 

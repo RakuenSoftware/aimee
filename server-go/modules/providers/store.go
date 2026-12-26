@@ -228,6 +228,25 @@ func normalizeRoot(root object) (object, error) {
 
 var connectionFields = []string{"provider", "endpoint", "auth_type", "auth_cmd", "backend", "cli_kind", "cli_cmd", "is_server_hosted", "session_reuse"}
 
+func (s *Store) fileSignature() (string, error) {
+	path, err := s.path()
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "missing", nil
+		}
+		return "", err
+	}
+	var ino uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		ino = st.Ino
+	}
+	return fmt.Sprintf("%d:%d:%d", info.ModTime().UnixNano(), info.Size(), ino), nil
+}
+
 // transaction serializes every roster mutation, including other processes using
 // the compatibility snapshot writer. The lock inode is stable across renames.
 func (s *Store) transaction(write bool, fn func(object) (object, error)) (object, error) {

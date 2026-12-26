@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
@@ -471,19 +472,27 @@ const (
 	// to one provider, so replacing one does not empty the others.
 	modelCatalogReplaceSQL = `DELETE FROM model_catalog WHERE provider = $1`
 
-	// The columns the C entry point wrote. The rest keep their defaults, which
-	// is what it left them at too.
-	modelCatalogInsertSQL = `INSERT INTO model_catalog
-	                             (provider, model, display_name, context_window,
-	                              max_output, caps, deprecated, fetched_at)
-	                         VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-	                         ON CONFLICT (provider, model) DO UPDATE SET
-	                             display_name   = EXCLUDED.display_name,
-	                             context_window = EXCLUDED.context_window,
-	                             max_output     = EXCLUDED.max_output,
-	                             caps           = EXCLUDED.caps,
-	                             deprecated     = EXCLUDED.deprecated,
-	                             fetched_at     = EXCLUDED.fetched_at`
+	// Batch insert via jsonb_array_elements so replacing up to 512 models
+	// executes in 1 bus+SQL round-trip instead of N sequential Execs.
+	modelCatalogBatchInsertSQL = `INSERT INTO model_catalog
+	                                  (provider, model, display_name, context_window,
+	                                   max_output, caps, deprecated, fetched_at)
+	                              SELECT $1,
+	                                     x->>'id',
+	                                     x->>'display_name',
+	                                     (x->>'context_window')::bigint,
+	                                     (x->>'max_output')::bigint,
+	                                     (x->>'caps')::bigint,
+	                                     (x->>'deprecated')::boolean,
+	                                     now()
+	                              FROM jsonb_array_elements($2::jsonb) AS x
+	                              ON CONFLICT (provider, model) DO UPDATE SET
+	                                  display_name   = EXCLUDED.display_name,
+	                                  context_window = EXCLUDED.context_window,
+	                                  max_output     = EXCLUDED.max_output,
+	                                  caps           = EXCLUDED.caps,
+	                                  deprecated     = EXCLUDED.deprecated,
+	                                  fetched_at     = EXCLUDED.fetched_at`
 
 	modelPriceGetSQL = `SELECT cost_in_per_mtok, cost_out_per_mtok
 	                      FROM model_pricing WHERE model = $1`
@@ -561,10 +570,12 @@ func modelCatalogReplace(ctx context.Context, q store.Queryer, f []string) (uint
 	// parse half way through would otherwise leave the provider's catalog
 	// emptied and partly rewritten, which is worse than refusing outright.
 	type model struct {
-		id, displayName          string
-		contextWindow, maxOutput int64
-		caps                     int64
-		deprecated               bool
+		ID            string `json:"id"`
+		DisplayName   string `json:"display_name"`
+		ContextWindow int64  `json:"context_window"`
+		MaxOutput     int64  `json:"max_output"`
+		Caps          int64  `json:"caps"`
+		Deprecated    bool   `json:"deprecated"`
 	}
 	models := make([]model, 0, count)
 	for i := 0; i < count; i++ {
@@ -578,18 +589,21 @@ func modelCatalogReplace(ctx context.Context, q store.Queryer, f []string) (uint
 			return store.StatusInvalid, nil, nil
 		}
 		models = append(models, model{
-			id: f[at], displayName: f[at+1],
-			contextWindow: contextWindow, maxOutput: maxOutput,
-			caps: caps, deprecated: deprecated != 0,
+			ID: f[at], DisplayName: f[at+1],
+			ContextWindow: contextWindow, MaxOutput: maxOutput,
+			Caps: caps, Deprecated: deprecated != 0,
 		})
 	}
 
 	if _, err := q.Exec(ctx, modelCatalogReplaceSQL, f[0]); err != nil {
 		return store.StatusFailed, nil, err
 	}
-	for _, m := range models {
-		if _, err := q.Exec(ctx, modelCatalogInsertSQL, f[0], m.id, m.displayName,
-			m.contextWindow, m.maxOutput, m.caps, m.deprecated); err != nil {
+	if len(models) > 0 {
+		payload, err := json.Marshal(models)
+		if err != nil {
+			return store.StatusFailed, nil, err
+		}
+		if _, err := q.Exec(ctx, modelCatalogBatchInsertSQL, f[0], string(payload)); err != nil {
 			return store.StatusFailed, nil, err
 		}
 	}

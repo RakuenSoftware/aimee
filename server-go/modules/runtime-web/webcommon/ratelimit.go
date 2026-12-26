@@ -45,13 +45,40 @@ func (rl *FailureLimiter) Allow(key string) bool {
 	return fc.n < rl.maxFailures
 }
 
+const (
+	failureLimiterPruneThreshold = 256
+	failureLimiterHardCap        = 4096
+)
+
 // Fail records one failed attempt for key.
 func (rl *FailureLimiter) Fail(key string) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	now := time.Now()
+	if len(rl.failures) >= failureLimiterPruneThreshold {
+		for k, fc := range rl.failures {
+			if now.Sub(fc.first) > rl.window {
+				delete(rl.failures, k)
+			}
+		}
+	}
 	fc := rl.failures[key]
-	if fc == nil || time.Since(fc.first) > rl.window {
-		rl.failures[key] = &failCount{n: 1, first: time.Now()}
+	if fc == nil || now.Sub(fc.first) > rl.window {
+		if len(rl.failures) >= failureLimiterHardCap {
+			// Evict an arbitrary expired-or-oldest entry so rotating IPs cannot grow memory unboundedly.
+			var oldestKey string
+			var oldestTime time.Time
+			for k, entry := range rl.failures {
+				if oldestKey == "" || entry.first.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = entry.first
+				}
+			}
+			if oldestKey != "" {
+				delete(rl.failures, oldestKey)
+			}
+		}
+		rl.failures[key] = &failCount{n: 1, first: now}
 		return
 	}
 	fc.n++

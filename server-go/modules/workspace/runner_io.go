@@ -89,20 +89,26 @@ type rendezvous struct {
 	// claims it, so an op is never left sitting in a queue nobody is draining.
 	reqs chan *exchange
 
-	mu      sync.Mutex
-	pending *exchange // claimed by a poller, awaiting its response
+	// Serializes ops per tree so two concurrent submitters never overwrite
+	// pending/inflight on the same rendezvous.
+	submitMu sync.Mutex
+
+	mu            sync.Mutex
+	pending       *exchange // claimed by a poller, awaiting its response
 	// The submit whose result is still being drained. Single-in-flight per tree
 	// makes this unambiguous: there is only ever one stream to pull from.
-	inflight *exchange
-	closed   bool
-	lastPoll time.Time
-	done     chan struct{}
+	inflight      *exchange
+	activePollers int
+	closed        bool
+	created       time.Time
+	lastPoll      time.Time
+	done          chan struct{}
 }
 
 const ioChunkBuffer = 64
 
 func newRendezvous() *rendezvous {
-	return &rendezvous{reqs: make(chan *exchange), done: make(chan struct{})}
+	return &rendezvous{reqs: make(chan *exchange), created: time.Now(), done: make(chan struct{})}
 }
 
 func (r *rendezvous) close() {
@@ -137,8 +143,11 @@ func (r *rendezvous) markServing() {
 func (r *rendezvous) idleFor() time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.pending != nil || r.inflight != nil {
+	if r.pending != nil || r.inflight != nil || r.activePollers > 0 {
 		return 0
+	}
+	if r.lastPoll.IsZero() {
+		return time.Since(r.created)
 	}
 	return time.Since(r.lastPoll)
 }
@@ -149,7 +158,7 @@ func (r *rendezvous) hasLiveRunner() bool {
 	if r.closed {
 		return false
 	}
-	if r.pending != nil || r.inflight != nil {
+	if r.pending != nil || r.inflight != nil || r.activePollers > 0 {
 		return true
 	}
 	return !r.lastPoll.IsZero() && time.Since(r.lastPoll) < time.Minute
@@ -167,12 +176,17 @@ func (r *rendezvous) isClosed() bool {
 // the client goes away mid-op — never a partial passed off as complete.
 func (r *rendezvous) submit(invocation ring.ModuleInvocation, payload []byte) (
 	result []byte, more bool, ok bool) {
+	r.submitMu.Lock()
+	defer r.submitMu.Unlock()
+
 	item := &exchange{
 		payload:  payload,
 		chunks:   make(chan chunk, ioChunkBuffer),
 		accepted: make(chan bool, 1),
 	}
 
+	timer := time.NewTimer(ioWaitTick)
+	defer timer.Stop()
 	for {
 		if invocation.Cancelled() || !r.hasLiveRunner() {
 			return nil, false, false
@@ -184,7 +198,8 @@ func (r *rendezvous) submit(invocation ring.ModuleInvocation, payload []byte) (
 			}
 		case <-r.done:
 			return nil, false, false
-		case <-time.After(ioWaitTick):
+		case <-timer.C:
+			timer.Reset(ioWaitTick)
 		}
 	}
 
@@ -226,6 +241,8 @@ func (r *rendezvous) take(invocation ring.ModuleInvocation, item *exchange) ([]b
 		}
 		r.mu.Unlock()
 	}
+	timer := time.NewTimer(ioWaitTick)
+	defer timer.Stop()
 	for {
 		if invocation.Cancelled() || r.isClosed() || time.Since(waitStart) > ioResponseTimeout {
 			clearInflight()
@@ -244,7 +261,8 @@ func (r *rendezvous) take(invocation ring.ModuleInvocation, item *exchange) ([]b
 		case <-r.done:
 			clearInflight()
 			return nil, false, false
-		case <-time.After(ioWaitTick):
+		case <-timer.C:
+			timer.Reset(ioWaitTick)
 		}
 	}
 }
@@ -255,7 +273,16 @@ func (r *rendezvous) take(invocation ring.ModuleInvocation, item *exchange) ([]b
 // it reports cancelled rather than OK-with-nothing because cancellation
 // precedence is the bus's convention, not this module's to reinterpret.
 func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
-	r.markServing()
+	r.mu.Lock()
+	r.activePollers++
+	r.lastPoll = time.Now()
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.activePollers--
+		r.lastPoll = time.Now()
+		r.mu.Unlock()
+	}()
 	hasDeadline := invocation.DeadlineNS != 0
 	var margin time.Duration
 	if hasDeadline {
@@ -277,6 +304,8 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 		}
 		return false
 	}
+	timer := time.NewTimer(ioWaitTick)
+	defer timer.Stop()
 	for {
 		if r.isClosed() || pollExpired() {
 			return nil, false
@@ -291,6 +320,13 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 				wait = rem
 			}
 		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
 		select {
 		case item := <-r.reqs:
 			r.mu.Lock()
@@ -305,7 +341,7 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 			return item.payload, true
 		case <-r.done:
 			return nil, false
-		case <-time.After(wait):
+		case <-timer.C:
 		}
 	}
 }
@@ -314,6 +350,7 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 // releases the claim; a partial keeps it, because the client is still producing.
 func (r *rendezvous) respond(payload []byte, final bool) bool {
 	r.mu.Lock()
+	r.lastPoll = time.Now()
 	item := r.pending
 	if final {
 		r.pending = nil
@@ -375,12 +412,12 @@ func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 	// finishes immediately without hitting the unserved pacing sleep.
 	if isRunnerChannel(id) && channelWasClosed(id) {
 		switch op {
-		case IOOpPoll, IOOpDrain:
-			return nil, ring.ModuleStatusCancelled
+		case IOOpPoll, IOOpDrain, IOOpRespond, IOOpRespondPartial:
+			return []byte("runner channel closed"), ring.ModuleStatusCancelled
 		case IOOpSubmit:
-			return nil, ring.ModuleStatusCapabilityAbsent
+			return []byte("runner channel closed"), ring.ModuleStatusCapabilityAbsent
 		default:
-			return nil, ring.ModuleStatusInvalidRequest
+			return []byte("invalid op for closed runner channel"), ring.ModuleStatusInvalidRequest
 		}
 	}
 
@@ -423,7 +460,7 @@ func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 		return ioResponse(next, false), ring.ModuleStatusOK
 	default: // IOOpRespond / IOOpRespondPartial
 		if !point.respond(payload, op == IOOpRespond) {
-			return nil, ring.ModuleStatusInvalidRequest
+			return []byte("no pending op for respond"), ring.ModuleStatusInvalidRequest
 		}
 		return ioResponse(nil, false), ring.ModuleStatusOK
 	}

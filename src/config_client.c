@@ -147,7 +147,10 @@ static unsigned long announced_now(void)
    return n;
 }
 
-static int config_client_fetch_locked(void)
+/* Fetch a fresh config snapshot WITHOUT holding g_config_client_lock so readers
+ * of the cached snapshot are never stalled behind a blocking bus RPC. */
+static int config_client_fetch_snapshot(cJSON **out_values, char out_version[65],
+                                        unsigned long *out_announced)
 {
    /* An announcement that arrives while this fetch is in flight is newer than
     * what it returns, so the count is taken first. */
@@ -179,31 +182,52 @@ static int config_client_fetch_locked(void)
       cJSON_Delete(response);
       return -1;
    }
-   cJSON *copy = cJSON_Duplicate(values, 1);
-   char version_copy[65] = {0};
+   out_version[0] = '\0';
    if (cJSON_IsString(version) && strlen(version->valuestring) == 64)
-      snprintf(version_copy, sizeof(version_copy), "%s", version->valuestring);
+      snprintf(out_version, 65, "%s", version->valuestring);
+   cJSON *detached = cJSON_DetachItemFromObjectCaseSensitive(response, "values");
    cJSON_Delete(response);
-   if (!copy)
+   if (!detached)
    {
       config_client_error("cannot retain config reply");
       return -1;
    }
-   cJSON *field = copy->child;
+   cJSON *field = detached->child;
    while (field)
    {
       cJSON *next = field->next;
       if (config_key_is_retired(field->string))
-         cJSON_Delete(cJSON_DetachItemViaPointer(copy, field));
+         cJSON_Delete(cJSON_DetachItemViaPointer(detached, field));
       field = next;
    }
+   *out_values = detached;
+   *out_announced = announced;
+   return 0;
+}
+
+static void config_client_install_locked(cJSON *values, const char version[65],
+                                         unsigned long announced)
+{
    cJSON_Delete(g_config_client_values);
-   g_config_client_values = copy;
-   snprintf(g_config_client_version, sizeof(g_config_client_version), "%s", version_copy);
+   g_config_client_values = values;
+   snprintf(g_config_client_version, sizeof(g_config_client_version), "%s", version);
    pthread_mutex_lock(&g_announce_lock);
    g_announced_seen = announced;
    pthread_mutex_unlock(&g_announce_lock);
    config_client_error("");
+}
+
+static int config_client_fetch_locked(void)
+{
+   pthread_mutex_unlock(&g_config_client_lock);
+   cJSON *values = NULL;
+   char version[65] = {0};
+   unsigned long announced = 0;
+   int rc = config_client_fetch_snapshot(&values, version, &announced);
+   pthread_mutex_lock(&g_config_client_lock);
+   if (rc != 0)
+      return -1;
+   config_client_install_locked(values, version, announced);
    return 0;
 }
 

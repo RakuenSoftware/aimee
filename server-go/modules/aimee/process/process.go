@@ -57,12 +57,13 @@ const aimeeDirectoryPrincipalRef uint32 = 67
 // destroys mail under the undeliverable rule -- or "retry" for a session that
 // will never exist. The Go store distinguishes them and the catalog now declares
 // all four, so this becomes the default when db1 runs it.
-func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.DirectorySource, string) {
+func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.DirectorySource, string, func()) {
+	noop := func() {}
 	if os.Getenv("AIMEE_PEER_DIRECTORY") != "db1" {
-		return aimee.NoDirectory{}, "none (set AIMEE_PEER_DIRECTORY=db1 to read db1's session family)"
+		return aimee.NoDirectory{}, "none (set AIMEE_PEER_DIRECTORY=db1 to read db1's session family)", noop
 	}
 	if ctx == nil || moduleBusSocket == "" {
-		return aimee.NoDirectory{}, "none: db1 was asked for but there is no module bus socket"
+		return aimee.NoDirectory{}, "none: db1 was asked for but there is no module bus socket", noop
 	}
 	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, aimeeDirectoryPrincipalRef)
 	if err != nil {
@@ -70,12 +71,16 @@ func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.Director
 		// and quietly did not would answer no_directory for a reason nobody
 		// could see.
 		return aimee.NoDirectory{}, fmt.Sprintf("none: could not attach as principal %d: %v",
-			aimeeDirectoryPrincipalRef, err)
+			aimeeDirectoryPrincipalRef, err), noop
 	}
 	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
 	if err != nil {
 		busClient.Detach()
-		return aimee.NoDirectory{}, fmt.Sprintf("none: no module caller: %v", err)
+		return aimee.NoDirectory{}, fmt.Sprintf("none: no module caller: %v", err), noop
+	}
+	cleanup := func() {
+		caller.CloseAndWait()
+		busClient.Detach()
 	}
 	directory, err := aimee.NewSessionDirectory(caller, 5*time.Second)
 	if err != nil {
@@ -83,12 +88,11 @@ func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.Director
 		// shared-memory region by now and Detach unmaps it; the Detach above is
 		// safe only because the constructor failed and no goroutine exists yet.
 		// Same defect that segfaulted the probe after every check passed.
-		caller.CloseAndWait()
-		busClient.Detach()
-		return aimee.NoDirectory{}, fmt.Sprintf("none: %v", err)
+		cleanup()
+		return aimee.NoDirectory{}, fmt.Sprintf("none: %v", err), noop
 	}
 	return directory, fmt.Sprintf("db1 sessions (kind %d) as principal 1/%d",
-		peerwire.EventKind(aimee.SessionDirectoryPrincipalRef, aimee.SessionDirectoryStage), aimeeDirectoryPrincipalRef)
+		peerwire.EventKind(aimee.SessionDirectoryPrincipalRef, aimee.SessionDirectoryStage), aimeeDirectoryPrincipalRef), cleanup
 }
 
 // storeBackend is db1's storage: the postgres module, over the bus.
@@ -125,53 +129,70 @@ func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.Director
 // would turn one clear error into the same error thirty times.
 func applySchemaWaiting(ctx context.Context, db aimee.Store) error {
 	const (
-		attempts = 30
-		gap      = time.Second
+		maxWait    = 30 * time.Second
+		initialGap = 50 * time.Millisecond
+		maxGap     = time.Second
 	)
+	started := time.Now()
+	gap := initialGap
 	var err error
-	for attempt := 1; attempt <= attempts; attempt++ {
+	for attempt := 1; ; attempt++ {
 		err = families.ApplySchema(ctx, db)
 		if err == nil {
 			if attempt > 1 {
-				log.Printf("store: the postgres module answered after %ds", attempt-1)
+				log.Printf("store: the postgres module answered after %s", time.Since(started).Round(time.Millisecond))
 			}
 			return nil
 		}
 		if !errors.Is(err, database.ErrStoreUnavailable) {
 			return err
 		}
-		if attempt == attempts {
+		remaining := maxWait - time.Since(started)
+		if remaining <= 0 {
 			break
 		}
+		sleep := gap
+		if sleep > remaining {
+			sleep = remaining
+		}
+		timer := time.NewTimer(sleep)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-time.After(gap):
+		case <-timer.C:
+		}
+		gap *= 2
+		if gap > maxGap {
+			gap = maxGap
 		}
 	}
-	return fmt.Errorf("the postgres module did not answer within %ds: %w", attempts, err)
+	return fmt.Errorf("the postgres module did not answer within %ds: %w", int(maxWait/time.Second), err)
 }
 
-func storeBackend(ctx context.Context, moduleBusSocket string) (database.Store, error) {
+func storeBackend(ctx context.Context, moduleBusSocket string) (database.Store, func(), error) {
 	if ctx == nil || moduleBusSocket == "" {
-		return nil, errors.New("store: no module bus to reach the postgres module on")
+		return nil, nil, errors.New("store: no module bus to reach the postgres module on")
 	}
 	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, storePrincipalRef)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
 	if err != nil {
 		busClient.Detach()
-		return nil, err
+		return nil, nil, err
+	}
+	cleanup := func() {
+		caller.CloseAndWait()
+		busClient.Detach()
 	}
 	db, err := database.NewStore(caller)
 	if err != nil {
-		caller.CloseAndWait()
-		busClient.Detach()
-		return nil, err
+		cleanup()
+		return nil, nil, err
 	}
-	return db, nil
+	return db, cleanup, nil
 }
 
 // New initializes storage and applies the complete schema before advertising
@@ -188,7 +209,13 @@ func New(ctx context.Context, moduleBusSocket string, announcer *Announcer) (*ai
 	// four peer stages out of this principal's twenty-three while the store
 	// is unreachable would advertise exactly that: a correct-looking
 	// refusal from something that can never do anything.
-	directory, sourceDescription := aimeeDirectory(ctx, moduleBusSocket)
+	directory, sourceDescription, closeDir := aimeeDirectory(ctx, moduleBusSocket)
+	ok := false
+	defer func() {
+		if !ok {
+			closeDir()
+		}
+	}()
 	peerCapability, err := aimee.NewPeer(peer.New(peer.Options{}), directory)
 	if err != nil {
 		log.Printf("aimee module unavailable: %v", err)
@@ -201,7 +228,7 @@ func New(ctx context.Context, moduleBusSocket string, announcer *Announcer) (*ai
 	// than looking the same as one that never asked.
 	log.Printf("aimee module: session directory = %s", sourceDescription)
 
-	db, err := storeBackend(ctx, moduleBusSocket)
+	db, closeStore, err := storeBackend(ctx, moduleBusSocket)
 	if err != nil {
 		// Without a store this module serves nothing. Declaring its stages
 		// anyway would have the daemon route every store call here to fail
@@ -210,11 +237,20 @@ func New(ctx context.Context, moduleBusSocket string, announcer *Announcer) (*ai
 		log.Printf("store: no store backend: %v", err)
 		return nil, err
 	}
+	defer func() {
+		if !ok {
+			closeStore()
+		}
+	}()
 	// Create anything missing before serving. Nothing else applies this
 	// schema -- there is no deploy step for it -- so a fresh database would
 	// otherwise come up empty and fail every call against tables that were
 	// never created.
-	schemaCtx, cancelSchema := context.WithTimeout(context.Background(), 2*time.Minute)
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	schemaCtx, cancelSchema := context.WithTimeout(baseCtx, 2*time.Minute)
 	err = applySchemaWaiting(schemaCtx, db)
 	cancelSchema()
 	if err != nil {
@@ -241,6 +277,7 @@ func New(ctx context.Context, moduleBusSocket string, announcer *Announcer) (*ai
 		log.Printf("aimee module unavailable: %v", err)
 		return nil, err
 	}
+	ok = true
 	return module, nil
 }
 

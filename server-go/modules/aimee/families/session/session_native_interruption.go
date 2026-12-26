@@ -416,73 +416,143 @@ func sessionNativeHistory(ctx context.Context, q store.Queryer, f []string) (uin
 	}
 	receipts := make([]entry, 0, len(wanted))
 	operatorCalls := map[string][]canonical.ToolInterruptionSource{}
-	for id := range wanted {
-		var raw, actor string
-		err := q.QueryRow(ctx, `SELECT payload,actor FROM session_ir_events WHERE session_id=$1 AND event_id=$2`, f[1], id).Scan(&raw, &actor)
+	if len(wanted) > 0 {
+		wantedIDs := make([]string, 0, len(wanted))
+		for id := range wanted {
+			wantedIDs = append(wantedIDs, id)
+		}
+		wantedJSON, err := json.Marshal(wantedIDs)
 		if err != nil {
 			return 0, nil, err
 		}
-		var e struct {
-			Kind    string                     `json:"kind"`
-			Payload canonical.ToolInterruption `json:"payload"`
+		type interruptionRow struct {
+			id      string
+			payload canonical.ToolInterruption
 		}
-		if actor != f[0] || !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &e) || e.Kind != "tool_interruption" || e.Payload.Source.Session != f[1] || e.Payload.Source.Actor != f[0] {
-			return 0, nil, fmt.Errorf("invalid native interruption authority")
-		}
-		var original string
-		if err := q.QueryRow(ctx, `SELECT payload FROM session_ir_events WHERE session_id=$1 AND sequence=$2::bigint AND event_id=$3 AND actor=$4 AND turn_id=$5`, f[1], e.Payload.Source.Sequence, e.Payload.Source.EventID, f[0], e.Payload.Source.Turn).Scan(&original); err != nil {
+		parsedInterruptions := make([]interruptionRow, 0, len(wanted))
+		srcEventSet := map[string]struct{}{}
+		irRows, err := q.Query(ctx, `SELECT event_id,payload,actor FROM session_ir_events WHERE session_id=$1 AND event_id IN (SELECT jsonb_array_elements_text($2::jsonb))`, f[1], string(wantedJSON))
+		if err != nil {
 			return 0, nil, err
 		}
-		var sourceMessage struct {
-			Kind      string                          `json:"kind"`
-			MessageID string                          `json:"message_id"`
-			Role      string                          `json:"role,omitempty"`
-			Payload   json.RawMessage                 `json:"payload"`
-			Owner     *canonical.NativeExecutionOwner `json:"native_owner,omitempty"`
-			Partial   json.RawMessage                 `json:"partial,omitempty"`
-		}
-		var body canonical.Message
-		if !canonical.Decode([]byte(original), &sourceMessage) || sourceMessage.Kind != "message" || sourceMessage.MessageID != e.Payload.Source.MessageID || !canonical.Decode(sourceMessage.Payload, &body) || body.Role != "assistant" || e.Payload.Source.BlockIndex >= len(body.Blocks) {
-			return 0, nil, fmt.Errorf("native interruption call source disappeared")
-		}
-		operator := e.Payload.Owner.OperatorCancel != ""
-		if operator {
-			if sourceMessage.Owner != nil || id != fmt.Sprintf("operator-interruption:%s:%s:%d", e.Payload.Source.Turn, e.Payload.Source.Sequence, e.Payload.Source.BlockIndex) {
-				return 0, nil, fmt.Errorf("operator interruption source is not an API call")
-			}
-			if err := operatorReceiptAuthority(ctx, q, e.Payload); err != nil {
+		foundInterruptions := map[string]bool{}
+		for irRows.Next() {
+			var id, raw, actor string
+			if err := irRows.Scan(&id, &raw, &actor); err != nil {
+				irRows.Close()
 				return 0, nil, err
 			}
-			calls, seen := operatorCalls[e.Payload.Source.Turn]
-			if !seen {
-				var err error
-				calls, err = operatorInterruptionSources(ctx, q, f[1], e.Payload.Source.Turn, f[0])
-				if err != nil {
+			var e struct {
+				Kind    string                     `json:"kind"`
+				Payload canonical.ToolInterruption `json:"payload"`
+			}
+			if actor != f[0] || !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &e) || e.Kind != "tool_interruption" || e.Payload.Source.Session != f[1] || e.Payload.Source.Actor != f[0] {
+				irRows.Close()
+				return 0, nil, fmt.Errorf("invalid native interruption authority")
+			}
+			foundInterruptions[id] = true
+			parsedInterruptions = append(parsedInterruptions, interruptionRow{id: id, payload: e.Payload})
+			srcEventSet[e.Payload.Source.EventID] = struct{}{}
+		}
+		irErr := irRows.Err()
+		irRows.Close()
+		if irErr != nil {
+			return 0, nil, irErr
+		}
+		if len(foundInterruptions) != len(wanted) {
+			return 0, nil, fmt.Errorf("native interruption event disappeared")
+		}
+
+		srcIDs := make([]string, 0, len(srcEventSet))
+		for sid := range srcEventSet {
+			srcIDs = append(srcIDs, sid)
+		}
+		srcJSON, err := json.Marshal(srcIDs)
+		if err != nil {
+			return 0, nil, err
+		}
+		type srcKey struct {
+			seq     string
+			eventID string
+			turnID  string
+		}
+		originals := map[srcKey]string{}
+		srcRows, err := q.Query(ctx, `SELECT sequence::text,event_id,turn_id,payload FROM session_ir_events WHERE session_id=$1 AND actor=$2 AND event_id IN (SELECT jsonb_array_elements_text($3::jsonb))`, f[1], f[0], string(srcJSON))
+		if err != nil {
+			return 0, nil, err
+		}
+		for srcRows.Next() {
+			var seq, eid, tid, payload string
+			if err := srcRows.Scan(&seq, &eid, &tid, &payload); err != nil {
+				srcRows.Close()
+				return 0, nil, err
+			}
+			originals[srcKey{seq: seq, eventID: eid, turnID: tid}] = payload
+		}
+		srcErr := srcRows.Err()
+		srcRows.Close()
+		if srcErr != nil {
+			return 0, nil, srcErr
+		}
+
+		for _, item := range parsedInterruptions {
+			id := item.id
+			ePayload := item.payload
+			original, ok := originals[srcKey{seq: ePayload.Source.Sequence, eventID: ePayload.Source.EventID, turnID: ePayload.Source.Turn}]
+			if !ok {
+				return 0, nil, fmt.Errorf("native interruption call source disappeared")
+			}
+			var sourceMessage struct {
+				Kind      string                          `json:"kind"`
+				MessageID string                          `json:"message_id"`
+				Role      string                          `json:"role,omitempty"`
+				Payload   json.RawMessage                 `json:"payload"`
+				Owner     *canonical.NativeExecutionOwner `json:"native_owner,omitempty"`
+				Partial   json.RawMessage                 `json:"partial,omitempty"`
+			}
+			var body canonical.Message
+			if !canonical.Decode([]byte(original), &sourceMessage) || sourceMessage.Kind != "message" || sourceMessage.MessageID != ePayload.Source.MessageID || !canonical.Decode(sourceMessage.Payload, &body) || body.Role != "assistant" || ePayload.Source.BlockIndex >= len(body.Blocks) {
+				return 0, nil, fmt.Errorf("native interruption call source disappeared")
+			}
+			operator := ePayload.Owner.OperatorCancel != ""
+			if operator {
+				if sourceMessage.Owner != nil || id != fmt.Sprintf("operator-interruption:%s:%s:%d", ePayload.Source.Turn, ePayload.Source.Sequence, ePayload.Source.BlockIndex) {
+					return 0, nil, fmt.Errorf("operator interruption source is not an API call")
+				}
+				if err := operatorReceiptAuthority(ctx, q, ePayload); err != nil {
 					return 0, nil, err
 				}
-				operatorCalls[e.Payload.Source.Turn] = calls
+				calls, seen := operatorCalls[ePayload.Source.Turn]
+				if !seen {
+					var err error
+					calls, err = operatorInterruptionSources(ctx, q, f[1], ePayload.Source.Turn, f[0])
+					if err != nil {
+						return 0, nil, err
+					}
+					operatorCalls[ePayload.Source.Turn] = calls
+				}
+				found := false
+				for _, call := range calls {
+					found = found || call == ePayload.Source
+				}
+				if !found {
+					return 0, nil, fmt.Errorf("operator interruption no longer identifies an unanswered call")
+				}
+			} else if sourceMessage.Owner == nil || sourceMessage.Owner.ToolInterruptionOwner != ePayload.Owner {
+				return 0, nil, fmt.Errorf("native interruption source owner disappeared")
 			}
-			found := false
-			for _, call := range calls {
-				found = found || call == e.Payload.Source
+			block := body.Blocks[ePayload.Source.BlockIndex]
+			if block.Type != "tool_use" || block.ToolID != ePayload.Source.ToolID || block.Name != ePayload.Source.Name {
+				return 0, nil, fmt.Errorf("interruption call identity changed")
 			}
-			if !found {
-				return 0, nil, fmt.Errorf("operator interruption no longer identifies an unanswered call")
+			var sourceBlocks struct {
+				Blocks []json.RawMessage `json:"blocks"`
 			}
-		} else if sourceMessage.Owner == nil || sourceMessage.Owner.ToolInterruptionOwner != e.Payload.Owner {
-			return 0, nil, fmt.Errorf("native interruption source owner disappeared")
+			if json.Unmarshal(sourceMessage.Payload, &sourceBlocks) != nil {
+				return 0, nil, fmt.Errorf("native interruption source blocks unavailable")
+			}
+			receipts = append(receipts, entry{id, ePayload, sourceBlocks.Blocks[ePayload.Source.BlockIndex]})
 		}
-		block := body.Blocks[e.Payload.Source.BlockIndex]
-		if block.Type != "tool_use" || block.ToolID != e.Payload.Source.ToolID || block.Name != e.Payload.Source.Name {
-			return 0, nil, fmt.Errorf("interruption call identity changed")
-		}
-		var sourceBlocks struct {
-			Blocks []json.RawMessage `json:"blocks"`
-		}
-		if json.Unmarshal(sourceMessage.Payload, &sourceBlocks) != nil {
-			return 0, nil, fmt.Errorf("native interruption source blocks unavailable")
-		}
-		receipts = append(receipts, entry{id, e.Payload, sourceBlocks.Blocks[e.Payload.Source.BlockIndex]})
 	}
 	sort.Slice(receipts, func(i, j int) bool { return receipts[i].ID < receipts[j].ID })
 	raw, err := json.Marshal(struct {

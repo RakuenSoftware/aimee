@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
@@ -21,11 +22,13 @@ type Resources interface {
 	Credential(context.Context, string, string, string, string) (string, error)
 }
 type Manager struct {
-	store     *Store
-	resources Resources
-	egress    egress.Executor
-	config    Config
-	metadata  *Metadata
+	store        *Store
+	resources    Resources
+	egress       egress.Executor
+	config       Config
+	metadata     *Metadata
+	recoveryMu   sync.Mutex
+	recoveredSig string
 }
 
 func NewManager(store *Store, resources Resources) *Manager {
@@ -89,10 +92,7 @@ func (m *Manager) Manage(ctx context.Context, req Request) (object, error) {
 	if strings.HasPrefix(req.Operation, "metadata.") {
 		return m.metadata.request(req.Operation, req.Arguments)
 	}
-	if err := m.recoverConfig(); err != nil {
-		return nil, err
-	}
-	if err := m.recoverCredentials(ctx); err != nil {
+	if err := m.ensureRecovered(ctx); err != nil {
 		return nil, err
 	}
 	if req.Arguments == nil {
@@ -138,7 +138,10 @@ func (m *Manager) Manage(ctx context.Context, req Request) (object, error) {
 	changes := []credentialChange{}
 	req.credentials = &changes
 	result, err := m.store.transactionBeforeCommit(!read, func(root object) (reply object, err error) {
-		before := copyObject(root)
+		var before object
+		if !read {
+			before = copyObject(root)
+		}
 		defer func() {
 			if err == nil && !read {
 				queueConcurrency(root, before)
