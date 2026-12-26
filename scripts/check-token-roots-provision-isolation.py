@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib.make_isolation import make_var_objects
+from lib.make_isolation import make_vars_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,23 +21,25 @@ PRIVATE = {
 }
 
 
-def make_var(name: str, extra: str = "") -> set[str]:
-    return make_var_objects(MAKEFILE, name, extra)
-
-
 def check(extra: str = "") -> list[str]:
     failures: list[str] = []
-    closure = make_var("TOKEN_ROOTS_PROVISIONER_OBJS", extra)
-    for obj in sorted(PRIVATE - closure):
-        failures.append(f"provisioner closure omits {obj}")
-    for variable in (
+    forbidden_vars = (
         "KB_OBJS",
         "KB_KB_STORE_OBJS",
         "SERVER_OBJS",
         "STATUS_PROVISIONER_OBJS",
         "STATUS_AUTHORITY_OBJS",
-    ):
-        leaked = PRIVATE & make_var(variable, extra)
+    )
+    objs = make_vars_objects(
+        MAKEFILE,
+        ("TOKEN_ROOTS_PROVISIONER_OBJS", *forbidden_vars),
+        extra=extra,
+    )
+    closure = objs["TOKEN_ROOTS_PROVISIONER_OBJS"]
+    for obj in sorted(PRIVATE - closure):
+        failures.append(f"provisioner closure omits {obj}")
+    for variable in forbidden_vars:
+        leaked = PRIVATE & objs[variable]
         for obj in sorted(leaked):
             failures.append(f"{variable} includes private object {obj}")
 

@@ -247,7 +247,7 @@ CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
     # optimization pass and adds no input; drop exactly that token.
     # Every other flag, input and command must still match.
     def without_ring_include(plan: list[str]) -> list[str]:
-        return [" ".join(token for token in line.split()
+        return [" ".join(("-flto" if token == "-flto=auto" else token) for token in line.split()
                          if token not in ("-Icore/event_bus/include", "-fno-ipa-bit-cp")
                          and not RING_INCLUDE_FLAG.fullmatch(token))
                 for line in plan]

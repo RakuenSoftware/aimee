@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib.make_isolation import make_var_objects
+from lib.make_isolation import make_vars_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,14 +25,23 @@ PRIVATE = {
 CLIENT = "kb/management/kb_mgmt_token_authority_ipc.o"
 
 
-def make_var(name: str, extra: str = "") -> set[str]:
-    return make_var_objects(MAKEFILE, name, extra)
-
-
 def check(extra: str = "") -> list[str]:
     failures: list[str] = []
-    authority = make_var("TOKEN_AUTHORITY_OBJS", extra)
-    kb = make_var("KB_OBJS", extra)
+    forbidden_vars = (
+        "KB_OBJS",
+        "SERVER_OBJS",
+        "STATUS_AUTHORITY_OBJS",
+        "STATUS_PROVISIONER_OBJS",
+        "TOKEN_ROOTS_PROVISIONER_OBJS",
+        "JWKS_PUBLISHER_OBJS",
+    )
+    objs = make_vars_objects(
+        MAKEFILE,
+        ("TOKEN_AUTHORITY_OBJS", *forbidden_vars),
+        extra=extra,
+    )
+    authority = objs["TOKEN_AUTHORITY_OBJS"]
+    kb = objs["KB_OBJS"]
     for obj in sorted(PRIVATE - authority):
         failures.append(f"authority closure omits private object {obj}")
     if CLIENT not in authority:
@@ -40,15 +49,8 @@ def check(extra: str = "") -> list[str]:
     if CLIENT not in kb:
         failures.append("ordinary KB omits bounded IPC client")
 
-    for variable in (
-        "KB_OBJS",
-        "SERVER_OBJS",
-        "STATUS_AUTHORITY_OBJS",
-        "STATUS_PROVISIONER_OBJS",
-        "TOKEN_ROOTS_PROVISIONER_OBJS",
-        "JWKS_PUBLISHER_OBJS",
-    ):
-        leaked = PRIVATE & make_var(variable, extra)
+    for variable in forbidden_vars:
+        leaked = PRIVATE & objs[variable]
         for obj in sorted(leaked):
             failures.append(f"{variable} includes token-authority private object {obj}")
 

@@ -318,14 +318,9 @@ jobs:
           echo "::endgroup::"
       - name: Install clang-format
         if: needs.change-scope.outputs.docs_only != 'true'
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q clang-format-19 ripgrep; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: clang-format-19 ripgrep
       - name: Check formatting
         if: needs.change-scope.outputs.docs_only != 'true'
         run: cd src && make lint
@@ -441,13 +436,9 @@ jobs:
       # also uses pkg-config. Declare these dependencies; gcc and make are
       # preinstalled on this runner.
       - name: Install dependencies
-        run: |
-          # Same apt hardening as the sibling jobs: runner images preinstall
-          # third-party repos that intermittently serve bad metadata and fail
-          # `apt-get update` hard, though nothing we install comes from them.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q libpam0g-dev libssl-dev pkg-config; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: libpam0g-dev libssl-dev pkg-config
       - name: Go unit tests
         run: |
           # Populate all module caches with bounded retries before tests fan out.
@@ -502,16 +493,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev curl; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev curl
       - name: Build
         run: |
           cd src && make -j$(nproc) all server build/obj/aimee-module-config
@@ -635,16 +619,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make cmake \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make cmake libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev
       - name: Build integrity
         run: cd src && make -j"$(nproc)" build-integrity
 
@@ -1026,11 +1003,9 @@ jobs:
         with:
           node-version: 20.19.2
       - name: Install native build dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          timeout 240 sudo apt-get update -q
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make libsqlite3-dev \
-            libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev
       - name: Install pinned real language servers
         env:
           GOBIN: ${{ runner.temp }}/lsp-tools/go/bin
@@ -1590,16 +1565,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev
       - name: Init/migrate service routing smoke test
         run: cd src && make -j$(nproc) init-migrate-service-test
 
@@ -2062,14 +2030,9 @@ jobs:
           docker exec aimee-adoption-pg psql -v ON_ERROR_STOP=1 -U aimee -d aimee_adoption_ci -c \
             "ALTER DATABASE aimee_adoption_ci OWNER TO aimee_store_migrator; ALTER SCHEMA public OWNER TO aimee_store_migrator; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE aimee_adoption_ci TO aimee_store_runtime; GRANT USAGE ON SCHEMA public TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO aimee_store_runtime;"
       - name: Install dependencies
-        run: |
-          # Same apt hygiene as the build jobs: drop flaky third-party repos,
-          # retry update with backoff.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Pre-fetch server-go modules with retry
         run: |
           cd server-go
@@ -2107,15 +2070,9 @@ jobs:
           git --version || true
           df -h / | tail -1
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make git \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev libp11-kit-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make git libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev libp11-kit-dev
       - name: Build + run the opt-in tree-sitter test
         run: |
           cd src
@@ -2136,12 +2093,9 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev softhsm2 opensc; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev softhsm2 opensc
       - name: Run the SoftHSM2 PKCS#11 custody gate (must not skip)
         env:
           AIMEE_PKCS11_GATE_REQUIRE: "1"

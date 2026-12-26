@@ -131,7 +131,9 @@ endif
 # GCC 15.2 IPA bit-CP proves a live int parameter constant zero across -Os
 # -flto (kb_insights_util.c group_array: n>0 arrives as 0, by_* come back
 # empty). Disable the pass for GCC at compile and LTO link; clang lacks it.
-IPA_BIT_CP_FIX := $(if $(findstring clang,$(shell $(CC) --version 2>/dev/null)),,-fno-ipa-bit-cp)
+IS_CLANG := $(findstring clang,$(shell $(CC) --version 2>/dev/null))
+IPA_BIT_CP_FIX := $(if $(IS_CLANG),,-fno-ipa-bit-cp)
+LTO_FLAG := $(if $(IS_CLANG),-flto,-flto=auto)
 
 C_FLAGS = -Os -g -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections -Wall -Wextra -Werror -Wformat=2 -Wformat-security -Wno-unused-parameter -Wno-unused-result -MMD -MP -I. -Iheaders -Ikb/headers -Ivendor/headers -Idb1_client -Ipeer_client -Imodules/config -Imodules/kb/c -Imodules/economizer -Imodules/egress/include -Imodules/learning/include -iquote modules/sandbox -Imodules/sandbox/include -Imodules/lsp -Imodules/skill -Imodules/webuser -iquote modules/governance -Imodules/governance/include -iquote modules/workflows -Imodules/workflows/include -Imodules/vault -Imodules/git/include -Imodules/workspace/include -Imodules/guardrails -iquote modules/roundtable -Imodules/roundtable/include -Imodules/kb_client -Imodules/agent_eval -Ipipeline -Imodules/audit/include -Icore/codec/include -Icore/types/include -Icore/connection/include -Icore/turn_integrity/include -iquote modules/benchmarks -Imodules/benchmarks/include -Imodules/delegates/include -Imodules/gateway/include -Imodules/ir/include -iquote modules/kb-synthesis -Imodules/kb-synthesis/include -Imodules/runtime-web/include -Imodules/control-web/include -Imodules/postgres/include -Imodules/module-runtime/include -Imodules/providers/include -Imodules/protocols/include -Imodules/response-composition/include -Imodules/routing/include -Imodules/skills/include -Imodules/tools/include -Imodules/translation/include -DAIMEE_WITH_ROUNDTABLE=1 $(VERSION_FLAGS) $(EXTRA_C_FLAGS)
 
@@ -228,7 +230,7 @@ $(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 	$(AR) rcs $@ $^
 
 # Linker flag sets (layered -- each level adds to the previous)
-L_BASE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS)
+L_BASE    = -Os $(LTO_FLAG) $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS)
 L_MINIMAL = $(L_BASE) -lpthread $(EXTRA_L_FLAGS) $(OURO_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 L_CORE    = $(L_BASE) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
@@ -455,11 +457,12 @@ OURO_RING_PC = PKG_CONFIG_PATH='$(OURO_RING_PKGCONFIG)' pkg-config
 OURO_RING_CFLAGS_PC := $(shell $(OURO_RING_PC) --cflags ouroboros-ring)
 C_FLAGS += $(OURO_RING_CFLAGS_PC)
 CLIENT_C_FLAGS += $(OURO_RING_CFLAGS_PC)
-OURO_RING_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-ring)/libouroboros-ring.a
-OURO_AUDIT_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-audit)/libouroboros-audit.a
-OURO_CODEC_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-codec)/libouroboros-codec.a
-OURO_CONNECTION_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-connection)/libouroboros-connection.a
-OURO_PLATFORM_LIB := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-platform)/libouroboros-platform.a
+OURO_RING_LIBDIR := $(shell $(OURO_RING_PC) --variable=libdir ouroboros-ring)
+OURO_RING_LIB := $(OURO_RING_LIBDIR)/libouroboros-ring.a
+OURO_AUDIT_LIB := $(OURO_RING_LIBDIR)/libouroboros-audit.a
+OURO_CODEC_LIB := $(OURO_RING_LIBDIR)/libouroboros-codec.a
+OURO_CONNECTION_LIB := $(OURO_RING_LIBDIR)/libouroboros-connection.a
+OURO_PLATFORM_LIB := $(OURO_RING_LIBDIR)/libouroboros-platform.a
 endif
 export AIMEE_CORE_REQUIRED_VERSION := $(strip $(shell sed -n '1p' core/VERSION))
 AIMEE_CORE_PREFIX ?=
