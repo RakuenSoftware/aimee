@@ -30,7 +30,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/forge_app_token.c",
+          "path": "src/clients/forge_app_token.c",
           "count": 3
         },
         {

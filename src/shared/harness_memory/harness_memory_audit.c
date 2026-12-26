@@ -1,6 +1,6 @@
 /* harness_memory_audit.c — see harness_memory_audit.h. */
 
-#include "harness_memory_audit.h"
+#include "../../harness_memory_audit.h"
 
 #include "aimee_home.h" /* aimee_home() — honors AIMEE_HOME/AIMEE_PROFILE */
 #include "cJSON.h"

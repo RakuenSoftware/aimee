@@ -406,7 +406,7 @@ def findings(root: Path) -> list[dict]:
             # it; direct recall/render also cannot bypass canonical execution
             # context in the automatic delegate assembly owner.
             if rule == "unscoped-approach-prompt":
-                if relative in {"src/approach_store.c", "src/headers/approach_store.h"}:
+                if relative in {"src/runtime/approach_store.c", "src/headers/approach_store.h"}:
                     continue
                 if relative not in {"src/server/compute/server_compute.c", "src/server/policy/server_eval.c", "src/server/learning/server_learning_approaches.c"}:
                     pattern = re.compile(r"\bapproach_store_retry_context\s*\(")

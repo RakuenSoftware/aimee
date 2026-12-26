@@ -224,8 +224,9 @@ $(CORE_CODEC_ARCHIVE): $(CORE_CODEC_OBJS)
 	$(AR) rcs $@ $^
 
 # Linker flag sets (layered -- each level adds to the previous)
-L_MINIMAL = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lpthread $(EXTRA_L_FLAGS) $(OURO_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
-L_CORE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_BASE    = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS)
+L_MINIMAL = $(L_BASE) -lpthread $(EXTRA_L_FLAGS) $(OURO_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_CORE    = $(L_BASE) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lzstd -lz $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 L_AGENT   = $(L_CORE) -lssl -lcrypto
 L_FULL    = $(L_AGENT) $(PAM_LIBS) $(LIBSECRET_LIBS)
 L_CLIENT  = $(L_MINIMAL) $(CORE_CONNECTION_LIB) $(TLS_LIBS) -lm -lz
@@ -234,8 +235,8 @@ L_HTTP    = $(L_MINIMAL) $(CORE_CONNECTION_LIB) -lssl -lcrypto
 # same postgres + memory modules as aimee-kb, so it no longer routes every
 # store-bound call through the kb client socket. Keep the audit hardening flags
 # on this newer direct-store topology.
-L_SERVER  = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
-L_KB      = -Os -flto $(IPA_BIT_CP_FIX) -ffunction-sections -fdata-sections -Wl,--gc-sections $(HARDEN_L_FLAGS) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_SERVER  = $(L_BASE) $(OURO_AUDIT_LIB) -lsqlite3 -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
+L_KB      = $(L_BASE) -lm -lpthread -lz -lzstd $(EXTRA_L_FLAGS) $(CORE_CONNECTION_LIB) $(OURO_AUDIT_LIB) -lssl -lcrypto $(PAM_LIBS) $(LIBSECRET_LIBS) $(CORE_CODEC_LIB) $(OURO_PLATFORM_LIB)
 
 # --- Platform sources (posix/ and linux/) ---
 # PLATFORM_AGENT_SRCS: agent-layer platform files that depend on LIB_AGENT functions
@@ -279,14 +280,14 @@ MODEL_WIRE_SRCS = modules/translation/aimee_frontend_anthropic.c modules/transla
                   modules/translation/aimee_backend_anthropic.c modules/translation/aimee_backend_responses.c \
                   modules/translation/wire_codec.c modules/translation/aimee_ir_stream.c
 
-CORE_SRCS = runtime/interaction_event_names.c render/diagnose_render.c render/clarify_render.c render/ensemble_render.c render/ensemble_view.c shared/remote_client_claim.c shared/jti_replay_consume.c clients/wfe_store_lists.c clients/db1_store_ready.c runtime/command_registry.c module_commands.c $(CONFIG_CLIENT_SRCS) cli/client_config.c session_id.c toolset.c util.c aimee_sha256.c clients/module_json_call.c lib/tls_buf.c clients/providers_client.c kb/kb_identity.c modules/git/forge_credentials.c forge_app_token.c modules/vault/runtime_secret.c modules/workspace/workspace_mirror.c render/report_enrichment.c modules/audit/audit_action.c modules/audit/audit_worm.c modules/audit/audit_worm_chain.c modules/audit/audit_ledger.c runtime/delivery_target.c text.c render/render.c lib/json_fluent.c code_index/code_audit_graph.c log.c runtime/shutdown_forensics.c dstr.c lib/rrf.c yaml.c lib/diff.c lib/anchor_snapshot.c lib/edit_anchored.c lib/code_outline.c \
+CORE_SRCS = runtime/interaction_event_names.c render/diagnose_render.c render/clarify_render.c render/ensemble_render.c render/ensemble_view.c shared/remote_client_claim.c shared/jti_replay_consume.c clients/wfe_store_lists.c clients/db1_store_ready.c runtime/command_registry.c module_commands.c $(CONFIG_CLIENT_SRCS) cli/client_config.c session_id.c server/toolset.c util.c aimee_sha256.c clients/module_json_call.c lib/tls_buf.c clients/providers_client.c kb/kb_identity.c modules/git/forge_credentials.c clients/forge_app_token.c modules/vault/runtime_secret.c modules/workspace/workspace_mirror.c render/report_enrichment.c modules/audit/audit_action.c modules/audit/audit_worm.c modules/audit/audit_worm_chain.c modules/audit/audit_ledger.c runtime/delivery_target.c text.c render/render.c lib/json_fluent.c code_index/code_audit_graph.c log.c runtime/shutdown_forensics.c dstr.c lib/rrf.c yaml.c lib/diff.c lib/anchor_snapshot.c lib/edit_anchored.c lib/code_outline.c \
             aimee_home.c shared/kb_paths.c clients/provider_client.c clients/kb_curator_provider.c \
             modules/economizer/wire_fence.c modules/economizer/economizer_module_client.c platform_random.c lib/artifact_trust.c lib/slop_detect.c clients/proxy_bootstrap.c \
             cli/client_integrations.c modules/protocols/mcp/mcp_group_tool.c modules/protocols/mcp/mcp_tools.c modules/protocols/mcp/mcp_tool_profile.c modules/protocols/mcp/mcp_tools_extended.c modules/protocols/mcp/mcp_skill_tools.c modules/protocols/mcp/mcp_tools_gateway.c lib/events.c \
             clients/model_registry.c modules/lsp/lsp_client.c modules/lsp/lsp_manager.c modules/lsp/lsp_context.c \
             modules/module-runtime/pre_llm_hook.c code_index/code_collect.c clients/codex_auth.c \
             modules/workflows/wfe_iface.c modules/workflows/wfe_def.c modules/workflows/wfe_validate.c modules/workflows/wfe_canonical.c modules/workflows/wfe_custom.c modules/workflows/wfe_externalization.c modules/workflows/tool_egress.c modules/workflows/wfe_native_gate.c modules/workflows/wfe_enforce.c modules/workflows/wfe_advance.c modules/workflows/wfe_advance_exec.c modules/workflows/wfe_block_resolve.c modules/workflows/wfe_bind_ingress.c modules/workflows/wfe_router.c modules/workflows/wfe_router_catalog.c modules/workflows/wfe_autonomous_route.c \
-            harness_memory_common.c harness_memory_scope.c harness_memory_audit.c harness_memory_spill.c
+            shared/harness_memory/harness_memory_common.c shared/harness_memory/harness_memory_scope.c shared/harness_memory/harness_memory_audit.c shared/harness_memory/harness_memory_spill.c
 CORE_OBJS = $(CORE_SRCS:%.c=$(OBJDIR)/%.o) $(OBJDIR)/cJSON.o
 
 # --- Layer 0b: DB1 (user-local tier) ---
@@ -398,8 +399,8 @@ endif
 # Memory policy and persistence live in server-go/modules/memory. C retains only
 # the ring connection adapters compiled with the server/KB products.
 DATA_SRCS = code_index/code_match.c rel_types.c code_index/code_local_index.c code_index/code_local_tools.c \
-            index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
-            runtime/context_discover.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c modules/learning/learning_eval_synthesis.c runtime/eval_synthesis.c approach_store.c modules/learning/dogfood.c runtime/working_profile.c modules/guardrails/guardrails.c modules/guardrails/guardrails_orchestrator.c modules/guardrails/guardrails_action_audit.c modules/guardrails/guardrails_tdd.c runtime/workflow_learn.c session_state.c runtime/session_briefing.c lib/file_safety.c modules/git/branch_ownership.c shared/integrity_gate.c server/conversation_context.c server/payload_rewrite.c modules/guardrails/guardrails_semantic.c modules/guardrails/guardrails_blast_radius.c modules/gateway/gateway_policy.c modules/gateway/gateway_delegate.c \
+            code_index/index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
+            runtime/context_discover.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c modules/learning/learning_eval_synthesis.c runtime/eval_synthesis.c runtime/approach_store.c modules/learning/dogfood.c runtime/working_profile.c modules/guardrails/guardrails.c modules/guardrails/guardrails_orchestrator.c modules/guardrails/guardrails_action_audit.c modules/guardrails/guardrails_tdd.c runtime/workflow_learn.c server/session/session_state.c runtime/session_briefing.c lib/file_safety.c modules/git/branch_ownership.c shared/integrity_gate.c server/conversation_context.c server/payload_rewrite.c modules/guardrails/guardrails_semantic.c modules/guardrails/guardrails_blast_radius.c modules/gateway/gateway_policy.c modules/gateway/gateway_delegate.c \
             modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_session_lookup.c runtime/session_worktree_key.c modules/workspace/worktree_gc.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/routing/agent_config.c modules/vault/agent_credentials.c modules/routing/agent_registry.c modules/routing/routing.c cli/cmd_describe.c \
             server/role_templates.c modules/skills/skill.c \
             runtime/trajectory_export.c runtime/trajectory_batch.c \
@@ -502,7 +503,7 @@ CORE_SRCS += $(IR_CONTRACT_SRCS)
 # --- Pure client (aimee) ---
 CLIENT_TRANSPORT_SRCS = cli/cli_client.c
 CLIENT_TRANSPORT_OBJS = $(CLIENT_TRANSPORT_SRCS:%.c=$(OBJDIR)/%.o)
-CLI_SRCS = cli/cli_kb_smoke.c cli/cli_argspec.c cli/cli_v1_routes.c cli/cli_v1_routes_d.c cli/cli_native_bridge.c cli/cli_v1_routes_e.c cli/cli_v1_routes_f.c cli/cli_v1_routes_c.c cli/cli_v1_routes_b.c cli/cli_index_bootstrap.c cli/cli_local_index.c cli/cli_main.c cli/cli_agent_setup.c cli/cli_session_start.c cli/session_degraded_notice.c cli/cmd_self_update.c cli/self_update_util.c harness_memory_common.c harness_memory_scope.c harness_memory_audit.c harness_memory_spill.c cli/cli_attention_guard.c cli/client_session_worktree.c cli/cli_code_audit.c cli/cli_chat_stream.c $(CLIENT_TRANSPORT_SRCS) cli/cli_launch.c cli/cli_mcp_serve.c cli/cli_profile.c cli/client_integrations.c cli/client_config.c modules/delegates/delegate_plan.c cli/cmd_profile.c cli/cli_persona.c cli/cli_roles.c cli/http_uds_client.c cli/aimee_client.c cli/cli_remote.c modules/protocols/acp/acp_server.c modules/workspace/cli_workspace_serve.c modules/workspace/workspace_client_diff.c cli/cli_agent_keys.c cli/cmd_workflow.c
+CLI_SRCS = cli/cli_kb_smoke.c cli/cli_argspec.c cli/cli_v1_routes.c cli/cli_v1_routes_d.c cli/cli_native_bridge.c cli/cli_v1_routes_e.c cli/cli_v1_routes_f.c cli/cli_v1_routes_c.c cli/cli_v1_routes_b.c cli/cli_index_bootstrap.c cli/cli_local_index.c cli/cli_main.c cli/cli_agent_setup.c cli/cli_session_start.c cli/session_degraded_notice.c cli/cmd_self_update.c cli/self_update_util.c shared/harness_memory/harness_memory_common.c shared/harness_memory/harness_memory_scope.c shared/harness_memory/harness_memory_audit.c shared/harness_memory/harness_memory_spill.c cli/cli_attention_guard.c cli/client_session_worktree.c cli/cli_code_audit.c cli/cli_chat_stream.c $(CLIENT_TRANSPORT_SRCS) cli/cli_launch.c cli/cli_mcp_serve.c cli/cli_profile.c cli/client_integrations.c cli/client_config.c modules/delegates/delegate_plan.c cli/cmd_profile.c cli/cli_persona.c cli/cli_roles.c cli/http_uds_client.c cli/aimee_client.c cli/cli_remote.c modules/protocols/acp/acp_server.c modules/workspace/cli_workspace_serve.c modules/workspace/workspace_client_diff.c cli/cli_agent_keys.c cli/cmd_workflow.c
 CLI_SRCS += $(HOOK_IR_SRCS) $(IR_BASE_SRCS) modules/ir/session_event.c modules/ir/request_codec.c
 CLI_SRCS += clients/cli_proxy.c cli/cli_proxy_cmd.c
 CLI_OBJS = $(CLI_SRCS:%.c=$(OBJDIR)/%.o)
@@ -610,7 +611,7 @@ KB_SRCS += kb/http/kb_http_code_scan_phase.c
 $(OBJDIR)/kb/kb_module_stage_adapters.o: C_FLAGS += \
     -Imodules/kb/include
 # The optional observer is a module ABI, not a global include-root escape.
-KB_INDEX_OBSERVER_UNITS = index server/server_code_index \
+KB_INDEX_OBSERVER_UNITS = code_index/index server/server_code_index \
     modules/kb/c/index_observer modules/kb/c/code_index modules/kb/c/canonical_index \
     modules/kb/c/code_project_lifecycle modules/kb/c/db_schema modules/kb/c/kb_store_init
 KB_INDEX_OBSERVER_OBJS = $(foreach prefix,$(OBJDIR) $(OBJDIR)/kb $(OBJDIR)/server,\
@@ -620,7 +621,7 @@ $(KB_INDEX_OBSERVER_OBJS): C_FLAGS += -Imodules/kb/include
 # Only native graph-code consumers need the persisted enum declarations.
 # Keep this public include root out of unrelated targets, including the frozen
 # LSP probe. Cover the ordinary, KB, Server and legacy test object layouts.
-KB_STORE_GRAPH_KIND_UNITS = index rel_types \
+KB_STORE_GRAPH_KIND_UNITS = code_index/index rel_types \
     modules/kb/c/canonical_index modules/kb/c/code_projection \
     modules/kb/c/entity_edges modules/kb/c/fact_identity modules/kb/c/fact_mutation
 KB_STORE_GRAPH_KIND_OBJS = $(foreach prefix,$(OBJDIR) $(OBJDIR)/kb $(OBJDIR)/server,\
@@ -775,7 +776,7 @@ KB_KB_STORE_HOST_ADAPTER_OBJS = $(KB_STORE_HOST_ADAPTER_SRCS:%.c=$(OBJDIR)/kb/%.
 SERVER_KB_STORE_OBJS = $(KB_STORE_SRCS:%.c=$(OBJDIR)/server/%.o)
 SERVER_KB_STORE_PG_OBJS = $(KB_STORE_PG_SRCS:%.c=$(OBJDIR)/server/%.o) $(POSTGRES_CLIENT_OBJS)
 KB_DATA_SRCS = code_index/code_match.c rel_types.c \
-               index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
+               code_index/index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
                modules/learning/dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c shared/integrity_gate.c runtime/session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/intelligence/kb_neardup.c lib/sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/intelligence/kb_calibrate.c kb/intelligence/kb_features.c kb/intelligence/kb_ranker.c kb/intelligence/kb_ranker_fit.c kb/intelligence/kb_detect.c kb/intelligence/kb_reasoning.c kb/intelligence/kb_bandit.c kb/roadmap.c kb/intelligence/kb_mdl.c
 KB_DATA_SRCS += shared/integrity_ingress.c
 KB_DATA_OBJS = $(KB_DATA_SRCS:%.c=$(OBJDIR)/kb/%.o)
@@ -2470,55 +2471,7 @@ print-fuzz-targets:
 
 $(FUZZ_TARGETS): $(CORE_CODEC_LIB) | $(CORE_CONNECTION_LIB)
 
-$(OBJDIR)/tests/fuzz_extractors.o: tests/fuzz_extractors.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_json_parse.o: tests/fuzz_json_parse.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_message_frame.o: tests/fuzz_message_frame.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_acl_parse.o: tests/fuzz_acl_parse.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_workload_wire.o: tests/fuzz_kb_workload_wire.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_server_mgmt_token.o: tests/fuzz_server_mgmt_token.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_mgmt_token.o: tests/fuzz_kb_mgmt_token.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_mgmt_token_authority_ipc.o: tests/fuzz_kb_mgmt_token_authority_ipc.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_mgmt_jwks_publication.o: tests/fuzz_kb_mgmt_jwks_publication.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_mgmt_checkpoint.o: tests/fuzz_kb_mgmt_checkpoint.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_kb_management_action.o: tests/fuzz_kb_management_action.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_server_mgmt_action.o: tests/fuzz_server_mgmt_action.c
-	@mkdir -p $(OBJDIR)/tests
-	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
-
-$(OBJDIR)/tests/fuzz_server_mgmt_read_config.o: tests/fuzz_server_mgmt_read_config.c
+$(OBJDIR)/tests/fuzz_%.o: tests/fuzz_%.c
 	@mkdir -p $(OBJDIR)/tests
 	$(CC) -c $(C_FLAGS) -DFUZZ_STANDALONE -o $@ $<
 
