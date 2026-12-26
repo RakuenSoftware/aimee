@@ -57,7 +57,7 @@ def main() -> int:
 
     native_boundaries = {
         ROOT / "src" / "cli" / "cmd_profile.c": ("aimee.yaml", "fopen("),
-        ROOT / "src" / "server" / "toolset.c": ("yaml_parse(", '#include "yaml.h"'),
+        ROOT / "src" / "runtime" / "toolset.c": ("yaml_parse(", '#include "yaml.h"'),
     }
     for path, tokens in native_boundaries.items():
         text = path.read_text(encoding="utf-8")
