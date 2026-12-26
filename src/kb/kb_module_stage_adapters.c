@@ -40,9 +40,8 @@
 #include <string.h>
 #include <time.h>
 
-#define KB_MODULE_STAGE_DEADLINE_NS       (500ULL * 1000000ULL)
-#define KB_MODULE_EMBED_DEADLINE_NS       (25ULL * 1000000000ULL)
-#define KB_MODULE_MEMORY_DATA_DEADLINE_NS (5ULL * 1000000000ULL)
+#define KB_MODULE_STAGE_DEADLINE_NS (500ULL * 1000000ULL)
+#define KB_MODULE_EMBED_DEADLINE_NS (25ULL * 1000000000ULL)
 
 static atomic_uint_fast64_t next_trace = 1;
 
@@ -209,35 +208,6 @@ static int score_mdl(const char *candidate, const char *evidence, double *l_cand
    return 0;
 }
 
-cJSON *kb_module_memory_data(const cJSON *request_json)
-{
-   if (!request_json)
-      return NULL;
-   char *request = cJSON_PrintUnformatted(request_json);
-   size_t request_len = request ? strlen(request) : 0;
-   uint8_t *response = calloc(OURO_MODULE_MESSAGE_MAX_BODY + 1u, 1u);
-   uint32_t response_len = 0;
-   cJSON *root = NULL;
-   const cJSON *operation = cJSON_GetObjectItemCaseSensitive(request_json, "operation");
-   uint64_t budget =
-       cJSON_IsString(operation) && strcmp(operation->valuestring, "reset-derived") == 0
-           ? 120ULL * 1000000000ULL
-           : KB_MODULE_MEMORY_DATA_DEADLINE_NS;
-   const char *backend = config_memory_backend_current();
-   if (backend && backend[0] && strcmp(backend, "native") != 0 &&
-       strcmp(backend, "aimee-native") != 0)
-      budget = 120ULL * 1000000000ULL;
-   if (request && request_len > 0 && request_len <= OURO_MODULE_MESSAGE_MAX_BODY &&
-       request_len <= UINT32_MAX && response &&
-       call_module_with_budget(AIMEE_MEMORY_EVENT_DATA, AIMEE_MEMORY_STAGE_DATA, request,
-                               (uint32_t)request_len, response, OURO_MODULE_MESSAGE_MAX_BODY,
-                               &response_len, budget) == 0)
-      root = cJSON_ParseWithLength((const char *)response, response_len);
-   free(request);
-   free(response);
-   return root;
-}
-
 static int json_optional_flag(const cJSON *root, const char *name, int *value)
 {
    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, name);
@@ -366,5 +336,3 @@ void kb_module_stage_adapters_configure(void)
    kb_route_acl_register_authorization_provider(control_web_authorize);
    learning_router_register_signal_classifier(learning_classify);
 }
-
-/* Called only by the existing authenticated erasure coordinator. */

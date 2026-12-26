@@ -2,7 +2,7 @@
  * session's hidden checkout; model context still enters through shared ingress. */
 #include "cli_client.h"
 #include "cli_session_start.h"
-#include "../session_degraded_notice.h"
+#include "session_degraded_notice.h"
 #include "client_config.h"
 #include "cJSON.h"
 #include "client_session_worktree.h" /* client_session_id_publish */

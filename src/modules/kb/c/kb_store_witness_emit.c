@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include "lib/endian_codec.h"
 #include <string.h>
 
 #include "kb_store_internal.h" /* kb_store_conn */
@@ -28,11 +29,7 @@ typedef struct
    int64_t head_seq;
 } pending_t;
 
-static void put_u64(uint8_t *p, uint64_t v)
-{
-   for (unsigned i = 0; i < 8; i++)
-      p[i] = (uint8_t)(v >> (56U - 8U * i));
-}
+#define put_u64 aimee_put_be64
 
 /* Copy a fixed-width bytea out of the current row. The blob cache holds ONE blob
  * per statement and frees the previous on the next call, so every value must be

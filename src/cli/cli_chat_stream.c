@@ -33,6 +33,7 @@ typedef struct
    aimee_request_t conversation;
    char **message_ids;
    unsigned char *message_final;
+   int message_cap;
 } subscriber_t;
 
 static int retain_message(subscriber_t *s, const char *id, const aimee_message_t *message,
@@ -49,21 +50,28 @@ static int retain_message(subscriber_t *s, const char *id, const aimee_message_t
    {
       if (index >= AIMEE_IR_MAX_BLOCKS)
          goto failed;
-      aimee_message_t *messages =
-          realloc(s->conversation.messages, (size_t)(index + 1) * sizeof *messages);
-      if (!messages)
-         goto failed;
-      s->conversation.messages = messages;
-      char **ids = realloc(s->message_ids, (size_t)(index + 1) * sizeof *ids);
-      if (!ids)
-         goto failed;
-      s->message_ids = ids;
-      unsigned char *complete = realloc(s->message_final, (size_t)index + 1);
-      if (!complete)
-         goto failed;
-      s->message_final = complete;
-      ids[index] = strdup(id);
-      if (!ids[index])
+      if (index >= s->message_cap)
+      {
+         int ncap = s->message_cap ? s->message_cap * 2 : 8;
+         if (ncap > AIMEE_IR_MAX_BLOCKS)
+            ncap = AIMEE_IR_MAX_BLOCKS;
+         aimee_message_t *messages =
+             realloc(s->conversation.messages, (size_t)ncap * sizeof *messages);
+         if (!messages)
+            goto failed;
+         s->conversation.messages = messages;
+         char **ids = realloc(s->message_ids, (size_t)ncap * sizeof *ids);
+         if (!ids)
+            goto failed;
+         s->message_ids = ids;
+         unsigned char *complete = realloc(s->message_final, (size_t)ncap);
+         if (!complete)
+            goto failed;
+         s->message_final = complete;
+         s->message_cap = ncap;
+      }
+      s->message_ids[index] = strdup(id);
+      if (!s->message_ids[index])
          goto failed;
       s->conversation.n_messages++;
    }

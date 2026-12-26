@@ -3,6 +3,7 @@
 
 #include <aimee/egress/module_api.h>
 
+#include "lib/endian_codec.h"
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -105,16 +106,12 @@ static char *b64_encode(const unsigned char *input, size_t len)
 
 static void put_u32be(unsigned char *out, uint32_t value)
 {
-   out[0] = (unsigned char)(value >> 24);
-   out[1] = (unsigned char)(value >> 16);
-   out[2] = (unsigned char)(value >> 8);
-   out[3] = (unsigned char)value;
+   aimee_put_be32(out, value);
 }
 
 static void put_u64be(unsigned char *out, uint64_t value)
 {
-   for (unsigned i = 0; i < 8; i++)
-      out[i] = (unsigned char)(value >> (56 - 8 * i));
+   aimee_put_be64(out, value);
 }
 
 static int aad_build(const char *operation, const char *resource, int64_t expires_at,

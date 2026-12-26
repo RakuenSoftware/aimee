@@ -1723,8 +1723,12 @@ static cJSON *dashboard_audit_page(int offset, int limit, int *total)
    }
    int n = cJSON_GetArraySize(all);
    *total = n;
-   for (int i = n - 1 - offset; i >= 0 && cJSON_GetArraySize(out) < limit; i--)
+   int emitted = 0;
+   for (int i = n - 1 - offset; i >= 0 && emitted < limit; i--)
+   {
       cJSON_AddItemToArray(out, cJSON_DetachItemFromArray(all, i));
+      emitted++;
+   }
    cJSON_Delete(all);
    return out;
 }

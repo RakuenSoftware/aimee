@@ -194,7 +194,7 @@ static char g_git_repo_root_value[MAX_PATH_LEN];
  * `worktree.gc` and the auto-GC pass in hooks.session_start. The dispatch
  * test exercises method routing only; pretend every cwd is outside a git
  * repo by default so the GC paths short-circuit. */
-#include "../worktree_gc.h"
+#include "worktree_gc.h"
 #include "support/config_test_setters.h"
 int git_repo_root(const char *dir, char *out, size_t cap)
 {

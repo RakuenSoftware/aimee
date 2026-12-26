@@ -18,7 +18,6 @@
 #include "commands.h"
 #include "owned_feature.h"
 AIMEE_OWNED_GUARD_CONTRACT_V1(aimee_owned_management_legacy_guard_contract_v1);
-#include "../cmd_review.h"
 #include "../db1_client/db1.h"
 #include "working_profile.h"
 #include "cJSON.h"

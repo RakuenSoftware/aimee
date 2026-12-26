@@ -1593,10 +1593,11 @@ cJSON *code_local_index_calls(const code_local_index_t *x, const char *symbol, i
    cJSON *hits = cJSON_AddArrayToObject(out, "hits");
    if (!symbol || !symbol[0])
       return out;
-   for (uint32_t i = 0; i < x->nfiles && cJSON_GetArraySize(hits) < max; i++)
+   int nhits = 0;
+   for (uint32_t i = 0; i < x->nfiles && nhits < max; i++)
    {
       const lci_file_t *f = &x->files[i];
-      for (uint32_t k = 0; k < f->ncalls && cJSON_GetArraySize(hits) < max; k++)
+      for (uint32_t k = 0; k < f->ncalls && nhits < max; k++)
       {
          const char *caller = str_of(x, f->calls[k].caller);
          const char *callee = str_of(x, f->calls[k].callee);
@@ -1608,6 +1609,7 @@ cJSON *code_local_index_calls(const code_local_index_t *x, const char *symbol, i
          cJSON_AddStringToObject(h, callees ? "callee" : "caller", callees ? callee : caller);
          cJSON_AddNumberToObject(h, "line", f->calls[k].line);
          cJSON_AddItemToArray(hits, h);
+         nhits++;
       }
    }
    return out;

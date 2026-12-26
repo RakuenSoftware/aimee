@@ -4,9 +4,7 @@
 #include <stdio.h>
 #include "aimee.h"
 
-/* Subcommand dispatch table entry. Handlers receive the app context only.
- * If a subcommand needs DB1, it calls db1_init(cfg.db1_path) directly; the
- * dispatch layer does not own a DB connection. */
+/* Subcommand dispatch table entry. Handlers receive the app context only. */
 typedef struct
 {
    const char *name;
@@ -16,14 +14,6 @@ typedef struct
 
 /* Look up and call a subcommand handler. Returns 0 on match, -1 if not found. */
 int subcmd_dispatch(const subcmd_t *table, const char *name, app_ctx_t *ctx, int argc, char **argv);
-
-/* Print subcommand usage for a parent command. */
-void subcmd_usage(const char *parent, const subcmd_t *table);
-
-/* Load config and open DB1, aborting with `errmsg` on failure. Replaces the
- * repeated legacy_config_record + legacy_config_read + db1_init + fatal prolog in command handlers
- * that only need DB1 (not other config fields). */
-void cmd_require_db1(const char *errmsg);
 
 /* Advisory session lifecycle hook; server-owned implementation. */
 void ensure_mcp_json(const char *dir);
@@ -51,32 +41,9 @@ int write_aimee_rules_file(const char *dir, const stack_info_t *stacks, int coun
 
 /* cli_workspace_serve.c: client-side detached-workspace runner serve loop. */
 int cmd_workspace_serve(const char *workspace_id);
-/* cmd_ensemble.c — multi-agent ensemble sessions (canonical `ensemble` verb;
- * the same session_subcmd_* handlers stay reachable under `session` as aliases) */
-void cmd_ensemble(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_ensemble_subcmds(void);
-void session_subcmd_start(app_ctx_t *ctx, int argc, char **argv);
-void session_subcmd_status(app_ctx_t *ctx, int argc, char **argv);
-void session_subcmd_pause(app_ctx_t *ctx, int argc, char **argv);
-void session_subcmd_advance(app_ctx_t *ctx, int argc, char **argv);
-void cmd_slop(app_ctx_t *ctx, int argc, char **argv);
 
 /* cmd_index.c */
 void cmd_index(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_graph.c */
-void cmd_graph(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_rules.c */
-void cmd_rules(app_ctx_t *ctx, int argc, char **argv);
-/* cmd_roadmap.c */
-void cmd_roadmap(app_ctx_t *ctx, int argc, char **argv);
-/* cmd_auto.c */
-void cmd_auto(app_ctx_t *ctx, int argc, char **argv);
-void cmd_learning(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_dogfood.c */
-void cmd_dogfood(app_ctx_t *ctx, int argc, char **argv);
 
 /* JSON accessors reused by MCP and dashboard surfaces. Caller owns
  * the returned cJSON object and must cJSON_Delete() it. */
@@ -91,16 +58,6 @@ struct cJSON *identity_diff_report(struct cJSON *snap_a, struct cJSON *snap_b,
 /* Pure snapshot builder; caller owns the returned cJSON. */
 struct cJSON *identity_snapshot_build(void);
 
-/* cmd_diagnose.c */
-void cmd_diagnose(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_guardrails.c */
-void cmd_guardrails(app_ctx_t *ctx, int argc, char **argv);
-
-void cmd_feedback_raw(app_ctx_t *ctx, int argc, char **argv);
-void cmd_feedback_plus(app_ctx_t *ctx, int argc, char **argv);
-void cmd_feedback_minus(app_ctx_t *ctx, int argc, char **argv);
-
 /* cmd_hooks.c */
 void cmd_hooks(app_ctx_t *ctx, int argc, char **argv);
 /* Shared body of session-start. CLI uses stdin/stdout; server RPC reads the
@@ -112,99 +69,8 @@ void session_start_emit(app_ctx_t *ctx, const char *hook_input, FILE *out);
  * of session_start_emit's worktree/state/reindex work. */
 void session_brief_emit(FILE *out);
 
-/* cmd_agent.c */
-void cmd_agent(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_agent_delegate.c */
-void cmd_delegate(app_ctx_t *ctx, int argc, char **argv);
-void cmd_delegate_status(app_ctx_t *ctx, int argc, char **argv);
-void cmd_verify(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_agent_trace.c */
-void cmd_dispatch(app_ctx_t *ctx, int argc, char **argv);
-void cmd_queue(app_ctx_t *ctx, int argc, char **argv);
-void cmd_context(app_ctx_t *ctx, int argc, char **argv);
-void cmd_manifest(app_ctx_t *ctx, int argc, char **argv);
-void cmd_trace(app_ctx_t *ctx, int argc, char **argv);
-void cmd_trajectory(app_ctx_t *ctx, int argc, char **argv);
-void cmd_jobs(app_ctx_t *ctx, int argc, char **argv);
-void cmd_plans(app_ctx_t *ctx, int argc, char **argv);
-/* cmd_eval removed: the benchmark suites moved to the benchmarks module
- * (aimee-server --eval). The thin client's `eval run` / `eval results` are
- * unaffected -- they marshal to the server's eval.run / eval.results RPC via
- * cli_v1_routes_b.c, not through this table. */
-
-/* cmd_sweep.c — `aimee sweep [project]`: server-side deepening sweep (analysis-only) */
-void cmd_sweep(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_job.c */
-void cmd_job(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_job_subcmds(void);
-
-/* cmd_cancel.c */
-void cmd_cancel(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_cancel_subcmds(void);
-
-/* cmd_rewind.c */
-void cmd_rewind(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_roles.c */
-void cmd_roles(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_toolset.c */
-void cmd_toolset(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_skill.c */
-void cmd_skill(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_skill_subcmds(void);
-
-/* cmd_mcp.c */
-void cmd_mcp(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_mcp_subcmds(void);
-
-/* cmd_autopilot.c */
-void cmd_autopilot(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_autopilot_subcmds(void);
-
-/* cmd_kb.c */
-void cmd_kb(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_kb_subcmds(void);
-
-/* cmd_trigger.c */
-void cmd_trigger(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_trigger_subcmds(void);
-
-/* cmd_provider.c */
-void cmd_provider(app_ctx_t *ctx, int argc, char **argv);
-void cmd_model(app_ctx_t *ctx, int argc, char **argv);
-
-/* cmd_aux.c */
-void cmd_aux(app_ctx_t *ctx, int argc, char **argv);
-void cmd_audit(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_aux_subcmds(void);
-
-/* Platform gateway command. */
-void cmd_gateway(app_ctx_t *ctx, int argc, char **argv);
-
 /* describe_read: read project description file. Caller owns returned string (or NULL). */
 char *describe_read(const char *project_name);
-
-/* cmd_wm.c */
-void cmd_wm(app_ctx_t *ctx, int argc, char **argv);
-const subcmd_t *get_wm_subcmds(void);
-
-/* cmd_table.c: help command */
-void cmd_help(app_ctx_t *ctx, int argc, char **argv);
-int command_is_alias(const char *name);
-int command_is_hidden_default(const char *name);
-void print_commands_for_tier(cmd_tier_t tier);
-
-/* Subtable accessors for the help system */
-const subcmd_t *get_agent_subcmds(void);
-const subcmd_t *get_index_subcmds(void);
-
-/* cmd_wiki.c */
-void cmd_wiki(app_ctx_t *ctx, int argc, char **argv);
 
 /* Command table (defined in cmd_table.c) */
 extern const command_t commands[];

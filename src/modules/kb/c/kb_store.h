@@ -32,7 +32,7 @@ extern "C"
    void kb_store_lease_begin_at(const char *site);
 #define KB_STORE_LEASE_STRINGIFY_(x) #x
 #define KB_STORE_LEASE_SITE_(f, l)   f ":" KB_STORE_LEASE_STRINGIFY_(l)
-#define kb_store_lease_begin()       kb_store_lease_begin_at(KB_STORE_LEASE_SITE_(__FILE__, __LINE__))
+#define kb_store_lease_begin() kb_store_lease_begin_at(KB_STORE_LEASE_SITE_(__FILE__, __LINE__))
    void kb_store_lease_end(void);
    void kb_store_lease_release_idle(void);
 
@@ -62,7 +62,6 @@ extern "C"
 #include "curiosity.h"
 #include "decision_log.h"
 #include "entity_edges.h"
-#include "entity_profiles.h"
 /* epistemic_directives.h is intentionally NOT in the umbrella — it
  * forward-references memory_directive_t which lives in headers/memory.h.
  * The orchestrator (memory_directives.c) includes it directly. */

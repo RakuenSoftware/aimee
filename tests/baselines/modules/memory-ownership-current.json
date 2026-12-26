@@ -1881,13 +1881,10 @@
     "src/kb/kb_module_stage_adapters.c": {
       "disposition": "host-transport",
       "symbols": [
-        "AIMEE_MEMORY_EVENT_DATA",
         "AIMEE_MEMORY_EVENT_EMBED",
-        "AIMEE_MEMORY_STAGE_DATA",
-        "AIMEE_MEMORY_STAGE_EMBED",
-        "kb_module_memory_data"
+        "AIMEE_MEMORY_STAGE_EMBED"
       ],
-      "sha256": "c30d2cfc7f47ef92280b35baaf99f8bee2e73d7b9fb6dd789e9e5d0be299be87",
+      "sha256": "bd18a552be827179b67d8b81b97ad3bb7a2d698f70a451f3e0920f029e8d3213",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
@@ -1964,50 +1961,6 @@
         }
       ],
       "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged."
-    },
-    "src/kb/kb_module_stage_adapters.h": {
-      "disposition": "host-transport",
-      "symbols": [
-        "kb_module_memory_data"
-      ],
-      "sha256": "3c80b075ccdf0888bf5dc0f24b7c675e76b40288b1639dd822c2746c61a8b954",
-      "evidence": [
-        "server-go/modules/memory/personal_versions_test.go",
-        "src/tests/test_module_json_call.c"
-      ],
-      "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "source_revisions": [
-        {
-          "disposition": "host-transport",
-          "symbols": [
-            "kb_module_memory_data",
-            "kb_module_memory_erase_subject",
-            "kb_module_memory_reset_derived"
-          ],
-          "sha256": "bc6456e7e9efadd539a478745d86fdefc551fa3df3a6500457d831484986ffca",
-          "evidence": [
-            "server-go/modules/memory/personal_versions_test.go",
-            "src/tests/test_module_json_call.c"
-          ],
-          "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active."
-        },
-        {
-          "disposition": "host-transport",
-          "symbols": [
-            "kb_module_memory_data",
-            "kb_module_memory_erase_subject",
-            "kb_module_memory_reset_derived"
-          ],
-          "sha256": "263b1b9462d254179c89283f19a3b4441d9cf8e094fae1a58e6212d6c3b8653c",
-          "evidence": [
-            "server-go/modules/memory/personal_versions_test.go",
-            "src/tests/test_module_json_call.c"
-          ],
-          "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced."
-        }
-      ],
-      "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced."
     },
     "src/kb/kb_service.c": {
       "disposition": "protocol-catalog",
@@ -3301,7 +3254,7 @@
         "kb_client_memory_audit_note",
         "memory_stats"
       ],
-      "sha256": "38a1d4c60a48e1be217560f86d894d099ea8dfb4e537d2940504717d72c88c86",
+      "sha256": "762f3388233cddc13cdf087b7a4f6152237b917189a91c30fdc1e011fc025648",
       "review": "2026-10-17: Verifies a separate restored historical audit archive instead of hardcoding RED for every recovery epoch. Memory request handlers, actor checks, custody symbols and Go ownership are unchanged. Evidence: C audit recovery/cache regressions and docs/validation/deployment-audit-index-recovery-2026-10-17.md. 2026-10-20: Reviewed the exact three primary get/set/clear handler changes: propagate durable owner-bound selection failures before acknowledgment. Memory handlers, symbols and Go ownership are unchanged. Independent boundary review and actual PostgreSQL/race tests cover owner isolation, metadata preservation, rollback and pool-reopen selection persistence. This source review is not production promotion approval. 2026-12-07: dashboard_local_memory_stats keeps memory's own error in the stats reply and logs each new reason once, instead of replacing every failure with a bare 'local memory statistics unavailable'. Request shape, symbols, actor checks and ownership are unchanged. 2026-12-07 (2): dashboard_local_memory_stats asks the personal runtime for the account's statistics through memory_stats_command (user-stats, the owner `aimee memory stats` uses) instead of the memory data stage, which has no stats operation and refused every poll as 'unsupported memory data operation'. server_module_memory_data is no longer called here. Actor checks and ownership are unchanged; the user-stats call carries the request's account context.",
       "source_revisions": [
         {
@@ -3598,7 +3551,7 @@
         "memory_stats",
         "server_module_memory_data"
       ],
-      "sha256": "4e9500b3171e08da02b6d08d3503161ebc9365f0ea81d805ddd52ad764714c00",
+      "sha256": "42f5532e27ba255685753833671f143fbca496944a6f74914509a97d5747c74d",
       "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
         {
