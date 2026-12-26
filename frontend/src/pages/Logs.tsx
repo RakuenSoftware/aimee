@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Badge, Button, Modal, EmptyState, DataTable } from '@rakuensoftware/smoothgui';
 import type { BadgeVariant, Column } from '@rakuensoftware/smoothgui';
 
@@ -76,30 +76,44 @@ export default function Logs() {
   const [actor, setActor] = useState('all');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<AuditRow | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const fetchReqRef = useRef(0);
 
   // Paginated fetch (most-recent first). offset=0 replaces; offset>0 appends the
   // next older page. The audit ledger can be very large, so it is never loaded in
   // one shot — the Logs page pulls pages of PAGE rows via "Load more".
   const fetchPage = useCallback(async (offset: number) => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const reqId = ++fetchReqRef.current;
     const setBusy = offset === 0 ? setLoading : setLoadingMore;
     setBusy(true);
     try {
-      const r = await fetch(`/api/audit?limit=${PAGE}&offset=${offset}`);
+      const r = await fetch(`/api/audit?limit=${PAGE}&offset=${offset}`, { signal: controller.signal });
       const d = r.status === 401 ? { data: [], total: 0 } : await r.json();
+      if (controller.signal.aborted || reqId !== fetchReqRef.current) return;
       const page: AuditRow[] = Array.isArray(d?.data) ? d.data : Array.isArray(d) ? d : [];
       setTotal(typeof d?.total === 'number' ? d.total : page.length);
       setRows(prev => (offset === 0 ? page : [...prev, ...page]));
     } catch {
+      if (controller.signal.aborted || reqId !== fetchReqRef.current) return;
       if (offset === 0) { setRows([]); setTotal(0); }
     } finally {
-      setBusy(false);
+      if (reqId === fetchReqRef.current) setBusy(false);
     }
   }, []);
 
   const load = useCallback(() => fetchPage(0), [fetchPage]);
   const loadMore = useCallback(() => fetchPage(rows.length), [fetchPage, rows.length]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      ++fetchReqRef.current;
+      fetchAbortRef.current?.abort();
+    };
+  }, [load]);
 
   const filtered = useMemo(() => {
     const qLower = q.toLowerCase();
@@ -137,15 +151,16 @@ export default function Logs() {
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <input
+            aria-label="Filter tool"
             value={q}
             onChange={e => setQ(e.target.value)}
             placeholder="filter tool…"
             style={{ ...selectStyle, width: 120 }}
           />
-          <select value={verdict} onChange={e => setVerdict(e.target.value)} style={selectStyle} title="Filter rows to a single guardrail verdict.">
+          <select aria-label="Filter verdict" value={verdict} onChange={e => setVerdict(e.target.value)} style={selectStyle} title="Filter rows to a single guardrail verdict.">
             {['all', 'allow', 'block', 'rewrite', 'approval_required'].map(v => <option key={v} value={v}>{v}</option>)}
           </select>
-          <select value={actor} onChange={e => setActor(e.target.value)} style={selectStyle} title="Filter rows by actor (primary agent or delegate).">
+          <select aria-label="Filter actor" value={actor} onChange={e => setActor(e.target.value)} style={selectStyle} title="Filter rows by actor (primary agent or delegate).">
             {['all', 'primary', 'delegate'].map(a => <option key={a} value={a}>{a}</option>)}
           </select>
           <Button size="sm" onClick={load} title="Reload the newest page of audit rows.">Refresh</Button>

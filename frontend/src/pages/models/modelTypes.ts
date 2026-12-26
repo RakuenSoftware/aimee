@@ -75,7 +75,7 @@ export async function postArgs<T>(url: string, args: string[]): Promise<T> {
   return (await apiPostJson<T>(url, { args })).data;
 }
 
-export const btn: React.CSSProperties = {
+const btn: React.CSSProperties = {
   fontSize: 13,
   padding: "4px 10px",
   border: "1px solid var(--sg-border-medium)",

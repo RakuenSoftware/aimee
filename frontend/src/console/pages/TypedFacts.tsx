@@ -141,25 +141,42 @@ export default function TypedFacts() {
   const [eraseObject, setEraseObject] = useState("");
   const [erasurePreview, setErasurePreview] = useState<ErasureImpact | null>(null);
   const [previewedSelector, setPreviewedSelector] = useState("");
+  const erasurePreviewRequest = useRef(0);
+  const invalidateErasurePreview = () => {
+    ++erasurePreviewRequest.current;
+    setErasurePreview(null);
+    setBusy((current) => current === "erasure:preview" ? "" : current);
+  };
   const [mergeFrom, setMergeFrom] = useState("");
   const [mergeInto, setMergeInto] = useState("");
   const [review, setReview] = useState<ReviewList>({ items: [], changeset_head: "" });
   const [selectedReview, setSelectedReview] = useState("");
+  const refreshReqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const activeEntities = useMemo(
+    () => (data?.entities ?? []).filter((entity) => entity.status === "active"),
+    [data?.entities],
+  );
 
   const refresh = useCallback(() => {
+    const reqId = ++refreshReqRef.current;
     apiGet<TypedFacts>("/v1/console/typed_facts")
       .then((d) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
         setData(d);
         setThreshold(d.config?.promote_threshold ?? 3);
         setErr("");
         setLoaded(true);
       })
       .catch((e) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
         setErr(`Failed to load typed facts: ${e}`);
         setLoaded(true);
       });
     apiSend<ReviewList>("POST", "/v1/console/evidence", { action: "review.list", limit: 100 })
       .then((d) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
         setReview(d);
         setSelectedReview((selected) =>
           selected && d.items.some((item) => item.item_id === selected)
@@ -167,12 +184,21 @@ export default function TypedFacts() {
             : (d.items[0]?.item_id ?? ""),
         );
       })
-      .catch((e) => setErr((old) => old || `Failed to load review workbench: ${e}`));
+      .catch((e) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
+        setErr((old) => old || `Failed to load review workbench: ${e}`);
+      });
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     refresh();
-    return () => { ++commitPreviewRequest.current; };
+    return () => {
+      mountedRef.current = false;
+      ++refreshReqRef.current;
+      ++commitPreviewRequest.current;
+      ++erasurePreviewRequest.current;
+    };
   }, [refresh]);
 
   const patchConfig = async (patch: Record<string, boolean | number>, msg: string) => {
@@ -302,23 +328,27 @@ export default function TypedFacts() {
   const erasureSelector = () => [eraseSubject, eraseRelation, eraseObject].map((v) => v.trim()).join("\n");
   const runErasure = async (action: "preview" | "erase") => {
     if (action === "erase" && !window.confirm("Permanently erase the previewed evidence?")) return;
+    const reqId = action === "preview" ? ++erasurePreviewRequest.current : erasurePreviewRequest.current;
+    const selector = erasureSelector();
     setBusy(`erasure:${action}`);
     try {
       const result = await apiSend<ErasureImpact>("POST", "/v1/console/typed_facts/erasure", {
         action, subject: eraseSubject.trim(), relation: eraseRelation.trim(), object: eraseObject.trim(),
       });
       if (action === "preview") {
+        if (reqId !== erasurePreviewRequest.current) return;
         setErasurePreview(result);
-        setPreviewedSelector(erasureSelector());
+        setPreviewedSelector(selector);
       } else {
         setErasurePreview(null);
         setNotice("Evidence permanently erased; the content-free receipt remains");
         refresh();
       }
     } catch (e) {
+      if (action === "preview" && reqId !== erasurePreviewRequest.current) return;
       setErr(`Erasure ${action} failed: ${e}`);
     } finally {
-      setBusy("");
+      if (action !== "preview" || reqId === erasurePreviewRequest.current) setBusy("");
     }
   };
 
@@ -627,7 +657,7 @@ export default function TypedFacts() {
             <select aria-label="Duplicate entity" value={mergeFrom}
               onChange={(e) => setMergeFrom(e.target.value)} style={{ ...textStyle, width: "100%", marginTop: 3 }}>
               <option value="">select duplicate…</option>
-              {(data?.entities ?? []).filter((entity) => entity.status === "active").map((entity) => (
+              {activeEntities.map((entity) => (
                 <option key={entity.canonical_id} value={entity.canonical_id} disabled={String(entity.canonical_id) === mergeInto}>
                   {entity.name || `(unnamed ${entity.canonical_id})`} · #{entity.canonical_id}
                 </option>
@@ -639,7 +669,7 @@ export default function TypedFacts() {
             <select aria-label="Canonical entity" value={mergeInto}
               onChange={(e) => setMergeInto(e.target.value)} style={{ ...textStyle, width: "100%", marginTop: 3 }}>
               <option value="">select canonical…</option>
-              {(data?.entities ?? []).filter((entity) => entity.status === "active").map((entity) => (
+              {activeEntities.map((entity) => (
                 <option key={entity.canonical_id} value={entity.canonical_id} disabled={String(entity.canonical_id) === mergeFrom}>
                   {entity.name || `(unnamed ${entity.canonical_id})`} · #{entity.canonical_id}
                 </option>
@@ -696,11 +726,11 @@ export default function TypedFacts() {
         <div style={{ padding: 12, display: "grid", gap: 8 }}>
           <div style={helpStyle}>Use reversible invalidation for corrections. This operator-only workflow permanently removes matching assertions and evidence.</div>
           <input aria-label="Erasure subject" placeholder="subject (required)" value={eraseSubject}
-            onChange={(e) => { setEraseSubject(e.target.value); setErasurePreview(null); }} style={textStyle} />
+            onChange={(e) => { setEraseSubject(e.target.value); invalidateErasurePreview(); }} style={textStyle} />
           <input aria-label="Erasure relation" placeholder="relation (optional)" value={eraseRelation}
-            onChange={(e) => { setEraseRelation(e.target.value); setErasurePreview(null); }} style={textStyle} />
+            onChange={(e) => { setEraseRelation(e.target.value); invalidateErasurePreview(); }} style={textStyle} />
           <input aria-label="Erasure object" placeholder="object (optional)" value={eraseObject}
-            onChange={(e) => { setEraseObject(e.target.value); setErasurePreview(null); }} style={textStyle} />
+            onChange={(e) => { setEraseObject(e.target.value); invalidateErasurePreview(); }} style={textStyle} />
           <div style={{ display: "flex", gap: 6 }}>
             <button disabled={!!busy || !eraseSubject.trim()} onClick={() => runErasure("preview")} style={plainBtn}>preview impact</button>
             <button disabled={!!busy || !erasurePreview || previewedSelector !== erasureSelector()}

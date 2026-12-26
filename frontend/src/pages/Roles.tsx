@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
 import { isValidIdentifier } from "../shared/format";
+import { fieldLabel as lbl, fieldTextarea as ta } from "../shared/formStyles";
 
 /* Roles page: edit the shared ROLE vocabulary — each role's name, what it does
  * (the delegate system-prompt template), and its per-role turn cap (max_turns,
@@ -9,16 +10,6 @@ import { isValidIdentifier } from "../shared/format";
  * matched on. Split out of the Personas tab so the turn cap reads as a role
  * setting, never a persona one — personas never carry a turn limit. */
 
-const lbl: React.CSSProperties = { fontSize: 12, color: "var(--sg-text-secondary)", display: "block", marginBottom: 2 };
-const ta: React.CSSProperties = {
-  width: "100%",
-  fontFamily: "ui-monospace, monospace",
-  fontSize: 12,
-  padding: 6,
-  borderRadius: 6,
-  border: "1px solid var(--sg-border-medium)",
-  boxSizing: "border-box",
-};
 const nameOk = (s: string) => isValidIdentifier(s);
 
 /* Upsert `max_turns` into a role template's YAML frontmatter so the dedicated
@@ -44,23 +35,37 @@ export default function Roles() {
   const [roleSel, setRoleSel] = useState<string | null>(null);
   const [roleBody, setRoleBody] = useState("");
   const [roleMaxTurns, setRoleMaxTurns] = useState<number>(-1); // -1 = infinite
+  const mountedRef = useRef(true);
+  const openReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++openReqRef.current;
+    };
+  }, []);
 
   const refreshRoles = useCallback(() => {
     getJSON<{ role_templates?: string[] }>("/api/roles")
-      .then((d) => setRoles((d.role_templates || []).slice().sort()))
-      .catch(() => setRoles([]));
+      .then((d) => { if (mountedRef.current) setRoles((d.role_templates || []).slice().sort()); })
+      .catch(() => { if (mountedRef.current) setRoles([]); });
   }, []);
 
   const openRole = useCallback((name: string) => {
+    const reqId = ++openReqRef.current;
     setRoleSel(name);
     setRoleBody("");
     setRoleMaxTurns(-1);
     getJSON<{ content?: string; max_turns?: number }>(`/api/roles/${encodeURIComponent(name)}`)
       .then((d) => {
+        if (!mountedRef.current || reqId !== openReqRef.current) return;
         setRoleBody(d.content || "");
         setRoleMaxTurns(typeof d.max_turns === "number" ? d.max_turns : -1);
       })
-      .catch(() => setRoleBody(""));
+      .catch(() => {
+        if (mountedRef.current && reqId === openReqRef.current) setRoleBody("");
+      });
   }, []);
 
   const saveRole = async () => {

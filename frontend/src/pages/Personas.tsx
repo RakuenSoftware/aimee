@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Panel, Badge, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
 import { isValidIdentifier } from "../shared/format";
+import { fieldLabel as lbl, fieldTextarea as ta } from "../shared/formStyles";
 
 /* Personas page: edit the PERSONA definitions (identity + the roles each persona
  * may use). Roles themselves — their bodies and per-role turn caps — live on the
@@ -26,16 +27,6 @@ interface PersonaDef {
   builtin?: boolean;
 }
 
-const lbl: React.CSSProperties = { fontSize: 12, color: "var(--sg-text-secondary)", display: "block", marginBottom: 2 };
-const ta: React.CSSProperties = {
-  width: "100%",
-  fontFamily: "ui-monospace, monospace",
-  fontSize: 12,
-  padding: 6,
-  borderRadius: 6,
-  border: "1px solid var(--sg-border-medium)",
-  boxSizing: "border-box",
-};
 const nameOk = (s: string) => isValidIdentifier(s);
 
 type Status = { kind: "ok" | "err"; msg: string } | null;
@@ -46,11 +37,21 @@ export default function Personas() {
   // Role names — read-only here, used only as routing chips. Roles are edited on
   // the Roles tab.
   const [roles, setRoles] = useState<string[]>([]);
+  const mountedRef = useRef(true);
+  const openReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++openReqRef.current;
+    };
+  }, []);
 
   const refreshRoles = useCallback(() => {
     getJSON<{ role_templates?: string[] }>("/api/roles")
-      .then((d) => setRoles((d.role_templates || []).slice().sort()))
-      .catch(() => setRoles([]));
+      .then((d) => { if (mountedRef.current) setRoles((d.role_templates || []).slice().sort()); })
+      .catch(() => { if (mountedRef.current) setRoles([]); });
   }, []);
 
   // ---- personas ----
@@ -59,14 +60,19 @@ export default function Personas() {
 
   const refreshPersonas = useCallback(() => {
     getJSON<{ personas?: PersonaInfo[] }>("/api/chat/personas")
-      .then((d) => setPersonas(d.personas || []))
-      .catch(() => setPersonas([]));
+      .then((d) => { if (mountedRef.current) setPersonas(d.personas || []); })
+      .catch(() => { if (mountedRef.current) setPersonas([]); });
   }, []);
 
   const openPersona = useCallback((name: string) => {
+    const reqId = ++openReqRef.current;
     getJSON<PersonaDef>(`/api/chat/personas/${encodeURIComponent(name)}`)
-      .then((d) => setForm({ ...d, name }))
-      .catch(() => setStatus({ kind: "err", msg: "could not load persona" }));
+      .then((d) => {
+        if (mountedRef.current && reqId === openReqRef.current) setForm({ ...d, name });
+      })
+      .catch(() => {
+        if (mountedRef.current && reqId === openReqRef.current) setStatus({ kind: "err", msg: "could not load persona" });
+      });
   }, []);
 
   const newPersona = () =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, InlineStatus, Switch } from "@rakuensoftware/smoothgui";
 import { apiGet, apiSend } from "../api";
 // Shared help text for the stage config keys. Data-only module (no components,
@@ -90,18 +90,33 @@ export default function Pipeline() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string>("");
   const [status, setStatus] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const [workerDrafts, setWorkerDrafts] = useState<Record<string, string>>({});
+  const refreshReqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++refreshReqRef.current;
+    };
+  }, []);
 
   const refresh = useCallback(() => {
+    const reqId = ++refreshReqRef.current;
     apiGet<{ stages?: Stage[]; presets?: Preset[]; config?: Record<string, Val> }>("/v1/console/pipeline")
       .then((d) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
         const c = d.config || {};
         const orderStr = typeof c.kb_curator_stage_order === "string" ? c.kb_curator_stage_order : "";
         setStages(applyOrder(d.stages || [], orderStr));
         setPresets(d.presets || []);
         setCfg(c);
+        setWorkerDrafts({});
         setLoaded(true);
       })
       .catch((e) => {
+        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
         setStatus({ kind: "err", msg: `Failed to load the pipeline: ${e}` });
         setLoaded(true);
       });
@@ -132,7 +147,9 @@ export default function Pipeline() {
     setBusy("");
     setCfg((prev) => {
       const next = { ...prev };
-      for (const s of targets) next[s.config_key as string] = on.has(s.config_key as string);
+      targets.forEach((s, i) => {
+        if (!errs[i]) next[s.config_key as string] = on.has(s.config_key as string);
+      });
       return next;
     });
     const failed = errs.filter(Boolean).length;
@@ -141,7 +158,8 @@ export default function Pipeline() {
         ? { kind: "err", msg: `preset "${p.name}" applied with ${failed} error(s)` }
         : { kind: "ok", msg: `preset "${p.name}" applied` },
     );
-  }, [stages]);
+    if (failed) refresh();
+  }, [stages, refresh]);
 
   // User presets are stored as a JSON array in the kb_curator_user_presets config
   // string; the GUI reads/edits it and persists it back (no bespoke op).
@@ -465,11 +483,26 @@ export default function Pipeline() {
             <input
               type="number"
               min={1}
-              value={workerCount(w.key)}
+              value={workerDrafts[w.key] ?? String(workerCount(w.key))}
               disabled={busy === w.key}
               onChange={(e) => {
-                const n = Math.max(1, Math.floor(Number(e.target.value) || 1));
-                setRuntimeKey(w.key, n, `${w.label.toLowerCase()} set to ${n}`);
+                setWorkerDrafts((prev) => ({ ...prev, [w.key]: e.target.value }));
+              }}
+              onBlur={() => {
+                const raw = workerDrafts[w.key];
+                if (raw === undefined) return;
+                const n = Math.max(1, Math.floor(Number(raw) || 1));
+                setWorkerDrafts((prev) => {
+                  const next = { ...prev };
+                  delete next[w.key];
+                  return next;
+                });
+                if (n !== workerCount(w.key)) {
+                  setRuntimeKey(w.key, n, `${w.label.toLowerCase()} set to ${n}`);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
               }}
               style={{ width: 64, fontSize: 13, padding: "3px 6px", borderRadius: 6, border: "1px solid var(--sg-border-medium)" }}
             />

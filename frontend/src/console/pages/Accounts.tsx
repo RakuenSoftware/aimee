@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiSend } from '../api';
 
 // S3 Accounts UI over the S2a backend: the issued-cert enrollment table with
@@ -102,10 +102,22 @@ function OidcEditor() {
   const [form, setForm] = useState({ issuer: '', audience: '', jwks_url: '', admin_claim: '', admin_values: '' });
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const mountedRef = useRef(true);
+  const reqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++reqRef.current;
+    };
+  }, []);
 
   const load = useCallback(async () => {
+    const reqId = ++reqRef.current;
     try {
       const c = await apiGet<OidcConfig>('/v1/config/oidc');
+      if (!mountedRef.current || reqId !== reqRef.current) return;
       setCfg(c);
       setForm({
         issuer: c.issuer,
@@ -116,7 +128,7 @@ function OidcEditor() {
       });
       setErr('');
     } catch (e) {
-      setErr(String(e));
+      if (mountedRef.current && reqId === reqRef.current) setErr(String(e));
     }
   }, []);
 
@@ -174,15 +186,27 @@ export default function Accounts() {
   // Track every in-flight revoke independently so concurrent revokes on
   // different rows don't clobber each other's disabled/busy state.
   const [busy, setBusy] = useState<Set<number>>(new Set());
+  const mountedRef = useRef(true);
+  const reqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++reqRef.current;
+    };
+  }, []);
 
   // apiGet/apiSend are stable module-level imports, so refresh has no reactive deps.
   const refresh = useCallback(async () => {
+    const reqId = ++reqRef.current;
     // Each table updates independently — one failing endpoint must not blank the
     // other's (already-good) data.
     const [e, s] = await Promise.allSettled([
       apiGet<{ enrollments: Enrollment[] }>('/v1/enrollments'),
       apiGet<{ scopes: ScopeRow[] }>('/v1/scopes'),
     ]);
+    if (!mountedRef.current || reqId !== reqRef.current) return;
     const errs: string[] = [];
     if (e.status === 'fulfilled') setEnrollments(e.value.enrollments ?? []);
     else errs.push(`enrollments: ${e.reason}`);

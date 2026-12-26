@@ -1,11 +1,13 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Panel, Button } from '@rakuensoftware/smoothgui';
 import ConnectHosts from '../setup/ConnectHosts';
 import OrgRepoPicker from '../components/OrgRepoPicker';
+import TitledModal from '../components/TitledModal';
 import { useSessions } from '../SessionContext';
-import { groupProjectsByOrg, parseOwnerOnly, repoAlreadyCloned, type CloneKbAnnotations, type GitProjectsResponse, type OwnerRef, type ProjectDetail, type ProjectDeleteResponse } from '../setup/ownerUrl';
+import { groupProjectsByOrg, parseOwnerOnly, type GitProjectsResponse, type OwnerRef, type ProjectDetail, type ProjectDeleteResponse } from '../setup/ownerUrl';
 import { notifySetupUpdated } from '../setup/setupState';
-import { cloneRepos, type CloneProgress } from '../setup/cloneRepos';
+import { useOrgRepoClone } from '../setup/useOrgRepoClone';
+import { fieldInput as input } from '../shared/formStyles';
 import { apiFetch as api } from '../api/client';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
@@ -34,19 +36,6 @@ const OP_HELP: Record<string, string> = {
   push: 'Push local commits to the remote.',
 };
 
-const input: React.CSSProperties = {
-  padding: '6px 8px', borderRadius: '4px', border: '1px solid var(--sg-border-medium)', fontSize: '13px',
-};
-const modalBackdrop: React.CSSProperties = {
-  position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(10,10,18,0.55)',
-  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
-};
-const modalCard: React.CSSProperties = {
-  width: 'min(560px, 100%)', maxHeight: '86vh', overflow: 'auto', background: 'var(--sg-surface)',
-  borderRadius: '12px', border: '1px solid var(--sg-border-medium)', boxShadow: '0 12px 40px rgba(0,0,0,0.3)',
-  padding: '20px 22px', fontFamily: 'system-ui', color: 'var(--sg-text)',
-};
-
 export default function Projects() {
   const { active } = useSessions();
   const [projects, setProjects] = useState<string[]>([]);
@@ -64,13 +53,6 @@ export default function Projects() {
   const [hosts, setHosts] = useState<string[]>([]);
   // The "Connect git account" modal — runs the shared wizard auth flow.
   const [connectOpen, setConnectOpen] = useState(false);
-  // Owner/org bulk-clone (URL parsed as an owner with no repo segment).
-  const [orgRef, setOrgRef] = useState<OwnerRef | null>(null);
-  const [orgRepos, setOrgRepos] = useState<{ name: string; clone_url: string; private?: boolean }[]>([]);
-  const [orgSelected, setOrgSelected] = useState<Record<string, boolean>>({});
-  const [orgProvider, setOrgProvider] = useState('');
-  const [orgResults, setOrgResults] = useState<({ name: string; ok: boolean; error?: string | null } & CloneKbAnnotations)[]>([]);
-  const [cloneProgress, setCloneProgress] = useState<CloneProgress | null>(null);
   // Post-clone notices (org placement, kb indexing) for the single-repo form.
   const [cloneNotes, setCloneNotes] = useState<string[]>([]);
   // Delete flow: the ref pending confirmation and the typed-ref gate. The
@@ -79,20 +61,32 @@ export default function Projects() {
   const [delRef, setDelRef] = useState('');
   const [delTyped, setDelTyped] = useState('');
   const [notice, setNotice] = useState('');
+  const mountedRef = useRef(true);
+  const projectsReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++projectsReqRef.current;
+    };
+  }, []);
 
   const loadHosts = useCallback(async () => {
     try {
       const r = await api('/api/git/credentials', { method: 'GET' });
       const d = await r.json();
-      if (r.ok) setHosts(d.hosts || []);
+      if (mountedRef.current && r.ok) setHosts(d.hosts || []);
     } catch { /* server unavailable — leave list empty */ }
   }, []);
 
   const loadProjects = useCallback(async (clearError = true) => {
+    const reqId = ++projectsReqRef.current;
     if (clearError) setErr('');
     try {
       const r = await api('/api/git/projects', { method: 'GET' });
       const d: GitProjectsResponse = await r.json();
+      if (!mountedRef.current || reqId !== projectsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'failed to list projects'); return; }
       const ps: string[] = d.projects || [];
       setProjects(ps);
@@ -100,22 +94,26 @@ export default function Projects() {
       setSelected(s => (s && ps.includes(s) ? s : ps[0] || ''));
       return d;
     } catch {
-      setErr('aimee-server unavailable');
+      if (mountedRef.current && reqId === projectsReqRef.current) setErr('aimee-server unavailable');
     }
   }, []);
+
+  const refreshProjectsSilent = useCallback(() => loadProjects(false), [loadProjects]);
+  const org = useOrgRepoClone({
+    projects,
+    details,
+    refreshProjects: refreshProjectsSilent,
+    onTokenSaved: loadHosts,
+  });
+  const anyBusy = busy || org.listing || org.cloning;
 
   useEffect(() => { loadProjects(); loadHosts(); }, [loadProjects, loadHosts]);
   useVisibilityInterval(() => {
     void loadProjects(false);
   }, 5000, { refreshOnFocus: true });
 
-  // Close the Connect-account modal on Escape (works regardless of focus).
-  useEffect(() => {
-    if (!connectOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setConnectOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [connectOpen]);
+  const ownerPreview = useMemo(() => parseOwnerOnly(url), [url]);
+  const orgGroups = useMemo(() => groupProjectsByOrg(projects, details), [projects, details]);
 
   async function removeCred(host: string) {
     setBusy(true); setErr('');
@@ -161,49 +159,18 @@ export default function Projects() {
 
   // Enumerate an owner/org's repositories (wizard parity: /api/git/org-repos).
   async function listOrgRepos(owner: OwnerRef) {
-    setBusy(true); setErr(''); setOutput(''); setOrgResults([]); setCloneNotes([]);
-    try {
-      // Save the token first (private/self-hosted org) so enumeration is authed.
-      if (token.trim()) {
-        await api('/api/git/credentials', {
-          method: 'POST',
-          body: JSON.stringify({ host: owner.host, token: token.trim() }),
-        }).catch(() => undefined);
-        setToken('');
-        await loadHosts();
-      }
-      const q = `host=${encodeURIComponent(owner.host)}&owner=${encodeURIComponent(owner.owner)}`;
-      const r = await api(`/api/git/org-repos?${q}`, { method: 'GET' });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || `could not list repositories (${r.status})`); setOrgRef(null); setOrgRepos([]); return; }
-      const list: { name: string; clone_url: string; private?: boolean }[] = d.repos || [];
-      setOrgRef(owner);
-      setOrgRepos(list);
-      setOrgProvider(d.provider || '');
-      // Default: select every repo not already cloned.
-      const sel: Record<string, boolean> = {};
-      for (const repo of list) sel[repo.name] = !repoAlreadyCloned(repo, owner.owner, projects, details);
-      setOrgSelected(sel);
-      if (list.length === 0) setErr('No repositories found for that owner.');
-    } catch { setErr('aimee-server unavailable'); } finally { setBusy(false); }
+    setErr(''); setOutput(''); setCloneNotes([]);
+    const tok = token.trim();
+    if (tok) setToken('');
+    const error = await org.listRepos(owner, tok);
+    if (error) setErr(error);
   }
 
   async function cloneOrgSelected() {
-    if (!orgRef) return;
-    const chosen = orgRepos.filter(r => orgSelected[r.name] && !repoAlreadyCloned(r, orgRef.owner, projects, details))
-      .map(r => ({ name: r.name, clone_url: r.clone_url }));
-    if (chosen.length === 0) { setErr('Select at least one repository.'); return; }
-    setBusy(true); setErr(''); setOrgResults([]);
-    try {
-      const error = await cloneRepos(orgRef, chosen, api,
-        (result) => setOrgResults((previous) => [...previous, result]), async () => {
-          const inventory = await loadProjects(false);
-          notifySetupUpdated();
-          return inventory;
-        }, { onProgress: setCloneProgress });
-      if (error) setErr(error);
-      else setUrl('');
-    } finally { setBusy(false); }
+    setErr('');
+    const error = await org.cloneSelected();
+    if (error) setErr(error);
+    else setUrl('');
   }
 
   function openDelete(ref: string) {
@@ -260,13 +227,13 @@ export default function Projects() {
             <input style={{ ...input, flex: 2, minWidth: '260px' }}
               placeholder="repo URL — or an owner/org (e.g. github.com/RakuenSoftware) to clone its repos"
               value={url} onChange={e => setUrl(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && url.trim() && !busy) connect(); }} />
+              onKeyDown={e => { if (e.key === 'Enter' && url.trim() && !anyBusy) connect(); }} />
             <input style={{ ...input, flex: 1, minWidth: '120px' }} placeholder="name (optional)"
               value={name} onChange={e => setName(e.target.value)} />
             <Button variant="primary" size="sm"
-              disabled={busy || !url.trim()} onClick={connect}
+              disabled={anyBusy || !url.trim()} onClick={connect}
               title="Clone the repository, or if you entered an owner/org URL, list its repositories to bulk-clone.">
-              {parseOwnerOnly(url) ? 'List repositories' : 'Clone'}
+              {ownerPreview ? 'List repositories' : 'Clone'}
             </Button>
           </div>
           <input style={{ ...input, width: '100%' }} type="password" autoComplete="off"
@@ -274,23 +241,22 @@ export default function Projects() {
             value={token} onChange={e => setToken(e.target.value)} />
 
           {/* Owner/org enumeration: pick the repos, bulk-clone as projects. */}
-          {orgRef && (
+          {org.orgRef && (
             <OrgRepoPicker
-              heading={`${orgRef.host}/${orgRef.owner}: ${orgRepos.length} repositor${orgRepos.length === 1 ? 'y' : 'ies'}${orgProvider ? ` · ${orgProvider}` : ''}`}
-              ownerName={orgRef.owner}
-              repos={orgRepos}
-              selected={orgSelected}
-              onToggleRepo={(repoName, checked) => setOrgSelected(p => ({ ...p, [repoName]: checked }))}
-              onSelectAll={() => setOrgSelected(Object.fromEntries(orgRepos.map(r =>
-                [r.name, !repoAlreadyCloned(r, orgRef.owner, projects, details)])))}
-              onSelectNone={() => setOrgSelected({})}
+              heading={`${org.orgRef.host}/${org.orgRef.owner}: ${org.repos.length} repositor${org.repos.length === 1 ? 'y' : 'ies'}${org.provider ? ` · ${org.provider}` : ''}`}
+              ownerName={org.orgRef.owner}
+              repos={org.repos}
+              selected={org.selected}
+              onToggleRepo={org.toggleRepo}
+              onSelectAll={() => org.selectAll(org.orgRef!.owner)}
+              onSelectNone={org.selectNone}
               projects={projects}
               details={details}
-              busy={busy}
+              busy={anyBusy}
               buttonSize="sm"
               onCloneSelected={cloneOrgSelected}
-              progress={cloneProgress}
-              results={orgResults}
+              progress={org.progress}
+              results={org.results}
             />
           )}
           {cloneNotes.length > 0 && (
@@ -333,7 +299,7 @@ export default function Projects() {
             <div style={{ color: 'var(--sg-text-faint)', fontSize: '13px' }}>No projects yet — connect a repository above.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {groupProjectsByOrg(projects, details).map(g => (
+              {orgGroups.map(g => (
                 <div key={g.org || '(ungrouped)'} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--sg-text-faint)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                     {g.org || 'ungrouped'}
@@ -419,27 +385,18 @@ export default function Projects() {
               {output}
             </pre>
           )}
-          {busy && <div style={{ color: 'var(--sg-text-faint)', fontSize: '12px' }}>working…</div>}
+          {anyBusy && <div style={{ color: 'var(--sg-text-faint)', fontSize: '12px' }}>working…</div>}
         </div>
       </Panel>
 
       {/* Connect a git account: the shared wizard auth flow, one click away. */}
-      {connectOpen && (
-        <div style={modalBackdrop} onClick={() => setConnectOpen(false)}>
-          <div style={modalCard} role="dialog" aria-modal="true" aria-label="Connect git account" onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-              <strong style={{ fontSize: '17px' }}>Connect a git account</strong>
-              <button aria-label="Close" title="Close" onClick={() => setConnectOpen(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--sg-text-hint)', cursor: 'pointer', fontSize: '20px', lineHeight: 1 }}>×</button>
-            </div>
-            <ConnectHosts
-              doneLabel="Done"
-              onDone={() => setConnectOpen(false)}
-              onHostsChanged={() => { loadHosts(); }}
-            />
-          </div>
-        </div>
-      )}
+      <TitledModal open={connectOpen} title="Connect a git account" onClose={() => setConnectOpen(false)} size="md">
+        <ConnectHosts
+          doneLabel="Done"
+          onDone={() => setConnectOpen(false)}
+          onHostsChanged={() => { loadHosts(); }}
+        />
+      </TitledModal>
     </div>
   );
 }

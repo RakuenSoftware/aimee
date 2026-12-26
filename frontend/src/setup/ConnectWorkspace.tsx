@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
-import OrgRepoPicker, { type OrgRepoEntry as Repo } from '../components/OrgRepoPicker';
-import { parseOwner, repoAlreadyCloned, type GitProjectsResponse, type ProjectDetail } from './ownerUrl';
-import { cloneRepos, type CloneProgress, type CloneResult } from './cloneRepos';
-import { notifySetupUpdated } from './setupState';
+import OrgRepoPicker from '../components/OrgRepoPicker';
+import { parseOwner, type GitProjectsResponse, type ProjectDetail } from './ownerUrl';
+import { useOrgRepoClone } from './useOrgRepoClone';
 import { apiFetch as api } from '../api/client';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
@@ -29,22 +28,27 @@ export interface ConnectWorkspaceProps {
 export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectWorkspaceProps) {
   const [ownerInput, setOwnerInput] = useState('');
   const [token, setToken] = useState('');
-  const [repos, setRepos] = useState<Repo[]>([]);
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [provider, setProvider] = useState('');
-  const [results, setResults] = useState<CloneResult[]>([]);
   const [projects, setProjects] = useState<string[]>([]);
   const [details, setDetails] = useState<ProjectDetail[]>([]);
-  const [listing, setListing] = useState(false);
-  const [cloning, setCloning] = useState(false);
-  const [progress, setProgress] = useState<CloneProgress | null>(null);
   const [err, setErr] = useState('');
   const [projectsError, setProjectsError] = useState('');
+  const mountedRef = useRef(true);
+  const projectsReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++projectsReqRef.current;
+    };
+  }, []);
 
   const loadProjects = useCallback(async () => {
+    const reqId = ++projectsReqRef.current;
     try {
       const r = await api('/api/git/projects', { method: 'GET' });
       const d: GitProjectsResponse = await r.json();
+      if (!mountedRef.current || reqId !== projectsReqRef.current) return;
       if (r.ok) {
         setProjectsError('');
         setProjects(d.projects || []);
@@ -55,9 +59,17 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
         setProjectsError(d.error || 'Could not refresh projects.');
       }
     } catch {
-      setProjectsError('Could not refresh projects. The last loaded list is shown.');
+      if (mountedRef.current && reqId === projectsReqRef.current) {
+        setProjectsError('Could not refresh projects. The last loaded list is shown.');
+      }
     }
   }, [onProjectsChanged]);
+
+  const org = useOrgRepoClone({
+    projects,
+    details,
+    refreshProjects: loadProjects,
+  });
 
   useVisibilityInterval(() => {
     void loadProjects();
@@ -69,73 +81,22 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
       setErr('Enter an owner like github.com/RakuenSoftware');
       return;
     }
-    setListing(true);
     setErr('');
-    setResults([]);
-    try {
-      // Save the token first (for a private/self-hosted org) so enumeration is authed.
-      if (token.trim()) {
-        await api('/api/git/credentials', {
-          method: 'POST',
-          body: JSON.stringify({ host: parsed.host, token: token.trim() }),
-        }).catch(() => undefined);
-        setToken('');
-      }
-      const q = `host=${encodeURIComponent(parsed.host)}&owner=${encodeURIComponent(parsed.owner)}`;
-      const r = await api(`/api/git/org-repos?${q}`, { method: 'GET' });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        setErr(d.error || `could not list repositories (${r.status})`);
-        setRepos([]);
-        return;
-      }
-      const list: Repo[] = d.repos || [];
-      setRepos(list);
-      setProvider(d.provider || '');
-      // Default: select every repo not already cloned.
-      const sel: Record<string, boolean> = {};
-      for (const repo of list) sel[repo.name] = !repoAlreadyCloned(repo, parsed.owner, projects, details);
-      setSelected(sel);
-      if (list.length === 0) setErr('No repositories found for that owner.');
-    } catch {
-      setErr('aimee-server unavailable');
-      setRepos([]);
-    } finally {
-      setListing(false);
-    }
+    const tok = token.trim();
+    if (tok) setToken('');
+    const error = await org.listRepos(parsed, tok);
+    if (error) setErr(error);
   }
 
   async function cloneSelected() {
     const parsed = parseOwner(ownerInput);
     if (!parsed) return;
-    const chosen = repos.filter((r) => selected[r.name] && !repoAlreadyCloned(r, parsed.owner, projects, details))
-      .map((r) => ({ name: r.name, clone_url: r.clone_url }));
-    if (chosen.length === 0) {
-      setErr('Select at least one repository.');
-      return;
-    }
-    setCloning(true);
     setErr('');
-    setResults([]);
-    try {
-      const error = await cloneRepos(parsed, chosen, api,
-        (result) => setResults((previous) => [...previous, result]), async () => {
-          const inventory = await loadProjects();
-          notifySetupUpdated();
-          return inventory;
-        }, { onProgress: setProgress });
-      if (error) setErr(error);
-    } finally {
-      setCloning(false);
-    }
+    const error = await org.cloneSelected(parsed);
+    if (error) setErr(error);
   }
 
   const ownerName = parseOwner(ownerInput)?.owner || '';
-  const toggleAll = (on: boolean) => {
-    const sel: Record<string, boolean> = {};
-    for (const r of repos) sel[r.name] = on && !repoAlreadyCloned(r, ownerName, projects, details);
-    setSelected(sel);
-  };
 
   return (
     <div style={{ display: 'grid', gap: 14, marginBottom: 8 }}>
@@ -148,10 +109,10 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <input style={{ ...input, flex: 2, minWidth: 240 }}
             placeholder="owner URL (e.g. github.com/RakuenSoftware)"
-            disabled={cloning} value={ownerInput} onChange={(e) => setOwnerInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && ownerInput.trim() && !listing) listRepos(); }} />
-          <Button variant="primary" disabled={cloning || listing || !ownerInput.trim()} onClick={listRepos}>
-            {listing ? 'Listing…' : 'List repositories'}
+            disabled={org.cloning} value={ownerInput} onChange={(e) => setOwnerInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && ownerInput.trim() && !org.listing) listRepos(); }} />
+          <Button variant="primary" disabled={org.cloning || org.listing || !ownerInput.trim()} onClick={listRepos}>
+            {org.listing ? 'Listing…' : 'List repositories'}
           </Button>
         </div>
         <input style={{ ...input, width: '100%' }} type="password" autoComplete="off"
@@ -160,20 +121,20 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
       </section>
 
       <OrgRepoPicker
-        heading={`${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'}${provider ? ` · ${provider}` : ''}`}
+        heading={`${org.repos.length} repositor${org.repos.length === 1 ? 'y' : 'ies'}${org.provider ? ` · ${org.provider}` : ''}`}
         ownerName={ownerName}
-        repos={repos}
-        selected={selected}
-        onToggleRepo={(name, checked) => setSelected((p) => ({ ...p, [name]: checked }))}
-        onSelectAll={() => toggleAll(true)}
-        onSelectNone={() => toggleAll(false)}
+        repos={org.repos}
+        selected={org.selected}
+        onToggleRepo={org.toggleRepo}
+        onSelectAll={() => org.selectAll(ownerName)}
+        onSelectNone={org.selectNone}
         projects={projects}
         details={details}
-        busy={cloning}
+        busy={org.cloning}
         cloningLabel="Cloning…"
         onCloneSelected={cloneSelected}
-        progress={progress}
-        results={results}
+        progress={org.progress}
+        results={org.results}
         showResultsHeading
       />
 
@@ -188,7 +149,7 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
 
       <div>
         <Button onClick={() => { void loadProjects(); }}>Refresh projects</Button>
-        <Button variant="primary" disabled={cloning} onClick={onDone}>
+        <Button variant="primary" disabled={org.cloning} onClick={onDone}>
           {projects.length > 0 ? 'Done' : 'Continue'}
         </Button>
       </div>
