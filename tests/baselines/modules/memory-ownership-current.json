@@ -1887,7 +1887,7 @@
         "AIMEE_MEMORY_STAGE_EMBED",
         "kb_module_memory_data"
       ],
-      "sha256": "61a52f54aa4c121981c35f08f4927ba56ab7374e022d6753917615978ce0d8a5",
+      "sha256": "c30d2cfc7f47ef92280b35baaf99f8bee2e73d7b9fb6dd789e9e5d0be299be87",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
@@ -2626,7 +2626,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "8903d64e5849e2a2ac57de288c84225bbc31009aea2ae11b213189c8102805d4",
+      "sha256": "d054167601415ca2e1ff259645961aa94bd670bcbbd300a9f6c08c0e3fe8856c",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
@@ -2935,7 +2935,7 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "12ceb25ef9e900e7a4e39019b9e6307987d1c02bc74b6ce49a53bf4d452886fe",
+      "sha256": "ff44772a03b0f61cd2d072fa592f23bc90fe798fdf065ea8e19313420fd11d96",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
       "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
@@ -3026,7 +3026,7 @@
         "kb_client_memory_scope_context_set",
         "server_module_memory_data"
       ],
-      "sha256": "27aed0c72c3229b2ed0858543167034c1dc6e299042905bd571779432893a283",
+      "sha256": "fe926d7e9c4547a6d1b5bb9e4ff65ec02f3eed9b45def5d3d295cf3c6fe3425d",
       "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
       "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval. 2026-12-07: dispatch_git_tool refuses a git tool argument the tool does not take (mcp_git_refuse_unknown_args) before any state change; a dropped --dry-run had pushed for real. Memory handlers, symbols and ownership are unchanged.",
       "source_revisions": [

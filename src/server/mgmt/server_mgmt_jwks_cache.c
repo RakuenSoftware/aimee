@@ -1,6 +1,7 @@
 #include <aimee/core/codec/base64.h>
 #include "../server_mgmt_jwks_cache.h"
 #include "mgmt_jwks_cache.h"
+#include "wire_endian.h"
 
 #include "cJSON.h"
 
@@ -182,21 +183,13 @@ static cJSON *parse_exact(const char *raw, size_t n)
    return root;
 }
 
-static void put_u32be(unsigned char out[4], uint32_t v)
-{
-   out[0] = (unsigned char)(v >> 24);
-   out[1] = (unsigned char)(v >> 16);
-   out[2] = (unsigned char)(v >> 8);
-   out[3] = (unsigned char)v;
-}
-
 static int derive_kid(const unsigned char modulus[384], char out[65])
 {
    static const char domain[] = "aimee.p5.token.public.v1\n";
    static const unsigned char exponent[] = {1, 0, 1};
    unsigned char ml[4], el[4], digest[32];
-   put_u32be(ml, 384);
-   put_u32be(el, 3);
+   aimee_put_u32be(ml, 384);
+   aimee_put_u32be(el, 3);
    EVP_MD_CTX *md = EVP_MD_CTX_new();
    unsigned int n = 0;
    int ok = md && EVP_DigestInit_ex(md, EVP_sha256(), NULL) == 1 &&
@@ -314,7 +307,7 @@ static int digest_part(EVP_MD_CTX *md, const void *value, size_t n)
    unsigned char size[4];
    if (n > UINT32_MAX)
       return -1;
-   put_u32be(size, (uint32_t)n);
+   aimee_put_u32be(size, (uint32_t)n);
    return EVP_DigestUpdate(md, size, 4) == 1 && (!n || EVP_DigestUpdate(md, value, n) == 1) ? 0
                                                                                             : -1;
 }

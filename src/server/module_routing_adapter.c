@@ -4,6 +4,7 @@
 
 #include "agent_config.h"
 #include "log.h"
+#include "mono_time.h"
 #include "model_registry.h"
 #include "cJSON.h"
 #include <math.h>
@@ -20,14 +21,6 @@
 
 static atomic_uint_fast64_t next_trace = 1;
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-      return 0;
-   return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
-}
-
 static int select_via_module(int randomized, uint32_t candidate_count, uint32_t *selected_index)
 {
    uint8_t request[AIMEE_ROUTING_REQUEST_LEN];
@@ -38,7 +31,7 @@ static int select_via_module(int randomized, uint32_t candidate_count, uint32_t 
    if (!selected_index ||
        aimee_routing_request_encode(mode, candidate_count, request, sizeof(request)) != 0)
       return -1;
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&next_trace, 1, memory_order_relaxed);
@@ -120,7 +113,7 @@ static int cost_via_module(const agent_config_t *cfg, const char *role, agent_t 
       return -1;
    uint8_t response[128];
    uint32_t response_len = 0;
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    uint64_t trace = atomic_fetch_add_explicit(&next_trace, 1, memory_order_relaxed);
    ouro_module_call_result_t result =
        now ? obs_bus_module_call(AIMEE_ROUTING_EVENT_PLAN, AIMEE_ROUTING_STAGE_PLAN, trace,

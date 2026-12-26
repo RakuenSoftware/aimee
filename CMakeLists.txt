@@ -177,7 +177,6 @@ endif()
 
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
@@ -195,7 +194,6 @@ elseif(APPLE)
     set(CLIENT_SUPPORT_SRCS
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
@@ -212,7 +210,6 @@ else()
     set(CLIENT_SUPPORT_SRCS
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
         ${AIMEE_SRC_DIR}/linux/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
@@ -355,9 +352,8 @@ endif()
 # Dead-code elimination linker flags (LTO itself is set up at the top of this
 # file so it applies uniformly to every target — see comment there).  The lean profile additionally strips symbols (-s).
 # Linux and MinGW/Windows use GNU ld's --gc-sections; macOS uses -dead_strip.
-# Windows MUST be included: without it, dead client code (e.g. the unused
-# is_noise_utterance in util.c) is retained and drags in undefined references
-# (tokenize_for_search) that the thin client never actually calls.
+# Windows MUST be included: without it, unused shared helpers in util.c
+# are retained and drag in undefined references that the thin client never calls.
 if(APPLE)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-dead_strip")
 else()
@@ -538,11 +534,6 @@ endif()
 if(WIN32)
     target_compile_definitions(aimee PRIVATE AIMEE_WINDOWS _WIN32_WINNT=0x0A00)
     target_link_libraries(aimee PRIVATE ws2_32 bcrypt)
-    # LTO + --gc-sections on MinGW fails to drop the dead is_noise_utterance
-    # (util.c, pulled in for opt_parse etc.) which references tokenize_for_search
-    # (text.c — not part of the thin client). Disabling IPO for this target lets
-    # --gc-sections strip the unreachable function, matching the make build.
-    set_target_properties(aimee PROPERTIES INTERPROCEDURAL_OPTIMIZATION FALSE)
 endif()
 if(WITH_TLS)
     target_compile_definitions(aimee PRIVATE WITH_TLS)

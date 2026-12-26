@@ -1,5 +1,6 @@
 #include <aimee/core/codec/base64.h>
 #include "kb_mgmt_token_roots_provision.h"
+#include "wire_endian.h"
 
 #include "vault_server_key.h"
 
@@ -52,20 +53,6 @@ static int sha256(const void *value, size_t len, uint8_t out[32])
    if (!ok)
       OPENSSL_cleanse(out, 32);
    return ok ? 0 : -1;
-}
-
-static void put_u32be(uint8_t out[4], uint32_t value)
-{
-   out[0] = (uint8_t)(value >> 24);
-   out[1] = (uint8_t)(value >> 16);
-   out[2] = (uint8_t)(value >> 8);
-   out[3] = (uint8_t)value;
-}
-
-static void put_u64be(uint8_t out[8], uint64_t value)
-{
-   for (unsigned i = 0; i < 8; ++i)
-      out[i] = (uint8_t)(value >> (56 - 8 * i));
 }
 
 static void hex_encode(const uint8_t *value, size_t len, char *out)
@@ -279,7 +266,7 @@ static int aad_field(uint8_t *out, size_t cap, size_t *off, const void *value, s
 {
    if (!out || !off || (!value && len) || len > UINT32_MAX || *off > cap || cap - *off < 4 + len)
       return -1;
-   put_u32be(out + *off, (uint32_t)len);
+   aimee_put_u32be(out + *off, (uint32_t)len);
    *off += 4;
    if (len)
    {
@@ -305,7 +292,7 @@ int kb_mgmt_root_aad(kb_mgmt_root_kind_t kind, int64_t version, uint8_t *out, si
       *out_len = 0;
    if (!domain || !principal || !agent || !cred || version < 1 || !out || !out_len)
       return -1;
-   put_u64be(encoded_version, (uint64_t)version);
+   aimee_put_u64be(encoded_version, (uint64_t)version);
    if (aad_field(out, cap, &off, domain, strlen(domain)) ||
        aad_field(out, cap, &off, principal, strlen(principal)) ||
        aad_field(out, cap, &off, agent, strlen(agent)) ||
@@ -351,7 +338,7 @@ static int digest_field(EVP_MD_CTX *md, const void *value, size_t len)
    uint8_t encoded[4];
    if (len > UINT32_MAX)
       return -1;
-   put_u32be(encoded, (uint32_t)len);
+   aimee_put_u32be(encoded, (uint32_t)len);
    return EVP_DigestUpdate(md, encoded, 4) == 1 && (!len || EVP_DigestUpdate(md, value, len) == 1)
               ? 0
               : -1;
@@ -369,7 +356,7 @@ int kb_mgmt_root_envelope_digest(kb_mgmt_root_kind_t kind, const kb_mgmt_root_en
        !e->ciphertext_len || e->ciphertext_len > KB_MGMT_ROOT_SECRET_MAX ||
        kb_mgmt_root_aad(kind, e->version, aad, sizeof(aad), &aad_len))
       return -1;
-   put_u64be(version, (uint64_t)e->version);
+   aimee_put_u64be(version, (uint64_t)e->version);
    EVP_MD_CTX *md = EVP_MD_CTX_new();
    unsigned int n = 0;
    int ok = md && EVP_DigestInit_ex(md, EVP_sha256(), NULL) == 1 &&

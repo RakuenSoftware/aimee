@@ -6,6 +6,8 @@
  * The handles below exist solely because callers hold a `ws_runner_queue_t *`;
  * each one carries an id and nothing else. */
 #include "workspace_runner_registry.h"
+#include "mono_time.h"
+#include "tls_buf.h"
 #include "cJSON.h"
 #include "config.h"
 
@@ -26,19 +28,11 @@
 
 static atomic_ullong g_trace = 1;
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec ts;
-   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-      return 0;
-   return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
 static int runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *request,
                            uint32_t request_len, void *response, uint32_t response_capacity,
                            uint32_t *response_len, uint64_t timeout_ms, int long_poll)
 {
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&g_trace, 1, memory_order_relaxed);
@@ -179,7 +173,8 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    }
 
    uint32_t response_cap = AIMEE_WS_IO_RESP_HEADER_LEN + AIMEE_WS_IO_PAYLOAD_MAX;
-   uint8_t *response = malloc(response_cap);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   uint8_t *response = aimee_tls_buf_acquire(response_cap, &resp_slot);
    if (!response)
    {
       free(request);
@@ -192,7 +187,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    free(request);
    if (rc != 0)
    {
-      free(response);
+      aimee_tls_buf_release(resp_slot, response, response_len);
       /* Keep "nobody is serving this tree" distinguishable from every other
        * failure. The module answers it as CAPABILITY_ABSENT precisely so this
        * layer can pass it on; collapsing it into -1 here is what let the poll
@@ -204,7 +199,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    size_t body_len = 0;
    if (aimee_ws_io_response_decode(response, response_len, &body, &body_len, more) != 0)
    {
-      free(response);
+      aimee_tls_buf_release(resp_slot, response, response_len);
       return -1;
    }
    if (out)
@@ -212,7 +207,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
       char *copy = malloc(body_len + 1);
       if (!copy)
       {
-         free(response);
+         aimee_tls_buf_release(resp_slot, response, response_len);
          return -1;
       }
       memcpy(copy, body, body_len);
@@ -221,7 +216,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
       if (out_len)
          *out_len = body_len;
    }
-   free(response);
+   aimee_tls_buf_release(resp_slot, response, response_len);
    return 0;
 }
 

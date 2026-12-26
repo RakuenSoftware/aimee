@@ -1,4 +1,5 @@
 #include "kb_mgmt_jwks_publication.h"
+#include "wire_endian.h"
 
 #include <limits.h>
 #include <openssl/crypto.h>
@@ -7,20 +8,6 @@
 #include <string.h>
 
 #define SIGNATURE_ALG "EdDSA"
-
-static void put_u32be(uint8_t out[4], uint32_t value)
-{
-   out[0] = (uint8_t)(value >> 24);
-   out[1] = (uint8_t)(value >> 16);
-   out[2] = (uint8_t)(value >> 8);
-   out[3] = (uint8_t)value;
-}
-
-static void put_u64be(uint8_t out[8], uint64_t value)
-{
-   for (unsigned i = 0; i < 8; ++i)
-      out[i] = (uint8_t)(value >> (56 - i * 8));
-}
 
 static int digest(const void *value, size_t len, uint8_t out[32])
 {
@@ -52,7 +39,7 @@ static int digest_part(EVP_MD_CTX *md, const void *value, size_t len)
    uint8_t size[4];
    if (!md || (!value && len) || len > UINT32_MAX)
       return -1;
-   put_u32be(size, (uint32_t)len);
+   aimee_put_u32be(size, (uint32_t)len);
    return EVP_DigestUpdate(md, size, sizeof(size)) == 1 &&
                   (!len || EVP_DigestUpdate(md, value, len) == 1)
               ? 0
@@ -135,7 +122,7 @@ static int candidate_id(kb_mgmt_jwks_record_t *record, const char *manifest_id)
 {
    static const char domain[] = "aimee.p5.jwks.candidate.v1";
    uint8_t generation[8], value[32];
-   put_u64be(generation, record->generation);
+   aimee_put_u64be(generation, record->generation);
    if (transcript_digest(domain, generation, sizeof(generation), record->payload_digest, 32,
                          manifest_id, strlen(manifest_id), NULL, 0, value))
       return -1;

@@ -68,7 +68,6 @@
     {"id": "nullPointerRedundantCheck", "file": "server/http/server_http_routes_git.c", "max_count": 2},
     {"id": "returnDanglingLifetime", "file": "server/server_mcp_call_table.c", "max_count": 1},
     {"id": "arrayIndexThenCheck", "file": "server/vault/server_vault_bootstrap.c", "max_count": 1},
-    {"id": "uninitvar", "file": "shutdown_forensics.c", "max_count": 1},
-    {"id": "nullPointerRedundantCheck", "file": "trajectory_batch.c", "max_count": 1}
+    {"id": "uninitvar", "file": "shutdown_forensics.c", "max_count": 1}
   ]
 }

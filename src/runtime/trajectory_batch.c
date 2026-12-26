@@ -234,8 +234,8 @@ int trajectory_batch_run(agent_config_t *cfg, const trajectory_batch_opts_t *opt
          cJSON_AddBoolToObject(item, "success", passed);
          cJSON_AddItemToArray(written, item);
          cJSON *count = cJSON_GetObjectItemCaseSensitive(counts, toolset ? toolset : "");
-         if (cJSON_IsNumber(count))
-            cJSON_SetNumberValue(count, count->valueint + 1);
+         if (count && cJSON_IsNumber(count))
+            cJSON_SetNumberHelper(count, (double)(count->valueint + 1));
          else
             cJSON_AddNumberToObject(counts, toolset ? toolset : "", 1);
       }

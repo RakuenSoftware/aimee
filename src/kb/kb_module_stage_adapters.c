@@ -9,6 +9,7 @@
 #include "aimee.h"
 #include "cJSON.h"
 #include "log.h"
+#include "mono_time.h"
 #include "memory.h"
 #include "vault_crypto.h"
 #include "vault_kek_check.h"
@@ -139,19 +140,11 @@ _Static_assert(AIMEE_KB_STORE_VAULT_RESEAL_OPERATION_LEN == VAULT_RESEAL_OPERATI
 _Static_assert(AIMEE_KB_STORE_VAULT_RESEAL_OPERATION_HEX == VAULT_RESEAL_OPERATION_HEX_LEN,
                "KB_STORE vault reseal-operation hex ABI drift");
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-      return 0;
-   return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
-}
-
 static int call_module_with_budget(uint32_t event_kind, uint32_t stage_id, const void *request,
                                    uint32_t request_len, void *response, uint32_t response_capacity,
                                    uint32_t *response_len, uint64_t budget_ns)
 {
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now || budget_ns > UINT64_MAX - now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&next_trace, 1, memory_order_relaxed);

@@ -5,6 +5,7 @@
 #include "modules/workspace/workspace_turn.h"
 #include "server_http_internal.h"
 #include "request_context.h"
+#include "tls_buf.h"
 #include <aimee/ir/session_event.h>
 
 #include <stdlib.h>
@@ -31,21 +32,38 @@ char *server_mcp_delegate_native(const char *tool, const cJSON *args, const char
    }
    char *wire = cJSON_PrintUnformatted(request);
    cJSON_Delete(request);
-   char *response = wire ? malloc(SERVER_MAX_MSG_SIZE + 8) : NULL;
-   if (response)
+   char *result = NULL;
+   if (wire)
    {
-      /* Imports the current attested identity, retaining the model's capability
-       * ceiling rather than borrowing an operator connection. */
-      int status =
-          loopback_rpc(wire, (int)strlen(wire), response, SERVER_MAX_MSG_SIZE, owner->capabilities);
-      if (status < 200 || status >= 300)
+      aimee_tls_buf_slot_t *resp_slot = NULL;
+      char *scratch = aimee_tls_buf_acquire(SERVER_MAX_MSG_SIZE, &resp_slot);
+      if (scratch)
       {
-         memmove(response + 7, response, strlen(response) + 1);
-         memcpy(response, "error: ", 7);
+         /* Imports the current attested identity, retaining the model's capability
+          * ceiling rather than borrowing an operator connection. */
+         int status = loopback_rpc(wire, (int)strlen(wire), scratch, SERVER_MAX_MSG_SIZE,
+                                   owner->capabilities);
+         size_t len = strlen(scratch);
+         if (status < 200 || status >= 300)
+         {
+            result = malloc(len + 8);
+            if (result)
+            {
+               memcpy(result, "error: ", 7);
+               memcpy(result + 7, scratch, len + 1);
+            }
+         }
+         else
+         {
+            result = malloc(len + 1);
+            if (result)
+               memcpy(result, scratch, len + 1);
+         }
+         aimee_tls_buf_release(resp_slot, scratch, len + 1);
       }
+      free(wire);
    }
-   free(wire);
-   return response;
+   return result;
 }
 
 static int add_resolved_delegate_cwd(cJSON *dreq, cJSON *args, const char *sid, char **error)

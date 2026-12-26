@@ -587,16 +587,31 @@ char *delegate_build_validation_bundle(const char *cwd)
    if (!cwd || !cwd[0])
       return NULL;
 
-   char head[128] = "(unknown)";
-   char diff_stat[4096] = "(none)";
-   char changed_files[4096] = "(none)";
-   char diff_patch[65536] = "(none)";
-   char branch_base[128] = "(unavailable)";
-   char branch_diff_stat[4096] = "(none)";
-   char branch_changed_files[4096] = "(none)";
-   char branch_diff_patch[65536] = "(none)";
-   char repo_evidence[2048] = "";
-   delegate_bundle_repo_evidence(cwd, repo_evidence, sizeof(repo_evidence));
+   typedef struct
+   {
+      char head[128];
+      char diff_stat[4096];
+      char changed_files[4096];
+      char diff_patch[65536];
+      char branch_base[128];
+      char branch_diff_stat[4096];
+      char branch_changed_files[4096];
+      char branch_diff_patch[65536];
+      char repo_evidence[2048];
+   } validation_bundle_bufs_t;
+
+   validation_bundle_bufs_t *b = calloc(1, sizeof(*b));
+   if (!b)
+      return NULL;
+   snprintf(b->head, sizeof(b->head), "(unknown)");
+   snprintf(b->diff_stat, sizeof(b->diff_stat), "(none)");
+   snprintf(b->changed_files, sizeof(b->changed_files), "(none)");
+   snprintf(b->diff_patch, sizeof(b->diff_patch), "(none)");
+   snprintf(b->branch_base, sizeof(b->branch_base), "(unavailable)");
+   snprintf(b->branch_diff_stat, sizeof(b->branch_diff_stat), "(none)");
+   snprintf(b->branch_changed_files, sizeof(b->branch_changed_files), "(none)");
+   snprintf(b->branch_diff_patch, sizeof(b->branch_diff_patch), "(none)");
+   delegate_bundle_repo_evidence(cwd, b->repo_evidence, sizeof(b->repo_evidence));
 
    /* Get HEAD commit ref */
    {
@@ -606,7 +621,7 @@ char *delegate_build_validation_bundle(const char *cwd)
       {
          delegate_bundle_trim_linebreaks(out);
          if (out[0])
-            snprintf(head, sizeof(head), "%s", out);
+            snprintf(b->head, sizeof(b->head), "%s", out);
       }
       free(out);
    }
@@ -615,9 +630,9 @@ char *delegate_build_validation_bundle(const char *cwd)
    {
       char *out = NULL;
       const char *const argv[] = {"git", "-C", cwd, "diff", "--stat", "HEAD", NULL};
-      if (safe_exec_capture(argv, &out, sizeof(diff_stat) - 1) == 0 && out)
+      if (safe_exec_capture(argv, &out, sizeof(b->diff_stat) - 1) == 0 && out)
       {
-         snprintf(diff_stat, sizeof(diff_stat), "%s", out[0] ? out : "(no changes vs HEAD)");
+         snprintf(b->diff_stat, sizeof(b->diff_stat), "%s", out[0] ? out : "(no changes vs HEAD)");
       }
       free(out);
    }
@@ -626,23 +641,23 @@ char *delegate_build_validation_bundle(const char *cwd)
    {
       char *out = NULL;
       const char *const diff_argv[] = {"git", "-C", cwd, "diff", "--name-only", "HEAD", NULL};
-      changed_files[0] = '\0';
-      if (safe_exec_capture(diff_argv, &out, sizeof(changed_files) - 1) == 0 && out)
+      b->changed_files[0] = '\0';
+      if (safe_exec_capture(diff_argv, &out, sizeof(b->changed_files) - 1) == 0 && out)
       {
-         delegate_bundle_append(changed_files, sizeof(changed_files), out);
+         delegate_bundle_append(b->changed_files, sizeof(b->changed_files), out);
       }
       free(out);
 
       out = NULL;
       const char *const untracked_argv[] = {
           "git", "-C", cwd, "ls-files", "--others", "--exclude-standard", NULL};
-      if (safe_exec_capture(untracked_argv, &out, sizeof(changed_files) - 1) == 0 && out)
-         delegate_bundle_append(changed_files, sizeof(changed_files), out);
+      if (safe_exec_capture(untracked_argv, &out, sizeof(b->changed_files) - 1) == 0 && out)
+         delegate_bundle_append(b->changed_files, sizeof(b->changed_files), out);
       free(out);
    }
-   int changed_file_count = delegate_bundle_count_lines(changed_files);
-   if (!changed_files[0])
-      snprintf(changed_files, sizeof(changed_files), "(none)");
+   int changed_file_count = delegate_bundle_count_lines(b->changed_files);
+   if (!b->changed_files[0])
+      snprintf(b->changed_files, sizeof(b->changed_files), "(none)");
 
    /* Get the committed branch delta against origin/main when available.  This
     * keeps review delegates grounded on clean feature branches where the
@@ -651,22 +666,22 @@ char *delegate_build_validation_bundle(const char *cwd)
       char *out = NULL;
       const char *const base_argv[] = {"git",      "-C",      cwd,           "rev-parse",
                                        "--verify", "--quiet", "origin/main", NULL};
-      if (safe_exec_capture(base_argv, &out, sizeof(branch_base) - 1) == 0 && out && out[0])
+      if (safe_exec_capture(base_argv, &out, sizeof(b->branch_base) - 1) == 0 && out && out[0])
       {
          delegate_bundle_trim_linebreaks(out);
-         snprintf(branch_base, sizeof(branch_base), "origin/main");
+         snprintf(b->branch_base, sizeof(b->branch_base), "origin/main");
       }
       free(out);
    }
 
-   if (strcmp(branch_base, "origin/main") == 0)
+   if (strcmp(b->branch_base, "origin/main") == 0)
    {
       char *out = NULL;
       const char *const stat_argv[] = {"git", "-C", cwd, "diff", "--stat", "origin/main...HEAD",
                                        NULL};
-      if (safe_exec_capture(stat_argv, &out, sizeof(branch_diff_stat) - 1) == 0 && out)
+      if (safe_exec_capture(stat_argv, &out, sizeof(b->branch_diff_stat) - 1) == 0 && out)
       {
-         snprintf(branch_diff_stat, sizeof(branch_diff_stat), "%s",
+         snprintf(b->branch_diff_stat, sizeof(b->branch_diff_stat), "%s",
                   out[0] ? out : "(no branch changes vs origin/main)");
       }
       free(out);
@@ -674,23 +689,23 @@ char *delegate_build_validation_bundle(const char *cwd)
       out = NULL;
       const char *const names_argv[] = {
           "git", "-C", cwd, "diff", "--name-only", "origin/main...HEAD", NULL};
-      branch_changed_files[0] = '\0';
-      if (safe_exec_capture(names_argv, &out, sizeof(branch_changed_files) - 1) == 0 && out)
-         delegate_bundle_append(branch_changed_files, sizeof(branch_changed_files), out);
+      b->branch_changed_files[0] = '\0';
+      if (safe_exec_capture(names_argv, &out, sizeof(b->branch_changed_files) - 1) == 0 && out)
+         delegate_bundle_append(b->branch_changed_files, sizeof(b->branch_changed_files), out);
       free(out);
-      if (!branch_changed_files[0])
-         snprintf(branch_changed_files, sizeof(branch_changed_files), "(none)");
+      if (!b->branch_changed_files[0])
+         snprintf(b->branch_changed_files, sizeof(b->branch_changed_files), "(none)");
 
       out = NULL;
       const char *const patch_argv[] = {
           "git", "-C", cwd, "diff", "--no-ext-diff", "--unified=12", "origin/main...HEAD", NULL};
       if (safe_exec_capture(patch_argv, &out, 262144) == 0 && out)
-         delegate_bundle_copy_patch(branch_diff_patch, sizeof(branch_diff_patch), out);
+         delegate_bundle_copy_patch(b->branch_diff_patch, sizeof(b->branch_diff_patch), out);
       free(out);
    }
-   int branch_changed_file_count = strcmp(branch_changed_files, "(none)") == 0
+   int branch_changed_file_count = strcmp(b->branch_changed_files, "(none)") == 0
                                        ? 0
-                                       : delegate_bundle_count_lines(branch_changed_files);
+                                       : delegate_bundle_count_lines(b->branch_changed_files);
 
    /* Get a capped actual patch. */
    {
@@ -698,16 +713,17 @@ char *delegate_build_validation_bundle(const char *cwd)
       const char *const argv[] = {"git",           "-C",           cwd,    "diff",
                                   "--no-ext-diff", "--unified=12", "HEAD", NULL};
       if (safe_exec_capture(argv, &out, 262144) == 0 && out)
-         delegate_bundle_copy_patch(diff_patch, sizeof(diff_patch), out);
+         delegate_bundle_copy_patch(b->diff_patch, sizeof(b->diff_patch), out);
       free(out);
    }
 
-   size_t cap = sizeof(head) + sizeof(diff_stat) + sizeof(changed_files) + sizeof(diff_patch) +
-                sizeof(branch_base) + sizeof(branch_diff_stat) + sizeof(branch_changed_files) +
-                sizeof(branch_diff_patch) + sizeof(repo_evidence) + strlen(cwd) * 2 + 2800;
+   size_t cap = sizeof(*b) + strlen(cwd) * 2 + 2800;
    char *bundle = malloc(cap);
    if (!bundle)
+   {
+      free(b);
       return NULL;
+   }
 
    snprintf(bundle, cap,
             "\n\n---\n"
@@ -751,9 +767,10 @@ char *delegate_build_validation_bundle(const char *cwd)
             "only the proposed destination directory. For file moves, do not infer sibling "
             "headers or similarly named files moved; cite name-status, changed_files, or direct "
             "file-existence evidence for each moved path.\n",
-            head, cwd, repo_evidence, changed_file_count, changed_files, diff_stat, diff_patch,
-            branch_base, branch_changed_file_count, branch_changed_files, branch_diff_stat,
-            branch_diff_patch, head, cwd);
+            b->head, cwd, b->repo_evidence, changed_file_count, b->changed_files, b->diff_stat,
+            b->diff_patch, b->branch_base, branch_changed_file_count, b->branch_changed_files,
+            b->branch_diff_stat, b->branch_diff_patch, b->head, cwd);
+   free(b);
    return bundle;
 }
 

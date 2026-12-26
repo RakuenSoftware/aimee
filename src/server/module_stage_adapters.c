@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "module_stage_adapters.h"
+#include "mono_time.h"
+#include "tls_buf.h"
 #include "vault_content_privacy.h"
 #pragma weak vault_content_protect_json
 #include "agent_exec.h"
@@ -62,19 +64,11 @@
 
 static atomic_uint_fast64_t next_trace = 1;
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-      return 0;
-   return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
-}
-
 static int call_module_with_budget(uint32_t event_kind, uint32_t stage_id, const void *request,
                                    uint32_t request_len, void *response, uint32_t response_capacity,
                                    uint32_t *response_len, uint64_t budget_ns)
 {
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now || budget_ns > UINT64_MAX - now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&next_trace, 1, memory_order_relaxed);
@@ -172,7 +166,8 @@ cJSON *server_module_memory_data(const cJSON *request)
       free(encoded);
       return NULL;
    }
-   uint8_t *response = malloc(OURO_MODULE_MESSAGE_MAX_BODY);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   uint8_t *response = aimee_tls_buf_acquire(OURO_MODULE_MESSAGE_MAX_BODY, &resp_slot);
    uint32_t response_len = 0;
    if (!response)
    {
@@ -191,7 +186,7 @@ cJSON *server_module_memory_data(const cJSON *request)
    const char *route = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "route"));
    if (cJSON_IsString(operation) && strcmp(operation->valuestring, "code-index") == 0)
       budget = MODULE_CODE_INDEX_DEADLINE_NS;
-   uint64_t started = monotonic_ns();
+   uint64_t started = aimee_monotonic_ns();
    int rc = call_module_with_budget(AIMEE_MEMORY_EVENT_DATA, AIMEE_MEMORY_STAGE_DATA, encoded,
                                     (uint32_t)request_len, response, OURO_MODULE_MESSAGE_MAX_BODY,
                                     &response_len, budget);
@@ -201,7 +196,7 @@ cJSON *server_module_memory_data(const cJSON *request)
       /* The bus logs the bare result. Say which request it was, and whether it
        * ran out of time or was refused at once, so the caller's own "no answer"
        * line can be traced to a cause. */
-      uint64_t ended = monotonic_ns();
+      uint64_t ended = aimee_monotonic_ns();
       const char *phase = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "phase"));
       const char *project =
           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(index, "project"));
@@ -215,7 +210,7 @@ cJSON *server_module_memory_data(const cJSON *request)
    cJSON *decoded = NULL;
    if (rc == 0 && response_len > 0)
       decoded = cJSON_ParseWithLength((const char *)response, response_len);
-   free(response);
+   aimee_tls_buf_release(resp_slot, response, response_len);
    return decoded;
 }
 
