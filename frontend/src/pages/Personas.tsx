@@ -1,33 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Panel, Badge, InlineStatus } from "@rakuensoftware/smoothgui";
+import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
 
 /* Personas page: edit the PERSONA definitions (identity + the roles each persona
  * may use). Roles themselves — their bodies and per-role turn caps — live on the
  * separate Roles tab; this page only reads the role list to offer them as routing
  * chips. A persona never carries a turn limit. */
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE" | "POST",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
 
 interface PersonaInfo {
   name: string;

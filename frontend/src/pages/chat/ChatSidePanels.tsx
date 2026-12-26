@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Button, Drawer, tokens } from '@rakuensoftware/smoothgui';
+import { getCsrf } from '../../api/client';
 import type { MetricRow, PluginInfo, WorkflowSessionInfo } from './chatTypes';
 
 export * from './chatTypes';
@@ -41,7 +42,7 @@ export function RulesPanel({ open, onToggle }: { open: boolean; onToggle: () => 
   async function doAction(id: number, action: string) {
     await fetch(`/api/rules/${id}/${action}`, {
       method: 'POST',
-      headers: { 'X-CSRF-Token': window._csrf || '' },
+      headers: { 'X-CSRF-Token': getCsrf() },
     });
     fetchRules();
   }

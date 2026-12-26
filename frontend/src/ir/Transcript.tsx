@@ -7,7 +7,19 @@ import type { ChildExecution, Envelope, SessionState } from './session';
 import ControlCard, { type ReplyControl } from './ControlCard';
 import ImportReportView from './ImportReportView';
 import ImportedCheckpointView from './ImportedCheckpointView';
-const pretty = (value: unknown) => typeof value === 'string' ? value : stringifyJSON(value, 2) ?? '';
+const textEncoder = new TextEncoder();
+const prettyCache = new WeakMap<object, string>();
+const pretty = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object') {
+    const cached = prettyCache.get(value);
+    if (cached !== undefined) return cached;
+    const formatted = stringifyJSON(value, 2) ?? '';
+    prettyCache.set(value, formatted);
+    return formatted;
+  }
+  return stringifyJSON(value, 2) ?? '';
+};
 const incompleteResponse = 'Provider stream failed canonical admission or ended before completion';
 function ExecutionError({ error }: { error: string }) {
   if (error === incompleteResponse) return <>The provider did not return a complete response.</>;
@@ -18,10 +30,10 @@ function ExecutionError({ error }: { error: string }) {
         value.reason === 'Steering continuation was not dispatched; no model or tool executed. Send it again explicitly.' && value.dispatched === false &&
         typeof value.submitted_input_sha256 === 'string' && /^[a-f0-9]{64}$/.test(value.submitted_input_sha256) &&
         typeof value.submitted_input_bytes === 'number' && Number.isSafeInteger(value.submitted_input_bytes) && value.submitted_input_bytes > 0 &&
-        typeof value.submitted_input_preview === 'string' && new TextEncoder().encode(value.submitted_input_preview).length <= 1536 &&
+        typeof value.submitted_input_preview === 'string' && textEncoder.encode(value.submitted_input_preview).length <= 1536 &&
         typeof value.submitted_input_truncated === 'boolean' &&
-        (value.submitted_input_truncated ? new TextEncoder().encode(value.submitted_input_preview).length < value.submitted_input_bytes :
-          new TextEncoder().encode(value.submitted_input_preview).length === value.submitted_input_bytes)) {
+        (value.submitted_input_truncated ? textEncoder.encode(value.submitted_input_preview).length < value.submitted_input_bytes :
+          textEncoder.encode(value.submitted_input_preview).length === value.submitted_input_bytes)) {
       return <><p>{value.reason}</p><p>{value.submitted_input_truncated ? 'Submitted text (shortened):' : 'Submitted text:'}</p>
         <blockquote style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value.submitted_input_preview}</blockquote></>;
     }
@@ -32,7 +44,7 @@ function mediaURL(ref: string | undefined): string | undefined {
   if (ref && (/^https?:\/\//i.test(ref) || /^data:image\/(png|jpeg|webp|gif);base64,/i.test(ref) || ref.startsWith('/api/artifacts/'))) return ref;
   return undefined;
 }
-function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySession }: {
+const ChildExecutionView = memo(function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySession }: {
   reference: ChildExecution; ancestors: string[]; onReply?: ReplyControl;
   pendingRepliesBySession?: Readonly<Record<string, ReadonlySet<string>>>;
 }) {
@@ -119,7 +131,7 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
       {error && <p role="alert">{error}</p>}
     </>)}
   </details>;
-}
+});
 
 function ProjectionNotice({ report }: { report: SessionState['projections'][number] }) {
   return <>
@@ -141,6 +153,7 @@ const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = []
   pendingRepliesBySession?: Readonly<Record<string, ReadonlySet<string>>>;
 }) {
   const { byCall, matched } = useMemo(() => toolResults(state), [state]);
+  const childAncestors = useMemo(() => [...ancestors, state.session], [ancestors, state.session]);
   const {
     messages,
     messageTurns,
@@ -259,7 +272,7 @@ const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = []
       {resolvedControls.map(([id, control]) => <ControlCard key={`${state.session}:${id}`} id={id} control={control} />)}
     </details>}
     {Object.values(state.children ?? {}).map(child => <ChildExecutionView
-      key={`${child.session_id}:${child.turn_id}`} reference={child} ancestors={[...ancestors, state.session]}
+      key={`${child.session_id}:${child.turn_id}`} reference={child} ancestors={childAncestors}
       onReply={onReply} pendingRepliesBySession={pendingRepliesBySession} />)}
     {(state.projections ?? []).length === 1 && <p role="status"><ProjectionNotice report={state.projections[0]} /></p>}
     {(state.projections ?? []).length > 1 && <div className="ir-compatibility-notices">

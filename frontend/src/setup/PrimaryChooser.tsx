@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
-import { getCsrf as csrf } from '../api/client';
+import { apiPostJsonOrThrow as postJSON } from '../api/client';
 
 /* Provider chooser — wizard page 1 AND the Models tab's "add model" first
  * window. Four supported providers, two shapes:
@@ -107,21 +107,6 @@ const input: React.CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
   border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
 };
-
-async function postJSON<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
-    body: JSON.stringify(body),
-  });
-  let data: unknown = {};
-  try { data = await r.json(); } catch { /* empty body */ }
-  const d = (data ?? {}) as { error?: string };
-  if (r.status < 200 || r.status >= 300 || d.error) {
-    throw new Error(d.error || `request failed (${r.status})`);
-  }
-  return d as T;
-}
 
 // OAuth flow state for a subscription primary.
 interface OauthState {

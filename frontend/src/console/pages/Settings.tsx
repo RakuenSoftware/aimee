@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend } from "../api";
+import { humanize } from "../../shared/configHelp";
 
 /* Settings page for the kb console: the config the KB OWNS.
  *
@@ -21,12 +22,6 @@ interface Field {
   section: string;
   restart: boolean;
   value: Val;
-}
-
-// Friendly label from a snake_case key: "llm_embed_host" → "Llm embed host".
-function humanize(key: string): string {
-  const s = key.replace(/_/g, " ").trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 export default function Settings() {

@@ -22,45 +22,7 @@ import {
   type PersonaInfo,
 } from "./edit-workflows/GraphHelpers";
 import { NodeInspector, row, lbl, inp } from "./edit-workflows/NodeInspector";
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, {
-    headers: { "X-CSRF-Token": window._csrf || "" },
-  });
-  return (await r.json()) as T;
-}
-async function postJSON<T>(
-  url: string,
-  body: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CSRF-Token": window._csrf || "",
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: r.status, data: (await r.json()) as T };
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
+import { apiGetJson as getJSON, apiPostJson as postJSON, apiSendJson as sendJSON } from "../api/client";
 
 // A custom delegate block being created/edited in the block editor.
 interface BlockForm {

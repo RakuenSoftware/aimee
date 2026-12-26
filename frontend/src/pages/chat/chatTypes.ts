@@ -1,4 +1,5 @@
 import type { Message } from '../../ir/session';
+export { newAimeeSessionId } from '../../shared/sessionId';
 
 /* ---- Types ---- */
 
@@ -86,14 +87,6 @@ export function saveActiveChannel(name: string | null): void {
   } catch { /* ignore */ }
 }
 
-export function newAimeeSessionId(): string {
-  try {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi?.randomUUID) return `web-${cryptoApi.randomUUID()}`;
-  } catch { /* ignore */ }
-  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 // Send identity belongs to the queued action, independently of its text or SID.
 export function newOriginalInputOperationUUID(): string {
   const api = globalThis.crypto;
@@ -153,8 +146,6 @@ export interface QueuedChatSend {
 export interface SidWork {
   pending: number;  // in-flight send controllers for this sid
   queued: number;   // queued (not yet dispatched) sends for this sid
-  iterCur: number;  // current agent iteration (0 = none)
-  iterMax: number;
 }
 
 /* ---- Collaborative Rules Panel ---- */

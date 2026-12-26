@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Panel, Badge, Spinner, InlineStatus, EmptyState, Button } from "@rakuensoftware/smoothgui";
+import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 import { renderMd } from "./chat/markdown";
 import {
   DRAFT_KEY,
@@ -212,23 +213,25 @@ export default function WorkflowActions() {
     }
   }, [draft, refreshList, openProposal]);
 
-  // Poll the open proposal while it's active: refresh the row and append only new
-  // events (after=cursor, so no re-fetch/dup). Keyed on selId alone (not detail) so
-  // it isn't torn down every tick; the interval self-stops once the item reaches a
-  // terminal state, and cleans up on unmount / selection change.
-  useEffect(() => {
-    if (!selId) return;
-    let cancelled = false;
-    const iv = window.setInterval(async () => {
+  // Poll the open proposal while it's active and visible: refresh the row and
+  // append only new events (after=cursor, so no re-fetch/dup). Stops automatically
+  // once the item reaches a terminal state or the tab is backgrounded.
+  const pollActiveSel = selId && (!detail || !isTerminal(detail.state)) ? selId : null;
+  const selIdRef = useRef<string | null>(selId);
+  selIdRef.current = selId;
+  useVisibilityInterval(() => {
+    const id = pollActiveSel;
+    if (!id) return;
+    void (async () => {
       try {
-        const it = await getJSON<Item>(`/api/workflow/items/${encodeURIComponent(selId)}`);
-        if (cancelled) return;
+        const it = await getJSON<Item>(`/api/workflow/items/${encodeURIComponent(id)}`);
+        if (selIdRef.current !== id) return;
         setDetail(it);
         setItems((prev) => prev.map((p) => (p.id === it.id ? it : p)));
         const d = await getJSON<{ events: WfEvent[]; next_after: number }>(
-          `/api/workflow/items/${encodeURIComponent(selId)}/events?after=${afterRef.current}&limit=200`,
+          `/api/workflow/items/${encodeURIComponent(id)}/events?after=${afterRef.current}&limit=200`,
         );
-        if (cancelled) return;
+        if (selIdRef.current !== id) return;
         if (d.events && d.events.length) {
           // Idempotent append: keep only events past the last one we hold, so no
           // race (re-open, overlapping tick) can duplicate a row.
@@ -239,16 +242,11 @@ export default function WorkflowActions() {
           });
           afterRef.current = d.next_after || afterRef.current;
         }
-        if (isTerminal(it.state)) window.clearInterval(iv);
       } catch {
         /* transient; next tick retries */
       }
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(iv);
-    };
-  }, [selId]);
+    })();
+  }, pollActiveSel ? POLL_MS : null);
 
   const decideGate = useCallback(
     async (decision: "approve" | "reject") => {

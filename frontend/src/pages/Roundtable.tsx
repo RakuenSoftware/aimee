@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
+import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
 
 /* Roundtable page: configure the named multi-model review panels ("roundtables")
  * aimee convenes. A preset captures required positive seat bindings (a model +
@@ -10,29 +11,6 @@ import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
  * stored server-side (roundtable_preset.{c,h}); making one "active" mirrors its
  * values into the live ensemble/roundtable config the runtime reads. Several
  * named presets can coexist; one is the active default. */
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE" | "POST",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
 
 type Seat = { model: string; persona: string };
 type Pipeline = {

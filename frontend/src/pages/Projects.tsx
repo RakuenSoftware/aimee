@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Panel, Button } from '@rakuensoftware/smoothgui';
 import ConnectHosts from '../setup/ConnectHosts';
+import OrgRepoPicker from '../components/OrgRepoPicker';
 import { useSessions } from '../SessionContext';
 import { groupProjectsByOrg, parseOwnerOnly, repoAlreadyCloned, type CloneKbAnnotations, type GitProjectsResponse, type OwnerRef, type ProjectDetail, type ProjectDeleteResponse } from '../setup/ownerUrl';
 import { notifySetupUpdated } from '../setup/setupState';
@@ -70,8 +71,6 @@ export default function Projects() {
   const [orgProvider, setOrgProvider] = useState('');
   const [orgResults, setOrgResults] = useState<({ name: string; ok: boolean; error?: string | null } & CloneKbAnnotations)[]>([]);
   const [cloneProgress, setCloneProgress] = useState<CloneProgress | null>(null);
-  const orgSelectedCount = orgRepos.filter(r => orgSelected[r.name] &&
-    !repoAlreadyCloned(r, orgRef?.owner || '', projects, details)).length;
   // Post-clone notices (org placement, kb indexing) for the single-repo form.
   const [cloneNotes, setCloneNotes] = useState<string[]>([]);
   // Delete flow: the ref pending confirmation and the typed-ref gate. The
@@ -275,65 +274,24 @@ export default function Projects() {
             value={token} onChange={e => setToken(e.target.value)} />
 
           {/* Owner/org enumeration: pick the repos, bulk-clone as projects. */}
-          {orgRef && orgRepos.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
-                  {orgRef.host}/{orgRef.owner}: {orgRepos.length} repositor{orgRepos.length === 1 ? 'y' : 'ies'}
-                  {orgProvider ? ` · ${orgProvider}` : ''}
-                </div>
-                <Button variant="ghost" size="sm" style={{ color: 'var(--sg-info)', padding: 0 }}
-                  title="Select every repository that is not already cloned."
-                  onClick={() => setOrgSelected(Object.fromEntries(orgRepos.map(r =>
-                    [r.name, !repoAlreadyCloned(r, orgRef.owner, projects, details)])))}>all</Button>
-                <Button variant="ghost" size="sm" style={{ color: 'var(--sg-info)', padding: 0 }}
-                  title="Deselect all repositories."
-                  onClick={() => setOrgSelected({})}>none</Button>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '220px', overflow: 'auto',
-                            border: '1px solid var(--sg-border-medium)', borderRadius: '6px', padding: '8px' }}>
-                {orgRepos.map(repo => {
-                  const already = repoAlreadyCloned(repo, orgRef.owner, projects, details);
-                  return (
-                    <label key={repo.name} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: already ? 'default' : 'pointer' }}>
-                      <input type="checkbox" disabled={already} checked={!already && !!orgSelected[repo.name]}
-                        onChange={e => setOrgSelected(p => ({ ...p, [repo.name]: e.target.checked }))} />
-                      <span style={{ fontFamily: 'monospace', flex: 1, color: already ? 'var(--sg-text-hint)' : undefined }}>{repo.name}</span>
-                      {repo.private && <span style={{ fontSize: '10.5px', color: 'var(--sg-warning-dark)' }}>private</span>}
-                      {already && <span style={{ fontSize: '11px', color: 'var(--sg-success-dark)' }}>cloned</span>}
-                    </label>
-                  );
-                })}
-              </div>
-              <div>
-                <Button variant="primary" size="sm"
-                  disabled={busy || orgSelectedCount === 0}
-                  title="Clone the checked repositories as new projects."
-                  onClick={cloneOrgSelected}>
-                  Clone selected ({orgSelectedCount})
-                </Button>
-              </div>
-            </div>
-          )}
-          {cloneProgress && (
-            <div role="status" aria-live="polite">
-              {cloneProgress.phase === 'checking' ? 'Checking completed clone' : 'Cloning'} {cloneProgress.name}
-              {' '}({cloneProgress.current} of {cloneProgress.total})
-            </div>
-          )}
-          {orgResults.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              {orgResults.map(res => (
-                <div key={res.name} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px' }}>
-                  <span aria-hidden>{res.ok ? '✅' : '⛔'}</span>
-                  <span style={{ fontFamily: 'monospace', flex: 1 }}>{res.name}</span>
-                  {res.ok && res.org_note && <span style={{ fontSize: '11px', color: 'var(--sg-warning-dark)' }}>{res.org_note}</span>}
-                  {res.ok && res.kb_indexed === false &&
-                    <span style={{ fontSize: '11px', color: 'var(--sg-warning-dark)' }}>not indexed — {res.kb_reason || 'knowledge service unavailable'}</span>}
-                  {!res.ok && <span style={{ color: 'var(--sg-danger-dark)' }}>{res.error || 'failed'}</span>}
-                </div>
-              ))}
-            </div>
+          {orgRef && (
+            <OrgRepoPicker
+              heading={`${orgRef.host}/${orgRef.owner}: ${orgRepos.length} repositor${orgRepos.length === 1 ? 'y' : 'ies'}${orgProvider ? ` · ${orgProvider}` : ''}`}
+              ownerName={orgRef.owner}
+              repos={orgRepos}
+              selected={orgSelected}
+              onToggleRepo={(repoName, checked) => setOrgSelected(p => ({ ...p, [repoName]: checked }))}
+              onSelectAll={() => setOrgSelected(Object.fromEntries(orgRepos.map(r =>
+                [r.name, !repoAlreadyCloned(r, orgRef.owner, projects, details)])))}
+              onSelectNone={() => setOrgSelected({})}
+              projects={projects}
+              details={details}
+              busy={busy}
+              buttonSize="sm"
+              onCloneSelected={cloneOrgSelected}
+              progress={cloneProgress}
+              results={orgResults}
+            />
           )}
           {cloneNotes.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
