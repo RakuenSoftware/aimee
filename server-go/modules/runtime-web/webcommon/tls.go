@@ -2,6 +2,8 @@ package webcommon
 
 import (
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -51,4 +53,20 @@ func GenerateSelfSignedCertPEM(priv crypto.Signer, opts SelfSignedCertOptions) (
 		return nil, err
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
+}
+
+// GenerateP256KeyPEM generates a P-256 ECDSA key and returns its signer and
+// PEM-encoded EC private key (caller is responsible for zeroing keyPEM).
+func GenerateP256KeyPEM() (crypto.Signer, []byte, error) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	der, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
+	ZeroBytes(der)
+	return priv, keyPEM, nil
 }

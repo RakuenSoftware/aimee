@@ -32,14 +32,10 @@ func newCredentialVault(max int) *credentialVault {
 	return &credentialVault{max: max, entries: make(map[string]*oidcCredential)}
 }
 
-func cleanseBytes(b []byte) {
-	webcommon.ZeroBytes(b)
-}
-
 func (v *credentialVault) purgeExpiredLocked(now time.Time) {
 	for id, e := range v.entries {
 		if !now.Before(e.expires) {
-			cleanseBytes(e.token)
+			webcommon.ZeroBytes(e.token)
 			delete(v.entries, id)
 		}
 	}
@@ -54,7 +50,7 @@ func (v *credentialVault) put(id, iss, sub string, expires time.Time, raw string
 	defer v.mu.Unlock()
 	v.purgeExpiredLocked(time.Now())
 	if _, exists := v.entries[id]; exists || len(v.entries) >= v.max {
-		cleanseBytes(copyToken)
+		webcommon.ZeroBytes(copyToken)
 		return errors.New("OIDC credential capacity reached")
 	}
 	v.entries[id] = &oidcCredential{token: copyToken, iss: iss, sub: sub, expires: expires}
@@ -73,7 +69,7 @@ func (v *credentialVault) get(sess *session) (string, bool) {
 		return "", false
 	}
 	if !e.expires.After(now) {
-		cleanseBytes(e.token)
+		webcommon.ZeroBytes(e.token)
 		delete(v.entries, sess.id)
 		return "", false
 	}
@@ -91,7 +87,7 @@ func (v *credentialVault) del(id string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if e := v.entries[id]; e != nil {
-		cleanseBytes(e.token)
+		webcommon.ZeroBytes(e.token)
 		delete(v.entries, id)
 	}
 }
@@ -104,7 +100,7 @@ func (v *credentialVault) delPrincipal(iss, sub string) {
 	defer v.mu.Unlock()
 	for id, e := range v.entries {
 		if e.iss == iss && e.sub == sub {
-			cleanseBytes(e.token)
+			webcommon.ZeroBytes(e.token)
 			delete(v.entries, id)
 		}
 	}
@@ -117,7 +113,7 @@ func (v *credentialVault) clear() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for id, e := range v.entries {
-		cleanseBytes(e.token)
+		webcommon.ZeroBytes(e.token)
 		delete(v.entries, id)
 	}
 }

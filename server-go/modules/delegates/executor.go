@@ -15,6 +15,7 @@ import (
 	"time"
 
 	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 )
 
 var errNoConfiguredAgents = errors.New("agent registry has no agents")
@@ -464,21 +465,5 @@ func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract
 
 // cancelledContext bridges the bus runtime cancellation bit into host calls.
 func cancelledContext(invocationCancelled func() bool) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		ticker := time.NewTicker(50 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if invocationCancelled() {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	return ctx, cancel
+	return busclient.InvocationContext(context.Background(), 0, 50*time.Millisecond, invocationCancelled)
 }

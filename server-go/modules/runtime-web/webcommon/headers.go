@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"regexp"
@@ -52,6 +53,11 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // WriteJSONError writes a standard JSON error envelope {"error": msg}.
 func WriteJSONError(w http.ResponseWriter, status int, msg string) {
 	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+// DecodeJSONBounded decodes a JSON request body bounded to limit bytes.
+func DecodeJSONBounded(r *http.Request, limit int64, dst any) error {
+	return json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(dst)
 }
 
 // ZeroBytes overwrites every byte in b with zero to scrub sensitive material.

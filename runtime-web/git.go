@@ -162,7 +162,7 @@ func (s *server) handleGitOauthGithubConfig(w http.ResponseWriter, r *http.Reque
 			ClientID     string `json:"client_id"`
 			ClientSecret string `json:"client_secret"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ClientID == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.ClientID == "" {
 			writeJSONError(w, http.StatusBadRequest, "client_id required")
 			return
 		}
@@ -271,7 +271,7 @@ func (s *server) handleGitOauthGithubWebCallback(w http.ResponseWriter, r *http.
 		Code  string `json:"code"`
 		State string `json:"state"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = decodeBoundedJSON(r, &req)
 	body, _ := json.Marshal(map[string]string{"code": req.Code, "state": req.State})
 	st, data, err := s.v1RequestWebuser(ctx, currentUser(r), http.MethodPost,
 		"/v1/git/oauth/github/web/callback", body)
@@ -328,7 +328,7 @@ func (s *server) handleGitOauthDeviceConfig(w http.ResponseWriter, r *http.Reque
 			Host     string `json:"host"`
 			ClientID string `json:"client_id"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Provider == "" || req.ClientID == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Provider == "" || req.ClientID == "" {
 			writeJSONError(w, http.StatusBadRequest, "provider and client_id required")
 			return
 		}
@@ -361,7 +361,7 @@ func (s *server) forwardDeviceOAuth(w http.ResponseWriter, r *http.Request, path
 		Provider string `json:"provider"`
 		Host     string `json:"host"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Provider == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Provider == "" {
 		writeJSONError(w, http.StatusBadRequest, "provider required")
 		return
 	}
@@ -388,7 +388,7 @@ func (s *server) handleGitCredentials(w http.ResponseWriter, r *http.Request) {
 			Host  string `json:"host"`
 			Token string `json:"token"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Host == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Host == "" {
 			writeJSONError(w, http.StatusBadRequest, "host required")
 			return
 		}
@@ -473,7 +473,7 @@ func (s *server) handleGitClone(w http.ResponseWriter, r *http.Request) {
 		Org   string `json:"org"`
 		Token string `json:"token"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.URL == "" {
 		writeJSONError(w, http.StatusBadRequest, "url required")
 		return
 	}
@@ -530,9 +530,7 @@ func (s *server) handleGitProjectDelete(w http.ResponseWriter, r *http.Request) 
 		Ref   string `json:"ref"`
 		Force bool   `json:"force"`
 	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := decodeStrictBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "body accepts exactly {ref, force}")
 		return
 	}
@@ -564,7 +562,7 @@ func (s *server) handleGitOp(w http.ResponseWriter, r *http.Request) {
 		N         int    `json:"n"`
 		SessionID string `json:"session_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Op == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Project == "" || req.Op == "" {
 		writeJSONError(w, http.StatusBadRequest, "project and op required")
 		return
 	}
@@ -593,7 +591,7 @@ func (s *server) handleGitSessionDir(w http.ResponseWriter, r *http.Request) {
 		Project   string `json:"project"`
 		SessionID string `json:"session_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Project == "" {
 		writeJSONError(w, http.StatusBadRequest, "project required")
 		return
 	}
@@ -659,7 +657,7 @@ func (s *server) handleGitCloneOrg(w http.ResponseWriter, r *http.Request) {
 			CloneURL string `json:"clone_url"`
 		} `json:"repos"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Host == "" || req.Owner == "" || len(req.Repos) == 0 {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Host == "" || req.Owner == "" || len(req.Repos) == 0 {
 		writeJSONError(w, http.StatusBadRequest, "host, owner and repos[] required")
 		return
 	}

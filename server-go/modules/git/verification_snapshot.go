@@ -19,6 +19,7 @@ import (
 	"time"
 
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -391,28 +392,8 @@ func handleVerificationSnapshot(invocation ring.ModuleInvocation, raw []byte) ([
 	if request.Op != "snapshot-source-state" && request.Op != "snapshot-create" && request.Op != "snapshot-state" && request.Op != "snapshot-renew" && request.Op != "snapshot-release" {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), invocation.Remaining(time.Minute))
-	defer cancel()
-	stop, joined := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(joined)
-		ticker := time.NewTicker(25 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if invocation.Cancelled() {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	defer func() { close(stop); cancel(); <-joined }()
+	ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(time.Minute), 25*time.Millisecond, invocation.Cancelled)
+	defer release()
 	var response verificationSnapshotResponse
 	if request.Op == "snapshot-source-state" {
 		response = measureVerificationSource(ctx, request)

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -109,36 +110,7 @@ func Ensure(home, role string) (Identity, error) {
 		return Identity{}, err
 	}
 	data = append(data, '\n')
-	file, err := os.CreateTemp(home, ".instance-identity-")
-	if err != nil {
-		return Identity{}, err
-	}
-	defer os.Remove(file.Name())
-	_, err = io.Copy(file, bytes.NewReader(data))
-	if err == nil {
-		err = file.Chmod(0444)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return Identity{}, err
-	}
-	if closeErr != nil {
-		return Identity{}, closeErr
-	}
-	err = os.Link(file.Name(), filepath.Join(home, FileName))
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return Identity{}, err
-	}
-	directory, err := os.Open(home)
-	if err != nil {
-		return Identity{}, err
-	}
-	err = directory.Sync()
-	directory.Close()
-	if err != nil {
+	if _, err := fsx.WriteFileExclusive(filepath.Join(home, FileName), data, 0o444, ".instance-identity-*", true); err != nil {
 		return Identity{}, err
 	}
 	current, err := Read(home)

@@ -128,7 +128,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			Key   string      `json:"key"`
 			Value interface{} `json:"value"`
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Key == "" {
+		if decodeBoundedJSON(r, &req) != nil || req.Key == "" {
 			writeJSONError(w, http.StatusBadRequest, "key required")
 			return
 		}
