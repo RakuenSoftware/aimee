@@ -353,12 +353,6 @@ export default function TypedFacts() {
     }
   };
 
-  if (!loaded) return <div style={{ padding: 24, color: "var(--sg-text-faint)" }}>Loading typed facts…</div>;
-
-  const cfg = data?.config;
-  const cands = data?.promotion_candidates ?? [];
-  const thresholdDirty = !!cfg && threshold !== cfg.promote_threshold;
-
   const selectedReviewItem = useMemo(
     () => review?.items.find((item) => item.item_id === selectedReview) ?? null,
     [review, selectedReview],
@@ -394,6 +388,12 @@ export default function TypedFacts() {
         : "",
     [selectedReviewItem],
   );
+
+  if (!loaded) return <div style={{ padding: 24, color: "var(--sg-text-faint)" }}>Loading typed facts…</div>;
+
+  const cfg = data?.config;
+  const cands = data?.promotion_candidates ?? [];
+  const thresholdDirty = !!cfg && threshold !== cfg.promote_threshold;
 
   return (
     <div style={{ padding: "18px 24px", maxWidth: 860, margin: "0 auto", fontFamily: "system-ui" }}>
