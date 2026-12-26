@@ -23,8 +23,7 @@ func TestTriggerFireAcceptsTheCLIDispatchEnvelope(t *testing.T) {
 	body := `{"method":"trigger.fire","protocol_version":1,` +
 		`"source":"proposals","proposal":"p.md","workspace":"/tmp"}`
 	var request triggerFireRequest
-	decoder := jsonDecoder(strings.NewReader(body))
-	if err := decoder.Decode(&request); err != nil {
+	if err := decodeStrictBody(strings.NewReader(body), &request); err != nil {
 		t.Fatalf("a CLI-shaped body must decode: %v", err)
 	}
 	if request.Source != "proposals" {
@@ -41,7 +40,7 @@ func TestTriggerFireStillRejectsAMisspelledField(t *testing.T) {
 	t.Parallel()
 	body := `{"method":"trigger.fire","source":"proposals","workspac":"/tmp"}`
 	var request triggerFireRequest
-	if err := jsonDecoder(strings.NewReader(body)).Decode(&request); err == nil {
+	if err := decodeStrictBody(strings.NewReader(body), &request); err == nil {
 		t.Error("a misspelled field must still be refused")
 	}
 }
