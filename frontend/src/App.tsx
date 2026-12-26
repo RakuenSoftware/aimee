@@ -57,13 +57,17 @@ function SessionTabBar() {
   useEffect(() => { if (editing) editRef.current?.focus(); }, [editing]);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, overflowX: 'auto' }}>
+    <div role="tablist" aria-label="Chat sessions" style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, overflowX: 'auto' }}>
       {sessions.map(s => {
         const isActive = s.id === activeId;
         return (
           <div
             key={s.id}
+            role="tab"
+            aria-selected={isActive}
+            tabIndex={0}
             onClick={() => { selectSession(s.id); navigate('/chat'); }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectSession(s.id); navigate('/chat'); } }}
             onDoubleClick={() => setEditing(s.id)}
             title={s.projectName ? `${s.name} · ${s.projectName}` : s.name}
             style={{
@@ -90,17 +94,21 @@ function SessionTabBar() {
                 {s.name}{s.projectName ? <span style={{ color: 'var(--sg-text-secondary)', marginLeft: 5 }}>· {s.projectName}</span> : null}
               </span>
             )}
-            <span
+            <button
+              type="button"
+              aria-label={`Close ${s.name}`}
               onClick={e => { e.stopPropagation(); closeSession(s.id); }}
               title="Close session"
-              style={{ color: 'var(--sg-text-secondary)', fontSize: 14, lineHeight: 1, padding: '0 2px' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--sg-text-secondary)', fontSize: 14, lineHeight: 1, padding: '0 2px' }}
               onMouseOver={e => (e.currentTarget.style.color = 'var(--sg-danger)')}
               onMouseOut={e => (e.currentTarget.style.color = 'var(--sg-text-secondary)')}
-            >×</span>
+            >×</button>
           </div>
         );
       })}
       <button
+        type="button"
+        aria-label="New session"
         onClick={() => { addSession(); navigate('/chat'); }}
         title="New session"
         style={{ background: 'transparent', color: 'var(--sg-primary)', border: '1px dashed var(--sg-dark-surface-alt)', borderRadius: 6, cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '3px 9px' }}

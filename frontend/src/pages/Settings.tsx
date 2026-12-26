@@ -185,6 +185,7 @@ export default function Settings() {
           variant="neutral"
         />
         <input
+          aria-label="Filter settings"
           placeholder="filter settings…"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}

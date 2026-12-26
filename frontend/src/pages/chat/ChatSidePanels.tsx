@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, useCallback } from 'react';
 import { Button, Drawer, tokens } from '@rakuensoftware/smoothgui';
-import { getCsrf } from '../../api/client';
+import { apiFetch } from '../../api/client';
 import type { MetricRow, PluginInfo, WorkflowSessionInfo } from './chatTypes';
 
 export * from './chatTypes';
@@ -21,22 +21,30 @@ export const RulesPanel = memo(function RulesPanel({ open, onToggle }: { open: b
   const [epoch, setEpoch] = useState(0);
   const mountedRef = useRef(true);
 
+  const abortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
   }, []);
 
   const fetchRules = useCallback(() => {
-    fetch('/api/rules')
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    fetch('/api/rules', { signal: controller.signal })
       .then(r => r.json())
       .then((data: CollabRule[]) => {
-        if (mountedRef.current && Array.isArray(data)) setRules(data);
+        if (!controller.signal.aborted && mountedRef.current && Array.isArray(data)) setRules(data);
       })
       .catch(() => {});
-    fetch('/api/rules/active')
+    fetch('/api/rules/active', { signal: controller.signal })
       .then(r => r.json())
       .then((data: { epoch?: number }) => {
-        if (mountedRef.current && typeof data.epoch === 'number') setEpoch(data.epoch);
+        if (!controller.signal.aborted && mountedRef.current && typeof data.epoch === 'number') setEpoch(data.epoch);
       })
       .catch(() => {});
   }, []);
@@ -46,10 +54,7 @@ export const RulesPanel = memo(function RulesPanel({ open, onToggle }: { open: b
   }, [open, fetchRules]);
 
   async function doAction(id: number, action: string) {
-    await fetch(`/api/rules/${id}/${action}`, {
-      method: 'POST',
-      headers: { 'X-CSRF-Token': getCsrf() },
-    });
+    await apiFetch(`/api/rules/${id}/${action}`, { method: 'POST' });
     fetchRules();
   }
 

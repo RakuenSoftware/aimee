@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel } from "@rakuensoftware/smoothgui";
 import { remoteSetCommand } from "../setup/DeployPanel";
-import { getCsrf } from "../api/client";
+import { apiFetch } from "../api/client";
 import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 
 type Client = { id: string; name: string; state: "pending" | "paired" | "expired" | "revoked"; expires_at: number };
 type Invitation = { id: string; bearer_token: string; tls_port: number; expires_at: number };
-export async function clientRequest(path: string, body?: unknown) {
-  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrf() },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+async function clientRequest(path: string, body?: unknown) {
+  const r = await apiFetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    cache: "no-store",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
   const result = await r.json();
   if (!r.ok) throw new Error(typeof result.error === "string" ? result.error : "Could not manage clients");
   return result;

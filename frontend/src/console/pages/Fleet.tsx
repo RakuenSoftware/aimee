@@ -67,7 +67,7 @@ export function parseSafeConfigResponse(raw: string): FleetSafeConfigResponse | 
   }
 }
 
-export function fleetError(error: unknown): string {
+function fleetError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return 'Denied by team or server management policy.';
     if (error.status === 401) return 'OIDC session expired. Sign in again.';

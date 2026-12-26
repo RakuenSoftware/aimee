@@ -14,10 +14,14 @@ export function useChannels(onSelectReset: () => void) {
   const channelSseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
-    fetch('/api/channels')
+    const controller = new AbortController();
+    fetch('/api/channels', { signal: controller.signal })
       .then(r => r.json())
-      .then((d: { channels?: ChannelInfo[] }) => setChannels(d.channels ?? []))
+      .then((d: { channels?: ChannelInfo[] }) => {
+        if (!controller.signal.aborted) setChannels(d.channels ?? []);
+      })
       .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   useEffect(() => { saveActiveChannel(activeChannel); }, [activeChannel]);

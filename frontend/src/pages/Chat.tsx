@@ -1,7 +1,7 @@
 import './chat.css';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Button, Tabs, TypingIndicator, tokens } from '@rakuensoftware/smoothgui';
-import { apiFetch, getCsrf } from '../api/client';
+import { apiFetch } from '../api/client';
 import { BootstrapBanner } from './chat/ChatPrimitives';
 import ChatComposer, { type ChatComposerHandle } from './chat/ChatComposer';
 import { useSessionPreference } from './chat/useSessionPreference';
@@ -284,10 +284,15 @@ export default function Chat() {
     return () => controller.abort();
   }, []);
 
+  const pluginsAbortRef = useRef<AbortController | null>(null);
   const refreshPlugins = useCallback(async () => {
+    pluginsAbortRef.current?.abort();
+    const controller = new AbortController();
+    pluginsAbortRef.current = controller;
     setPluginsLoading(true);
     try {
-      const resp = await fetch('/api/plugins');
+      const resp = await fetch('/api/plugins', { signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (!resp.ok) {
         setPluginLoaderAvailable(false);
         setPlugins([]);
@@ -295,19 +300,24 @@ export default function Chat() {
         return;
       }
       const data = await resp.json() as PluginInfo[];
+      if (controller.signal.aborted) return;
       setPluginLoaderAvailable(true);
       setPlugins(Array.isArray(data) ? data : []);
       setPluginsError(null);
     } catch {
+      if (controller.signal.aborted) return;
       setPluginLoaderAvailable(false);
       setPlugins([]);
       setPluginsError('Failed to load plugins');
     } finally {
-      setPluginsLoading(false);
+      if (!controller.signal.aborted) setPluginsLoading(false);
     }
   }, []);
 
-  useEffect(() => { void refreshPlugins(); }, [refreshPlugins]);
+  useEffect(() => {
+    void refreshPlugins();
+    return () => { pluginsAbortRef.current?.abort(); };
+  }, [refreshPlugins]);
   useEffect(() => { if (pluginsOpen) void refreshPlugins(); }, [pluginsOpen, refreshPlugins]);
 
   async function changePromptTier(tier: 'MINIMAL' | 'STANDARD' | 'EXTENDED') {
@@ -324,11 +334,10 @@ export default function Chat() {
     } catch { /* ignore */ }
   }
 
-  async function togglePlugin(name: string) {
+  const togglePlugin = useCallback(async (name: string) => {
     try {
-      const resp = await fetch(`/api/plugins/${encodeURIComponent(name)}/toggle`, {
+      const resp = await apiFetch(`/api/plugins/${encodeURIComponent(name)}/toggle`, {
         method: 'POST',
-        headers: { 'X-CSRF-Token': getCsrf() },
       });
       const data = await resp.json() as PluginInfo & { error?: string };
       if (!resp.ok || data.error) {
@@ -340,7 +349,33 @@ export default function Chat() {
     } catch {
       setPluginsError('Failed to toggle plugin');
     }
-  }
+  }, []);
+
+  const handleToggleContext = useCallback(() => {
+    setContextOpen(o => !o);
+    setPluginsOpen(false);
+    setRulesOpen(false);
+  }, []);
+
+  const handleTogglePlugins = useCallback(() => {
+    setPluginsOpen(o => !o);
+    setRulesOpen(false);
+    setContextOpen(false);
+  }, []);
+
+  const handleToggleRules = useCallback(() => {
+    setRulesOpen(o => !o);
+    setPluginsOpen(false);
+    setContextOpen(false);
+  }, []);
+
+  const handleRefreshPlugins = useCallback(() => {
+    void refreshPlugins();
+  }, [refreshPlugins]);
+
+  const handleTogglePlugin = useCallback((name: string) => {
+    void togglePlugin(name);
+  }, [togglePlugin]);
 
   function clearChat() {
     const nextAimeeSid = newAimeeSessionId();
@@ -661,7 +696,7 @@ export default function Chat() {
 
         <ContextPanel
           open={contextOpen}
-          onToggle={() => { setContextOpen(o => !o); setPluginsOpen(false); setRulesOpen(false); }}
+          onToggle={handleToggleContext}
           sessionUsage={sessionUsage}
           sessionId={activeAimeeSid}
           msgCount={userMsgCount}
@@ -673,12 +708,12 @@ export default function Chat() {
           plugins={plugins}
           loading={pluginsLoading}
           error={pluginsError}
-          onToggle={() => { setPluginsOpen(o => !o); setRulesOpen(false); setContextOpen(false); }}
-          onRefresh={() => { void refreshPlugins(); }}
-          onPluginToggle={name => { void togglePlugin(name); }}
+          onToggle={handleTogglePlugins}
+          onRefresh={handleRefreshPlugins}
+          onPluginToggle={handleTogglePlugin}
         />}
 
-        <RulesPanel open={rulesOpen} onToggle={() => { setRulesOpen(o => !o); setPluginsOpen(false); setContextOpen(false); }} />
+        <RulesPanel open={rulesOpen} onToggle={handleToggleRules} />
       </div>
     </div>
   );

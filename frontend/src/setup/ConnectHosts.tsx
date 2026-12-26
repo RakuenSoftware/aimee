@@ -124,11 +124,26 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   // The host this provider's flow targets (github ignores host; gitlab defaults).
   const effHost = provider === 'github' ? '' : oauthHost.trim() || meta.defaultHost;
 
+  const mountedRef = useRef(true);
+  const configReqRef = useRef(0);
+  const configAbortRef = useRef<AbortController | null>(null);
+  const pendingGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++pendingGenRef.current;
+      ++configReqRef.current;
+      configAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadHosts = useCallback(async () => {
     try {
       const r = await api('/api/git/credentials', { method: 'GET' });
       const d = await r.json();
-      if (r.ok) {
+      if (mountedRef.current && r.ok) {
         const hs: string[] = d.hosts || [];
         setHosts(hs);
         onHostsChanged?.(hs.length);
@@ -141,6 +156,10 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   // Config (client ID) for the current provider/host. GitHub has its own route;
   // GitLab/Gitea share the device route with a provider+host query.
   const loadConfig = useCallback(async () => {
+    configAbortRef.current?.abort();
+    const controller = new AbortController();
+    configAbortRef.current = controller;
+    const reqId = ++configReqRef.current;
     setConfigured(false);
     setClientId('');
     setWebAvailable(false);
@@ -149,8 +168,9 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
         provider === 'github'
           ? '/api/git/oauth/github/config'
           : `/api/git/oauth/device/config?provider=${provider}&host=${encodeURIComponent(effHost)}`;
-      const r = await api(path, { method: 'GET' });
+      const r = await api(path, { method: 'GET', signal: controller.signal });
       const d = await r.json();
+      if (!mountedRef.current || controller.signal.aborted || reqId !== configReqRef.current) return;
       if (r.ok) {
         setConfigured(!!d.configured);
         setClientId(d.client_id || '');
@@ -165,8 +185,16 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
     loadHosts();
   }, [loadHosts]);
   useEffect(() => {
-    loadConfig();
-  }, [loadConfig]);
+    if (!meta.needsHost) {
+      void loadConfig();
+      return;
+    }
+    const timer = window.setTimeout(() => { void loadConfig(); }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      configAbortRef.current?.abort();
+    };
+  }, [loadConfig, meta.needsHost]);
 
   // Consume the web-flow callback result (?git=github / ?git_error=…) once, then
   // strip it from the URL so a reload doesn't re-show it.
@@ -194,11 +222,13 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   const pollInFlightRef = useRef(false);
   useEffect(() => {
     pollErrorsRef.current = 0;
+    ++pendingGenRef.current;
   }, [pending]);
 
   useVisibilityInterval(
     () => {
       if (!pending || pollInFlightRef.current) return;
+      const gen = pendingGenRef.current;
       pollInFlightRef.current = true;
       void (async () => {
         try {
@@ -210,6 +240,7 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
                   body: JSON.stringify({ provider: pending.provider, host: pending.host }),
                 });
           const d = await r.json().catch(() => ({}) as Record<string, unknown>);
+          if (!mountedRef.current || gen !== pendingGenRef.current) return;
           if (!r.ok) {
             setPending(null);
             setErr(String(d.error || `sign-in failed (${r.status})`));
@@ -229,6 +260,7 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
             setErr('unexpected response from the sign-in poll');
           }
         } catch {
+          if (!mountedRef.current || gen !== pendingGenRef.current) return;
           // Genuinely transient (server restart, dropped connection): retry, but
           // do not retry forever in silence.
           if (++pollErrorsRef.current >= 12) {
