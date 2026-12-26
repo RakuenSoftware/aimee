@@ -7,6 +7,7 @@
 #include "kb_tls.h"
 #include "server_mgmt_status.h"
 #include "runtime_secret.h"
+#include "mono_time.h"
 
 #include <fcntl.h>
 #include <openssl/crypto.h>
@@ -41,14 +42,6 @@ static checkpoint_runtime_t runtime = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .idle = PTHREAD_COND_INITIALIZER,
 };
-
-static uint64_t monotonic_ms(void)
-{
-   struct timespec ts;
-   return clock_gettime(CLOCK_MONOTONIC, &ts) == 0
-              ? (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000
-              : UINT64_MAX;
-}
 
 static int lower_hex(const char *s, size_t n)
 {
@@ -248,7 +241,7 @@ server_mgmt_checkpoint_result_t server_mgmt_checkpoint_client_verify_with(
        server_mgmt_checkpoint_request_build(rq, claims, generation, staple_digest, request,
                                             sizeof(request), request_digest) < 0)
       return SERVER_MGMT_CHECKPOINT_UNAVAILABLE;
-   uint64_t now_ms = monotonic_ms();
+   uint64_t now_ms = aimee_monotonic_ms_or_max();
    if (now_ms == UINT64_MAX || now_ms > UINT64_MAX - 5000)
       return SERVER_MGMT_CHECKPOINT_UNAVAILABLE;
    int status = 0;

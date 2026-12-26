@@ -111,7 +111,7 @@ TEST_RUN_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/n
 # obs_bus now exposes the authenticated external-module listener. Focused tests
 # link the bus as loose objects, so keep its two new implementation objects in
 # one fixture rather than duplicating them in every target below.
-OBS_BUS_LINK_OBJS = $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_call.o $(OBJDIR)/modules/audit/instance_identity.o \
+OBS_BUS_LINK_OBJS = $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(OBJDIR)/modules/audit/obs_bus_call.o $(OBJDIR)/modules/audit/instance_identity.o \
                     $(OURO_RING_LIB) \
                     $(OBJDIR)/aimee_sha256.o
 TEST_WORM_OBJS = $(OBJDIR)/modules/audit/audit_worm.o \
@@ -193,7 +193,7 @@ $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentia
                              $(OBJDIR)/server/server_memory.o $(OBJDIR)/server/module_stage_adapters.o \
                              $(OBJDIR)/server/agent_runtime.o $(OBJDIR)/server/host_original_text.o $(OBJDIR)/server/agent/agent_result_cache.o $(OBJDIR)/modules/ir/response_codec.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/server/agent/agent_request_build.o $(OBJDIR)/modules/delegates/aimee_ir_rescue.o $(OBJDIR)/modules/delegates/delegate_xml_fallback.o $(OBJDIR)/modules/governance/gw_stage_governance.o $(OBJDIR)/pipeline/gw_response_registry.o $(OBJDIR)/modules/translation/aimee_frontend_openai.o $(OBJDIR)/modules/translation/aimee_frontend_responses.o $(OBJDIR)/modules/translation/aimee_backend_responses.o $(OBJDIR)/server/agent/agent_logging.o $(OBJDIR)/server/request_context.o $(OBJDIR)/server/agent/agent_context_budget.o $(OBJDIR)/server/server/prompts.o $(OBJDIR)/cli_runners/provider_cli_adapter.o $(OBJDIR)/cli_runners/cli_codex.o $(OBJDIR)/cli_runners/cli_codex_profile.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/session/server_session_log.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/agent/agent_response_projection.o $(OBJDIR)/aimee_home.o $(OBJDIR)/modules/translation/harness_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir_metrics.o $(OBJDIR)/modules/translation/aimee_ir_stream.o $(OBJDIR)/modules/translation/aimee_backend_anthropic.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/modules/translation/aimee_frontend_anthropic.o  $(OBJDIR)/cli_runners/cli_claude.o $(OBJDIR)/cli_runners/claude_headless.o $(OBJDIR)/cli_runners/cli_claude_native.o $(OBJDIR)/cli_runners/cli_gemini.o $(OBJDIR)/cli_runners/gemini_headless.o $(OBJDIR)/cli_runners/cli_mistral.o $(OBJDIR)/server/server/conversation_context.o $(OBJDIR)/server/provider_catalog.o $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o     $(OBJDIR)/server/agent/agent_request_shaping.o $(OBJDIR)/server/agent/agent_policy.o $(OBJDIR)/server/model_sampling.o \
                              $(OBJDIR)/server/agent/agent_tasks.o $(OBJDIR)/modules/benchmarks/agent_eval.o $(OBJDIR)/modules/benchmarks/agent_eval_memory_support.o \
-                             $(OBJDIR)/server/agent/agent_coord.o $(OBJDIR)/server/agent/agent_tools.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/shared/workspace_provider_stdio.o $(OBJDIR)/server/scripting/script_runner.o $(OBJDIR)/server/scripting/script_rpc.o $(OBJDIR)/server/scripting/script_tool_execution.o $(OBJDIR)/toolset.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/tool_schema_sanitizer.o \
+                             $(OBJDIR)/server/agent/agent_coord.o $(OBJDIR)/server/agent/agent_tools.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/shared/workspace_provider_stdio.o $(OBJDIR)/server/scripting/script_runner.o $(OBJDIR)/server/scripting/script_rpc.o $(OBJDIR)/server/scripting/script_tool_execution.o $(OBJDIR)/toolset.o $(OBJDIR)/server/tool_args_coerce.o $(OBJDIR)/server/tool_schema_sanitizer.o \
                              $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_client/kb_client_cache.o $(OBJDIR)/modules/kb_client/kb_client_index.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/modules/kb_client/kb_client_index_parse.o $(OBJDIR)/modules/kb_client/kb_client_memory.o $(OBJDIR)/modules/kb_client/kb_client_memory_audit.o $(OBJDIR)/modules/kb_client/kb_client_memory_mutations.o $(OBJDIR)/modules/kb_client/kb_client_pii.o $(OBJDIR)/modules/kb_client/kb_client_agent.o $(OBJDIR)/modules/kb_client/kb_client_dashboard.o $(OBJDIR)/modules/kb_client/kb_client_tasks.o $(OBJDIR)/tests/modules/kb_client/kb_client_tool_registry.o $(OBJDIR)/shared/kb_paths.o $(OBJDIR)/cli/cli_client.o $(OBJDIR)/cli/cli_v1_routes.o $(OBJDIR)/modules/ir/request_codec.o $(OBJDIR)/cli/cli_v1_routes_b.o $(OBJDIR)/modules/workspace/workspace_client_diff.o $(OBJDIR)/cli/cli_v1_routes_c.o $(OBJDIR)/cli/cli_v1_routes_d.o $(OBJDIR)/cli/cli_native_bridge.o $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/core/connection/ouroboros_native_tls_compat.o $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/cli/cli_v1_routes_e.o $(OBJDIR)/cli/cli_v1_routes_f.o \
                              $(OBJDIR)/modules/protocols/mcp/mcp_client.o $(OBJDIR)/modules/protocols/mcp/mcp_client_registry.o \
                              $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
@@ -300,7 +300,7 @@ TEST_DATA_OBJS = $(TEST_CORE_OBJS) $(TEST_FACT_MUTATION_MIN_OBJS) $(OBJDIR)/test
                  $(OBJDIR)/kb/intelligence/kb_mdl.o \
                  $(OBJDIR)/server/computer_use.o
 
-TEST_DATA_OBJS += $(DB1_CLIENT_OBJS) $(BUS_TEST_OBJS) $(OBJDIR)/clients/module_json_call.o
+TEST_DATA_OBJS += $(DB1_CLIENT_OBJS) $(BUS_TEST_OBJS) $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o
 
 # Same as TEST_DATA_OBJS but with the agent_http_* mock appended. Used by
 # targets that exercise the embedding/vector path without pulling in the
@@ -850,7 +850,7 @@ $(TESTPREFIX)/unit-test-server-session-identity: $(OBJDIR)/tests/test_server_ses
 	$(TESTLINK) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lcrypto -lm
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-transcript-archive
-$(TESTPREFIX)/unit-test-cli-transcript-archive: $(OBJDIR)/tests/support/suites/suite_core_utils_b.o $(OBJDIR)/tests/subtests/test_cli_transcript_archive.o $(OBJDIR)/tests/subtests/test_governance_bus_bridge.o $(OBJDIR)/tests/subtests/test_mirror_sync_wire.o $(OBJDIR)/tests/subtests/test_embed_result.o $(OBJDIR)/tests/subtests/test_deploy_apply.o $(OBJDIR)/tests/subtests/test_session_start_util.o $(OBJDIR)/cJSON.o
+$(TESTPREFIX)/unit-test-cli-transcript-archive: $(OBJDIR)/tests/support/suites/suite_core_utils_b.o $(OBJDIR)/tests/subtests/test_cli_transcript_archive.o $(OBJDIR)/tests/subtests/test_governance_bus_bridge.o $(OBJDIR)/tests/subtests/test_mirror_sync_wire.o $(OBJDIR)/tests/subtests/test_embed_result.o $(OBJDIR)/tests/subtests/test_deploy_apply.o $(OBJDIR)/tests/subtests/test_session_start_util.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm -lpthread
 
 TEST_TARGETS += $(TESTPREFIX)/unit-test-cli-native-bridge
@@ -1407,7 +1407,7 @@ $(TESTPREFIX)/unit-test-agent-apikey: $(OBJDIR)/tests/support/agent_admission_st
                       $(OBJDIR)/server/middleware.o $(OBJDIR)/server/liveness.o \
                       $(OBJDIR)/cli_runners/cli_session.o \
                       $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/server/ingress_preinject.o $(OBJDIR)/server/policy/server_governed_action.o $(OBJDIR)/server/otel.o,$(filter-out $(OBJDIR)/server/server/role_templates.o,$^)) $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 $(OBJDIR)/tests/test_script_rpc_admission.o: C_FLAGS += -Imodules/execution-policy/include
@@ -1530,7 +1530,7 @@ $(TESTPREFIX)/unit-test-server-memory-benchmark: \
 	$(TESTLINK) -Wl,--gc-sections -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lm
 
 $(TESTPREFIX)/unit-test-delegate-sandbox-image: $(OBJDIR)/tests/test_delegate_sandbox_image.o \
-                      $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
+                      $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                       $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                       $(OBJDIR)/modules/guardrails/guardrails_tdd.o \
                       $(OBJDIR)/harness_memory_common.o $(TEST_CORE_OBJS)
@@ -1592,7 +1592,7 @@ $(TESTPREFIX)/unit-test-gateway-mutate: $(OBJDIR)/tests/test_gateway_mutate.o \
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lm -lpthread
 
 $(TESTPREFIX)/unit-test-gateway-mutate-wire: $(OBJDIR)/tests/test_gateway_mutate_wire.o \
-                     $(OBJDIR)/modules/economizer/gateway_mutate_wire.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/economizer/gateway_mutate.o \
+                     $(OBJDIR)/modules/economizer/gateway_mutate_wire.o $(OBJDIR)/modules/economizer/economizer_module_client.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/economizer/gateway_mutate.o \
                      $(BUS_TEST_OBJS) \
                      $(OBJDIR)/server/msg_session_key.o \
                      $(OBJDIR)/server/agent/agent_bridge.o $(OBJDIR)/modules/translation/wire_codec.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/server/session/session_compact.o $(OBJDIR)/server/rounds_to_resume.o \
@@ -1724,11 +1724,11 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDI
 	$(OBJDIR)/server/policy/s2_native_gate_hook.o $(OBJDIR)/modules/workflows/wfe_native_gate.o $(OBJDIR)/modules/workflows/wfe_externalization.o $(OBJDIR)/modules/workflows/tool_egress.o \
  $(OBJDIR)/modules/workflows/wfe_enforce.o \
 	$(OBJDIR)/clients/wfe_store_lists.o \
- $(OBJDIR)/harness_memory_common.o $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
+ $(OBJDIR)/harness_memory_common.o $(OBJDIR)/modules/delegates/delegate_sandbox_image.o $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/delegates/delegate_launch_args.o \
  $(OBJDIR)/harness_memory_scope.o $(OBJDIR)/harness_memory_audit.o \
  $(OBJDIR)/server/server_config.o \
  $(OBJDIR)/tests/support/skill_jobs_stub.o \
- $(OBJDIR)/server/server_hooks.o $(OBJDIR)/server/http/server_http.o $(OBJDIR)/server/http/server_http_surfaces.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/server/auth/server_bearer_auth.o $(OBJDIR)/server/http/server_http_management.o $(OBJDIR)/server/server_http_routes.o $(OBJDIR)/server/http/server_http_op_runs.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/http/server_http_routes_workspace.o $(OBJDIR)/server/http/server_http_mgmt_read_routes.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/server/http/server_http_routes_git.o $(OBJDIR)/server/server_dev_submit.o $(OBJDIR)/server/server_ci_route.o $(OBJDIR)/server/appliance_admin.o $(OBJDIR)/server/http/server_http_config_routes.o $(OBJDIR)/server/cli_defs/cli_command_defs.o $(OBJDIR)/server/cli_defs/cli_dispatch_defs.o $(OBJDIR)/server/cli_defs/cli_marshal_defs.o $(OBJDIR)/server/cli_defs/cli_argspec_defs.o $(OBJDIR)/server/http/server_http_conn_worker.o $(OBJDIR)/server/http/server_http_response.o $(OBJDIR)/server/http/server_http_sse.o $(OBJDIR)/tests/support/git_route_stub.o $(OBJDIR)/server/http/server_http_reqctx.o $(OBJDIR)/server/http/server_http_identity.o $(OBJDIR)/server/http/server_http_authz.o $(OBJDIR)/modules/vault/vault_principal.o \
+ $(OBJDIR)/server/server_hooks.o $(OBJDIR)/server/http/server_http.o $(OBJDIR)/server/http/server_http_surfaces.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/server/auth/server_bearer_auth.o $(OBJDIR)/server/http/server_http_management.o $(OBJDIR)/server/server_http_routes.o $(OBJDIR)/server/http/server_http_op_runs.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/http/server_http_routes_workspace.o $(OBJDIR)/server/http/server_http_routes_mgmt.o $(OBJDIR)/server/http/server_http_mgmt_read_routes.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/server/http/server_http_routes_git.o $(OBJDIR)/server/server_dev_submit.o $(OBJDIR)/server/server_ci_route.o $(OBJDIR)/server/appliance_admin.o $(OBJDIR)/server/http/server_http_config_routes.o $(OBJDIR)/server/cli_defs/cli_command_defs.o $(OBJDIR)/server/cli_defs/cli_dispatch_defs.o $(OBJDIR)/server/cli_defs/cli_marshal_defs.o $(OBJDIR)/server/cli_defs/cli_argspec_defs.o $(OBJDIR)/server/http/server_http_conn_worker.o $(OBJDIR)/server/http/server_http_response.o $(OBJDIR)/server/http/server_http_sse.o $(OBJDIR)/tests/support/git_route_stub.o $(OBJDIR)/server/http/server_http_reqctx.o $(OBJDIR)/server/http/server_http_identity.o $(OBJDIR)/server/http/server_http_authz.o $(OBJDIR)/modules/vault/vault_principal.o \
  $(OBJDIR)/tests/support/workflow_api_stub.o \
  $(OBJDIR)/tests/support/vault_handlers_stub.o \
  $(OBJDIR)/modules/vault/runtime_secret.o \
@@ -1853,7 +1853,7 @@ $(TESTPREFIX)/unit-test-web-search-fuse: $(OBJDIR)/tests/test_web_search_fuse.o 
                                     $(OBJDIR)/server/web_search/web_read.o \
                                     $(OBJDIR)/lib/rrf.o \
                                           $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
@@ -1898,7 +1898,7 @@ $(TESTPREFIX)/unit-test-wfe-router: $(OBJDIR)/tests/test_wfe_router.o \
 # S4 autonomous-parity routing policy (pure; no engine/DB deps).
 $(TESTPREFIX)/unit-test-wfe-autonomous-route: $(OBJDIR)/tests/test_wfe_autonomous_route.o \
                                     $(OBJDIR)/modules/workflows/wfe_autonomous_route.o \
-                                    $(OBJDIR)/clients/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -1911,7 +1911,7 @@ $(TESTPREFIX)/unit-test-git-pr-stage: $(OBJDIR)/tests/test_git_pr_stage.o \
                                     $(OBJDIR)/modules/git/git_pr_api.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                                    $(OBJDIR)/clients/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
@@ -1920,7 +1920,7 @@ $(TESTPREFIX)/unit-test-git-pr-failures-log: $(OBJDIR)/tests/test_git_pr_failure
                                     $(OBJDIR)/modules/git/git_pr_api.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                                    $(OBJDIR)/clients/module_json_call.o \
+                                    $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                                     $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS) -lcrypto
 
@@ -2001,7 +2001,7 @@ $(TESTPREFIX)/unit-test-kb-mgmt-endpoint: $(OBJDIR)/tests/support/suites/suite_d
 $(TESTPREFIX)/unit-test-server-mgmt-status: $(OBJDIR)/tests/test_server_mgmt_status.o \
                                             $(OBJDIR)/server/mgmt/server_mgmt_status.o \
                                                                   $(OBJDIR)/cJSON.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OURO_RING_LIB)
@@ -2030,7 +2030,7 @@ $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
-                           $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
+                           $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
                            $(OBJDIR)/shared/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lcrypto $(PQ_LIB)
@@ -2073,7 +2073,7 @@ $(TESTPREFIX)/unit-test-server-write-tier-db1: \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
-                           $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
+                           $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
                            $(OBJDIR)/shared/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
@@ -2332,7 +2332,7 @@ $(TESTPREFIX)/unit-test-cmd-core: $(OBJDIR)/tests/test_cmd_core.o $(TEST_DATA_OB
                          $(OBJDIR)/cli/cmd_init.o \
                          $(OBJDIR)/modules/git/mcp_git_query.o $(OBJDIR)/tests/support/git_cred_inject_stub.o $(OBJDIR)/modules/git/forge_credentials.o $(OBJDIR)/modules/git/git_host_resolve.o $(OBJDIR)/modules/git/mcp_git_write.o $(OBJDIR)/modules/git/mcp_git_integrate.o \
                          $(OBJDIR)/modules/git/mcp_git_branch.o $(OBJDIR)/modules/git/mcp_git_pr.o $(OBJDIR)/tests/support/git_pr_api_stub.o $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 # Restored, with test_agent_delegate_root.c which shares the binary. 826 + 103
@@ -2413,7 +2413,7 @@ $(TESTPREFIX)/unit-test-trajectory-batch: $(OBJDIR)/tests/test_trajectory_batch.
 \
                                $(OBJDIR)/log.o $(OBJDIR)/util.o $(OBJDIR)/text.o $(OBJDIR)/yaml.o $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o \
                                $(PLATFORM_BASIC_OBJS) $(OBJDIR)/runtime/interaction_event_names.o \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/module_runtime_fixture.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/tests/support/module_runtime_fixture.o \
                            $(OURO_RING_LIB) \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
@@ -2503,7 +2503,7 @@ $(TESTPREFIX)/unit-test-module-json-call: $(OBJDIR)/tests/test_module_json_call.
                                         $(OBJDIR)/config_client_contract.o \
                                         $(OBJDIR)/server/module_stage_adapters.o \
                                         $(OBJDIR)/module_commands.o \
-                                        $(OBJDIR)/clients/module_json_call.o \
+                                        $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                                         $(OBJDIR)/cJSON.o $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
@@ -2522,14 +2522,14 @@ unit-test-delegate-egress-adapter: $(TESTPREFIX)/unit-test-delegate-egress-adapt
 $(TESTPREFIX)/unit-test-economizer-module-client: \
                                         $(OBJDIR)/tests/test_economizer_module_client.o \
                                         $(OBJDIR)/modules/economizer/economizer_module_client.o \
-                                        $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
+                                        $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(EXTRA_L_FLAGS) -lpthread -lcrypto
 
 unit-test-economizer-module-client: $(TESTPREFIX)/unit-test-economizer-module-client
 	$<
 
 $(TESTPREFIX)/unit-test-sandbox-learned-observe: $(OBJDIR)/tests/test_sandbox_learned_observe.o \
-                                        $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o \
+                                        $(OBJDIR)/modules/sandbox/sandbox_learned.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                                         $(OBJDIR)/modules/guardrails/guardrails_tdd.o \
                                         $(OBJDIR)/util.o \
                                         $(OBJDIR)/cJSON.o
@@ -2643,7 +2643,7 @@ $(TESTPREFIX)/unit-test-git-verify-state-bus: $(OBJDIR)/modules/ir/aimee_ir.o $(
                                            $(OBJDIR)/modules/git/git_verify_ops.o \
                                            $(OBJDIR)/modules/git/git_verify_select.o \
                                            $(OBJDIR)/modules/git/git_verify_step.o \
-                                           $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o \
+                                           $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o \
                                            $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread
 
@@ -2721,7 +2721,7 @@ $(TESTPREFIX)/unit-test-bus-audit-durability: $(OBJDIR)/tests/support/suites/sui
 $(OBJDIR)/tests/test_obs_bus_module_concurrency.o: modules/audit/obs_bus.c
 
 $(TESTPREFIX)/unit-test-obs-bus-module-concurrency: $(OBJDIR)/tests/test_obs_bus_module_concurrency.o \
-                                              $(OBJDIR)/module_commands.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/modules/ir/aimee_ir.o \
+                                              $(OBJDIR)/module_commands.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/modules/ir/aimee_ir.o \
                                               $(filter-out $(OBJDIR)/modules/audit/obs_bus.o,$(OBS_BUS_LINK_OBJS)) \
                                               $(OBJDIR)/modules/audit/audit_ledger.o \
                                               $(OBJDIR)/aimee_home.o \
@@ -2882,7 +2882,7 @@ $(TESTPREFIX)/unit-test-bus-shutdown-race: $(OBJDIR)/tests/test_bus_shutdown_rac
                                            $(OBJDIR)/modules/audit/audit_ledger.o \
                                            $(OBJDIR)/aimee_home.o \
                                            $(OURO_RING_LIB) \
-                                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                                      $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lpthread $(PQ_LIB)
@@ -2985,13 +2985,13 @@ $(TESTPREFIX)/unit-test-cross-repo-deps: $(OBJDIR)/tests/test_cross_repo_deps.o 
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-aimee-client: $(OBJDIR)/tests/test_aimee_client.o $(OBJDIR)/cli/aimee_client.o \
-                                      $(OBJDIR)/shared/platform_net.o $(OBJDIR)/cli/http_uds_client.o \
+                                      $(OBJDIR)/cli/http_uds_client.o \
                                       $(OBJDIR)/aimee_home.o \
                                       $(TLS_OBJS) $(CORE_CONNECTION_LIB)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) $(TLS_LIBS) -lz
 
 $(TESTPREFIX)/unit-test-cli-remote: $(OBJDIR)/tests/test_cli_remote.o $(OBJDIR)/cli/cli_remote.o \
-                                    $(CLIENT_TRANSPORT_OBJS) $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/shared/platform_net.o \
+                                    $(CLIENT_TRANSPORT_OBJS) $(OBJDIR)/cli/aimee_client.o \
                                     $(OBJDIR)/cli/http_uds_client.o $(OBJDIR)/aimee_home.o $(OBJDIR)/cJSON.o \
                                      $(TLS_OBJS) $(CORE_CONNECTION_LIB)
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL) $(TLS_LIBS) -lz
@@ -3125,7 +3125,7 @@ $(TESTPREFIX)/unit-test-webuser-runtime: \
 $(TESTPREFIX)/unit-test-peer-client: \
                       $(OBJDIR)/tests/test_peer_client.o \
                       $(OBJDIR)/peer_client/peer_client.o \
-                      $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o
+                      $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-cli-kb-smoke: \
@@ -3145,7 +3145,7 @@ $(TESTPREFIX)/unit-test-workspace-turn: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
                                      $(OBJDIR)/aimee_sha256.o \
                       $(OBJDIR)/modules/workspace/workspace_turn.o $(OBJDIR)/modules/workspace/workspace_provider_container.o $(OBJDIR)/modules/delegates/delegate_backend.o $(OBJDIR)/tests/support/git_cred_inject_stub.o \
                       $(OBJDIR)/modules/workspace/workspace_provider_detached.o \
-                      $(OBJDIR)/modules/workspace/workspace_runner_registry.o $(OBJDIR)/tests/support/obs_bus_module_call_stub.o \
+                      $(OBJDIR)/modules/workspace/workspace_runner_registry.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/tests/support/obs_bus_module_call_stub.o \
                       $(OBJDIR)/modules/workspace/workspace_runner_queue.o \
                       $(OBJDIR)/modules/workspace/workspace_mirror.o $(OBJDIR)/modules/git/forge_credentials.o $(OBJDIR)/modules/git/git_host_resolve.o \
                       $(OBJDIR)/posix/workspace_provider.o $(OBJDIR)/shared/workspace_provider_stdio.o $(OBJDIR)/posix/util.o $(TEST_CORE_OBJS)
@@ -3475,7 +3475,7 @@ $(TESTPREFIX)/unit-test-anthropic-shape: $(OBJDIR)/tests/test_anthropic_shape.o 
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-token-audit-load: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_token_audit_load.o \
-                              $(DB1_CLIENT_OBJS) $(OBJDIR)/clients/module_json_call.o \
+                              $(DB1_CLIENT_OBJS) $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
                               $(OBJDIR)/tests/support/store_module_fixture.o \
                               $(OBJDIR)/tests/support/db1_init_mock.o \
                               $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA)
@@ -3712,7 +3712,7 @@ $(TESTPREFIX)/unit-test-toolset: \
 $(TESTPREFIX)/unit-test-db1-git-ownership-client: \
                                        $(OBJDIR)/tests/test_db1_git_ownership_client.o \
                                        $(OBJDIR)/db1_client/git_ownership.o $(OBJDIR)/db1_client/transport.o \
-                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
+                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 # The composition, not either half: the real module binary, the real bus, and
@@ -3731,7 +3731,7 @@ $(TESTPREFIX)/unit-test-db1-conversation-client: \
                                        $(OBJDIR)/tests/test_db1_conversation_client.o \
                                        $(OBJDIR)/db1_client/sessions.o \
                                        $(OBJDIR)/db1_client/conversation.o $(OBJDIR)/db1_client/transport.o \
-                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o \
+                                       $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/log.o \
                                        $(OBJDIR)/db1_client/agent_work.o \
                                        $(IR_CONTRACT_OBJS) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
@@ -3741,7 +3741,7 @@ $(TESTPREFIX)/unit-test-roundtable-pipeline-eval: $(OBJDIR)/tests/support/suites
 
 $(TESTPREFIX)/unit-test-roundtable-pipeline-chunk: \
                                        $(OBJDIR)/tests/test_roundtable_pipeline_chunk.o \
-                                       $(OBJDIR)/modules/roundtable/roundtable_pipeline_chunk.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o \
+                                       $(OBJDIR)/modules/roundtable/roundtable_pipeline_chunk.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/cJSON.o \
                                        $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -3878,7 +3878,7 @@ $(TESTPREFIX)/unit-test-org-vault-rewrap: $(OBJDIR)/tests/test_org_vault_rewrap.
 # Live forge: the pure check-runs/combined-status -> CI verdict aggregation.
 $(TESTPREFIX)/unit-test-git-pr-ci-grade: $(OBJDIR)/tests/test_git_pr_ci_grade.o \
                               $(OBJDIR)/modules/git/git_pr_ci_grade.o \
-                              $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
+                              $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-sweep-logic: $(OBJDIR)/tests/support/suites/suite_dom_sweep.o $(OBJDIR)/tests/subtests/test_sweep_logic.o $(OBJDIR)/tests/subtests/test_sweep_parse.o $(OBJDIR)/tests/subtests/test_sweep_scope.o $(OBJDIR)/server/sweep/sweep_exclude.o $(OBJDIR)/server/sweep/sweep_score.o $(OBJDIR)/server/sweep/sweep_parse.o $(OBJDIR)/cJSON.o $(OBJDIR)/server/sweep/sweep_scope.o
@@ -4315,7 +4315,7 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                      $(OBJDIR)/modules/delegates/delegate_launch_args.o \
                      $(OBJDIR)/tests/delegate_permissions_stub.o \
                       $(OBJDIR)/clients/model_registry.o $(OBJDIR)/tests/support/providers_module_stub.o \
-                           $(OBJDIR)/server/http/server_http.o $(OBJDIR)/server/http/server_http_surfaces.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/server/auth/server_bearer_auth.o $(OBJDIR)/server/http/server_http_keepalive.o $(OBJDIR)/server/http/server_http_management.o $(OBJDIR)/server/server_http_routes.o $(OBJDIR)/server/http/server_http_op_runs.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/http/server_http_routes_workspace.o $(OBJDIR)/server/workspace_register_args.o $(OBJDIR)/server/workflow_control_bus.o \
+                           $(OBJDIR)/server/http/server_http.o $(OBJDIR)/server/http/server_http_surfaces.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/server/auth/server_bearer_auth.o $(OBJDIR)/server/http/server_http_keepalive.o $(OBJDIR)/server/http/server_http_management.o $(OBJDIR)/server/server_http_routes.o $(OBJDIR)/server/http/server_http_op_runs.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/http/server_http_routes_workspace.o $(OBJDIR)/server/http/server_http_routes_mgmt.o $(OBJDIR)/server/workspace_register_args.o $(OBJDIR)/server/workflow_control_bus.o \
                      $(OBJDIR)/server/server_runtime_identity.o \
                      $(OBJDIR)/server/http/server_http_mgmt_read_routes.o $(OBJDIR)/server/shadow_mirror.o $(OBJDIR)/server/http/server_http_routes_git.o $(OBJDIR)/server/server_dev_submit.o $(OBJDIR)/server/server_ci_route.o $(OBJDIR)/server/appliance_admin.o $(OBJDIR)/server/http/server_http_config_routes.o $(OBJDIR)/server/cli_defs/cli_command_defs.o $(OBJDIR)/server/cli_defs/cli_dispatch_defs.o $(OBJDIR)/server/cli_defs/cli_marshal_defs.o $(OBJDIR)/server/cli_defs/cli_argspec_defs.o $(OBJDIR)/server/http/server_http_conn_worker.o $(OBJDIR)/server/http/server_http_response.o $(OBJDIR)/server/http/server_http_sse.o $(OBJDIR)/server/http/server_http_reqctx.o $(OBJDIR)/server/request_context.o $(OBJDIR)/server/http/server_http_identity.o $(OBJDIR)/server/http/server_http_authz.o $(OBJDIR)/tests/support/git_route_stub.o $(OBJDIR)/tests/support/workflow_api_stub.o $(OBJDIR)/tests/support/router_advise_stub.o $(OBJDIR)/modules/vault/vault_principal.o $(OBJDIR)/server/presence.o \
                            $(OBJDIR)/server/mgmt/server_mgmt_status.o $(OBJDIR)/server/mgmt/server_mgmt_endpoint.o $(OBJDIR)/shared/management_read.o $(OBJDIR)/server/mgmt/server_mgmt_read_endpoint.o $(OBJDIR)/server/mgmt/server_mgmt_read_source.o $(OBJDIR)/server/mgmt/server_mgmt_audit.o $(OBJDIR)/shared/auth_token_verify.o $(OBJDIR)/kb/management/kb_mgmt_status.o $(OBJDIR)/kb/management/kb_mgmt_endpoint.o \
@@ -4334,7 +4334,7 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                            $(OBJDIR)/modules/roundtable/roundtable_pipeline_capture.o \
                            $(OBJDIR)/modules/roundtable/roundtable_pipeline_eval.o \
                            $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OURO_RING_LIB) \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                           $(BUS_MEM_OBJS)
@@ -4463,7 +4463,7 @@ $(TESTPREFIX)/unit-test-mcp-native-dispatch: \
                                        $(OBJDIR)/modules/delegates/delegate_role.o \
                                        $(OBJDIR)/toolset.o \
                                        $(TEST_DATA_OBJS) $(TEST_WORKSPACE_OBJS_EXTRA) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o
 	$(TESTLINK) -o $@ $(filter-out $(OBJDIR)/server/server/role_templates.o,$^) $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
 # Catalog/render-only fixture: real registry, all provider renderers and their
@@ -4576,7 +4576,7 @@ $(TESTPREFIX)/unit-test-oauth-pkce: $(OBJDIR)/tests/test_oauth_pkce.o \
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -4589,7 +4589,7 @@ $(TESTPREFIX)/unit-test-oauth-reauth: $(OBJDIR)/tests/test_oauth_reauth.o \
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
@@ -4603,7 +4603,7 @@ $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics: $(OBJDIR)/tests/test_oauth_re
                      $(OBJDIR)/modules/vault/vault_server_key.o \
                      $(OBJDIR)/platform_random.o \
                      $(TEST_CORE_OBJS) \
-                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                           $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
@@ -4814,7 +4814,7 @@ unit-test-memory-audit-hook: $(TESTPREFIX)/unit-test-bus-memory-audit
 # only cJSON.o is needed at link time.
 
 $(TESTPREFIX)/unit-test-curiosity-resolve: $(OBJDIR)/tests/test_curiosity_resolve.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4823,7 +4823,7 @@ $(TESTPREFIX)/unit-test-curiosity-resolve: $(OBJDIR)/tests/test_curiosity_resolv
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
 $(TESTPREFIX)/unit-test-policy-arms: $(OBJDIR)/tests/test_policy_arms.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4838,7 +4838,7 @@ $(TESTPREFIX)/unit-test-learning-attribution: $(OBJDIR)/tests/support/suites/sui
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4847,7 +4847,7 @@ $(TESTPREFIX)/unit-test-approach-memory: $(OBJDIR)/tests/test_approach_memory.o 
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
 $(TESTPREFIX)/unit-test-eval-candidates: $(OBJDIR)/tests/test_eval_candidates.o \
-                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
+                     $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/modules/audit/obs_bus.o $(OBJDIR)/modules/audit/obs_bus_wire.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                      $(OURO_RING_LIB) \
                      $(OBJDIR)/tests/support/store_module_fixture.o $(OBJDIR)/tests/support/db1_init_mock.o \
                      $(OBS_BUS_LINK_OBJS) $(OURO_RING_LIB) \
@@ -4907,7 +4907,7 @@ $(TESTPREFIX)/unit-test-mcp-roundtable-contract: $(OBJDIR)/tests/test_mcp_roundt
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-server-mcp-delegate: $(OBJDIR)/tests/test_server_mcp_delegate.o \
-    $(OBJDIR)/server/mcp/server_mcp_delegate.o $(IR_CONTRACT_OBJS) $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
+    $(OBJDIR)/server/mcp/server_mcp_delegate.o $(OBJDIR)/lib/tls_buf.o $(IR_CONTRACT_OBJS) $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-mcp-delegate-contract: $(OBJDIR)/tests/test_mcp_delegate_contract.o \
@@ -5545,7 +5545,7 @@ $(TESTPREFIX)/unit-test-primary-session-adapter: $(OBJDIR)/tests/test_primary_se
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-primary-history-client: $(OBJDIR)/tests/test_primary_history_client.o \
-    $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/runtime/primary_session_release.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
+    $(OBJDIR)/db1_client/transport.o $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/runtime/primary_session_release.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-server-session-capture: $(OBJDIR)/tests/test_server_session_capture.o \
@@ -5846,7 +5846,7 @@ $(TESTPREFIX)/unit-test-openai-run-terminal: $(OBJDIR)/modules/translation/aimee
 $(TESTPREFIX)/unit-test-delegate-status-ir: $(OBJDIR)/tests/test_delegate_status_ir.o $(IR_CONTRACT_OBJS) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/lib/json_fluent.o
 	$(TESTLINK) $(LEAN_GC_FLAGS) -o $@ $^ $(L_MINIMAL) -lcrypto
 
-$(TESTPREFIX)/unit-test-db1-agent-job-observation: $(OBJDIR)/tests/test_db1_agent_job_observation.o $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/log.o
+$(TESTPREFIX)/unit-test-db1-agent-job-observation: $(OBJDIR)/tests/test_db1_agent_job_observation.o $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/log.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 $(TESTPREFIX)/unit-test-agent-generate-ir: $(OBJDIR)/tests/test_agent_generate_ir.o $(OBJDIR)/server/server_error_kind.o $(IR_CONTRACT_OBJS) $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/lib/json_fluent.o
@@ -6014,7 +6014,7 @@ $(TESTPREFIX)/unit-test-server-dispatch: $(OURO_RING_LIB)
 # The recent-jobs list against a stubbed bus: only the DB1 client is under test.
 $(TESTPREFIX)/unit-test-db1-agent-job-list: $(OBJDIR)/tests/test_db1_agent_job_list.o \
     $(OBJDIR)/db1_client/delegation.o $(OBJDIR)/db1_client/transport.o \
-    $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/cJSON.o
+    $(OBJDIR)/tests/support/module_bus_stub.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
 
 # The working-tree patch for server-side reconstruction: whole or absent.

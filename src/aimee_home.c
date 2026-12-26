@@ -74,26 +74,3 @@ const char *aimee_home(void)
 {
    return aimee_home_profile(NULL);
 }
-
-const char *aimee_profiles_dir(void)
-{
-   static __thread char path[4096]; /* per-call scratch; see aimee_home() */
-
-   const char *override = getenv("AIMEE_HOME");
-   if (override && override[0])
-   {
-      int n = snprintf(path, sizeof(path), "%s/profiles", override);
-      if (n < 0 || (size_t)n >= sizeof(path))
-         return NULL;
-      return path;
-   }
-
-   const char *home = user_home();
-   if (!home)
-      return NULL;
-
-   int n = snprintf(path, sizeof(path), "%s/.config/aimee/profiles", home);
-   if (n < 0 || (size_t)n >= sizeof(path))
-      return NULL;
-   return path;
-}

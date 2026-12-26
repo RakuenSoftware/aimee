@@ -1,6 +1,7 @@
 /* Offline, owner-only management-token trust-root provisioner. This translation
  * unit and its private custody/DB adapter closure must never enter a runtime
  * service or installation target. */
+#include "kb_mgmt_cli_common.h"
 #include "kb_mgmt_token_roots_provision.h"
 #include "../kb_mgmt_offline_hardening.h"
 #include "management_token_roots.h"
@@ -83,85 +84,6 @@ static char *copy_env(const char *name, size_t max)
    return fixed_text(value, max) ? strdup(value) : NULL;
 }
 
-static int root_owned_fixed_file(const char *path, int executable)
-{
-   struct stat st;
-   char parent[4096];
-   if (!path || path[0] != '/' || strlen(path) >= sizeof(parent) || lstat(path, &st) != 0 ||
-       !S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022) ||
-       (executable && !(st.st_mode & 0111)))
-      return 0;
-   memcpy(parent, path, strlen(path) + 1);
-   char *slash = strrchr(parent, '/');
-   if (!slash)
-      return 0;
-   if (slash == parent)
-      parent[1] = 0;
-   else
-      *slash = 0;
-   for (;;)
-   {
-      if (lstat(parent, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022))
-         return 0;
-      if (parent[0] == '/' && parent[1] == 0)
-         return 1;
-      slash = strrchr(parent, '/');
-      if (!slash)
-         return 0;
-      if (slash == parent)
-         parent[1] = 0;
-      else
-         *slash = 0;
-   }
-}
-
-static int silence_stderr(int *saved)
-{
-   int nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-   if (!saved || nullfd < 0)
-      return -1;
-   *saved = dup(STDERR_FILENO);
-   int ok = *saved >= 0 && dup2(nullfd, STDERR_FILENO) >= 0;
-   (void)close(nullfd);
-   if (!ok)
-   {
-      if (*saved >= 0)
-         (void)close(*saved);
-      *saved = -1;
-      return -1;
-   }
-   return 0;
-}
-
-static int restore_stderr(int *saved)
-{
-   if (!saved || *saved < 0)
-      return -1;
-   int rc = dup2(*saved, STDERR_FILENO);
-   int close_rc = close(*saved);
-   *saved = -1;
-   return rc < 0 || close_rc != 0 ? -1 : 0;
-}
-
-static int public_identity_digest(const char *path, uint8_t digest[32])
-{
-   uint8_t key[32], extra;
-   int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-   if (fd < 0)
-      return -1;
-   ssize_t n = read(fd, key, sizeof(key));
-   ssize_t tail = n == (ssize_t)sizeof(key) ? read(fd, &extra, 1) : -1;
-   int close_rc = close(fd);
-   unsigned int digest_len = 0;
-   int ok = n == (ssize_t)sizeof(key) && tail == 0 && close_rc == 0 &&
-            EVP_Digest(key, sizeof(key), digest, &digest_len, EVP_sha256(), NULL) == 1 &&
-            digest_len == 32;
-   OPENSSL_cleanse(key, sizeof(key));
-   if (!ok)
-      OPENSSL_cleanse(digest, 32);
-   return ok ? 0 : -1;
-}
-
 static int publish_bundle(const char *bundle, size_t bundle_len)
 {
    return bundle && bundle_len && bundle_len < KB_MGMT_PUBLIC_BUNDLE_MAX &&
@@ -215,9 +137,9 @@ int main(int argc, char **argv)
    config.publication_helper = helper;
    config.publication_verifier_domain = hwm_domain;
    if (!db_url || !helper || !kek_id || !hwm_public || !hwm_domain || !token_id || !manifest_id ||
-       !publication_id || !root_owned_fixed_file(helper, 1) ||
-       !root_owned_fixed_file(hwm_public, 0) ||
-       public_identity_digest(hwm_public, config.publication_identity_digest) != 0)
+       !publication_id || !kb_mgmt_cli_root_owned_fixed_file(helper, 1) ||
+       !kb_mgmt_cli_root_owned_fixed_file(hwm_public, 0) ||
+       kb_mgmt_cli_public_identity_digest(hwm_public, config.publication_identity_digest) != 0)
    {
       fixed_error("configuration");
       exit_code = EXIT_CONFIGURATION;
@@ -237,7 +159,7 @@ int main(int argc, char **argv)
       goto done;
    }
 
-   if (silence_stderr(&saved_stderr) != 0)
+   if (kb_mgmt_cli_silence_stderr(&saved_stderr) != 0)
    {
       fixed_error("hardening");
       exit_code = EXIT_HARDENING;
@@ -319,7 +241,7 @@ provider_done:
       exit_code = EXIT_CUSTODY;
    if (db_open)
       kb_store_management_token_roots_close(&db_ctx);
-   if (stderr_silenced && restore_stderr(&saved_stderr) != 0)
+   if (stderr_silenced && kb_mgmt_cli_restore_stderr(&saved_stderr) != 0)
       exit_code = EXIT_HARDENING;
    if (exit_code)
       fixed_error(exit_error_class(exit_code));

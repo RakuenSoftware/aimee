@@ -1,4 +1,5 @@
 #include "../kb_mgmt_status_provision.h"
+#include "wire_endian.h"
 
 #include "vault_server_key.h"
 
@@ -133,26 +134,12 @@ int kb_mgmt_status_provision_bootstrap_id(const char *custody_key_id,
    return 0;
 }
 
-static void put_u32be(uint8_t out[4], uint32_t value)
-{
-   out[0] = (uint8_t)(value >> 24);
-   out[1] = (uint8_t)(value >> 16);
-   out[2] = (uint8_t)(value >> 8);
-   out[3] = (uint8_t)value;
-}
-
-static void put_u64be(uint8_t out[8], uint64_t value)
-{
-   for (unsigned i = 0; i < 8; ++i)
-      out[i] = (uint8_t)(value >> (56 - 8 * i));
-}
-
 static int digest_field(EVP_MD_CTX *ctx, const void *value, size_t len)
 {
    if (len > UINT32_MAX)
       return -1;
    uint8_t encoded[4];
-   put_u32be(encoded, (uint32_t)len);
+   aimee_put_u32be(encoded, (uint32_t)len);
    return EVP_DigestUpdate(ctx, encoded, sizeof(encoded)) == 1 &&
                   (!len || EVP_DigestUpdate(ctx, value, len) == 1)
               ? 0
@@ -170,7 +157,7 @@ int kb_mgmt_status_provision_envelope_digest(const kb_mgmt_status_provision_enve
        vault_aad_build_v2(STATUS_PRINCIPAL, STATUS_AGENT, STATUS_CRED, envelope->version, aad,
                           sizeof(aad), &aad_len) != 0)
       return -1;
-   put_u64be(version, (uint64_t)envelope->version);
+   aimee_put_u64be(version, (uint64_t)envelope->version);
    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
    unsigned int n = 0;
    int ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1 &&

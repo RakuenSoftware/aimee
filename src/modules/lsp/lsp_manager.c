@@ -151,7 +151,8 @@ typedef struct
 /* A single active LSP server connection */
 typedef struct
 {
-   int active; /* 1 if slot is in use */
+   int active;   /* 1 if slot is in use */
+   int stopping; /* 1 while shutdown is joining/reaping unlocked */
    char workspace[LSP_PATH_MAX];
    char extensions[16][16]; /* e.g. ".rs", ".go" */
    int next_id;             /* JSON-RPC request id counter */
@@ -476,7 +477,7 @@ static lsp_server_t *spawn_server(const config_lsp_server_t *cfg, const char *wo
    lsp_server_t *srv = NULL;
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
-      if (!g_servers[i].active)
+      if (!g_servers[i].active && !g_servers[i].stopping)
       {
          srv = &g_servers[i];
          break;
@@ -732,6 +733,20 @@ void lsp_manager_init(void)
 
 void lsp_manager_shutdown_all(void)
 {
+   typedef struct
+   {
+      lsp_server_t *srv;
+      int stdin_fd;
+      int stdout_fd;
+      int next_id;
+      pid_t pid;
+      int reader_started;
+      pthread_t reader_tid;
+   } shutdown_item_t;
+
+   shutdown_item_t items[LSP_MAX_SERVERS];
+   int nitems = 0;
+
    pthread_mutex_lock(&g_lock);
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
@@ -740,55 +755,67 @@ void lsp_manager_shutdown_all(void)
          continue;
 
       srv->active = 0;
+      srv->stopping = 1;
+      items[nitems].srv = srv;
+      items[nitems].stdin_fd = srv->stdin_fd;
+      items[nitems].stdout_fd = srv->stdout_fd;
+      items[nitems].next_id = srv->next_id++;
+      items[nitems].pid = srv->pid;
+      items[nitems].reader_started = srv->reader_started;
+      items[nitems].reader_tid = srv->reader_tid;
+      srv->stdin_fd = -1;
+      srv->stdout_fd = -1;
+      srv->pid = 0;
+      srv->reader_started = 0;
+      nitems++;
+   }
+   pthread_mutex_unlock(&g_lock);
 
+   for (int k = 0; k < nitems; k++)
+   {
       /* Send shutdown request then exit notification */
-      if (srv->stdin_fd >= 0)
+      if (items[k].stdin_fd >= 0)
       {
-         /* shutdown */
          cJSON *p = cJSON_CreateObject();
-         char *json = build_request(srv->next_id++, "shutdown", p);
+         char *json = build_request(items[k].next_id, "shutdown", p);
          if (json)
          {
-            lsp_frame_write(srv->stdin_fd, json);
+            lsp_frame_write(items[k].stdin_fd, json);
             free(json);
          }
-         /* exit notification */
          json = build_notification("exit", NULL);
          if (json)
          {
-            lsp_frame_write(srv->stdin_fd, json);
+            lsp_frame_write(items[k].stdin_fd, json);
             free(json);
          }
-         close(srv->stdin_fd);
-         srv->stdin_fd = -1;
+         close(items[k].stdin_fd);
       }
 
-      if (srv->stdout_fd >= 0)
-      {
-         close(srv->stdout_fd);
-         srv->stdout_fd = -1;
-      }
+      if (items[k].stdout_fd >= 0)
+         close(items[k].stdout_fd);
 
-      if (srv->pid > 0)
+      if (items[k].pid > 0)
       {
          /* Give the server 500ms to exit cleanly before SIGTERM */
          struct timespec ts = {0, 500 * 1000 * 1000};
          nanosleep(&ts, NULL);
          int status;
-         if (waitpid(srv->pid, &status, WNOHANG) == 0)
+         if (waitpid(items[k].pid, &status, WNOHANG) == 0)
          {
-            kill(srv->pid, SIGTERM);
-            waitpid(srv->pid, NULL, 0);
+            kill(items[k].pid, SIGTERM);
+            waitpid(items[k].pid, NULL, 0);
          }
-         srv->pid = 0;
       }
 
-      if (srv->reader_started)
-      {
-         pthread_join(srv->reader_tid, NULL);
-         srv->reader_started = 0;
-      }
+      if (items[k].reader_started)
+         pthread_join(items[k].reader_tid, NULL);
+   }
 
+   pthread_mutex_lock(&g_lock);
+   for (int k = 0; k < nitems; k++)
+   {
+      lsp_server_t *srv = items[k].srv;
       for (int di = 0; di < srv->nsynced_docs; di++)
       {
          free(srv->synced_docs[di].path);
@@ -799,6 +826,7 @@ void lsp_manager_shutdown_all(void)
 
       pthread_mutex_destroy(&srv->io_lock);
       pthread_mutex_destroy(&srv->diag_lock);
+      srv->stopping = 0;
    }
    pthread_mutex_unlock(&g_lock);
 }

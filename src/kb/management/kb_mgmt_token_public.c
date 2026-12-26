@@ -1,5 +1,6 @@
 #include <aimee/core/codec/base64.h>
 #include "kb_mgmt_token_public.h"
+#include "wire_endian.h"
 
 #include <limits.h>
 #include <openssl/crypto.h>
@@ -7,25 +8,11 @@
 #include <stdio.h>
 #include <string.h>
 
-static void put_u32be(uint8_t out[4], uint32_t value)
-{
-   out[0] = (uint8_t)(value >> 24);
-   out[1] = (uint8_t)(value >> 16);
-   out[2] = (uint8_t)(value >> 8);
-   out[3] = (uint8_t)value;
-}
-
-static void put_u64be(uint8_t out[8], uint64_t value)
-{
-   for (unsigned i = 0; i < 8; ++i)
-      out[i] = (uint8_t)(value >> (56 - 8 * i));
-}
-
 static int aad_field(uint8_t *out, size_t cap, size_t *off, const void *value, size_t len)
 {
    if (len > UINT32_MAX || *off > cap || cap - *off < 4 || cap - *off - 4 < len)
       return -1;
-   put_u32be(out + *off, (uint32_t)len);
+   aimee_put_u32be(out + *off, (uint32_t)len);
    *off += 4;
    if (len)
    {
@@ -49,7 +36,7 @@ int kb_mgmt_token_root_aad(int64_t version, uint8_t *out, size_t cap, size_t *ou
       *out_len = 0;
    if (version < 1 || !out || !out_len)
       return -1;
-   put_u64be(encoded_version, (uint64_t)version);
+   aimee_put_u64be(encoded_version, (uint64_t)version);
    if (aad_field(out, cap, &off, domain, sizeof(domain) - 1) ||
        aad_field(out, cap, &off, principal, sizeof(principal) - 1) ||
        aad_field(out, cap, &off, agent, sizeof(agent) - 1) ||
@@ -113,8 +100,8 @@ int kb_mgmt_token_kid(const uint8_t *modulus, size_t modulus_len, char *out, siz
       OPENSSL_cleanse(out, cap);
    if (!modulus || modulus_len != KB_MGMT_TOKEN_MODULUS_LEN || !modulus[0] || !out || cap < 45)
       return -1;
-   put_u32be(ml, (uint32_t)modulus_len);
-   put_u32be(el, sizeof(exponent));
+   aimee_put_u32be(ml, (uint32_t)modulus_len);
+   aimee_put_u32be(el, sizeof(exponent));
    EVP_MD_CTX *md = EVP_MD_CTX_new();
    unsigned int n = 0;
    int ok = md && EVP_DigestInit_ex(md, EVP_sha256(), NULL) == 1 &&

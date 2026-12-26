@@ -1,6 +1,7 @@
 /* Offline, owner-only management-status key provisioner.  This translation unit
  * is intentionally separate from kb_main and must never be linked into a runtime
  * service. */
+#include "kb_mgmt_cli_common.h"
 #include "../kb_mgmt_status_provision.h"
 #include "management_status_provision.h"
 #include "vault_custody_kms.h"
@@ -57,40 +58,6 @@ static int text_valid(const char *s, size_t max)
    return 1;
 }
 
-static int root_owned_fixed_file(const char *path, int executable)
-{
-   struct stat st;
-   char parent[4096];
-   if (!path || path[0] != '/' || strlen(path) >= sizeof(parent) || lstat(path, &st) != 0 ||
-       !S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022) ||
-       (executable && !(st.st_mode & 0111)))
-      return 0;
-
-   memcpy(parent, path, strlen(path) + 1);
-   char *slash = strrchr(parent, '/');
-   if (!slash)
-      return 0;
-   if (slash == parent)
-      parent[1] = '\0';
-   else
-      *slash = '\0';
-
-   for (;;)
-   {
-      if (lstat(parent, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022))
-         return 0;
-      if (parent[0] == '/' && parent[1] == '\0')
-         return 1;
-      slash = strrchr(parent, '/');
-      if (!slash)
-         return 0;
-      if (slash == parent)
-         parent[1] = '\0';
-      else
-         *slash = '\0';
-   }
-}
-
 /* Returns NULL on success, or a FIXED name for the step that failed — see the
  * note in kb_mgmt_token_roots_provision_main.c. One undifferentiated
  * "hardening" left an operator with nothing to change. The names are
@@ -110,37 +77,6 @@ static const char *harden_process(void)
       return "hardening (dumpable readback)";
 #endif
    return NULL;
-}
-
-/* The KMS helper is trusted code, but its diagnostics are provider-controlled
- * and may contain opaque service output.  Suppress all library/helper stderr
- * while work is in flight, then restore it before emitting one fixed class. */
-static int silence_stderr(int *saved)
-{
-   int nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-   if (!saved || nullfd < 0)
-      return -1;
-   *saved = dup(STDERR_FILENO);
-   int ok = *saved >= 0 && dup2(nullfd, STDERR_FILENO) >= 0;
-   (void)close(nullfd);
-   if (!ok)
-   {
-      if (*saved >= 0)
-         (void)close(*saved);
-      *saved = -1;
-      return -1;
-   }
-   return 0;
-}
-
-static int restore_stderr(int *saved)
-{
-   if (!saved || *saved < 0)
-      return -1;
-   int rc = dup2(*saved, STDERR_FILENO);
-   int close_rc = close(*saved);
-   *saved = -1;
-   return rc < 0 || close_rc != 0 ? -1 : 0;
 }
 
 static int copy_envelope_to_db(kb_store_vault_key_use_envelope_t *dst,
@@ -438,7 +374,8 @@ int main(int argc, char **argv)
    if (!text_valid(db_url, 4096) ||
        !text_valid(custody_key_id, KB_MGMT_STATUS_PROVISION_CUSTODY_ID_MAX) ||
        !text_valid(hwm_domain, 256) || hwm_n < 0 || (size_t)hwm_n >= sizeof(hwm_message) ||
-       !root_owned_fixed_file(helper, 1) || !root_owned_fixed_file(hwm_public, 0))
+       !kb_mgmt_cli_root_owned_fixed_file(helper, 1) ||
+       !kb_mgmt_cli_root_owned_fixed_file(hwm_public, 0))
    {
       fixed_error("configuration");
       return EXIT_CONFIGURATION;
@@ -448,7 +385,7 @@ int main(int argc, char **argv)
    memset(&ctx, 0, sizeof(ctx));
    char db_error[256] = "";
    int saved_stderr = -1;
-   if (silence_stderr(&saved_stderr) != 0)
+   if (kb_mgmt_cli_silence_stderr(&saved_stderr) != 0)
    {
       fixed_error("hardening");
       return EXIT_HARDENING;
@@ -456,7 +393,7 @@ int main(int argc, char **argv)
    if (kb_store_management_status_provision_open(&ctx.db, db_url, db_error, sizeof(db_error)) != 0)
    {
       OPENSSL_cleanse(db_error, sizeof(db_error));
-      if (restore_stderr(&saved_stderr) != 0)
+      if (kb_mgmt_cli_restore_stderr(&saved_stderr) != 0)
          return EXIT_HARDENING;
       fixed_error("database");
       return EXIT_DATABASE;
@@ -467,7 +404,7 @@ int main(int argc, char **argv)
    if (unsetenv("AIMEE_KB_STATUS_PROVISION_DSN") != 0)
    {
       kb_store_management_status_provision_close(&ctx.db);
-      if (restore_stderr(&saved_stderr) != 0)
+      if (kb_mgmt_cli_restore_stderr(&saved_stderr) != 0)
          return EXIT_HARDENING;
       fixed_error("hardening");
       return EXIT_HARDENING;
@@ -478,7 +415,7 @@ int main(int argc, char **argv)
        vault_is_sealed() != 0 || !vault_custody_kms_hwm_ready())
    {
       kb_store_management_status_provision_close(&ctx.db);
-      if (restore_stderr(&saved_stderr) != 0)
+      if (kb_mgmt_cli_restore_stderr(&saved_stderr) != 0)
          return EXIT_HARDENING;
       fixed_error("custody");
       return EXIT_CUSTODY;
@@ -495,7 +432,7 @@ int main(int argc, char **argv)
        kb_mgmt_status_provision(custody_key_id, &seam, &output);
    int sealed = vault_seal();
    kb_store_management_status_provision_close(&ctx.db);
-   if (restore_stderr(&saved_stderr) != 0)
+   if (kb_mgmt_cli_restore_stderr(&saved_stderr) != 0)
    {
       OPENSSL_cleanse(&output, sizeof(output));
       return EXIT_HARDENING;
