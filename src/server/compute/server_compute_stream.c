@@ -338,26 +338,6 @@ static const char *chat_ctx_cwd(const compute_ctx_t *cctx)
    return NULL;
 }
 
-/* Substitute the first "%s" in a custom persona's prose with cwd (no printf, so
- * stray % in a user file can't inject a format). */
-static char *persona_apply_cwd(const char *text, const char *cwd)
-{
-   if (!text)
-      return safe_strdup("");
-   const char *pct = strstr(text, "%s");
-   if (!pct)
-      return safe_strdup(text);
-   const char *c = (cwd && cwd[0]) ? cwd : ".";
-   size_t prefix = (size_t)(pct - text), clen = strlen(c), suffix = strlen(pct + 2);
-   char *out = malloc(prefix + clen + suffix + 1);
-   if (!out)
-      return safe_strdup("");
-   memcpy(out, text, prefix);
-   memcpy(out + prefix, c, clen);
-   memcpy(out + prefix + clen, pct + 2, suffix + 1);
-   return out;
-}
-
 static char *read_webchat_system_prompt(const compute_ctx_t *cctx)
 {
    char name[PERSONA_NAME_MAX];

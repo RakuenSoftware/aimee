@@ -507,7 +507,7 @@ void persona_free(persona_t *p)
 /* Substitute the first "%s" in persona prose with cwd, without printf so a
  * stray % in a user persona file cannot inject a format directive. Returns a
  * heap copy (caller frees); "" for NULL input. */
-static char *persona_apply_cwd(const char *text, const char *cwd)
+char *persona_apply_cwd(const char *text, const char *cwd)
 {
    if (!text)
       return safe_strdup("");

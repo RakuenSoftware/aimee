@@ -78,6 +78,8 @@ void server_http_owned_user_source(int fd, const char *headers, const char *body
 
 /* promoted cross-TU (former .inc statics) */
 int emit(char *resp, int cap, cJSON *obj);
+int emit_status(char *resp, int cap, cJSON *obj, int status);
+int emit_cjson(char *resp, int cap, cJSON *obj, int ok_status, const char *too_large_msg);
 int err_json(char *resp, int cap, int status, const char *msg);
 int server_http_declared_status(const char *json);
 int write_all_fd(int fd, const char *buf, int len);

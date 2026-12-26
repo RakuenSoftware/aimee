@@ -70,16 +70,6 @@ extern void server_chatlog_synth_record_turn(const char *session_id, const char 
                                              const char *user_text, const char *assistant_text)
     __attribute__((weak));
 
-static int agent_uses_gemini_headless(const agent_t *agent)
-{
-   if (!agent)
-      return 0;
-   if (strcmp(agent->auth_type, "gemini-oauth") == 0)
-      return 1;
-   return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
-          strcmp(agent->cli_kind, "gemini") == 0;
-}
-
 /* Apply the same standard `model` selector as OpenAI ingress. A concrete value
  * names one registered agent exactly; only `aimee`/empty uses the default. */
 static int resolve_requested_agent(agent_t *out, const char *model)
@@ -2005,7 +1995,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
    shadow_mirror_dispatch_admitted(&policy);
-   if (agent_uses_gemini_headless(ag))
+   if (server_model_uses_gemini_headless(ag))
    {
       int (*const stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
                              agent_result_t *) = gemini_headless_run_stream;

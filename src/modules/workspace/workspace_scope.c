@@ -258,7 +258,7 @@ static int migrate_legacy_webusers(const char *container, const char *root)
 /* mkdir -p each component of `path` with mode 0700 (idempotent). Returns 0 or
  * -1. Only used for our own controlled paths (no user-supplied components past
  * validation). */
-static int mkdirs_0700(const char *path)
+int ws_scope_mkdirs_0700(const char *path)
 {
    char tmp[PATH_MAX];
    size_t n = strlen(path);
@@ -323,7 +323,8 @@ int ws_scope_environment_root(char *out, size_t cap)
    if (!out || cap == 0)
       return -1;
    char container[PATH_MAX];
-   if (workspace_container(container, sizeof(container)) != 0 || mkdirs_0700(container) != 0)
+   if (workspace_container(container, sizeof(container)) != 0 ||
+       ws_scope_mkdirs_0700(container) != 0)
       return -1;
    int n = snprintf(out, cap, "%s/environment", container);
    if (n < 0 || (size_t)n >= cap)
@@ -331,7 +332,7 @@ int ws_scope_environment_root(char *out, size_t cap)
       out[0] = '\0';
       return -1;
    }
-   if (mkdirs_0700(out) != 0 || migrate_legacy_webusers(container, out) != 0)
+   if (ws_scope_mkdirs_0700(out) != 0 || migrate_legacy_webusers(container, out) != 0)
    {
       out[0] = '\0';
       return -1;
