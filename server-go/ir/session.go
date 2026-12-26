@@ -51,6 +51,10 @@ type RefusalDetails struct {
 	Explanation *string `json:"explanation"`
 }
 
+func validRefusalDetails(raw json.RawMessage) bool {
+	return ValidJSON(raw) && validRefusalDetailsValidated(raw)
+}
+
 func validRefusalDetailsValidated(raw json.RawMessage) bool {
 	var fields map[string]json.RawMessage
 	if !decodeValidated(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
