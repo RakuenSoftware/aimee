@@ -254,7 +254,7 @@ done
 if [ -z "$missing_server_verify_deps" ] &&
    grep -qF 'ARG VERIFY_PG_MAJOR=18' ../Dockerfile.server &&
    grep -qF 'bookworm-pgdg main' ../Dockerfile.server &&
-   grep -qF 'COPY --from=wfe-build /usr/local/go/ /usr/local/go/' ../Dockerfile.server &&
+   grep -qF 'COPY --from=module-go-build /usr/local/go/ /usr/local/go/' ../Dockerfile.server &&
    grep -qF 'ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH' ../Dockerfile.server &&
    grep -qF 'ENV AIMEE_VERIFY_MAKE_JOBS=2' ../Dockerfile.server &&
    grep -qF 'ENV AIMEE_VERIFY_TEST_JOBS=2' ../Dockerfile.server; then
