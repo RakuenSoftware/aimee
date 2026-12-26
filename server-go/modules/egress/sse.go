@@ -53,6 +53,11 @@ type Streamer interface {
 	OpenSSE(context.Context, uint64, SSERequest) (SSEStream, error)
 }
 
+const (
+	maxSSEStreams     = 256
+	sseExitGraceDelay = 30 * time.Second
+)
+
 type streamKey struct {
 	principal uint32
 	handle    uint64
@@ -68,6 +73,18 @@ type streamService struct {
 
 func newStreamService(policy policy, credentials credentialResolver) *streamService {
 	return &streamService{policy: policy, credentials: credentials, streams: make(map[streamKey]*networkSSE)}
+}
+
+func (s *streamService) reapExpiredLocked(now time.Time) []*networkSSE {
+	var expired []*networkSSE
+	for k, st := range s.streams {
+		exitedAt := st.exitedAt.Load()
+		if exitedAt != 0 && now.Sub(time.Unix(0, exitedAt)) >= sseExitGraceDelay {
+			delete(s.streams, k)
+			expired = append(expired, st)
+		}
+	}
+	return expired
 }
 
 type streamOpenReply struct {
@@ -92,6 +109,17 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 		if json.Unmarshal(body, &request) != nil || !validSSERequest(request) {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
+		s.mu.Lock()
+		expired := s.reapExpiredLocked(time.Now())
+		full := len(s.streams) >= maxSSEStreams
+		s.mu.Unlock()
+		for _, st := range expired {
+			_ = st.Close()
+		}
+		if full {
+			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
+			return encoded, ring.ModuleStatusOK
+		}
 		stream, err := s.open(invocation, request)
 		if err != nil {
 			encoded, _ := json.Marshal(streamRecvReply{Error: err.Error()})
@@ -101,9 +129,23 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 		if handle == 0 {
 			handle = s.next.Add(1)
 		}
+		key := streamKey{invocation.PrincipalRef, handle}
 		s.mu.Lock()
-		s.streams[streamKey{invocation.PrincipalRef, handle}] = stream
+		expired = s.reapExpiredLocked(time.Now())
+		if len(s.streams) >= maxSSEStreams {
+			s.mu.Unlock()
+			for _, st := range expired {
+				_ = st.Close()
+			}
+			_ = stream.Close()
+			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
+			return encoded, ring.ModuleStatusOK
+		}
+		s.streams[key] = stream
 		s.mu.Unlock()
+		for _, st := range expired {
+			_ = st.Close()
+		}
 		encoded, _ := json.Marshal(streamOpenReply{Handle: handle})
 		return encoded, ring.ModuleStatusOK
 	}
@@ -215,6 +257,7 @@ type networkSSE struct {
 	errCh        chan error
 	closed       chan struct{}
 	closeOnce    sync.Once
+	exitedAt     atomic.Int64
 }
 
 func pinnedTransport(target string, ips []string, timeout time.Duration) (*http.Transport, error) {
@@ -267,6 +310,7 @@ func newNetworkSSE(request SSERequest, bearer []byte, decision Decision) (*netwo
 	req, err := http.NewRequestWithContext(ctx, "GET", decision.Target, nil)
 	if err != nil {
 		cancel()
+		_ = t.Close()
 		return nil, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
@@ -274,16 +318,20 @@ func newNetworkSSE(request SSERequest, bearer []byte, decision Decision) (*netwo
 	resp, err := t.streamClient.Do(req)
 	if err != nil {
 		cancel()
+		_ = t.Close()
 		return nil, fmt.Errorf("SSE connect: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
 		cancel()
 		resp.Body.Close()
+		_ = t.Close()
 		return nil, fmt.Errorf("SSE connect: HTTP %d", resp.StatusCode)
 	}
 	t.body = resp.Body
 	endpointCh := make(chan string, 1)
 	go t.readLoop(cancel, endpointCh)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	select {
 	case endpoint := <-endpointCh:
 		t.endpointMu.Lock()
@@ -293,7 +341,7 @@ func newNetworkSSE(request SSERequest, bearer []byte, decision Decision) (*netwo
 	case err := <-t.errCh:
 		_ = t.Close()
 		return nil, err
-	case <-time.After(timeout):
+	case <-timer.C:
 		_ = t.Close()
 		return nil, errors.New("no endpoint event before timeout")
 	}
@@ -310,8 +358,11 @@ func (t *networkSSE) resolveEndpoint(value string) string {
 }
 
 func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- string) {
-	defer cancel()
-	defer close(t.frames)
+	defer func() {
+		cancel()
+		close(t.frames)
+		t.exitedAt.Store(time.Now().UnixNano())
+	}()
 	idle := time.AfterFunc(time.Duration(t.limits.IdleTimeoutMS)*time.Millisecond, func() { _ = t.body.Close() })
 	defer idle.Stop()
 	report := func(err error) {
@@ -348,6 +399,7 @@ func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- strin
 		select {
 		case t.frames <- []byte(ev.Data):
 		case <-t.closed:
+			return
 		}
 	}
 }

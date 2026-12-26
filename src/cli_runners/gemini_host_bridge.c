@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 /* Standalone unit tests may link without the workspace runner module. */
-extern ws_runner_queue_t *ws_runner_registry_get_or_create(const char *id) __attribute__((weak));
+extern int ws_runner_registry_announce(const char *id) __attribute__((weak));
 extern int ws_runner_queue_transport(void *ctx, cJSON *request, cJSON **response)
     __attribute__((weak));
 
@@ -195,48 +195,24 @@ static void bridge_send_http(int fd, int status, const char *reason, const char 
       (void)bridge_send_all(fd, body, blen);
 }
 
-/* Stripe host-bridge serialization across 16 buckets keyed by runner channel so
- * concurrent agy sessions on different runner channels never block each other,
- * while same-channel calls stay serialized for the single-in-flight queue. */
-#define BRIDGE_TX_BUCKETS 16
-static pthread_mutex_t g_bridge_tx_mu[BRIDGE_TX_BUCKETS] = {
-    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-    PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-    PTHREAD_MUTEX_INITIALIZER,
-};
-
-static size_t bridge_channel_bucket(const char *channel)
-{
-   uint32_t h = 2166136261u;
-   for (const unsigned char *p = (const unsigned char *)channel; *p; p++)
-   {
-      h ^= *p;
-      h *= 16777619u;
-   }
-   return (size_t)(h % BRIDGE_TX_BUCKETS);
-}
-
 static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
 {
-   const char *channel = (const char *)ctx;
-   ws_runner_queue_t *(*get_fn)(const char *) = ws_runner_registry_get_or_create;
+   gemini_host_bridge_t *bridge = (gemini_host_bridge_t *)ctx;
    int (*tx_fn)(void *, cJSON *, cJSON **) = ws_runner_queue_transport;
-   if (!channel || !channel[0] || !get_fn || !tx_fn)
+   if (!bridge || !bridge->runner_channel[0] || !tx_fn || bridge->stop ||
+       atomic_load(&bridge->channel_dead))
    {
       cJSON_Delete(request);
       *response = NULL;
       return WS_RUNNER_IO_UNSERVED;
    }
-   ws_runner_queue_t *q = get_fn(channel);
-   if (!q)
-   {
-      cJSON_Delete(request);
-      *response = NULL;
-      return WS_RUNNER_IO_UNSERVED;
-   }
+   /* Use a stack-local queue handle instead of ws_runner_registry_get_or_create()
+    * so per-turn ephemeral "runner:<hex>" channels never exhaust the 64-slot
+    * detached-workspace handle table or spam stage-2 (kind 7170) on every call. */
+   ws_runner_queue_t q;
+   memset(&q, 0, sizeof(q));
+   snprintf(q.id, sizeof(q.id), "%s", bridge->runner_channel);
+
    /* Retry ONLY transiently unserved submits (WS_RUNNER_IO_UNSERVED during the
     * brief gap between a client's POST /v1/runner/respond and its next poll, or
     * right after a server restart before the runner re-registers). Never retry
@@ -244,26 +220,37 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
     * which would duplicate mutating commands like git commit or builds. */
    static const unsigned int retry_delays_ms[] = {250u, 500u, 1000u};
    const int max_attempts = 1 + (int)(sizeof(retry_delays_ms) / sizeof(retry_delays_ms[0]));
-   size_t bucket = bridge_channel_bucket(channel);
    int rc = -1;
    for (int attempt = 0; attempt < max_attempts; attempt++)
    {
+      if (bridge->stop || atomic_load(&bridge->channel_dead))
+      {
+         rc = WS_RUNNER_IO_UNSERVED;
+         break;
+      }
       cJSON *wire = (attempt + 1 < max_attempts) ? cJSON_Duplicate(request, 1) : request;
       if (attempt + 1 == max_attempts)
          request = NULL;
       if (!wire)
          break;
       *response = NULL;
-      pthread_mutex_lock(&g_bridge_tx_mu[bucket]);
-      rc = tx_fn(q, wire, response);
-      pthread_mutex_unlock(&g_bridge_tx_mu[bucket]);
+      pthread_mutex_lock(&bridge->tx_mu);
+      rc = tx_fn(&q, wire, response);
+      pthread_mutex_unlock(&bridge->tx_mu);
       if (rc == 0 && *response)
          break;
       cJSON_Delete(*response);
       *response = NULL;
       if (rc != WS_RUNNER_IO_UNSERVED)
          break;
-      if (attempt + 1 < max_attempts)
+      /* Check once whether the channel was permanently closed so subsequent
+       * tool calls short-circuit without hammering stage 2 / stage 3. */
+      if (ws_runner_registry_announce && ws_runner_registry_announce(bridge->runner_channel) < 0)
+      {
+         atomic_store(&bridge->channel_dead, 1);
+         break;
+      }
+      if (attempt + 1 < max_attempts && !bridge->stop)
          usleep(retry_delays_ms[attempt] * 1000u);
    }
    cJSON_Delete(request);
@@ -386,7 +373,7 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       return make_tool_result("missing tool name", 1);
 
    gemini_host_transport_fn tx = bridge->transport ? bridge->transport : bridge_default_transport;
-   void *tx_ctx = bridge->transport ? bridge->transport_ctx : (void *)bridge->runner_channel;
+   void *tx_ctx = bridge->transport ? bridge->transport_ctx : (void *)bridge;
 
    if (strcmp(name, "host_exec") == 0)
    {
@@ -751,9 +738,12 @@ int gemini_host_bridge_start_with_transport(const char *runner_channel,
    out->transport = transport;
    out->transport_ctx = transport_ctx;
    out->stop = 0;
+   atomic_store(&out->channel_dead, 0);
+   pthread_mutex_init(&out->tx_mu, NULL);
 
    if (pthread_create(&out->thread, NULL, bridge_thread_main, out) != 0)
    {
+      pthread_mutex_destroy(&out->tx_mu);
       close(fd);
       out->listen_fd = -1;
       return -1;
@@ -766,7 +756,9 @@ int gemini_host_bridge_start(const char *runner_channel, gemini_host_bridge_t *o
 {
    if (!runner_channel || !runner_channel[0])
       return -1;
-   if (!ws_runner_registry_get_or_create || !ws_runner_queue_transport)
+   if (!ws_runner_queue_transport)
+      return -1;
+   if (ws_runner_registry_announce && ws_runner_registry_announce(runner_channel) < 0)
       return -1;
    return gemini_host_bridge_start_with_transport(runner_channel, NULL, NULL, out);
 }
@@ -832,6 +824,7 @@ void gemini_host_bridge_stop(gemini_host_bridge_t *bridge)
       close(bridge->listen_fd);
       bridge->listen_fd = -1;
    }
+   pthread_mutex_destroy(&bridge->tx_mu);
    memset(bridge->token, 0, sizeof(bridge->token));
    bridge->active = 0;
 }

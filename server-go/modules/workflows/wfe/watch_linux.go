@@ -30,10 +30,15 @@ func WatchDefinitions(ctx context.Context, dir string, changed func()) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(stop)
 	done := make(chan struct{})
-	defer close(done)
+	watcherDone := make(chan struct{})
+	defer func() {
+		close(done)
+		<-watcherDone
+		_ = unix.Close(stop)
+	}()
 	go func() {
+		defer close(watcherDone)
 		select {
 		case <-ctx.Done():
 			var one [8]byte

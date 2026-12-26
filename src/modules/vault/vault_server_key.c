@@ -8,6 +8,7 @@
 #include "vault_store.h"     /* vault_store_list_principals, _rekey_field (D13) */
 #include "config.h"          /* config_default_dir */
 #include "platform_path.h"   /* platform_mkdir_p */
+#include "lib/protected_arena.h"
 #include "log.h"
 #include <openssl/crypto.h> /* OPENSSL_cleanse */
 #include <dirent.h>
@@ -693,42 +694,18 @@ static int ensure_atfork(void)
 
 static int maintenance_arena_new(uint8_t **arena, size_t *mapped)
 {
-#if defined(__linux__) && defined(MADV_DONTDUMP) && defined(MADV_WIPEONFORK)
-   long page = sysconf(_SC_PAGESIZE);
-   if (page <= 0)
+   if (!arena || !mapped)
       return -1;
-   size_t n = ((size_t)VAULT_KEK_LEN + (size_t)page - 1) & ~((size_t)page - 1);
-   void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if (p == MAP_FAILED)
+   uint8_t *p = aimee_protected_arena_alloc((size_t)VAULT_KEK_LEN, mapped);
+   if (!p)
       return -1;
-   if (mlock(p, n) != 0 || madvise(p, n, MADV_DONTDUMP) != 0 || madvise(p, n, MADV_WIPEONFORK) != 0)
-   {
-      OPENSSL_cleanse(p, n);
-      (void)munlock(p, n);
-      (void)munmap(p, n);
-      return -1;
-   }
    *arena = p;
-   *mapped = n;
    return 0;
-#else
-   (void)arena;
-   (void)mapped;
-   return -1;
-#endif
 }
 
 static void maintenance_arena_free(uint8_t *arena, size_t mapped)
 {
-   if (!arena)
-      return;
-   OPENSSL_cleanse(arena, mapped);
-#if defined(__linux__)
-   (void)munlock(arena, mapped);
-   (void)munmap(arena, mapped);
-#else
-   (void)mapped;
-#endif
+   aimee_protected_arena_free(arena, mapped);
 }
 
 /* Validate identity before dereferencing any caller-controlled handle. */

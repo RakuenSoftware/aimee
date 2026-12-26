@@ -158,6 +158,15 @@ int ws_runner_registry_close_channel(const char *channel)
 {
    if (!aimee_ws_runner_channel_valid(channel))
       return -1;
+   pthread_mutex_lock(&g_handles_mu);
+   for (int i = 0; i < WS_RUNNER_REGISTRY_MAX; i++)
+      if (g_handle_used[i] && strcmp(g_handles[i].id, channel) == 0)
+      {
+         g_handle_used[i] = 0;
+         g_handles[i].id[0] = '\0';
+         break;
+      }
+   pthread_mutex_unlock(&g_handles_mu);
    return runner_ask(AIMEE_WS_RUNNER_OP_UNREGISTER, channel, NULL, 0) < 0 ? -1 : 0;
 }
 

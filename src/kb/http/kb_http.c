@@ -1024,8 +1024,15 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
       /* Returns -1 (and an empty-result object) when no synthesis exists yet. */
       kb_curator_synthesize_serve_json(topic, out_buf, out_cap);
       if (!out_buf[0])
+      {
+         cJSON *jt = cJSON_CreateString(topic);
+         char *esc = jt ? cJSON_PrintUnformatted(jt) : NULL;
+         cJSON_Delete(jt);
          snprintf(out_buf, (size_t)out_cap,
-                  "{\"topic\":\"%s\",\"synthesis_id\":\"\",\"text\":\"\",\"sources\":[]}", topic);
+                  "{\"topic\":%s,\"synthesis_id\":\"\",\"text\":\"\",\"sources\":[]}",
+                  esc ? esc : "\"\"");
+         free(esc);
+      }
       return 200;
    }
 

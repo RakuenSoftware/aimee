@@ -49,6 +49,7 @@ type StdioTransport struct {
 
 	mu     sync.Mutex
 	closed bool
+	done   chan struct{}
 
 	// frames carries lines off a reader goroutine so Recv can honour a timeout.
 	// A blocking Read on a child's pipe is not otherwise interruptible, and a
@@ -56,6 +57,8 @@ type StdioTransport struct {
 	frames chan []byte
 	readEr chan error
 }
+
+const maxStdioLineBytes = 16 << 20
 
 // NewStdioTransport starts argv in dir (dir may be empty for the current
 // directory) and returns a transport over its stdio.
@@ -85,6 +88,7 @@ func NewStdioTransport(argv []string, dir string, stderr io.Writer) (*StdioTrans
 		cmd:    cmd,
 		stdin:  stdin,
 		stdout: bufio.NewReaderSize(stdout, 1<<16),
+		done:   make(chan struct{}),
 		frames: make(chan []byte, 8),
 		readEr: make(chan error, 1),
 	}
@@ -92,15 +96,36 @@ func NewStdioTransport(argv []string, dir string, stderr io.Writer) (*StdioTrans
 	return t, nil
 }
 
-func (t *StdioTransport) readLoop() {
+func (t *StdioTransport) readBoundedLine() ([]byte, error) {
+	var buf []byte
 	for {
-		line, err := t.stdout.ReadBytes('\n')
+		frag, err := t.stdout.ReadSlice('\n')
+		if len(buf)+len(frag) > maxStdioLineBytes {
+			return nil, fmt.Errorf("stdio line exceeds %d bytes", maxStdioLineBytes)
+		}
+		buf = append(buf, frag...)
+		if err != bufio.ErrBufferFull {
+			return buf, err
+		}
+	}
+}
+
+func (t *StdioTransport) readLoop() {
+	defer close(t.frames)
+	for {
+		line, err := t.readBoundedLine()
 		if len(line) > 0 {
-			t.frames <- bytes.TrimRight(line, "\r\n")
+			select {
+			case t.frames <- bytes.TrimRight(line, "\r\n"):
+			case <-t.done:
+				return
+			}
 		}
 		if err != nil {
-			t.readEr <- err
-			close(t.frames)
+			select {
+			case t.readEr <- err:
+			default:
+			}
 			return
 		}
 	}
@@ -115,7 +140,10 @@ func (t *StdioTransport) Send(frame []byte) error {
 	if bytes.ContainsAny(frame, "\r\n") {
 		return fmt.Errorf("%w: frame contains a newline", ErrProtocol)
 	}
-	if _, err := t.stdin.Write(append(frame, '\n')); err != nil {
+	wire := make([]byte, len(frame)+1)
+	copy(wire, frame)
+	wire[len(frame)] = '\n'
+	if _, err := t.stdin.Write(wire); err != nil {
 		return fmt.Errorf("%w: write: %v", ErrTransport, err)
 	}
 	return nil
@@ -150,6 +178,7 @@ func (t *StdioTransport) Close() error {
 		return nil
 	}
 	t.closed = true
+	close(t.done)
 	t.mu.Unlock()
 
 	t.stdin.Close()
