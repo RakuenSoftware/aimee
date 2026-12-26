@@ -149,9 +149,7 @@ wfe_block_exec_fn wfe_lookup_block_executor(wfe_block_type_t type);
 void wfe_reset_block_executors(void); /* test helper */
 
 /* Convenience for building results. */
-wfe_step_result_t wfe_step_pending(wfe_pause_reason_t reason);
 wfe_step_result_t wfe_step_failed(void);
-wfe_step_result_t wfe_step_looped(void);
 
 /* A classified failure (Phase-C Q4). has_new_input is honored only for
  * WFE_FAIL_TRANSIENT (retry vs park-stuck); ignored for the other classes. */
@@ -167,24 +165,5 @@ typedef enum
    WFE_FDISP_PARK_STUCK    /* transient without new input -> park stuck (no spin) */
 } wfe_failure_disposition_t;
 wfe_failure_disposition_t wfe_failure_disposition(wfe_failure_class_t cls, int has_new_input);
-
-/* Resolve the local working repo for a work item from its stored `repo` column:
- * the repo itself when it names a local directory (a trigger rule's
- * pipeline.workspace binds the run to that repository), else the process-wide
- * $AIMEE_WORKFLOW_REPO, else cwd. Every per-work-item repo consumer (block
- * executors, roundtable workdir, worktree cleanup) resolves through this so a
- * run filed against a specific workspace executes there, not wherever the
- * server process happens to sit. */
-const char *wfe_repo_local(const char *wi_repo);
-
-/* ---- Autonomous merge-target rail (WP-5 safety) ----
- * The single source of truth for the branch an autonomous run may target for a
- * PR/merge. Autonomous merges only ever go to this branch (default "testing");
- * promotion to a protected branch (main/master/release*) stays a human action.
- * Overridable via AIMEE_AUTONOMY_BASE, but NEVER to a protected branch — the guard
- * refuses and pr.open/merge fail closed, so a misconfiguration can't reach main.
- * F4's live forge resolves its PR base + merge target through these. */
-const char *wfe_autonomous_base(void);
-int wfe_base_is_protected(const char *branch); /* 1 if main/master/release* (refused) */
 
 #endif /* DEC_WFE_IFACE_H */

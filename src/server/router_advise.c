@@ -84,17 +84,21 @@ void router_advise_ir(const aimee_request_t *request)
             length += strlen(message->blocks[j].text) + 1;
       if (!length)
          return; /* Tool-result continuation is not a fresh routing request. */
-      char *query = calloc(length, 1);
+      char *query = malloc(length);
       if (!query)
          return;
+      size_t pos = 0;
       for (int j = 0; j < message->n_blocks; j++)
          if (message->blocks[j].type == AIMEE_BLK_TEXT && message->blocks[j].text &&
              aimee_ir_block_model_visible(&message->blocks[j]))
          {
-            if (query[0])
-               strcat(query, "\n");
-            strcat(query, message->blocks[j].text);
+            if (pos > 0)
+               query[pos++] = '\n';
+            size_t blen = strlen(message->blocks[j].text);
+            memcpy(query + pos, message->blocks[j].text, blen);
+            pos += blen;
          }
+      query[pos] = '\0';
       const char *turn = ingress_preinject_turn_id();
       router_advise_log(turn && turn[0] ? turn : "ingress", query);
       const char *session = ingress_preinject_session_id();

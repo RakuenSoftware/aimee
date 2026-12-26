@@ -596,10 +596,12 @@ static int native_owned_request(aimee_request_t *request, void *context)
          cJSON_Delete(history);
          goto failed;
       }
-      for (int i = 0; i < count; i++)
+      const cJSON *item = NULL;
+      int i = 0;
+      cJSON_ArrayForEach(item, history)
       {
          owner->request.n_messages = i + 1;
-         if (aimee_ir_message_parse(cJSON_GetArrayItem(history, i), &owner->request.messages[i]))
+         if (aimee_ir_message_parse(item, &owner->request.messages[i++]))
          {
             cJSON_Delete(history);
             goto failed;

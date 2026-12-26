@@ -24,16 +24,6 @@ SSL_CTX *aimee_core_tls_server_context(void)
    return ouro_tls_server_context();
 }
 
-int aimee_core_tls_use_identity_pem(SSL_CTX *ctx, const char *cert_pem, const char *key_pem)
-{
-   return ouro_tls_use_identity_pem(ctx, cert_pem, key_pem);
-}
-
-int aimee_core_tls_trust_pem(SSL_CTX *ctx, const char *ca_pem)
-{
-   return ouro_tls_trust_pem(ctx, ca_pem);
-}
-
 int aimee_core_tls_use_identity_files(SSL_CTX *ctx, const char *cert_path, const char *key_path)
 {
    return ouro_tls_use_identity_files(ctx, cert_path, key_path);
@@ -98,11 +88,6 @@ aimee_core_result_t aimee_core_tls_read_controlled(SSL *ssl, void *buffer, size_
       return (aimee_core_result_t)ouro_tls_read_controlled(ssl, buffer, length, NULL, bytes_read);
    ouro_io_control_t oc = to_ouro_control(control);
    return (aimee_core_result_t)ouro_tls_read_controlled(ssl, buffer, length, &oc, bytes_read);
-}
-
-int aimee_core_tls_read_exact(SSL *ssl, void *buffer, size_t length)
-{
-   return ouro_tls_read_exact(ssl, buffer, length);
 }
 
 void aimee_core_tls_session_free(SSL *ssl)

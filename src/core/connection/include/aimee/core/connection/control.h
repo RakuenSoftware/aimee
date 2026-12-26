@@ -48,7 +48,6 @@ extern "C"
                                                         aimee_core_cancel_fn cancelled,
                                                         void *cancel_context);
    aimee_core_result_t aimee_core_control_check(const aimee_core_control_t *control);
-   int aimee_core_control_remaining_ms(const aimee_core_control_t *control);
    aimee_core_result_t aimee_core_wait_fd(int fd, aimee_core_wait_t events,
                                            const aimee_core_control_t *control);
 

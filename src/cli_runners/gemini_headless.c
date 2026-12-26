@@ -714,10 +714,47 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "text"));
          if (!final_text || !final_text[0])
             final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "text"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "content"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "content"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "output"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "output"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "message"));
+         if (!final_text || !final_text[0])
+            final_text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "message"));
          if (final_text && final_text[0] && gemini_append_text(st, final_text) != 0)
          {
             cJSON_Delete(ev);
             return -1;
+         }
+         if (!st->response || !st->response[0])
+         {
+            const cJSON *msg = cJSON_GetObjectItemCaseSensitive(res, "message");
+            if (!cJSON_IsObject(msg))
+               msg = cJSON_GetObjectItemCaseSensitive(ev, "message");
+            const cJSON *blocks =
+                cJSON_IsObject(msg) ? cJSON_GetObjectItemCaseSensitive(msg, "content") : NULL;
+            if (cJSON_IsArray(blocks))
+            {
+               const cJSON *blk = NULL;
+               cJSON_ArrayForEach(blk, blocks)
+               {
+                  const char *btype =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(blk, "type"));
+                  const char *btext =
+                      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(blk, "text"));
+                  if ((!btype || strcmp(btype, "text") == 0) && btext && btext[0] &&
+                      gemini_append_text(st, btext) != 0)
+                  {
+                     cJSON_Delete(ev);
+                     return -1;
+                  }
+               }
+            }
          }
       }
       gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "usage"), st);
@@ -1424,8 +1461,11 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
     * mid-stream server_error that triggers error-backoff retries. */
    if (timed_out && (!st.response || !st.response[0]))
    {
-      snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds",
-               (int)((gemini_mono_ms() - start_ms) / 1000u));
+      int elapsed_s = (int)((gemini_mono_ms() - start_ms) / 1000u);
+      snprintf(out->error, sizeof(out->error), "agy CLI timed out after %ds", elapsed_s);
+      LOG_WARN("gemini_headless",
+               "agy timed out without text (model=%s elapsed=%ds tool_calls=%d saw_result=%d)",
+               cfg->agent->model, elapsed_s, st.tool_calls, st.saw_result);
       gemini_headless_state_free(&st);
       return -1;
    }
@@ -1442,8 +1482,27 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
                   WEXITSTATUS(wstatus));
       else
          snprintf(out->error, sizeof(out->error), "agy CLI exited with error");
+      LOG_WARN("gemini_headless",
+               "agy failed without text (model=%s elapsed=%ds exit_ok=%d saw_result=%d "
+               "result_ok=%d tool_calls=%d): %s",
+               cfg->agent->model, (int)((gemini_mono_ms() - start_ms) / 1000u), exit_ok,
+               st.saw_result, st.result_ok, st.tool_calls, out->error);
       gemini_headless_state_free(&st);
       return -1;
+   }
+   /* Canonical IR requires at least one non-empty authored text block on an
+    * end_turn response. If agy exited cleanly (e.g. after completing tool calls
+    * or streaming thinking) without emitting final text, synthesize a minimal
+    * completion note so persistence and OpenAI SSE finish_reason succeed. */
+   if (!st.response || !st.response[0])
+   {
+      LOG_WARN("gemini_headless",
+               "agy exited cleanly without final text (model=%s elapsed=%ds tool_calls=%d "
+               "saw_result=%d); synthesizing completion text",
+               cfg->agent->model, (int)((gemini_mono_ms() - start_ms) / 1000u), st.tool_calls,
+               st.saw_result);
+      (void)gemini_append_text(
+          &st, st.tool_calls > 0 ? "[Completed tool actions.]" : "[Completed.]");
    }
    out->canonical_response.role = strdup("assistant");
    out->canonical_response.model = strdup(st.model[0] ? st.model : cfg->agent->model);

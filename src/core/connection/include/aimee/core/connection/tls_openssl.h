@@ -15,10 +15,8 @@ extern "C"
    SSL_CTX *aimee_core_tls_client_context(void);
    SSL_CTX *aimee_core_tls_server_context(void);
 
-   /* Load an in-memory PEM identity and/or trust anchor into a fresh or existing
+   /* Load a PEM identity and/or trust anchor into a fresh or existing
     * context. Identity requires both cert and key and verifies their match. */
-   int aimee_core_tls_use_identity_pem(SSL_CTX *ctx, const char *cert_pem, const char *key_pem);
-   int aimee_core_tls_trust_pem(SSL_CTX *ctx, const char *ca_pem);
    int aimee_core_tls_use_identity_files(SSL_CTX *ctx, const char *cert_path, const char *key_path);
    int aimee_core_tls_trust_file(SSL_CTX *ctx, const char *ca_path);
 
@@ -44,7 +42,6 @@ extern "C"
    aimee_core_result_t aimee_core_tls_read_controlled(SSL *ssl, void *buffer, size_t length,
                                                       const aimee_core_control_t *control,
                                                       size_t *bytes_read);
-   int aimee_core_tls_read_exact(SSL *ssl, void *buffer, size_t length);
    void aimee_core_tls_session_free(SSL *ssl);
 
 #ifdef __cplusplus

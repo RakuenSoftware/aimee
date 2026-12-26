@@ -115,14 +115,6 @@ aimee_core_result_t aimee_core_control_check(const aimee_core_control_t *control
    return (aimee_core_result_t)ouro_io_control_check(&oc);
 }
 
-int aimee_core_control_remaining_ms(const aimee_core_control_t *control)
-{
-   if (!control)
-      return -1;
-   ouro_io_control_t oc = to_ouro_control(control);
-   return ouro_io_control_remaining_ms(&oc);
-}
-
 aimee_core_result_t aimee_core_wait_fd(int fd, aimee_core_wait_t events,
                                        const aimee_core_control_t *control)
 {

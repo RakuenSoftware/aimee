@@ -59,11 +59,6 @@
  *   Comma-separated list of the above forms (each token is evaluated
  *   recursively; a match on any token returns 1).
  */
-static inline int cron_matches(const char *expr, const struct tm *tm)
-{
-   return ouro_cron_matches(expr, tm);
-}
-
 static int schedule_matches(const char *expr, const struct tm *tm)
 {
    return ouro_schedule_matches(expr, tm);

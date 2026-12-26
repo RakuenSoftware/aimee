@@ -91,9 +91,10 @@ int code_scan_handle_phase(cJSON *root, const char *project, const char *root_pa
       canonical_index_file_input_t *inputs = calloc((size_t)(n > 0 ? n : 1), sizeof(*inputs));
       if (!inputs)
          return code_scan_write_error(out_buf, out_cap, "out of memory");
-      for (int i = 0; i < n; i++)
+      int i = 0;
+      cJSON *entry = NULL;
+      cJSON_ArrayForEach(entry, files_j)
       {
-         cJSON *entry = cJSON_GetArrayItem(files_j, i);
          cJSON *path_j = cJSON_GetObjectItemCaseSensitive(entry, "rel_path");
          cJSON *content_j = cJSON_GetObjectItemCaseSensitive(entry, "content");
          if (!cJSON_IsString(path_j) || !path_j->valuestring[0] || !cJSON_IsString(content_j))
@@ -103,6 +104,7 @@ int code_scan_handle_phase(cJSON *root, const char *project, const char *root_pa
          }
          inputs[i].rel_path = path_j->valuestring;
          inputs[i].content = content_j->valuestring;
+         i++;
       }
       int accepted = 0;
       int rc = canonical_index_scan_stage(scan_id, inputs, n, &accepted);

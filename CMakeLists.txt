@@ -94,7 +94,6 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/postgres/include"
     "${AIMEE_SRC_DIR}/modules/providers/include"
     "${AIMEE_SRC_DIR}/modules/sandbox/include"
-    "${AIMEE_SRC_DIR}/core/types/include"
     "${AIMEE_SRC_DIR}/core/turn_integrity/include"
     # MODULES THAT KEEP THEIR HEADERS FLAT, beside their sources, rather than
     # under an include/ subdir. src/Makefile has carried -I for every one of
@@ -424,9 +423,7 @@ endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}
     ${AIMEE_SRC_DIR}/headers
-    ${AIMEE_SRC_DIR}/vendor/headers
-    ${AIMEE_SRC_DIR}/db1_client
-    ${AIMEE_SRC_DIR}/modules/kb/c)
+    ${AIMEE_SRC_DIR}/vendor/headers)
 target_compile_definitions(aimee PRIVATE AIMEE_ARTIFACT_TRUST_NO_AUDIT=1)
 target_compile_options(aimee PRIVATE ${AIMEE_COMMON_WARNINGS})
 target_link_libraries(aimee PRIVATE aimee-core-connection aimee-core-codec ouroboros-platform OpenSSL::Crypto)

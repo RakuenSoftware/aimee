@@ -28,7 +28,6 @@ void cmd_require_db1(const char *errmsg);
 /* Advisory session lifecycle hook; server-owned implementation. */
 void ensure_mcp_json(const char *dir);
 void ensure_client_integrations(void);
-void ensure_codex_project_trusted(const char *codex_home, const char *project_root);
 
 /* client_integrations.c */
 void ensure_claude_code_trust(const char *dir);

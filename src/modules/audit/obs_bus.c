@@ -2178,23 +2178,24 @@ static void leave_emit(void)
 static void publish(uint32_t kind, const uint8_t *buf, uint32_t len)
 {
    const struct timespec backoff = {.tv_sec = 0, .tv_nsec = 200 * 1000}; /* 200 us */
-   pthread_mutex_lock(&g.pub_lock);
    ouro_client_result_t rc = OURO_CLIENT_OK;
    int ok = 0;
    for (int attempt = 0; attempt < AB_PUB_MAX; attempt++)
    {
+      pthread_mutex_lock(&g.pub_lock);
       rc = ouro_client_publish(&g.producer, kind, buf, len);
       if (rc == OURO_CLIENT_OK)
       {
          ok = 1;
          atomic_fetch_add_explicit(&g.enqueued, 1, memory_order_relaxed);
+         pthread_mutex_unlock(&g.pub_lock);
          break;
       }
+      pthread_mutex_unlock(&g.pub_lock);
       if (rc != OURO_CLIENT_WOULD_BLOCK)
          break;
       nanosleep(&backoff, NULL);
    }
-   pthread_mutex_unlock(&g.pub_lock);
 
    if (!ok)
    {

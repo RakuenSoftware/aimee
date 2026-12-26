@@ -1435,7 +1435,8 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       }
    }
    else if (sink && strcmp(event, "response.created") && strcmp(event, "response.in_progress") &&
-            strcmp(event, "response.queued") && strcmp(event, "response.content_part.added") &&
+            strcmp(event, "response.queued") && strcmp(event, "response.metadata") &&
+            strcmp(event, "response.content_part.added") &&
             strcmp(event, "response.content_part.done") &&
             strcmp(event, "response.output_text.done") &&
             strcmp(event, "response.output_text.annotation.added") &&

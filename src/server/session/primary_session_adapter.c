@@ -400,22 +400,27 @@ static int primary_session_load_messages_locked(primary_session_state_t *state,
    /* Keep this state alive/busy, but do not hold every primary session behind
     * an old native process boundary's bounded quiescence wait. */
    char recovery_error[512];
+   char scope_id[128];
+   snprintf(scope_id, sizeof(scope_id), "%s", state->scope_id);
    state->busy = 1;
    primary_session_native_reconcile_fn reconcile = g_primary_native_reconcile;
+   primary_session_native_history_load_fn native_load = g_primary_native_history_load;
    pthread_mutex_unlock(&g_primary_sessions_lock);
-   int recovered = reconcile ? reconcile(state->scope_id, principal, active_turn, recovery_error)
-                             : primary_native_owners_empty(state->scope_id, principal);
-   pthread_mutex_lock(&g_primary_sessions_lock);
-   state->busy = 0;
+   int recovered = reconcile ? reconcile(scope_id, principal, active_turn, recovery_error)
+                             : primary_native_owners_empty(scope_id, principal);
    if (recovered)
    {
+      pthread_mutex_lock(&g_primary_sessions_lock);
+      state->busy = 0;
       LOG_WARN("primary.session", "canonical history ownership recovery refused");
       return -1;
    }
    char *json = NULL;
-   int rc = db1_session_ir_history_load(state->scope_id, "primary", principal, active_turn, &json);
+   int rc = db1_session_ir_history_load(scope_id, "primary", principal, active_turn, &json);
    if (rc < 0)
    {
+      pthread_mutex_lock(&g_primary_sessions_lock);
+      state->busy = 0;
       LOG_WARN("primary.session", "canonical history read unavailable");
       return -1;
    }
@@ -423,12 +428,11 @@ static int primary_session_load_messages_locked(primary_session_state_t *state,
    {
       cJSON *history = NULL, *receipts = NULL;
       int admitted;
-      if (g_primary_native_history_load)
+      if (native_load)
       {
          /*28 preserves the definitive Missing/import distinction. Protected
           * diagnostics come exclusively from the authenticated45 projection. */
-         admitted = !g_primary_native_history_load(state->scope_id, principal, active_turn, 0,
-                                                   &history, &receipts) &&
+         admitted = !native_load(scope_id, principal, active_turn, 0, &history, &receipts) &&
                     cJSON_IsArray(history) && cJSON_IsArray(receipts);
       }
       else
@@ -438,6 +442,8 @@ static int primary_session_load_messages_locked(primary_session_state_t *state,
       }
       cJSON_Delete(receipts);
       free(json);
+      pthread_mutex_lock(&g_primary_sessions_lock);
+      state->busy = 0;
       if (!admitted)
       {
          cJSON_Delete(history);
@@ -447,6 +453,8 @@ static int primary_session_load_messages_locked(primary_session_state_t *state,
       state->messages = history;
       return 0;
    }
+   pthread_mutex_lock(&g_primary_sessions_lock);
+   state->busy = 0;
    /* Only a log with no completed history may import the old provider rows.
     * Every later turn reads the log, including A -> B -> A and process reload. */
    cJSON_Delete(state->messages);
