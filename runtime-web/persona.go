@@ -26,6 +26,16 @@ func (s *server) aimeeHTTPSockPathFor(_ string) string {
 	return s.aimeeHTTPSockPath()
 }
 
+// safeSingleSegment extracts a single path segment after prefix, rejecting
+// empty values, path separators, traversal sequences, and percent escapes.
+func safeSingleSegment(path, prefix string) (string, bool) {
+	seg := strings.TrimPrefix(path, prefix)
+	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+		return "", false
+	}
+	return seg, true
+}
+
 // readBoundedBody applies an explicit memory bound before proxying a request to
 // either local control plane. Every state-changing proxy must opt into a finite
 // route-specific limit; socket timeouts do not protect against a streaming body.
@@ -131,11 +141,8 @@ func (s *server) handleChatPersonas(w http.ResponseWriter, r *http.Request) {
 //	PUT    /api/chat/personas/<name>  -> create or edit (upsert from JSON body)
 //	DELETE /api/chat/personas/<name>  -> remove (built-ins reset to the default)
 func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
-	seg := strings.TrimPrefix(r.URL.Path, "/api/chat/personas/")
-	// one safe segment only: no separators, traversal, or percent-encoding (which
-	// could smuggle a '/'). The server's persona_name_valid is the authoritative
-	// guard; this fails fast and clearly.
-	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+	seg, ok := safeSingleSegment(r.URL.Path, "/api/chat/personas/")
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "bad persona name")
 		return
 	}
@@ -148,16 +155,15 @@ func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	case http.MethodPut:
 		method = http.MethodPut
-		const maxBody = 1 << 20
-		body, _ = io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-		if len(body) > maxBody {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var ok bool
+		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 	case http.MethodDelete:
 		method = http.MethodDelete
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -166,8 +172,7 @@ func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
 	st, data, err := s.v1Request(ctx, method, v1path, body)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprintf(w, `{"error":"persona service unreachable"}`)
+		writeJSONError(w, http.StatusBadGateway, "persona service unreachable")
 		return
 	}
 	w.WriteHeader(st)

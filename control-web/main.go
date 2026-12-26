@@ -88,19 +88,24 @@ func main() {
 	kbClient := &http.Client{Timeout: 15 * time.Second}
 	if *insecureKB {
 		log.Printf("control-web: WARNING -insecure-kb set — kb TLS verification disabled (dev only, never in production)")
-		kbClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+		kbClient.Transport = transport
 	}
 
-	// If no file/env configured OIDC, pull the KB_STORE-backed config from the kb (S2b).
-	if !cfg.oidcConfigured() {
-		cfg.fetchOIDCFromKB(cfg.kbBaseURL, bearer, kbClient)
+	// Fetch the KB_STORE-backed OIDC config once at startup: reuse it both to
+	// populate OIDC when no local file configured it (S2b) and to verify fleet
+	// issuer/audience alignment without issuing a duplicate round-trip.
+	kbOIDC, kbOIDCOK := fetchOIDCConfigFromKB(cfg.kbBaseURL, bearer, kbClient)
+	if !cfg.oidcConfigured() && kbOIDCOK {
+		cfg.oidc = kbOIDC
 	}
 
 	srv := &server{
 		cfg: cfg, auth: newAuthenticator(cfg), sessions: sessions,
 		kbBearer: bearer, kbClient: kbClient,
 		oidcTokens:       oidcTokens,
-		fleetOIDCEnabled: cfg.fleetOIDCAligned(cfg.kbBaseURL, bearer, kbClient),
+		fleetOIDCEnabled: kbOIDCOK && cfg.oidcAlignedWith(kbOIDC),
 		logins:           webcommon.NewFailureLimiter(5, time.Minute),
 	}
 	srv.loadSPA()

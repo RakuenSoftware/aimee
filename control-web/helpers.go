@@ -11,6 +11,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	webcommon.WriteJSON(w, status, v)
 }
 
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	webcommon.WriteJSONError(w, status, msg)
+}
+
 // constEq is a constant-time string compare (for secrets like the break-glass
 // bearer and the CSRF token).
 func constEq(a, b string) bool {

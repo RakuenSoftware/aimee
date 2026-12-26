@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
@@ -16,8 +15,7 @@ import (
 type WorktreeManager struct {
 	db    *workflowstore.Store
 	root  string
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	locks keyedMutex
 }
 
 func NewWorktreeManager(db *workflowstore.Store, root string) (*WorktreeManager, error) {
@@ -31,19 +29,12 @@ func NewWorktreeManager(db *workflowstore.Store, root string) (*WorktreeManager,
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return nil, err
 	}
-	return &WorktreeManager{db: db, root: abs, locks: make(map[string]*sync.Mutex)}, nil
+	return &WorktreeManager{db: db, root: abs}, nil
 }
 
 func (m *WorktreeManager) Ensure(ctx context.Context, item workflowstore.WorkItem, feature bool) (string, string, error) {
-	m.mu.Lock()
-	lock := m.locks[item.ID]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		m.locks[item.ID] = lock
-	}
-	m.mu.Unlock()
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := m.locks.Lock(item.ID)
+	defer unlock()
 	branch := "aimee/wi/" + item.ID
 	if feature {
 		branch = "aimee/feat/" + item.ID

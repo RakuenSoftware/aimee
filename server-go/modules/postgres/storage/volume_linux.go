@@ -73,8 +73,17 @@ func keyCommand(ctx context.Context, key *secret, args ...string) error {
 	}
 	return nil
 }
-func syncDirectory(path string) error {
-	return fsx.SyncDir(path)
+func readManifestFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 1025))
+	if err != nil || len(data) > 1024 {
+		return nil, errors.New("postgres storage: manifest exceeds maximum size")
+	}
+	return data, nil
 }
 func (v *Volume) save() error {
 	data, err := json.Marshal(v.state)
@@ -144,8 +153,8 @@ func (v *Volume) Prepare() error {
 	} else if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) > 1024 {
+	data, err := readManifestFile(path)
+	if err != nil {
 		return errors.New("postgres storage: invalid volume manifest")
 	}
 	if jsonx.DecodeStrict(data, &v.state) != nil || v.state.Version != 1 || !validVolumeID(v.state.UUID) ||
@@ -181,7 +190,7 @@ func (v *Volume) unlock(ctx context.Context, key *secret) error {
 		if closeErr != nil {
 			return closeErr
 		}
-		if err = syncDirectory(v.Root); err != nil {
+		if err = fsx.SyncDir(v.Root); err != nil {
 			return err
 		}
 		if err := keyCommand(ctx, key, "luksFormat", "--batch-mode", "--type", "luks2", "--uuid", v.state.UUID,

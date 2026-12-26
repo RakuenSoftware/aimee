@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 )
 
 // handleRoles proxies GET /v1/role_templates — the list of delegate role names
@@ -13,7 +11,7 @@ import (
 // empty list so the Personas page renders when aimee-server is unreachable.
 func (s *server) handleRoles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
@@ -35,10 +33,8 @@ func (s *server) handleRoles(w http.ResponseWriter, r *http.Request) {
 //	PUT    /api/roles/<name>  -> create or edit (body {"content": "..."})
 //	DELETE /api/roles/<name>  -> remove (built-ins reset to the bundled default)
 func (s *server) handleRoleItem(w http.ResponseWriter, r *http.Request) {
-	seg := strings.TrimPrefix(r.URL.Path, "/api/roles/")
-	// one safe segment only — the server's role_template_name_valid is the
-	// authoritative guard; this fails fast and clearly.
-	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+	seg, ok := safeSingleSegment(r.URL.Path, "/api/roles/")
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "bad role name")
 		return
 	}
@@ -51,16 +47,15 @@ func (s *server) handleRoleItem(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	case http.MethodPut:
 		method = http.MethodPut
-		const maxBody = 1 << 20
-		body, _ = io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-		if len(body) > maxBody {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var ok bool
+		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 	case http.MethodDelete:
 		method = http.MethodDelete
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -69,8 +64,7 @@ func (s *server) handleRoleItem(w http.ResponseWriter, r *http.Request) {
 	st, data, err := s.v1Request(ctx, method, v1path, body)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprintf(w, `{"error":"role service unreachable"}`)
+		writeJSONError(w, http.StatusBadGateway, "role service unreachable")
 		return
 	}
 	w.WriteHeader(st)

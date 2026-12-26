@@ -65,8 +65,8 @@ func (v *Volume) RunPlain(ctx context.Context, command []string) error {
 	} else if err != nil {
 		return err
 	} else {
-		data, err := os.ReadFile(path)
-		if err != nil || len(data) > 1024 {
+		data, err := readManifestFile(path)
+		if err != nil {
 			return errors.New("postgres storage: invalid plain storage manifest")
 		}
 		if jsonx.DecodeStrict(data, &v.state) != nil || v.state.Version != 1 || v.state.Phase != "plain" || v.state.UUID != "" || v.state.Bytes != 0 {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
 
@@ -43,24 +44,16 @@ func newSignedSessionStore(db *sql.DB, vault webchatVaultStore, duration time.Du
 		}
 		encoded := []byte(hex.EncodeToString(key))
 		if err = vault.Seal("session_hmac", encoded); err != nil {
-			for i := range key {
-				key[i] = 0
-			}
-			for i := range encoded {
-				encoded[i] = 0
-			}
+			webcommon.ZeroBytes(key)
+			webcommon.ZeroBytes(encoded)
 			return nil, err
 		}
-		for i := range encoded {
-			encoded[i] = 0
-		}
+		webcommon.ZeroBytes(encoded)
 	} else if err != nil || len(key) != 32 {
 		return nil, errors.New("invalid Vault session HMAC key")
 	}
 	if err := migrateLegacySessions(db); err != nil {
-		for i := range key {
-			key[i] = 0
-		}
+		webcommon.ZeroBytes(key)
 		return nil, err
 	}
 	return &signedSessionStore{db: db, key: key, duration: duration}, nil
@@ -85,10 +78,15 @@ func migrateLegacySessions(db *sql.DB) error {
 	return err
 }
 
-func (s *signedSessionStore) sign(id string) string {
+func (s *signedSessionStore) signBytes(id string, dst []byte) []byte {
 	mac := hmac.New(sha256.New, s.key)
 	_, _ = mac.Write([]byte(id))
-	return hex.EncodeToString(mac.Sum(nil))
+	return mac.Sum(dst)
+}
+
+func (s *signedSessionStore) sign(id string) string {
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(s.signBytes(id, sum[:0]))
 }
 
 func (s *signedSessionStore) parse(token string) (string, bool) {
@@ -96,15 +94,16 @@ func (s *signedSessionStore) parse(token string) (string, bool) {
 	if !ok || len(id) != 48 || len(signature) != sha256.Size*2 {
 		return "", false
 	}
-	if _, err := hex.DecodeString(id); err != nil {
+	var idBuf [24]byte
+	if _, err := hex.Decode(idBuf[:], []byte(id)); err != nil {
 		return "", false
 	}
-	expected, err := hex.DecodeString(s.sign(id))
-	if err != nil {
+	var actual [sha256.Size]byte
+	if _, err := hex.Decode(actual[:], []byte(signature)); err != nil {
 		return "", false
 	}
-	actual, err := hex.DecodeString(signature)
-	return id, err == nil && hmac.Equal(expected, actual)
+	var expected [sha256.Size]byte
+	return id, hmac.Equal(s.signBytes(id, expected[:0]), actual[:])
 }
 
 func (s *signedSessionStore) CreateSession(username string) (string, error) {
@@ -113,9 +112,7 @@ func (s *signedSessionStore) CreateSession(username string) (string, error) {
 		return "", err
 	}
 	id := hex.EncodeToString(raw)
-	for i := range raw {
-		raw[i] = 0
-	}
+	webcommon.ZeroBytes(raw)
 	now := time.Now().UTC()
 	_, err := s.db.Exec(`INSERT INTO sessions(token,username,created_at,expires_at) VALUES(?,?,?,?)`,
 		id, username, now.Format(time.RFC3339), now.Add(s.duration).Format(time.RFC3339))

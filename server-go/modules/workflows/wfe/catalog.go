@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,12 +139,11 @@ func (r *Registry) Catalog() (map[string]BlockDefinition, error) {
 			if !filepath.IsAbs(block.Command[0]) {
 				return nil, fmt.Errorf("command block %q executable must be absolute", block.Name)
 			}
-			binary, err := os.ReadFile(block.Command[0])
+			digest, err := fileSHA256Hex(block.Command[0])
 			if err != nil {
 				return nil, fmt.Errorf("read command block %q executable: %w", block.Name, err)
 			}
-			digest := sha256.Sum256(binary)
-			if decoded, err := hex.DecodeString(block.CommandSHA256); err != nil || len(decoded) != sha256.Size || block.CommandSHA256 != hex.EncodeToString(digest[:]) {
+			if decoded, err := hex.DecodeString(block.CommandSHA256); err != nil || len(decoded) != sha256.Size || block.CommandSHA256 != digest {
 				return nil, fmt.Errorf("command block %q executable sha256 mismatch", block.Name)
 			}
 			block.CommandTimeoutMS = file.CommandTimeoutMS
@@ -299,4 +299,17 @@ func (d Definition) ValidateCatalog(catalog map[string]BlockDefinition) error {
 		}
 	}
 	return nil
+}
+
+func fileSHA256Hex(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

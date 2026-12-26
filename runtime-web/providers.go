@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"net/http"
 )
 
@@ -13,10 +12,9 @@ func (s *server) proxyProviderConnection(w http.ResponseWriter, r *http.Request,
 			writeJSONError(w, http.StatusForbidden, "cross-origin provider request rejected")
 			return
 		}
-		var err error
-		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<16))
-		if err != nil {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var ok bool
+		body, ok = readBoundedBody(w, r, 1<<16)
+		if !ok {
 			return
 		}
 	}

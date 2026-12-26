@@ -55,6 +55,7 @@
     "server-go/modules/workflows/engine/engine.go",
     "server-go/modules/workflows/engine/forge.go",
     "server-go/modules/workflows/engine/http_runner.go",
+    "server-go/modules/workflows/engine/keyed_mutex.go",
     "server-go/modules/workflows/engine/native_runner.go",
     "server-go/modules/workflows/engine/native_runner_delegate.go",
     "server-go/modules/workflows/engine/native_runner_git.go",
@@ -77,6 +78,8 @@
     "server-go/modules/workflows/workflows.go",
     "server-go/modules/workflows/workflowstore/frozen_create.go",
     "server-go/modules/workflows/workflowstore/store.go",
+    "server-go/modules/workflows/workflowstore/store_events_budget.go",
+    "server-go/modules/workflows/workflowstore/store_transitions.go",
     "server-go/modules/workflows/workflowstore/workflowstoretest/fixture.go"
   ],
   "go_tests": [
