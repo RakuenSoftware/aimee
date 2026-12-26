@@ -3806,7 +3806,7 @@
       "symbols": [
         "AIMEE_MEMORY_BACKEND_TOKEN"
       ],
-      "sha256": "eb3439b6bc8f7efeacaebae6ccfb5c2d0ce0838ade95bf22b86f81f030f63379",
+      "sha256": "ae6ed6a8f1e154535261b0f01ac11e202b8ab660c5321c556a7821f5b5680b28",
       "source_revisions": [
         {
           "disposition": "credential-custody",
@@ -3823,7 +3823,7 @@
       "symbols": [
         "AIMEE_MEMORY_BACKEND"
       ],
-      "sha256": "5159a374e98b3cf9624444ad335c2c0c1a7fe9cbe008d2c1e338acb66983f454",
+      "sha256": "cf3c9c0543dbd026879c56cfa0f288ebb0ba5f4026441dcd737e88e29931477d",
       "source_revisions": [
         {
           "disposition": "host-transport",

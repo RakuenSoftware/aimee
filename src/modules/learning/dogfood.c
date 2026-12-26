@@ -9,6 +9,7 @@
 #include "platform_path.h"
 #include "report_enrichment.h"
 #include "cJSON.h"
+#include "lib/hash_fnv1a.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -33,15 +34,7 @@ static char g_last_record_month[8] = "";
  * the raw text. */
 static uint32_t fnv1a32(const char *s)
 {
-   uint32_t h = 2166136261u;
-   if (!s)
-      return h;
-   for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-   {
-      h ^= *p;
-      h *= 16777619u;
-   }
-   return h;
+   return aimee_fnv1a_32_str(s);
 }
 
 /* Resolve the dogfood settings from the live config. Replaces
@@ -112,17 +105,12 @@ static void compute_record_id(const char *ts, const char *sid, const char *tool,
 {
    if (!out || cap < 9)
       return;
-   uint32_t h = 2166136261u;
+   uint32_t h = AIMEE_FNV1A_32_OFFSET;
    const char *parts[] = {ts, sid, tool, query_hash, NULL};
    for (int p = 0; parts[p]; p++)
    {
-      for (const unsigned char *c = (const unsigned char *)parts[p]; *c; c++)
-      {
-         h ^= *c;
-         h *= 16777619u;
-      }
-      h ^= ':';
-      h *= 16777619u;
+      h = aimee_fnv1a_32_str_update(h, parts[p]);
+      h = aimee_fnv1a_32_update(h, ":", 1);
    }
    /* 8 hex chars of FNV + 8 hex chars of a second hash for a stable,
     * low-collision 16-char id. */

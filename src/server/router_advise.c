@@ -9,6 +9,7 @@
 
 #include "aimee.h" /* MAX_PATH_LEN etc. — must precede the agent headers */
 #include "cJSON.h"
+#include "lib/hash_fnv1a.h"
 #include "ingress_preinject.h" /* Canonical ingress turn/session identity. */
 #include "db1_client/interaction_events.h"
 #include "wfe_autonomous_route.h" /* S4: clamp/floor policy */
@@ -112,10 +113,7 @@ void router_advise_ir(const aimee_request_t *request)
 /* 8-hex FNV-1a of `s`: an audit-replay correlation tag (NOT a security digest). */
 static void s4_proposal_tag(const char *s, char *out, size_t n)
 {
-   unsigned int h = 2166136261u;
-   for (; s && *s; s++)
-      h = (h ^ (unsigned char)*s) * 16777619u;
-   snprintf(out, n, "%08x", h);
+   snprintf(out, n, "%08x", aimee_fnv1a_32_str(s));
 }
 
 void router_autonomous_pick(const char *text, char *out_wf, size_t wf_n, char *out_src,

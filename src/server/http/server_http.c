@@ -2402,14 +2402,12 @@ int server_http_start(const char *uds_path, int tcp_port, int tls_port, const ch
     * /v1. Give it a generous explicit stack, mirroring the compute pool. */
    pthread_attr_t lattr;
    pthread_attr_t *lattr_p = NULL;
-   if (pthread_attr_init(&lattr) == 0)
-   {
-      if (pthread_attr_setstacksize(&lattr, (size_t)32 * 1024 * 1024) == 0)
-         lattr_p = &lattr;
-   }
+   int lattr_ok = pthread_attr_init(&lattr) == 0;
+   if (lattr_ok && pthread_attr_setstacksize(&lattr, (size_t)32 * 1024 * 1024) == 0)
+      lattr_p = &lattr;
    int prc = pthread_create(&g_thread, lattr_p, listener_thread, NULL);
-   if (lattr_p)
-      pthread_attr_destroy(lattr_p);
+   if (lattr_ok)
+      pthread_attr_destroy(&lattr);
    if (prc != 0)
    {
       server_http_management_actions_stop_and_wait();

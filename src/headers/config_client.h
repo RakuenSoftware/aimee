@@ -29,6 +29,7 @@ int config_client_read_string(const char *key, char *out, size_t n);
 int config_client_read_indexed_string(const char *key, int index, const char *member, char *out,
                                       size_t n);
 cJSON *config_client_value_copy(const char *key);
+cJSON *config_client_indexed_value_copy(const char *key, int index);
 cJSON *config_client_snapshot_copy(void);
 int config_client_set_number(const char *key, double value);
 int config_client_set_string(const char *key, const char *value);

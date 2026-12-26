@@ -97,14 +97,12 @@ int conn_offload(int fd, int is_tcp, int is_tls, int is_management)
    j->is_management = is_management;
    pthread_attr_t attr;
    pthread_attr_t *ap = NULL;
-   if (pthread_attr_init(&attr) == 0)
-   {
-      if (pthread_attr_setstacksize(&attr, (size_t)32 * 1024 * 1024) == 0)
-         ap = &attr;
-   }
+   int attr_ok = pthread_attr_init(&attr) == 0;
+   if (attr_ok && pthread_attr_setstacksize(&attr, (size_t)32 * 1024 * 1024) == 0)
+      ap = &attr;
    pthread_t t;
    int rc = pthread_create(&t, ap, conn_worker, j);
-   if (ap)
+   if (attr_ok)
       pthread_attr_destroy(&attr);
    if (rc != 0)
    {

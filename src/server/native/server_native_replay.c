@@ -5,6 +5,7 @@
 #include "db1_client/primary_sessions.h"
 #include "vault_principal.h"
 #include "aimee_sha256.h"
+#include "lib/hash_fnv1a.h"
 #include "platform_random.h"
 #include "cJSON.h"
 #include <pthread.h>
@@ -44,10 +45,7 @@ static const char *field(const cJSON *o, const char *key)
 }
 static unsigned proof_bucket(const char *digest)
 {
-   uint32_t hash = 2166136261u;
-   for (unsigned i = 0; i < 64; i++)
-      hash = (hash ^ (unsigned char)digest[i]) * 16777619u;
-   return hash % PROOF_BUCKETS;
+   return aimee_fnv1a_32(digest, 64) % PROOF_BUCKETS;
 }
 static proof_entry_t *find(server_native_replay_t *r, const char *digest, int anthropic)
 {

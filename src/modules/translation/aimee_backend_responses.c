@@ -37,6 +37,7 @@ char *responses_reasoning_summary_text(const cJSON *item)
     * than rendered as gaps. */
    char *acc = NULL;
    size_t len = 0;
+   size_t cap = 0;
    const cJSON *part = NULL;
    cJSON_ArrayForEach(part, summary)
    {
@@ -45,13 +46,21 @@ char *responses_reasoning_summary_text(const cJSON *item)
          continue;
       size_t add = strlen(t);
       size_t sep = len ? 2 : 0; /* "\n\n" between parts */
-      char *n = realloc(acc, len + sep + add + 1);
-      if (!n)
+      size_t need = len + sep + add + 1;
+      if (need > cap)
       {
-         free(acc);
-         return NULL;
+         size_t next = cap ? cap : 64;
+         while (next < need)
+            next = next > SIZE_MAX / 2 ? need : next * 2;
+         char *n = realloc(acc, next);
+         if (!n)
+         {
+            free(acc);
+            return NULL;
+         }
+         acc = n;
+         cap = next;
       }
-      acc = n;
       if (sep)
          memcpy(acc + len, "\n\n", sep);
       memcpy(acc + len + sep, t, add);
@@ -64,14 +73,7 @@ char *responses_reasoning_summary_text(const cJSON *item)
 /* grow out->content by one; return the new zeroed block or NULL on OOM. */
 static aimee_block_t *grow_content(aimee_response_t *out)
 {
-   void *p = realloc(out->content, (size_t)(out->n_content + 1) * sizeof(aimee_block_t));
-   if (!p)
-      return NULL;
-   out->content = p;
-   aimee_block_t *b = &out->content[out->n_content];
-   memset(b, 0, sizeof *b);
-   out->n_content++;
-   return b;
+   return grow1((void **)&out->content, &out->n_content, sizeof(aimee_block_t));
 }
 
 cJSON *aimee_codex_history_items(const aimee_request_t *history)
@@ -630,16 +632,32 @@ static cJSON *response_merge_output(const cJSON *streamed, const cJSON *terminal
    const cJSON *primary = streamed_count >= terminal_count ? streamed : terminal;
    const cJSON *secondary = primary == streamed ? terminal : streamed;
    int n = cJSON_GetArraySize(primary), m = cJSON_GetArraySize(secondary);
+   const cJSON **prim_items = malloc((size_t)(n ? n : 1) * sizeof *prim_items);
+   const cJSON **sec_items = malloc((size_t)(m ? m : 1) * sizeof *sec_items);
    int *matches = malloc((size_t)(m ? m : 1) * sizeof *matches);
    cJSON *out = cJSON_CreateArray();
-   if (!matches || !out)
+   if (!prim_items || !sec_items || !matches || !out)
       goto fail;
+   {
+      int idx = 0;
+      cJSON_ArrayForEach(item, primary)
+      {
+         if (idx < n)
+            prim_items[idx++] = item;
+      }
+      idx = 0;
+      cJSON_ArrayForEach(item, secondary)
+      {
+         if (idx < m)
+            sec_items[idx++] = item;
+      }
+   }
    for (int j = 0; j < m; j++)
    {
       matches[j] = -1;
-      const cJSON *candidate = cJSON_GetArrayItem(secondary, j);
+      const cJSON *candidate = sec_items[j];
       for (int i = 0; i < n; i++)
-         if (response_item_same(cJSON_GetArrayItem(primary, i), candidate, i == j))
+         if (response_item_same(prim_items[i], candidate, i == j))
          {
             matches[j] = i;
             break;
@@ -647,12 +665,12 @@ static cJSON *response_merge_output(const cJSON *streamed, const cJSON *terminal
    }
    for (int i = 0; i < n; i++)
    {
-      const cJSON *source = cJSON_GetArrayItem(primary, i);
+      const cJSON *source = prim_items[i];
       if (!cJSON_IsObject(source))
       {
-         if (i < m && matches[i] < 0 && cJSON_IsObject(cJSON_GetArrayItem(secondary, i)))
+         if (i < m && matches[i] < 0 && cJSON_IsObject(sec_items[i]))
          {
-            source = cJSON_GetArrayItem(secondary, i);
+            source = sec_items[i];
             matches[i] = i;
          }
          else
@@ -662,7 +680,7 @@ static cJSON *response_merge_output(const cJSON *streamed, const cJSON *terminal
       if (!copy)
          goto fail;
       for (int j = 0; j < m; j++)
-         if (matches[j] == i && response_merge_fields(copy, cJSON_GetArrayItem(secondary, j)))
+         if (matches[j] == i && response_merge_fields(copy, sec_items[j]))
          {
             cJSON_Delete(copy);
             goto fail;
@@ -675,7 +693,7 @@ static cJSON *response_merge_output(const cJSON *streamed, const cJSON *terminal
    }
    for (int j = 0; j < m; j++)
    {
-      const cJSON *source = cJSON_GetArrayItem(secondary, j);
+      const cJSON *source = sec_items[j];
       if (matches[j] >= 0 || !cJSON_IsObject(source))
          continue;
       cJSON *copy = cJSON_Duplicate(source, 1);
@@ -685,9 +703,13 @@ static cJSON *response_merge_output(const cJSON *streamed, const cJSON *terminal
          goto fail;
       }
    }
+   free(prim_items);
+   free(sec_items);
    free(matches);
    return out;
 fail:
+   free(prim_items);
+   free(sec_items);
    free(matches);
    cJSON_Delete(out);
    return NULL;

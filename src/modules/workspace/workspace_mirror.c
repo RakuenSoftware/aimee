@@ -4,6 +4,7 @@
  * and unit-tests with a mock; production binds the forge-credential exec env. */
 #include "workspace_mirror.h"
 #include "aimee_home.h"
+#include "lib/hash_fnv1a.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -348,13 +349,7 @@ ws_mirror_drift_t workspace_mirror_drift_report(ws_git_runner_fn run, void *ctx,
 /* 8-hex FNV-1a of `s` into out[9]. Stable across processes (no salt). */
 static void fnv1a_hex8(const char *s, char out[9])
 {
-   uint32_t h = 2166136261u;
-   for (const unsigned char *p = (const unsigned char *)s; p && *p; p++)
-   {
-      h ^= *p;
-      h *= 16777619u;
-   }
-   snprintf(out, 9, "%08x", h);
+   snprintf(out, 9, "%08x", aimee_fnv1a_32_str(s));
 }
 
 int workspace_mirror_paths(const char *base_dir, const char *root, char *mirror_dir, size_t md_cap,

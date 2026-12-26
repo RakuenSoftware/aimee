@@ -453,12 +453,11 @@ int agent_load_config(agent_config_t *cfg)
    cJSON *fb = cJSON_GetObjectItem(root, "fallback_chain");
    if (fb && cJSON_IsArray(fb))
    {
-      int n = cJSON_GetArraySize(fb);
-      if (n > MAX_FALLBACK)
-         n = MAX_FALLBACK;
-      for (int i = 0; i < n; i++)
+      const cJSON *item = NULL;
+      cJSON_ArrayForEach(item, fb)
       {
-         cJSON *item = cJSON_GetArrayItem(fb, i);
+         if (cfg->fallback_count >= MAX_FALLBACK)
+            break;
          if (cJSON_IsString(item))
             snprintf(cfg->fallback_chain[cfg->fallback_count++], MAX_AGENT_NAME, "%s",
                      item->valuestring);
@@ -469,13 +468,11 @@ int agent_load_config(agent_config_t *cfg)
    cJSON *agents = agent_roster_array(root);
    if (agents && cJSON_IsArray(agents))
    {
-      int n = cJSON_GetArraySize(agents);
-      if (n > MAX_AGENTS)
-         n = MAX_AGENTS;
-
-      for (int i = 0; i < n; i++)
+      cJSON *a = NULL;
+      cJSON_ArrayForEach(a, agents)
       {
-         cJSON *a = cJSON_GetArrayItem(agents, i);
+         if (cfg->agent_count >= MAX_AGENTS)
+            break;
          if (!cJSON_IsObject(a))
             continue;
 
@@ -695,12 +692,11 @@ int agent_load_config(agent_config_t *cfg)
          cJSON *exec_roles = cJSON_GetObjectItem(a, "exec_roles");
          if (exec_roles && cJSON_IsArray(exec_roles))
          {
-            int ern = cJSON_GetArraySize(exec_roles);
-            if (ern > MAX_EXEC_ROLES)
-               ern = MAX_EXEC_ROLES;
-            for (int j = 0; j < ern; j++)
+            const cJSON *er = NULL;
+            cJSON_ArrayForEach(er, exec_roles)
             {
-               cJSON *er = cJSON_GetArrayItem(exec_roles, j);
+               if (ag->exec_role_count >= MAX_EXEC_ROLES)
+                  break;
                if (cJSON_IsString(er))
                   snprintf(ag->exec_roles[ag->exec_role_count++], 32, "%s", er->valuestring);
             }
@@ -709,12 +705,11 @@ int agent_load_config(agent_config_t *cfg)
          cJSON *roles = cJSON_GetObjectItem(a, "roles");
          if (roles && cJSON_IsArray(roles))
          {
-            int rn = cJSON_GetArraySize(roles);
-            if (rn > MAX_AGENT_ROLES)
-               rn = MAX_AGENT_ROLES;
-            for (int j = 0; j < rn; j++)
+            const cJSON *r = NULL;
+            cJSON_ArrayForEach(r, roles)
             {
-               cJSON *r = cJSON_GetArrayItem(roles, j);
+               if (ag->role_count >= MAX_AGENT_ROLES)
+                  break;
                if (cJSON_IsString(r))
                   snprintf(ag->roles[ag->role_count++], 32, "%s", r->valuestring);
             }
@@ -726,12 +721,11 @@ int agent_load_config(agent_config_t *cfg)
          cJSON *personas = cJSON_GetObjectItem(a, "personas");
          if (personas && cJSON_IsArray(personas))
          {
-            int pn = cJSON_GetArraySize(personas);
-            if (pn > MAX_AGENT_PERSONAS)
-               pn = MAX_AGENT_PERSONAS;
-            for (int j = 0; j < pn; j++)
+            const cJSON *p = NULL;
+            cJSON_ArrayForEach(p, personas)
             {
-               cJSON *p = cJSON_GetArrayItem(personas, j);
+               if (ag->persona_count >= MAX_AGENT_PERSONAS)
+                  break;
                if (cJSON_IsString(p))
                   snprintf(ag->personas[ag->persona_count++], 32, "%s", p->valuestring);
             }
@@ -831,12 +825,11 @@ int agent_load_config(agent_config_t *cfg)
       cJSON *hosts = cJSON_GetObjectItem(net, "hosts");
       if (hosts && cJSON_IsArray(hosts))
       {
-         int hn = cJSON_GetArraySize(hosts);
-         if (hn > AGENT_MAX_NET_HOSTS)
-            hn = AGENT_MAX_NET_HOSTS;
-         for (int i = 0; i < hn; i++)
+         const cJSON *h = NULL;
+         cJSON_ArrayForEach(h, hosts)
          {
-            cJSON *h = cJSON_GetArrayItem(hosts, i);
+            if (nw->host_count >= AGENT_MAX_NET_HOSTS)
+               break;
             if (!cJSON_IsObject(h))
                continue;
             agent_net_host_t *host = &nw->hosts[nw->host_count];
@@ -864,12 +857,11 @@ int agent_load_config(agent_config_t *cfg)
       cJSON *networks = cJSON_GetObjectItem(net, "networks");
       if (networks && cJSON_IsArray(networks))
       {
-         int nn = cJSON_GetArraySize(networks);
-         if (nn > AGENT_MAX_NETWORKS)
-            nn = AGENT_MAX_NETWORKS;
-         for (int i = 0; i < nn; i++)
+         const cJSON *n = NULL;
+         cJSON_ArrayForEach(n, networks)
          {
-            cJSON *n = cJSON_GetArrayItem(networks, i);
+            if (nw->network_count >= AGENT_MAX_NETWORKS)
+               break;
             if (!cJSON_IsObject(n))
                continue;
             agent_net_def_t *nd = &nw->networks[nw->network_count];
@@ -890,13 +882,12 @@ int agent_load_config(agent_config_t *cfg)
       cJSON *tunnels = cJSON_GetObjectItem(net, "tunnels");
       if (tunnels && cJSON_IsArray(tunnels))
       {
-         int tn = cJSON_GetArraySize(tunnels);
-         if (tn > AGENT_MAX_TUNNELS)
-            tn = AGENT_MAX_TUNNELS;
          agent_tunnel_mgr_t *tmgr = &cfg->tunnel_mgr;
-         for (int i = 0; i < tn; i++)
+         const cJSON *t = NULL;
+         cJSON_ArrayForEach(t, tunnels)
          {
-            cJSON *t = cJSON_GetArrayItem(tunnels, i);
+            if (tmgr->tunnel_count >= AGENT_MAX_TUNNELS)
+               break;
             if (!cJSON_IsObject(t))
                continue;
             agent_tunnel_t *tun = &tmgr->tunnels[tmgr->tunnel_count];

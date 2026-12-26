@@ -552,13 +552,7 @@ static aimee_block_t *ob_grow(aimee_response_t *out)
 {
    if (out->n_content >= AIMEE_IR_MAX_BLOCKS)
       return NULL;
-   void *p = realloc(out->content, (size_t)(out->n_content + 1) * sizeof(aimee_block_t));
-   if (!p)
-      return NULL;
-   out->content = p;
-   aimee_block_t *b = &out->content[out->n_content++];
-   memset(b, 0, sizeof(*b));
-   return b;
+   return grow1((void **)&out->content, &out->n_content, sizeof(aimee_block_t));
 }
 
 /* Split an OpenAI message `content` value into answer text and reasoning text.
