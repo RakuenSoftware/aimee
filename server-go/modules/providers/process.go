@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"errors"
+	"os"
 	"time"
 
 	configclient "github.com/RakuenSoftware/aimee/server-go/config"
@@ -10,6 +12,13 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/providers/vaultresource"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
+
+func NewDefaultHandler() (ring.ModuleHandler, error) {
+	if len(os.Args) != 2 {
+		return nil, errors.New("module bus socket required")
+	}
+	return NewProcessHandler(context.Background(), os.Args[1], os.Getenv("AIMEE_HOME"))
+}
 
 func NewProcessHandler(ctx context.Context, socket, home string) (ring.ModuleHandler, error) {
 	store, err := NewStore(home)

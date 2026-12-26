@@ -166,14 +166,12 @@ func TestRunnerRejectsInvalidEnvelopeAndHonorsCancellationPrecedence(t *testing.
 
 func TestRunnerRegisterClosedChannelReturnsCapabilityAbsent(t *testing.T) {
 	reset()
-	call(t, RunnerOpRegister, "/srv/repo")
-	// Mark channel as closed to simulate disconnect race during re-announce.
-	runnersMu.Lock()
-	closedChannels["/srv/repo"] = time.Now()
-	runnersMu.Unlock()
+	const ch = "runner:0123456789abcdef0123456789abcdef"
+	call(t, RunnerOpRegister, ch)
+	call(t, RunnerOpUnregister, ch)
 
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
-		runnerRequest(RunnerOpRegister, "/srv/repo")); status != ring.ModuleStatusCapabilityAbsent {
+		runnerRequest(RunnerOpRegister, ch)); status != ring.ModuleStatusCapabilityAbsent {
 		t.Fatalf("closed-channel register status = %d, want %d", status, ring.ModuleStatusCapabilityAbsent)
 	}
 }
