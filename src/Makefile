@@ -66,7 +66,7 @@ endef
 # time binaries are installed. For plain `make`, the existing ID is reused (or
 # created if missing) so incremental builds stay fast.
 BUILD_ID_FILE = build/build_id.txt
-BUILD_ID = $(shell mkdir -p build && cat $(BUILD_ID_FILE) 2>$(NULLDEV) || echo dev)
+BUILD_ID := $(if $(AIMEE_MAKE_READ_ONLY),$(shell cat $(BUILD_ID_FILE) 2>$(NULLDEV) || echo dev),$(shell mkdir -p build && cat $(BUILD_ID_FILE) 2>$(NULLDEV) || echo dev))
 
 # Git version string: embedded at build time for `aimee --version` and
 # self-update detection.  Falls back to the hardcoded value in aimee.h when
@@ -91,8 +91,8 @@ AIMEE_MAKE_READ_ONLY := $(findstring n,$(AIMEE_MAKE_FLAG_WORD))$(findstring q,$(
 # Branch tracking: auto-clean stale object files when the git branch changes.
 # Prevents linker errors from object files compiled on a different branch.
 BRANCH_FILE = $(OBJDIR)/branch.txt
-CURRENT_BRANCH = $(shell git rev-parse --abbrev-ref HEAD 2>$(NULLDEV) || echo unknown)
-PREVIOUS_BRANCH = $(shell cat $(BRANCH_FILE) 2>$(NULLDEV))
+CURRENT_BRANCH := $(shell git rev-parse --abbrev-ref HEAD 2>$(NULLDEV) || echo unknown)
+PREVIOUS_BRANCH := $(shell cat $(BRANCH_FILE) 2>$(NULLDEV))
 ifeq ($(AIMEE_MAKE_READ_ONLY),)
 ifneq ($(CURRENT_BRANCH),$(PREVIOUS_BRANCH))
 ifneq ($(PREVIOUS_BRANCH),)
@@ -107,7 +107,7 @@ endif # actual builds only
 # Version tracking: auto-clean stale object files when the git commit hash changes.
 # Prevents AIMEE_VERSION constant mismatches when HEAD changes (e.g. git commit --amend).
 VERSION_FILE = $(OBJDIR)/version.txt
-PREVIOUS_VERSION = $(shell cat $(VERSION_FILE) 2>$(NULLDEV))
+PREVIOUS_VERSION := $(shell cat $(VERSION_FILE) 2>$(NULLDEV))
 ifeq ($(AIMEE_MAKE_READ_ONLY),)
 ifneq ($(GIT_VERSION),$(PREVIOUS_VERSION))
 ifneq ($(PREVIOUS_VERSION),)
@@ -164,7 +164,9 @@ C_FLAGS += $(HARDEN_C_FLAGS)
 # '\#' escape reached the compiler as a literal backslash, so this test failed
 # ALWAYS and PAM was silently never compiled in on Linux even with libpam-dev
 # installed. -include needs no '#' at all, so there is nothing left to mis-escape.
-WITH_PAM ?= $(shell : | $(CC) -xc -fsyntax-only -include security/pam_appl.h - 2>$(NULLDEV) && echo 1 || echo 0)
+ifndef WITH_PAM
+WITH_PAM := $(shell : | $(CC) -xc -fsyntax-only -include security/pam_appl.h - 2>$(NULLDEV) && echo 1 || echo 0)
+endif
 ifeq ($(WITH_PAM),1)
     PAM_FLAGS = -DWITH_PAM
     PAM_LIBS  = -lpam
@@ -174,10 +176,12 @@ else
 endif
 
 # libsecret support (optional: set WITH_LIBSECRET=1 to enable, auto-detected if libsecret-1-dev present)
-WITH_LIBSECRET ?= $(shell pkg-config --exists libsecret-1 2>$(NULLDEV) && echo 1 || echo 0)
+ifndef WITH_LIBSECRET
+WITH_LIBSECRET := $(shell pkg-config --exists libsecret-1 2>$(NULLDEV) && echo 1 || echo 0)
+endif
 ifeq ($(WITH_LIBSECRET),1)
-    LIBSECRET_FLAGS = -DWITH_LIBSECRET $(shell pkg-config --cflags libsecret-1)
-    LIBSECRET_LIBS  = $(shell pkg-config --libs libsecret-1)
+    LIBSECRET_FLAGS := -DWITH_LIBSECRET $(shell pkg-config --cflags libsecret-1)
+    LIBSECRET_LIBS  := $(shell pkg-config --libs libsecret-1)
 else
     LIBSECRET_FLAGS =
     LIBSECRET_LIBS  =
@@ -938,7 +942,11 @@ ALL_OBJS = $(CORE_CODEC_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(DB1_
 # Discovering the .d files on disk makes coverage a property of what was compiled
 # rather than of bookkeeping. A first build has no .d files yet, which is correct --
 # nothing is stale when nothing exists.
-DEPS = $(ALL_OBJS:.o=.d) $(shell find $(OBJDIR) -name '*.d' 2>/dev/null)
+ifeq ($(filter clean lint %-check fuzz-list,$(MAKECMDGOALS)),)
+DEPS := $(ALL_OBJS:.o=.d) $(shell find $(OBJDIR) -name '*.d' 2>/dev/null)
+else
+DEPS :=
+endif
 
 .PHONY: optional-tool-ownership-check refactor-baseline-check module-source-ownership-check go-package-ownership-check module-bus-boundary-check memory-c-boundary-check memory-bundle-check module-egress-check cleanup-ledger-check repository-lock-check postgres-provider-check all clean install inc-check forge-app-token-validation lint code-vector-graph-corpus-check line-check schema-sync-check memory-store-degradation-check config-schema-drift-check config-uninitialized-check charter-tables-check tier-deps-check module-boundary-check module-inventory-check background-skill-curator-absence-check guidance-tool-parity-check capability-ownership-check panel-contract-boundary-check published-compose-images-check dispatch-caps-check kb-v1-coverage-check kb-target-isolation-check kb-container-packaging-check deploy-env-consumed-check sidecar-clients-check docs-check docs-gen docs-gen-check api-conformance-check server-api-conformance-check v1-method-coverage-check cli-v1-routes-check manifest-emitter-linkage-check argspec-numeric-parity-check async-op-handlers-check v1-route-order-check cli-help-coverage-check kb-intelligence-surfaced-check proposal-links-check pending-audit-manifest-check proposal-reconcile-check dev-accept-check help-topics-check git-cred-centralized-check sanitizer-callsites-check lessons-isolation-check md-store-retired-check models-dev-snapshot-check test-tmpdir-check tests-are-run-check model-fallback-shadow-check p1-tenant-guard-check p1-rls-gate-check bus-blast-radius-check entrypoint-exit-report-check webchat-bootstrap-login-check deployed-image-check gen-sdks sdk-parity-check v1-ws-test format unit-tests configure-hooks-matrix-test go-unit-tests go-vulncheck verify-local integration-tests wizard-bootstrap-e2e v1-third-party-test v1-sdk-smoke init-migrate-service-test postgres-store-bootstrap-test server lean fuzz coverage static-analysis cppcheck clang-tidy bench bench-check bench-baseline memory-retrieval-eval-check learning-loop-evidence self-learning-efficacy virtual-context-eval-check virtual-context-inspect curator-eval curator-eval-check build-integrity build-variants check-linking retire-obsolete-binaries kb provider-seams-check provider-registration-check changeset-worm-seal-check worm-worker-boundary-check module-placement-check
 
@@ -1379,7 +1387,7 @@ $(BINARY): $(CLI_OBJS) $(CLIENT_SUPPORT_OBJS) $(CORE_CONNECTION_LIB)
 THINCLIENT_LIBRARY_INPUTS = $(filter cli/cli_client.c cli/cli_chat_stream.c %/session_event.c,$(CLI_SRCS)) $(IR_BASE_SRCS) aimee_home.c aimee_sha256.c vendor/cJSON.c $(CORE_CONNECTION_SRCS)
 $(THINCLIENT_LIBRARY): Makefile $(THINCLIENT_LIBRARY_INPUTS) $(wildcard headers/*.h modules/ir/include/aimee/ir/*.h core/connection/*.h core/connection/include/aimee/core/connection/*.h vendor/headers/*.h) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB))
 	@mkdir -p $(dir $@)
-	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
+	$(CC) $(CLIENT_C_FLAGS) -fPIC -shared -Wl,-soname,libaimee-client.so -DAIMEE_CLIENT_LIBRARY -o $@ $(THINCLIENT_LIBRARY_INPUTS) $(if $(strip $(AIMEE_CORE_PREFIX)),$(CORE_CONNECTION_LIB)) $(OURO_CONNECTION_LIB) $(OURO_CODEC_LIB) $(OURO_PLATFORM_LIB) $(TLS_LIBS) -lcrypto -lpthread $(EXTRA_L_FLAGS)
 $(THINCLIENT_PC): $(THINCLIENT_LIBRARY) Makefile
 	@mkdir -p $(dir $@)
 	@printf '%s\n' 'prefix=$(abspath $(dir $(THINCLIENT_LIBRARY)))' 'libdir=$${prefix}' 'includedir=$(abspath headers)' '' 'Name: aimee-client' 'Description: Shared Aimee thinclient transport' 'Version: 1.0.0' 'Libs: -L$${libdir} -laimee-client' 'Cflags: -I$${includedir}' > $@
@@ -2383,20 +2391,10 @@ inc-check:
 # File length check: <=1000 lines is the target.
 # >2000 lines prints a warning (acceptable but should be fixed).
 # >2500 lines is an error (must fix).
-#
-# Files in LINE_CHECK_EXEMPT are permitted to exceed the hard limit.
-# Consolidated subsystems (e.g. modules/memory/memory_logic.c, modules/memory/memory_advanced.c) are
-# intentionally large per the memory-consolidation proposal.
 line-check:
 	@fail=0; warn=0; \
 	for f in $(LINT_SRCS); do \
 		lines=$$(wc -l < "$$f" 2>/dev/null || echo 0); \
-		base=$$(basename "$$f"); \
-		exempt=0; \
-		for e in $(LINE_CHECK_EXEMPT); do \
-			if [ "$$base" = "$$e" ]; then exempt=1; break; fi; \
-		done; \
-		if [ "$$exempt" = "1" ]; then continue; fi; \
 		case "$$f" in tests/*) continue;; */tests/*) continue;; esac; \
 		if [ "$$lines" -gt 2500 ]; then \
 			echo "line-check: ERROR $$f has $$lines lines (limit 2500 — must fix)"; \
@@ -2479,40 +2477,29 @@ $(OBJDIR)/tests/fuzz_%.o: tests/fuzz_%.c
 tests/fuzz_extractors: $(FUZZ_EXTRACTOR_OBJS)
 	$(CC) -o $@ $^ $(L_FULL) $(TS_LINK_LIB)
 
+FUZZ_CORE_TARGETS = tests/fuzz_json_parse tests/fuzz_message_frame \
+                    tests/fuzz_acl_parse tests/fuzz_kb_workload_wire
+FUZZ_AGENT_TARGETS = tests/fuzz_server_mgmt_token tests/fuzz_kb_mgmt_token \
+                     tests/fuzz_kb_mgmt_token_authority_ipc tests/fuzz_kb_mgmt_jwks_publication \
+                     tests/fuzz_kb_mgmt_checkpoint tests/fuzz_kb_management_action \
+                     tests/fuzz_server_mgmt_action tests/fuzz_server_mgmt_read_config
+
 tests/fuzz_json_parse: $(FUZZ_JSON_OBJS)
-	$(CC) -o $@ $^ $(L_CORE)
-
 tests/fuzz_message_frame: $(FUZZ_MSGFRAME_OBJS)
-	$(CC) -o $@ $^ $(L_CORE)
-
 tests/fuzz_acl_parse: $(FUZZ_ACLPARSE_OBJS)
-	$(CC) -o $@ $^ $(L_CORE)
-
 tests/fuzz_kb_workload_wire: $(FUZZ_KB_WORKLOAD_WIRE_OBJS)
+$(FUZZ_CORE_TARGETS):
 	$(CC) -o $@ $^ $(L_CORE)
 
 tests/fuzz_server_mgmt_token: $(FUZZ_SERVER_MGMT_TOKEN_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_kb_mgmt_token: $(FUZZ_KB_MGMT_TOKEN_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_kb_mgmt_token_authority_ipc: $(FUZZ_KB_MGMT_TOKEN_AUTHORITY_IPC_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_kb_mgmt_jwks_publication: $(FUZZ_KB_MGMT_JWKS_PUBLICATION_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_kb_mgmt_checkpoint: $(FUZZ_KB_MGMT_CHECKPOINT_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_kb_management_action: $(FUZZ_KB_MANAGEMENT_ACTION_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_server_mgmt_action: $(FUZZ_SERVER_MGMT_ACTION_OBJS)
-	$(CC) -o $@ $^ $(L_AGENT)
-
 tests/fuzz_server_mgmt_read_config: $(FUZZ_SERVER_MGMT_READ_CONFIG_OBJS)
+$(FUZZ_AGENT_TARGETS):
 	$(CC) -o $@ $^ $(L_AGENT)
 
 fuzz-build: $(FUZZ_TARGETS)

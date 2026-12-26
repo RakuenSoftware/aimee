@@ -1,0 +1,39 @@
+name: Setup Linux apt dependencies
+description: Drop flaky third-party apt lists and install requested Ubuntu packages with retry backoff.
+inputs:
+  packages:
+    description: Space-separated list of apt packages to install
+    required: true
+  install-timeout:
+    description: Timeout in seconds for each apt-get install attempt
+    required: false
+    default: '240'
+runs:
+  using: composite
+  steps:
+    - name: Install Linux packages
+      shell: bash
+      env:
+        APT_PACKAGES: ${{ inputs.packages }}
+        APT_INSTALL_TIMEOUT: ${{ inputs.install-timeout }}
+      run: |
+        set -euo pipefail
+        sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
+        i=0
+        until timeout 240 sudo apt-get update -q; do
+          i=$((i+1))
+          [ "$i" -ge 5 ] && break
+          echo "apt-get update retry $i (transient repo failure)"
+          sleep $((i*4))
+        done
+        # shellcheck disable=SC2206
+        pkgs=($APT_PACKAGES)
+        i=0
+        until timeout "$APT_INSTALL_TIMEOUT" sudo apt-get install -y -q "${pkgs[@]}"; do
+          i=$((i+1))
+          [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }
+          echo "apt-get install retry $i (mirror hung or failed)"
+          sleep $((i*5))
+          sudo dpkg --configure -a || true
+          timeout 240 sudo apt-get update -q || true
+        done

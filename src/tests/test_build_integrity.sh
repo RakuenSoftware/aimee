@@ -255,7 +255,7 @@ if [ -z "$missing_server_verify_deps" ] &&
    grep -qF 'ARG VERIFY_PG_MAJOR=18' ../Dockerfile.server &&
    grep -qF 'bookworm-pgdg main' ../Dockerfile.server &&
    grep -qF 'COPY --from=module-go-build /usr/local/go/ /usr/local/go/' ../Dockerfile.server &&
-   grep -qF 'ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH' ../Dockerfile.server &&
+   grep -qF 'ENV PATH=/var/lib/aimee/.local/bin:/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH' ../Dockerfile.server &&
    grep -qF 'ENV AIMEE_VERIFY_MAKE_JOBS=2' ../Dockerfile.server &&
    grep -qF 'ENV AIMEE_VERIFY_TEST_JOBS=2' ../Dockerfile.server; then
     pass "server runtime carries the complete workflow verification toolchain"
@@ -723,7 +723,7 @@ fi
 # Two assertions: the wiring is structurally correct, and -- when a build tree is
 # present -- it empirically covers every .d on disk.
 dep_failures=""
-deps_assign=$(grep -E '^DEPS[[:space:]]*=' "$makefile_file" || true)
+deps_assign=$(grep -E '^DEPS[[:space:]]*:?=' "$makefile_file" || true)
 if [ -z "$deps_assign" ]; then
     dep_failures="$dep_failures deps-unassigned"
 elif ! echo "$deps_assign" | grep -Fq '$(OBJDIR)'; then

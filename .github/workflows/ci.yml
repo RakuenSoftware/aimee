@@ -713,36 +713,16 @@ jobs:
           make --version 2>/dev/null | head -1 || true
           df -h / | tail -1
           echo "::endgroup::"
-      - name: Start Postgres (pgvector) with pull retry
-        # Started manually rather than as a `services:` container: the runner pulls
-        # service images with no retry, so a transient Docker Hub timeout fails the
-        # whole required check (the unit-tests flake). Pull with backoff, then run.
-        # pgvector/pgvector (debian, not alpine) ships pgvector >= 0.7 (vector types —
-        # the unified embedding column type) and the contrib modules incl. pg_trgm
-        # (the memories_code_fts trigram index); postgres:*-alpine shipped neither.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_test \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-pg
+          db-name: aimee_test
+          wait: 'false'
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make ccache \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make ccache libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Wait for Postgres
         run: |
           for i in $(seq 1 30); do
@@ -867,31 +847,17 @@ jobs:
           restore-keys: |
             unit-pg-ccache-v1-${{ runner.os }}-${{ matrix.part }}-${{ matrix.shard_index }}-${{ hashFiles('src/Makefile', 'src/tests/Rules.mk') }}-
             unit-pg-ccache-v1-${{ runner.os }}-${{ matrix.part }}-${{ matrix.shard_index }}-
-      - name: Start Postgres (pgvector) with pull retry
-        # Same image and retry rationale as unit-tests: the runner pulls service
-        # images with no retry, so a transient Docker Hub timeout would fail a
-        # required check. max_connections is raised because each of the parallel
-        # test processes opens its own clone AND a provider-managed connection pool.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-pg-tpl \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c max_connections=500 -c fsync=off -c full_page_writes=off \
-                   -c synchronous_commit=off
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-pg-tpl
+          db-name: aimee
+          extra-args: -c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+          wait: 'false'
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make ccache \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make ccache libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Wait for Postgres
         run: |
           for i in $(seq 1 30); do
@@ -985,37 +951,16 @@ jobs:
         with:
           go-version-file: server-go/go.mod
           cache-dependency-path: server-go/go.sum
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-postgres-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee \
-            -e POSTGRES_DB=aimee_postgres_ci -p 5432:5432 "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-postgres-pg
+          db-name: aimee_postgres_ci
+          healthcheck: 'false'
       - name: Install PostgreSQL replay dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0
-          until timeout 240 sudo apt-get update -q; do
-            i=$((i+1))
-            [ "$i" -ge 5 ] && break
-            echo "apt-get update retry $i (transient repo failure)"
-            sleep $((i*4))
-          done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make pkg-config libssl-dev libpq-dev postgresql-client python3; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-postgres-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-postgres-pg || true
-          exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make pkg-config libssl-dev libpq-dev postgresql-client python3
       - name: Initialize the isolated knowledge replay schema
         run: |
           psql -X -v ON_ERROR_STOP=1 "$AIMEE_KB_STORE_REPLAY_URL" -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm'
@@ -1278,28 +1223,13 @@ jobs:
             sleep $((attempt * 5))
           done
           CGO_ENABLED=0 go build -trimpath -o ../src/build/obj/aimee-module ./cmd/aimee-module
-      - name: Start Postgres (pgvector) with pull retry
-        # Same image and retry rationale as unit-tests: the schema needs the vector
-        # and pg_trgm extensions, which the runner's preinstalled Postgres does not
-        # ship. A container has no postgres OS account and no peer socket, which is
-        # why the harness takes AIMEE_TEST_PG_SUPERUSER_URL.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-mint-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_mint_ci \
-            "$img"
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-mint-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-mint-pg || true; exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-mint-pg
+          db-name: aimee_mint_ci
+          network: host
+          healthcheck: 'false'
       - name: Build and mint inside a memlock-capable container
         # One step, because the build and the mint have to share the container that
         # holds the raised limit.
@@ -1359,35 +1289,17 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-live-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_enforce_ci \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-live-pg
+          db-name: aimee_enforce_ci
+          network: host
+          healthcheck: 'false'
       - name: Install dependencies
-        # pkg-config, libzstd-dev and zlib1g-dev: PQ_CFLAGS comes from pkg-config,
-        # and L_KB/L_SERVER link -lzstd -lz. libpam-modules and passwd for the
-        # PAM rig's throwaway accounts.
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make pkg-config \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client libzstd-dev zlib1g-dev python3 curl ca-certificates \
-            libpam-modules passwd; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-live-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-live-pg || true; exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make pkg-config libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client libzstd-dev zlib1g-dev python3 curl ca-certificates libpam-modules passwd
       - name: One database per rig
         run: |
           for db in aimee_pam_ci aimee_resid_ci; do
@@ -1528,29 +1440,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-rls-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_rls_ci \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-rls-pg
+          db-name: aimee_rls_ci
+          network: host
+          healthcheck: 'false'
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q postgresql-client python3; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-rls-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-rls-pg || true; exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: postgresql-client python3
       - name: P1 RLS isolation gate
         # The connecting role must be a superuser; the pgvector image's POSTGRES_USER is
         # one. The script provisions its own throwaway database, so nothing here needs
@@ -1598,28 +1498,12 @@ jobs:
       # Started with the same image and pull-retry as the sibling Postgres jobs:
       # the runner pulls with no retry, so a transient Docker Hub timeout would
       # fail a required check for a reason that has nothing to do with the code.
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-integration-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_integration_ci \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-integration-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-integration-pg || true
-          exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-integration-pg
+          db-name: aimee_integration_ci
+          extra-args: -c fsync=off -c full_page_writes=off -c synchronous_commit=off
       - name: Provision separate store authorities
         run: |
           # Match the shipped PostgreSQL bootstrap before non-superuser migrations.
@@ -1630,13 +1514,9 @@ jobs:
           docker exec aimee-integration-pg psql -v ON_ERROR_STOP=1 -U aimee -d aimee_integration_ci -c \
             "ALTER DATABASE aimee_integration_ci OWNER TO aimee_store_migrator; ALTER SCHEMA public OWNER TO aimee_store_migrator; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE aimee_integration_ci TO aimee_store_runtime; GRANT USAGE ON SCHEMA public TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO aimee_store_runtime;"
       - name: Install dependencies
-        run: |
-          # Same transient-apt-mirror workaround the sibling jobs carry.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       # actions/checkout leaves refs/remotes/origin/HEAD unset -- it clones
       # shallow and detached, and never records which branch the remote calls
       # default. aimee's git surface resolves a session's worktree base from
@@ -2166,28 +2046,12 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-adoption-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_adoption_ci \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-adoption-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-adoption-pg || true
-          exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-adoption-pg
+          db-name: aimee_adoption_ci
+          extra-args: -c fsync=off -c full_page_writes=off -c synchronous_commit=off
       - name: Provision separate store authorities
         run: |
           # Extensions belong to the administrator, before non-superuser migrations.

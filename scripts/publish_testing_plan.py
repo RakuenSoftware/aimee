@@ -213,7 +213,6 @@ SERVER_CONTAINER_FILES = frozenset(
         "deploy/container/plane-supervisor.sh",
         "deploy/container/startup-failure-lib.sh",
         "deploy/container/module-supervisor.sh",
-        "deploy/container/core-storage.sh",
         "deploy/container/server-entrypoint.sh",
         "deploy/container/aimee-server.yaml",
         "deploy/container/memory-provision.py",

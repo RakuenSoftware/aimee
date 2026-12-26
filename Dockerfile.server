@@ -101,11 +101,10 @@ RUN build_version="$AIMEE_VERSION" \
          && cp /memory-bundle/MANIFEST.json /memory-image/MANIFEST.json \
          && cp src/modules/process-contracts.json /memory-image/source/src/modules/ \
          && cp tests/baselines/modules/canonical-inventory.yaml /memory-image/source/tests/baselines/modules/ \
-    && make -C src $memory_make ../aimee-server ../aimee-kb ../aimee-kb-worm ../aimee ../aimee-forwarder -j"$(nproc)" \
+    && make -C src $memory_make ../aimee-server ../aimee-kb ../aimee-kb-worm ../aimee ../aimee-forwarder ../libaimee-client.so -j"$(nproc)" \
          AIMEE_TREESITTER=1 GIT_VERSION="v$build_version" \
-    && cmake -S . -B /thinclient-build \
-         -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr/local \
-    && cmake --build /thinclient-build --target aimee-client -j"$(nproc)"
+    && mkdir -p /thinclient-build \
+    && printf 'prefix=${pcfiledir}/../..\nlibdir=${prefix}/lib\nincludedir=${prefix}/include/aimee-client\n\nName: aimee-client\nDescription: Shared Aimee thinclient transport\nVersion: 1.0.0\nLibs: -L${libdir} -laimee-client\nCflags: -I${includedir}\n' > /thinclient-build/aimee-client-install.pc
 
 # Build the independently supervised same-container module adapters from the
 # canonical contract. Every module process is Go: a hardlink to the static
@@ -150,7 +149,7 @@ RUN apt-get update \
         libpam0g-dev \
         pkg-config \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /thinclient-build/libaimee-client.so /usr/local/lib/libaimee-client.so
+COPY --from=build /src/libaimee-client.so /usr/local/lib/libaimee-client.so
 COPY --from=build /thinclient-build/aimee-client-install.pc /usr/local/lib/pkgconfig/aimee-client.pc
 COPY --from=build /src/src/headers/cli_client.h /usr/local/include/aimee-client/cli_client.h
 WORKDIR /src/runtime-web
@@ -395,8 +394,7 @@ ENV MALLOC_ARENA_MAX=2
 # recreate. OAuth credentials live only in Vault; per-session compatibility files
 # are materialized beneath /run and removed with the session.
 ENV NPM_CONFIG_PREFIX=/var/lib/aimee/.npm-global
-ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
-ENV PATH=/var/lib/aimee/.local/bin:$PATH
+ENV PATH=/var/lib/aimee/.local/bin:/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
 # A host can verify several workflow branches simultaneously. Bound each
 # verifier's native build and test fan-out so five workflows do not multiply the
 # visible CPU count into hundreds of competing compiler/test processes.
@@ -466,7 +464,7 @@ COPY --from=build /src/aimee-forwarder /usr/local/bin/aimee-forwarder
 # See the build stage: delegates reach aimee THROUGH this binary (`aimee mcp serve`
 # as their MCP server, `aimee hooks pre` as their PreToolUse guard).
 COPY --from=build /src/aimee /usr/local/bin/aimee
-COPY --from=build /thinclient-build/libaimee-client.so /usr/local/lib/libaimee-client.so
+COPY --from=build /src/libaimee-client.so /usr/local/lib/libaimee-client.so
 
 # Co-located webchat browser UI: the Go service, the single-file React SPA, and
 # Vault-only bootstrap/launch helpers. webchat shares
@@ -487,7 +485,6 @@ COPY deploy/container/optional-modules-lib.sh /usr/local/bin/optional-modules-li
 COPY deploy/container/startup-failure-lib.sh /usr/local/bin/startup-failure-lib.sh
 COPY --chmod=0755 deploy/container/plane-supervisor.sh /usr/local/bin/plane-supervisor.sh
 COPY --chmod=0755 deploy/container/module-supervisor.sh /usr/local/bin/module-supervisor.sh
-COPY --chmod=0755 deploy/container/core-storage.sh /usr/local/bin/core-storage.sh
 COPY --chmod=0755 deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
 COPY --chmod=0755 deploy/container/kb-role-runtime.sh /usr/local/bin/aimee-kb-role-runtime
 RUN ldconfig
