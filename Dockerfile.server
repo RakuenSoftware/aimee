@@ -158,6 +158,7 @@ COPY server-go/thinclient/ /src/server-go/thinclient/
 COPY server-go/go.mod server-go/go.sum /src/server-go/
 COPY server-go/modules/runtime-web/policy/ /src/server-go/modules/runtime-web/policy/
 COPY server-go/modules/runtime-web/webcommon/ /src/server-go/modules/runtime-web/webcommon/
+COPY server-go/modules/module-runtime/fsx/ /src/server-go/modules/module-runtime/fsx/
 COPY server-go/ir/ /src/server-go/ir/
 COPY runtime-web/go.mod runtime-web/go.sum ./
 RUN go mod download
