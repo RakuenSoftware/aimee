@@ -667,8 +667,7 @@ install_common_support_files() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     if [[ -f "${src_repo}/deploy/container/${helper}" ]]; then
       install -m 0755 "${src_repo}/deploy/container/${helper}" "${dst_root}${BIN_DIR}/${helper}"
     fi
@@ -771,7 +770,6 @@ extract_from_oci_image() {
     /usr/local/bin/startup-failure-lib.sh \
     /usr/local/bin/plane-supervisor.sh \
     /usr/local/bin/module-supervisor.sh \
-    /usr/local/bin/core-storage.sh \
     /usr/local/lib/libaimee-client.so \
     /usr/local/lib/libsqlite3.so.0 \
     /usr/local/share/aimee-runtime-web \
@@ -813,8 +811,7 @@ extract_from_oci_image() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     if [[ -f "${tmp_extract}/usr/local/bin/${item}" ]]; then
       install -m 0755 "${tmp_extract}/usr/local/bin/${item}" "${dst_root}${BIN_DIR}/${item}"
     fi
@@ -1580,8 +1577,7 @@ do_uninstall() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     rm -f "${BIN_DIR}/${b}"
   done
   rm -rf "${LIBEXEC_MODULES_DIR}" "${SHARE_WEB_DIR}" "${LIB_DIR}/aimee" /opt/aimee/module-grants/embedded /opt/aimee/module-grants/embedded.modules

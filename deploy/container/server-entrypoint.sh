@@ -150,45 +150,29 @@ runuser -u aimee -- "$AIMEE_MODULES_DIR/aimee-module-$_instance_role" \
 export AIMEE_INSTANCE_ROLE="$_instance_role"
 unset _identity_reader _identity_status _instance_role _had_instance_vault
 
+# Resolve entrypoint helper libraries: installed path first, then alongside this
+# script for a source checkout.
+entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+source_entrypoint_lib() {
+    _lib_path="/usr/local/bin/$1"
+    [ -r "$_lib_path" ] || _lib_path="$entrypoint_dir/$1"
+    if [ ! -r "$_lib_path" ]; then
+        printf '[server-entrypoint] fatal: %s helper is unavailable\n' "$2" >&2
+        exit 2
+    fi
+    # shellcheck disable=SC1090
+    . "$_lib_path"
+}
+
 # Legacy credential files are a migration source, never runtime storage. Seal
 # and erase them even for a Docker command override; an internal restart marker
 # supplied by an external caller must not be able to bypass this boundary.
-runtime_web_lib=/usr/local/bin/runtime-web-lib.sh
-if [ ! -r "$runtime_web_lib" ]; then
-    entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
-    runtime_web_lib="$entrypoint_dir/runtime-web-lib.sh"
-fi
-[ -r "$runtime_web_lib" ] || {
-    printf '[server-entrypoint] fatal: runtime-web credential migration helper is unavailable\n' >&2
-    exit 2
-}
-. "$runtime_web_lib"
+source_entrypoint_lib runtime-web-lib.sh "runtime-web credential migration"
 webchat_migrate_legacy_credentials
 
-# Operator control over which optional modules attach to the bus. Resolved the
-# same way as the runtime-web helper: installed path first, then alongside this
-# script for a source checkout.
-optional_modules_lib=/usr/local/bin/optional-modules-lib.sh
-if [ ! -r "$optional_modules_lib" ]; then
-    entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
-    optional_modules_lib="$entrypoint_dir/optional-modules-lib.sh"
-fi
-[ -r "$optional_modules_lib" ] || {
-    printf '[server-entrypoint] fatal: optional-module helper is unavailable\n' >&2
-    exit 2
-}
-. "$optional_modules_lib"
-
-startup_failure_lib=/usr/local/bin/startup-failure-lib.sh
-if [ ! -r "$startup_failure_lib" ]; then
-    entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
-    startup_failure_lib="$entrypoint_dir/startup-failure-lib.sh"
-fi
-[ -r "$startup_failure_lib" ] || {
-    printf '[server-entrypoint] fatal: startup-failure helper is unavailable\n' >&2
-    exit 2
-}
-. "$startup_failure_lib"
+# Operator control over which optional modules attach to the bus.
+source_entrypoint_lib optional-modules-lib.sh "optional-module"
+source_entrypoint_lib startup-failure-lib.sh "startup-failure"
 
 # An explicit Docker command is unrelated to normal server startup. It still
 # follows Vault ingestion above and receives a credential-free environment.

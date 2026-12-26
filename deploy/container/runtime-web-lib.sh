@@ -26,6 +26,7 @@ WEBCHAT_LEGACY_TLS_KEY="${WEBCHAT_HOME}/webchat.key"
 WEBCHAT_LOGIN_GROUP="${AIMEE_WEBCHAT_LOGIN_GROUP:-aimee-webchat}"
 webchat_pid=""
 WEBCHAT_PREPARED=0
+WEBCHAT_MIGRATED=0
 
 # Diagnostics go to stderr, never stdout. The entrypoint execs an arbitrary
 # command override (`docker run ... sh -c ...`), and anything this library prints
@@ -137,6 +138,7 @@ webchat_migrate_legacy_credentials() {
         webchat_log "sealed and removed the legacy TLS private key"
     fi
     wc_generated_user="" wc_generated_pass=""
+    WEBCHAT_MIGRATED=1
 }
 
 # Provision the first-boot dashboard login as a REAL system account.
@@ -390,7 +392,9 @@ webchat_provision_bootstrap_account() {
     # appliance already had. Without this an upgrade hands the operator a new
     # generated account while their projects stay filed under the old name.
     webchat_restore_identities
+    _wc_had_seeded=0
     if webchat_read_seeded_credentials; then
+        _wc_had_seeded=1
         if webchat_provision_login "$wc_seed_user" "$wc_seed_pass"; then
             webchat_record_seeded_administrator "$wc_seed_user" ||
                 webchat_log "WARNING: could not record the seeded appliance administrator"
@@ -400,7 +404,10 @@ webchat_provision_bootstrap_account() {
     if webchat_read_generated_credentials; then
         webchat_provision_login "$wc_generated_user" "$wc_generated_pass" || true
     fi
-    webchat_generate_bootstrap_login || true
+    if [ "$_wc_had_seeded" -eq 0 ]; then
+        _wc_skip_seeded_check=1 webchat_generate_bootstrap_login || true
+    fi
+    _wc_had_seeded=""
     webchat_snapshot_identities
     return 0
 }
@@ -450,15 +457,17 @@ webchat_has_usable_login() {
 # what webchat_has_usable_login establishes.
 webchat_bootstrap_login_needed() {
     webchat_trusted_proxy_enabled && return 1
-    # Same source as provisioning: an operator-supplied pair that reached us via
-    # the Vault transport must suppress generation just as an environment one
-    # does, or the appliance prints a random credential the operator never asked
-    # for beside the account they did.
-    if webchat_read_seeded_credentials; then
+    if [ "${_wc_skip_seeded_check:-0}" -ne 1 ]; then
+        # Same source as provisioning: an operator-supplied pair that reached us via
+        # the Vault transport must suppress generation just as an environment one
+        # does, or the appliance prints a random credential the operator never asked
+        # for beside the account they did.
+        if webchat_read_seeded_credentials; then
+            wc_seed_user="" wc_seed_pass=""
+            return 1
+        fi
         wc_seed_user="" wc_seed_pass=""
-        return 1
     fi
-    wc_seed_user="" wc_seed_pass=""
     webchat_has_usable_login && return 1
     return 0
 }
@@ -529,9 +538,13 @@ webchat_generate_bootstrap_login() {
 }
 
 webchat_prepare() {
-    # Migration is unconditional. Disabling the browser surface must not leave
-    # credentials from an older image sitting on the data volume or in shadow.
-    webchat_migrate_legacy_credentials || return 1
+    # Migration is unconditional on first run. Disabling the browser surface must
+    # not leave credentials from an older image sitting on the data volume or in
+    # shadow, but skip the duplicate Vault export when migration already ran in
+    # this process.
+    if [ "$WEBCHAT_MIGRATED" -ne 1 ]; then
+        webchat_migrate_legacy_credentials || return 1
+    fi
     if ! webchat_is_enabled; then
         webchat_log "AIMEE_RUNTIME_WEB_ENABLED=0; browser UI disabled by operator"
         WEBCHAT_PREPARED=1
