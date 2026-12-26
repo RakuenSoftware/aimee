@@ -1591,7 +1591,7 @@ kb_management_cert_result_t kb_management_cert_reconcile(kb_management_cert_life
       }
       rc = reconcile_once(lifecycle, deadline_epoch, out, &arena);
       secret_arena_close(&arena);
-      if (rc != DB_RETRY_RESULT)
+      if (rc != DB_RETRY_RESULT || attempt == 2)
          break;
       memset(out, 0, sizeof(*out));
       int64_t now = lifecycle_now(lifecycle);
@@ -1607,7 +1607,15 @@ kb_management_cert_result_t kb_management_cert_reconcile(kb_management_cert_life
          delay_ms = (unsigned)remaining_ms;
       struct timespec delay = {.tv_sec = delay_ms / 1000U,
                                .tv_nsec = (long)(delay_ms % 1000U) * 1000000L};
+      kb_store_lease_end();
+      pthread_mutex_unlock(&lifecycle->mutex);
       nanosleep(&delay, NULL);
+      if (pthread_mutex_lock(&lifecycle->mutex) != 0)
+      {
+         pthread_setcancelstate(old_cancel, NULL);
+         return KB_MANAGEMENT_CERT_UNAVAILABLE;
+      }
+      kb_store_lease_begin();
    }
    if (rc == DB_RETRY_RESULT)
       rc = KB_MANAGEMENT_CERT_UNAVAILABLE;
@@ -1714,6 +1722,7 @@ kb_management_cert_load_active(kb_management_cert_lifecycle_t *lifecycle,
       return KB_MANAGEMENT_CERT_UNAVAILABLE;
    }
    kb_store_lease_begin();
+   int locked = 1;
    kb_management_cert_result_t rc = KB_MANAGEMENT_CERT_UNAVAILABLE;
    cancel_output_t cancel_output = {.bundle = bundle, .active = out};
    pthread_cleanup_push(cancel_output_clear, &cancel_output);
@@ -1730,11 +1739,25 @@ kb_management_cert_load_active(kb_management_cert_lifecycle_t *lifecycle,
          }
          rc = load_once(lifecycle, bundle, out, &changed, &arena);
          secret_arena_close(&arena);
-         if (rc != DB_RETRY_RESULT)
+         if (rc != DB_RETRY_RESULT || db_attempt == 2)
             break;
          struct timespec delay = {.tv_sec = 0, .tv_nsec = (long)(25U << db_attempt) * 1000000L};
+         kb_store_lease_end();
+         pthread_mutex_unlock(&lifecycle->mutex);
+         locked = 0;
          nanosleep(&delay, NULL);
+         if (pthread_mutex_lock(&lifecycle->mutex) != 0)
+         {
+            rc = KB_MANAGEMENT_CERT_UNAVAILABLE;
+            kb_management_cert_bundle_clear(bundle);
+            memset(out, 0, sizeof(*out));
+            break;
+         }
+         kb_store_lease_begin();
+         locked = 1;
       }
+      if (!locked)
+         break;
       if (rc == DB_RETRY_RESULT)
       {
          rc = KB_MANAGEMENT_CERT_UNAVAILABLE;
@@ -1750,10 +1773,25 @@ kb_management_cert_load_active(kb_management_cert_lifecycle_t *lifecycle,
          break;
       }
       struct timespec delay = {.tv_sec = 0, .tv_nsec = 25000000L};
+      kb_store_lease_end();
+      pthread_mutex_unlock(&lifecycle->mutex);
+      locked = 0;
       nanosleep(&delay, NULL);
+      if (pthread_mutex_lock(&lifecycle->mutex) != 0)
+      {
+         rc = KB_MANAGEMENT_CERT_UNAVAILABLE;
+         kb_management_cert_bundle_clear(bundle);
+         memset(out, 0, sizeof(*out));
+         break;
+      }
+      kb_store_lease_begin();
+      locked = 1;
    }
-   kb_store_lease_end();
-   pthread_mutex_unlock(&lifecycle->mutex);
+   if (locked)
+   {
+      kb_store_lease_end();
+      pthread_mutex_unlock(&lifecycle->mutex);
+   }
    pthread_setcancelstate(old_cancel, NULL);
    pthread_cleanup_pop(0);
    return rc;

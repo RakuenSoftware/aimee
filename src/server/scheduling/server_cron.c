@@ -62,13 +62,26 @@ static void cron_skills_csv(const cron_job_t *job, char *buf, size_t bufsz)
    buf[0] = '\0';
    if (!job)
       return;
+   size_t len = 0;
    for (int i = 0; i < job->skill_count && i < CRON_JOB_MAX_SKILLS; i++)
    {
       if (!job->skills[i][0])
          continue;
-      if (buf[0])
-         strncat(buf, ",", bufsz - strlen(buf) - 1);
-      strncat(buf, job->skills[i], bufsz - strlen(buf) - 1);
+      if (len > 0 && len + 1 < bufsz)
+      {
+         buf[len++] = ',';
+         buf[len] = '\0';
+      }
+      size_t slen = strlen(job->skills[i]);
+      size_t avail = bufsz - len - 1;
+      if (slen > avail)
+         slen = avail;
+      if (slen > 0)
+      {
+         memcpy(buf + len, job->skills[i], slen);
+         len += slen;
+         buf[len] = '\0';
+      }
    }
 }
 

@@ -835,12 +835,14 @@ static int response_text_materialize(aimee_responses_stream_t *stream, cJSON *ou
       if (!bound && authored)
          continue; /* Anonymous legacy hints cannot override a completed authored snapshot. */
       cJSON *target = NULL;
-      for (int i = 0; i < cJSON_GetArraySize(output); i++)
+      int out_idx = 0;
+      cJSON *candidate = NULL;
+      cJSON_ArrayForEach(candidate, output)
       {
-         cJSON *candidate = cJSON_GetArrayItem(output, i);
          if ((text->item_id && same(text->item_id, string(candidate, "id"))) ||
-             (!text->item_id && text->output == i))
+             (!text->item_id && text->output == out_idx))
             target = candidate;
+         out_idx++;
       }
       if (target && text->output >= 0 && text->item_id)
       {
@@ -1004,9 +1006,10 @@ static int reconcile(aimee_responses_stream_t *stream, aimee_ir_delta_sink_fn si
    if (cJSON_GetArraySize(output) > AIMEE_IR_MAX_BLOCKS)
       return -1;
    int canonical = 0;
-   for (int i = 0; i < cJSON_GetArraySize(output); i++)
+   int i = 0;
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, output)
    {
-      const cJSON *item = cJSON_GetArrayItem(output, i);
       const char *type = string(item, "type");
       if (!type ||
           (stream->items[i] && (!same(string(stream->items[i], "id"), string(item, "id")) ||
@@ -1074,6 +1077,7 @@ static int reconcile(aimee_responses_stream_t *stream, aimee_ir_delta_sink_fn si
                      sink, context))
             return -1;
       }
+      i++;
    }
    return canonical == stream->final.n_content && canonical == stream->builder.response.n_content
               ? aimee_ir_response_admit(&stream->builder.response)
@@ -1203,9 +1207,15 @@ static int native_done(aimee_responses_stream_t *stream, const cJSON *payload)
       }
    }
    const char *identity = string(item, "id");
-   for (int i = 0; i < cJSON_GetArraySize(stream->items_done); i++)
-      if (identity && same(identity, string(cJSON_GetArrayItem(stream->items_done, i), "id")))
-         return -1;
+   if (identity)
+   {
+      const cJSON *done_item = NULL;
+      cJSON_ArrayForEach(done_item, stream->items_done)
+      {
+         if (same(identity, string(done_item, "id")))
+            return -1;
+      }
+   }
    const cJSON *previous = cJSON_GetArrayItem(stream->items_done, position);
    if (!cJSON_IsNull(previous))
       return -1;
@@ -1389,11 +1399,14 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
              (status && strcmp(status, expected)) ||
              cJSON_GetArraySize(output) > AIMEE_IR_MAX_BLOCKS)
             return -1;
-         for (int i = 0; i < cJSON_GetArraySize(output); i++)
+         const cJSON *done = stream->items_done ? stream->items_done->child : NULL;
+         const cJSON *out_item = NULL;
+         cJSON_ArrayForEach(out_item, output)
          {
-            const cJSON *done = cJSON_GetArrayItem(stream->items_done, i);
-            if (cJSON_IsObject(done) && !item_agrees(done, cJSON_GetArrayItem(output, i)))
+            if (done && cJSON_IsObject(done) && !item_agrees(done, out_item))
                return -1;
+            if (done)
+               done = done->next;
          }
       }
       cJSON *copy = error_event                ? cJSON_CreateObject()

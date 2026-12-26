@@ -132,7 +132,6 @@
   ],
   "private_headers": [
     "src/modules/kb/c/index_observer_internal.h",
-    "src/modules/kb/c/admin_grant.h",
     "src/modules/kb/c/agent_hints.h",
     "src/modules/kb/c/agent_outcomes.h",
     "src/modules/kb/c/anti_patterns.h",
@@ -176,7 +175,6 @@
     "src/modules/kb/c/enrollments.h",
     "src/modules/kb/c/entity_edges.h",
     "src/modules/kb/c/entity_nodes.h",
-    "src/modules/kb/c/entity_profiles.h",
     "src/modules/kb/c/evidence_lifecycle.h",
     "src/modules/kb/c/evidence_vectors.h",
     "src/modules/kb/c/fact_identity.h",

@@ -142,17 +142,22 @@ int server_native_history_admit(const cJSON *messages, const cJSON *receipts)
          if (!equal(text(context, "revision_domain"), "native-interruption"))
             continue;
          int found = -1;
-         for (int i = 0; i < cJSON_GetArraySize(receipts); i++)
-            if (equal(text(cJSON_GetArrayItem(receipts, i), "event_id"),
-                      text(context, "revision_scope")))
+         const cJSON *matched_entry = NULL;
+         const char *scope = text(context, "revision_scope");
+         int idx = 0;
+         const cJSON *r_item = NULL;
+         cJSON_ArrayForEach(r_item, receipts)
+         {
+            if (equal(text(r_item, "event_id"), scope))
             {
-               found = i;
+               found = idx;
+               matched_entry = r_item;
                break;
             }
+            idx++;
+         }
          const cJSON *receipt =
-             found >= 0
-                 ? cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(receipts, found), "receipt")
-                 : NULL;
+             matched_entry ? cJSON_GetObjectItemCaseSensitive(matched_entry, "receipt") : NULL;
          const cJSON *source = cJSON_GetObjectItemCaseSensitive(receipt, "source");
          aimee_message_t parsed = {0};
          if (found < 0 || seen[found] || !equal(text(message, "role"), "tool") ||
@@ -693,7 +698,7 @@ int server_native_history_tool_sources_preserved(const aimee_request_t *canonica
    tool_source_key_t *keys = count ? calloc(count, sizeof *keys) : NULL;
    if (count && !keys)
       return -1;
-   char(*bodies)[65] = count ? calloc(count, sizeof *bodies) : NULL;
+   char (*bodies)[65] = count ? calloc(count, sizeof *bodies) : NULL;
    if (count && !bodies)
    {
       free(keys);

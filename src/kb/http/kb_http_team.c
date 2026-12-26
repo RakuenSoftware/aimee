@@ -10,7 +10,6 @@
 #include "kb_http_team.h"
 #include "kb_http_common.h"
 
-#include "admin_grant.h"
 #include "cJSON.h"
 #include "modules/kb/c/kb_store_tenant.h"
 #include "kb_reqctx.h"

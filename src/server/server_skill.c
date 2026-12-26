@@ -155,6 +155,7 @@ int handle_skill_lint(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    {
       char names[SKILL_MAX_SKILLS][SKILL_NAME_MAX];
       int n = skill_list(root, names, SKILL_MAX_SKILLS);
+      size_t combined_len = 0;
       for (int i = 0; i < n; i++)
       {
          char report[1024];
@@ -163,7 +164,16 @@ int handle_skill_lint(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
          if (rc > 0)
          {
             issues += rc;
-            strncat(combined, report, sizeof(combined) - strlen(combined) - 1);
+            size_t rlen = strlen(report);
+            size_t avail = sizeof(combined) - combined_len - 1;
+            if (rlen > avail)
+               rlen = avail;
+            if (rlen > 0)
+            {
+               memcpy(combined + combined_len, report, rlen);
+               combined_len += rlen;
+               combined[combined_len] = '\0';
+            }
          }
       }
    }

@@ -426,6 +426,7 @@ int kb_pdf_chunk(const kb_pdf_doc_t *doc, kb_pdf_chunk_t **chunks_out, int *n_ch
    int n = 0, cap = 0;
    kb_pdf_chunk_t cur;
    memset(&cur, 0, sizeof(cur));
+   int cur_lines_cap = 0;
    int have_cur = 0;
    int global_idx = 0; /* 0-based ordinal across the whole doc */
    int cur_page = -1;
@@ -452,6 +453,7 @@ int kb_pdf_chunk(const kb_pdf_doc_t *doc, kb_pdf_chunk_t **chunks_out, int *n_ch
             }
             chunks[n++] = cur;
             memset(&cur, 0, sizeof(cur));
+            cur_lines_cap = 0;
             have_cur = 0;
          }
          if (!have_cur)
@@ -462,15 +464,18 @@ int kb_pdf_chunk(const kb_pdf_doc_t *doc, kb_pdf_chunk_t **chunks_out, int *n_ch
             cur.page_start = ln->page_no;
             cur.page_end = ln->page_no;
          }
-         /* append line pointer */
+         /* append line pointer (geometric growth avoids O(N^2) realloc churn) */
+         if (cur.n_lines >= cur_lines_cap)
          {
+            int ncap = cur_lines_cap ? cur_lines_cap * 2 : 16;
             const kb_pdf_line_t **nl =
-                realloc((void *)cur.lines, (size_t)(cur.n_lines + 1) * sizeof(*cur.lines));
+                realloc((void *)cur.lines, (size_t)ncap * sizeof(*cur.lines));
             if (!nl)
                goto oom;
             cur.lines = nl;
-            cur.lines[cur.n_lines++] = ln;
+            cur_lines_cap = ncap;
          }
+         cur.lines[cur.n_lines++] = ln;
          cur.line_end = global_idx;
          if (ln->page_no < cur.page_start)
             cur.page_start = ln->page_no;

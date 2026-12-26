@@ -1,7 +1,7 @@
 /* session_degraded_notice.c: the SessionStart degraded-dependency notice.
  * See session_degraded_notice.h. */
 
-#include "../session_degraded_notice.h"
+#include "session_degraded_notice.h"
 
 #include <stdio.h>
 #include <string.h>

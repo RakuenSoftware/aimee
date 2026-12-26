@@ -4,6 +4,7 @@
 #include <ouroboros/codec/merkle.h>
 #include <ouroboros/codec/sha256.h>
 
+#include "lib/endian_codec.h"
 #include <openssl/crypto.h>
 #include <string.h>
 
@@ -12,19 +13,8 @@ static const ouro_smt_labels_t g_vault_smt_labels = {
     .empty_label = VAULT_WITNESS_SMT_EMPTY_LABEL,
 };
 
-static void put_u32(uint8_t *p, uint32_t v)
-{
-   p[0] = (uint8_t)(v >> 24);
-   p[1] = (uint8_t)(v >> 16);
-   p[2] = (uint8_t)(v >> 8);
-   p[3] = (uint8_t)v;
-}
-
-static void put_u64(uint8_t *p, uint64_t v)
-{
-   for (unsigned i = 0; i < 8; i++)
-      p[i] = (uint8_t)(v >> (56U - 8U * i));
-}
+#define put_u32 aimee_put_be32
+#define put_u64 aimee_put_be64
 
 int vault_witness_leaf_hash(const char *tenant, const char *provider, uint64_t sequence,
                             const uint8_t head_hash[32], uint8_t out[32])

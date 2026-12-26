@@ -9,7 +9,7 @@
 #include "agent_registry.h"
 #include "agent_config_internal.h"
 #include "model_registry.h"
-#include "models_dev.h"
+#include "model_registry.h"
 #include "model_provider.h"
 #include "platform_path.h"
 #include "provider_cli_adapter.h"
