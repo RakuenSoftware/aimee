@@ -33,9 +33,12 @@ RUN sh /tmp/build-audit-sqlite.sh /out
 FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS module-go-build
 WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 COPY server-go/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module ./cmd/aimee-module \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module ./cmd/aimee-module \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module-config \
          github.com/RakuenSoftware/aimee-module-config/runtime \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-wfe ./cmd/aimee-server \
@@ -136,7 +139,8 @@ WORKDIR /frontend
 # tarball must be present before `npm ci` reads the lockfile.
 COPY frontend/package.json frontend/package-lock.json ./
 COPY frontend/vendor/ ./vendor/
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci
 COPY frontend/ ./
 RUN npm run build
 
@@ -160,9 +164,12 @@ COPY server-go/modules/runtime-web/webcommon/ /src/server-go/modules/runtime-web
 COPY server-go/modules/module-runtime/fsx/ /src/server-go/modules/module-runtime/fsx/
 COPY server-go/ir/ /src/server-go/ir/
 COPY runtime-web/go.mod runtime-web/go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 COPY runtime-web/ ./
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/aimee-runtime-web .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/aimee-runtime-web .
 
 # Collect webchat artifacts into a uniform /runtime-web root layout so the final
 # image copies them directly without a temporary staging layer. The "1" variant
@@ -202,6 +209,70 @@ RUN apt-get update \
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS code-server-stage-0
 RUN mkdir -p /opt/codeserver/usr
 FROM code-server-stage-${WITH_VSCODE} AS code-server-stage
+
+# Parallel build stage for pinned runtime CLI tools (docker CLI, compose plugin,
+# gh CLI, ast-grep). Downloading and verifying them in an independent stage lets
+# BuildKit run these fetches in parallel with the C, Go, and frontend builds and
+# cache them across source edits.
+FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS cli-tools
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+    && rm -rf /var/lib/apt/lists/*
+ARG TARGETARCH
+ARG DOCKER_CLI_VERSION=27.5.1
+ARG DOCKER_COMPOSE_VERSION=2.32.4
+ARG DOCKER_CLI_SHA256_amd64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
+ARG DOCKER_COMPOSE_SHA256_amd64=ed1917fb54db184192ea9d0717bcd59e3662ea79db48bff36d3475516c480a6b
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) darch=x86_64; carch=x86_64 ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    eval "docker_want=\${DOCKER_CLI_SHA256_${TARGETARCH:-amd64}}"; \
+    eval "compose_want=\${DOCKER_COMPOSE_SHA256_${TARGETARCH:-amd64}}"; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://download.docker.com/linux/static/stable/${darch}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz; \
+    echo "${docker_want}  /tmp/docker.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
+    install -Dm0755 /tmp/docker/docker /out/usr/local/bin/docker; \
+    rm -rf /tmp/docker /tmp/docker.tgz; \
+    mkdir -p /out/usr/local/lib/docker/cli-plugins; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-${carch}" \
+      -o /out/usr/local/lib/docker/cli-plugins/docker-compose; \
+    echo "${compose_want}  /out/usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c -; \
+    chmod 0755 /out/usr/local/lib/docker/cli-plugins/docker-compose; \
+    /out/usr/local/bin/docker --version
+
+ARG GH_CLI_VERSION=2.96.0
+ARG GH_CLI_SHA256_amd64=83d5c2ccad5498f58bf6368acb1ab32588cf43ab3a4b1c301bf36328b1c8bd60
+RUN set -eux; \
+    gharch="${TARGETARCH:-amd64}"; \
+    case "$gharch" in amd64) ;; *) echo "unsupported TARGETARCH=${gharch}" >&2; exit 1 ;; esac; \
+    eval "want=\${GH_CLI_SHA256_${gharch}}"; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/gh_${GH_CLI_VERSION}_linux_${gharch}.tar.gz" -o /tmp/gh.tar.gz; \
+    echo "${want}  /tmp/gh.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/gh.tar.gz -C /tmp "gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh"; \
+    install -Dm0755 "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh" /out/usr/local/bin/gh; \
+    rm -rf "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}" /tmp/gh.tar.gz; \
+    /out/usr/local/bin/gh --version
+
+ARG AST_GREP_VERSION=0.45.1
+ARG AST_GREP_SHA256_amd64=76fb6555be6734fb5057dba8d2fb756430f374bb9e1af694cf1ce00e13238d63
+RUN set -eux; \
+    agarch="${TARGETARCH:-amd64}"; \
+    case "$agarch" in \
+      amd64) agtriple="x86_64-unknown-linux-gnu" ;; \
+      *) echo "unsupported TARGETARCH=${agarch}" >&2; exit 1 ;; \
+    esac; \
+    eval "want=\${AST_GREP_SHA256_${agarch}}"; \
+    curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors --retry-max-time 600 \
+      --connect-timeout 30 \
+      "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-${agtriple}.zip" \
+      -o /tmp/ast-grep.zip; \
+    echo "${want}  /tmp/ast-grep.zip" | sha256sum -c -; \
+    unzip -q /tmp/ast-grep.zip ast-grep -d /tmp/ast-grep; \
+    install -Dm0755 /tmp/ast-grep/ast-grep /out/usr/local/bin/ast-grep; \
+    rm -rf /tmp/ast-grep /tmp/ast-grep.zip; \
+    /out/usr/local/bin/ast-grep --version | grep -q '^ast-grep '
 
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
 COPY --from=audit-sqlite-build /out/libsqlite3.so.0 /usr/local/lib/libsqlite3.so.0
@@ -286,104 +357,8 @@ COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Docker CLI + compose plugin (static client binaries — no daemon). Lets
-# aimee-server orchestrate the managed sibling service (aimee-kb)
-# with `docker compose up -d` against a mounted host Docker socket, so
-# the setup wizard can bring the stack up itself (server-orchestrated deploy). This
-# is inert unless the deploy compose mounts /var/run/docker.sock and sets
-# AIMEE_DEPLOY_ENABLED=1 (compose.server-managed.yaml); the plain image is
-# unprivileged.
-ARG TARGETARCH
-ARG DOCKER_CLI_VERSION=27.5.1
-ARG DOCKER_COMPOSE_VERSION=2.32.4
-ARG DOCKER_CLI_SHA256_amd64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
-ARG DOCKER_COMPOSE_SHA256_amd64=ed1917fb54db184192ea9d0717bcd59e3662ea79db48bff36d3475516c480a6b
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-      amd64) darch=x86_64; carch=x86_64 ;; \
-      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    eval "docker_want=\${DOCKER_CLI_SHA256_${TARGETARCH:-amd64}}"; \
-    eval "compose_want=\${DOCKER_COMPOSE_SHA256_${TARGETARCH:-amd64}}"; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://download.docker.com/linux/static/stable/${darch}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz; \
-    echo "${docker_want}  /tmp/docker.tgz" | sha256sum -c -; \
-    tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
-    install -m0755 /tmp/docker/docker /usr/local/bin/docker; \
-    rm -rf /tmp/docker /tmp/docker.tgz; \
-    mkdir -p /usr/local/lib/docker/cli-plugins; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-${carch}" \
-      -o /usr/local/lib/docker/cli-plugins/docker-compose; \
-    echo "${compose_want}  /usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c -; \
-    chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose; \
-    docker --version; docker compose version
-
-# GitHub CLI — backs the wizard's zero-config "Sign in with GitHub": when no
-# OAuth App client ID is configured, aimee-server runs GitHub's device flow
-# through `gh auth login` (gh's own public app identity), so sign-in works out
-# of the box with no app registration (git_oauth_gh.c).
-ARG GH_CLI_VERSION=2.96.0
-ARG GH_CLI_SHA256_amd64=83d5c2ccad5498f58bf6368acb1ab32588cf43ab3a4b1c301bf36328b1c8bd60
-RUN set -eux; \
-    gharch="${TARGETARCH:-amd64}"; \
-    case "$gharch" in amd64) ;; *) echo "unsupported TARGETARCH=${gharch}" >&2; exit 1 ;; esac; \
-    eval "want=\${GH_CLI_SHA256_${gharch}}"; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/gh_${GH_CLI_VERSION}_linux_${gharch}.tar.gz" -o /tmp/gh.tar.gz; \
-    echo "${want}  /tmp/gh.tar.gz" | sha256sum -c -; \
-    tar -xzf /tmp/gh.tar.gz -C /tmp "gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh"; \
-    install -m0755 "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh" /usr/local/bin/gh; \
-    rm -rf "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}" /tmp/gh.tar.gz; \
-    gh --version
-
-# ast-grep — the binary behind the ast_grep_search MCP tool.
-#
-# NOTHING installed it before, in this image or any deploy script, so the tool
-# has never worked in a container. Worse than absent: `sg` is ALSO util-linux's
-# set-group-ID command and is present on every Debian base, so the resolver used
-# to find /usr/bin/sg, exec it with --json, capture its usage error as output,
-# parse that as NDJSON, and answer "No matches found." An agent asking whether a
-# pattern repeats was told no, authoritatively, on a machine where the search
-# never ran.
-#
-# Installed ONLY as `ast-grep`, deliberately. The zip also contains an `sg`, but
-# putting that in /usr/local/bin would shadow util-linux's sg for everything in
-# the image, and aimee's resolver prefers the unambiguous name anyway -- so
-# shadowing a system command would buy nothing and could break unrelated
-# callers. The release ships a zip, so unzip is a build-time-only dependency.
-# Release downloads go through GitHub/CDN edges that return 5xx in bursts: the
-# first run of this step took six 503s inside twenty seconds while the same URL
-# served 200 from elsewhere. The retry budget has to outlast a CDN wobble rather
-# than a dropped packet, hence 8 attempts across 10 minutes with a 15s gap.
-# --retry-all-errors is required because -f turns a 503 into exit 22, which plain
-# --retry does NOT retry.
-ARG AST_GREP_VERSION=0.45.1
-ARG AST_GREP_SHA256_amd64=76fb6555be6734fb5057dba8d2fb756430f374bb9e1af694cf1ce00e13238d63
-RUN set -eux; \
-    agarch="${TARGETARCH:-amd64}"; \
-    case "$agarch" in \
-      amd64) agtriple="x86_64-unknown-linux-gnu" ;; \
-      *) echo "unsupported TARGETARCH=${agarch}" >&2; exit 1 ;; \
-    esac; \
-    eval "want=\${AST_GREP_SHA256_${agarch}}"; \
-    curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors --retry-max-time 600 \
-      --connect-timeout 30 \
-      "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-${agtriple}.zip" \
-      -o /tmp/ast-grep.zip; \
-    echo "${want}  /tmp/ast-grep.zip" | sha256sum -c -; \
-    python3 -m zipfile -e /tmp/ast-grep.zip /tmp/ast-grep; \
-    install -m0755 /tmp/ast-grep/ast-grep /usr/local/bin/ast-grep; \
-    rm -rf /tmp/ast-grep /tmp/ast-grep.zip; \
-    # Prove it is really ast-grep and not the util-linux sg we just shadowed --
-    # the whole point of shipping it is that the resolver's --version check passes.
-    ast-grep --version | grep -q '^ast-grep '
-
-# The managed compose the server launches for the orchestrated deploy (default
-# AIMEE_DEPLOY_COMPOSE_FILE). Inert until AIMEE_DEPLOY_ENABLED=1 + a mounted socket.
-COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed.compose.yaml
-
-# The embedder registry backs GET /v1/embedders — the setup wizard's page-2 picker.
-# The wizard runs BEFORE anything is deployed, so the list cannot come from a running
-# gateway; the server reads the same file the gateway and supervisor read.
-COPY scripts/embedders.json /opt/aimee/embedders.json
+# Pinned runtime CLI tools (docker CLI + compose plugin, gh CLI, ast-grep).
+COPY --from=cli-tools /out/usr/local/ /usr/local/
 
 ENV AIMEE_HOME=/var/lib/aimee
 # Cap glibc per-thread malloc arenas to prevent multi-hundred-MiB RSS inflation
@@ -488,6 +463,15 @@ COPY --chmod=0755 deploy/container/module-supervisor.sh /usr/local/bin/module-su
 COPY --chmod=0755 deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
 COPY --chmod=0755 deploy/container/kb-role-runtime.sh /usr/local/bin/aimee-kb-role-runtime
 RUN ldconfig
+
+# The managed compose the server launches for the orchestrated deploy (default
+# AIMEE_DEPLOY_COMPOSE_FILE). Inert until AIMEE_DEPLOY_ENABLED=1 + a mounted socket.
+COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed.compose.yaml
+
+# The embedder registry backs GET /v1/embedders — the setup wizard's page-2 picker.
+# The wizard runs BEFORE anything is deployed, so the list cannot come from a running
+# gateway; the server reads the same file the gateway and supervisor read.
+COPY scripts/embedders.json /opt/aimee/embedders.json
 
 # Baked default config (enables the inbound /v1 HTTP listener: port + bearer).
 # Kept OUTSIDE $AIMEE_HOME so a bind-mounted (empty) volume can't shadow it; the

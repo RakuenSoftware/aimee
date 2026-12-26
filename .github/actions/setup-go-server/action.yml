@@ -1,0 +1,15 @@
+name: Setup Go (server-go)
+description: Install the pinned Go toolchain from server-go/go.mod with optional module cache.
+inputs:
+  cache:
+    description: Enable actions/setup-go cache
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+      with:
+        go-version-file: server-go/go.mod
+        cache: ${{ inputs.cache }}
+        cache-dependency-path: server-go/go.sum

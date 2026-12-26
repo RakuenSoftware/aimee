@@ -86,9 +86,9 @@ jobs:
       # --- Linux: authoritative make build of the lean thin client ---
       - name: Linux deps
         if: matrix.kind == 'linux'
-        run: |
-          sudo apt-get update -q
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make libsqlite3-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev
       - name: Build (Linux, make)
         if: matrix.kind == 'linux'
         run: |

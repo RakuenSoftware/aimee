@@ -44,10 +44,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+      - uses: ./.github/actions/setup-go-server
         with:
-          go-version-file: server-go/go.mod
-          cache: false
+          cache: 'false'
       - name: Test attribution API failure handling
         working-directory: server-go
         run: go test ../scripts/check-pr-attribution.go ../scripts/check-pr-attribution_test.go
