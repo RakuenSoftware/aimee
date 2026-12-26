@@ -22,6 +22,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -65,34 +66,14 @@ func main() {
 	}
 	ctx := context.Background()
 
-	client, err := ring.ConnectClient(ctx, socket, principalClass, principalRef)
+	caller, closeBus, err := busclient.Connect(ctx, socket, principalClass, principalRef)
 	if err != nil {
 		fmt.Printf("attach as principal %d failed: %v\n", principalRef, err)
 		os.Exit(2)
 	}
-	defer client.Detach()
-	caller, err := ring.NewConcurrentModuleCaller(ctx, client)
-	if err != nil {
-		fmt.Printf("caller: %v\n", err)
-		os.Exit(2)
-	}
-	// The caller polls the bus's SHARED-MEMORY region from its own goroutine,
-	// and Detach unmaps that region. CloseAndWait says so in as many words:
-	// "It must run before the underlying Client is detached and its
-	// shared-memory region is unmapped."
-	//
-	// Without this the probe segfaulted AFTER printing "all checks passed" --
-	// every check green, then a fault in Control.Epoch reading through an
-	// unmapped page. Deferred here so it runs before the Detach deferred above
-	// it, and called explicitly on every os.Exit path below, because os.Exit
-	// runs no defers at all and those paths would keep the fault.
-	//
-	// Nothing in process can find this: there is no region to unmap, so the
-	// lifecycle rule has nothing to enforce it and the tests cannot fail.
-	defer caller.CloseAndWait()
+	defer closeBus()
 	exit := func(code int) {
-		caller.CloseAndWait()
-		client.Detach()
+		closeBus()
 		os.Exit(code)
 	}
 	fmt.Printf("attached to %s as principal %d/%d\n\n", socket, principalClass, principalRef)

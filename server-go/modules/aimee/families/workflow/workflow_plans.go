@@ -17,10 +17,9 @@ import (
 const (
 	planMaxSteps      = 32
 	planMaxDeps       = 8
-	planStepCells     = 9 + planMaxDeps                    // 17
-	planCells         = 4 + planMaxSteps*planStepCells + 1 // 549
-	planSummaryCells  = 7
-	stepEvidenceCells = 4
+	planStepCells    = 9 + planMaxDeps                    // 17
+	planCells        = 4 + planMaxSteps*planStepCells + 1 // 549
+	planSummaryCells = 7
 )
 
 const (
@@ -30,7 +29,10 @@ const (
 	planAddStepSQL = `INSERT INTO plan_steps
 	                      (plan_id, seq, action, precondition, success_predicate,
 	                       rollback, deps, status)
-	                  VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')`
+	                  SELECT $1, (u.ord - 1)::integer, u.action, u.precondition,
+	                         u.success_predicate, u.rollback, u.deps, 'pending'
+	                    FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
+	                         WITH ORDINALITY AS u(action, precondition, success_predicate, rollback, deps, ord)`
 
 	planGetSQL = `SELECT id, agent_name, task, status FROM execution_plans WHERE id = $1`
 
@@ -154,18 +156,29 @@ func planCreate(ctx context.Context, q store.Queryer, f []string) (uint32, []str
 	if err := q.QueryRow(ctx, planCreateSQL, agentName, task).Scan(&planID); err != nil {
 		return store.StatusFailed, nil, err
 	}
-	for i, step := range steps {
-		deps := step.After
-		if deps == nil {
-			deps = []string{}
+	if len(steps) > 0 {
+		actions := make([]string, len(steps))
+		preconditions := make([]string, len(steps))
+		predicates := make([]string, len(steps))
+		rollbacks := make([]string, len(steps))
+		depsJSON := make([]string, len(steps))
+		for i, step := range steps {
+			deps := step.After
+			if deps == nil {
+				deps = []string{}
+			}
+			encoded, err := json.Marshal(deps)
+			if err != nil {
+				return store.StatusFailed, nil, err
+			}
+			actions[i] = step.Action
+			preconditions[i] = step.Precondition
+			predicates[i] = step.SuccessPredicate
+			rollbacks[i] = step.Rollback
+			depsJSON[i] = string(encoded)
 		}
-		encoded, err := json.Marshal(deps)
-		if err != nil {
-			return store.StatusFailed, nil, err
-		}
-		if _, err := q.Exec(ctx, planAddStepSQL, planID, i,
-			step.Action, step.Precondition, step.SuccessPredicate,
-			step.Rollback, string(encoded)); err != nil {
+		if _, err := q.Exec(ctx, planAddStepSQL, planID, actions, preconditions,
+			predicates, rollbacks, depsJSON); err != nil {
 			return store.StatusFailed, nil, err
 		}
 	}

@@ -53,37 +53,73 @@ func SelectList(cols []Col) string {
 	return strings.Join(parts, ", ")
 }
 
-// ScanRow reads one row into the cells the wire carries.
-func ScanRow(cols []Col, scan func(...any) error) ([]string, error) {
-	texts := make([]string, len(cols))
-	ints := make([]int64, len(cols))
-	floats := make([]float64, len(cols))
-	dest := make([]any, len(cols))
-	for i, c := range cols {
+type rowScanner struct {
+	cols   []Col
+	texts  []string
+	ints   []int64
+	floats []float64
+	dest   []any
+}
+
+func newRowScanner(cols []Col) rowScanner {
+	rs := rowScanner{
+		cols: cols,
+		dest: make([]any, len(cols)),
+	}
+	var nText, nInt, nFloat int
+	for _, c := range cols {
 		switch c.Kind {
 		case KInt:
-			dest[i] = &ints[i]
+			nInt++
 		case KFloat:
-			dest[i] = &floats[i]
+			nFloat++
 		default:
-			dest[i] = &texts[i]
+			nText++
 		}
 	}
-	if err := scan(dest...); err != nil {
-		return nil, err
+	if nText > 0 {
+		rs.texts = make([]string, len(cols))
 	}
-	cells := make([]string, len(cols))
+	if nInt > 0 {
+		rs.ints = make([]int64, len(cols))
+	}
+	if nFloat > 0 {
+		rs.floats = make([]float64, len(cols))
+	}
 	for i, c := range cols {
 		switch c.Kind {
 		case KInt:
-			cells[i] = store.I64toa(ints[i])
+			rs.dest[i] = &rs.ints[i]
 		case KFloat:
-			cells[i] = store.Ftoa(floats[i])
+			rs.dest[i] = &rs.floats[i]
 		default:
-			cells[i] = texts[i]
+			rs.dest[i] = &rs.texts[i]
+		}
+	}
+	return rs
+}
+
+func (rs *rowScanner) appendRow(cells []string, scan func(...any) error) ([]string, error) {
+	if err := scan(rs.dest...); err != nil {
+		return nil, err
+	}
+	for i, c := range rs.cols {
+		switch c.Kind {
+		case KInt:
+			cells = append(cells, store.I64toa(rs.ints[i]))
+		case KFloat:
+			cells = append(cells, store.Ftoa(rs.floats[i]))
+		default:
+			cells = append(cells, rs.texts[i])
 		}
 	}
 	return cells, nil
+}
+
+// ScanRow reads one row into the cells the wire carries.
+func ScanRow(cols []Col, scan func(...any) error) ([]string, error) {
+	rs := newRowScanner(cols)
+	return rs.appendRow(make([]string, 0, len(cols)), scan)
 }
 
 // UpdateSQL builds the UPDATE for the columns the entity writes, with the row's
@@ -159,16 +195,19 @@ func ReadMany(ctx context.Context, q store.Queryer, sql string, cols []Col,
 		return 0, nil, err
 	}
 	defer rows.Close()
-	var cells []string
+	rs := newRowScanner(cols)
+	cells := make([]string, 0, len(cols)*16)
 	for rows.Next() {
-		row, err := ScanRow(cols, rows.Scan)
+		cells, err = rs.appendRow(cells, rows.Scan)
 		if err != nil {
 			return 0, nil, err
 		}
-		cells = append(cells, row...)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, nil, err
+	}
+	if len(cells) == 0 {
+		return store.StatusOK, nil, nil
 	}
 	return store.StatusOK, cells, nil
 }

@@ -44,7 +44,6 @@ const (
 const (
 	statusOK      uint32 = 0
 	statusMissing uint32 = 1
-	statusInvalid uint32 = 2
 	statusTooLong uint32 = 3
 	statusFailed  uint32 = 4
 )

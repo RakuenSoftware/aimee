@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -44,11 +45,34 @@ type commandWebchatVault struct {
 // install directory the service exits at startup with "webchat Vault export
 // failed" -- an error about the Vault, for a binary that was never found.
 // Resolving here changes nothing where the bare name already worked.
+var (
+	aimeeServerPathMu       sync.RWMutex
+	aimeeServerPathValid    bool
+	aimeeServerPathEnv      string
+	aimeeServerPathResolved string
+)
+
 func aimeeServerPath() string {
-	if resolved, err := exec.LookPath("aimee-server"); err == nil {
+	pathEnv := os.Getenv("PATH")
+	aimeeServerPathMu.RLock()
+	if aimeeServerPathValid && aimeeServerPathEnv == pathEnv {
+		resolved := aimeeServerPathResolved
+		aimeeServerPathMu.RUnlock()
 		return resolved
 	}
-	return "aimee-server"
+	aimeeServerPathMu.RUnlock()
+
+	resolved := "aimee-server"
+	if found, err := exec.LookPath("aimee-server"); err == nil {
+		resolved = found
+	}
+
+	aimeeServerPathMu.Lock()
+	aimeeServerPathEnv = pathEnv
+	aimeeServerPathResolved = resolved
+	aimeeServerPathValid = true
+	aimeeServerPathMu.Unlock()
+	return resolved
 }
 
 func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {

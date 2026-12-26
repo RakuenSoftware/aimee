@@ -23,10 +23,6 @@ const (
 	verifyRequestLen           = 20
 	verifyResponseLen          = 12
 
-	// Two questions, because the caller asks them at different moments: it
-	// classifies as soon as the verifier returns, and asks about escalation
-	// later, once it knows whether the delegate run itself finished.
-	verifyOpClassify byte = 0
 	verifyOpEscalate byte = 1
 )
 

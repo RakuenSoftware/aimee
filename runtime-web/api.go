@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 type workflowSessionInfo struct {
@@ -49,9 +51,7 @@ func (s *server) mcpStructured(r *http.Request, tool string, arguments map[strin
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	webcommon.WriteJSONError(w, status, msg)
 }
 
 func (s *server) socketCallForRequest(r *http.Request, req map[string]any) (map[string]json.RawMessage, error) {
@@ -75,7 +75,6 @@ type methodRoute struct {
 var methodRoutes = map[string]methodRoute{
 	// Dashboard read views (GET, no args).
 	"dashboard.all":          {http.MethodGet, "/v1/dashboard/all"},
-	"dashboard.audit":        {http.MethodGet, "/v1/dashboard/audit"},
 	"dashboard.delegations":  {http.MethodGet, "/v1/dashboard/delegations"},
 	"dashboard.metrics":      {http.MethodGet, "/v1/dashboard/metrics"},
 	"dashboard.logs":         {http.MethodGet, "/v1/dashboard/logs"},
@@ -101,6 +100,7 @@ var methodRoutes = map[string]methodRoute{
 	"model.roles":    {http.MethodPost, "/v1/model/roles"},
 	"model.personas": {http.MethodPost, "/v1/model/personas"},
 	"hosts.list":     {http.MethodGet, "/v1/hosts"},
+	"provider.list":  {http.MethodGet, "/v1/provider/list"},
 	// Subscription-OAuth setup (Claude / Codex "sign in with your plan").
 	"model.cli_oauth_start":    {http.MethodPost, "/v1/model/cli_oauth_start"},
 	"model.cli_oauth_code":     {http.MethodPost, "/v1/model/cli_oauth_code"},
@@ -736,36 +736,6 @@ func (s *server) handleProviderList(w http.ResponseWriter, r *http.Request) {
 		// Never hard-fail: the page still renders configured providers from
 		// /api/agents, it just cannot offer the catalog of new ones.
 		fmt.Fprintf(w, `{"providers":[]}`)
-		return
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-// handleProviderModels proxies POST /api/providers/models {name} ->
-// RPC provider.models, asking a provider what models it offers. The reply
-// carries `models` (ids) and `details` (whatever the provider published about
-// each: display name, context window, output ceiling).
-//
-// Most endpoints publish ids only, and one of the configured ones does not even
-// list its own model, so a caller must treat missing detail as "not published"
-// rather than as zero. The error is surfaced verbatim instead of being flattened
-// to an empty list: "this provider cannot list models" and "this provider
-// returned nothing" are different facts for someone deciding what to type.
-func (s *server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Name string `json:"name"`
-	}
-	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&body)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if body.Name == "" {
-		writeJSONError(w, http.StatusBadRequest, "provider name required")
-		return
-	}
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "provider.models", "name": body.Name})
-	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	_ = json.NewEncoder(w).Encode(resp)

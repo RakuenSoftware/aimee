@@ -21,6 +21,7 @@ type Server struct {
 	db              *workflowstore.Store
 	artifacts       *wfe.ArtifactStore
 	workflowDir     string
+	workflowsMu     sync.Mutex
 	workflows       *wfe.Registry
 	config          appconfig.Service
 	mux             *http.ServeMux
@@ -90,6 +91,8 @@ func (s *Server) SetWorktreeCleanup(cleanup func(context.Context, workflowstore.
 }
 func (s *Server) SetConfigStore(store appconfig.Service) { s.config = store }
 func (s *Server) workflowRegistry() (*wfe.Registry, error) {
+	s.workflowsMu.Lock()
+	defer s.workflowsMu.Unlock()
 	if s.workflows != nil {
 		return s.workflows, nil
 	}

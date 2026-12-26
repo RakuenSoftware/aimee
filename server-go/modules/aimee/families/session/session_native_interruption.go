@@ -19,7 +19,12 @@ type interruptionObservation struct {
 }
 
 func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.ToolInterruptionSource, error) {
-	final := map[string]interruptionObservation{}
+	type finalEntry struct {
+		obs    interruptionObservation
+		blocks []canonical.Block
+		role   string
+	}
+	final := map[string]finalEntry{}
 	first := map[string]uint64{}
 	protected := map[string]nativeOwnedMessage{}
 	firstCalls := map[string]map[int]canonical.ToolInterruptionSource{}
@@ -52,9 +57,16 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 		if e.MessageID == "" {
 			return nil, fmt.Errorf("invalid native interruption message")
 		}
-		var owned nativeOwnedMessage
-		if json.Unmarshal(o.Event, &owned) != nil {
+		var payload canonical.Message
+		if json.Unmarshal(e.Payload, &payload) != nil {
 			return nil, fmt.Errorf("invalid message provenance")
+		}
+		owned := nativeOwnedMessage{
+			Kind:      e.Kind,
+			MessageID: e.MessageID,
+			Payload:   payload,
+			Owner:     e.Owner,
+			Partial:   e.Partial,
 		}
 		if previous, exists := protected[e.MessageID]; exists {
 			if !nativeSnapshotExtends(previous, owned) {
@@ -81,35 +93,30 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 		}
 		previous, seen := final[e.MessageID]
 		if seen {
-			o.Order = previous.Order
+			o.Order = previous.obs.Order
 		} else if n, ok := first[e.MessageID]; ok {
 			o.Order = n
 		}
 		o.Source.MessageID = e.MessageID
-		final[e.MessageID] = o
+		final[e.MessageID] = finalEntry{obs: o, blocks: payload.Blocks, role: payload.Role}
 	}
-	ordered := make([]interruptionObservation, 0, len(final))
+	ordered := make([]finalEntry, 0, len(final))
 	for _, v := range final {
 		ordered = append(ordered, v)
 	}
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Order < ordered[j].Order })
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].obs.Order < ordered[j].obs.Order })
 	var pending, unanswered []canonical.ToolInterruptionSource
-	for _, o := range ordered {
-		var e struct {
-			Payload canonical.Message `json:"payload"`
-		}
-		if json.Unmarshal(o.Event, &e) != nil {
-			return nil, fmt.Errorf("invalid native interruption blocks")
-		}
+	for _, entry := range ordered {
+		o := entry.obs
 		hasResult := false
-		for _, b := range e.Payload.Blocks {
+		for _, b := range entry.blocks {
 			hasResult = hasResult || b.Type == "tool_result"
 		}
 		if !hasResult {
 			unanswered = append(unanswered, pending...)
 			pending = nil
 		}
-		for _, b := range e.Payload.Blocks {
+		for _, b := range entry.blocks {
 			if b.Type != "tool_result" {
 				continue
 			}
@@ -125,11 +132,11 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 			}
 			pending = append(pending[:matched], pending[matched+1:]...)
 		}
-		for index, b := range e.Payload.Blocks {
+		for index, b := range entry.blocks {
 			if b.Type != "tool_use" {
 				continue
 			}
-			if e.Payload.Role != "assistant" {
+			if entry.role != "assistant" {
 				return nil, fmt.Errorf("non-assistant native call source")
 			}
 			for _, p := range pending {

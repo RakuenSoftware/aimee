@@ -55,12 +55,6 @@ const (
 	personaInFlight  = 2
 )
 
-// personaStates is what the schema's CHECK admits, asserted in the tests so the
-// two cannot drift apart.
-var personaStates = []int{personaUnclaimed, personaDelivered, personaInFlight}
-
-const sessionsListMax = 512
-
 // serverSessionColumns is the ten-cell row every server-session read answers
 // with.
 //

@@ -51,6 +51,8 @@ func learningProjectionClaim(ctx context.Context, q store.Queryer, f []string) (
 		return store.StatusFailed, nil, rowErr
 	}
 	tickets := []projectionTicket{}
+	var revokeSessions, revokeSeqs []string
+	var leaseSessions, leaseSeqs, leaseTokens []string
 	total := 0
 	for _, c := range candidates {
 		source := c.source
@@ -59,9 +61,8 @@ func learningProjectionClaim(ctx context.Context, q store.Queryer, f []string) (
 			invalidChild = child.Turn != source.Turn || !validDelegateChildIdentity(source.Session, child)
 		}
 		if invalidChild || c.owner != source.Actor || !validExperienceSource(source, c.owner) || !projectionEligible(c.raw) {
-			if _, err = q.Exec(ctx, `UPDATE learning_projection_outbox SET state='revoked',lease_token='',lease_until=NULL WHERE session_id=$1 AND sequence=$2::bigint`, source.Session, source.Sequence); err != nil {
-				return store.StatusFailed, nil, err
-			}
+			revokeSessions = append(revokeSessions, source.Session)
+			revokeSeqs = append(revokeSeqs, source.Sequence)
 			continue
 		}
 		record, encodeErr := encodeSessionIR(map[string]any{"version": 1, "session_id": source.Session, "sequence": source.Sequence, "event_id": source.Event, "turn_id": source.Turn, "actor": source.Actor, "event": json.RawMessage(c.raw)})
@@ -76,11 +77,21 @@ func learningProjectionClaim(ctx context.Context, q store.Queryer, f []string) (
 			return store.StatusFailed, nil, err
 		}
 		token := hex.EncodeToString(random)
-		if _, err = q.Exec(ctx, `UPDATE learning_projection_outbox SET lease_token=$3,lease_until=now()+interval '180 seconds',attempts=LEAST(attempts+1,30) WHERE session_id=$1 AND sequence=$2::bigint`, source.Session, source.Sequence, token); err != nil {
-			return store.StatusFailed, nil, err
-		}
+		leaseSessions = append(leaseSessions, source.Session)
+		leaseSeqs = append(leaseSeqs, source.Sequence)
+		leaseTokens = append(leaseTokens, token)
 		tickets = append(tickets, projectionTicket{token, json.RawMessage(record)})
 		total += len(record)
+	}
+	if len(revokeSessions) > 0 {
+		if _, err = q.Exec(ctx, `UPDATE learning_projection_outbox AS o SET state='revoked',lease_token='',lease_until=NULL FROM unnest($1::text[],$2::text[]) AS u(session_id,seq_text) WHERE o.session_id=u.session_id AND o.sequence=u.seq_text::bigint`, revokeSessions, revokeSeqs); err != nil {
+			return store.StatusFailed, nil, err
+		}
+	}
+	if len(leaseSessions) > 0 {
+		if _, err = q.Exec(ctx, `UPDATE learning_projection_outbox AS o SET lease_token=u.token,lease_until=now()+interval '180 seconds',attempts=LEAST(o.attempts+1,30) FROM unnest($1::text[],$2::text[],$3::text[]) AS u(session_id,seq_text,token) WHERE o.session_id=u.session_id AND o.sequence=u.seq_text::bigint`, leaseSessions, leaseSeqs, leaseTokens); err != nil {
+			return store.StatusFailed, nil, err
+		}
 	}
 	var cutoff string
 	if err = q.QueryRow(ctx, `SELECT to_char(cutoff AT TIME ZONE 'utc','YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM learning_projection_coverage WHERE version=1`).Scan(&cutoff); err != nil {
@@ -112,23 +123,26 @@ func projectionTerminalDelivered(ctx context.Context, q store.Queryer, source ex
 	if !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &event) || event.Kind != "execution" || event.Payload.Status == "running" {
 		return false, nil
 	}
+	sourceJSON := mustJSON(source)
 	var observed bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM interaction_events WHERE session_id=$1 AND actor='system' AND event_type='task_outcome' AND outcome='observed' AND payload::jsonb->'source'=$2::jsonb AND payload::jsonb->>'observed_status'=$3 AND payload::jsonb->>'verification'='ungraded' AND COALESCE(payload::jsonb->>'error','')=$4)`, source.Session, mustJSON(source), event.Payload.Status, event.Payload.Error).Scan(&observed); err != nil {
+	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM interaction_events WHERE session_id=$1 AND actor='system' AND event_type='task_outcome' AND outcome='observed' AND payload::jsonb->'source'=$2::jsonb AND payload::jsonb->>'observed_status'=$3 AND payload::jsonb->>'verification'='ungraded' AND COALESCE(payload::jsonb->>'error','')=$4)`, source.Session, sourceJSON, event.Payload.Status, event.Payload.Error).Scan(&observed); err != nil {
 		return false, err
 	}
 	if !observed {
 		return false, nil
 	}
-	for _, proof := range event.Payload.VerificationProofs {
-		var present bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM interaction_events WHERE session_id=$1 AND actor='system' AND event_type='task_outcome' AND outcome IN ('tests_passed','tests_failed') AND payload::jsonb->'source'=$2::jsonb AND payload::jsonb->'proof'=$3::jsonb AND payload::jsonb->>'qualification'='configured_tests_only' AND payload::jsonb->>'verification'='tests_bound_revision')`, source.Session, mustJSON(source), mustJSON(proof)).Scan(&present); err != nil {
-			return false, err
-		}
-		if !present {
-			return false, nil
-		}
+	if len(event.Payload.VerificationProofs) == 0 {
+		return true, nil
 	}
-	return true, nil
+	proofJSONs := make([]string, len(event.Payload.VerificationProofs))
+	for i, proof := range event.Payload.VerificationProofs {
+		proofJSONs[i] = mustJSON(proof)
+	}
+	var allPresent bool
+	if err := q.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM unnest($3::text[]) AS req(proof_text) WHERE NOT EXISTS(SELECT 1 FROM interaction_events WHERE session_id=$1 AND actor='system' AND event_type='task_outcome' AND outcome IN ('tests_passed','tests_failed') AND payload::jsonb->'source'=$2::jsonb AND payload::jsonb->'proof'=req.proof_text::jsonb AND payload::jsonb->>'qualification'='configured_tests_only' AND payload::jsonb->>'verification'='tests_bound_revision'))`, source.Session, sourceJSON, proofJSONs).Scan(&allPresent); err != nil {
+		return false, err
+	}
+	return allPresent, nil
 }
 func projectionDelivered(ctx context.Context, q store.Queryer, source executionGradeSource, raw string) (bool, error) {
 	_, ok := decodeExperienceChild(raw)

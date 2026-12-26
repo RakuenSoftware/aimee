@@ -199,10 +199,6 @@ const (
 	        (work_item_id, stage, kind, actor, detail, content_hash, cost_usd)
 	    VALUES ($1, $2, $3, $4, $5, $6, $7)`
 
-	// Oldest first: this is a history, and a caller reads it forwards.
-	lifecycleEventListSQL = `SELECT %s FROM lifecycle_event
-	                          WHERE work_item_id = $1 ORDER BY id ASC LIMIT $2`
-
 	stageAttemptIncSQL = `INSERT INTO lifecycle_stage_attempt (work_item_id, stage, attempts)
 	                      VALUES ($1, $2, 1)
 	                      ON CONFLICT (work_item_id, stage)

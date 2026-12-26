@@ -21,6 +21,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/engine"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/aimee/server-go/modules/observability"
 	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows"
@@ -117,21 +118,17 @@ func main() {
 	// the DB1 module attaches to it on its own schedule, so a WFE that started
 	// first would otherwise exit on a boot ordering it cannot control -- and a
 	// crash-looping engine is a worse failure than a slow one.
-	attached, err := attachWithRetry(rootCtx, *moduleBusSocket, 60*time.Second)
+	caller, closeBus, err := busclient.ConnectWithRetry(rootCtx, *moduleBusSocket,
+		engine.BusPrincipalClass, engine.WFEBusPrincipalRef, 60*time.Second, 250*time.Millisecond)
 	if err != nil {
 		log.Fatalf("attach to the module bus: %v", err)
-	}
-	caller, err := ring.NewConcurrentModuleCaller(rootCtx, attached)
-	if err != nil {
-		log.Fatalf("module bus caller: %v", err)
 	}
 	// Shutdown must cancel and drain callers before unmapping their shared bus
 	// region. Detaching first races scheduler/config calls already inside emit
 	// and can turn an ordinary SIGTERM into a use-after-unmap SIGSEGV.
 	defer func() {
 		rootCancel()
-		caller.CloseAndWait()
-		attached.Detach()
+		closeBus()
 	}()
 	storeClient, err := aimeecontract.NewClient(caller, 0)
 	if err != nil {
@@ -388,30 +385,6 @@ func envInt(name string, fallback int) int {
 		return fallback
 	}
 	return parsed
-}
-
-// attachWithRetry dials the module bus until it answers or the deadline passes.
-// The socket is created by the daemon and the engine may be started beside it,
-// so "not there yet" is an ordinary boot state rather than a misconfiguration.
-func attachWithRetry(ctx context.Context, socket string, within time.Duration) (*ring.Client, error) {
-	deadline := time.Now().Add(within)
-	var last error
-	for {
-		attached, err := ring.ConnectClient(ctx, socket, engine.BusPrincipalClass,
-			engine.WFEBusPrincipalRef)
-		if err == nil {
-			return attached, nil
-		}
-		last = err
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("after %s: %w", within, last)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
 }
 
 // waitForStore blocks until the DB1 module answers a trivial read. Logged once

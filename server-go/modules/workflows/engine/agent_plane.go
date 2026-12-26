@@ -35,5 +35,4 @@ var (
 const (
 	terminationTurnCap           = delegate.TerminationTurnCap
 	terminationExecutionDeadline = delegate.TerminationExecutionDeadline
-	terminationCancelled         = delegate.TerminationCancelled
 )

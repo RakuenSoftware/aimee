@@ -88,9 +88,6 @@ func rpcErrorStatus(err error) int {
 
 // The browser transport does not interpret conversation events. Native adapters
 // have already produced and persisted canonical IR before these bytes arrive.
-func chatIRHTTP(ctx context.Context, socketPath, username string, message json.RawMessage, sid, cwd, attachID string, cb func([]byte) error) error {
-	return chatIRHTTPInput(ctx, socketPath, username, message, sid, cwd, attachID, nil, cb)
-}
 func chatIRHTTPInput(ctx context.Context, socketPath, username string, message json.RawMessage, sid, cwd, attachID string, original *originalInputMetadata, cb func([]byte) error) error {
 	fields := map[string]any{"message": message, "aimee_session_id": sid, "cwd": cwd, "ir_version": 1, "queue": true, "queue_wait_ms": 30000}
 	if attachID != "" {
