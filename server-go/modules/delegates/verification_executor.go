@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // PrivateTestRequest travels only from the configured verifier owner. Neither
@@ -69,14 +70,11 @@ func DecodePrivateTestRequest(reader io.Reader) (PrivateTestRequest, error) {
 	if err != nil || len(encoded) > 64<<10 {
 		return request, errors.New("private test request exceeds its bound")
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(encoded)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
+	if err := jsonx.DecodeStrict(encoded, &request); err != nil {
+		if errors.Is(err, jsonx.ErrTrailingData) {
+			return request, errors.New("trailing private test request")
+		}
 		return request, err
-	}
-	var trailing any
-	if decoder.Decode(&trailing) != io.EOF {
-		return request, errors.New("trailing private test request")
 	}
 	return request, validatePrivateTestRequest(request)
 }

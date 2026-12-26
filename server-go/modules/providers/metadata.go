@@ -13,10 +13,12 @@ import (
 )
 
 type Metadata struct {
-	mu                       sync.Mutex
+	mu                       sync.RWMutex
 	home                     string
 	loaded                   bool
 	entries                  []object
+	byKey                    map[string]int
+	byModelLower             map[string]int
 	aliases, detect, windows [][]string
 }
 
@@ -139,7 +141,16 @@ func (m *Metadata) load() error {
 			}
 		}
 	}
-	m.entries, m.loaded = entries, true
+	byModelLower := make(map[string]int, len(entries))
+	for i, row := range entries {
+		if number(row, "context_window") > 0 {
+			low := strings.ToLower(str(row, "model"))
+			if _, exists := byModelLower[low]; !exists {
+				byModelLower[low] = i
+			}
+		}
+	}
+	m.entries, m.byKey, m.byModelLower, m.loaded = entries, byKey, byModelLower, true
 	return nil
 }
 func parseMetadata(data []byte) ([]object, error) {
@@ -435,35 +446,46 @@ func (m *Metadata) lookup(provider, id string) object {
 	return v
 }
 func (m *Metadata) request(operation string, a object) (object, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if operation == "metadata.refresh" {
+		m.mu.Lock()
 		m.loaded = false
+		err := m.load()
+		count := len(m.entries)
+		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return object{"status": "ok", "count": count, "message": "model metadata refreshed"}, nil
 	}
-	if err := m.load(); err != nil {
-		return nil, err
+	m.mu.RLock()
+	if !m.loaded {
+		m.mu.RUnlock()
+		m.mu.Lock()
+		err := m.load()
+		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		m.mu.RLock()
 	}
+	defer m.mu.RUnlock()
 	switch operation {
 	case "metadata.published", "metadata.override":
 		key := metadataKey(str(a, "provider"), str(a, "model"))
 		var found object
-		for _, entry := range m.entries {
-			if metadataKey(str(entry, "provider"), str(entry, "model")) == key && (operation != "metadata.override" || str(entry, "metadata_source") == "override") {
+		if idx, ok := m.byKey[key]; ok {
+			entry := m.entries[idx]
+			if operation != "metadata.override" || str(entry, "metadata_source") == "override" {
 				found = copyObject(entry)
-				break
 			}
 		}
 		return object{"status": "ok", "model": found}, nil
 	case "metadata.context_window":
 		id := str(a, "model")
-		for _, row := range m.entries {
-			if strings.EqualFold(str(row, "model"), id) && number(row, "context_window") > 0 {
-				return object{"model": object{"context_window": row["context_window"]}}, nil
-			}
+		if idx, ok := m.byModelLower[strings.ToLower(id)]; ok {
+			return object{"model": object{"context_window": m.entries[idx]["context_window"]}}, nil
 		}
 		return object{"model": object{"context_window": m.contextWindow(id)}}, nil
-	case "metadata.refresh":
-		return object{"status": "ok", "count": len(m.entries), "message": "model metadata refreshed"}, nil
 	case "metadata.list":
 		required := flag(str(a, "capability"))
 		if str(a, "capability") != "" && required == 0 {

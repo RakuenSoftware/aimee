@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 )
 
 var versionSnapshotPattern = regexp.MustCompile(`\.v[0-9a-f]{64}\.yaml$`)
@@ -390,28 +392,9 @@ func (r *Registry) Save(name string, content []byte, previousVersion string) (De
 }
 
 func atomicWrite(path, dir, name string, content []byte) error {
-	tmp, err := os.CreateTemp(dir, "."+name+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create workflow temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := writeAndSync(tmp, content); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	_ = dir
+	if err := fsx.WriteFileAtomic(path, content, 0o600, "."+name+".*.tmp", true); err != nil {
 		return fmt.Errorf("publish workflow: %w", err)
-	}
-	if err := syncDir(dir); err != nil {
-		return err
 	}
 	return nil
 }

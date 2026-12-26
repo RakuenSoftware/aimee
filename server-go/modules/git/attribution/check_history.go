@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 const VerdictTitle = "Aimee attribution verdict v1"
@@ -68,9 +69,7 @@ func decodeVerdict(raw string, v *Verdict) bool {
 	if _, err := scan.Token(); err != nil || len(keys) != 9 {
 		return false
 	}
-	decoder := json.NewDecoder(bytes.NewBufferString(raw))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(v) == nil && decoder.Decode(new(any)) == io.EOF
+	return jsonx.DecodeStrict([]byte(raw), v) == nil
 }
 
 // Missing, ambiguous or unrecognised evidence remains a historical denial.

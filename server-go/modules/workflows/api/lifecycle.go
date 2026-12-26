@@ -1,11 +1,10 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
 )
 
@@ -14,14 +13,16 @@ func (s *Server) workflowGate(w http.ResponseWriter, r *http.Request) {
 		Decision string `json:"decision"`
 		Gate     string `json:"gate,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || (request.Decision != "approve" && request.Decision != "reject") {
-		writeError(w, http.StatusBadRequest, errors.New("decision must be approve or reject"))
+	if err := jsonx.DecodeStrictReader(r.Body, &request); err != nil {
+		if errors.Is(err, jsonx.ErrTrailingData) {
+			writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
+		} else {
+			writeError(w, http.StatusBadRequest, errors.New("decision must be approve or reject"))
+		}
 		return
 	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
+	if request.Decision != "approve" && request.Decision != "reject" {
+		writeError(w, http.StatusBadRequest, errors.New("decision must be approve or reject"))
 		return
 	}
 	item, err := s.authorizedWorkItem(r, true)
