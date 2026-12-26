@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@rakuensoftware/smoothgui";
 import type { Message } from "../../ir/session";
 import { renderMd } from "../chat/markdown";
@@ -38,6 +38,7 @@ export function Composer({
   // PREVIEW the user explicitly accepts — so it never silently clobbers their notes.
   const [drafting, setDrafting] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const previewHtml = useMemo(() => (preview !== null ? renderMd(preview) : ""), [preview]);
   const [draftErr, setDraftErr] = useState("");
   const busy = drafting || submitting;
 
@@ -225,7 +226,7 @@ export function Composer({
           </div>
           <div
             style={{ fontSize: 13, lineHeight: 1.5, maxHeight: 320, overflow: "auto" }}
-            dangerouslySetInnerHTML={{ __html: renderMd(preview) }}
+            dangerouslySetInnerHTML={{ __html: previewHtml }}
           />
         </div>
       )}

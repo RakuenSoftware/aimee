@@ -192,13 +192,16 @@ export default function Chat() {
 
   const hiddenCount = Math.max(0, (canonicalState?.messages.length ?? 0) - visibleCount);
 
-  const { lastUsage, sessionUsage } = useMemo(() => {
+  const { lastUsage, sessionUsage, userMsgCount } = useMemo(() => {
     const msgs = canonicalState?.messages ?? [];
     let last: { in: number; out: number; cost: number } | null = null;
     let totalIn = 0;
     let totalOut = 0;
+    let userCount = 0;
     for (const m of msgs) {
-      if (m.role === 'assistant') {
+      if (m.role === 'user') {
+        userCount++;
+      } else if (m.role === 'assistant') {
         if (m.usage) {
           totalIn += m.usage.input;
           totalOut += m.usage.output;
@@ -211,6 +214,7 @@ export default function Chat() {
     return {
       lastUsage: last,
       sessionUsage: { in: totalIn, out: totalOut, cost: 0, kind: 'realized' },
+      userMsgCount: userCount,
     };
   }, [canonicalState]);
 
@@ -220,10 +224,12 @@ export default function Chat() {
 
   /* Bootstrap banner */
   useEffect(() => {
+    const controller = new AbortController();
     const qs = projectRoot ? `?cwd=${encodeURIComponent(projectRoot)}` : '';
-    fetch(`/api/chat/bootstrap-status${qs}`)
+    fetch(`/api/chat/bootstrap-status${qs}`, { signal: controller.signal })
       .then(r => r.json())
       .then((bs: BootstrapStatus) => {
+        if (controller.signal.aborted) return;
         if (!bs.has_rules && !loadRulesBannerDismissed(projectRoot)) {
           setBanner({ stacks: bs.stacks ?? [] });
         } else {
@@ -232,39 +238,50 @@ export default function Chat() {
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [projectRoot]);
 
   /* Initial sidebar/toolbar metadata loads */
   useEffect(() => {
-    fetch('/api/chat/prompt-tier')
+    const controller = new AbortController();
+    const opts = { signal: controller.signal };
+    fetch('/api/chat/prompt-tier', opts)
       .then(r => r.json())
       .then((d: { prompt_tier?: string }) => {
+        if (controller.signal.aborted) return;
         const t = d.prompt_tier;
         if (t === 'MINIMAL' || t === 'STANDARD' || t === 'EXTENDED') setPromptTier(t);
       })
       .catch(() => {});
-    fetch('/api/chat/skills')
+    fetch('/api/chat/skills', opts)
       .then(r => r.json())
       .then((d: { skills?: string[]; active?: string }) => {
+        if (controller.signal.aborted) return;
         setAvailableSkills(d.skills ?? []);
         setActiveSkill(d.active ?? '');
       })
       .catch(() => {});
-    fetch('/api/chat/personas')
+    fetch('/api/chat/personas', opts)
       .then(r => r.json())
-      .then((d: { personas?: PersonaInfo[] }) => setAvailablePersonas(d.personas ?? []))
+      .then((d: { personas?: PersonaInfo[] }) => {
+        if (!controller.signal.aborted) setAvailablePersonas(d.personas ?? []);
+      })
       .catch(() => {});
-    fetch('/api/models')
+    fetch('/api/models', opts)
       .then(r => r.json())
       .then((d: { models?: ModelInfo[]; agents?: ModelInfo[]; default_agent?: string }) => {
+        if (controller.signal.aborted) return;
         setAgents(d.models ?? d.agents ?? []);
         setDefaultAgent(d.default_agent ?? '');
       })
       .catch(() => {});
-    fetch('/api/metrics')
+    fetch('/api/metrics', opts)
       .then(r => r.json())
-      .then((d: MetricRow[]) => { if (Array.isArray(d)) setAllTimeMetrics(d); })
+      .then((d: MetricRow[]) => {
+        if (!controller.signal.aborted && Array.isArray(d)) setAllTimeMetrics(d);
+      })
       .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   const refreshPlugins = useCallback(async () => {
@@ -654,7 +671,7 @@ export default function Chat() {
           onToggle={() => { setContextOpen(o => !o); setPluginsOpen(false); setRulesOpen(false); }}
           sessionUsage={sessionUsage}
           sessionId={activeAimeeSid}
-          msgCount={canonicalState?.messages.filter(m => m.role === 'user').length ?? 0}
+          msgCount={userMsgCount}
           metrics={allTimeMetrics}
         />
 

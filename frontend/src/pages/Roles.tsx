@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { isValidIdentifier } from "../shared/format";
 
 /* Roles page: edit the shared ROLE vocabulary — each role's name, what it does
  * (the delegate system-prompt template), and its per-role turn cap (max_turns,
@@ -18,7 +19,7 @@ const ta: React.CSSProperties = {
   border: "1px solid var(--sg-border-medium)",
   boxSizing: "border-box",
 };
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9_-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s);
 
 /* Upsert `max_turns` into a role template's YAML frontmatter so the dedicated
  * field and the raw body stay consistent on save. -1 = infinite. */

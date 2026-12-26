@@ -4,8 +4,10 @@
 from pathlib import Path
 import argparse
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib.make_isolation import make_var_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,23 +26,7 @@ REQUIRED = PRIVATE | SHARED_OFFLINE
 
 
 def make_var(name: str, extra: str = "") -> set[str]:
-    program = f"include {MAKEFILE}\n{extra}\nprint:\n\t@printf '%s\\n' '$({name})'\n"
-    proc = subprocess.run(
-        ["make", "--no-print-directory", "-f", "-", "print"],
-        cwd=MAKEFILE.parent,
-        input=program,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
-    if proc.returncode:
-        raise RuntimeError(proc.stderr.strip() or f"cannot expand {name}")
-    return {
-        word.removeprefix("build/obj/")
-        for word in proc.stdout.split()
-        if word.endswith(".o")
-    }
+    return make_var_objects(MAKEFILE, name, extra)
 
 
 def check(extra: str = "") -> list[str]:

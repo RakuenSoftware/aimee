@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, tokens } from '@rakuensoftware/smoothgui';
 import type { ChannelMessage } from './channelMessages';
 import { renderWithMentions } from './markdown';
@@ -172,6 +172,31 @@ function applyMention(text: string, mention: MentionQuery, name: string): { next
 }
 
 
+const ChannelMessageRow = memo(function ChannelMessageRow({ message }: { message: ChannelMessage }) {
+  const html = useMemo(
+    () => renderWithMentions(message.message.blocks.map(block => block.text ?? '').join('\n')),
+    [message.message.blocks],
+  );
+  const timestamp = useMemo(() => {
+    if (!message.created_at) return '';
+    return new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(message.created_at) ? message.created_at : message.created_at + 'Z').toLocaleTimeString();
+  }, [message.created_at]);
+
+  return (
+    <div style={{ fontSize: '13px' }}>
+      <span style={{ fontWeight: 600, color: tokens.primary, marginRight: '6px' }}>
+        {message.sender}
+      </span>
+      {timestamp && (
+        <span style={{ fontSize: '11px', color: tokens.textPale, marginRight: '8px' }}>
+          {timestamp}
+        </span>
+      )}
+      <span dangerouslySetInnerHTML={{ __html: html }} />
+    </div>
+  );
+});
+
 export function ChannelView({ channelName, messages, agents, onSend }: ChannelViewProps) {
   const [text, setText] = useState('');
   const [selectionStart, setSelectionStart] = useState(0);
@@ -262,19 +287,7 @@ export function ChannelView({ channelName, messages, agents, onSend }: ChannelVi
           <div style={{ color: tokens.textPale, fontSize: '13px' }}>No messages yet.</div>
         )}
         {messages.map((m, i) => (
-          <div key={m.id ?? i} style={{ fontSize: '13px' }}>
-            <span style={{ fontWeight: 600, color: tokens.primary, marginRight: '6px' }}>
-              {m.sender}
-            </span>
-            {m.created_at && (
-              <span style={{ fontSize: '11px', color: tokens.textPale, marginRight: '8px' }}>
-                {new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(m.created_at) ? m.created_at : m.created_at + 'Z').toLocaleTimeString()}
-              </span>
-            )}
-            <span
-              dangerouslySetInnerHTML={{ __html: renderWithMentions(m.message.blocks.map(block => block.text ?? '').join('\n')) }}
-            />
-          </div>
+          <ChannelMessageRow key={m.id ?? i} message={m} />
         ))}
         <div ref={endRef} />
       </div>

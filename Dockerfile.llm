@@ -17,9 +17,6 @@
 # One model per tag: aimee-llm-e2b and aimee-llm-e4b. Which model is a property of
 # the tag, exactly as the embedder is a property of an aimee-kb tag.
 ARG AIMEE_SYNTHESIS_MODEL=""
-ARG AIMEE_MODEL_SOURCE=fetch
-ARG AIMEE_MODEL_IMAGE=scratch
-ARG AIMEE_MODEL_MIRROR=""
 # Pinned llama.cpp. Load-bearing in three ways, all checked against the tag rather
 # than assumed: gemma-4 / gemma-3n architecture support, --no-mmproj and
 # LLAMA_ARG_MMPROJ_AUTO, and the server target living under tools/. Bumping this

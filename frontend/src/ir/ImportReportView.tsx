@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ImportObservation } from './importReport';
+import { sha256Hex } from './validate';
 
 export default function ImportReportView({ observation }: { observation: ImportObservation }) {
   const { report, chunks } = observation;
@@ -12,8 +13,7 @@ export default function ImportReportView({ observation }: { observation: ImportO
     void (async () => {
       try {
         if (!chunks || chunks.length !== report.archive_chunks || !globalThis.crypto?.subtle) throw new Error('Archive verification unavailable');
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(chunks.join('')));
-        const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        const actual = await sha256Hex(chunks.join(''));
         if (!disposed) setVerified(actual === report.source_sha256 ? 'yes' : 'no');
       } catch { if (!disposed) setVerified('no'); }
     })();
