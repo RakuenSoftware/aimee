@@ -1485,15 +1485,16 @@ jobs:
           out=$(sudo bash scripts/oidc-live-idp-up.sh /tmp/aimee-oidc-idp)
           echo "$out"
           echo "$out" | grep '^CA_FILE=' >> "$GITHUB_OUTPUT"
+          echo "$out" | grep '^IDP_IP=' >> "$GITHUB_OUTPUT"
       - name: Trust the IdP's CA, and resolve its name
         if: ${{ !cancelled() && steps.idp.outcome == 'success' }}
         run: |
           sudo cp "${{ steps.idp.outputs.CA_FILE }}" /usr/local/share/ca-certificates/aimee-test-idp-ca.crt
           sudo update-ca-certificates
-          echo "127.0.0.1 idp.aimee.test" | sudo tee -a /etc/hosts
+          echo "${{ steps.idp.outputs.IDP_IP }} idp.aimee.test" | sudo tee -a /etc/hosts
       - name: The login, end to end, against the real IdP
         if: ${{ !cancelled() && steps.idp.outcome == 'success' }}
-        run: sudo -E bash scripts/run-oidc-login-live.sh 127.0.0.1
+        run: sudo -E bash scripts/run-oidc-login-live.sh "${{ steps.idp.outputs.IDP_IP }}"
       - name: IdP logs on failure
         if: failure()
         run: docker logs aimee-oidc-idp 2>&1 | tail -60 || true
