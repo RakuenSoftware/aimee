@@ -198,10 +198,14 @@ export default function Chat() {
     let totalIn = 0;
     let totalOut = 0;
     for (const m of msgs) {
-      if (m.role === 'assistant' && m.usage) {
-        totalIn += m.usage.input;
-        totalOut += m.usage.output;
-        last = { in: m.usage.input, out: m.usage.output, cost: 0 };
+      if (m.role === 'assistant') {
+        if (m.usage) {
+          totalIn += m.usage.input;
+          totalOut += m.usage.output;
+          last = { in: m.usage.input, out: m.usage.output, cost: 0 };
+        } else {
+          last = null;
+        }
       }
     }
     return {
