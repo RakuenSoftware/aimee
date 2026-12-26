@@ -516,7 +516,7 @@ CLIENT_RUNNER_OBJS = $(OBJDIR)/modules/workspace/workspace_provider_detached.o $
 # way out to its MCP consumer. It is in CORE_SRCS, but the client links an explicit
 # object set rather than all of CORE_OBJS, and it appears in no other list this
 # binary consumes -- so this is an addition, not a second definition.
-CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/code_index/code_local_index.o $(OBJDIR)/code_index/code_local_tools.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/yaml.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
+CLIENT_SUPPORT_OBJS = $(OBJDIR)/cJSON.o $(OBJDIR)/dstr.o $(OBJDIR)/aimee_home.o $(OBJDIR)/code_index/code_collect.o $(OBJDIR)/code_index/code_local_index.o $(OBJDIR)/code_index/code_local_tools.o $(OBJDIR)/code_index/extractors.o $(OBJDIR)/code_index/extractors_extra.o $(OBJDIR)/code_index/extractors_new_langs.o $(CLIENT_TREESITTER_OBJS) $(OBJDIR)/clients/codex_auth.o $(OBJDIR)/artifact_trust.o $(OBJDIR)/modules/protocols/mcp/mcp_tool_profile.o $(OBJDIR)/modules/workflows/wfe_iface.o $(OBJDIR)/modules/workflows/wfe_def.o $(OBJDIR)/modules/workflows/wfe_validate.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/workflows/wfe_custom.o $(CLIENT_PLATFORM_OBJS) $(CLIENT_RUNNER_OBJS)
 # The thin client's local code index parses with tree-sitter, like the server and KB:
 # it links code_treesitter.o and the vendored grammars (TS_VENDOR_OBJS). Only an
 # AIMEE_TREESITTER=0 build falls back to the stub and the hand-rolled extractors.
@@ -525,7 +525,7 @@ $(OBJDIR)/cli_code_treesitter.o: code_index/code_treesitter.c
 	$(CC) $(filter-out -DAIMEE_TREESITTER,$(C_FLAGS)) -UAIMEE_TREESITTER -c -o $@ $<
 # Canonical identity is filesystem/Git-only; the thin client never links the
 # workspace discovery/context or server store graph.
-WORKSPACE_IDENTITY_OBJS = $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/render/report_enrichment.o
+WORKSPACE_IDENTITY_OBJS = $(OBJDIR)/modules/workspace/workspace_identity.o $(OBJDIR)/modules/workspace/workspace_manifest.o $(OBJDIR)/render/report_enrichment.o $(OBJDIR)/yaml.o
 CLIENT_SUPPORT_OBJS += $(WORKSPACE_IDENTITY_OBJS)
 CLIENT_COMPILE_OBJS = $(CLI_OBJS) $(CLIENT_PLATFORM_OBJS) $(OBJDIR)/dstr.o
 $(CLIENT_COMPILE_OBJS): C_FLAGS := $(CLIENT_C_FLAGS)
@@ -581,12 +581,13 @@ SERVER_SRCS += server/module_stage_adapters.c
 SERVER_SRCS += server/native/server_native_delegate.c server/native/server_native_history.c server/policy/server_unknown_effect_policy.c server/native/server_native_execution.c server/native/server_native_cache_lease.c server/native/server_native_containment.c server/native/server_native_launch.c clients/cli_proxy.c server/native/server_native_runtime.c server/native/server_native_cli.c server/native/server_native_tool_source.c server/native/server_native_replay.c server/native/server_native_tool_admission.c
 SERVER_SRCS += $(MODEL_WIRE_SRCS)
 SERVER_OBJS = $(SERVER_SRCS:%.c=$(OBJDIR)/%.o)
-SERVER_DATA_SRCS = $(filter-out $(SERVER_SRCS),$(DATA_SRCS))
-SERVER_DATA_OBJS = $(SERVER_DATA_SRCS:%.c=$(OBJDIR)/%.o)
+SERVER_DATA_SRCS = $(filter-out $(SERVER_SRCS) modules/guardrails/guardrails_orchestrator.c,$(DATA_SRCS))
+SERVER_DATA_OBJS = $(SERVER_DATA_SRCS:%.c=$(OBJDIR)/server/%.o) \
+                   $(OBJDIR)/server/modules/guardrails/guardrails_orchestrator.o
 # Cmd-layer objects the daemon links because hooks.session_start runs
 # session_start_emit (and its prune_stale_sessions helpers) in-process.
-SERVER_CMD_OBJS = $(OBJDIR)/cmd_session_lifecycle.o \
-                  $(OBJDIR)/cli/cmd_hooks_scope.o \
+SERVER_CMD_OBJS = $(OBJDIR)/server/cmd_session_lifecycle.o \
+                  $(OBJDIR)/server/cli/cmd_hooks_scope.o \
                   $(OBJDIR)/lib/hardware_probe.o \
                   $(OBJDIR)/server/session/server_session_start_stubs.o
 
@@ -599,6 +600,7 @@ KB_CLIENT_OBJS = $(OBJDIR)/modules/kb_client/kb_client.o $(OBJDIR)/modules/kb_cl
                  $(OBJDIR)/modules/kb_client/kb_client_roadmap.o \
                  $(OBJDIR)/modules/kb_client/kb_client_mtls.o \
                  $(OBJDIR)/kb/http/kb_tls.o $(OBJDIR)/kb/auth/pki.o $(OBJDIR)/kb/enroll.o
+SERVER_KB_CLIENT_OBJS = $(KB_CLIENT_OBJS)
 
 # --- KB Service ---
 KB_SRCS = kb/kb_main.c kb/kb_module_stage_adapters.c kb/vault/kb_vault_policy.c kb/witness/kb_witness_cadence.c kb/witness/kb_witness_gate_state.c kb/kb_background.c kb/kb_service.c kb/service/kb_service_workers.c kb/ingest/kb_ingest_workers.c kb/service/kb_service_kb.c kb/service/kb_service_memory.c kb/service/kb_service_agent.c kb/service/kb_service_graph.c kb/kb_graph_analytics.c kb/lessons_cite_tracker.c kb/lessons_reflect.c kb/lessons_session_capture.c kb/prompt_sanitizer.c kb/kb_surprising_judge.c kb/service/kb_service_artifacts.c kb/service/kb_service_roadmap.c kb/intelligence/kb_intel_payload.c kb/intelligence/kb_bandit_registry.c kb/intelligence/kb_reflection.c runtime/curiosity_resolve.c kb/kb_evidence_embed.c kb/intelligence/kb_learning_synth.c kb/intelligence/kb_learning_version.c kb/kb_mining.c kb/http/kb_http.c kb/http/kb_http_json.c kb/http/kb_http_common.c kb/http/kb_http_listener.c kb/http/kb_http_client.c kb/http/kb_tls.c kb/http/kb_tls_serve.c kb/http/kb_http_conn.c kb/http/kb_http_ws.c kb/http/kb_http_search.c kb/http/kb_route_acl.c kb/http/kb_ingress.c kb/http/kb_http_team.c kb/http/kb_http_models.c kb/http/kb_models_validate.c kb/http/kb_http_insights.c kb/http/kb_insights_util.c kb/http/kb_http_budget.c kb/http/kb_http_rate.c kb/http/kb_http_telemetry.c kb/http/kb_http_console.c kb/http/kb_http_accounts.c kb/http/kb_http_bootstrap.c kb/http/kb_http_identity_login.c kb/http/kb_http_grants.c kb/http/kb_http_governance.c kb/kb_scope.c kb/kb_identity_resolve.c kb/kb_oidc_jwks_fleet.c kb/kb_reqctx.c kb/http/kb_http_code.c kb/http/kb_http_code_graphfb.c kb/http/kb_http_pdf.c kb/http/kb_http_ingest.c kb/http/kb_http_jobs.c kb/ingest/kb_doc_hash.c kb/ingest/kb_doc_pdf.c kb/kb_tsr_sidecar.c kb/kb_blob_store.c kb/kb_blob_reconcile.c kb/ingest/kb_ocr_sidecar.c kb/http/kb_http_releases.c kb/http/kb_http_reflections.c kb/ingest/kb_ingest_normalize.c kb/service/kb_service_code_embed.c kb/enroll.c kb/verifier.c kb/auth_oidc.c kb/kb_oidc_login.c kb/auth/kb_oidc_login_store.c kb/kb_oidc_token_exchange.c kb/kb_oidc_token_exchange_post.c kb/auth/pki.c kb/kb_sidecar_identity.c modules/providers/aws/aws_sigv4.c modules/providers/aws/aws_sts.c modules/providers/aws/bedrock_policy.c modules/providers/aws/aws_eventstream.c
@@ -767,11 +769,8 @@ KB_CORE_OBJS = $(KB_CORE_SRCS:%.c=$(OBJDIR)/kb/%.o) $(OBJDIR)/cJSON.o
 KB_KB_STORE_PG_OBJS = $(KB_STORE_PG_SRCS:%.c=$(OBJDIR)/kb/%.o) $(POSTGRES_CLIENT_OBJS)
 KB_KB_STORE_OBJS = $(KB_STORE_SRCS:%.c=$(OBJDIR)/kb/%.o)
 KB_KB_STORE_HOST_ADAPTER_OBJS = $(KB_STORE_HOST_ADAPTER_SRCS:%.c=$(OBJDIR)/kb/%.o)
-# aimee-server links the SAME postgres + memory modules as aimee-kb. Both daemons
-# own the store directly; reuse $(OBJDIR)/kb_store/*.o (identical flags to
-# $(OBJDIR)/*.o) while keeping db_postgres.o separate from test AIMEE_TEST_PG=1.
-SERVER_KB_STORE_OBJS = $(KB_STORE_SRCS:modules/kb/c/%.c=$(OBJDIR)/kb_store/%.o)
-SERVER_KB_STORE_PG_OBJS = $(KB_STORE_PG_SRCS:%.c=$(OBJDIR)/%.o) $(POSTGRES_CLIENT_OBJS)
+SERVER_KB_STORE_OBJS = $(KB_STORE_SRCS:%.c=$(OBJDIR)/server/%.o)
+SERVER_KB_STORE_PG_OBJS = $(KB_STORE_PG_SRCS:%.c=$(OBJDIR)/server/%.o) $(POSTGRES_CLIENT_OBJS)
 KB_DATA_SRCS = code_index/code_match.c rel_types.c \
                index.c code_index/cochange.c code_index/extractors.c code_index/extractors_extra.c code_index/extractors_new_langs.c code_index/code_treesitter.c \
                dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c integrity_gate.c session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/intelligence/kb_neardup.c lib/sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/intelligence/kb_calibrate.c kb/intelligence/kb_features.c kb/intelligence/kb_ranker.c kb/intelligence/kb_ranker_fit.c kb/intelligence/kb_detect.c kb/intelligence/kb_reasoning.c kb/intelligence/kb_bandit.c kb/roadmap.c kb/intelligence/kb_mdl.c
@@ -817,7 +816,7 @@ TS_VENDOR_OBJS = $(OBJDIR)/vendor/ts_runtime.o \
                  $(OBJDIR)/vendor/ts_objc.o \
                  $(OBJDIR)/vendor/ts_elixir.o $(OBJDIR)/vendor/ts_elixir_scan.o \
                  $(OBJDIR)/vendor/ts_powershell.o $(OBJDIR)/vendor/ts_powershell_scan.o
-TS_FRONTEND_OBJS = $(OBJDIR)/code_index/code_treesitter.o $(OBJDIR)/kb/code_index/code_treesitter.o
+TS_FRONTEND_OBJS = $(OBJDIR)/code_index/code_treesitter.o $(OBJDIR)/server/code_index/code_treesitter.o $(OBJDIR)/kb/code_index/code_treesitter.o
 $(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
 # code_index/code_treesitter.c includes tree_sitter/api.h, which the fetch produces — so on a cold
 # checkout the fetch must run before these objects compile. Order-only: trigger the fetch
@@ -1403,7 +1402,7 @@ $(DELEGATE_EGRESS): $(DELEGATE_EGRESS_GO_SRCS)
 # synthesize a tcp: endpoint from a --server / AIMEE_SERVER_URL / remote.conf
 # target. --gc-sections drops the rest of aimee_client (the actual TCP/TLS
 # transport), so no extra net/tls/uds objects are needed here.
-$(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/cli/aimee_client.o $(TS_VENDOR_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
+$(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/cli/aimee_client.o $(TS_VENDOR_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	$(CC) -o $@ $^ $(L_SERVER)
 
@@ -1615,6 +1614,10 @@ $(OBJDIR)/kb/%.o: %.c
 $(OBJDIR)/kb/vault/kb_vault_policy.o $(OBJDIR)/kb/kb_main.o: C_FLAGS += $(KB_P2B_CFLAGS)
 $(OBJDIR)/kb/vault/kb_vault_tpm_runtime_lock.o: C_FLAGS += $(KB_TPM2_CFLAGS)
 
+$(OBJDIR)/server/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(C_FLAGS) -o $@ $<
+
 $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -o $@ $<
@@ -1627,7 +1630,7 @@ $(BUILD_ID_FILE):
 # posix/cli_client.c uses shared compatibility helpers to restart stale servers
 # when their advertised version/protocol surface is incompatible.
 $(OBJDIR)/cli/cli_client.o: cli/cli_client.c $(BUILD_ID_FILE)
-	@mkdir -p $(OBJDIR)
+	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_BUILD_ID='"$(BUILD_ID)"' -o $@ $<
 
 $(OBJDIR)/posix/cli_client.o: posix/cli_client.c $(BUILD_ID_FILE)
@@ -1895,6 +1898,10 @@ $(OBJDIR)/kb_store/db_schema.o: modules/kb/c/db_schema.c schema_data.h
 $(OBJDIR)/kb/modules/kb/c/db_schema.o: modules/kb/c/db_schema.c schema_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_DB1_DISABLED -DAIMEE_DISABLE_KB_STORE_SQLITE_SHIM -o $@ $<
+
+$(OBJDIR)/server/modules/kb/c/db_schema.o: modules/kb/c/db_schema.c schema_data.h
+	@mkdir -p $(dir $@)
+	$(CC) -c $(C_FLAGS) -o $@ $<
 
 # --- React webchat frontend (requires npm; optional) ---
 # Builds the React SPA into frontend/dist/ for use by aimee-runtime-web (Go).

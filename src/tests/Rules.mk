@@ -138,7 +138,7 @@ unit-test-server-management-listener-live: $(TESTPREFIX)/unit-test-server-manage
 P5B3C_LIVE_SERVER_OBJS = $(filter-out $(OBJDIR)/server/server_main.o,$(SERVER_OBJS)) \
     $(OBS_BUS_LINK_OBJS) $(OBJDIR)/modules/audit/audit_replay.o \
     $(OURO_RING_LIB) \
-                           $(KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) \
+                           $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) \
                            $(SERVER_CMD_OBJS) $(CORE_OBJS) $(PLATFORM_OBJS) \
                            $(MCP_GIT_OBJS) $(OBJDIR)/cli/aimee_client.o $(OBJDIR)/cli/http_uds_client.o
 

@@ -423,7 +423,8 @@ endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}
     ${AIMEE_SRC_DIR}/headers
-    ${AIMEE_SRC_DIR}/vendor/headers)
+    ${AIMEE_SRC_DIR}/vendor/headers
+    ${AIMEE_SRC_DIR}/modules/kb/c)
 target_compile_definitions(aimee PRIVATE AIMEE_ARTIFACT_TRUST_NO_AUDIT=1)
 target_compile_options(aimee PRIVATE ${AIMEE_COMMON_WARNINGS})
 target_link_libraries(aimee PRIVATE aimee-core-connection aimee-core-codec ouroboros-platform OpenSSL::Crypto)

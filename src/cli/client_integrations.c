@@ -862,8 +862,8 @@ static int codex_line_is_trusted(const char *line, const char *line_after)
    return len >= strlen("trust_level = \"trusted\"") && trusted && trusted < line_after;
 }
 
-__attribute__((unused)) static int
-ensure_codex_trusted_project_in_config(const char *config_path, const char *project_root)
+__attribute__((unused)) static int ensure_codex_trusted_project_in_config(const char *config_path,
+                                                                          const char *project_root)
 {
    if (!config_path || !config_path[0] || !project_root || !project_root[0])
       return -1;

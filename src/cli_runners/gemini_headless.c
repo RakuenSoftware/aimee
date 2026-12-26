@@ -1501,8 +1501,8 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
                "saw_result=%d); synthesizing completion text",
                cfg->agent->model, (int)((gemini_mono_ms() - start_ms) / 1000u), st.tool_calls,
                st.saw_result);
-      (void)gemini_append_text(
-          &st, st.tool_calls > 0 ? "[Completed tool actions.]" : "[Completed.]");
+      const char *fallback = st.tool_calls > 0 ? "[Completed tool actions.]" : "[Completed.]";
+      (void)gemini_append_text(&st, fallback);
    }
    out->canonical_response.role = strdup("assistant");
    out->canonical_response.model = strdup(st.model[0] ? st.model : cfg->agent->model);
