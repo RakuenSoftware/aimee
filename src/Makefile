@@ -942,7 +942,7 @@ ALL_OBJS = $(CORE_CODEC_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(DB1_
 # Discovering the .d files on disk makes coverage a property of what was compiled
 # rather than of bookkeeping. A first build has no .d files yet, which is correct --
 # nothing is stale when nothing exists.
-ifeq ($(AIMEE_MAKE_READ_ONLY)$(filter clean lint %-check print-% fuzz-list,$(MAKECMDGOALS)),)
+ifeq ($(filter clean lint %-check fuzz-list,$(MAKECMDGOALS)),)
 DEPS := $(ALL_OBJS:.o=.d) $(shell find $(OBJDIR) -name '*.d' 2>/dev/null)
 else
 DEPS :=
