@@ -380,7 +380,7 @@ func cronOutputIRText(raw string) (string, bool) {
 		return response.DisplayText(), response.CompleteText()
 	case "script":
 		var message canonical.Message
-		if !canonical.ValidMessage(envelope.Value) || !canonical.Decode(envelope.Value, &message) || message.Role != "user" || len(message.Blocks) != 1 || message.Blocks[0].Type != "text" || message.Blocks[0].Text == nil {
+		if !canonical.DecodeValidMessage(envelope.Value, &message) || message.Role != "user" || len(message.Blocks) != 1 || message.Blocks[0].Type != "text" || message.Blocks[0].Text == nil {
 			return "", false
 		}
 		return *message.Blocks[0].Text, true

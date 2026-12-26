@@ -9,13 +9,76 @@ import (
 	"sort"
 )
 
+type interruptionEventEnvelope struct {
+	Kind      string                          `json:"kind"`
+	MessageID string                          `json:"message_id"`
+	Role      string                          `json:"role"`
+	Payload   json.RawMessage                 `json:"payload"`
+	Owner     *canonical.NativeExecutionOwner `json:"native_owner,omitempty"`
+	Partial   json.RawMessage                 `json:"partial,omitempty"`
+}
+
 // Final snapshots replace earlier snapshots of the same message. Assistant
 // TURN_START fixes first-observation order when a tool result arrives before
 // the final assistant snapshot. No missing delta manufactures a call.
 type interruptionObservation struct {
-	Source canonical.ToolInterruptionSource
-	Event  json.RawMessage
-	Order  uint64
+	Source   canonical.ToolInterruptionSource
+	Event    json.RawMessage
+	Order    uint64
+	envelope *interruptionEventEnvelope // populated when already validated by scanInterruptionObservations
+}
+
+func scanInterruptionObservations(ctx context.Context, q store.Queryer, session, turn string, visit func(canonical.ToolInterruptionSource, []byte, *interruptionEventEnvelope) error) ([]interruptionObservation, error) {
+	var observed []interruptionObservation
+	bytes := 0
+	last := "0"
+	for {
+		// Eight <=1 MiB canonical events plus row metadata fit the SQL
+		// transport frame. Page before transport, not after decoding its reply.
+		rows, err := q.Query(ctx, `SELECT sequence::text,event_id,actor,payload FROM session_ir_events WHERE session_id=$1 AND turn_id=$2 AND sequence>$3::bigint AND (payload::jsonb->>'kind'='message' OR (payload::jsonb->>'kind'='delta' AND payload::jsonb->'payload'->>'type'='TURN_START')) ORDER BY session_ir_events.sequence LIMIT 8`, session, turn, last)
+		if err != nil {
+			return nil, err
+		}
+		pageCount := 0
+		err = func() error {
+			defer rows.Close()
+			for rows.Next() {
+				source := canonical.ToolInterruptionSource{Session: session, Turn: turn}
+				var raw string
+				if err := rows.Scan(&source.Sequence, &source.EventID, &source.Actor, &raw); err != nil {
+					return err
+				}
+				last = source.Sequence
+				pageCount++
+				bytes += len(raw)
+				if bytes > 16<<20 || len(observed) >= 4096 {
+					return fmt.Errorf("interruption source capacity exceeded")
+				}
+				rawBytes := []byte(raw)
+				var env interruptionEventEnvelope
+				if !canonical.DecodeValidSessionEvent(rawBytes, &env) {
+					return fmt.Errorf("invalid interruption source")
+				}
+				if err := visit(source, rawBytes, &env); err != nil {
+					return err
+				}
+				observed = append(observed, interruptionObservation{
+					Source:   source,
+					Event:    json.RawMessage(rawBytes),
+					Order:    uint64(len(observed) + 1),
+					envelope: &env,
+				})
+			}
+			return rows.Err()
+		}()
+		if err != nil {
+			return nil, err
+		}
+		if pageCount < 8 {
+			break
+		}
+	}
+	return observed, nil
 }
 
 func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.ToolInterruptionSource, error) {
@@ -29,15 +92,10 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 	protected := map[string]nativeOwnedMessage{}
 	firstCalls := map[string]map[int]canonical.ToolInterruptionSource{}
 	for _, o := range observations {
-		var e struct {
-			Kind      string                          `json:"kind"`
-			MessageID string                          `json:"message_id"`
-			Role      string                          `json:"role"`
-			Payload   json.RawMessage                 `json:"payload"`
-			Owner     *canonical.NativeExecutionOwner `json:"native_owner,omitempty"`
-			Partial   json.RawMessage                 `json:"partial,omitempty"`
-		}
-		if !canonical.ValidSessionEvent(o.Event) || json.Unmarshal(o.Event, &e) != nil {
+		var e interruptionEventEnvelope
+		if o.envelope != nil {
+			e = *o.envelope
+		} else if !canonical.DecodeValidSessionEvent(o.Event, &e) {
 			return nil, fmt.Errorf("invalid native interruption source")
 		}
 		if e.Kind == "delta" && e.Role == "assistant" {
@@ -162,60 +220,19 @@ func nativeUnansweredCalls(observations []interruptionObservation) ([]canonical.
 }
 
 func nativeInterruptionSources(ctx context.Context, q store.Queryer, v nativeReservation) ([]canonical.ToolInterruptionSource, error) {
-	var observed []interruptionObservation
 	ownedSources := map[string]bool{}
-	bytes := 0
-	last := "0"
-	for {
-		// Eight <=1 MiB canonical events plus row metadata fit the SQL
-		// transport frame. Page before transport, not after decoding its reply.
-		rows, err := q.Query(ctx, `SELECT sequence::text,event_id,actor,payload FROM session_ir_events WHERE session_id=$1 AND turn_id=$2 AND sequence>$3::bigint AND (payload::jsonb->>'kind'='message' OR (payload::jsonb->>'kind'='delta' AND payload::jsonb->'payload'->>'type'='TURN_START')) ORDER BY session_ir_events.sequence LIMIT 8`, v.Session, v.Turn, last)
-		if err != nil {
-			return nil, err
+	expected := canonical.NativeExecutionOwner{Version: 1, Harness: v.Harness, ToolInterruptionOwner: canonical.ToolInterruptionOwner{Owner: v.Owner, Binding: v.Binding, Epoch: v.Epoch, Containment: v.Containment}}
+	observed, err := scanInterruptionObservations(ctx, q, v.Session, v.Turn, func(source canonical.ToolInterruptionSource, _ []byte, env *interruptionEventEnvelope) error {
+		if source.Actor != v.Actor {
+			return fmt.Errorf("foreign native tool source actor")
 		}
-		pageCount := 0
-		err = func() error {
-			defer rows.Close()
-			for rows.Next() {
-				var o interruptionObservation
-				o.Source.Session = v.Session
-				o.Source.Turn = v.Turn
-				var raw string
-				if err := rows.Scan(&o.Source.Sequence, &o.Source.EventID, &o.Source.Actor, &raw); err != nil {
-					return err
-				}
-				last = o.Source.Sequence
-				pageCount++
-				bytes += len(raw)
-				if bytes > 16<<20 {
-					return fmt.Errorf("native interruption source byte capacity exceeded")
-				}
-				o.Event = json.RawMessage(raw)
-				var owned nativeOwnedMessage
-				if json.Unmarshal(o.Event, &owned) != nil {
-					return fmt.Errorf("invalid native source envelope")
-				}
-				if owned.Kind == "message" && owned.Owner != nil {
-					expected := canonical.NativeExecutionOwner{Version: 1, Harness: v.Harness, ToolInterruptionOwner: canonical.ToolInterruptionOwner{Owner: v.Owner, Binding: v.Binding, Epoch: v.Epoch, Containment: v.Containment}}
-					ownedSources[o.Source.Sequence] = *owned.Owner == expected
-				}
-				if o.Source.Actor != v.Actor {
-					return fmt.Errorf("foreign native tool source actor")
-				}
-				o.Order = uint64(len(observed) + 1)
-				observed = append(observed, o)
-				if len(observed) > 4096 {
-					return fmt.Errorf("native interruption source capacity exceeded")
-				}
-			}
-			return rows.Err()
-		}()
-		if err != nil {
-			return nil, err
+		if env.Kind == "message" && env.Owner != nil {
+			ownedSources[source.Sequence] = *env.Owner == expected
 		}
-		if pageCount < 8 {
-			break
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	calls, err := nativeUnansweredCalls(observed)
 	if err != nil {
@@ -453,7 +470,7 @@ func sessionNativeHistory(ctx context.Context, q store.Queryer, f []string) (uin
 				Kind    string                     `json:"kind"`
 				Payload canonical.ToolInterruption `json:"payload"`
 			}
-			if actor != f[0] || !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &e) || e.Kind != "tool_interruption" || e.Payload.Source.Session != f[1] || e.Payload.Source.Actor != f[0] {
+			if actor != f[0] || !canonical.DecodeValidSessionEvent([]byte(raw), &e) || e.Kind != "tool_interruption" || e.Payload.Source.Session != f[1] || e.Payload.Source.Actor != f[0] {
 				irRows.Close()
 				return 0, nil, fmt.Errorf("invalid native interruption authority")
 			}

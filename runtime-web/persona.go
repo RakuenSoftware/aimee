@@ -43,11 +43,51 @@ func readBoundedBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byt
 	return body, true
 }
 
+// maxV1ResponseBytes bounds /v1 UDS replies buffered into memory.
+const maxV1ResponseBytes = 64 << 20
+
+// v1RequestDo performs an HTTP request against aimee-server's /v1 API over its
+// Unix socket with optional extra headers and a bounded response body read.
+func (s *server) v1RequestDo(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string) (int, []byte, http.Header, error) {
+	sock := s.aimeeHTTPSockPathFor(path)
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
+	}
+	defer client.CloseIdleConnections()
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxV1ResponseBytes+1))
+	if err != nil {
+		return resp.StatusCode, nil, resp.Header.Clone(), err
+	}
+	if len(data) > maxV1ResponseBytes {
+		return resp.StatusCode, nil, resp.Header.Clone(), fmt.Errorf("aimee /v1 response exceeded %d bytes", maxV1ResponseBytes)
+	}
+	return resp.StatusCode, data, resp.Header.Clone(), nil
+}
+
 // v1Request performs an HTTP request against aimee-server's /v1 API over its
 // Unix socket. Personas (like all new client↔server features) are reached over
 // /v1, never the legacy RPC socket. Returns status, body, and a transport error.
 func (s *server) v1Request(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
-	sock := s.aimeeHTTPSockPathFor(path)
 	// Bound the call at socketCallTimeout by default, but let a caller that passed
 	// a longer ctx deadline (e.g. the subscription-OAuth `start` proxy, whose first
 	// call installs the vendor CLI server-side) extend it. Never shorten below the
@@ -58,28 +98,8 @@ func (s *server) v1Request(ctx context.Context, method, path string, body []byte
 			timeout = d
 		}
 	}
-	client := &http.Client{
-		Timeout:   timeout,
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
-	}
-	var rdr io.Reader
-	if body != nil {
-		rdr = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
-	if err != nil {
-		return 0, nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, data, err
+	status, data, _, err := s.v1RequestDo(ctx, method, path, body, timeout, nil)
+	return status, data, err
 }
 
 // handleChatPersonas proxies GET /v1/personas — the list the UI selector renders.

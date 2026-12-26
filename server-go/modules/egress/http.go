@@ -229,6 +229,7 @@ func (p policy) executeHTTP(invocation ring.ModuleInvocation, request HTTPReques
 	dialer := &net.Dialer{Timeout: time.Duration(request.TimeoutMS) * time.Millisecond}
 	transport := &http.Transport{
 		Proxy:                  nil,
+		DisableKeepAlives:      true,
 		ResponseHeaderTimeout:  time.Duration(request.TimeoutMS) * time.Millisecond,
 		MaxResponseHeaderBytes: maxHTTPHeaders,
 		TLSClientConfig:        tlsConfig,

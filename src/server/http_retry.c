@@ -203,8 +203,8 @@ int http_retry_post_observed_bytes(const char *url, const char *auth_header, con
                    effective_max_attempts);
       }
 
-      /* On first 429, upgrade retry budget for providers with strict rate limits. */
-      if (http_status == 429 && attempt == 0)
+      /* On first 429 rate-limit, upgrade retry budget for providers with strict rate limits. */
+      if (http_status == 429 && reason == FAILOVER_RATE_LIMIT && attempt == 0)
       {
          apply_provider_rate_limit_params(provider, http_status, &effective_max_attempts, &base_ms,
                                           &max_ms);
@@ -238,8 +238,11 @@ int http_retry_post_observed_bytes(const char *url, const char *auth_header, con
                    effective_max_attempts);
       }
 
-      /* Success or non-retryable error: return immediately */
-      if (!http_should_retry(http_status))
+      /* Success or non-retryable error: use the full provider+body failover
+       * classification computed above so e.g. HTTP 429 billing/quota exhaustion
+       * or HTTP 500 context overflow returns immediately instead of retrying. */
+      if (http_status == HTTP_RETRY_ADMISSION_REFUSED || reason == FAILOVER_UNKNOWN ||
+          !failover_reason_uses_backoff(reason))
          return http_status;
    }
 

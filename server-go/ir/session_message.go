@@ -76,7 +76,7 @@ func validBlockValidated(encoded []byte, parsed *Block) bool {
 		}
 	}
 	if raw, present := fields["tool_source"]; present {
-		if b.ToolSource == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "tool_result" || !ValidToolSource(raw, b.Content) {
+		if b.ToolSource == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "tool_result" || !validToolSourceValidated(raw, b.Content) {
 			return false
 		}
 	}
@@ -150,8 +150,15 @@ func ValidHistoryImportReport(r *HistoryImportReport) bool {
 }
 
 func DecodeHistoryImportReport(raw json.RawMessage, r *HistoryImportReport) bool {
+	if !ValidJSON(raw) {
+		return false
+	}
+	return decodeHistoryImportReportValidated(raw, r)
+}
+
+func decodeHistoryImportReportValidated(raw json.RawMessage, r *HistoryImportReport) bool {
 	var fields map[string]json.RawMessage
-	if !Decode(raw, &fields) || len(fields) != 12 {
+	if !decodeValidated(raw, &fields) || len(fields) != 12 {
 		return false
 	}
 	for _, v := range fields {
@@ -159,7 +166,7 @@ func DecodeHistoryImportReport(raw json.RawMessage, r *HistoryImportReport) bool
 			return false
 		}
 	}
-	return Decode(raw, r) && ValidHistoryImportReport(r)
+	return decodeValidated(raw, r) && ValidHistoryImportReport(r)
 }
 
 type HistoryMessageFragment struct {
@@ -189,10 +196,23 @@ func ValidMessage(raw json.RawMessage) bool {
 	if !ValidJSON(raw) {
 		return false
 	}
-	return validMessageValidated(raw)
+	return decodeValidMessageValidated(raw, nil)
+}
+
+// DecodeValidMessage validates raw as a canonical IR message and populates out
+// in a single pass, avoiding a redundant ValidJSON + Decode scan.
+func DecodeValidMessage(raw json.RawMessage, out *Message) bool {
+	if out == nil || !ValidJSON(raw) {
+		return false
+	}
+	return decodeValidMessageValidated(raw, out)
 }
 
 func validMessageValidated(raw json.RawMessage) bool {
+	return decodeValidMessageValidated(raw, nil)
+}
+
+func decodeValidMessageValidated(raw json.RawMessage, out *Message) bool {
 	var message struct {
 		Role          string            `json:"role"`
 		Blocks        []json.RawMessage `json:"blocks"`
@@ -202,6 +222,10 @@ func validMessageValidated(raw json.RawMessage) bool {
 	if !decodeValidated(raw, &message) || message.Role == "" || message.Blocks == nil || len(message.Blocks) > 4096 {
 		return false
 	}
+	var blocks []Block
+	if out != nil {
+		blocks = make([]Block, 0, len(message.Blocks))
+	}
 	for _, block := range message.Blocks {
 		var b Block
 		if !decodeValidated(block, &b) || b.InputAttachment != nil && message.Role != "user" {
@@ -209,6 +233,21 @@ func validMessageValidated(raw json.RawMessage) bool {
 		}
 		if !validBlockValidated(block, &b) {
 			return false
+		}
+		if out != nil {
+			blocks = append(blocks, b)
+		}
+	}
+	if out != nil {
+		contentScalar := false
+		if message.ContentScalar != nil {
+			contentScalar = *message.ContentScalar
+		}
+		*out = Message{
+			ContentScalar: contentScalar,
+			Role:          message.Role,
+			Blocks:        blocks,
+			Boundary:      message.Boundary,
 		}
 	}
 	return true
@@ -245,7 +284,7 @@ func validHistoryEventValidated(raw json.RawMessage) bool {
 	case "import_report":
 		var fields map[string]json.RawMessage
 		var report HistoryImportReport
-		if !decodeValidated(raw, &fields) || len(fields) != 3 || !DecodeHistoryImportReport(fields["import_report"], &report) {
+		if !decodeValidated(raw, &fields) || len(fields) != 3 || !decodeHistoryImportReportValidated(fields["import_report"], &report) {
 			return false
 		}
 		return event.Index == 0 && event.Count == 0 && event.Message == nil && event.ArchiveText == nil && ValidHistoryImportReport(event.ImportReport) && (event.ImportReport.Outcome != "archived" || event.Scope == "legacy-archive")

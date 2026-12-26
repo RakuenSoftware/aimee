@@ -120,7 +120,7 @@ func projectionTerminalDelivered(ctx context.Context, q store.Queryer, source ex
 		Kind    string                     `json:"kind"`
 		Payload canonical.ExecutionPayload `json:"payload"`
 	}
-	if !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &event) || event.Kind != "execution" || event.Payload.Status == "running" {
+	if !canonical.DecodeValidSessionEvent([]byte(raw), &event) || event.Kind != "execution" || event.Payload.Status == "running" {
 		return false, nil
 	}
 	sourceJSON := mustJSON(source)

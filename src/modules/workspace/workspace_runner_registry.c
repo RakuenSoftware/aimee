@@ -58,9 +58,7 @@ int ws_runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *reque
                           response_len, timeout_ms, 0);
 }
 
-/* Ask the module a register / forget / resolve question. On resolve, `out_id`
- * receives the serving tree's id, empty when nobody is serving it. */
-static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_cap)
+static int runner_ask_rc(unsigned op, const char *value, char *out_id, size_t id_cap)
 {
    uint8_t request[AIMEE_WS_RUNNER_REQUEST_LEN], response[AIMEE_WS_RUNNER_RESPONSE_LEN];
    uint32_t response_len = 0;
@@ -69,11 +67,19 @@ static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_ca
       return -1;
    if (aimee_ws_runner_request_encode(op, value, strlen(value), request, sizeof(request)) != 0)
       return -1;
-   if (ws_runner_bus_call(AIMEE_WORKSPACE_EVENT_RUNNER, AIMEE_WORKSPACE_STAGE_RUNNER, request,
-                          sizeof(request), response, sizeof(response), &response_len, 5000ULL) != 0)
-      return -1;
+   int rc = ws_runner_bus_call(AIMEE_WORKSPACE_EVENT_RUNNER, AIMEE_WORKSPACE_STAGE_RUNNER, request,
+                               sizeof(request), response, sizeof(response), &response_len, 5000ULL);
+   if (rc != 0)
+      return (rc == (int)OURO_MODULE_CALL_CAPABILITY_ABSENT) ? WS_RUNNER_IO_UNSERVED : -1;
    return aimee_ws_runner_response_decode(response, response_len, out_id ? out_id : scratch,
                                           out_id ? id_cap : sizeof(scratch));
+}
+
+/* Ask the module a register / forget / resolve question. On resolve, `out_id`
+ * receives the serving tree's id, empty when nobody is serving it. */
+static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_cap)
+{
+   return runner_ask_rc(op, value, out_id, id_cap) == 0 ? 0 : -1;
 }
 
 /* Handles are bookkeeping for the C API's pointer, not state about a tree: the
@@ -114,15 +120,16 @@ static ws_runner_queue_t *handle_intern(const char *id)
 
 ws_runner_queue_t *ws_runner_registry_get_or_create(const char *id)
 {
-   /* Announce the tree, but hand back the handle either way. This answers "what
-    * is the handle for this tree", not "is the module up": the queue this
-    * replaced never proved a client existed either, it only allocated. Failing
-    * here instead would turn an unreachable module into "this workspace is not
-    * detached", and a turn would quietly act on the server's own filesystem
-    * rather than the client's -- a fallback that defeats the thing it falls back
-    * from. An unreachable module surfaces at the op that needs it, where it is
-    * visible and attributable. */
-   (void)runner_ask(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0);
+   /* Announce the tree, but hand back the handle either way for detached trees.
+    * This answers "what is the handle for this tree", not "is the module up":
+    * failing on an unreachable module would turn a detached workspace into a
+    * local fallback. However, for a client's private runner channel ("runner:"
+    * + 32 hex), CAPABILITY_ABSENT means the module explicitly rejected it as
+    * permanently closed; returning NULL stops callers from retrying IOOpSubmit
+    * against a closed channel. */
+   int rc = runner_ask_rc(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0);
+   if (rc == WS_RUNNER_IO_UNSERVED && aimee_ws_runner_channel_valid(id))
+      return NULL;
    return handle_intern(id);
 }
 

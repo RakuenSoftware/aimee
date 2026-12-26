@@ -520,7 +520,7 @@ func (s *server) handleChatInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	var message canonical.Message
-	if err != nil || !canonical.Decode(raw, &req) || req.AimeeSessionID == "" || !canonical.ValidMessage(req.Message) || !canonical.Decode(req.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
+	if err != nil || !canonical.Decode(raw, &req) || req.AimeeSessionID == "" || !canonical.DecodeValidMessage(req.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
 		http.Error(w, "canonical user message and aimee_session_id required", http.StatusBadRequest)
 		return
 	}

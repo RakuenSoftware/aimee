@@ -276,7 +276,7 @@ func sessionInputPlannedBegin(ctx context.Context, q store.Queryer, f []string) 
 		MessageID string            `json:"message_id"`
 		Payload   canonical.Message `json:"payload"`
 	}
-	if len(f[4]) > 1048576 || !canonical.Decode([]byte(f[4]), &batch) || batch.SchemaVersion != 1 || !canonical.ValidSessionEvent(batch.Input) || !canonical.Decode(batch.Input, &input) || len(input.Payload.Blocks) != 1 || input.Payload.Blocks[0].InputAttachment == nil {
+	if len(f[4]) > 1048576 || !canonical.Decode([]byte(f[4]), &batch) || batch.SchemaVersion != 1 || !canonical.DecodeValidSessionEvent(batch.Input, &input) || len(input.Payload.Blocks) != 1 || input.Payload.Blocks[0].InputAttachment == nil {
 		return store.StatusInvalid, nil, nil
 	}
 	status, err := inputPlanOwner(ctx, q, f[0], f[1], f[3])

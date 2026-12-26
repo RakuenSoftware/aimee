@@ -247,7 +247,7 @@ func sessionSearchRead(ctx context.Context, q store.Queryer, actor string, sessi
 		}
 		for _, raw := range messages {
 			var input canonical.Message
-			if !canonical.ValidMessage(raw) || !canonical.Decode(raw, &input) {
+			if !canonical.DecodeValidMessage(raw, &input) {
 				return nil, fmt.Errorf("invalid canonical search message")
 			}
 			add(input, "", "", "", string(raw))
@@ -268,7 +268,7 @@ func sessionSearchRead(ctx context.Context, q store.Queryer, actor string, sessi
 				ID      string            `json:"message_id"`
 				Payload canonical.Message `json:"payload"`
 			}
-			if !canonical.ValidSessionEvent([]byte(payload)) || json.Unmarshal([]byte(payload), &event) != nil || event.Kind != "message" {
+			if !canonical.DecodeValidSessionEvent([]byte(payload), &event) || event.Kind != "message" {
 				return nil, fmt.Errorf("invalid canonical search source")
 			}
 			add(event.Payload, sequence, turn, event.ID, payload)

@@ -131,6 +131,22 @@ func (s *server) handleVSCode(w http.ResponseWriter, r *http.Request) {
 	s.proxyToEditor(w, r, username, port)
 }
 
+// editorProxyTransport is shared across all /vscode/* proxy requests so
+// loopback connections are pooled cleanly instead of leaking a fresh
+// http.Transport (and idle keep-alive goroutines) per HTTP request.
+var editorProxyTransport = &http.Transport{
+	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil || host != "127.0.0.1" {
+			return nil, errors.New("editor proxy: non-loopback target refused")
+		}
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
+	},
+	MaxIdleConns:        64,
+	MaxIdleConnsPerHost: 16,
+	IdleConnTimeout:     60 * time.Second,
+}
+
 // proxyToEditor forwards the request to 127.0.0.1:<port>. httputil.ReverseProxy
 // transparently handles WebSocket upgrades (the "Connection: Upgrade" tunnel
 // code-server uses for the terminal + editor sync).
@@ -138,11 +154,7 @@ func (s *server) proxyToEditor(w http.ResponseWriter, r *http.Request, username 
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(port)}
 	origHost := r.Host
 	proxy := &httputil.ReverseProxy{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, target.Host)
-			},
-		},
+		Transport: editorProxyTransport,
 		Director: func(req *http.Request) {
 			req.URL.Scheme = target.Scheme
 			req.URL.Host = target.Host

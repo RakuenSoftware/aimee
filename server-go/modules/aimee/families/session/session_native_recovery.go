@@ -113,7 +113,7 @@ func nativeOwnerLifecycle(ctx context.Context, q store.Queryer, actor string, r 
 			Kind    string                     `json:"kind"`
 			Payload canonical.ExecutionPayload `json:"payload"`
 		}
-		if actorAtSource != actor || !canonical.ValidSessionEvent([]byte(raw)) || !canonical.Decode([]byte(raw), &event) || event.Kind != "execution" {
+		if actorAtSource != actor || !canonical.DecodeValidSessionEvent([]byte(raw), &event) || event.Kind != "execution" {
 			return "", "", "", fmt.Errorf("invalid native recovery lifecycle")
 		}
 		next := event.Payload.Status

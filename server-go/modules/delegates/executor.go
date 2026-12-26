@@ -138,9 +138,13 @@ func (r *RegistryExecutor) load() (agentRegistry, error) {
 	if err != nil {
 		return agentRegistry{}, fmt.Errorf("stat agent registry: %w", err)
 	}
-	body, err := io.ReadAll(file)
+	const maxAgentRegistryBytes = 16 << 20
+	body, err := io.ReadAll(io.LimitReader(file, maxAgentRegistryBytes+1))
 	if err != nil {
 		return agentRegistry{}, fmt.Errorf("read agent registry: %w", err)
+	}
+	if len(body) > maxAgentRegistryBytes {
+		return agentRegistry{}, fmt.Errorf("agent registry exceeds %d bytes", maxAgentRegistryBytes)
 	}
 	// Bind the cache to the selected owner and actual file bytes. Atomic owner
 	// writes and in-place rewrites can preserve timestamps and file sizes.

@@ -51,13 +51,13 @@ type RefusalDetails struct {
 	Explanation *string `json:"explanation"`
 }
 
-func validRefusalDetails(raw json.RawMessage) bool {
+func validRefusalDetailsValidated(raw json.RawMessage) bool {
 	var fields map[string]json.RawMessage
-	if !Decode(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
+	if !decodeValidated(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
 		return false
 	}
 	var details RefusalDetails
-	if !Decode(raw, &details) {
+	if !decodeValidated(raw, &details) {
 		return false
 	}
 	for _, field := range []struct {
@@ -103,7 +103,7 @@ func ValidSessionEvent(encoded []byte) bool {
 	}
 	if e.Partial != nil {
 		var partial bool
-		if e.NativeOwner == nil || !Decode(e.Partial, &partial) || !partial {
+		if e.NativeOwner == nil || !decodeValidated(e.Partial, &partial) || !partial {
 			return false
 		}
 	}
@@ -155,15 +155,15 @@ func ValidSessionEvent(encoded []byte) bool {
 			UsageReasoning  *int64          `json:"usage_reasoning"`
 			Error           string          `json:"error_message"`
 		}
-		if e.MessageID == "" || e.Role == "" || !Decode(e.Payload, &d) || (d.RawStopReason != "" && d.Type != "TURN_STOP") {
+		if e.MessageID == "" || e.Role == "" || !decodeValidated(e.Payload, &d) || (d.RawStopReason != "" && d.Type != "TURN_STOP") {
 			return false
 		}
-		if d.Refusal != nil && (d.Type != "TURN_STOP" || (!bytes.Equal(bytes.TrimSpace(d.Refusal), []byte("null")) && (d.StopReason != "content_filter" || !validRefusalDetails(d.Refusal)))) {
+		if d.Refusal != nil && (d.Type != "TURN_STOP" || (!bytes.Equal(bytes.TrimSpace(d.Refusal), []byte("null")) && (d.StopReason != "content_filter" || !validRefusalDetailsValidated(d.Refusal)))) {
 			return false
 		}
 		if d.MessageGroup != nil {
 			var group int
-			if !Decode(d.MessageGroup, &group) || group < 1 || group > 4096 || d.Type != "BLOCK_START" || d.Kind != "text" {
+			if !decodeValidated(d.MessageGroup, &group) || group < 1 || group > 4096 || d.Type != "BLOCK_START" || d.Kind != "text" {
 				return false
 			}
 		}
@@ -174,7 +174,7 @@ func ValidSessionEvent(encoded []byte) bool {
 		for _, value := range []json.RawMessage{d.ThinkingID, d.Encrypted} {
 			if value != nil {
 				var text string
-				if !Decode(value, &text) {
+				if !decodeValidated(value, &text) {
 					return false
 				}
 			}
@@ -203,7 +203,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			}
 			if d.Input != nil {
 				var input map[string]json.RawMessage
-				if d.Kind != "tool_use" || d.Type != "BLOCK_START" || !Decode(d.Input, &input) || input == nil {
+				if d.Kind != "tool_use" || d.Type != "BLOCK_START" || !decodeValidated(d.Input, &input) || input == nil {
 					return false
 				}
 			}
@@ -213,12 +213,12 @@ func ValidSessionEvent(encoded []byte) bool {
 		}
 	case "control_request", "control_response":
 		var c map[string]json.RawMessage
-		return e.RequestID != "" && e.ControlKind != "" && Decode(e.Payload, &c) && c != nil
+		return e.RequestID != "" && e.ControlKind != "" && decodeValidated(e.Payload, &c) && c != nil
 	case "native_compaction":
 		var compaction struct {
 			Harness string `json:"harness"`
 		}
-		return Decode(e.Payload, &compaction) && (compaction.Harness == "codex" || compaction.Harness == "claude")
+		return decodeValidated(e.Payload, &compaction) && (compaction.Harness == "codex" || compaction.Harness == "claude")
 	case "native_checkpoint":
 		var checkpoint struct {
 			Scope    string `json:"scope"`
@@ -229,7 +229,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			Claim    string `json:"claim"`
 			Count    *int   `json:"message_count"`
 		}
-		if !Decode(e.Payload, &checkpoint) || checkpoint.Count == nil || *checkpoint.Count < 1 || *checkpoint.Count > 4096 ||
+		if !decodeValidated(e.Payload, &checkpoint) || checkpoint.Count == nil || *checkpoint.Count < 1 || *checkpoint.Count > 4096 ||
 			(checkpoint.Harness != "codex" && checkpoint.Harness != "claude") || len(checkpoint.NativeID) == 0 || len(checkpoint.NativeID) > 1024 ||
 			len(checkpoint.Claim) != 32 || strings.Trim(checkpoint.Claim, "0123456789abcdef") != "" {
 			return false
@@ -247,7 +247,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			Wire    string          `json:"wire"`
 			Binding json.RawMessage `json:"thinking_binding,omitempty"`
 		}
-		if !Decode(e.Payload, &proof) || len(proof.Scope) != 64 || strings.Trim(proof.Scope, "0123456789abcdef") != "" ||
+		if !decodeValidated(e.Payload, &proof) || len(proof.Scope) != 64 || strings.Trim(proof.Scope, "0123456789abcdef") != "" ||
 			len(proof.Digest) != 64 || strings.Trim(proof.Digest, "0123456789abcdef") != "" {
 			return false
 		}
@@ -258,7 +258,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			return false
 		}
 		var value string
-		if !Decode(proof.Binding, &value) {
+		if !decodeValidated(proof.Binding, &value) {
 			return false
 		}
 		return len(value) == 198 && strings.HasPrefix(value, "ap1:") && value[68] == ':' && value[133] == ':' &&
@@ -276,12 +276,12 @@ func ValidSessionEvent(encoded []byte) bool {
 			EmptyMessages   json.RawMessage `json:"omitted_empty_messages,omitempty"`
 			ExternalTools   json.RawMessage `json:"unverified_external_tool_reports,omitempty"`
 		}
-		if !Decode(e.Payload, &projection) {
+		if !decodeValidated(e.Payload, &projection) {
 			return false
 		}
 		counts := [5]int64{}
 		for i, raw := range []json.RawMessage{projection.HostContext, projection.ExternalTools, projection.History, projection.RequestControls, projection.EmptyMessages} {
-			if len(raw) != 0 && (bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || !Decode(raw, &counts[i])) {
+			if len(raw) != 0 && (bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || !decodeValidated(raw, &counts[i])) {
 				return false
 			}
 		}
@@ -297,13 +297,13 @@ func ValidSessionEvent(encoded []byte) bool {
 	case "child_execution":
 		var child ChildExecutionPayload
 		var fields map[string]json.RawMessage
-		if !Decode(e.Payload, &fields) {
+		if !decodeValidated(e.Payload, &fields) {
 			return false
 		}
 		if binding, present := fields["learning_binding"]; present && bytes.Equal(bytes.TrimSpace(binding), []byte("null")) {
 			return false
 		}
-		return Decode(e.Payload, &child) && ValidDelegateLearningBinding(child.LearningBinding) && child.Session != "" && len(child.Session) <= 127 &&
+		return decodeValidated(e.Payload, &child) && ValidDelegateLearningBinding(child.LearningBinding) && child.Session != "" && len(child.Session) <= 127 &&
 			child.Turn != "" && len(child.Turn) <= 127 && child.Role != "" && len(child.Role) <= 127 &&
 			(child.Status == "running" || child.Status == "completed" || child.Status == "failed" || child.Status == "cancelled")
 	case "execution":
@@ -312,12 +312,12 @@ func ValidSessionEvent(encoded []byte) bool {
 			Error              string          `json:"error,omitempty"`
 			VerificationProofs json.RawMessage `json:"verification_proofs,omitempty"`
 		}
-		if !Decode(e.Payload, &x) {
+		if !decodeValidated(e.Payload, &x) {
 			return false
 		}
 		if x.VerificationProofs != nil {
 			var proofs []json.RawMessage
-			if x.Status != "completed" || !Decode(x.VerificationProofs, &proofs) || len(proofs) < 1 || len(proofs) > 8 {
+			if x.Status != "completed" || !decodeValidated(x.VerificationProofs, &proofs) || len(proofs) < 1 || len(proofs) > 8 {
 				return false
 			}
 			for _, proof := range proofs {
@@ -350,4 +350,14 @@ func Decode(encoded []byte, out any) bool {
 		return false
 	}
 	return decodeValidated(encoded, out)
+}
+
+// DecodeValidSessionEvent validates encoded as a canonical session event once
+// and unmarshals the already-validated JSON into out without re-running
+// ValidJSON.
+func DecodeValidSessionEvent(encoded []byte, out any) bool {
+	if !ValidSessionEvent(encoded) {
+		return false
+	}
+	return json.Unmarshal(encoded, out) == nil
 }

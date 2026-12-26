@@ -2,15 +2,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
-const maxWebchatVaultExport = 512 * 1024
+const (
+	maxWebchatVaultExport   = 512 * 1024
+	webchatVaultCmdTimeout  = 15 * time.Second
+)
 
 type webchatVaultSnapshot struct {
 	PrimaryUser   string
@@ -78,7 +83,9 @@ func aimeeServerPath() string {
 func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	cmd := exec.Command("runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-export")
+	ctx, cancel := context.WithTimeout(context.Background(), webchatVaultCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-export")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = new(bytes.Buffer)
@@ -94,7 +101,9 @@ func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {
 func (v *commandWebchatVault) Seal(record string, value []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	cmd := exec.Command("runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-seal", record)
+	ctx, cancel := context.WithTimeout(context.Background(), webchatVaultCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-seal", record)
 	cmd.Stdin = bytes.NewReader(value)
 	cmd.Stdout = new(bytes.Buffer)
 	cmd.Stderr = new(bytes.Buffer)
