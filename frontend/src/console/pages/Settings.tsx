@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend } from "../api";
-import { humanize } from "../../shared/configHelp";
+import { humanize } from "../../shared/format";
 
 /* Settings page for the kb console: the config the KB OWNS.
  *

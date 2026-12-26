@@ -62,25 +62,35 @@ export default function WorkflowActions() {
   const [submitting, setSubmitting] = useState(false);
   const afterRef = useRef(0); // events pagination cursor for the open proposal
   const reqRef = useRef(0); // monotonic open token: stale async loads (older selection) no-op
+  const listReqRef = useRef(0);
 
   const refreshList = useCallback(() => {
+    const reqId = ++listReqRef.current;
     getJSON<{ items: Item[] }>(showAll ? "/api/workflow/items/all" : "/api/workflow/items")
-      .then((d) => setItems(d.items || []))
-      .catch((e) =>
-        setStatus({ kind: "err", msg: showAll ? `list all failed: ${e.message}` : "list failed" }),
-      );
+      .then((d) => {
+        if (reqId === listReqRef.current) setItems(d.items || []);
+      })
+      .catch((e) => {
+        if (reqId === listReqRef.current)
+          setStatus({ kind: "err", msg: showAll ? `list all failed: ${e.message}` : "list failed" });
+      });
   }, [showAll]);
 
   useEffect(() => {
     refreshList();
+  }, [refreshList]);
+
+  useEffect(() => {
+    let active = true;
     // Workflow choices for the composer's picker (falls back to "build").
     getJSON<{ defs: { name: string; valid?: boolean }[] }>("/api/workflow/defs")
-      .then((d) => setDefs((d.defs || []).filter((x) => x.valid !== false).map((x) => x.name)))
-      .catch(() => setDefs([]));
+      .then((d) => { if (active) setDefs((d.defs || []).filter((x) => x.valid !== false).map((x) => x.name)); })
+      .catch(() => { if (active) setDefs([]); });
     // Configured trigger rules — what auto-starts runs and whether this caller
     // may edit the global registry.
     getJSON<TriggerRegistryResponse>("/api/workflow/triggers")
       .then((d) => {
+        if (!active) return;
         setTriggers(d.triggers || []);
         setTriggerVersion(d.version || "");
         setTriggerEditable(d.editable === true);
@@ -90,6 +100,7 @@ export default function WorkflowActions() {
         setTriggerLoadError("");
       })
       .catch((e: Error) => {
+        if (!active) return;
         setTriggers([]);
         setTriggerEditable(false);
         setWorkflowOperator(false);
@@ -99,6 +110,7 @@ export default function WorkflowActions() {
     // available for repositories outside the managed workspace root.
     getJSON<{ root?: string; projects?: string[] }>("/api/git/projects")
       .then((d) => {
+        if (!active) return;
         const root = (d.root || "").replace(/\/+$/, "");
         const byPath = new Map<string, string>();
         for (const name of d.projects || []) {
@@ -106,8 +118,9 @@ export default function WorkflowActions() {
         }
         setTriggerWorkspaces([...byPath].map(([value, label]) => ({ value, label })));
       })
-      .catch(() => setTriggerWorkspaces([]));
-  }, [refreshList]);
+      .catch(() => { if (active) setTriggerWorkspaces([]); });
+    return () => { active = false; };
+  }, []);
 
   // Persist the in-progress draft locally (device-local; cleared on logout).
   useEffect(() => {

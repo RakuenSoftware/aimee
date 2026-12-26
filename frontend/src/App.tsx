@@ -324,7 +324,9 @@ export default function App({ basePath = '' }: { basePath?: string }) {
           </main>
         </div>
       </div>
-      <SilentBoundary><SetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} /></SilentBoundary>
+      {wizardOpen && (
+        <SilentBoundary><SetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} /></SilentBoundary>
+      )}
       <Toast />
     </SessionProvider>
   );

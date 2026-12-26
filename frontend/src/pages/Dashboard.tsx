@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
 import {
   AlertsBanner,
@@ -151,22 +151,32 @@ export default function Dashboard() {
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(l)); } catch { /* ignore */ }
   }, []);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
     try {
-      const all = await fetch('/api/dashboard').then(r => r.json()) as RawDashboard;
-      setData(toDashData(all));
+      const resp = await fetch('/api/dashboard', { signal: controller.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const all = await resp.json() as RawDashboard;
+      if (!controller.signal.aborted) setData(toDashData(all));
     } catch (err) {
-      console.error('Dashboard load failed', err);
+      if (!controller.signal.aborted) console.error('Dashboard load failed', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (document.visibilityState !== 'hidden') load();
-    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    if (document.visibilityState !== 'hidden') void load();
+    const onVisible = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      loadAbortRef.current?.abort();
+    };
   }, [load]);
 
   const shown = layout.map(id => PANELS.find(p => p.id === id)).filter(Boolean) as PanelDef[];

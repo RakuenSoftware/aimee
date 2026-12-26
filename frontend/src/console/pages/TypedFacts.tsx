@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend } from "../api";
 
 /* Typed Facts page: the kb's typed-fact layer — its knobs, and the promotion
@@ -359,6 +359,42 @@ export default function TypedFacts() {
   const cands = data?.promotion_candidates ?? [];
   const thresholdDirty = !!cfg && threshold !== cfg.promote_threshold;
 
+  const selectedReviewItem = useMemo(
+    () => review?.items.find((item) => item.item_id === selectedReview) ?? null,
+    [review, selectedReview],
+  );
+  const selectedReviewValueJson = useMemo(
+    () =>
+      selectedReviewItem
+        ? JSON.stringify(
+            {
+              current: selectedReviewItem.current_value,
+              proposed: selectedReviewItem.proposed_change,
+              authority: selectedReviewItem.authority_comparison,
+            },
+            null,
+            2,
+          )
+        : "",
+    [selectedReviewItem],
+  );
+  const selectedReviewEvidenceJson = useMemo(
+    () =>
+      selectedReviewItem
+        ? JSON.stringify(
+            {
+              evidence: selectedReviewItem.evidence,
+              dependents: selectedReviewItem.dependent_memories,
+              blast_radius: selectedReviewItem.recall_blast_radius,
+              outcomes: selectedReviewItem.outcome_summary,
+            },
+            null,
+            2,
+          )
+        : "",
+    [selectedReviewItem],
+  );
+
   return (
     <div style={{ padding: "18px 24px", maxWidth: 860, margin: "0 auto", fontFamily: "system-ui" }}>
       <h2 style={{ margin: "0 0 4px" }}>Legacy SQL typed facts</h2>
@@ -455,26 +491,26 @@ export default function TypedFacts() {
                 </button>
               ))}
             </div>
-            {review.items.filter((item) => item.item_id === selectedReview).map((item) => (
-              <div key={item.item_id} style={{ padding: 12, minWidth: 0 }}>
-                <div style={{ fontWeight: 700 }}>{item.subject_kind}:{item.subject_id}</div>
-                <div style={helpStyle}>Suggested: {item.suggested_operation}. Decisions are checked against this item’s immutable head.</div>
+            {selectedReviewItem && (
+              <div key={selectedReviewItem.item_id} style={{ padding: 12, minWidth: 0 }}>
+                <div style={{ fontWeight: 700 }}>{selectedReviewItem.subject_kind}:{selectedReviewItem.subject_id}</div>
+                <div style={helpStyle}>Suggested: {selectedReviewItem.suggested_operation}. Decisions are checked against this item’s immutable head.</div>
                 <details open style={{ marginTop: 8, fontSize: 12 }}>
                   <summary>Current value and proposed change</summary>
-                  <pre style={jsonStyle}>{JSON.stringify({ current: item.current_value, proposed: item.proposed_change, authority: item.authority_comparison }, null, 2)}</pre>
+                  <pre style={jsonStyle}>{selectedReviewValueJson}</pre>
                 </details>
                 <details style={{ marginTop: 6, fontSize: 12 }}>
                   <summary>Evidence, dependents, blast radius, and outcomes</summary>
-                  <pre style={jsonStyle}>{JSON.stringify({ evidence: item.evidence, dependents: item.dependent_memories, blast_radius: item.recall_blast_radius, outcomes: item.outcome_summary }, null, 2)}</pre>
+                  <pre style={jsonStyle}>{selectedReviewEvidenceJson}</pre>
                 </details>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-                  {item.offered_decisions.map((decision) => (
-                    <button key={decision} disabled={!!busy} onClick={() => decideReview(item, decision)}
-                      style={decision === item.suggested_operation ? primaryBtn : plainBtn}>{decision}</button>
+                  {selectedReviewItem.offered_decisions.map((decision) => (
+                    <button key={decision} disabled={!!busy} onClick={() => decideReview(selectedReviewItem, decision)}
+                      style={decision === selectedReviewItem.suggested_operation ? primaryBtn : plainBtn}>{decision}</button>
                   ))}
                 </div>
               </div>
-            ))}
+            )}
           </div>
         )}
       </div>
@@ -531,7 +567,7 @@ export default function TypedFacts() {
         )}
       </div>
 
-      <div style={{ border: "1px solid #e2e2e2", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
+      <div style={{ border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
         <div style={panelHead}>
           Assertion review{" "}
           <span style={{ fontWeight: 400, color: "#999", fontSize: 12 }}>
@@ -547,7 +583,7 @@ export default function TypedFacts() {
           (data?.assertion_candidates ?? []).map((candidate) => (
             <div
               key={candidate.id}
-              style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderBottom: "1px solid #eee", flexWrap: "wrap" }}
+              style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderBottom: "1px solid var(--sg-border-light)", flexWrap: "wrap" }}
             >
               <div style={{ flex: "1 1 360px", minWidth: 240 }}>
                 <div style={{ fontSize: 14 }}>
@@ -569,7 +605,7 @@ export default function TypedFacts() {
                 <button
                   disabled={busy === `assertion:${candidate.id}`}
                   onClick={() => reviewAssertion("reject", candidate.id)}
-                  style={{ ...plainBtn, color: "#b00", borderColor: "#e0b4b4" }}
+                  style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}
                 >
                   decline
                 </button>
@@ -579,7 +615,7 @@ export default function TypedFacts() {
         )}
       </div>
 
-      <div style={{ border: "1px solid #e2e2e2", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
+      <div style={{ border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
         <div style={panelHead}>Canonical entity merge</div>
         <div style={{ padding: 12, display: "grid", gap: 8 }}>
           <div style={helpStyle}>
@@ -615,7 +651,7 @@ export default function TypedFacts() {
           {(data?.entity_merges ?? []).length > 0 && (
             <div style={{ fontSize: 12, marginTop: 4 }}>
               {(data?.entity_merges ?? []).map((merge) => (
-                <div key={merge.merge_id} style={{ padding: "6px 0", borderTop: "1px solid #eee", display: "flex", alignItems: "center", gap: 8 }}>
+                <div key={merge.merge_id} style={{ padding: "6px 0", borderTop: "1px solid var(--sg-border-light)", display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ flex: 1 }}>
                     #{merge.merge_id}: <code>{merge.from_name || merge.from_id}</code> → <code>{merge.into_name || merge.into_id}</code>
                     {merge.undone ? " · undone" : ""}
@@ -630,7 +666,7 @@ export default function TypedFacts() {
         </div>
       </div>
 
-      <div style={{ border: "1px solid #e2e2e2", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
+      <div style={{ border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
         <div style={panelHead}>Commit rollback</div>
         <div style={{ padding: 12, display: "grid", gap: 8 }}>
           <div style={helpStyle}>Preview one graph commit, or an entire ingest run, before atomically rolling it back.</div>
@@ -640,13 +676,13 @@ export default function TypedFacts() {
             disabled={!!commitId} onChange={(e) => { setIngestRunId(e.target.value); invalidateCommitPreview(); }} style={textStyle} />
           <div style={{ display: "flex", gap: 6 }}>
             <button disabled={!!busy || (!commitId.trim() && !ingestRunId.trim())} onClick={previewCommit} style={plainBtn}>preview diff</button>
-            <button disabled={!!busy || !matchingCommitPreview} onClick={rollbackCommit} style={{ ...plainBtn, color: "#b00", borderColor: "#e0b4b4" }}>rollback previewed changes</button>
+            <button disabled={!!busy || !matchingCommitPreview} onClick={rollbackCommit} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>rollback previewed changes</button>
           </div>
           {commitPreview && matchingCommitPreview && (
             <div style={{ fontSize: 12 }}>
               {commitPreview.changes.length} change{commitPreview.changes.length === 1 ? "" : "s"}
               {commitPreview.changes.map((change, i) => (
-                <div key={`${change.object_kind}:${change.object_key}:${i}`} style={{ padding: "5px 0", borderTop: "1px solid #eee" }}>
+                <div key={`${change.object_kind}:${change.object_key}:${i}`} style={{ padding: "5px 0", borderTop: "1px solid var(--sg-border-light)" }}>
                   <code>{change.object_kind}:{change.object_key}</code> · {change.action} · {change.before || "∅"} → {change.after || "∅"}
                 </div>
               ))}
@@ -655,7 +691,7 @@ export default function TypedFacts() {
         </div>
       </div>
 
-      <div style={{ border: "1px solid #e2e2e2", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
+      <div style={{ border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
         <div style={panelHead}>Permanent erasure</div>
         <div style={{ padding: 12, display: "grid", gap: 8 }}>
           <div style={helpStyle}>Use reversible invalidation for corrections. This operator-only workflow permanently removes matching assertions and evidence.</div>
@@ -668,7 +704,7 @@ export default function TypedFacts() {
           <div style={{ display: "flex", gap: 6 }}>
             <button disabled={!!busy || !eraseSubject.trim()} onClick={() => runErasure("preview")} style={plainBtn}>preview impact</button>
             <button disabled={!!busy || !erasurePreview || previewedSelector !== erasureSelector()}
-              onClick={() => runErasure("erase")} style={{ ...plainBtn, color: "#b00", borderColor: "#e0b4b4" }}>erase permanently</button>
+              onClick={() => runErasure("erase")} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>erase permanently</button>
           </div>
           {erasurePreview && (
             <div style={{ fontSize: 12, color: "#555" }}>

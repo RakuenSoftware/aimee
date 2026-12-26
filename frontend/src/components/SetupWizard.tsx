@@ -3,7 +3,8 @@ import { Button, useToast } from '@rakuensoftware/smoothgui';
 import { loadConfig, saveConfigValue, type ConfigMap } from '../setup/configApi';
 import { visibleSteps, isRestartKey, helpFor, ownsPrimaryAction, APPLIANCE_HIDDEN_STEPS, type WizardKbMode } from '../setup/wizardSteps';
 import { completedSteps, computeReadiness, type StepId } from '../setup/readiness';
-import { fetchAppliance, fetchGitIdentityReady, fetchHostCount, fetchProjectCount, fetchSetupAccountStatus } from '../setup/setupSignals';
+import { fetchAppliance, fetchHostCount, fetchProjectCount } from '../setup/setupSignals';
+import { fetchSetupReadinessSignals } from '../setup/readinessSignals';
 import { setDismissed, rememberSetupDismissal, notifySetupUpdated } from '../setup/setupState';
 import CreateAccount from '../setup/CreateAccount';
 import PrimaryChooser from '../setup/PrimaryChooser';
@@ -12,7 +13,7 @@ import DeployPanel from '../setup/DeployPanel';
 import ConnectHosts from '../setup/ConnectHosts';
 import ConnectWorkspace from '../setup/ConnectWorkspace';
 import GitIdentity from '../setup/GitIdentity';
-import { humanize } from '../shared/configHelp';
+import { humanize } from '../shared/format';
 import MemoryBackend from '../setup/MemoryBackend';
 
 /* First-run setup wizard. A modal over the app that walks the operator through the
@@ -84,10 +85,8 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
     setBooted(false);
     setDismissalScope(undefined);
     setDoneAtOpen(new Set());
-    Promise.all([
-      loadConfig(), fetchHostCount(), fetchProjectCount(), fetchSetupAccountStatus(), fetchAppliance(),
-      fetchGitIdentityReady(),
-    ]).then(([c, hosts, projects, account, appl, identity]) => {
+    Promise.all([fetchSetupReadinessSignals(), fetchAppliance()]).then(([signals, appl]) => {
+      const { config: c, hostCount: hosts, projectCount: projects, account, gitIdentityReady: identity } = signals;
       setCfg(c);
       setHostsConnected(hosts);
       setProjectCount(projects);

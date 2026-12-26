@@ -20,9 +20,6 @@ export async function fetchSetupAccountStatus(): Promise<SetupAccountStatus> {
   resolveSetupDismissalScope(scope);
   return { complete: ok && data.complete === true, dismissal_scope: scope };
 }
-export async function fetchSetupAccountReady(): Promise<boolean> {
-  return (await fetchSetupAccountStatus()).complete;
-}
 
 export async function fetchProjectCount(): Promise<number> {
   const { ok, data } = await getJSON('/api/git/projects');

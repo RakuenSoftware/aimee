@@ -34,7 +34,7 @@ interface AuditRow {
 function verdictVariant(v: string): BadgeVariant {
   if (v === 'allow') return 'success';
   if (v === 'block') return 'error';
-  if (v === 'approval_required' || v === 'rewrite') return 'running';
+  if (v === 'approval_required' || v === 'rewrite') return 'warning';
   return 'running';
 }
 
@@ -101,11 +101,14 @@ export default function Logs() {
 
   useEffect(() => { load(); }, [load]);
 
-  const filtered = useMemo(() => rows.filter(r =>
-    (verdict === 'all' || r.verdict === verdict) &&
-    (actor === 'all' || r.actor === actor) &&
-    (q === '' || (r.tool || '').toLowerCase().includes(q.toLowerCase()))
-  ), [rows, verdict, actor, q]);
+  const filtered = useMemo(() => {
+    const qLower = q.toLowerCase();
+    return rows.filter(r =>
+      (verdict === 'all' || r.verdict === verdict) &&
+      (actor === 'all' || r.actor === actor) &&
+      (qLower === '' || (r.tool || '').toLowerCase().includes(qLower))
+    );
+  }, [rows, verdict, actor, q]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { allow: 0, block: 0, rewrite: 0, approval_required: 0 };

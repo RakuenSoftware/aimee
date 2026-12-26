@@ -222,26 +222,7 @@ export function planVariant(status: string): BadgeVariant {
   return 'running';
 }
 
-/* Human-readable duration. Raw milliseconds (e.g. "127428ms") read as broken for
- * multi-second LLM delegations, so format as ms / s / m+s. */
-export function fmtDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)}s`;
-  const m = Math.floor(s / 60);
-  const rem = Math.round(s - m * 60);
-  return `${m}m ${rem}s`;
-}
-
-export { fmtCompact } from '../../shared/format';
-
-/* USD cost: sub-cent shows "<$0.01", else two decimals. */
-export function fmtUsd(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '$0.00';
-  if (n < 0.01) return '<$0.01';
-  return `$${n.toFixed(n < 100 ? 2 : 0)}`;
-}
+export { fmtCompact, fmtDuration, fmtUsd } from '../../shared/format';
 
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 

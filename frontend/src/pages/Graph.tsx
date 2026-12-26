@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, Panel } from '@rakuensoftware/smoothgui';
 import { useSessions } from '../SessionContext';
 import ProjectPicker from '../components/ProjectPicker';
@@ -34,39 +34,50 @@ export default function Graph() {
   const [judge, setJudge] = useState(false);
   const [err, setErr] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const hubsReqRef = useRef(0);
+  const neighborsReqRef = useRef(0);
+  const surprisingReqRef = useRef(0);
 
   const loadHubs = useCallback(async () => {
     if (!project) return;
+    const reqId = ++hubsReqRef.current;
+    neighborsReqRef.current++;
+    surprisingReqRef.current++;
     setErr(''); setLoading(true); setNode(''); setNeighbors([]);
     try {
       const r = await api(`/api/graph/hubs?project=${encodeURIComponent(project)}&max_results=30`);
       const d = await r.json();
+      if (reqId !== hubsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load hubs'); setHubs([]); return; }
       setHubs(d.hubs || []);
       setEdgeCount(typeof d.edge_count === 'number' ? d.edge_count : null);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
+    } catch (e) { if (reqId === hubsReqRef.current) setErr(String(e)); } finally { if (reqId === hubsReqRef.current) setLoading(false); }
   }, [project]);
 
   const loadNeighbors = useCallback(async (n: string) => {
     if (!project || !n) return;
+    const reqId = ++neighborsReqRef.current;
     setErr(''); setLoading(true); setNode(n);
     try {
       const r = await api(`/api/graph/neighbors?project=${encodeURIComponent(project)}&node=${encodeURIComponent(n)}&max_results=50`);
       const d = await r.json();
+      if (reqId !== neighborsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load neighbors'); setNeighbors([]); return; }
       setNeighbors(d.neighbors || []);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
+    } catch (e) { if (reqId === neighborsReqRef.current) setErr(String(e)); } finally { if (reqId === neighborsReqRef.current) setLoading(false); }
   }, [project]);
 
   const loadSurprising = useCallback(async () => {
     if (!project) return;
+    const reqId = ++surprisingReqRef.current;
     setErr(''); setLoading(true);
     try {
       const r = await api(`/api/graph/surprising?project=${encodeURIComponent(project)}&max_results=20${judge ? '&judge=true' : ''}`);
       const d = await r.json();
+      if (reqId !== surprisingReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load surprising links'); setLinks([]); return; }
       setLinks(d.links || []);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
+    } catch (e) { if (reqId === surprisingReqRef.current) setErr(String(e)); } finally { if (reqId === surprisingReqRef.current) setLoading(false); }
   }, [project, judge]);
 
   useEffect(() => { loadHubs(); setLinks([]); }, [loadHubs]);
@@ -79,6 +90,7 @@ export default function Graph() {
    * do it with. */
   const picker = (
     <ProjectPicker
+      key={active?.id ?? 'none'}
       value={active?.projectRoot ?? ''}
       onChange={sel => {
         if (active) patchSession(active.id, { projectRoot: sel ? `${sel.root}/${sel.project}` : '', projectName: sel?.project ?? '' });

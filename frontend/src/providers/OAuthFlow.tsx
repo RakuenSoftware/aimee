@@ -56,16 +56,19 @@ export default function OAuthFlow({
   const [signedIn, setSignedIn] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
+  const pollGen = useRef(0);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      pollGen.current++;
     };
   }, []);
 
   // Reset transient OAuth session if the operator switches to another vendor.
   useEffect(() => {
+    pollGen.current++;
     setOauth(null);
     setCodeBack("");
     setBusy(false);
@@ -105,17 +108,18 @@ export default function OAuthFlow({
 
   const runPoll = useCallback(
     async (session: string) => {
+      const gen = ++pollGen.current;
       setPolling(true);
-      for (let i = 0; i < 120 && alive.current; i++) {
+      for (let i = 0; i < 120 && alive.current && pollGen.current === gen; i++) {
         const state = await pollOnce(session);
-        if (!alive.current) return;
+        if (!alive.current || pollGen.current !== gen) return;
         if (state === "authenticated" || state === "failed") {
           setPolling(false);
           return;
         }
         await new Promise((res) => setTimeout(res, 3000));
       }
-      if (alive.current) {
+      if (alive.current && pollGen.current === gen) {
         setPolling(false);
         setError("Timed out waiting for sign-in.");
       }

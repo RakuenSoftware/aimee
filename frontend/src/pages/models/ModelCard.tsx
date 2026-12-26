@@ -44,8 +44,8 @@ export const ModelCard = memo(function ModelCard({
   cfg: ModelCfg;
   stats?: ModelStats;
   probe?: ProbeState;
-  onProbe: () => void;
-  onEdit: () => void;
+  onProbe: (name: string) => void;
+  onEdit: (cfg: ModelCfg) => void;
 }) {
   const pstate = probe?.status || "idle";
   const dot =
@@ -127,7 +127,7 @@ export const ModelCard = memo(function ModelCard({
           )}
           <Button
             size="sm"
-            onClick={onProbe}
+            onClick={() => onProbe(cfg.name)}
             style={{ marginTop: 6 }}
             disabled={pstate === "probing"}
             title="Test whether this model is reachable right now."
@@ -166,7 +166,7 @@ export const ModelCard = memo(function ModelCard({
         <Button
           variant="primary"
           size="sm"
-          onClick={onEdit}
+          onClick={() => onEdit(cfg)}
           title="Open the editor to change this model's config and role/persona bindings."
         >
           Edit
