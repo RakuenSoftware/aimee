@@ -320,13 +320,13 @@ func (r *Registry) writeSnapshot(report DefinitionReport) error {
 		return err
 	}
 	if _, err := os.Stat(blocksPath); errors.Is(err, os.ErrNotExist) {
-		if err := atomicWrite(blocksPath, r.dir, report.Name, encoded); err != nil {
-			return err
+		if err := fsx.WriteFileAtomic(blocksPath, encoded, 0o600, "."+report.Name+".*.tmp", true); err != nil {
+			return fmt.Errorf("publish workflow: %w", err)
 		}
 	}
 	if _, err := os.Stat(versionPath); errors.Is(err, os.ErrNotExist) {
-		if err := atomicWrite(versionPath, r.dir, report.Name, []byte(report.Canonical)); err != nil {
-			return err
+		if err := fsx.WriteFileAtomic(versionPath, []byte(report.Canonical), 0o600, "."+report.Name+".*.tmp", true); err != nil {
+			return fmt.Errorf("publish workflow: %w", err)
 		}
 	}
 	return nil
