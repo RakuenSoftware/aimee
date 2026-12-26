@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { healthBanner, type HealthBanner as Banner, type HealthSnapshot } from '../setup/health';
 import { getCsrf as csrf } from '../api/client';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
@@ -17,40 +17,32 @@ const POLL_MS = 30_000;
 
 export default function HealthBanner() {
   const [banner, setBanner] = useState<Banner | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let cancelled = false;
-
-    const poll = async () => {
-      let snap: HealthSnapshot | null = null;
-      try {
-        const r = await fetch('/api/ready', { headers: { 'X-CSRF-Token': csrf() } });
-        snap = (await r.json()) as HealthSnapshot;
-      } catch {
-        /* A failed poll is not itself evidence of a degraded server (the browser
-           may be offline, or mid-reload). Leave the last known state alone
-           rather than flapping the banner on every transient fetch error. */
-        return;
-      }
-      if (!cancelled) setBanner(healthBanner(snap));
-    };
-
-    poll();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
 
+  const poll = useCallback(async () => {
+    let snap: HealthSnapshot | null = null;
+    try {
+      const r = await fetch('/api/ready', { headers: { 'X-CSRF-Token': csrf() } });
+      snap = (await r.json()) as HealthSnapshot;
+    } catch {
+      /* A failed poll is not itself evidence of a degraded server (the browser
+         may be offline, or mid-reload). Leave the last known state alone
+         rather than flapping the banner on every transient fetch error. */
+      return;
+    }
+    if (mountedRef.current) setBanner(healthBanner(snap));
+  }, []);
+
   useVisibilityInterval(() => {
-    void (async () => {
-      try {
-        const snap = await fetchHealthSnapshot(csrf());
-        setBanner(healthBanner(snap));
-      } catch {
-        /* Keep last known banner on transient fetch failure. */
-      }
-    })();
-  }, POLL_MS);
+    void poll();
+  }, POLL_MS, { immediate: true });
 
   if (!banner) return null;
 

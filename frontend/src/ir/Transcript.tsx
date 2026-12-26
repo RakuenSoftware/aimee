@@ -52,19 +52,6 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
     readyRef.current = false;
     setReady(false);
     let disposed = false;
-    let flushTimer: number | null = null;
-    const flushState = () => {
-      if (flushTimer !== null) {
-        window.clearTimeout(flushTimer);
-        flushTimer = null;
-      }
-      if (!disposed) setState(current.current);
-    };
-    const scheduleFlush = () => {
-      if (flushTimer === null) {
-        flushTimer = window.setTimeout(flushState, 50);
-      }
-    };
     const stream = new EventSource(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(reference.session_id)}&cursor=${current.current.sequence}`);
     stream.addEventListener('ir', (message) => {
       if (disposed) return;
@@ -72,15 +59,11 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
         const envelope = parseJSON((message as MessageEvent).data) as Envelope;
         const next = reduceSession(current.current, envelope);
         current.current = next;
-        scheduleFlush();
+        setState(next);
         // Post-terminal lifecycle metadata can follow the execution terminal.
         // The expanded view owns this read-only stream until collapse/unmount.
       } catch {
         disposed = true;
-        if (flushTimer !== null) {
-          window.clearTimeout(flushTimer);
-          flushTimer = null;
-        }
         readyRef.current = false;
         setReady(false);
         setError('Delegate history could not be read. Close and reopen to retry.');
@@ -94,15 +77,10 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
         if (boundary.session_id !== reference.session_id || typeof boundary.cursor !== 'string' ||
             !/^(0|[1-9][0-9]*)$/.test(boundary.cursor) || BigInt(boundary.cursor) > BigInt(current.current.sequence))
           throw new Error('Invalid delegate replay boundary');
-        flushState();
         readyRef.current = true;
         setReady(true);
       } catch {
         disposed = true;
-        if (flushTimer !== null) {
-          window.clearTimeout(flushTimer);
-          flushTimer = null;
-        }
         readyRef.current = false;
         setReady(false);
         setError('Delegate history could not be read. Close and reopen to retry.');
@@ -112,24 +90,12 @@ function ChildExecutionView({ reference, ancestors, onReply, pendingRepliesBySes
     stream.onerror = () => {
       if (disposed) return;
       disposed = true;
-      if (flushTimer !== null) {
-        window.clearTimeout(flushTimer);
-        flushTimer = null;
-      }
       readyRef.current = false;
       setReady(false);
       setError('Delegate history is unavailable. Close and reopen to retry.');
       stream.close();
     };
-    return () => {
-      disposed = true;
-      if (flushTimer !== null) {
-        window.clearTimeout(flushTimer);
-        flushTimer = null;
-      }
-      readyRef.current = false;
-      stream.close();
-    };
+    return () => { disposed = true; readyRef.current = false; stream.close(); };
   }, [expanded, cyclic, reference.session_id, reference.turn_id]);
   return <details onToggle={event => { expandedRef.current = event.currentTarget.open; setExpanded(event.currentTarget.open); }}>
     <summary>Delegate: {reference.role} — {reference.status}</summary>

@@ -1867,7 +1867,7 @@ $(TESTPREFIX)/unit-test-web-search-fuse: $(OBJDIR)/tests/test_web_search_fuse.o 
                                           $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/secrets.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
                            $(OBJDIR)/tests/support/store_module_fixture.o \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OURO_RING_LIB)
@@ -2043,7 +2043,7 @@ $(TESTPREFIX)/unit-test-server-mgmt-checkpoint-client: \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
                            $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
-                           $(OBJDIR)/server/auth/jti_replay_consume.o \
+                           $(OBJDIR)/shared/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) -lcrypto $(PQ_LIB)
 
@@ -2086,7 +2086,7 @@ $(TESTPREFIX)/unit-test-server-write-tier-db1: \
                            $(OBS_BUS_LINK_OBJS) \
                            $(OBJDIR)/log.o $(OBJDIR)/modules/audit/audit_action.o $(DB1_CLIENT_OBJS) \
                            $(OBJDIR)/clients/module_json_call.o $(TEST_CORE_OBJS) $(PLATFORM_BASIC_OBJS) \
-                           $(OBJDIR)/server/auth/jti_replay_consume.o \
+                           $(OBJDIR)/shared/jti_replay_consume.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS) $(PQ_LIB)
 
@@ -4349,7 +4349,7 @@ $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/tests/test_server_http.o $(OBJDIR
                            $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OURO_RING_LIB) \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o $(OBJDIR)/server/osv_check.o $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                           $(BUS_MEM_OBJS)
 	$(TESTLINK) -o $@ $^ $(OURO_RING_LIB) $(TEST_L_FLAGS)
 
@@ -4611,7 +4611,7 @@ $(TESTPREFIX)/unit-test-oauth-reauth: $(OBJDIR)/tests/test_oauth_reauth.o \
                      $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
@@ -4625,7 +4625,7 @@ $(TESTPREFIX)/unit-test-oauth-refresh-diagnostics: $(OBJDIR)/tests/test_oauth_re
                      $(TEST_CORE_OBJS) \
                            $(DB1_CLIENT_OBJS) $(TEST_CORE_OBJS) $(OBJDIR)/log.o $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/modules/audit/obs_bus.o $(PLATFORM_BASIC_OBJS) $(OBJDIR)/module_commands.o \
                            $(OBJDIR)/modules/protocols/mcp/mcp_osv_gate.o \
-                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/server/auth/jti_replay_consume.o $(OBJDIR)/server/auth/remote_client_claim.o $(OBJDIR)/secrets.o \
+                           $(OBJDIR)/tests/support/db1_init_mock.o $(OBJDIR)/shared/jti_replay_consume.o $(OBJDIR)/shared/remote_client_claim.o $(OBJDIR)/secrets.o \
                            $(OURO_RING_LIB)
 	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
