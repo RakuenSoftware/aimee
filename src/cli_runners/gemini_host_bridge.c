@@ -3,6 +3,8 @@
 #include "gemini_host_bridge.h"
 
 #include "cJSON.h"
+#include "lib/ct_equal.h"
+#include "lib/hex_codec.h"
 #include "modules/workspace/workspace_runner_queue.h"
 #include "modules/workspace/workspace_runner_registry.h"
 
@@ -136,28 +138,13 @@ static int bridge_random_hex(char *out, size_t hex_bytes)
       got += (size_t)n;
    }
    close(fd);
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < hex_bytes; i++)
-   {
-      out[2 * i] = hex[(raw[i] >> 4) & 0xf];
-      out[2 * i + 1] = hex[raw[i] & 0xf];
-   }
-   out[2 * hex_bytes] = '\0';
+   aimee_hex_encode_lower(raw, hex_bytes, out);
    return 0;
 }
 
 static int bridge_ct_equal(const char *a, const char *b)
 {
-   size_t la = strlen(a), lb = strlen(b);
-   size_t max = la > lb ? la : lb;
-   unsigned char diff = (unsigned char)(la != lb);
-   for (size_t i = 0; i < max; i++)
-   {
-      unsigned char ca = i < la ? (unsigned char)a[i] : 0;
-      unsigned char cb = i < lb ? (unsigned char)b[i] : 0;
-      diff |= (unsigned char)(ca ^ cb);
-   }
-   return diff == 0;
+   return aimee_ct_equal(a, b);
 }
 
 static int bridge_send_all(int fd, const char *buf, size_t len)

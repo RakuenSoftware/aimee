@@ -51,17 +51,23 @@ int providers_decode_capability(cJSON *v, model_capability_t *out)
    out->open_weights = cJSON_IsTrue(cJSON_GetObjectItem(v, "open_weights"));
    out->deprecated = cJSON_IsTrue(cJSON_GetObjectItem(v, "deprecated"));
    cJSON *bands = cJSON_GetObjectItem(v, "price_bands");
-   int n = cJSON_GetArraySize(bands);
-   out->price_bands_truncated = n > MODEL_PRICE_BANDS_MAX;
-   out->price_band_count = n > MODEL_PRICE_BANDS_MAX ? MODEL_PRICE_BANDS_MAX : n;
-   for (int i = 0; i < out->price_band_count; i++)
+   int band_total = 0;
+   int band_idx = 0;
+   cJSON *b = NULL;
+   cJSON_ArrayForEach(b, bands)
    {
-      cJSON *b = cJSON_GetArrayItem(bands, i);
-      out->price_bands[i].above_tokens = number(b, "above_tokens");
-      out->price_bands[i].in_per_mtok = number(b, "in_per_mtok");
-      out->price_bands[i].out_per_mtok = number(b, "out_per_mtok");
-      out->price_bands[i].cache_read_per_mtok = number(b, "cache_read_per_mtok");
+      band_total++;
+      if (band_idx < MODEL_PRICE_BANDS_MAX)
+      {
+         out->price_bands[band_idx].above_tokens = number(b, "above_tokens");
+         out->price_bands[band_idx].in_per_mtok = number(b, "in_per_mtok");
+         out->price_bands[band_idx].out_per_mtok = number(b, "out_per_mtok");
+         out->price_bands[band_idx].cache_read_per_mtok = number(b, "cache_read_per_mtok");
+         band_idx++;
+      }
    }
+   out->price_bands_truncated = band_total > MODEL_PRICE_BANDS_MAX;
+   out->price_band_count = band_idx;
    return 1;
 }
 int model_capability_get(const char *provider, const char *id, model_capability_t *out)
@@ -116,8 +122,17 @@ int model_capability_list(model_capability_t *out, int max, unsigned required, i
    cJSON_Delete(a);
    int n = number(r, "count");
    cJSON *v = cJSON_GetObjectItem(r, "models");
-   for (int i = 0; out && i < max && i < cJSON_GetArraySize(v); i++)
-      providers_decode_capability(cJSON_GetArrayItem(v, i), &out[i]);
+   if (out && cJSON_IsArray(v))
+   {
+      int i = 0;
+      cJSON *item = NULL;
+      cJSON_ArrayForEach(item, v)
+      {
+         if (i >= max)
+            break;
+         providers_decode_capability(item, &out[i++]);
+      }
+   }
    cJSON_Delete(r);
    return n;
 }

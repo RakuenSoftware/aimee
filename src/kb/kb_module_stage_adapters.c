@@ -259,7 +259,6 @@ static int embed_over_module(const char *text, const char *command, int input_ty
    if (!cJSON_IsObject(root) || !cJSON_IsNumber(json_dim) ||
        json_dim->valuedouble != (double)json_dim->valueint || json_dim->valueint <= 0 ||
        json_dim->valueint > max_dim || !cJSON_IsArray(vector) ||
-       cJSON_GetArraySize(vector) != json_dim->valueint ||
        (error && (!cJSON_IsString(error) || (error->valuestring && error->valuestring[0]))) ||
        json_optional_flag(root, "unavailable", &unavailable) != 0 || unavailable ||
        json_optional_flag(root, "unauthorized", &unauthorized) != 0 || unauthorized ||
@@ -268,10 +267,12 @@ static int embed_over_module(const char *text, const char *command, int input_ty
       cJSON_Delete(root);
       goto done;
    }
-   for (int i = 0; i < json_dim->valueint; ++i)
+   int i = 0;
+   const cJSON *component = NULL;
+   cJSON_ArrayForEach(component, vector)
    {
-      const cJSON *component = cJSON_GetArrayItem(vector, i);
-      if (!cJSON_IsNumber(component) || !isfinite(component->valuedouble))
+      if (i >= json_dim->valueint || !cJSON_IsNumber(component) ||
+          !isfinite(component->valuedouble))
       {
          cJSON_Delete(root);
          goto done;
@@ -282,6 +283,12 @@ static int embed_over_module(const char *text, const char *command, int input_ty
          cJSON_Delete(root);
          goto done;
       }
+      ++i;
+   }
+   if (i != json_dim->valueint)
+   {
+      cJSON_Delete(root);
+      goto done;
    }
    dim = json_dim->valueint;
    if (truncated)

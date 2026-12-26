@@ -1,6 +1,7 @@
 /* kb_http_grants.c — see kb_http_grants.h. */
 
 #include "kb_http_grants.h"
+#include "kb_http_common.h"
 
 #include "cJSON.h"
 #include "modules/kb/c/management_intent_fields.h" /* kb_store_intent_canonical_actor (header-only) */
@@ -22,13 +23,7 @@
 
 static int json_error(char *out_buf, int out_cap, int status, const char *message)
 {
-   cJSON *o = cJSON_CreateObject();
-   cJSON_AddStringToObject(o, "error", message);
-   char *text = o ? cJSON_PrintUnformatted(o) : NULL;
-   snprintf(out_buf, (size_t)out_cap, "%s", text ? text : "{\"error\":\"internal error\"}");
-   free(text);
-   cJSON_Delete(o);
-   return status;
+   return kb_http_error(out_buf, out_cap, status, message);
 }
 
 static int json_body(char *out_buf, int out_cap, int status, cJSON *o)

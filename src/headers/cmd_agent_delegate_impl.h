@@ -17,8 +17,6 @@ void delegate_checkout_add_result_ex(cJSON *resp, const char *launch_worktree_pa
                                      const char *launch_head, const char *parent_worktree_path,
                                      const char *parent_worktree_head,
                                      const char *parent_worktree_fingerprint);
-void delegate_worktree_restore(const char *orig_cwd, const char *git_root, const char *work_name,
-                               int keep);
 
 /* Delegation chain guard.
  *
@@ -257,9 +255,5 @@ int delegate_assemble_policy_ir(int has_source_policy, const char *role, const c
  * failure) — caller keeps the original. Logs a WARN when skipped for missing cwd. */
 char *delegate_prepend_parent_diff_evidence(const char *prompt, const char *role, int allows_writes,
                                             const char *cwd, const char *deleg_id);
-
-/* Print `aimee delegate` usage/help to stderr. Defined in the companion
- * cmd_agent_delegate_status.c to keep cmd_agent_delegate.c under the size cap. */
-void delegate_print_help(void);
 
 #endif /* DEC_CMD_AGENT_DELEGATE_IMPL_H */

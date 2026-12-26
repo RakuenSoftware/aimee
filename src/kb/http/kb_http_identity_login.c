@@ -1,6 +1,7 @@
 /* kb_http_identity_login.c — see kb_http_identity_login.h. */
 
 #include "kb_http_identity_login.h"
+#include "kb_http_common.h"
 
 #include "cJSON.h"
 #include "pam_auth.h" /* pam_check_credentials — the one PAM policy, shared with the dashboard */
@@ -24,14 +25,7 @@
 
 static int json_error(char *out_buf, int out_cap, int status, const char *message)
 {
-   cJSON *o = cJSON_CreateObject();
-   cJSON_AddStringToObject(o, "error", message);
-   char *text = o ? cJSON_PrintUnformatted(o) : NULL;
-   snprintf(out_buf, (size_t)out_cap, "%s", text ? text : "{\"error\":\"internal error\"}");
-   if (text)
-      free(text);
-   cJSON_Delete(o);
-   return status;
+   return kb_http_error(out_buf, out_cap, status, message);
 }
 
 /* A refusal that tells the caller how long to wait.

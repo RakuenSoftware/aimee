@@ -128,21 +128,11 @@ typedef struct
    int connect_timeout_ms, io_timeout_ms;
    const char *tls_home;
 } cli_http_options_t;
-typedef struct
-{
-   char *endpoint, *bearer, *tls_home;
-} cli_http_profile_t;
-/* Read the normal enrolled client configuration without changing environment,
- * process remote state, credentials or enrollment. Explicit home wins; NULL
- * uses the existing AIMEE_HOME/HOME/profile resolver. Caller frees the result. */
-int cli_http_profile_resolve(const char *client_home, const char *profile, cli_http_profile_t *out);
-void cli_http_profile_free(cli_http_profile_t *profile);
 int cli_remote_read_at_home(const char *home, char *url, size_t url_size, char *token,
                             size_t token_size);
 char *cli_http_endpoint_normalize(const char *endpoint);
 cli_http_stream_t *cli_http_stream_new(void);
 int cli_http_stream_open(cli_http_stream_t *stream, const cli_http_options_t *options);
-int cli_http_stream_status(const cli_http_stream_t *stream);
 const char *cli_http_stream_headers(const cli_http_stream_t *stream);
 long cli_http_stream_read(cli_http_stream_t *stream, void *buffer, size_t length);
 /* Cancellation shuts down only this connection; it never cancels a host turn.

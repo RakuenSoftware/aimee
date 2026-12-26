@@ -3,6 +3,8 @@
 #endif
 #include "kb_vault_operator_status.h"
 #include "../kb_vault_protected_secret.h"
+#include "lib/endian_codec.h"
+#include "mono_time.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -46,43 +48,12 @@ typedef struct
    int mutation_owned;
 } service_connection_t;
 
-static void put_u16(unsigned char *out, uint16_t value)
-{
-   out[0] = (unsigned char)(value >> 8);
-   out[1] = (unsigned char)value;
-}
-
-static void put_u32(unsigned char *out, uint32_t value)
-{
-   out[0] = (unsigned char)(value >> 24);
-   out[1] = (unsigned char)(value >> 16);
-   out[2] = (unsigned char)(value >> 8);
-   out[3] = (unsigned char)value;
-}
-
-static void put_u64(unsigned char *out, uint64_t value)
-{
-   for (unsigned i = 0; i < 8; ++i)
-      out[i] = (unsigned char)(value >> (56u - i * 8u));
-}
-
-static uint16_t get_u16(const unsigned char *in)
-{
-   return (uint16_t)((uint16_t)in[0] << 8) | in[1];
-}
-
-static uint32_t get_u32(const unsigned char *in)
-{
-   return (uint32_t)in[0] << 24 | (uint32_t)in[1] << 16 | (uint32_t)in[2] << 8 | in[3];
-}
-
-static uint64_t get_u64(const unsigned char *in)
-{
-   uint64_t value = 0;
-   for (unsigned i = 0; i < 8; ++i)
-      value = value << 8 | in[i];
-   return value;
-}
+#define put_u16 aimee_put_be16
+#define put_u32 aimee_put_be32
+#define put_u64 aimee_put_be64
+#define get_u16 aimee_get_be16
+#define get_u32 aimee_get_be32
+#define get_u64 aimee_get_be64
 
 static int all_zero(const unsigned char *data, size_t len)
 {
@@ -102,10 +73,8 @@ static int contains_zero(const unsigned char *data, size_t len)
 
 static int64_t monotonic_ms(void)
 {
-   struct timespec now;
-   return clock_gettime(CLOCK_MONOTONIC, &now) == 0
-              ? (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000
-              : -1;
+   int64_t ms = 0;
+   return aimee_monotonic_ms_checked(&ms) == 0 ? ms : -1;
 }
 
 static int deadline_after(uint32_t timeout_ms, int64_t *deadline)

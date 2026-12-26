@@ -927,12 +927,16 @@ int handle_post_code_lessons_observe(const char *body, char *out_buf, int out_ca
    const char **nodes = calloc((size_t)(n > 0 ? n : 1), sizeof(*nodes));
    int cnt = 0;
    if (nodes)
-      for (int i = 0; i < n; i++)
+   {
+      cJSON *e = NULL;
+      cJSON_ArrayForEach(e, jn)
       {
-         cJSON *e = cJSON_GetArrayItem(jn, i);
+         if (cnt >= n)
+            break;
          if (cJSON_IsString(e) && e->valuestring[0])
             nodes[cnt++] = e->valuestring;
       }
+   }
    int64_t gen = kb_store_code_projection_visible_id(jp->valuestring);
    int recorded =
        lessons_session_observe(jp->valuestring, gen > 0 ? gen : 0, js->valuestring, nodes, cnt);

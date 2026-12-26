@@ -315,12 +315,13 @@ cJSON *kb_intel_bandit_sample_response(const char *body_json, int body_len)
       cJSON_Delete(body);
       return intel_bandit_replay_err("arms (non-empty array) is required");
    }
-   int total = cJSON_GetArraySize(arms);
    char arm_ids[KB_BANDIT_MAX_ARMS][KB_BANDIT_MAX_ARM_ID];
    int na = 0;
-   for (int i = 0; i < total && na < KB_BANDIT_MAX_ARMS; i++)
+   cJSON *a = NULL;
+   cJSON_ArrayForEach(a, arms)
    {
-      cJSON *a = cJSON_GetArrayItem(arms, i);
+      if (na >= KB_BANDIT_MAX_ARMS)
+         break;
       if (cJSON_IsString(a) && a->valuestring[0])
          snprintf(arm_ids[na++], KB_BANDIT_MAX_ARM_ID, "%s", a->valuestring);
    }

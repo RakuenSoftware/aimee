@@ -36,7 +36,6 @@ cJSON *agent_session_text_message(const char *role, const char *text);
  * Model renderers preserve the existing User-wire advisory shape. */
 cJSON *agent_session_control_message(const char *text);
 cJSON *agent_session_tool_evidence_message(const char *text);
-void agent_session_append_final_message(cJSON *messages, const char *content);
 void agent_session_append_final_instruction(cJSON *messages);
 void agent_session_append_final_retry_instruction(cJSON *messages, const char *attempted_action);
 void agent_session_append_degenerate_retry_instruction(cJSON *messages);

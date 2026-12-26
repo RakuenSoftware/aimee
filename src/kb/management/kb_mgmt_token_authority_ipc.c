@@ -2,8 +2,10 @@
 #define _GNU_SOURCE
 #endif
 #include "kb_mgmt_token_authority_ipc.h"
+#include "lib/endian_codec.h"
+#include "lib/hex_codec.h"
+#include "mono_time.h"
 
-#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <openssl/crypto.h>
@@ -41,12 +43,7 @@ static int valid_path(const char *path)
 
 static int lower_hex_exact(const char *text, size_t exact)
 {
-   if (!text || strnlen(text, exact + 1) != exact)
-      return 0;
-   for (size_t i = 0; i < exact; ++i)
-      if (!((text[i] >= '0' && text[i] <= '9') || (text[i] >= 'a' && text[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(text, exact);
 }
 
 static int valid_jwt(const char *jwt, size_t len)
@@ -68,10 +65,8 @@ static int valid_jwt(const char *jwt, size_t len)
 
 static int64_t monotonic_ms(void)
 {
-   struct timespec now;
-   return clock_gettime(CLOCK_MONOTONIC, &now) == 0
-              ? (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000
-              : -1;
+   int64_t ms = 0;
+   return aimee_monotonic_ms_checked(&ms) == 0 ? ms : -1;
 }
 
 static int wait_for(int fd, short events, int64_t deadline)
@@ -154,31 +149,10 @@ static int read_eof(int fd, int64_t deadline)
    }
 }
 
-static void put_u16(unsigned char out[2], uint16_t value)
-{
-   value = htons(value);
-   memcpy(out, &value, sizeof(value));
-}
-
-static void put_u32(unsigned char out[4], uint32_t value)
-{
-   value = htonl(value);
-   memcpy(out, &value, sizeof(value));
-}
-
-static uint16_t get_u16(const unsigned char in[2])
-{
-   uint16_t value;
-   memcpy(&value, in, sizeof(value));
-   return ntohs(value);
-}
-
-static uint32_t get_u32(const unsigned char in[4])
-{
-   uint32_t value;
-   memcpy(&value, in, sizeof(value));
-   return ntohl(value);
-}
+#define put_u16 aimee_put_be16
+#define put_u32 aimee_put_be32
+#define get_u16 aimee_get_be16
+#define get_u32 aimee_get_be32
 
 static int root_owned_parent_chain(const char *path)
 {
