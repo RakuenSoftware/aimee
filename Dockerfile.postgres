@@ -4,6 +4,8 @@ FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f1
 WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
 RUN go mod download
+COPY server-go/modules/module-runtime/fsx ./modules/module-runtime/fsx
+COPY server-go/modules/module-runtime/jsonx ./modules/module-runtime/jsonx
 COPY server-go/modules/postgres/storage ./modules/postgres/storage
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-postgres-storage ./modules/postgres/storage/cmd/aimee-postgres-storage
 
