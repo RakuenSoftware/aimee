@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessions } from '../SessionContext';
 import { apiFetch } from '../api/client';
 
@@ -44,8 +44,11 @@ export default function Memory() {
   }, [scope, view]);
   useEffect(() => { void load(); }, [load, reloadTick]);
 
-  const visible = rows.filter((row) => view === 'all' ||
-    (view === 'review' ? row.lifecycle === 'pending' || row.lifecycle === 'rejected' : row.lifecycle === view));
+  const visible = useMemo(
+    () => rows.filter((row) => view === 'all' ||
+      (view === 'review' ? row.lifecycle === 'pending' || row.lifecycle === 'rejected' : row.lifecycle === view)),
+    [rows, view],
+  );
 
   async function decide(row: MemoryRow, action: 'reject' | 'restore' | 'retire') {
     const reason = action === 'reject'
@@ -140,7 +143,15 @@ interface Proposal {
   state: string; proposer: string; reviewer?: string; decision_id?: string;
   draft?: ProposalDraft;
 }
-function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
+const ProposedMetadata = memo(function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
+  const baselineJson = useMemo(
+    () => (draft.native_required_jobs ? JSON.stringify(draft.native_required_jobs.baseline, null, 2) : ''),
+    [draft.native_required_jobs],
+  );
+  const inputsJson = useMemo(
+    () => (draft.native_inputs !== undefined ? JSON.stringify(draft.native_inputs, null, 2) : ''),
+    [draft.native_inputs],
+  );
   return <section aria-label="Proposed validity and processing">
     <h4>Proposed validity</h4>
     {draft.native_validity === undefined
@@ -161,14 +172,14 @@ function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
           <dt>Synthesis model</dt><dd><code>{draft.native_required_jobs.producer.synthesis_model}</code></dd>
           <dt>Embedding generation</dt><dd><code>{draft.native_required_jobs.producer.embedding_generation}</code></dd>
           <dt>Proposed baseline reference</dt>
-          <dd><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(draft.native_required_jobs.baseline, null, 2)}</pre></dd>
+          <dd><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{baselineJson}</pre></dd>
         </dl>}
     {draft.native_inputs !== undefined && <details>
       <summary>Proposed input versions ({draft.native_inputs.length})</summary>
-      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(draft.native_inputs, null, 2)}</pre>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{inputsJson}</pre>
     </details>}
   </section>;
-}
+});
 function sameVersion(a: RecordVersion | undefined, b: RecordVersion) {
   return a?.schema_version === b.schema_version && a.owner_id === b.owner_id &&
     a.record_id === b.record_id && a.record_revision === b.record_revision;

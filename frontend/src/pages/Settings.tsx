@@ -25,21 +25,22 @@ import { setDismissed as setSetupDismissed, requestOpenWizard } from "../setup/s
 
 type Val = boolean | number | string;
 
+const CATEGORY_RULES: [RegExp, string][] = [
+  [/^kb_pdf/, "Knowledge — PDF ingest"],
+  [/^(kb_curator|curator|synth|embed|extract|index)/, "Knowledge curation"],
+  [/^(kb_|typed_facts)/, "Knowledge base"],
+  [/^memory/, "Memory"],
+  [/^(ingress|gateway|tool_output|code_span|context|fold|compact)/, "Gateway & context"],
+  [/^(audit|governance|decision|guardrail)/, "Audit & governance"],
+  [/^(provider|openai|anthropic|model|delegate|agent|roundtable|default_persona|persona)/, "Providers & delegates"],
+  [/^(autonomous|max_iterations|reasoning|verify|autopilot|trigger)/, "Agent behavior"],
+  [/^(learning|intelligence|calibrat|bandit)/, "Learning & intelligence"],
+];
+
 // Group a key into a settings section. Heuristic prefix map + an "Other" catch-all;
 // the search box covers anything the grouping misses.
 function category(key: string): string {
-  const rules: [RegExp, string][] = [
-    [/^kb_pdf/, "Knowledge — PDF ingest"],
-    [/^(kb_|typed_facts)/, "Knowledge base"],
-    [/^memory/, "Memory"],
-    [/^(ingress|gateway|tool_output|code_span|context|fold|compact)/, "Gateway & context"],
-    [/^(audit|governance|decision|guardrail)/, "Audit & governance"],
-    [/^(provider|openai|anthropic|model|delegate|agent|roundtable|default_persona|persona)/, "Providers & delegates"],
-    [/^(autonomous|max_iterations|reasoning|verify|autopilot|trigger)/, "Agent behavior"],
-    [/^(learning|intelligence|calibrat|bandit)/, "Learning & intelligence"],
-    [/^(kb_curator|curator|synth|embed|extract|index)/, "Knowledge curation"],
-  ];
-  for (const [re, name] of rules) if (re.test(key)) return name;
+  for (const [re, name] of CATEGORY_RULES) if (re.test(key)) return name;
   return "Other";
 }
 

@@ -142,8 +142,8 @@ export default function Models() {
             cfg={m}
             stats={stats[m.name]}
             probe={probes[m.name]}
-            onProbe={() => probe(m.name)}
-            onEdit={() => setEditing(m)}
+            onProbe={probe}
+            onEdit={setEditing}
           />
         ))}
       </div>

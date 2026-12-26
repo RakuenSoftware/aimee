@@ -16,12 +16,15 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [workflowChanged, setWorkflowChanged] = useState(false);
   const workflowUpdatedAtRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const reqIdRef = useRef(0);
 
   const workflowChannel = ((activeSession?.workflowChannel ?? '').trim()
     || (activeSession?.name ?? '').trim()
     || 'general');
 
   const refreshWorkflow = useCallback(async () => {
+    abortRef.current?.abort();
     const channel = workflowChannel.trim();
     if (!channel) {
       setWorkflowInfo(null);
@@ -31,9 +34,15 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
       return;
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++reqIdRef.current;
     setWorkflowLoading(true);
     try {
-      const resp = await fetch(`/api/sessions/workflows/channel/${encodeURIComponent(channel)}`);
+      const resp = await fetch(`/api/sessions/workflows/channel/${encodeURIComponent(channel)}`, {
+        signal: controller.signal,
+      });
+      if (reqId !== reqIdRef.current) return;
       if (resp.status === 404 || resp.status === 502 || resp.status === 503 || resp.status === 504) {
         setWorkflowInfo(null);
         setWorkflowError(null);
@@ -42,6 +51,7 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
       }
       if (!resp.ok) {
         const text = await resp.text();
+        if (reqId !== reqIdRef.current) return;
         let msg = `Workflow state unavailable (${resp.status})`;
         try {
           const parsed = JSON.parse(text) as { error?: string };
@@ -52,6 +62,7 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
         return;
       }
       const data = await resp.json() as WorkflowSessionInfo & { error?: string };
+      if (reqId !== reqIdRef.current) return;
       if (data.error) {
         if (data.error.includes('not found')) {
           setWorkflowInfo(null);
@@ -71,16 +82,22 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
       setWorkflowInfo(data);
       setWorkflowError(null);
     } catch {
+      if (controller.signal.aborted || reqId !== reqIdRef.current) return;
       setWorkflowInfo(null);
       setWorkflowError(null);
       workflowUpdatedAtRef.current = null;
     } finally {
-      setWorkflowLoading(false);
+      if (reqId === reqIdRef.current) setWorkflowLoading(false);
     }
   }, [workflowChannel]);
 
   useEffect(() => {
-    if (enabled) void refreshWorkflow();
+    if (!enabled) return;
+    const timer = window.setTimeout(() => { void refreshWorkflow(); }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      abortRef.current?.abort();
+    };
   }, [enabled, refreshWorkflow]);
 
   useEffect(() => {

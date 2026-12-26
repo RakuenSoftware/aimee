@@ -49,20 +49,24 @@ export function renderMd(text: string): string {
     }
   };
 
+  const renderCodeBlock = (lang: string, linesBuf: string[]): string => {
+    const langAttr = lang ? ` class="language-${escHtml(lang)}"` : '';
+    const codeContent = linesBuf.map(l => escHtml(l)).join('\n');
+    return (
+      `<div style="margin:8px 0;border-radius:6px;overflow:hidden;border:1px solid var(--sg-text)">` +
+      `<div style="background:var(--sg-text);padding:4px 10px;font-size:11px;color:var(--sg-text-secondary);display:flex;justify-content:space-between">` +
+      `<span>${lang ? escHtml(lang) : 'code'}</span></div>` +
+      `<pre style="margin:0;padding:10px 12px;background:var(--sg-text);overflow-x:auto;font-size:13px;line-height:1.4">` +
+      `<code${langAttr} style="font-family:monospace">${codeContent}</code></pre></div>`
+    );
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
 
     if (inCode) {
       if (/^(`{3,}|~{3,})\s*$/.test(raw)) {
-        const langAttr = codeLang ? ` class="language-${escHtml(codeLang)}"` : '';
-        const codeContent = codeLines.map(l => escHtml(l)).join('\n');
-        out.push(
-          `<div style="margin:8px 0;border-radius:6px;overflow:hidden;border:1px solid var(--sg-text)">` +
-          `<div style="background:var(--sg-text);padding:4px 10px;font-size:11px;color:var(--sg-text-secondary);display:flex;justify-content:space-between">` +
-          `<span>${codeLang ? escHtml(codeLang) : 'code'}</span></div>` +
-          `<pre style="margin:0;padding:10px 12px;background:var(--sg-text);overflow-x:auto;font-size:13px;line-height:1.4">` +
-          `<code${langAttr} style="font-family:monospace">${codeContent}</code></pre></div>`
-        );
+        out.push(renderCodeBlock(codeLang, codeLines));
         inCode = false;
         codeLang = '';
         codeLines = [];
@@ -104,7 +108,7 @@ export function renderMd(text: string): string {
 
     const ulMatch = line.match(/^[-*+]\s+(.+)/);
     if (ulMatch) {
-      flushList();
+      if (inOrderedList) flushList();
       if (!inList) inList = true;
       listItems.push(renderInline(ulMatch[1]));
       const nextRaw = lines[i + 1];
@@ -114,6 +118,7 @@ export function renderMd(text: string): string {
 
     const olMatch = line.match(/^\d+\.\s+(.+)/);
     if (olMatch) {
+      if (inList) flushList();
       if (!inOrderedList) inOrderedList = true;
       listItems.push(renderInline(olMatch[1]));
       const nextRaw = lines[i + 1];
@@ -132,15 +137,7 @@ export function renderMd(text: string): string {
   }
 
   if (inCode && codeLines.length > 0) {
-    const codeContent = codeLines.map(l => escHtml(l)).join('\n');
-    const langAttr = codeLang ? ` class="language-${escHtml(codeLang)}"` : '';
-    out.push(
-      `<div style="margin:8px 0;border-radius:6px;overflow:hidden;border:1px solid var(--sg-text)">` +
-      `<div style="background:var(--sg-text);padding:4px 10px;font-size:11px;color:var(--sg-text-secondary)">` +
-      `<span>${codeLang ? escHtml(codeLang) : 'code'}</span></div>` +
-      `<pre style="margin:0;padding:10px 12px;background:var(--sg-text);overflow-x:auto;font-size:13px;line-height:1.4">` +
-      `<code${langAttr} style="font-family:monospace">${codeContent}</code></pre></div>`
-    );
+    out.push(renderCodeBlock(codeLang, codeLines));
   }
 
   flushList();

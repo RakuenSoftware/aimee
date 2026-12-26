@@ -151,7 +151,14 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
   const [codeBack, setCodeBack] = useState('');
   const [polling, setPolling] = useState(false);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const pollGen = useRef(0);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      pollGen.current++;
+    };
+  }, []);
 
   const apiSpec = API_SPECS.find((s) => s.kind === selected);
   const subSpec = SUB_SPECS.find((s) => s.kind === selected);
@@ -175,6 +182,7 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
     setPrimaryOnly(spec.vendor === 'claude');
   };
   const reset = () => {
+    pollGen.current++;
     setSelected(null); setError(''); setOauth(null); setCodeBack('');
     setBusy(false); setPolling(false);
   };
@@ -237,15 +245,16 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
   }, [delegate, primaryOnly]);
 
   const runPoll = useCallback(async (vendor: string, session: string, provider: string) => {
+    const gen = ++pollGen.current;
     setPolling(true);
-    for (let i = 0; i < 120 && alive.current; i++) {
+    for (let i = 0; i < 120 && alive.current && pollGen.current === gen; i++) {
       const state = await pollOnce(vendor, session);
-      if (!alive.current) return;
+      if (!alive.current || pollGen.current !== gen) return;
       if (state === 'authenticated') { setPolling(false); await onConfigured(provider); return; }
       if (state === 'failed') { setPolling(false); return; }
       await new Promise((res) => setTimeout(res, 3000));
     }
-    if (alive.current) { setPolling(false); setError('Timed out waiting for sign-in.'); }
+    if (alive.current && pollGen.current === gen) { setPolling(false); setError('Timed out waiting for sign-in.'); }
   }, [pollOnce, onConfigured]);
 
   const startSub = async () => {
