@@ -155,9 +155,11 @@ func (e *ringOTLPExporter) Run(ctx context.Context, r ringTelemetryReader, repor
 			}
 			report(fmt.Errorf("export: %w", err))
 			backoff = min(max(2*backoff, 100*time.Millisecond), 5*time.Second)
+			timer := time.NewTimer(backoff)
 			select {
 			case <-ctx.Done():
-			case <-time.After(backoff):
+				timer.Stop()
+			case <-timer.C:
 			}
 			continue
 		}

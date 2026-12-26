@@ -58,6 +58,8 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
+			backoff := restartDelay
+			maxBackoff := max(restartDelay*30, 30*time.Second)
 			for ctx.Err() == nil {
 				for ctx.Err() == nil {
 					info, err := os.Stat(cfg.Socket)
@@ -72,14 +74,20 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 					return
 				}
 				log.Printf("%s starting %s", label, mod.ID)
+				started := time.Now()
 				err := runChild(ctx, mod.Executable, cfg.Socket, cfg.EnvOverrides)
 				if ctx.Err() != nil {
 					return
 				}
-				log.Printf("%s module %s exited (%v); restarting", label, mod.ID, err)
-				if !delay(ctx, restartDelay) {
+				uptime := time.Since(started)
+				if uptime >= 30*time.Second {
+					backoff = restartDelay
+				}
+				log.Printf("%s module %s exited after %s (%v); restarting in %s", label, mod.ID, uptime.Truncate(time.Millisecond), err, backoff)
+				if !delay(ctx, backoff) {
 					return
 				}
+				backoff = min(backoff*2, maxBackoff)
 			}
 		}()
 	}

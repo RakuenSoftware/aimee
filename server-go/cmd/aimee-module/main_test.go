@@ -11,7 +11,12 @@ import (
 
 	memorycontract "github.com/RakuenSoftware/aimee/server-go/memory"
 	configowner "github.com/RakuenSoftware/aimee-module-config/server-go/modules/config"
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
+
+func moduleConfig(executable string) (ring.ModuleProcessConfig, bool) {
+	return moduleConfigRuntime(nil, executable, "")
+}
 
 func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 	t.Parallel()

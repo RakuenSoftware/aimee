@@ -3989,7 +3989,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_COMMAND"
       ],
-      "sha256": "8cefc39d425e2a6e0a51147bb8f6063953d6235a79b940dad1bf9dc8a881ba9a",
+      "sha256": "07fb063fa8186086a702d8958638ba0de22546d8c30323483197433be1c3b86b",
       "reason": "Host Vault intake converts freeform ordinary memory command data before its first bus frame. Native memory admission, source/projection proofs, scope authority and response ownership remain with the selected Native owner; signed internal source operations are excluded. The screen DTO reports host redaction when the selected owner permits only the already protected text; it grants no custody capability. Native memory-query arguments are protected before the selected owner constructs their source-bearing result and receipt; signed downstream projection/source operations remain excluded.",
       "evidence": [
         "src/tests/test_vault_content_privacy.c"

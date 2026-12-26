@@ -12,6 +12,13 @@ import (
 )
 
 func ceiling(n int64) *int64 { return &n }
+
+func legacyRawScanLimit(n int64) *int64 {
+	if n <= 0 {
+		return nil
+	}
+	return &n
+}
 func testContract(now time.Time) explorationContract {
 	return explorationContract{ID: "host-issued", Revision: 1, Binding: explorationBinding{Principal: "alice", Session: "session", Task: "task", Project: "project", WorktreeGeneration: "worktree-v1", IndexGeneration: "index-v1", MemoryOwner: "owner-1"}, PlanDigest: "plan", SourceVersionsDigest: "sources", QueryClass: "symbol", CoverageComplete: true, ConfidenceProvenance: "held-out", CalibrationReceipt: "measurement", SupportedClasses: []string{"raw_scan", "file_read", "graph_expand"}, Created: now.Add(-time.Second), Expires: now.Add(time.Hour), Limits: explorationLimits{Enabled: true, RawScans: ceiling(2)}, Tier: "enforce"}
 }

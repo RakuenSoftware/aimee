@@ -20,7 +20,9 @@
   ],
   "go_sources": [
     "server-go/modules/module-runtime/busclient/busclient.go",
+    "server-go/modules/module-runtime/fsx/fsx.go",
     "server-go/modules/module-runtime/identity/identity.go",
+    "server-go/modules/module-runtime/jsonx/jsonx.go",
     "server-go/modules/module-runtime/supervisor/child_unix.go",
     "server-go/modules/module-runtime/supervisor/child_windows.go",
     "server-go/modules/module-runtime/supervisor/runner.go",
@@ -28,7 +30,9 @@
     "server-go/modules/module-runtime/wire/fields.go"
   ],
   "go_tests": [
+    "server-go/modules/module-runtime/fsx/fsx_test.go",
     "server-go/modules/module-runtime/identity/identity_test.go",
+    "server-go/modules/module-runtime/jsonx/jsonx_test.go",
     "server-go/modules/module-runtime/supervisor/supervisor_test.go"
   ]
 }

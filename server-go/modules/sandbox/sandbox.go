@@ -28,6 +28,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"strings"
 	"sync"
 )
@@ -372,22 +374,7 @@ func (s *Store) Record(gitRoot string, pkgs []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(s.path), storeName+".tmp.*")
-	if err != nil {
-		return 0, err
-	}
-	tempName := temp.Name()
-	if _, err := temp.Write(encoded); err != nil {
-		temp.Close()
-		os.Remove(tempName)
-		return 0, err
-	}
-	if err := temp.Close(); err != nil {
-		os.Remove(tempName)
-		return 0, err
-	}
-	if err := os.Rename(tempName, s.path); err != nil {
-		os.Remove(tempName)
+	if err := fsx.WriteFileAtomic(s.path, encoded, 0, storeName+".tmp.*", false); err != nil {
 		return 0, err
 	}
 	return added, nil

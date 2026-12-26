@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -257,24 +258,7 @@ func (r *Registry) writeCustomFile(file customBlockFile) error {
 		return err
 	}
 	path := filepath.Join(r.dir, "blocks.yaml")
-	tmp, err := os.CreateTemp(r.dir, ".blocks.*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := writeAndSync(tmp, content); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return fsx.WriteFileAtomic(path, content, 0o600, ".blocks.*.tmp", false)
 }
 
 func (d Definition) ValidateCatalog(catalog map[string]BlockDefinition) error {

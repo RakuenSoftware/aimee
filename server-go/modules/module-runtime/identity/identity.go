@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -68,9 +69,7 @@ func Read(home string) (Identity, error) {
 	if err != nil {
 		return result, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || !result.valid() {
+	if jsonx.DecodeStrict(data, &result) != nil || !result.valid() {
 		return Identity{}, errors.New("invalid instance identity record")
 	}
 	canonical, err := json.Marshal(result)
@@ -200,9 +199,7 @@ func NewRoleHandler(home, expectedRole string, stageID uint32, mismatchMessage s
 		var request struct {
 			Operation string `json:"operation"`
 		}
-		decoder := json.NewDecoder(bytes.NewReader(frame))
-		decoder.DisallowUnknownFields()
-		if invocation.StageID != stageID || decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.Operation != "identity" {
+		if invocation.StageID != stageID || jsonx.DecodeStrict(frame, &request) != nil || request.Operation != "identity" {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		reply, err := json.Marshal(instance)

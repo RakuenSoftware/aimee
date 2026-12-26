@@ -22,24 +22,24 @@ type HTTPRunner struct {
 	client   *http.Client
 }
 
+func newUnixHTTPClient(unixSocket string, timeout time.Duration) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if unixSocket != "" {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", unixSocket)
+		}
+	}
+	return &http.Client{Transport: transport, Timeout: timeout}
+}
+
 func NewHTTPRunner(cfg HTTPRunnerConfig) (*HTTPRunner, error) {
 	if cfg.Endpoint == "" {
 		return nil, errors.New("runner endpoint is required")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if cfg.UnixSocket != "" {
-		socket := cfg.UnixSocket
-		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-		}
-	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 30 * time.Minute
 	}
-	return &HTTPRunner{endpoint: cfg.Endpoint, client: &http.Client{
-		Transport: transport,
-		Timeout:   cfg.Timeout,
-	}}, nil
+	return &HTTPRunner{endpoint: cfg.Endpoint, client: newUnixHTTPClient(cfg.UnixSocket, cfg.Timeout)}, nil
 }
 
 func (r *HTTPRunner) Run(ctx context.Context, request StepRequest) (StepResult, error) {

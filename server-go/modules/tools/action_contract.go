@@ -1,10 +1,9 @@
 package tools
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -28,9 +27,7 @@ func handleActionResource(invocation ring.ModuleInvocation, raw []byte) ([]byte,
 		Destination   string          `json:"destination,omitempty"`
 		PayloadDigest string          `json:"payload_sha256,omitempty"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(args))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
+	if jsonx.DecodeStrict(args, &req) != nil {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	var resource any

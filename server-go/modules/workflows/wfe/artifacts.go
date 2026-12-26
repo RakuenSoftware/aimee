@@ -11,8 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"syscall"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
@@ -105,7 +105,7 @@ func (s *ArtifactStore) PutProposal(workItemID string, content []byte) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close proposal: %w", err)
 	}
-	return syncDir(filepath.Dir(path))
+	return fsx.SyncDir(filepath.Dir(path))
 }
 
 func (s *ArtifactStore) ImportProposal(workItemID, sourcePath string) error {
@@ -261,27 +261,10 @@ func (s *ArtifactStore) replace(workItemID, name string, content []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create work-item artifact directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, "."+name+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temporary artifact: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("set artifact permissions: %w", err)
-	}
-	if err := writeAndSync(tmp, content); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temporary artifact: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary artifact: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := fsx.WriteFileAtomic(path, content, 0o600, "."+name+".*.tmp", true); err != nil {
 		return fmt.Errorf("publish artifact: %w", err)
 	}
-	return syncDir(dir)
+	return nil
 }
 
 func writeAndSync(w *os.File, content []byte) error {
@@ -289,23 +272,4 @@ func writeAndSync(w *os.File, content []byte) error {
 		return err
 	}
 	return w.Sync()
-}
-
-func syncDir(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open artifact directory: %w", err)
-	}
-	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		// Some durable appliance filesystems (including SmoothFS) make file
-		// fsync durable but reject fsync on directory descriptors with EINVAL or
-		// ENOTSUP. The rename/write has already succeeded; treat only those
-		// explicit "operation unsupported" results as the portable fallback.
-		if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) {
-			return nil
-		}
-		return fmt.Errorf("sync artifact directory: %w", err)
-	}
-	return nil
 }

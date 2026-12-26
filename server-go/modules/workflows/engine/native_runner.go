@@ -198,10 +198,19 @@ func (r *NativeRunner) custom(ctx context.Context, req StepRequest, block wfe.Bl
 	}
 	if block.Executor == "command" {
 		// A custom process owns its explicit text stdin boundary.
-		prompt := block.Prompt + "\n\nORIGINAL REQUEST:\n" + req.Proposal
+		var promptBuf strings.Builder
+		promptBuf.WriteString(block.Prompt)
+		promptBuf.WriteString("\n\nORIGINAL REQUEST:\n")
+		promptBuf.WriteString(req.Proposal)
 		for name, input := range req.Inputs {
-			prompt += "\n\nINPUT " + name + " (" + input.Type + "):\n" + string(input.Content)
+			promptBuf.WriteString("\n\nINPUT ")
+			promptBuf.WriteString(name)
+			promptBuf.WriteString(" (")
+			promptBuf.WriteString(input.Type)
+			promptBuf.WriteString("):\n")
+			promptBuf.Write(input.Content)
 		}
+		prompt := promptBuf.String()
 		if len(block.Command) == 0 {
 			return StepResult{}, errors.New("custom command has no argv")
 		}

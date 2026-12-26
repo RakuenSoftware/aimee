@@ -1,13 +1,12 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
 	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 func (s *Server) configGet(w http.ResponseWriter, _ *http.Request) {
@@ -41,14 +40,16 @@ func (s *Server) configSet(w http.ResponseWriter, r *http.Request) {
 		Value           any    `json:"value"`
 		PreviousVersion string `json:"previous_version,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || request.Key == "" {
-		writeError(w, http.StatusBadRequest, errors.New("expected key and value"))
+	if err := jsonx.DecodeStrictReader(r.Body, &request); err != nil {
+		if errors.Is(err, jsonx.ErrTrailingData) {
+			writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
+		} else {
+			writeError(w, http.StatusBadRequest, errors.New("expected key and value"))
+		}
 		return
 	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, errors.New("request must contain one JSON value"))
+	if request.Key == "" {
+		writeError(w, http.StatusBadRequest, errors.New("expected key and value"))
 		return
 	}
 	if request.Key == "trigger_rules" && request.PreviousVersion == "" {

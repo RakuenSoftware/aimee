@@ -13,6 +13,13 @@ import (
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
+func NewDefaultHandler() (ring.ModuleHandler, error) {
+	if len(os.Args) != 2 {
+		return nil, errors.New("module bus socket required")
+	}
+	return NewProcessHandler(context.Background(), os.Args[1], os.Getenv("AIMEE_HOME"))
+}
+
 func NewProcessHandler(ctx context.Context, socket, home string) (ring.ModuleHandler, error) {
 	store, err := NewStore(home)
 	if err != nil {
@@ -35,14 +42,9 @@ func NewProcessHandler(ctx context.Context, socket, home string) (ring.ModuleHan
 		cleanup()
 		return nil, err
 	}
+	context.AfterFunc(ctx, cleanup)
 	manager := NewManager(store, vaultresource.VaultResources{Home: home})
 	manager.SetEgress(transport)
 	manager.SetConfig(config)
 	return manager.Handle, nil
-}
-func NewDefaultHandler() (ring.ModuleHandler, error) {
-	if len(os.Args) != 2 {
-		return nil, errors.New("module bus socket required")
-	}
-	return NewProcessHandler(context.Background(), os.Args[1], os.Getenv("AIMEE_HOME"))
 }

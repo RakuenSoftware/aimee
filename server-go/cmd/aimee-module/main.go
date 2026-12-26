@@ -46,10 +46,6 @@ import (
 
 var errUsage = errors.New("usage: aimee-module-NAME DAEMON_MODULE_BUS_SOCKET")
 
-func moduleConfig(executable string) (ring.ModuleProcessConfig, bool) {
-	return moduleConfigRuntime(nil, executable, "")
-}
-
 func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string) (ring.ModuleProcessConfig, bool) {
 	name := strings.TrimPrefix(filepath.Base(executable), "aimee-module-")
 	config := ring.ModuleProcessConfig{PrincipalClass: 1}

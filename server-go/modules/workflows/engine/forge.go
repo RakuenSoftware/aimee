@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os/exec"
 	"strconv"
@@ -129,13 +128,8 @@ func NewHTTPForge(cfg HTTPForgeConfig) (*HTTPForge, error) {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 2 * time.Minute
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	socket := cfg.UnixSocket
-	transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}
 	return &HTTPForge{baseURL: strings.TrimRight(cfg.BaseURL, "/"), bearer: cfg.Bearer,
-		client: &http.Client{Transport: transport, Timeout: cfg.Timeout}}, nil
+		client: newUnixHTTPClient(cfg.UnixSocket, cfg.Timeout)}, nil
 }
 
 func (f *HTTPForge) Open(ctx context.Context, repo, workdir, head, base string, spec PullRequestSpec) (PullRequest, error) {
@@ -241,7 +235,7 @@ func (f *HTTPForge) execute(ctx context.Context, input, output any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(resp.Body)
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("forge resource %s: %s", strconv.Itoa(resp.StatusCode), safeDiagnostic(string(data)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(output); err != nil {

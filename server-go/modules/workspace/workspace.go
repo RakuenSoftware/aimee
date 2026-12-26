@@ -249,9 +249,12 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 	switch op {
 	case RunnerOpRegister:
 		if isRunnerChannel(value) {
+			if channelWasClosed(value) {
+				return []byte("runner channel closed"), ring.ModuleStatusCapabilityAbsent
+			}
 			point := channelFor(value)
 			if point == nil {
-				return []byte("runner channel closed or table full"), ring.ModuleStatusInvalidRequest
+				return []byte("runner channel table full"), ring.ModuleStatusInvalidRequest
 			}
 			point.markServing()
 		} else if !runnerRegister(value) {

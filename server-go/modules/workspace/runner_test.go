@@ -163,3 +163,15 @@ func TestRunnerRejectsInvalidEnvelopeAndHonorsCancellationPrecedence(t *testing.
 		t.Fatalf("expired status = %d", status)
 	}
 }
+
+func TestRunnerRegisterClosedChannelReturnsCapabilityAbsent(t *testing.T) {
+	reset()
+	const ch = "runner:0123456789abcdef0123456789abcdef"
+	call(t, RunnerOpRegister, ch)
+	call(t, RunnerOpUnregister, ch)
+
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpRegister, ch)); status != ring.ModuleStatusCapabilityAbsent {
+		t.Fatalf("closed-channel register status = %d, want %d", status, ring.ModuleStatusCapabilityAbsent)
+	}
+}
