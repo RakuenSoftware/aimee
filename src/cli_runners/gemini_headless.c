@@ -13,6 +13,7 @@
 
 #include "aimee.h"
 #include "cJSON.h"
+#include "lib/hash_fnv1a.h"
 #include "log.h"
 #include "platform_path.h"
 #include "vault_service.h"
@@ -93,21 +94,15 @@ static uint64_t gemini_mono_ms(void)
 
 static uint64_t gemini_fnv1a(const char *s)
 {
-   uint64_t h = 14695981039346656037ULL;
    if (!s)
-      return h;
+      return AIMEE_FNV1A_64_OFFSET;
    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
       s++;
    size_t len = strlen(s);
    while (len > 0 &&
           (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
       len--;
-   for (size_t i = 0; i < len; i++)
-   {
-      h ^= (unsigned char)s[i];
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64(s, len);
 }
 
 static int gemini_safe_session_id(const char *sid)

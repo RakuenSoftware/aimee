@@ -1208,9 +1208,10 @@ int aimee_ir_tool_paths_valid(const aimee_request_t *request, const cJSON *paths
          return 0;
       const aimee_tool_t *tools = request->tools;
       int count = request->n_tools;
-      for (int i = 0; i < depth; i++)
+      int i = 0;
+      const cJSON *index = NULL;
+      cJSON_ArrayForEach(index, path)
       {
-         const cJSON *index = cJSON_GetArrayItem(path, i);
          if (!tools || !cJSON_IsNumber(index) || index->valuedouble < 0 ||
              index->valuedouble >= count || index->valuedouble != index->valueint)
             return 0;
@@ -1219,14 +1220,17 @@ int aimee_ir_tool_paths_valid(const aimee_request_t *request, const cJSON *paths
             return 0;
          tools = tool->children;
          count = tool->n_children;
+         i++;
       }
       if (previous)
       {
-         int n = cJSON_GetArraySize(previous), different = 0;
-         for (int i = 0; i < n && i < depth; i++)
+         int different = 0;
+         const cJSON *p_el = previous->child;
+         const cJSON *c_el = path->child;
+         for (; p_el && c_el; p_el = p_el->next, c_el = c_el->next)
          {
-            int left = cJSON_GetArrayItem(previous, i)->valueint;
-            int right = cJSON_GetArrayItem(path, i)->valueint;
+            int left = p_el->valueint;
+            int right = c_el->valueint;
             if (left < right)
                return 0;
             if (left > right)
@@ -1279,14 +1283,15 @@ int aimee_ir_remove_tool_paths(aimee_request_t *request, const cJSON *paths)
    {
       aimee_tool_t *tools = request->tools;
       int *count = &request->n_tools;
-      int depth = cJSON_GetArraySize(path);
-      for (int i = 0; i < depth - 1; i++)
+      const cJSON *el = path->child;
+      while (el && el->next)
       {
-         aimee_tool_t *parent = &tools[cJSON_GetArrayItem(path, i)->valueint];
+         aimee_tool_t *parent = &tools[el->valueint];
          tools = parent->children;
          count = &parent->n_children;
+         el = el->next;
       }
-      int index = cJSON_GetArrayItem(path, depth - 1)->valueint;
+      int index = el->valueint;
       relax_removed_tool_choice(request, &tools[index]);
       aimee_tool_free(&tools[index]);
       memmove(&tools[index], &tools[index + 1], (size_t)(*count - index - 1) * sizeof *tools);

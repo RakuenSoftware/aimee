@@ -189,6 +189,28 @@ static void *sse_keepalive_main(void *arg)
    return NULL;
 }
 
+static int sse_keepalive_start(pthread_t *tid, sse_live_ctx_t *live)
+{
+   pthread_attr_t attr;
+   pthread_attr_t *ap = NULL;
+   int attr_ok = pthread_attr_init(&attr) == 0;
+   if (attr_ok && pthread_attr_setstacksize(&attr, (size_t)256 * 1024) == 0)
+      ap = &attr;
+   int started = pthread_create(tid, ap, sse_keepalive_main, live) == 0;
+   if (attr_ok)
+      pthread_attr_destroy(&attr);
+   return started;
+}
+
+static void sse_keepalive_stop(pthread_t tid, sse_live_ctx_t *live)
+{
+   pthread_mutex_lock(&live->mu);
+   live->stop = 1;
+   pthread_cond_signal(&live->cv);
+   pthread_mutex_unlock(&live->mu);
+   pthread_join(tid, NULL);
+}
+
 /* Keep long provider generations alive without changing the typed SSE event
  * stream. The same owner serves Responses and Anthropic Messages. */
 void server_http_sse_live_run(int fd, const char *body, server_http_responses_stream_fn handler)
@@ -197,16 +219,10 @@ void server_http_sse_live_run(int fd, const char *body, server_http_responses_st
    pthread_mutex_init(&live.mu, NULL);
    pthread_cond_init(&live.cv, NULL);
    pthread_t keepalive;
-   int started = pthread_create(&keepalive, NULL, sse_keepalive_main, &live) == 0;
+   int started = sse_keepalive_start(&keepalive, &live);
    handler(body ? body : "", sse_event_emit, &live);
    if (started)
-   {
-      pthread_mutex_lock(&live.mu);
-      live.stop = 1;
-      pthread_cond_signal(&live.cv);
-      pthread_mutex_unlock(&live.mu);
-      pthread_join(keepalive, NULL);
-   }
+      sse_keepalive_stop(keepalive, &live);
    pthread_cond_destroy(&live.cv);
    pthread_mutex_destroy(&live.mu);
 }
@@ -232,16 +248,10 @@ void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_
    pthread_mutex_init(&live.mu, NULL);
    pthread_cond_init(&live.cv, NULL);
    pthread_t keepalive;
-   int started = pthread_create(&keepalive, NULL, sse_keepalive_main, &live) == 0;
+   int started = sse_keepalive_start(&keepalive, &live);
    handler(body ? body : "", sse_chat_emit, &live);
    if (started)
-   {
-      pthread_mutex_lock(&live.mu);
-      live.stop = 1;
-      pthread_cond_signal(&live.cv);
-      pthread_mutex_unlock(&live.mu);
-      pthread_join(keepalive, NULL);
-   }
+      sse_keepalive_stop(keepalive, &live);
    pthread_cond_destroy(&live.cv);
    pthread_mutex_destroy(&live.mu);
 }

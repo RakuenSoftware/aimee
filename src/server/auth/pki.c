@@ -7,6 +7,7 @@
 #include "vault_principal.h"
 #include "config.h"
 #include "aimee.h"
+#include "lib/hash_fnv1a.h"
 #include "log.h"
 #include <ouroboros/connection/pki.h>
 
@@ -381,10 +382,7 @@ int pki_mtls_note_presentation(const char *serial, long now)
 {
    if (!serial || !serial[0])
       return db1_pki_note_presentation(serial, now);
-   uint32_t h = 2166136261u;
-   for (const char *p = serial; *p; p++)
-      h = (h ^ (unsigned char)*p) * 16777619u;
-   size_t slot = h % PRESENTATION_NOTE_SLOTS;
+   size_t slot = aimee_fnv1a_32_str(serial) % PRESENTATION_NOTE_SLOTS;
    pthread_mutex_lock(&g_presented_mu);
    int recent = strcmp(g_presented[slot].serial, serial) == 0 &&
                 now - g_presented[slot].noted_at < PRESENTATION_NOTE_WINDOW_SECS &&

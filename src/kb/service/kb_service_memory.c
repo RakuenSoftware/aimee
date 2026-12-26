@@ -55,9 +55,13 @@ int kb_handle_evidence_emit_retrieval_event(int fd, cJSON *req)
       cJSON_Delete(plan);
       return kb_send_error(fd, "out of memory");
    }
-   for (int i = 0; i < n; i++)
+   int i = 0;
+   const cJSON *id_el = NULL;
+   cJSON_ArrayForEach(id_el, ids_j)
    {
-      if (!jo_read_i64_exact(cJSON_GetArrayItem(ids_j, i), &ids[i]))
+      if (i >= n)
+         break;
+      if (!jo_read_i64_exact(id_el, &ids[i++]))
       {
          free(ids);
          cJSON_Delete(plan);
@@ -110,11 +114,11 @@ int kb_handle_evidence_merge_retrieval_event(int fd, cJSON *req)
          free(versions);
          return kb_send_error(fd, "out of memory");
       }
-      for (int i = 0; i < n; i++)
+      const cJSON *e = NULL;
+      cJSON_ArrayForEach(e, refs_j)
       {
-         cJSON *e = cJSON_GetArrayItem(refs_j, i);
-         if (!e)
-            continue;
+         if (m >= n)
+            break;
          cJSON *t = cJSON_GetObjectItemCaseSensitive(e, "type");
          cJSON *r = cJSON_GetObjectItemCaseSensitive(e, "ref");
          cJSON *v = cJSON_GetObjectItemCaseSensitive(e, "v");
@@ -249,112 +253,115 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
        * (memories.updated_at at emit). Absent on legacy events (pre emit-capture);
        * then turn_version is "" and drift is simply not reported. */
       cJSON *items = ev ? cJSON_GetObjectItemCaseSensitive(ev, "surfaced_items") : NULL;
-      int n = cJSON_IsArray(ids) ? cJSON_GetArraySize(ids) : 0;
-      for (int i = 0; sources && i < n; i++)
-      {
-         cJSON *e = cJSON_GetArrayItem(ids, i);
-         int64_t id;
-         if (!jo_read_i64_exact(e, &id))
+      const cJSON *e = NULL;
+      if (sources && cJSON_IsArray(ids))
+         cJSON_ArrayForEach(e, ids)
          {
-            cJSON *unknown = cJSON_CreateObject();
-            cJSON_AddStringToObject(unknown, "identity_state", "unavailable");
-            cJSON_AddStringToObject(unknown, "reason",
-                                    "stored source identity is not an exact integer");
-            cJSON_AddBoolToObject(unknown, "present", 0);
-            cJSON_AddBoolToObject(unknown, "error", 1);
-            cJSON_AddItemToArray(sources, unknown);
-            continue;
-         }
-         if (id <= 0)
-            continue;
-         cJSON *record_args = cJSON_CreateObject(), *record_reply = NULL;
-         cJSON_AddStringToObject(record_args, "operation", "record");
-         cJSON_AddItemToObject(record_args, "id", jo_i64_value_exact(id));
-         cJSON_AddBoolToObject(record_args, "include_version", 1);
-         int fetched =
-             aimee_module_commands_dispatch_internal("memory.runtime", record_args, &record_reply);
-         cJSON_Delete(record_args);
-         const cJSON *record = cJSON_GetObjectItemCaseSensitive(record_reply, "memory");
-         int found = fetched == 1 && strcmp(jo_cstr(record_reply, "status"), "ok") == 0 &&
-                             cJSON_IsObject(record)
-                         ? 1
-                     : fetched == 1 && strcmp(jo_cstr(record_reply, "kind"), "not_found") == 0 ? 0
-                                                                                               : -1;
-         if (found != 1)
-            record = NULL;
-         const char *kind = jo_cstr(record, "kind"), *source = jo_cstr(record, "source_session"),
-                    *version = jo_cstr(record, "updated_at");
-         cJSON *src = cJSON_CreateObject();
-         cJSON_AddItemToObject(src, "id", jo_i64_value_exact(id));
-         cJSON_AddStringToObject(src, "kind", kind);
-         cJSON_AddStringToObject(src, "source", source);
-         cJSON_AddStringToObject(src, "version", version); /* live/current version */
-         cJSON_AddBoolToObject(src, "present", found == 1);
-         /* Distinguish a source that is genuinely gone (found==0, deleted/
-          * superseded since the turn) from one whose lookup errored (found<0):
-          * both leave present:false, but only the latter is an unreliable read. */
-         if (found < 0)
-            cJSON_AddBoolToObject(src, "error", 1);
-         /* Point-in-time version captured at emit (surfaced_items[].v): report it
-          * and flag drift when the source has since changed (turn_version differs
-          * from the current version of a still-present source). */
-         const char *turn_version = "";
-         const cJSON *captured_item = NULL;
-         if (cJSON_IsArray(items))
-         {
-            int m = cJSON_GetArraySize(items);
-            for (int j = 0; j < m; j++)
+            int64_t id;
+            if (!jo_read_i64_exact(e, &id))
             {
-               cJSON *it = cJSON_GetArrayItem(items, j);
-               cJSON *iid = it ? cJSON_GetObjectItemCaseSensitive(it, "id") : NULL;
-               int64_t item_id;
-               if (jo_read_i64_exact(iid, &item_id) && item_id == id)
+               cJSON *unknown = cJSON_CreateObject();
+               cJSON_AddStringToObject(unknown, "identity_state", "unavailable");
+               cJSON_AddStringToObject(unknown, "reason",
+                                       "stored source identity is not an exact integer");
+               cJSON_AddBoolToObject(unknown, "present", 0);
+               cJSON_AddBoolToObject(unknown, "error", 1);
+               cJSON_AddItemToArray(sources, unknown);
+               continue;
+            }
+            if (id <= 0)
+               continue;
+            cJSON *record_args = cJSON_CreateObject(), *record_reply = NULL;
+            cJSON_AddStringToObject(record_args, "operation", "record");
+            cJSON_AddItemToObject(record_args, "id", jo_i64_value_exact(id));
+            cJSON_AddBoolToObject(record_args, "include_version", 1);
+            int fetched = aimee_module_commands_dispatch_internal("memory.runtime", record_args,
+                                                                  &record_reply);
+            cJSON_Delete(record_args);
+            const cJSON *record = cJSON_GetObjectItemCaseSensitive(record_reply, "memory");
+            int found = fetched == 1 && strcmp(jo_cstr(record_reply, "status"), "ok") == 0 &&
+                                cJSON_IsObject(record)
+                            ? 1
+                        : fetched == 1 && strcmp(jo_cstr(record_reply, "kind"), "not_found") == 0
+                            ? 0
+                            : -1;
+            if (found != 1)
+               record = NULL;
+            const char *kind = jo_cstr(record, "kind"), *source = jo_cstr(record, "source_session"),
+                       *version = jo_cstr(record, "updated_at");
+            cJSON *src = cJSON_CreateObject();
+            cJSON_AddItemToObject(src, "id", jo_i64_value_exact(id));
+            cJSON_AddStringToObject(src, "kind", kind);
+            cJSON_AddStringToObject(src, "source", source);
+            cJSON_AddStringToObject(src, "version", version); /* live/current version */
+            cJSON_AddBoolToObject(src, "present", found == 1);
+            /* Distinguish a source that is genuinely gone (found==0, deleted/
+             * superseded since the turn) from one whose lookup errored (found<0):
+             * both leave present:false, but only the latter is an unreliable read. */
+            if (found < 0)
+               cJSON_AddBoolToObject(src, "error", 1);
+            /* Point-in-time version captured at emit (surfaced_items[].v): report it
+             * and flag drift when the source has since changed (turn_version differs
+             * from the current version of a still-present source). */
+            const char *turn_version = "";
+            const cJSON *captured_item = NULL;
+            if (cJSON_IsArray(items))
+            {
+               const cJSON *it = NULL;
+               cJSON_ArrayForEach(it, items)
                {
-                  captured_item = it;
-                  cJSON *v = cJSON_GetObjectItemCaseSensitive(it, "v");
-                  if (cJSON_IsString(v) && v->valuestring)
-                     turn_version = v->valuestring;
-                  break;
+                  cJSON *iid = cJSON_GetObjectItemCaseSensitive(it, "id");
+                  int64_t item_id;
+                  if (jo_read_i64_exact(iid, &item_id) && item_id == id)
+                  {
+                     captured_item = it;
+                     cJSON *v = cJSON_GetObjectItemCaseSensitive(it, "v");
+                     if (cJSON_IsString(v) && v->valuestring)
+                        turn_version = v->valuestring;
+                     break;
+                  }
                }
             }
+            cJSON_AddStringToObject(src, "turn_version", turn_version);
+            const cJSON *captured_ref =
+                cJSON_GetObjectItemCaseSensitive(captured_item, "source_ref");
+            const cJSON *current_ref = cJSON_GetObjectItemCaseSensitive(record, "source_ref");
+            module_source_ref_comparison_t comparison =
+                found == 1 ? module_source_ref_compare_legacy(captured_ref, current_ref, id,
+                                                              turn_version, version)
+                           : MODULE_SOURCE_REF_UNKNOWN;
+            cJSON_AddBoolToObject(src, "drifted", comparison == MODULE_SOURCE_REF_CHANGED);
+            cJSON_AddStringToObject(src, "drift_state",
+                                    comparison == MODULE_SOURCE_REF_CHANGED ? "changed"
+                                    : comparison == MODULE_SOURCE_REF_EQUAL ? "unchanged"
+                                                                            : "unknown");
+            if (comparison == MODULE_SOURCE_REF_UNKNOWN)
+               cJSON_AddStringToObject(
+                   src, "drift_reason",
+                   "comparable current and captured source references unavailable");
+            if (module_source_ref_valid(current_ref, id))
+               cJSON_AddItemToObject(src, "source_ref", cJSON_Duplicate(current_ref, 1));
+            if (module_source_ref_valid(captured_ref, id))
+               cJSON_AddItemToObject(src, "turn_source_ref", cJSON_Duplicate(captured_ref, 1));
+            const cJSON *captured_state =
+                cJSON_GetObjectItemCaseSensitive(captured_item, "state_ref");
+            const cJSON *current_state = cJSON_GetObjectItemCaseSensitive(record, "state_ref");
+            module_source_ref_comparison_t state_comparison =
+                found == 1 ? module_source_ref_compare(captured_state, current_state, id)
+                           : MODULE_SOURCE_REF_UNKNOWN;
+            cJSON_AddStringToObject(src, "state_drift_state",
+                                    state_comparison == MODULE_SOURCE_REF_CHANGED ? "changed"
+                                    : state_comparison == MODULE_SOURCE_REF_EQUAL ? "unchanged"
+                                                                                  : "unknown");
+            cJSON_AddBoolToObject(src, "state_changed",
+                                  state_comparison == MODULE_SOURCE_REF_CHANGED);
+            if (module_source_ref_valid(current_state, id))
+               cJSON_AddItemToObject(src, "state_ref", cJSON_Duplicate(current_state, 1));
+            if (module_source_ref_valid(captured_state, id))
+               cJSON_AddItemToObject(src, "turn_state_ref", cJSON_Duplicate(captured_state, 1));
+            cJSON_AddItemToArray(sources, src);
+            cJSON_Delete(record_reply);
          }
-         cJSON_AddStringToObject(src, "turn_version", turn_version);
-         const cJSON *captured_ref = cJSON_GetObjectItemCaseSensitive(captured_item, "source_ref");
-         const cJSON *current_ref = cJSON_GetObjectItemCaseSensitive(record, "source_ref");
-         module_source_ref_comparison_t comparison =
-             found == 1 ? module_source_ref_compare_legacy(captured_ref, current_ref, id,
-                                                           turn_version, version)
-                        : MODULE_SOURCE_REF_UNKNOWN;
-         cJSON_AddBoolToObject(src, "drifted", comparison == MODULE_SOURCE_REF_CHANGED);
-         cJSON_AddStringToObject(src, "drift_state",
-                                 comparison == MODULE_SOURCE_REF_CHANGED ? "changed"
-                                 : comparison == MODULE_SOURCE_REF_EQUAL ? "unchanged"
-                                                                         : "unknown");
-         if (comparison == MODULE_SOURCE_REF_UNKNOWN)
-            cJSON_AddStringToObject(
-                src, "drift_reason",
-                "comparable current and captured source references unavailable");
-         if (module_source_ref_valid(current_ref, id))
-            cJSON_AddItemToObject(src, "source_ref", cJSON_Duplicate(current_ref, 1));
-         if (module_source_ref_valid(captured_ref, id))
-            cJSON_AddItemToObject(src, "turn_source_ref", cJSON_Duplicate(captured_ref, 1));
-         const cJSON *captured_state = cJSON_GetObjectItemCaseSensitive(captured_item, "state_ref");
-         const cJSON *current_state = cJSON_GetObjectItemCaseSensitive(record, "state_ref");
-         module_source_ref_comparison_t state_comparison =
-             found == 1 ? module_source_ref_compare(captured_state, current_state, id)
-                        : MODULE_SOURCE_REF_UNKNOWN;
-         cJSON_AddStringToObject(src, "state_drift_state",
-                                 state_comparison == MODULE_SOURCE_REF_CHANGED ? "changed"
-                                 : state_comparison == MODULE_SOURCE_REF_EQUAL ? "unchanged"
-                                                                               : "unknown");
-         cJSON_AddBoolToObject(src, "state_changed", state_comparison == MODULE_SOURCE_REF_CHANGED);
-         if (module_source_ref_valid(current_state, id))
-            cJSON_AddItemToObject(src, "state_ref", cJSON_Duplicate(current_state, 1));
-         if (module_source_ref_valid(captured_state, id))
-            cJSON_AddItemToObject(src, "turn_state_ref", cJSON_Duplicate(captured_state, 1));
-         cJSON_AddItemToArray(sources, src);
-         cJSON_Delete(record_reply);
-      }
       /* auditable-correctness P1.5 (D3): resolve typed CODE refs from the unified
        * surfaced_refs. Each {type:"code", ref:"code:<project>:<file_path>", v} is
        * reported in a separate code_sources[] with present + drift (live files.hash
@@ -366,10 +373,9 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
       cJSON *refs = ev ? cJSON_GetObjectItemCaseSensitive(ev, "surfaced_refs") : NULL;
       if (cJSON_IsArray(refs))
       {
-         int rn = cJSON_GetArraySize(refs);
-         for (int i = 0; i < rn; i++)
+         const cJSON *r = NULL;
+         cJSON_ArrayForEach(r, refs)
          {
-            cJSON *r = cJSON_GetArrayItem(refs, i);
             cJSON *t = cJSON_GetObjectItemCaseSensitive(r, "type");
             cJSON *rfj = cJSON_GetObjectItemCaseSensitive(r, "ref");
             if (!cJSON_IsString(t) || strcmp(t->valuestring, "code") != 0 || !cJSON_IsString(rfj))

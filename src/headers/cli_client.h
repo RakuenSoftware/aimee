@@ -152,13 +152,6 @@ void cli_http_stream_free(cli_http_stream_t *stream);
 int cli_http_request_stream_ndjson_on(cli_http_stream_t *stream, const cli_http_options_t *options,
                                       int *http_status, cli_stream_cb cb, void *userdata);
 
-/* Canonical NDJSON delivery: 0 for EOF/subscriber stop, -1 on transport/framing
- * failure. Only a validated subscriber terminal authorizes successful output.
- * Every frame reaches the required callback; no flat final object bypasses it. */
-int cli_http_request_stream_ndjson(const char *endpoint, const char *method, const char *path,
-                                   const char *body_json, const char *bearer, int timeout_ms,
-                                   int *http_status, cli_stream_cb cb, void *userdata);
-
 /* Close connection. */
 void cli_close(cli_conn_t *conn);
 

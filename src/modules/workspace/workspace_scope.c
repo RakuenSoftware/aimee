@@ -1,6 +1,7 @@
 /* workspace_scope.c — single-environment workspace confinement. See header. */
 #include "workspace_scope.h"
 #include "aimee_home.h"
+#include "lib/hash_fnv1a.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -128,10 +129,7 @@ static int workspace_container(char *out, size_t cap)
 
 static unsigned legacy_hash(const char *s)
 {
-   unsigned h = 2166136261u;
-   for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++)
-      h = (h ^ *p) * 16777619u;
-   return h;
+   return (unsigned)aimee_fnv1a_32_str(s);
 }
 
 /* Pick a collision-free, API-valid destination for legacy state. The common

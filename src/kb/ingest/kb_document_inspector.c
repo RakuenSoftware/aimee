@@ -2,6 +2,7 @@
 
 #include "integrity.h"
 #include "kb_doc_hash.h"
+#include "lib/endian_codec.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -28,12 +29,12 @@ typedef struct
 
 static uint16_t le16(const unsigned char *p)
 {
-   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+   return aimee_get_le16(p);
 }
 
 static uint32_t le32(const unsigned char *p)
 {
-   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+   return aimee_get_le32(p);
 }
 
 static int ends_with_ci(const char *value, const char *suffix)

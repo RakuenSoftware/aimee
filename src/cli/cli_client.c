@@ -784,22 +784,3 @@ done:
    free(buffer);
    return result;
 }
-int cli_http_request_stream_ndjson(const char *endpoint, const char *method, const char *path,
-                                   const char *body, const char *bearer, int timeout, int *status,
-                                   cli_stream_cb cb, void *context)
-{
-   cli_http_stream_t *s = cli_http_stream_new();
-   cli_http_options_t o = {.endpoint = endpoint,
-                           .method = method,
-                           .path = path,
-                           .bearer = bearer,
-                           .body = body,
-                           .body_length = body ? strlen(body) : 0,
-                           .connect_timeout_ms = timeout > 0 ? timeout : CLIENT_CONNECT_TIMEOUT_MS,
-                           .io_timeout_ms = timeout < 0 ? 0
-                                            : timeout   ? timeout
-                                                        : CLIENT_DEFAULT_TIMEOUT_MS};
-   int result = cli_http_request_stream_ndjson_on(s, &o, status, cb, context);
-   cli_http_stream_free(s);
-   return result;
-}

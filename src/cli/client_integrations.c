@@ -1407,15 +1407,16 @@ static void ensure_aimee_event_hook(cJSON *hooks, const char *event, const char 
       arr = cJSON_AddArrayToObject(hooks, event);
       *dirty = 1;
    }
-   for (int i = 0; i < cJSON_GetArraySize(arr); i++)
+   cJSON *existing_entry = NULL;
+   cJSON_ArrayForEach(existing_entry, arr)
    {
-      cJSON *existing_entry = cJSON_GetArrayItem(arr, i);
       cJSON *hook_arr = cJSON_GetObjectItemCaseSensitive(existing_entry, "hooks");
       if (!cJSON_IsArray(hook_arr))
          continue;
-      for (int j = 0; j < cJSON_GetArraySize(hook_arr); j++)
+      cJSON *h_item = NULL;
+      cJSON_ArrayForEach(h_item, hook_arr)
       {
-         cJSON *cmdj = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hook_arr, j), "command");
+         cJSON *cmdj = cJSON_GetObjectItemCaseSensitive(h_item, "command");
          if (cJSON_IsString(cmdj) && strstr(cmdj->valuestring, subcommand))
          {
             /* Found this aimee hook. Re-point it if its command references a
@@ -1613,10 +1614,9 @@ static void ensure_claude_code_hooks(const char *settings_path)
 
    /* Find the aimee hooks post entry and check its matcher */
    int found_post_entry = 0;
-   int n = cJSON_GetArraySize(post);
-   for (int i = 0; i < n; i++)
+   cJSON *entry = NULL;
+   cJSON_ArrayForEach(entry, post)
    {
-      cJSON *entry = cJSON_GetArrayItem(post, i);
       if (!cJSON_IsObject(entry))
          continue;
       cJSON *matcher = cJSON_GetObjectItemCaseSensitive(entry, "matcher");
@@ -1627,9 +1627,9 @@ static void ensure_claude_code_hooks(const char *settings_path)
       if (!cJSON_IsArray(hook_arr))
          continue;
       int found_aimee = 0;
-      for (int j = 0; j < cJSON_GetArraySize(hook_arr); j++)
+      cJSON *h = NULL;
+      cJSON_ArrayForEach(h, hook_arr)
       {
-         cJSON *h = cJSON_GetArrayItem(hook_arr, j);
          cJSON *cmd = cJSON_GetObjectItemCaseSensitive(h, "command");
          if (cJSON_IsString(cmd) && (strstr(cmd->valuestring, "aimee hooks post") ||
                                      strstr(cmd->valuestring, "aimee-client hooks post")))

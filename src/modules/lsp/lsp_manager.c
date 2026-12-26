@@ -476,7 +476,7 @@ static lsp_server_t *spawn_server(const config_lsp_server_t *cfg, const char *wo
    lsp_server_t *srv = NULL;
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
-      if (!g_servers[i].active)
+      if (!g_servers[i].active && !g_servers[i].reader_started)
       {
          srv = &g_servers[i];
          break;
@@ -732,6 +732,13 @@ void lsp_manager_init(void)
 
 void lsp_manager_shutdown_all(void)
 {
+   int dying_idx[LSP_MAX_SERVERS];
+   pid_t dying_pids[LSP_MAX_SERVERS];
+   pthread_t dying_tids[LSP_MAX_SERVERS];
+   int dying_readers[LSP_MAX_SERVERS];
+   int n_dying = 0;
+   int any_pid = 0;
+
    pthread_mutex_lock(&g_lock);
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
@@ -769,38 +776,60 @@ void lsp_manager_shutdown_all(void)
          srv->stdout_fd = -1;
       }
 
+      dying_idx[n_dying] = i;
+      dying_pids[n_dying] = srv->pid;
       if (srv->pid > 0)
-      {
-         /* Give the server 500ms to exit cleanly before SIGTERM */
-         struct timespec ts = {0, 500 * 1000 * 1000};
-         nanosleep(&ts, NULL);
-         int status;
-         if (waitpid(srv->pid, &status, WNOHANG) == 0)
-         {
-            kill(srv->pid, SIGTERM);
-            waitpid(srv->pid, NULL, 0);
-         }
-         srv->pid = 0;
-      }
-
-      if (srv->reader_started)
-      {
-         pthread_join(srv->reader_tid, NULL);
-         srv->reader_started = 0;
-      }
-
-      for (int di = 0; di < srv->nsynced_docs; di++)
-      {
-         free(srv->synced_docs[di].path);
-         srv->synced_docs[di].path = NULL;
-         srv->synced_docs[di].version = 0;
-      }
-      srv->nsynced_docs = 0;
-
-      pthread_mutex_destroy(&srv->io_lock);
-      pthread_mutex_destroy(&srv->diag_lock);
+         any_pid = 1;
+      srv->pid = 0;
+      dying_readers[n_dying] = srv->reader_started;
+      dying_tids[n_dying] = srv->reader_tid;
+      n_dying++;
    }
    pthread_mutex_unlock(&g_lock);
+
+   if (any_pid)
+   {
+      /* Give exiting servers one shared 500ms grace period before SIGTERM. */
+      struct timespec ts = {0, 500 * 1000 * 1000};
+      nanosleep(&ts, NULL);
+      for (int k = 0; k < n_dying; k++)
+      {
+         if (dying_pids[k] <= 0)
+            continue;
+         int status;
+         if (waitpid(dying_pids[k], &status, WNOHANG) == 0)
+         {
+            kill(dying_pids[k], SIGTERM);
+            waitpid(dying_pids[k], NULL, 0);
+         }
+      }
+   }
+
+   for (int k = 0; k < n_dying; k++)
+   {
+      if (dying_readers[k])
+         pthread_join(dying_tids[k], NULL);
+   }
+
+   if (n_dying > 0)
+   {
+      pthread_mutex_lock(&g_lock);
+      for (int k = 0; k < n_dying; k++)
+      {
+         lsp_server_t *srv = &g_servers[dying_idx[k]];
+         srv->reader_started = 0;
+         for (int di = 0; di < srv->nsynced_docs; di++)
+         {
+            free(srv->synced_docs[di].path);
+            srv->synced_docs[di].path = NULL;
+            srv->synced_docs[di].version = 0;
+         }
+         srv->nsynced_docs = 0;
+         pthread_mutex_destroy(&srv->io_lock);
+         pthread_mutex_destroy(&srv->diag_lock);
+      }
+      pthread_mutex_unlock(&g_lock);
+   }
 }
 
 int lsp_manager_diagnostics(const char *workspace, const char *file, lsp_diag_t *out, int max)

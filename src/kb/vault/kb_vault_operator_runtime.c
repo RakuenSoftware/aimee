@@ -6,6 +6,7 @@
 
 #include <limits.h>
 #include <openssl/crypto.h>
+#include "lib/endian_codec.h"
 #include <openssl/sha.h>
 #include <string.h>
 
@@ -188,11 +189,7 @@ static int all_zero(const uint8_t *bytes, size_t length)
 
 static void put_be64(uint8_t out[8], uint64_t value)
 {
-   for (int i = 7; i >= 0; --i)
-   {
-      out[i] = (uint8_t)value;
-      value >>= 8;
-   }
+   aimee_put_be64(out, value);
 }
 
 static int completed_event_row_hash_valid(const kb_store_vault_operator_open_event_t *event)
