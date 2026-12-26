@@ -5,7 +5,7 @@ WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
 RUN go mod download
 COPY server-go/modules/postgres/storage ./modules/postgres/storage
-RUN CGO_ENABLED=0 go build -trimpath -o /out/aimee-postgres-storage ./modules/postgres/storage/cmd/aimee-postgres-storage
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-postgres-storage ./modules/postgres/storage/cmd/aimee-postgres-storage
 
 FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS pgvectorscale-build
 ARG PG_MAJOR=18

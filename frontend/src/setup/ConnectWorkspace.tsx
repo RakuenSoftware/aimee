@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import OrgRepoPicker, { type OrgRepoEntry as Repo } from '../components/OrgRepoPicker';
 import { parseOwner, repoAlreadyCloned, type GitProjectsResponse, type ProjectDetail } from './ownerUrl';
 import { cloneRepos, type CloneProgress, type CloneResult } from './cloneRepos';
 import { notifySetupUpdated } from './setupState';
@@ -17,13 +18,6 @@ import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
  *   POST /api/git/clone-org {host,owner,repos:[{name,clone_url}]} → { results:[…] }
  *   POST /api/git/credentials {host,token} (optional, for a private/self-hosted org)
  *   GET  /api/git/projects → already-cloned projects (so re-runs are clear). */
-
-interface Repo {
-  name: string;
-  clone_url: string;
-  ssh_url?: string;
-  private?: boolean;
-}
 
 export interface ConnectWorkspaceProps {
   /** Continue to the wizard summary. */
@@ -137,7 +131,6 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
   }
 
   const ownerName = parseOwner(ownerInput)?.owner || '';
-  const selectedCount = repos.filter((r) => selected[r.name] && !repoAlreadyCloned(r, ownerName, projects, details)).length;
   const toggleAll = (on: boolean) => {
     const sel: Record<string, boolean> = {};
     for (const r of repos) sel[r.name] = on && !repoAlreadyCloned(r, ownerName, projects, details);
@@ -166,59 +159,23 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
           value={token} onChange={(e) => setToken(e.target.value)} />
       </section>
 
-      {repos.length > 0 && (
-        <section style={{ display: 'grid', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 700 }}>
-              {repos.length} repositor{repos.length === 1 ? 'y' : 'ies'}{provider ? ` · ${provider}` : ''}
-            </div>
-            <button style={linkBtn} onClick={() => toggleAll(true)}>all</button>
-            <button style={linkBtn} onClick={() => toggleAll(false)}>none</button>
-          </div>
-          <div style={{ display: 'grid', gap: 2, maxHeight: 220, overflow: 'auto', border: '1px solid var(--sg-border-light)', borderRadius: 6, padding: 8 }}>
-            {repos.map((repo) => {
-              const already = repoAlreadyCloned(repo, ownerName, projects, details);
-              return (
-                <label key={repo.name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: already ? 'default' : 'pointer' }}>
-                  <input type="checkbox" disabled={already} checked={!already && !!selected[repo.name]}
-                    onChange={(e) => setSelected((p) => ({ ...p, [repo.name]: e.target.checked }))} />
-                  <span style={{ fontFamily: 'monospace', flex: 1, color: already ? 'var(--sg-text-hint)' : undefined }}>{repo.name}</span>
-                  {repo.private && <span style={{ fontSize: 10.5, color: 'var(--sg-warning-dark)', background: 'var(--sg-warning-bg)', border: '1px solid var(--sg-warning-border)', borderRadius: 4, padding: '0 5px' }}>private</span>}
-                  {already && <span style={{ fontSize: 11, color: 'var(--sg-success-dark)' }}>cloned</span>}
-                </label>
-              );
-            })}
-          </div>
-          <div>
-            <Button variant="primary" disabled={cloning || selectedCount === 0} onClick={cloneSelected}>
-              {cloning ? 'Cloning…' : `Clone selected (${selectedCount})`}
-            </Button>
-          </div>
-        </section>
-      )}
-
-      {progress && (
-        <div role="status" aria-live="polite">
-          {progress.phase === 'checking' ? 'Checking completed clone' : 'Cloning'} {progress.name}
-          {' '}({progress.current} of {progress.total})
-        </div>
-      )}
-
-      {results.length > 0 && (
-        <section style={{ display: 'grid', gap: 3 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 700 }}>Clone results</div>
-          {results.map((res) => (
-            <div key={res.name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-              <span aria-hidden>{res.ok ? '✅' : '⛔'}</span>
-              <span style={{ fontFamily: 'monospace', flex: 1 }}>{res.name}</span>
-              {res.ok && res.org_note && <span style={{ fontSize: 11, color: 'var(--sg-warning-dark)' }}>{res.org_note}</span>}
-              {res.ok && res.kb_indexed === false &&
-                <span style={{ fontSize: 11, color: 'var(--sg-warning-dark)' }}>not indexed — {res.kb_reason || 'knowledge service unavailable'}</span>}
-              {!res.ok && <span style={{ color: 'var(--sg-danger-dark)' }}>{res.error || 'failed'}</span>}
-            </div>
-          ))}
-        </section>
-      )}
+      <OrgRepoPicker
+        heading={`${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'}${provider ? ` · ${provider}` : ''}`}
+        ownerName={ownerName}
+        repos={repos}
+        selected={selected}
+        onToggleRepo={(name, checked) => setSelected((p) => ({ ...p, [name]: checked }))}
+        onSelectAll={() => toggleAll(true)}
+        onSelectNone={() => toggleAll(false)}
+        projects={projects}
+        details={details}
+        busy={cloning}
+        cloningLabel="Cloning…"
+        onCloneSelected={cloneSelected}
+        progress={progress}
+        results={results}
+        showResultsHeading
+      />
 
       {projects.length > 0 && (
         <div style={{ fontSize: 12, color: 'var(--sg-text-secondary)' }}>
@@ -242,7 +199,4 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
 const input: React.CSSProperties = {
   boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
   border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
-};
-const linkBtn: React.CSSProperties = {
-  background: 'none', border: 'none', color: 'var(--sg-info)', cursor: 'pointer', fontSize: 12, padding: 0,
 };

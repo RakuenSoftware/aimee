@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessions } from '../SessionContext';
+import { apiFetch } from '../api/client';
 
 type MemoryId = number | string;
 
@@ -10,10 +11,9 @@ interface MemoryRow {
 }
 
 async function memoryPost<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
     body: JSON.stringify(body),
   });
   const data = await response.json();

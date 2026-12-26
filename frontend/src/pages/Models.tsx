@@ -4,6 +4,7 @@ import { Panel, Badge, Spinner, InlineStatus, EmptyState, KeyValue, Button } fro
 import Modal from "../components/TitledModal";
 import PrimaryChooser from "../setup/PrimaryChooser";
 import AddProviderModel from "../providers/AddProviderModel";
+import { apiGetJsonOrThrow, apiPostJson } from "../api/client";
 
 /* ---- API types ---- */
 
@@ -72,22 +73,10 @@ type ProbeState = {
   msg?: string;
 };
 
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || data.message || "Model service unavailable");
-  return data as T;
-}
+const getJSON = <T,>(url: string): Promise<T> =>
+  apiGetJsonOrThrow<T>(url, "Model service unavailable");
 async function postArgs<T>(url: string, args: string[]): Promise<T> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CSRF-Token": window._csrf || "",
-    },
-    body: JSON.stringify({ args }),
-  });
-  return (await r.json()) as T;
+  return (await apiPostJson<T>(url, { args })).data;
 }
 
 const PROVIDERS = [

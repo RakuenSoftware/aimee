@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { BadgeVariant } from "@rakuensoftware/smoothgui";
+import { apiGetJsonOrThrow, apiPostJson, apiSendJson } from "../../api/client";
 
 export interface Item {
   id: string;
@@ -89,31 +90,11 @@ export function loadDraft(): Draft {
   return emptyDraft();
 }
 
-export async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  let data: unknown = {};
-  try { data = await r.json(); } catch { /* the status still carries the failure */ }
-  if (!r.ok) {
-    const message = data && typeof data === "object" && "error" in data
-      ? String((data as { error?: unknown }).error || `HTTP ${r.status}`)
-      : `HTTP ${r.status}`;
-    throw new Error(message);
-  }
-  return data as T;
+export function getJSON<T>(url: string): Promise<T> {
+  return apiGetJsonOrThrow<T>(url);
 }
-export async function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty body ok */
-  }
-  return { status: r.status, data };
+export function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
+  return apiPostJson<T>(url, body);
 }
 
 export async function loadWorkflowConfig(): Promise<Record<string, unknown>> {
@@ -129,18 +110,8 @@ export async function saveWorkflowConfig(key: string, value: unknown, previousVe
 
 // A bare method call (POST/DELETE) with no body — used for the lifecycle actions.
 // Returns the status + parsed body (best effort) like postJSON.
-export async function sendAction<T>(url: string, method: "POST" | "DELETE"): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "X-CSRF-Token": window._csrf || "" },
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty body ok */
-  }
-  return { status: r.status, data };
+export function sendAction<T>(url: string, method: "POST" | "DELETE"): Promise<{ status: number; data: T }> {
+  return apiSendJson<T>(method, url);
 }
 
 export const isTerminal = (s: string) =>

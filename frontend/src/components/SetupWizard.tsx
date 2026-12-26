@@ -12,6 +12,7 @@ import DeployPanel from '../setup/DeployPanel';
 import ConnectHosts from '../setup/ConnectHosts';
 import ConnectWorkspace from '../setup/ConnectWorkspace';
 import GitIdentity from '../setup/GitIdentity';
+import { humanize } from '../shared/configHelp';
 import MemoryBackend from '../setup/MemoryBackend';
 
 /* First-run setup wizard. A modal over the app that walks the operator through the
@@ -26,11 +27,6 @@ import MemoryBackend from '../setup/MemoryBackend';
  *   and keeps the operator on the step with their input intact.
  * - Keys carrying RESTART_KEYS are tracked into `pendingRestart` and listed on the
  *   summary, since they only take effect after a server restart. */
-
-function humanize(key: string): string {
-  const s = key.replace(/_/g, ' ').trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 // Coerce a text input back to the field's type before saving: numeric fields
 // (existing number value, or *_dim / *_port keys) go as numbers, everything else

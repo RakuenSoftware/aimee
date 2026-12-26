@@ -30,6 +30,7 @@ import SetupWizard from './components/SetupWizard';
 import { ErrorBoundary as SilentBoundary } from '@rakuensoftware/smoothgui';
 import { OPEN_WIZARD_EVENT } from './setup/setupState';
 import { NAV_ITEMS, embeddedNavItems } from './nav';
+import { getCsrf } from './api/client';
 
 interface DeploymentProfile {
   profile: 'full' | 'embedded';
@@ -166,7 +167,7 @@ function LogoutButton({ basePath = '' }: { basePath?: string }) {
     localStorage.removeItem('aimee_proposal_draft');
     fetch('/logout', {
       method: 'POST',
-      headers: { 'X-CSRF-Token': window._csrf || '' },
+      headers: { 'X-CSRF-Token': getCsrf() },
     }).finally(() => {
       window.location.href = `${basePath}/login`;
     });
@@ -263,7 +264,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }
 
   return (
-    <SessionProvider>
+    <SessionProvider initialUsername={currentUser || undefined}>
       <div className="aimee-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
         {/* Top bar: brand + session tabs + logout. Runtime options live on the
             Settings page and the tabs that own them — there is no gear menu. */}

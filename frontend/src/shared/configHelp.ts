@@ -433,3 +433,9 @@ export const FIELD_HELP: Record<string, string> = {
   dogfood_autolabel_repeat_question:
     "Mark a memory result a miss when you ask the same thing again in the same month. Off by default.",
 };
+
+/** Friendly label from a snake_case key: "typed_facts_enabled" -> "Typed facts enabled". */
+export function humanize(key: string): string {
+  const s = key.replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

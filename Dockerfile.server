@@ -35,11 +35,11 @@ WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
 RUN go mod download
 COPY server-go/ ./
-RUN CGO_ENABLED=0 go build -trimpath -o /out/aimee-module ./cmd/aimee-module \
-    && CGO_ENABLED=0 go build -trimpath -o /out/aimee-module-config \
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module ./cmd/aimee-module \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module-config \
          github.com/RakuenSoftware/aimee-module-config/runtime \
-    && CGO_ENABLED=0 go build -trimpath -o /out/aimee-wfe ./cmd/aimee-server \
-    && CGO_ENABLED=0 go build -trimpath -o /out/aimee-delegate-egress ./modules/delegates/cmd/aimee-delegate-egress
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-wfe ./cmd/aimee-server \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-delegate-egress ./modules/delegates/cmd/aimee-delegate-egress
 
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS build
 
@@ -49,9 +49,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 180 \
          https://www.postgresql.org/media/keys/ACCC4CF8.asc \
          -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list
-
-RUN apt-get update \
+    && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
@@ -163,15 +162,16 @@ COPY server-go/ir/ /src/server-go/ir/
 COPY runtime-web/go.mod runtime-web/go.sum ./
 RUN go mod download
 COPY runtime-web/ ./
-RUN CGO_ENABLED=1 go build -o /out/aimee-runtime-web .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/aimee-runtime-web .
 
-# Collect webchat artifacts into a uniform /runtime-web layout. The "1" variant pulls
-# from the frontend + Go builds above (only in the build graph when
-# WITH_RUNTIME_WEB=1 selects this stage). The "0" variant is empty → no webchat in the
-# image (WITH_RUNTIME_WEB=0 opts the UI out of the build entirely).
+# Collect webchat artifacts into a uniform /runtime-web root layout so the final
+# image copies them directly without a temporary staging layer. The "1" variant
+# pulls from the frontend + Go builds above (only in the build graph when
+# WITH_RUNTIME_WEB=1 selects this stage). The "0" variant is empty -> no webchat
+# in the image (WITH_RUNTIME_WEB=0 opts the UI out of the build entirely).
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS runtime-web-stage-1
-COPY --from=runtime-web-build /out/aimee-runtime-web /runtime-web/aimee-runtime-web
-COPY --from=frontend-build /frontend/dist/index.html /runtime-web/index.html
+COPY --from=runtime-web-build --chmod=0755 /out/aimee-runtime-web /runtime-web/usr/local/bin/aimee-runtime-web
+COPY --from=frontend-build /frontend/dist/index.html /runtime-web/usr/local/share/aimee-runtime-web/index.html
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS runtime-web-stage-0
 RUN mkdir -p /runtime-web
 FROM runtime-web-stage-${WITH_RUNTIME_WEB} AS runtime-web-stage
@@ -213,20 +213,6 @@ RUN ldconfig
 # current major used by the KB image without changing the production runtime's
 # established Debian baseline.
 ARG VERIFY_PG_MAJOR=18
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && for attempt in 1 2 3 4 5; do \
-         curl -fsS --connect-timeout 10 --max-time 60 \
-           -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-           https://www.postgresql.org/media/keys/ACCC4CF8.asc && break; \
-         echo "pgdg key fetch failed (attempt ${attempt}/5); backing off"; sleep $((attempt * 5)); \
-       done \
-    && test -s /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
-        > /etc/apt/sources.list.d/pgdg.list \
-    && rm -rf /var/lib/apt/lists/*
-
 # Runtime shared libs the server links: libsqlite3 (the separate append-only
 # audit WORM), libssl/libcrypto (crypto), libzstd + zlib (compression). DB1 is
 # reached through the postgres module rather than linked into the server. The
@@ -248,6 +234,18 @@ RUN apt-get update \
 # pinned node-runtime stage below because Debian bookworm's nodejs (v18) lacks
 # the global WebIDL File class required by @google/gemini-cli.
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && for attempt in 1 2 3 4 5; do \
+         curl -fsS --connect-timeout 10 --max-time 60 \
+           -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+           https://www.postgresql.org/media/keys/ACCC4CF8.asc && break; \
+         echo "pgdg key fetch failed (attempt ${attempt}/5); backing off"; sleep $((attempt * 5)); \
+       done \
+    && test -s /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
@@ -473,21 +471,13 @@ COPY --from=build /thinclient-build/libaimee-client.so /usr/local/lib/libaimee-c
 # Co-located webchat browser UI: the Go service, the single-file React SPA, and
 # Vault-only bootstrap/launch helpers. webchat shares
 # AIMEE_HOME so its Unix-socket transports line up with the server.
-# Optional webchat: /runtime-web is empty unless built with WITH_RUNTIME_WEB=1. Install
-# the binary + SPA when present; the entrypoint skips the browser UI when absent.
-COPY --from=runtime-web-stage /runtime-web/ /tmp/runtime-web-stage/
-RUN if [ -f /tmp/runtime-web-stage/aimee-runtime-web ]; then \
-        install -m 0755 /tmp/runtime-web-stage/aimee-runtime-web /usr/local/bin/aimee-runtime-web; \
-        mkdir -p /usr/local/share/aimee-runtime-web; \
-        cp /tmp/runtime-web-stage/index.html /usr/local/share/aimee-runtime-web/index.html; \
-        echo "aimee: webchat bundled in image"; \
-    else echo "aimee: webchat not bundled (built with WITH_RUNTIME_WEB=0)"; fi; \
-    rm -rf /tmp/runtime-web-stage
+# Optional webchat: /runtime-web is empty unless built with WITH_RUNTIME_WEB=1.
+# Copy directly into / to avoid an extra ~20 MB temporary staging layer.
+COPY --from=runtime-web-stage /runtime-web/ /
 # Optional code-server: /opt/codeserver/usr is empty unless WITH_VSCODE=1, so
 # this COPY is a no-op in the default build. When present it lands code-server at
 # /usr/bin/code-server; the webchat supervisor launches a per-user instance.
 COPY --from=code-server-stage /opt/codeserver/usr/ /usr/
-RUN if command -v code-server >/dev/null 2>&1; then echo "aimee: code-server bundled ($(code-server --version 2>/dev/null | head -1))"; else echo "aimee: code-server not bundled (built with WITH_VSCODE=0)"; fi
 # PAM service for dashboard logins. runtime-web authenticates through
 # smoothgui/auth against /etc/pam.d/<service>; with no file every login fails as
 # "authentication unavailable".
@@ -495,15 +485,12 @@ COPY deploy/container/pam.d-aimee /etc/pam.d/aimee
 COPY deploy/container/runtime-web-lib.sh /usr/local/bin/runtime-web-lib.sh
 COPY deploy/container/optional-modules-lib.sh /usr/local/bin/optional-modules-lib.sh
 COPY deploy/container/startup-failure-lib.sh /usr/local/bin/startup-failure-lib.sh
-COPY deploy/container/plane-supervisor.sh /usr/local/bin/plane-supervisor.sh
-COPY deploy/container/module-supervisor.sh /usr/local/bin/module-supervisor.sh
-COPY deploy/container/core-storage.sh /usr/local/bin/core-storage.sh
-COPY deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
+COPY --chmod=0755 deploy/container/plane-supervisor.sh /usr/local/bin/plane-supervisor.sh
+COPY --chmod=0755 deploy/container/module-supervisor.sh /usr/local/bin/module-supervisor.sh
+COPY --chmod=0755 deploy/container/core-storage.sh /usr/local/bin/core-storage.sh
+COPY --chmod=0755 deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
 COPY --chmod=0755 deploy/container/kb-role-runtime.sh /usr/local/bin/aimee-kb-role-runtime
-RUN chmod +x /usr/local/bin/aimee-server-entrypoint \
-    /usr/local/bin/core-storage.sh /usr/local/bin/plane-supervisor.sh \
-    /usr/local/bin/module-supervisor.sh \
-    && ldconfig
+RUN ldconfig
 
 # Baked default config (enables the inbound /v1 HTTP listener: port + bearer).
 # Kept OUTSIDE $AIMEE_HOME so a bind-mounted (empty) volume can't shadow it; the

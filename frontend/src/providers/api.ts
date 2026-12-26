@@ -1,3 +1,5 @@
+import { apiFetch } from "../api/client";
+
 export interface ProviderConnection {
   name: string;
   provider: string;
@@ -11,9 +13,8 @@ export interface ProviderConnection {
 }
 
 export async function providerRequest<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await response.json();

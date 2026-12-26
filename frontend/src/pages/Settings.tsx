@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel, Badge, InlineStatus, Button } from "@rakuensoftware/smoothgui";
 import Clients from "./Clients";
 import KnowledgeBase from "../setup/KnowledgeBase";
-import { FIELD_HELP, SECTION_HELP, RESTART_KEYS, OWNED_ELSEWHERE } from "./settingsHelp";
+import { FIELD_HELP, SECTION_HELP, RESTART_KEYS, OWNED_ELSEWHERE, humanize } from "../shared/configHelp";
+import { apiGetJson as getJSON, apiPostJson as postJSON } from "../api/client";
 import { resetAll as resetTutorials } from "../help/tutorialState";
 import { setDismissed as setSetupDismissed, requestOpenWizard } from "../setup/setupState";
 
@@ -23,31 +24,6 @@ import { setDismissed as setSetupDismissed, requestOpenWizard } from "../setup/s
  * The key stays fully settable from aimee.yaml and the CLI either way. */
 
 type Val = boolean | number | string;
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty */
-  }
-  return { status: r.status, data };
-}
-
-// Friendly label from a snake_case key: "typed_facts_enabled" → "Typed facts enabled".
-function humanize(key: string): string {
-  const s = key.replace(/_/g, " ").trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 // Group a key into a settings section. Heuristic prefix map + an "Other" catch-all;
 // the search box covers anything the grouping misses.

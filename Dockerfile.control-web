@@ -24,7 +24,7 @@ COPY server-go/modules/runtime-web/webcommon/ /src/server-go/modules/runtime-web
 COPY control-web/go.mod control-web/go.sum ./
 RUN go mod download
 COPY control-web/ ./
-RUN CGO_ENABLED=1 go build -o /out/control-web .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/control-web .
 
 # --- runtime ---
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
