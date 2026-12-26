@@ -85,7 +85,6 @@ int tool_egress_is_external(const char *tool_name);
 int tool_egress_count(void);
 const char *tool_egress_name_at(int index);      /* NULL when out of range */
 tool_egress_t tool_egress_class_at(int index);   /* UNSET when out of range */
-int tool_egress_is_alias_at(int index);          /* 1 when the entry is an alias */
 const char *tool_egress_canonical_at(int index); /* alias target, NULL if canonical */
 
 /* Case-insensitive name equality, exported so the startup invariant compares

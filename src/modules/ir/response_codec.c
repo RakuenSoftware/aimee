@@ -75,9 +75,14 @@ cJSON *aimee_ir_response_json(const aimee_response_t *response)
          goto fail;
    }
    cJSON *blocks = cJSON_GetObjectItemCaseSensitive(json, "blocks");
-   for (int i = 0; i < copy.n_content; i++)
-      if (add_copy(cJSON_GetArrayItem(blocks, i), "raw", copy.content[i].raw))
+   cJSON *blk = NULL;
+   int bi = 0;
+   cJSON_ArrayForEach(blk, blocks)
+   {
+      if (bi < copy.n_content && add_copy(blk, "raw", copy.content[bi].raw))
          goto fail;
+      bi++;
+   }
    aimee_response_free(&copy);
    return json;
 fail:
@@ -187,11 +192,16 @@ int aimee_ir_response_parse(const cJSON *json, aimee_response_t *out)
    if (raw && !(result.raw = cJSON_Duplicate(raw, 1)))
       goto fail;
    const cJSON *blocks = cJSON_GetObjectItemCaseSensitive(json, "blocks");
-   for (int i = 0; i < result.n_content; i++)
+   const cJSON *blk = NULL;
+   int bi = 0;
+   cJSON_ArrayForEach(blk, blocks)
    {
-      raw = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(blocks, i), "raw");
-      if (raw && !(result.content[i].raw = cJSON_Duplicate(raw, 1)))
+      if (bi >= result.n_content)
+         break;
+      raw = cJSON_GetObjectItemCaseSensitive(blk, "raw");
+      if (raw && !(result.content[bi].raw = cJSON_Duplicate(raw, 1)))
          goto fail;
+      bi++;
    }
    /* Clone performs read-only admission before replacing any caller storage. */
    if (aimee_ir_response_clone(&result, out))

@@ -1247,11 +1247,14 @@ static native_execution_t *native_execution_open(const provider_cli_cfg_t *cfg, 
       execution->profile.messages =
           count ? calloc((size_t)count, sizeof *execution->profile.messages) : NULL;
       prepared = !count || execution->profile.messages != NULL;
-      for (int i = 0; i < count && prepared; i++)
+      const cJSON *item = NULL;
+      int i = 0;
+      cJSON_ArrayForEach(item, history)
       {
+         if (!prepared)
+            break;
          execution->profile.n_messages++;
-         prepared = !aimee_ir_message_parse(cJSON_GetArrayItem(history, i),
-                                            &execution->profile.messages[i]);
+         prepared = !aimee_ir_message_parse(item, &execution->profile.messages[i++]);
       }
    }
    cJSON_Delete(history);

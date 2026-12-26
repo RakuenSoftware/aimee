@@ -39,11 +39,6 @@ void dstr_append_char(dstr_t *s, char c)
    ouro_dstr_append_char((ouro_dstr_t *)s, c);
 }
 
-void dstr_vappendf(dstr_t *s, const char *fmt, va_list ap)
-{
-   ouro_dstr_vappendf((ouro_dstr_t *)s, fmt, ap);
-}
-
 void dstr_appendf(dstr_t *s, const char *fmt, ...)
 {
    va_list ap;
@@ -60,11 +55,6 @@ void dstr_reset(dstr_t *s)
 char *dstr_steal(dstr_t *s)
 {
    return ouro_dstr_steal((ouro_dstr_t *)s);
-}
-
-int dstr_read_stream(dstr_t *s, FILE *fp)
-{
-   return ouro_dstr_read_stream((ouro_dstr_t *)s, fp);
 }
 
 int dstr_read_file(dstr_t *s, const char *path)

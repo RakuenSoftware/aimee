@@ -133,13 +133,19 @@ static int agent_shape_ir_user(const agent_t *agent, aimee_request_t *ir)
          if (message->blocks[j].type == AIMEE_BLK_TEXT && message->blocks[j].text &&
              aimee_ir_block_model_visible(&message->blocks[j]))
             length += strlen(message->blocks[j].text);
-      char *joined = calloc(length + 1, 1);
+      char *joined = malloc(length + 1);
       if (!joined)
          return -1;
+      size_t pos = 0;
       for (int j = 0; j < message->n_blocks; j++)
          if (message->blocks[j].type == AIMEE_BLK_TEXT && message->blocks[j].text &&
              aimee_ir_block_model_visible(&message->blocks[j]))
-            strcat(joined, message->blocks[j].text);
+         {
+            size_t blen = strlen(message->blocks[j].text);
+            memcpy(joined + pos, message->blocks[j].text, blen);
+            pos += blen;
+         }
+      joined[pos] = '\0';
       char *shaped = agent_request_shape_user_prompt(agent, joined);
       int changed = shaped && strcmp(joined, shaped);
       free(joined);
@@ -250,10 +256,12 @@ int agent_prepare_seeded_request_ir(const agent_t *agent, const aimee_request_t 
    ir.messages = count ? calloc((size_t)count, sizeof *ir.messages) : NULL;
    if ((count && !ir.messages) || !cJSON_IsArray(messages))
       goto fail;
-   for (int i = 0; i < count; ++i)
+   const cJSON *item = NULL;
+   int i = 0;
+   cJSON_ArrayForEach(item, messages)
    {
       ++ir.n_messages;
-      if (aimee_ir_message_parse(cJSON_GetArrayItem(messages, i), &ir.messages[i]))
+      if (aimee_ir_message_parse(item, &ir.messages[i++]))
          goto fail;
    }
    if (simple_policy || !host_context || !host_context->n_blocks)
@@ -429,10 +437,12 @@ static int agent_accept_retained_tool_sources(const cJSON *messages,
    canonical.messages = count ? calloc((size_t)count, sizeof *canonical.messages) : NULL;
    if (count && !canonical.messages)
       return -1;
-   for (int i = 0; i < count; i++)
+   const cJSON *item = NULL;
+   int i = 0;
+   cJSON_ArrayForEach(item, messages)
    {
       canonical.n_messages = i + 1;
-      if (aimee_ir_message_parse(cJSON_GetArrayItem(messages, i), &canonical.messages[i]))
+      if (aimee_ir_message_parse(item, &canonical.messages[i++]))
          goto done;
    }
    if (server_native_history_tool_sources_preserved(&canonical, retained))

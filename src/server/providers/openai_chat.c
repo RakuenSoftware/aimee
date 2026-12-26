@@ -1014,8 +1014,12 @@ static int completion_stream_ir(int chat, const char *body, server_http_sse_emit
    goto cleanup;
 failure:
 {
-   char failure[1024];
-   openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error);
+   LOG_WARN("openai_chat", "stream failed (chat=%d streamed=%d model=%s): %s", chat,
+            chat_stream.streamed, model ? model : "?", error);
+   char failure[2048];
+   if (openai_format_error(failure, sizeof failure, wire_fence_error_type(error), error) <= 0)
+      snprintf(failure, sizeof failure,
+               "{\"error\":{\"message\":\"upstream stream failed\",\"type\":\"server_error\"}}");
    emit(ctx, failure);
 }
 cleanup:

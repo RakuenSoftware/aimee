@@ -862,7 +862,8 @@ static int codex_line_is_trusted(const char *line, const char *line_after)
    return len >= strlen("trust_level = \"trusted\"") && trusted && trusted < line_after;
 }
 
-static int ensure_codex_trusted_project_in_config(const char *config_path, const char *project_root)
+__attribute__((unused)) static int ensure_codex_trusted_project_in_config(const char *config_path,
+                                                                          const char *project_root)
 {
    if (!config_path || !config_path[0] || !project_root || !project_root[0])
       return -1;
@@ -929,25 +930,6 @@ static int ensure_codex_trusted_project_in_config(const char *config_path, const
    dstr_free(&out);
    dstr_free(&input);
    return rc;
-}
-
-void ensure_codex_project_trusted(const char *codex_home, const char *project_root)
-{
-   if (!codex_home || !codex_home[0] || !project_root || !project_root[0])
-      return;
-
-   char root[MAX_PATH_LEN];
-#ifdef _WIN32
-   if (_fullpath(root, project_root, sizeof(root)) == NULL)
-      snprintf(root, sizeof(root), "%s", project_root);
-#else
-   if (realpath(project_root, root) == NULL)
-      snprintf(root, sizeof(root), "%s", project_root);
-#endif
-
-   char config_path[MAX_PATH_LEN];
-   snprintf(config_path, sizeof(config_path), "%s/config.toml", codex_home);
-   (void)ensure_codex_trusted_project_in_config(config_path, root);
 }
 
 static int format_codex_plugin_json(char *buf, size_t cap, int compat,

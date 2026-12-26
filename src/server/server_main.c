@@ -8,7 +8,6 @@
 #include "cli_client.h"
 #include "commands.h"
 #include "config.h"
-#include "config_sections.h"
 #include "forge_app_token.h"
 #include "modules/git/forge_credentials.h"
 #include "modules/git/git_host_cred.h"

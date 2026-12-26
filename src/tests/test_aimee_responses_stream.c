@@ -278,6 +278,8 @@ static void empty_reasoning_before_live_tool_call(void)
                  "\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\","
                  "\"name\":\"execute\",\"arguments\":\"{\\\"cmd\\\":\\\"ls\\\"}\"}}",
                  &count));
+   assert(!event(stream, "response.metadata",
+                 "{\"type\":\"response.metadata\",\"response_id\":\"r_empty_rs\"}", &count));
    assert(!event(stream, "response.completed",
                  "{\"type\":\"response.completed\",\"response\":{\"id\":\"r_empty_rs\","
                  "\"status\":\"completed\",\"output\":[{\"id\":\"rs_0\",\"type\":\"reasoning\","

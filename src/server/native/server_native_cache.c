@@ -67,9 +67,13 @@ static int prefix_digest(const cJSON *messages, int count, char out[65])
    cJSON *prefix = cJSON_CreateArray();
    if (!prefix)
       return -1;
-   for (int i = 0; i < count; i++)
+   const cJSON *item = NULL;
+   int i = 0;
+   cJSON_ArrayForEach(item, messages)
    {
-      cJSON *copy = cJSON_Duplicate(cJSON_GetArrayItem(messages, i), 1);
+      if (i++ >= count)
+         break;
+      cJSON *copy = cJSON_Duplicate(item, 1);
       if (!copy || !cJSON_AddItemToArray(prefix, copy))
       {
          cJSON_Delete(copy);

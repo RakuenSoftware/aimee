@@ -23,8 +23,6 @@ typedef struct
    char process_tree[512];
 } shutdown_ctx_t;
 
-const char *shutdown_forensics_dir(void);
-const char *shutdown_forensics_signal_name(int sig);
 void shutdown_forensics_snapshot(shutdown_ctx_t *out, const char *daemon, int sig,
                                  const void *siginfo, time_t started_at, int inflight_turns,
                                  int inflight_jobs, int inflight_workers);

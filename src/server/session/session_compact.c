@@ -65,9 +65,10 @@ static int history_load(const cJSON *messages, compact_history_t *history)
    history->messages = count ? calloc((size_t)count, sizeof *history->messages) : NULL;
    if (count && !history->messages)
       return -1;
-   for (int i = 0; i < count; i++)
+   int i = 0;
+   const cJSON *source = NULL;
+   cJSON_ArrayForEach(source, messages)
    {
-      const cJSON *source = cJSON_GetArrayItem(messages, i);
       const cJSON *field;
       cJSON_ArrayForEach(field, source)
       {
@@ -76,7 +77,7 @@ static int history_load(const cJSON *messages, compact_history_t *history)
                                 strcmp(field->string, "_compaction_boundary")))
             goto fail;
       }
-      if (aimee_ir_message_parse(source, &history->messages[i]))
+      if (aimee_ir_message_parse(source, &history->messages[i++]))
          goto fail;
       history->count++;
    }
@@ -742,27 +743,33 @@ static int compact_canonical(cJSON *messages, const compact_history_t *history, 
 {
    int n = cJSON_GetArraySize(messages);
    out->messages_after = n;
-   for (int i = start; i < end; i++)
+   int i = 0;
+   const cJSON *raw = NULL;
+   cJSON_ArrayForEach(raw, messages)
    {
-      const aimee_message_t *message = &history->messages[i];
-      /* A lossy summary cannot silently shed a host source dependency. Keep
-       * its entire cycle until an owner-attested derived projection exists. */
-      const cJSON *raw = cJSON_GetArrayItem(messages, i);
-      const cJSON *blocks = cJSON_GetObjectItemCaseSensitive(raw, "blocks");
-      const cJSON *block = NULL;
-      cJSON_ArrayForEach(block,
-                         blocks) if ((cJSON_HasObjectItem(block, "tool_source") ||
-                                      cJSON_HasObjectItem(block, "input_attachment"))) return 0;
-      if (canonical_protected(message) && msg_is_tool_result(message))
-         return 0; /* A mixed protected result keeps its preceding cycle intact. */
+      if (i >= start && i < end)
+      {
+         const aimee_message_t *message = &history->messages[i];
+         /* A lossy summary cannot silently shed a host source dependency. Keep
+          * its entire cycle until an owner-attested derived projection exists. */
+         const cJSON *blocks = cJSON_GetObjectItemCaseSensitive(raw, "blocks");
+         const cJSON *block = NULL;
+         cJSON_ArrayForEach(block,
+                            blocks) if ((cJSON_HasObjectItem(block, "tool_source") ||
+                                         cJSON_HasObjectItem(block, "input_attachment"))) return 0;
+         if (canonical_protected(message) && msg_is_tool_result(message))
+            return 0; /* A mixed protected result keeps its preceding cycle intact. */
+      }
+      i++;
    }
    cJSON *rebuilt = cJSON_CreateArray();
    if (!rebuilt)
       return -1;
    int segment = start;
-   for (int i = 0; i < n; i++)
+   i = 0;
+   const cJSON *message = NULL;
+   cJSON_ArrayForEach(message, messages)
    {
-      const cJSON *message = cJSON_GetArrayItem(messages, i);
       int keep = i < start || i >= end || canonical_protected(&history->messages[i]);
       if (i >= start && (keep || i == end))
       {
@@ -781,6 +788,7 @@ static int compact_canonical(cJSON *messages, const compact_history_t *history, 
       }
       if (i >= end)
          segment = end;
+      i++;
    }
    int after = cJSON_GetArraySize(rebuilt);
    if (after >= n)

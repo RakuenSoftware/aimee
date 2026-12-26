@@ -121,13 +121,6 @@ tool_egress_t tool_egress_class_at(int index)
    return TOOLS[index].cls;
 }
 
-int tool_egress_is_alias_at(int index)
-{
-   if (index < 0 || index >= TOOLS_N)
-      return 0;
-   return TOOLS[index].canonical != NULL;
-}
-
 const char *tool_egress_canonical_at(int index)
 {
    if (index < 0 || index >= TOOLS_N)

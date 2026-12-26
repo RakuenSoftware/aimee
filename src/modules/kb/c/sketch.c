@@ -312,35 +312,6 @@ int kb_store_sketch_minhash_signature_delete_project(const char *project)
    return (rc == AIMEE_PG_ERR) ? -1 : 0;
 }
 
-int kb_store_sketch_minhash_signature_list(const char *project, kb_store_sketch_minhash_row_t *out,
-                                           int max_rows)
-{
-   if (!project || !*project || !out || max_rows <= 0)
-      return 0;
-   void *conn = kb_store_conn();
-   if (!conn)
-      return 0;
-   static const char *sql =
-       "SELECT s.file_path,s.file_hash,s.signature_bytes FROM kb_minhash_signatures s"
-       " JOIN projects p ON p.name=s.project WHERE s.project=?1"
-       " AND p.lifecycle_state='current' AND s.generation=p.current_generation"
-       " ORDER BY s.updated_at DESC LIMIT ?2";
-   char err[SK_ERR] = "";
-   aimee_pg_stmt_t *st = aimee_pg_prepare(conn, sql, err, sizeof(err));
-   if (!st)
-      return 0;
-   aimee_pg_bind_text(st, "?1", project);
-   aimee_pg_bind_int(st, "?2", max_rows);
-   int n = 0;
-   while (n < max_rows && aimee_pg_step(st, err, sizeof(err)) == AIMEE_PG_ROW)
-   {
-      minhash_load_row(st, &out[n]);
-      n++;
-   }
-   aimee_pg_finalize(st);
-   return n;
-}
-
 static int minhash_row_seen(const kb_store_sketch_minhash_row_t *rows, int n, const char *file_path)
 {
    for (int i = 0; i < n; i++)
