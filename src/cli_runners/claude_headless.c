@@ -26,6 +26,11 @@ static uint64_t mono_ms(void)
 {
    return aimee_monotonic_ms();
 }
+static int elapsed_ms_since(uint64_t started)
+{
+   uint64_t elapsed = mono_ms() - started;
+   return elapsed > INT_MAX ? INT_MAX : (int)elapsed;
+}
 static char *claude_input_line(cJSON *frame)
 {
    char *json = frame ? cJSON_PrintUnformatted(frame) : NULL;
@@ -515,10 +520,7 @@ stop:
                    ? "Claude provider rejected the request."
                    : "Claude structured turn failed");
 finish:
-   {
-      uint64_t elapsed = mono_ms() - execution_started;
-      out->latency_ms = elapsed > INT_MAX ? INT_MAX : (int)elapsed;
-   }
+   out->latency_ms = elapsed_ms_since(execution_started);
    if (capture_failed)
    {
       rc = AGENT_RC_CAPTURE_FAILED;

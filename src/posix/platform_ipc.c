@@ -185,3 +185,24 @@ void platform_ipc_close(int fd)
    if (fd >= 0)
       close(fd);
 }
+
+void platform_ipc_cleanup_stale(const char *path)
+{
+   struct stat st;
+   if (lstat(path, &st) != 0)
+      return;
+
+   /* Reject symlinks */
+   if (S_ISLNK(st.st_mode))
+      return;
+
+   if (!S_ISSOCK(st.st_mode))
+      return;
+
+   /* Try connecting to see if a server is running */
+   if (platform_ipc_probe(path) == 0)
+      return; /* Server is alive, do not remove */
+
+   /* Stale socket */
+   unlink(path);
+}

@@ -362,6 +362,95 @@ char *normalize_key(const char *key, char *buf, size_t buf_len)
    return buf;
 }
 
+static int is_laughter_token(const char *s)
+{
+   if (!s || !s[0])
+      return 0;
+   size_t len = strlen(s);
+   if (len < 3)
+      return 0;
+   for (size_t i = 0; i < len; i++)
+   {
+      char ch = (char)tolower((unsigned char)s[i]);
+      if (ch != 'h' && ch != 'a')
+         return 0;
+   }
+   return strchr(s, 'h') != NULL && strchr(s, 'a') != NULL;
+}
+
+int is_noise_utterance(const char *text)
+{
+   static const char *exact[] = {"ok",      "okay",   "k",       "kk",          "sure",
+                                 "yeah",    "yep",    "yup",     "nope",        "lol",
+                                 "lmao",    "omg",    "nice",    "cool",        "sounds good",
+                                 "sg",      "got it", "works",   "thanks",      "thank you",
+                                 "perfect", "great",  "awesome", "makes sense", NULL};
+   static const char *prefix[] = {"ok ",   "okay ",  "sure ",    "yeah ",   "yep ",   "yup ",
+                                  "lol ",  "lmao ",  "omg ",     "thanks ", "thank ", "nice ",
+                                  "cool ", "great ", "awesome ", NULL};
+   if (!text || !text[0])
+      return 0;
+
+   char norm[512];
+   normalize_key(text, norm, sizeof(norm));
+   if (!norm[0])
+      return 1;
+
+   for (int i = 0; exact[i]; i++)
+   {
+      if (strcmp(norm, exact[i]) == 0)
+         return 1;
+   }
+   for (int i = 0; prefix[i]; i++)
+   {
+      size_t len = strlen(prefix[i]);
+      if (strncmp(norm, prefix[i], len) == 0)
+         return 1;
+   }
+
+   if (is_laughter_token(norm))
+      return 1;
+
+   int saw_alnum = 0;
+   int saw_alpha = 0;
+   int punctuation_only = 1;
+   for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+   {
+      if (isalnum(*p))
+      {
+         saw_alnum = 1;
+         punctuation_only = 0;
+         if (isalpha(*p))
+            saw_alpha = 1;
+      }
+      else if (!isspace(*p) && !ispunct(*p))
+      {
+         punctuation_only = 0;
+      }
+   }
+   if (!saw_alnum || punctuation_only)
+      return 1;
+
+   char *tokens[8] = {0};
+   int count = tokenize_for_search(text, tokens, 8);
+   if (count <= 0)
+      return 1;
+
+   int low_signal = count <= 2;
+   int all_short = 1;
+   for (int i = 0; i < count; i++)
+   {
+      if ((int)strlen(tokens[i]) > 4)
+         all_short = 0;
+      free(tokens[i]);
+   }
+
+   if (low_signal && all_short && saw_alpha && strlen(norm) <= 16)
+      return 1;
+
+   return 0;
+}
+
 /* --- shlex_split --- */
 
 int shlex_split(const char *command, char **out, int max_tokens)
@@ -414,6 +503,40 @@ int extract_paths_shlex(const char *command, char **out, int max_paths)
       free(tokens[i]);
 
    return count;
+}
+
+/* --- Option parsing --- */
+
+_Static_assert(sizeof(opt_parsed_t) == sizeof(ouro_opt_parsed_t), "opt_parsed_t layout mismatch");
+
+void opt_parse(int argc, char **argv, const char **bool_flags, opt_parsed_t *out)
+{
+   ouro_opt_parse(argc, argv, bool_flags, (ouro_opt_parsed_t *)out);
+}
+
+const char *opt_get(const opt_parsed_t *opts, const char *name)
+{
+   return ouro_opt_get((const ouro_opt_parsed_t *)opts, name);
+}
+
+int opt_has(const opt_parsed_t *opts, const char *name)
+{
+   return ouro_opt_has((const ouro_opt_parsed_t *)opts, name);
+}
+
+const char *opt_pos(const opt_parsed_t *opts, int index)
+{
+   return ouro_opt_pos((const ouro_opt_parsed_t *)opts, index);
+}
+
+int opt_get_int(const opt_parsed_t *opts, const char *name, int default_val)
+{
+   return ouro_opt_get_int((const ouro_opt_parsed_t *)opts, name, default_val);
+}
+
+int opt_get_flag(const opt_parsed_t *opts, const char *name)
+{
+   return ouro_opt_get_flag((const ouro_opt_parsed_t *)opts, name);
 }
 
 /* --- Command execution --- */
@@ -730,6 +853,11 @@ int str_appendf(char *buf, int pos, int cap, const char *fmt, ...)
    return pos > cap ? cap : pos;
 }
 
+void sanitize_shell_token(char *s)
+{
+   ouro_sanitize_shell_token(s);
+}
+
 int is_safe_id(const char *s)
 {
    return ouro_is_safe_id(s);
@@ -800,6 +928,78 @@ size_t aimee_base64_decode(const char *in, unsigned char *out, size_t out_cap)
                                           AIMEE_BASE64_STANDARD_TEXT_COMPAT, &written)
               ? written
               : (size_t)-1;
+}
+
+/* --- Worktree isolation helpers (see headers/util.h) --- */
+
+int aimee_path_is_main_clone(const char *path)
+{
+   if (!path || !path[0])
+      return 0;
+   char cur[MAX_PATH_LEN];
+   if (snprintf(cur, sizeof(cur), "%s", path) >= (int)sizeof(cur))
+      return 0; /* path truncated -> fail-open (allow), never scan a partial path */
+   for (;;)
+   {
+      char g[MAX_PATH_LEN + 8];
+      snprintf(g, sizeof(g), "%s/.git", cur);
+      struct stat st;
+      if (stat(g, &st) == 0)
+         return S_ISDIR(st.st_mode) ? 1 : 0; /* dir = main clone; file = worktree */
+      char *slash = strrchr(cur, '/');
+      if (!slash || slash == cur)
+         return 0;
+      *slash = '\0';
+   }
+}
+
+int aimee_edit_target_in_main_clone(const char *file_path, const char *cwd)
+{
+   char target[MAX_PATH_LEN];
+   if (file_path && file_path[0])
+   {
+      /* Resolve the mutation target: absolute path as-is, else relative to cwd.
+       * Keying on the target (not just cwd) catches an absolute Edit into the
+       * main clone from a worktree session, and vice-versa. */
+      int n;
+      if (aimee_path_is_absolute(file_path))
+         n = snprintf(target, sizeof(target), "%s", file_path);
+      else if (cwd && cwd[0])
+         n = snprintf(target, sizeof(target), "%s/%s", cwd, file_path);
+      else
+         n = snprintf(target, sizeof(target), "%s", file_path);
+      if (n >= (int)sizeof(target))
+         return 0; /* truncated -> fail-open */
+   }
+   else if (cwd && cwd[0])
+   {
+      if (snprintf(target, sizeof(target), "%s", cwd) >= (int)sizeof(target))
+         return 0;
+   }
+   else
+      return 0; /* nothing to check -> fail-open */
+   return aimee_path_is_main_clone(target);
+}
+
+int aimee_main_clone_edits_allowed(const char *repo_cwd)
+{
+   const char *e = getenv("AIMEE_ALLOW_MAIN_CHECKOUT");
+   if (e && (strcmp(e, "1") == 0 || strcmp(e, "true") == 0 || strcmp(e, "yes") == 0))
+      return 1;
+   char cur[MAX_PATH_LEN];
+   snprintf(cur, sizeof(cur), "%s", repo_cwd ? repo_cwd : "");
+   for (;;)
+   {
+      char m[MAX_PATH_LEN + 32];
+      snprintf(m, sizeof(m), "%s/.git/aimee-allow-main-edits", cur);
+      struct stat st;
+      if (cur[0] && stat(m, &st) == 0)
+         return 1;
+      char *slash = strrchr(cur, '/');
+      if (!slash || slash == cur)
+         return 0;
+      *slash = '\0';
+   }
 }
 
 /* See util.h. One threshold and one wording for every place that refuses work
