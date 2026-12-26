@@ -14,7 +14,8 @@
   "sources": [
     "src/modules/economizer/economizer_module_client.c",
     "src/modules/economizer/gateway_mutate.c",
-    "src/modules/economizer/gateway_mutate_wire.c"
+    "src/modules/economizer/gateway_mutate_wire.c",
+    "src/modules/economizer/wire_fence.c"
   ],
   "go_sources": [
     "server-go/modules/economizer/cmd/aimee-economizer-probe/main.go",

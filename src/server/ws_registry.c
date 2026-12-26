@@ -21,29 +21,6 @@
 #define WSREG_REMOTE_MAX 1024
 #define WSREG_VERSION    2
 
-/* mkdir -p each component of `path` with mode 0700 (idempotent). */
-static int mkdirs_0700(const char *path)
-{
-   char tmp[PATH_MAX];
-   size_t n = strlen(path);
-   if (n == 0 || n >= sizeof(tmp))
-      return -1;
-   memcpy(tmp, path, n + 1);
-   for (char *p = tmp + 1; *p; p++)
-   {
-      if (*p == '/')
-      {
-         *p = '\0';
-         if (mkdir(tmp, 0700) != 0 && errno != EEXIST)
-            return -1;
-         *p = '/';
-      }
-   }
-   if (mkdir(tmp, 0700) != 0 && errno != EEXIST)
-      return -1;
-   return 0;
-}
-
 /* Resolve <environment_root>/<leaf> and mkdir the chain 0700. */
 static int state_dir(const char *leaf, char *out, size_t cap)
 {
@@ -53,7 +30,7 @@ static int state_dir(const char *leaf, char *out, size_t cap)
    int n = snprintf(out, cap, "%s/%s", base, leaf);
    if (n < 0 || (size_t)n >= cap)
       return -1;
-   return mkdirs_0700(out);
+   return ws_scope_mkdirs_0700(out);
 }
 
 /* Entry filename for `ref`: '/' -> '%'. Both components are

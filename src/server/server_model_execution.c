@@ -39,7 +39,7 @@ extern const char *agent_reasoning_effort(const void *agent) __attribute__((weak
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
                                            const char *role) __attribute__((weak));
 
-static int agent_uses_gemini_headless(const agent_t *agent)
+int server_model_uses_gemini_headless(const agent_t *agent)
 {
    if (!agent)
       return 0;
@@ -248,7 +248,7 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       if (default_effort && default_effort[0])
          (void)aimee_ir_effort_parse(default_effort, &request->reasoning_effort);
    }
-   int gemini_headless = agent_uses_gemini_headless(agent);
+   int gemini_headless = server_model_uses_gemini_headless(agent);
    const delegate_driver_t *driver = NULL;
    char url[MAX_ENDPOINT_LEN + 64] = "", auth[MAX_API_KEY_LEN + 32] = "", headers[2048] = "";
    aimee_wire_t wire = AIMEE_WIRE_OPENAI_CHAT;

@@ -183,6 +183,7 @@ if(WIN32)
         ${AIMEE_SRC_DIR}/windows/util.c
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/windows/workspace_provider.c
+        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
         ${AIMEE_SRC_DIR}/cli/aimee_client.c
         # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
@@ -202,6 +203,7 @@ elseif(APPLE)
         ${AIMEE_SRC_DIR}/posix/util.c
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
+        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
         ${AIMEE_SRC_DIR}/cli/aimee_client.c
         ${AIMEE_SRC_DIR}/cli/http_uds_client.c
@@ -219,6 +221,7 @@ else()
         ${AIMEE_SRC_DIR}/posix/util.c
         ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
+        ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
         ${AIMEE_SRC_DIR}/cli/aimee_client.c
         ${AIMEE_SRC_DIR}/cli/http_uds_client.c
@@ -397,7 +400,7 @@ add_executable(aimee
     ${AIMEE_SRC_DIR}/aimee_home.c
     ${AIMEE_SRC_DIR}/code_index/code_collect.c
     ${AIMEE_SRC_DIR}/clients/codex_auth.c
-    ${AIMEE_SRC_DIR}/artifact_trust.c
+    ${AIMEE_SRC_DIR}/lib/artifact_trust.c
     ${AIMEE_SRC_DIR}/dstr.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
     ${AIMEE_SRC_DIR}/yaml.c

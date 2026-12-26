@@ -35,7 +35,7 @@
         },
         {
           "primitive": "http",
-          "path": "src/provider_client.c",
+          "path": "src/clients/provider_client.c",
           "count": 2
         },
         {

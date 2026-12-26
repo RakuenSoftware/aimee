@@ -56,22 +56,11 @@ static int digest(const void *p, size_t n, uint8_t out[32])
 /* A bare host-account name: the PAM login's subject form, which
  * kb_identity_token.h documents the token `sub` as ("OIDC (iss,sub) composite or
  * PAM username"). Bounds mirror the Linux 32-character limit. */
+#include "bare_username.h"
+
 static int bare_username(const char *s)
 {
-   size_t n = strlen(s);
-   if (n == 0 || n > 32)
-      return 0;
-   unsigned char f = (unsigned char)s[0];
-   if (!((f >= 'A' && f <= 'Z') || (f >= 'a' && f <= 'z') || (f >= '0' && f <= '9') || f == '_'))
-      return 0;
-   for (size_t i = 1; i < n; ++i)
-   {
-      unsigned char c = (unsigned char)s[i];
-      if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-            c == '.' || c == '_' || c == '-'))
-         return 0;
-   }
-   return 1;
+   return aimee_bare_username(s);
 }
 
 static int canonical_actor(const char *s)

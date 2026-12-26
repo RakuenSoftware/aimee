@@ -50,6 +50,48 @@
 
 #define SHTTP_RATE_WINDOW_SECS 60
 
+static int emit_cjson_impl(char *resp, int cap, cJSON *obj, int ok_status, int overflow_status,
+                           const char *too_large_msg)
+{
+   if (!obj)
+      return snprintf(resp, (size_t)cap, "{}"), ok_status;
+   if (cap > 6 && cJSON_PrintPreallocated(obj, resp, cap, 0))
+   {
+      cJSON_Delete(obj);
+      return ok_status;
+   }
+   char *s = cJSON_PrintUnformatted(obj);
+   cJSON_Delete(obj);
+   if (!s)
+      return snprintf(resp, (size_t)cap, "{}"), ok_status;
+   int n = snprintf(resp, (size_t)cap, "%s", s);
+   free(s);
+   return (n > 0 && n < cap) ? ok_status
+                             : err_json(resp, cap, overflow_status,
+                                        too_large_msg ? too_large_msg : "response too large");
+}
+
+int emit_cjson(char *resp, int cap, cJSON *obj, int ok_status, const char *too_large_msg)
+{
+   return emit_cjson_impl(resp, cap, obj, ok_status, 500, too_large_msg);
+}
+
+int emit_status(char *resp, int cap, cJSON *obj, int status)
+{
+   return emit_cjson_impl(resp, cap, obj, status, 502, "response exceeds server buffer limit");
+}
+
+int emit(char *resp, int cap, cJSON *obj)
+{
+   return emit_status(resp, cap, obj, 200);
+}
+
+int err_json(char *resp, int cap, int status, const char *msg)
+{
+   http_error_json(resp, (size_t)cap, msg ? msg : "error"); /* escapes msg → valid JSON */
+   return status;
+}
+
 int server_http_declared_status(const char *json)
 {
    cJSON *doc = cJSON_Parse(json);

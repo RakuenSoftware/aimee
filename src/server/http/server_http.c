@@ -200,26 +200,6 @@ const char *server_http_delegate_block(const char *session_id, const char *role,
    return out;
 }
 
-/* ── JSON helpers ───────────────────────────────────────────────────────── */
-
-int emit(char *resp, int cap, cJSON *obj)
-{
-   char *s = cJSON_PrintUnformatted(obj);
-   cJSON_Delete(obj);
-   if (!s)
-      return snprintf(resp, (size_t)cap, "{}"), 200;
-   int n = snprintf(resp, (size_t)cap, "%s", s);
-   free(s);
-   return (n < 0 || n >= cap) ? err_json(resp, cap, 502, "response exceeds server buffer limit")
-                              : 200;
-}
-
-int err_json(char *resp, int cap, int status, const char *msg)
-{
-   http_error_json(resp, (size_t)cap, msg ? msg : "error"); /* escapes msg → valid JSON */
-   return status;
-}
-
 /* ── auth ───────────────────────────────────────────────────────────────── */
 
 int server_http_authorize(int is_tcp, const char *bearer_cfg, const char *auth_header,

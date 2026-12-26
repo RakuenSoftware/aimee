@@ -712,11 +712,7 @@ int rh_git_oauth_device_start(const route_req_t *rq, char *resp, int cap)
    cJSON_AddStringToObject(out, "user_code", user_code);
    cJSON_AddStringToObject(out, "verification_uri", verify_uri);
    cJSON_AddNumberToObject(out, "interval", interval);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 int rh_git_oauth_device_poll(const route_req_t *rq, char *resp, int cap)
@@ -742,11 +738,7 @@ int rh_git_oauth_device_poll(const route_req_t *rq, char *resp, int cap)
    cJSON_AddStringToObject(out, "status", rc == 1 ? "done" : rc == 0 ? "pending" : "error");
    if (rc < 0 && err[0])
       cJSON_AddStringToObject(out, "error", err);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 int rh_git_oauth_device_config(const route_req_t *rq, char *resp, int cap)
@@ -790,11 +782,7 @@ int rh_git_oauth_device_config(const route_req_t *rq, char *resp, int cap)
    cJSON *out = cJSON_CreateObject();
    cJSON_AddBoolToObject(out, "configured", have);
    cJSON_AddStringToObject(out, "client_id", have ? id : "");
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* ── Relocated from server_http_routes.c (git-oauth-github + deploy handlers) ──
@@ -831,11 +819,7 @@ int rh_git_oauth_github_start(const route_req_t *rq, char *resp, int cap)
    cJSON_AddStringToObject(out, "user_code", user_code);
    cJSON_AddStringToObject(out, "verification_uri", verify_uri);
    cJSON_AddNumberToObject(out, "interval", interval);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/git/oauth/github/poll — poll device-flow completion. Returns
@@ -858,11 +842,7 @@ int rh_git_oauth_github_poll(const route_req_t *rq, char *resp, int cap)
    cJSON_AddStringToObject(out, "status", rc == 1 ? "done" : rc == 0 ? "pending" : "error");
    if (rc < 0 && err[0])
       cJSON_AddStringToObject(out, "error", err);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* GET/POST /v1/git/oauth/github/config — read or set the GitHub OAuth App client
@@ -906,11 +886,7 @@ int rh_git_oauth_github_config(const route_req_t *rq, char *resp, int cap)
    cJSON_AddBoolToObject(out, "configured", have || git_oauth_gh_available());
    cJSON_AddStringToObject(out, "client_id", have ? id : "");
    cJSON_AddBoolToObject(out, "web", git_oauth_github_web_available());
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/git/oauth/github/web/start {redirect_uri} — begin the web
@@ -936,11 +912,7 @@ int rh_git_oauth_github_web_start(const route_req_t *rq, char *resp, int cap)
    cJSON *out = cJSON_CreateObject();
    cJSON_AddBoolToObject(out, "ok", 1);
    cJSON_AddStringToObject(out, "authorize_url", url);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/git/oauth/github/web/callback {code, state} — complete the web flow:
@@ -967,11 +939,7 @@ int rh_git_oauth_github_web_callback(const route_req_t *rq, char *resp, int cap)
    cJSON_AddStringToObject(out, "status", rc == 0 ? "done" : "error");
    if (rc != 0 && err[0])
       cJSON_AddStringToObject(out, "error", err);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* Both deploy routes require the server-orchestrated deploy to be enabled (the

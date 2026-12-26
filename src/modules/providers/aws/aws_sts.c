@@ -42,23 +42,11 @@ static int b64url_decode_str(const char *in, size_t in_len, char *out, size_t ou
    return 0;
 }
 
-static void cjson_cleanse(cJSON *item)
-{
-   for (cJSON *current = item; current; current = current->next)
-   {
-      if (current->child)
-         cjson_cleanse(current->child);
-      if (current->valuestring)
-         OPENSSL_cleanse(current->valuestring, strlen(current->valuestring));
-      if (current->string)
-         OPENSSL_cleanse(current->string, strlen(current->string));
-   }
-}
+#include "cjson_cleanse.h"
 
 static void cjson_cleanse_delete(cJSON *item)
 {
-   cjson_cleanse(item);
-   cJSON_Delete(item);
+   aimee_cjson_cleanse_delete(item);
 }
 
 static int checked_double_to_long(double value, long *out)

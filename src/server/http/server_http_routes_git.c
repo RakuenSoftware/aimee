@@ -163,11 +163,7 @@ int rh_workspace_clone(const route_req_t *rq, char *resp, int cap)
       cJSON_AddStringToObject(out, "org_note", note);
    }
    rh_clone_kb_scan(pname, dest, out);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* GET /v1/workspace/org-repos?host=&owner= — list the repositories under an owner
@@ -197,11 +193,7 @@ int rh_workspace_org_repos(const route_req_t *rq, char *resp, int cap)
    cJSON *out = cJSON_CreateObject();
    cJSON_AddStringToObject(out, "provider", provider);
    cJSON_AddItemToObject(out, "repos", repos); /* transfers ownership */
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/workspace/clone-org {host, owner, repos:[{name, clone_url}]} — bulk
@@ -300,11 +292,7 @@ int rh_workspace_clone_org(const route_req_t *rq, char *resp, int cap)
    }
    cJSON_Delete(body);
 
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/workspace/git {project, op, message?, branch?, n?} — run a git
@@ -358,11 +346,7 @@ int rh_workspace_git(const route_req_t *rq, char *resp, int cap)
    cJSON_AddBoolToObject(out, "ok", 1);
    cJSON_AddStringToObject(out, "output", git_out ? git_out : "");
    free(git_out);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "git output too large");
+   return emit_cjson(resp, cap, out, 200, "git output too large");
 }
 
 static int wfe_ref_valid(const char *s)
@@ -808,20 +792,12 @@ int rh_internal_forge_execute(const route_req_t *rq, char *resp, int cap)
       cJSON_AddStringToObject(failure, "error", err[0] ? err : "forge operation failed");
       if (detail && detail[0])
          cJSON_AddStringToObject(failure, "detail", detail);
-      char *serialized = cJSON_PrintUnformatted(failure);
-      cJSON_Delete(failure);
       free(detail);
-      int n = serialized ? snprintf(resp, (size_t)cap, "%s", serialized) : -1;
-      free(serialized);
-      return (n > 0 && n < cap) ? 400 : err_json(resp, cap, 500, "forge error response too large");
+      return emit_cjson(resp, cap, failure, 400, "forge error response too large");
    }
    free(detail);
    cJSON_AddBoolToObject(out, "ok", 1);
-   char *serialized = cJSON_PrintUnformatted(out);
-   cJSON_Delete(out);
-   int n = serialized ? snprintf(resp, (size_t)cap, "%s", serialized) : -1;
-   free(serialized);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "forge response too large");
+   return emit_cjson(resp, cap, out, 200, "forge response too large");
 }
 
 /* GET /v1/workspace/projects — list the calling webchat user's projects (the
@@ -874,11 +850,7 @@ int rh_workspace_projects(const route_req_t *rq, char *resp, int cap)
    char root[MAX_PATH_LEN];
    if (ws_scope_user_root(principal, 0, root, sizeof(root)) == 0)
       cJSON_AddStringToObject(out, "root", root);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/workspace/projects/delete {ref} — delete a cloned project from this
@@ -920,11 +892,7 @@ int rh_workspace_projects_delete(const route_req_t *rq, char *resp, int cap)
    cJSON *out = cJSON_CreateObject();
    cJSON_AddBoolToObject(out, "ok", 1);
    cJSON_AddStringToObject(out, "ref", ref);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/workspace/session-dir {project, session_id} — resolve the absolute
@@ -958,11 +926,7 @@ int rh_workspace_session_dir(const route_req_t *rq, char *resp, int cap)
       return err_json(resp, cap, 400, err);
    cJSON *out = cJSON_CreateObject();
    cJSON_AddStringToObject(out, "dir", dir);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* POST /v1/workspace/editor — ensure the calling webchat user's code-server is
@@ -989,11 +953,7 @@ int rh_workspace_editor(const route_req_t *rq, char *resp, int cap)
    cJSON *out = cJSON_CreateObject();
    cJSON_AddBoolToObject(out, "ok", 1);
    cJSON_AddNumberToObject(out, "port", port);
-   char *s = cJSON_PrintUnformatted(out);
-   int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-   free(s);
-   cJSON_Delete(out);
-   return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+   return emit_cjson(resp, cap, out, 200, "response too large");
 }
 
 /* Per-host git credentials (single-user server, many providers). The calling
@@ -1019,11 +979,7 @@ int rh_git_credentials(const route_req_t *rq, char *resp, int cap)
       cJSON *arr = cJSON_AddArrayToObject(out, "hosts");
       for (int i = 0; i < count; i++)
          cJSON_AddItemToArray(arr, cJSON_CreateString(hosts[i]));
-      char *s = cJSON_PrintUnformatted(out);
-      int n = s ? snprintf(resp, (size_t)cap, "%s", s) : -1;
-      free(s);
-      cJSON_Delete(out);
-      return (n > 0 && n < cap) ? 200 : err_json(resp, cap, 500, "response too large");
+      return emit_cjson(resp, cap, out, 200, "response too large");
    }
 
    cJSON *body = (rq->body && rq->body[0]) ? cJSON_Parse(rq->body) : NULL;

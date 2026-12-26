@@ -16,6 +16,7 @@
   },
   "ownership_complete": true,
   "sources": [
+    "src/modules/git/branch_ownership.c",
     "src/modules/git/forge_credentials.c",
     "src/modules/git/git_cred_inject.c",
     "src/modules/git/git_forge_vault.c",

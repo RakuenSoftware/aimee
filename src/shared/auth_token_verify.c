@@ -44,23 +44,12 @@ static int decoded_nul_escape(const unsigned char *raw, size_t n)
    return ouro_json_has_nul_escape(raw, n);
 }
 
-static void json_cleanse(cJSON *item)
-{
-   for (cJSON *p = item; p; p = p->next)
-   {
-      if (p->child)
-         json_cleanse(p->child);
-      if (p->valuestring)
-         OPENSSL_cleanse(p->valuestring, strlen(p->valuestring));
-      if (p->string)
-         OPENSSL_cleanse(p->string, strlen(p->string));
-   }
-}
+#include "bare_username.h"
+#include "cjson_cleanse.h"
 
 static void json_delete(cJSON *item)
 {
-   json_cleanse(item);
-   cJSON_Delete(item);
+   aimee_cjson_cleanse_delete(item);
 }
 
 static cJSON *parse_json(const unsigned char *raw, size_t n)
@@ -191,20 +180,7 @@ static int identity_component(const char *s, size_t n)
  * disambiguate. */
 static int bare_username(const char *s)
 {
-   size_t n = strlen(s);
-   if (n == 0 || n > 32)
-      return 0;
-   unsigned char f = (unsigned char)s[0];
-   if (!((f >= 'A' && f <= 'Z') || (f >= 'a' && f <= 'z') || (f >= '0' && f <= '9') || f == '_'))
-      return 0;
-   for (size_t i = 1; i < n; ++i)
-   {
-      unsigned char c = (unsigned char)s[i];
-      if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-            c == '.' || c == '_' || c == '-'))
-         return 0;
-   }
-   return 1;
+   return aimee_bare_username(s);
 }
 
 /* The prefixed identity-key forms: `owner`, `oidc:<iss>:<sub>`,
