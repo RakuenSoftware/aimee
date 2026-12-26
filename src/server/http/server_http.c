@@ -200,58 +200,6 @@ const char *server_http_delegate_block(const char *session_id, const char *role,
    return out;
 }
 
-/* ── JSON helpers ───────────────────────────────────────────────────────── */
-
-int emit_cjson(char *resp, int cap, cJSON *obj, int ok_status, const char *too_large_msg)
-{
-   if (!obj)
-      return snprintf(resp, (size_t)cap, "{}"), ok_status;
-   if (cap > 6 && cJSON_PrintPreallocated(obj, resp, cap, 0))
-   {
-      cJSON_Delete(obj);
-      return ok_status;
-   }
-   char *s = cJSON_PrintUnformatted(obj);
-   cJSON_Delete(obj);
-   if (!s)
-      return snprintf(resp, (size_t)cap, "{}"), ok_status;
-   int n = snprintf(resp, (size_t)cap, "%s", s);
-   free(s);
-   return (n > 0 && n < cap)
-              ? ok_status
-              : err_json(resp, cap, 500, too_large_msg ? too_large_msg : "response too large");
-}
-
-int emit_status(char *resp, int cap, cJSON *obj, int status)
-{
-   if (!obj)
-      return snprintf(resp, (size_t)cap, "{}"), status;
-   if (cap > 6 && cJSON_PrintPreallocated(obj, resp, cap, 0))
-   {
-      cJSON_Delete(obj);
-      return status;
-   }
-   char *s = cJSON_PrintUnformatted(obj);
-   cJSON_Delete(obj);
-   if (!s)
-      return snprintf(resp, (size_t)cap, "{}"), status;
-   int n = snprintf(resp, (size_t)cap, "%s", s);
-   free(s);
-   return (n < 0 || n >= cap) ? err_json(resp, cap, 502, "response exceeds server buffer limit")
-                              : status;
-}
-
-int emit(char *resp, int cap, cJSON *obj)
-{
-   return emit_status(resp, cap, obj, 200);
-}
-
-int err_json(char *resp, int cap, int status, const char *msg)
-{
-   http_error_json(resp, (size_t)cap, msg ? msg : "error"); /* escapes msg → valid JSON */
-   return status;
-}
-
 /* ── auth ───────────────────────────────────────────────────────────────── */
 
 int server_http_authorize(int is_tcp, const char *bearer_cfg, const char *auth_header,
