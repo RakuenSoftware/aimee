@@ -10,9 +10,7 @@ import {
   type Binding,
   type GNode,
   type GraphDef,
-  type ModelInfo,
   type Participant,
-  type PersonaInfo,
 } from "./GraphHelpers";
 
 export function NodeInspector({
@@ -20,8 +18,6 @@ export function NodeInspector({
   graph,
   mutate,
   onDelete,
-  personas,
-  agents,
   workflows,
   onOpenWorkflow,
 }: {
@@ -29,8 +25,6 @@ export function NodeInspector({
   graph: GraphDef;
   mutate: (fn: (g: GraphDef) => GraphDef) => void;
   onDelete: () => void;
-  personas: PersonaInfo[];
-  agents: ModelInfo[];
   workflows: string[];
   onOpenWorkflow: (name: string) => void;
 }) {
@@ -381,18 +375,6 @@ export function NodeInspector({
           )}
         </div>
       )}
-      <datalist id="wf-persona-opts">
-        {personas.map((p) => (
-          <option key={p.name} value={p.name} />
-        ))}
-      </datalist>
-      <datalist id="wf-delegate-opts">
-        {/* "$random" picks a random enabled roster agent at run time. */}
-        <option value="$random">Random (pick a delegate at random)</option>
-        {agents.map((a) => (
-          <option key={a.name} value={a.name} />
-        ))}
-      </datalist>
 
       {node.block === FOREACH_BLOCK && (
         <div style={{ margin: "8px 0" }}>

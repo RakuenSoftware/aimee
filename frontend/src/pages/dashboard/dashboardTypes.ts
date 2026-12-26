@@ -208,12 +208,7 @@ export interface RawDashboard {
 /* ---- Helpers ---- */
 
 export function e(s: unknown): string {
-  if (s == null) return '';
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return s == null ? '' : String(s);
 }
 
 export function planVariant(status: string): BadgeVariant {

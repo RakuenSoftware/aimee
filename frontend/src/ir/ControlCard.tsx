@@ -1,6 +1,6 @@
 import { stringifyJSON } from './json';
 import { utf8Bytes } from './validate';
-import { useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import './ControlCard.css';
 import type { Control } from './session';
 import ElicitationForm, { type FormContent } from './ElicitationForm';
@@ -42,16 +42,28 @@ function elicitationURL(request: Record<string, unknown>): { href: string; host:
     return { href: url.href, host: parsed.host, message: url.message, server: url.server };
   } catch { return undefined; }
 }
-export default function ControlCard({ id, control, onReply, replyPending = false }: { id: string; control: Control; onReply?: ReplyControl; replyPending?: boolean }) {
-  const unknownAction = unknownEffectAction(id, control);
-  const external = control.kind === 'elicitation' ? elicitationURL(control.request) : undefined;
+const ControlCard = memo(function ControlCard({ id, control, onReply, replyPending = false }: { id: string; control: Control; onReply?: ReplyControl; replyPending?: boolean }) {
+  const unknownAction = useMemo(() => unknownEffectAction(id, control), [id, control]);
+  const external = useMemo(() => control.kind === 'elicitation' ? elicitationURL(control.request) : undefined, [control.kind, control.request]);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [custom, setCustom] = useState<Record<string, string>>({});
   const [sending, setPending] = useState(false);
   const pending = sending || replyPending;
   const submitting = useRef(false);
   const [error, setError] = useState('');
-  const items = questions(control.request);
+  const items = useMemo(() => questions(control.request), [control.request]);
+  const payloadJSON = useMemo(
+    () => unknownAction
+      ? stringifyJSON(unknownAction.arguments, 2)
+      : (control.kind !== 'question' && control.kind !== 'elicitation'
+        ? stringifyJSON(control.request.input ?? control.request, 2)
+        : undefined),
+    [unknownAction, control.kind, control.request],
+  );
+  const responseJSON = useMemo(
+    () => control.response ? stringifyJSON(control.response, 2) : undefined,
+    [control.response],
+  );
   const closed = !!control.response || !!control.closed;
   const finalAnswers = Object.fromEntries(items.map(q => [q.id, [...(answers[q.id] ?? []), ...(custom[q.id]?.trim() ? [custom[q.id].trim()] : [])]]));
   const canAnswer = control.kind === 'permission' || (control.kind === 'question' && items.length > 0 && items.every(q => finalAnswers[q.id].length > 0));
@@ -69,8 +81,8 @@ export default function ControlCard({ id, control, onReply, replyPending = false
     {unknownAction ? <>
       <p>{unknownAction.count} earlier tool {unknownAction.count === 1 ? 'outcome remains' : 'outcomes remain'} unknown.</p>
       <p>Requested action: <strong>{unknownAction.tool}</strong></p>
-      <pre>{stringifyJSON(unknownAction.arguments, 2)}</pre>
-    </> : control.kind !== 'question' && control.kind !== 'elicitation' && <pre>{stringifyJSON(control.request.input ?? control.request, 2)}</pre>}
+      <pre>{payloadJSON}</pre>
+    </> : control.kind !== 'question' && control.kind !== 'elicitation' && <pre>{payloadJSON}</pre>}
     {external && <div>
       <p>{external.server}: {external.message}</p>
       <p>Destination: {external.host}</p>
@@ -107,7 +119,9 @@ export default function ControlCard({ id, control, onReply, replyPending = false
       <button type="button" disabled={pending} onClick={() => void submit('deny')}>Decline</button>
       <button type="button" disabled={pending} onClick={() => void submit('cancel')}>Cancel</button>
     </div>}
-    {control.response && <details className="ir-control-response"><summary>Response details</summary><pre>{stringifyJSON(control.response, 2)}</pre></details>}
+    {control.response && <details className="ir-control-response"><summary>Response details</summary><pre>{responseJSON}</pre></details>}
     {error && <p role="alert">{error}</p>}
   </details>;
-}
+});
+
+export default ControlCard;

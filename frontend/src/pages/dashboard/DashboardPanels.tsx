@@ -174,6 +174,13 @@ export function MemoryPanel({ data, error }: { data: MemoryStat[]; error?: strin
 /* Cost / Token spend — realized spend rolled up per role, plus a headline total. */
 type CostRow = [string, { tokens: number; cost: number; calls: number }];
 
+const COST_COLUMNS: Column<CostRow>[] = [
+  { key: 'role', label: 'Role', render: ([role]) => e(role) },
+  { key: 'calls', label: 'Calls', align: 'right', render: ([, v]) => v.calls },
+  { key: 'tokens', label: 'Tokens', align: 'right', render: ([, v]) => fmtCompact(v.tokens) },
+  { key: 'cost', label: 'Cost', align: 'right', render: ([, v]) => fmtUsd(v.cost) },
+];
+
 export function CostPanel({ data }: { data: TokenAudit[] }) {
   const totalCost = data.reduce((n, r) => n + (r.estimated_cost_usd || 0), 0);
   const totalTokens = data.reduce(
@@ -189,12 +196,6 @@ export function CostPanel({ data }: { data: TokenAudit[] }) {
     byRole.set(key, cur);
   }
   const rows = [...byRole.entries()].sort((a, b) => b[1].tokens - a[1].tokens);
-  const columns: Column<CostRow>[] = [
-    { key: 'role', label: 'Role', render: ([role]) => e(role) },
-    { key: 'calls', label: 'Calls', align: 'right', render: ([, v]) => v.calls },
-    { key: 'tokens', label: 'Tokens', align: 'right', render: ([, v]) => fmtCompact(v.tokens) },
-    { key: 'cost', label: 'Cost', align: 'right', render: ([, v]) => fmtUsd(v.cost) },
-  ];
   return (
     <Panel title="Cost / Tokens" count={rows.length}>
       {data.length === 0 ? (
@@ -212,7 +213,7 @@ export function CostPanel({ data }: { data: TokenAudit[] }) {
             </div>
           </div>
           <div style={{ flex: 1, overflow: 'auto' }}>
-            <DataTable columns={columns} rows={rows} rowKey={([role]) => role} />
+            <DataTable columns={COST_COLUMNS} rows={rows} rowKey={([role]) => role} />
           </div>
         </div>
       )}

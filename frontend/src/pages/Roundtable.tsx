@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
 import { isValidIdentifier } from "../shared/format";
@@ -140,40 +140,47 @@ export default function Roundtable() {
    * owner in the GUI. They live here, next to the presets they govern. */
   const [globals, setGlobals] = useState<Record<string, boolean>>({});
   const [globalsBusy, setGlobalsBusy] = useState("");
+  const mountedRef = useRef(true);
+  const openSeqRef = useRef(0);
 
   const refresh = useCallback(() => {
     getJSON<{ roundtables?: PresetSummary[]; active?: string }>("/api/roundtables")
       .then((d) => {
+        if (!mountedRef.current) return;
         setPresets(d.roundtables || []);
         setActive(d.active || "");
       })
-      .catch(() => setPresets([]));
+      .catch(() => { if (mountedRef.current) setPresets([]); });
   }, []);
 
   const openPreset = useCallback((name: string) => {
+    const seq = ++openSeqRef.current;
     setSel(name);
     setForm(null);
     getJSON<Partial<Preset> & { name?: string }>(`/api/roundtables/${encodeURIComponent(name)}`)
-      .then((d) => setForm(normalize({ ...d, name })))
-      .catch(() => setForm(emptyPreset(name)));
+      .then((d) => { if (mountedRef.current && seq === openSeqRef.current) setForm(normalize({ ...d, name })); })
+      .catch(() => { if (mountedRef.current && seq === openSeqRef.current) setForm(emptyPreset(name)); });
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     refresh();
     getJSON<{ models?: { name: string }[]; agents?: { name: string }[] }>("/api/models")
-      .then((d) => setModels((d.models || d.agents || []).map((a) => a.name).filter(Boolean).sort()))
-      .catch(() => setModels([]));
+      .then((d) => { if (mountedRef.current) setModels((d.models || d.agents || []).map((a) => a.name).filter(Boolean).sort()); })
+      .catch(() => { if (mountedRef.current) setModels([]); });
     getJSON<{ personas?: { name: string }[] }>("/api/chat/personas")
-      .then((d) => setPersonas((d.personas || []).map((p) => p.name).filter(Boolean).sort()))
-      .catch(() => setPersonas([]));
+      .then((d) => { if (mountedRef.current) setPersonas((d.personas || []).map((p) => p.name).filter(Boolean).sort()); })
+      .catch(() => { if (mountedRef.current) setPersonas([]); });
     getJSON<{ config?: Record<string, unknown> }>("/api/config")
       .then((d) => {
+        if (!mountedRef.current) return;
         const c = d.config || {};
         const out: Record<string, boolean> = {};
         for (const k of GLOBAL_FLAGS.map((f) => f.key)) out[k] = c[k] === true || c[k] === 1;
         setGlobals(out);
       })
-      .catch(() => setGlobals({}));
+      .catch(() => { if (mountedRef.current) setGlobals({}); });
+    return () => { mountedRef.current = false; };
   }, [refresh]);
 
   const setGlobal = async (key: string, next: boolean) => {
@@ -216,11 +223,11 @@ export default function Roundtable() {
     setForm(emptyPreset(name));
   };
 
-  const save = async () => {
-    if (!form) return;
+  const save = async (): Promise<boolean> => {
+    if (!form) return false;
     if (form.chairman_enabled && !form.chairman.trim()) {
       setStatus({ kind: "err", msg: "select a chairman before enabling final review" });
-      return;
+      return false;
     }
     const seats = form.seats.filter((s) => s.model.trim());
     const body = { ...form, seats };
@@ -228,7 +235,10 @@ export default function Roundtable() {
     if (st >= 200 && st < 300) {
       setStatus({ kind: "ok", msg: `preset “${form.name}” saved` });
       refresh();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+      return true;
+    }
+    setStatus({ kind: "err", msg: `save failed (${st})` });
+    return false;
   };
 
   const del = async () => {
@@ -246,7 +256,7 @@ export default function Roundtable() {
   const makeActive = async () => {
     if (!form) return;
     // Persist first so activation mirrors the saved values, then activate.
-    await save();
+    if (!(await save())) return;
     const { status: st } = await sendJSON("POST", "/api/roundtables/active", { name: form.name });
     if (st >= 200 && st < 300) {
       setStatus({ kind: "ok", msg: `“${form.name}” is now the active roundtable` });

@@ -159,6 +159,11 @@ export default function Settings() {
     [values, fieldGroups],
   );
 
+  const visibleTotalCount = useMemo(
+    () => Object.keys(values).filter((k) => !OWNED_ELSEWHERE[k]).length,
+    [values],
+  );
+
   // Where the options this page no longer lists actually live. Rendered as one
   // always-visible line (not per section) so it survives a section disappearing
   // entirely once every key in it moved to its owning tab.
@@ -176,7 +181,7 @@ export default function Settings() {
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
         <strong style={{ fontSize: 18 }}>Settings</strong>
         <Badge
-          label={showAdvanced ? `${Object.keys(values).length}` : `${runtimeCount}`}
+          label={showAdvanced ? `${visibleTotalCount}` : `${runtimeCount}`}
           variant="neutral"
         />
         <input

@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Panel, Badge, Spinner, InlineStatus, Button } from "@rakuensoftware/smoothgui";
-import ProjectPicker from "../components/ProjectPicker";
-import type { ProjectSelection } from "../components/ProjectPicker";
-import { useSessions } from "../SessionContext";
+import SessionProjectPicker from "../components/SessionProjectPicker";
+import { isValidIdentifier } from "../shared/format";
 import {
   ARTIFACT_TYPES,
   FOREACH_BLOCK,
@@ -51,11 +50,10 @@ export default function EditWorkflows() {
   const [editBlock, setEditBlock] = useState<BlockForm | null>(null);
   const [blockStatus, setBlockStatus] = useState<string>("");
   const [agents, setAgents] = useState<ModelInfo[]>([]);
-  // This tab's selected project (per-tab project space). Held so the workflow
-  // context can scope to it; execution-in-project flows through a chat session's
-  // cwd today, so this primarily persists the selection + offers clone here.
-  const { active: wfSession, patchSession: wfPatch } = useSessions();
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const dragCleanup = useRef<(() => void) | null>(null);
+  const openSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const refreshLists = useCallback(() => {
     getJSON<{ defs: DefRow[] }>("/api/workflow/defs")
@@ -84,20 +82,28 @@ export default function EditWorkflows() {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     refreshBlocks();
     // Delegate suggestions: configured models. Free text is also accepted, so an
     // empty list (no models configured) never blocks assigning a delegate.
     getJSON<{ models?: ModelInfo[]; agents?: ModelInfo[] }>("/api/models")
-      .then((d) => setAgents(d.models || d.agents || []))
+      .then((d) => { if (mountedRef.current) setAgents(d.models || d.agents || []); })
       .catch(() => {});
     refreshPersonas();
     refreshLists();
+    return () => {
+      mountedRef.current = false;
+      dragCleanup.current?.();
+      dragCleanup.current = null;
+    };
   }, [refreshBlocks, refreshLists, refreshPersonas]);
 
   const openDef = useCallback((name: string) => {
+    const seq = ++openSeqRef.current;
     setLoading(true);
     getJSON<DefResponse>(`/api/workflow/defs/${encodeURIComponent(name)}`)
       .then((d) => {
+        if (!mountedRef.current || seq !== openSeqRef.current) return;
         if (d.error && !d.def) {
           setStatus({ kind: "err", msg: d.error });
           return;
@@ -108,7 +114,13 @@ export default function EditWorkflows() {
         setSelected(null);
         setStatus(d.valid ? null : { kind: "err", msg: d.error || "invalid" });
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!mountedRef.current || seq !== openSeqRef.current) return;
+        setStatus({ kind: "err", msg: err instanceof Error ? err.message : "could not load workflow" });
+      })
+      .finally(() => {
+        if (mountedRef.current && seq === openSeqRef.current) setLoading(false);
+      });
   }, []);
 
   const newDef = useCallback(() => {
@@ -195,7 +207,7 @@ export default function EditWorkflows() {
       return;
     }
     const name = editBlock.name.trim();
-    if (!/^[a-z0-9][a-z0-9_.-]*$/i.test(name)) {
+    if (!isValidIdentifier(name, true)) {
       setBlockStatus("name must be alphanumeric, - _ or .");
       return;
     }
@@ -313,35 +325,34 @@ export default function EditWorkflows() {
     }
   }, [editable, graph, version, refreshLists]);
 
-  /* node dragging */
+  /* node dragging: attach window listeners only while a drag is active */
   const onNodeDown = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setSelected(id);
+    dragCleanup.current?.();
     const p = pos[id] || { x: 0, y: 0 };
     drag.current = { id, dx: e.clientX - p.x, dy: e.clientY - p.y };
-  };
-  useEffect(() => {
-    const move = (e: MouseEvent) => {
+    const move = (ev: MouseEvent) => {
       if (!drag.current) return;
-      const { id, dx, dy } = drag.current;
-      setPos((p) => ({
-        ...p,
-        [id]: {
-          x: Math.max(0, e.clientX - dx),
-          y: Math.max(0, e.clientY - dy),
+      const { id: dragId, dx, dy } = drag.current;
+      setPos((prev) => ({
+        ...prev,
+        [dragId]: {
+          x: Math.max(0, ev.clientX - dx),
+          y: Math.max(0, ev.clientY - dy),
         },
       }));
     };
-    const up = () => {
+    const cleanup = () => {
       drag.current = null;
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-    return () => {
       window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
+      window.removeEventListener("mouseup", cleanup);
+      if (dragCleanup.current === cleanup) dragCleanup.current = null;
     };
-  }, []);
+    dragCleanup.current = cleanup;
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", cleanup);
+  };
 
   const sel = graph?.nodes.find((n) => n.id === selected) || null;
 
@@ -368,14 +379,19 @@ export default function EditWorkflows() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <ProjectPicker
-        key={wfSession?.id}
-        value={wfSession?.projectRoot ?? ""}
-        onChange={(sel: ProjectSelection | null) => {
-          const r = sel ? `${sel.root}/${sel.project}` : "";
-          if (wfSession) wfPatch(wfSession.id, { projectRoot: r, projectName: sel?.project ?? "" });
-        }}
-      />
+      <SessionProjectPicker />
+      <datalist id="wf-persona-opts">
+        {personas.map((p) => (
+          <option key={p.name} value={p.name} />
+        ))}
+      </datalist>
+      <datalist id="wf-delegate-opts">
+        {/* "$random" picks a random enabled roster agent at run time. */}
+        <option value="$random">Random (pick a delegate at random)</option>
+        {agents.map((a) => (
+          <option key={a.name} value={a.name} />
+        ))}
+      </datalist>
       <div
         style={{
           display: "flex",
@@ -733,8 +749,6 @@ export default function EditWorkflows() {
               graph={graph}
               mutate={mutate}
               onDelete={() => deleteNode(sel.id)}
-              personas={personas}
-              agents={agents}
               workflows={defs.map((d) => d.name)}
               onOpenWorkflow={openDef}
             />
