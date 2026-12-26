@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, InlineStatus, Switch } from "@rakuensoftware/smoothgui";
 import { apiGet, apiSend } from "../api";
 // Shared help text for the stage config keys. Data-only module (no components,
@@ -145,7 +145,7 @@ export default function Pipeline() {
 
   // User presets are stored as a JSON array in the kb_curator_user_presets config
   // string; the GUI reads/edits it and persists it back (no bespoke op).
-  const readUserPresets = useCallback((): Preset[] => {
+  const userPresets = useMemo((): Preset[] => {
     const raw = cfg.kb_curator_user_presets;
     if (typeof raw !== "string" || !raw) return [];
     try {
@@ -154,7 +154,7 @@ export default function Pipeline() {
     } catch {
       return [];
     }
-  }, [cfg]);
+  }, [cfg.kb_curator_user_presets]);
 
   const writeUserPresets = useCallback(async (list: Preset[], okMsg: string) => {
     setBusy("user-presets");
@@ -174,22 +174,22 @@ export default function Pipeline() {
     const enabled = stages
       .filter((s) => s.config_key && (cfg[s.config_key] === true || cfg[s.config_key] === 1))
       .map((s) => s.config_key as string);
-    const list = readUserPresets().filter((p) => p.name !== name);
+    const list = userPresets.filter((p) => p.name !== name);
     list.push({ name, description: "User preset", enabled, builtin: false });
     await writeUserPresets(list, `preset "${name}" saved`);
-  }, [stages, cfg, readUserPresets, writeUserPresets]);
+  }, [stages, cfg, userPresets, writeUserPresets]);
 
   const deletePreset = useCallback(async (name: string) => {
-    const list = readUserPresets().filter((p) => p.name !== name);
+    const list = userPresets.filter((p) => p.name !== name);
     await writeUserPresets(list, `preset "${name}" deleted`);
-  }, [readUserPresets, writeUserPresets]);
+  }, [userPresets, writeUserPresets]);
 
   // Composed custom stages (Phase D) live as a JSON array in the
   // kb_curator_custom_stages config string; like user presets, the GUI reads/edits
   // it and persists it back. The backend validates each entry (base_op must be a
   // built-in run() stage; runs on that op's lane) and surfaces the accepted ones
   // on /v1/console/pipeline with custom:true.
-  const readCustomStages = useCallback((): CustomStageCfg[] => {
+  const customStageConfigs = useMemo((): CustomStageCfg[] => {
     const raw = cfg.kb_curator_custom_stages;
     if (typeof raw !== "string" || !raw) return [];
     try {
@@ -198,7 +198,7 @@ export default function Pipeline() {
     } catch {
       return [];
     }
-  }, [cfg]);
+  }, [cfg.kb_curator_custom_stages]);
 
   const writeCustomStages = useCallback(async (list: CustomStageCfg[], okMsg: string) => {
     setBusy("custom-stages");
@@ -241,20 +241,20 @@ export default function Pipeline() {
       }
       entry.budget = Math.min(Math.floor(b), 65536);
     }
-    const list = readCustomStages().filter((c) => c.name !== name);
+    const list = customStageConfigs.filter((c) => c.name !== name);
     list.push(entry);
     await writeCustomStages(list, `custom stage "${name}" added (runs on ${baseOp}'s lane)`);
-  }, [stages, readCustomStages, writeCustomStages]);
+  }, [stages, customStageConfigs, writeCustomStages]);
 
   const toggleCustomStage = useCallback(async (name: string, next: boolean) => {
-    const list = readCustomStages().map((c) => (c.name === name ? { ...c, enabled: next } : c));
+    const list = customStageConfigs.map((c) => (c.name === name ? { ...c, enabled: next } : c));
     await writeCustomStages(list, `custom stage "${name}" ${next ? "enabled" : "disabled"}`);
-  }, [readCustomStages, writeCustomStages]);
+  }, [customStageConfigs, writeCustomStages]);
 
   const deleteCustomStage = useCallback(async (name: string) => {
-    const list = readCustomStages().filter((c) => c.name !== name);
+    const list = customStageConfigs.filter((c) => c.name !== name);
     await writeCustomStages(list, `custom stage "${name}" deleted`);
-  }, [readCustomStages, writeCustomStages]);
+  }, [customStageConfigs, writeCustomStages]);
 
   const persistOrder = useCallback(async (arr: Stage[]) => {
     // Only built-ins participate in stage_order; custom stages append after them.
@@ -315,6 +315,16 @@ export default function Pipeline() {
     setStatus({ kind: "ok", msg });
     refresh();
   }, [refresh]);
+
+  const { builtInByLane, customStages } = useMemo(() => {
+    const byLane: Record<Lane, Stage[]> = { llm: [], index: [] };
+    const custom: Stage[] = [];
+    for (const s of stages) {
+      if (s.custom) custom.push(s);
+      else byLane[s.lane].push(s);
+    }
+    return { builtInByLane: byLane, customStages: custom };
+  }, [stages]);
 
   const tier = typeof cfg.kb_curator_tier === "string" ? cfg.kb_curator_tier : "full";
   const workerCount = (k: string) => (typeof cfg[k] === "number" ? (cfg[k] as number) : 1);
@@ -470,7 +480,7 @@ export default function Pipeline() {
         const meta = LANE_META[lane];
         // Built-in stages only — custom stages append after the built-ins and are
         // managed in their own panel below (they don't participate in reorder).
-        const laneStages = stages.filter((s) => s.lane === lane && !s.custom);
+        const laneStages = builtInByLane[lane];
         if (!laneStages.length) return null;
         return (
           <div key={lane} style={{ marginBottom: 22, border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden" }}>
@@ -482,73 +492,68 @@ export default function Pipeline() {
           </div>
         );
       })}
-      {(() => {
-        const customs = stages.filter((s) => s.custom);
-        return (
-          <div style={{ marginBottom: 22, border: "1px dashed var(--sg-border-medium)", borderRadius: 8, overflow: "hidden" }}>
-            <div style={{ padding: "8px 12px", background: "var(--sg-surface-alt)", borderBottom: "1px solid var(--sg-border)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontWeight: 700, color: "var(--sg-purple)" }}>Custom stages</span>
-              <span style={{ fontSize: 12, color: "var(--sg-text-hint)", flex: 1, minWidth: 160 }}>
-                Recompose a built-in op under a new name/budget. Runs on the base op's lane (re-laning is not supported).
-              </span>
-              <button
-                disabled={busy === "custom-stages"}
-                onClick={addCustomStage}
-                title="Add a custom stage that recomposes a built-in op"
-                style={{
-                  padding: "5px 12px", fontSize: 13, borderRadius: 14, cursor: "pointer",
-                  border: "1px dashed var(--sg-border-medium)", background: "var(--sg-surface)", color: "var(--sg-text-muted)",
-                }}
-              >
-                ＋ Add custom stage
-              </button>
-            </div>
-            {customs.length === 0 ? (
-              <div style={{ padding: "10px 12px", fontSize: 12, color: "var(--sg-text-hint)" }}>
-                None yet — add one to run an existing op a second time (e.g. a larger-budget pass) under its own name.
-              </div>
-            ) : (
-              customs.map((s) => {
-                const on = s.enabled !== false;
-                return (
-                  <div key={s.name} style={{
-                    display: "flex", alignItems: "center", gap: 12, padding: "8px 12px",
-                    borderBottom: "1px solid var(--sg-border-light)",
-                  }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{s.label}
-                        <span style={{ marginLeft: 8, fontSize: 11, color: "var(--sg-purple)" }}>custom</span>
-                        <span style={{ marginLeft: 8, fontSize: 11, color: "var(--sg-text-pale)" }}>
-                          {s.base_op} · {s.lane} lane · budget {s.budget}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--sg-text-faint)" }}>Recomposes {s.base_op} on the {s.lane} lane.</div>
-                    </div>
-                    <span title={on ? "Disable stage" : "Enable stage"} style={{ display: "inline-flex" }}>
-                      <Switch
-                        checked={on}
-                        onChange={(next) => toggleCustomStage(s.name, next)}
-                        disabled={busy === "custom-stages"}
-                        ariaLabel={on ? "Disable stage" : "Enable stage"}
-                      />
-                    </span>
-                    <Button
-                      variant="danger"
-                      size="md"
-                      disabled={busy === "custom-stages"}
-                      onClick={() => deleteCustomStage(s.name)}
-                      title={`Delete custom stage "${s.name}"`}
-                      style={{ padding: "5px 8px" }}
-                    >
-                      ×
-                    </Button>
-                  </div>
-                );
-              })
-            )}
+      <div style={{ marginBottom: 22, border: "1px dashed var(--sg-border-medium)", borderRadius: 8, overflow: "hidden" }}>
+        <div style={{ padding: "8px 12px", background: "var(--sg-surface-alt)", borderBottom: "1px solid var(--sg-border)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700, color: "var(--sg-purple)" }}>Custom stages</span>
+          <span style={{ fontSize: 12, color: "var(--sg-text-hint)", flex: 1, minWidth: 160 }}>
+            Recompose a built-in op under a new name/budget. Runs on the base op's lane (re-laning is not supported).
+          </span>
+          <button
+            disabled={busy === "custom-stages"}
+            onClick={addCustomStage}
+            title="Add a custom stage that recomposes a built-in op"
+            style={{
+              padding: "5px 12px", fontSize: 13, borderRadius: 14, cursor: "pointer",
+              border: "1px dashed var(--sg-border-medium)", background: "var(--sg-surface)", color: "var(--sg-text-muted)",
+            }}
+          >
+            ＋ Add custom stage
+          </button>
+        </div>
+        {customStages.length === 0 ? (
+          <div style={{ padding: "10px 12px", fontSize: 12, color: "var(--sg-text-hint)" }}>
+            None yet — add one to run an existing op a second time (e.g. a larger-budget pass) under its own name.
           </div>
-        );
-      })()}
+        ) : (
+          customStages.map((s) => {
+            const on = s.enabled !== false;
+            return (
+              <div key={s.name} style={{
+                display: "flex", alignItems: "center", gap: 12, padding: "8px 12px",
+                borderBottom: "1px solid var(--sg-border-light)",
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{s.label}
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "var(--sg-purple)" }}>custom</span>
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "var(--sg-text-pale)" }}>
+                      {s.base_op} · {s.lane} lane · budget {s.budget}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--sg-text-faint)" }}>Recomposes {s.base_op} on the {s.lane} lane.</div>
+                </div>
+                <span title={on ? "Disable stage" : "Enable stage"} style={{ display: "inline-flex" }}>
+                  <Switch
+                    checked={on}
+                    onChange={(next) => toggleCustomStage(s.name, next)}
+                    disabled={busy === "custom-stages"}
+                    ariaLabel={on ? "Disable stage" : "Enable stage"}
+                  />
+                </span>
+                <Button
+                  variant="danger"
+                  size="md"
+                  disabled={busy === "custom-stages"}
+                  onClick={() => deleteCustomStage(s.name)}
+                  title={`Delete custom stage "${s.name}"`}
+                  style={{ padding: "5px 8px" }}
+                >
+                  ×
+                </Button>
+              </div>
+            );
+          })
+        )}
+      </div>
       {!stages.length && (
         <div style={{ color: "var(--sg-text-faint)" }}>No stages reported (the kb has no curator registry, or the request failed).</div>
       )}

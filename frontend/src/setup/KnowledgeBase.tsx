@@ -3,6 +3,7 @@ import { Button, useToast } from '@rakuensoftware/smoothgui';
 import { loadConfig, saveConfigValue, type ConfigMap } from './configApi';
 import { isRestartKey } from './wizardSteps';
 import { type KbMode } from './deployTopology';
+import { Field } from './SetupField';
 
 /* Optional connection to an existing shared KB, configured from Settings. */
 
@@ -254,11 +255,4 @@ const input: React.CSSProperties = {
   border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
 };
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label style={{ display: 'block' }}>
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 3 }}>{label}</div>
-      {children}
-    </label>
-  );
-}
+// Field lives in ./SetupField.tsx.

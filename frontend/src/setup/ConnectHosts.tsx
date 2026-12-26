@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
 import { apiFetch as api } from '../api/client';
+import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
 
 /* Wizard — Connection (git hosts). Authenticate aimee-server to the git hosts it
  * will clone from, so the next step (Workspaces & projects) can enumerate + clone
@@ -186,66 +187,62 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   }, [loadHosts]);
 
   // Device-flow poll: once a user code is shown, poll the right endpoint until the
-  // user authorizes (or it errors).
+  // user authorizes (or it errors). Visibility-aware with refreshOnFocus so polls
+  // pause while the tab is hidden and fire immediately when the user returns from
+  // the OAuth provider tab.
+  const pollErrorsRef = useRef(0);
+  const pollInFlightRef = useRef(false);
   useEffect(() => {
-    if (!pending) return;
-    let alive = true;
-    // Only a 2xx {status:"pending"} keeps us waiting. Everything else stops the
-    // poll and SAYS something.
-    //
-    // This used to branch on d.status alone and ignore the HTTP status entirely.
-    // Server refusals (writeJSONError) have the shape {error:"..."} with no
-    // `status` field, so a 403/500/503 parsed cleanly, matched neither "done"
-    // nor "error", and fell through to "keep polling" — leaving the user on
-    // "waiting…" forever with the real reason ("GitHub sign-in is not
-    // configured", "git sign-in requires a webchat user") sitting unread in the
-    // response body. A sign-in that cannot possibly complete must not look
-    // identical to one that is about to.
-    let consecutiveNetworkErrors = 0;
-    const id = setInterval(async () => {
-      try {
-        const r =
-          pending.provider === 'github'
-            ? await api('/api/git/oauth/github/poll', { method: 'POST' })
-            : await api('/api/git/oauth/device/poll', {
-                method: 'POST',
-                body: JSON.stringify({ provider: pending.provider, host: pending.host }),
-              });
-        const d = await r.json().catch(() => ({}) as Record<string, unknown>);
-        if (!alive) return;
-        if (!r.ok) {
-          setPending(null);
-          setErr(String(d.error || `sign-in failed (${r.status})`));
-          return;
+    pollErrorsRef.current = 0;
+  }, [pending]);
+
+  useVisibilityInterval(
+    () => {
+      if (!pending || pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      void (async () => {
+        try {
+          const r =
+            pending.provider === 'github'
+              ? await api('/api/git/oauth/github/poll', { method: 'POST' })
+              : await api('/api/git/oauth/device/poll', {
+                  method: 'POST',
+                  body: JSON.stringify({ provider: pending.provider, host: pending.host }),
+                });
+          const d = await r.json().catch(() => ({}) as Record<string, unknown>);
+          if (!r.ok) {
+            setPending(null);
+            setErr(String(d.error || `sign-in failed (${r.status})`));
+            return;
+          }
+          pollErrorsRef.current = 0;
+          if (d.status === 'done') {
+            setPending(null);
+            setMsg(`${PROVIDERS[pending.provider].label} connected.`);
+            await loadHosts();
+          } else if (d.status === 'error') {
+            setPending(null);
+            setErr(String(d.error || 'sign-in failed'));
+          } else if (d.status !== 'pending') {
+            // An unrecognised body is a contract break, not progress.
+            setPending(null);
+            setErr('unexpected response from the sign-in poll');
+          }
+        } catch {
+          // Genuinely transient (server restart, dropped connection): retry, but
+          // do not retry forever in silence.
+          if (++pollErrorsRef.current >= 12) {
+            setPending(null);
+            setErr('lost contact with the server while waiting for sign-in');
+          }
+        } finally {
+          pollInFlightRef.current = false;
         }
-        consecutiveNetworkErrors = 0;
-        if (d.status === 'done') {
-          setPending(null);
-          setMsg(`${PROVIDERS[pending.provider].label} connected.`);
-          await loadHosts();
-        } else if (d.status === 'error') {
-          setPending(null);
-          setErr(String(d.error || 'sign-in failed'));
-        } else if (d.status !== 'pending') {
-          // An unrecognised body is a contract break, not progress.
-          setPending(null);
-          setErr('unexpected response from the sign-in poll');
-        }
-      } catch {
-        // Genuinely transient (server restart, dropped connection): retry, but
-        // do not retry forever in silence.
-        if (!alive) return;
-        if (++consecutiveNetworkErrors >= 12) {
-          setPending(null);
-          setErr('lost contact with the server while waiting for sign-in');
-        }
-      }
-    }, 5000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [pending, loadHosts]);
+      })();
+    },
+    pending ? 5000 : null,
+    { refreshOnFocus: true },
+  );
 
   async function saveConfig() {
     if (!clientId.trim()) return;

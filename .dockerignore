@@ -23,8 +23,12 @@ build
 src/build
 src/vendor/tree-sitter*
 frontend/node_modules
+frontend/dist
+frontend/coverage
 coverage.info
 coverage-report
+*.swp
+*.bak
 
 /aimee
 /aimee-server

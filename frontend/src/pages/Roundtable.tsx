@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { isValidIdentifier } from "../shared/format";
 
 /* Roundtable page: configure the named multi-model review panels ("roundtables")
  * aimee convenes. A preset captures required positive seat bindings (a model +
@@ -48,7 +49,7 @@ const input: React.CSSProperties = {
   boxSizing: "border-box",
 };
 const num: React.CSSProperties = { ...input, width: 120 };
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9._-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s, true);
 
 const DEFAULT_PIPELINE: Pipeline = {
   done_bar: "zero_blocking",

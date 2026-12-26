@@ -205,7 +205,6 @@ FROM code-server-stage-${WITH_VSCODE} AS code-server-stage
 
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
 COPY --from=audit-sqlite-build /out/libsqlite3.so.0 /usr/local/lib/libsqlite3.so.0
-RUN ldconfig
 
 # Verification builds the KB sources too. They use PostgreSQL 17's asynchronous
 # cancellation API, while Debian bookworm ships libpq 15 headers. Add the

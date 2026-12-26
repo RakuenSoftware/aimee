@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
 import { apiPostJsonOrThrow as postJSON } from '../api/client';
+import { Field } from './SetupField';
 
 /* Provider chooser — wizard page 1 AND the Models tab's "add model" first
  * window. Four supported providers, two shapes:
@@ -421,14 +422,7 @@ const cardStyle: React.CSSProperties = {
 const cardTitle: React.CSSProperties = { fontSize: 14, fontWeight: 700, color: 'var(--sg-text)' };
 const cardBlurb: React.CSSProperties = { fontSize: 12, color: 'var(--sg-text-secondary)' };
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label style={{ display: 'block' }}>
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 3 }}>{label}</div>
-      {children}
-    </label>
-  );
-}
+// Field lives in ./SetupField.tsx.
 
 // "Primary Agent Only" checkbox shown in every add flow. Checked = this agent can
 // only be the primary and is never routed as a delegate; unchecked = it may serve

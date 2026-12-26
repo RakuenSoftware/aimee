@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, Badge, Spinner, InlineStatus, EmptyState, Button } from "@rakuensoftware/smoothgui";
 import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 import { renderMd } from "./chat/markdown";
@@ -41,6 +41,7 @@ export default function WorkflowActions() {
   const [detail, setDetail] = useState<Item | null>(null);
   const [events, setEvents] = useState<WfEvent[]>([]);
   const [proposalMd, setProposalMd] = useState<string>("");
+  const proposalHtml = useMemo(() => (proposalMd ? renderMd(proposalMd) : ""), [proposalMd]);
   const [proposalTrunc, setProposalTrunc] = useState(false);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
@@ -510,7 +511,7 @@ export default function WorkflowActions() {
               {proposalMd ? (
                 <div
                   style={{ fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}
-                  dangerouslySetInnerHTML={{ __html: renderMd(proposalMd) }}
+                  dangerouslySetInnerHTML={{ __html: proposalHtml }}
                 />
               ) : (
                 <EmptyState message="No proposal markdown." inline />

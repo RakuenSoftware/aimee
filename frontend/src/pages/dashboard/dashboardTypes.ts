@@ -234,15 +234,7 @@ export function fmtDuration(ms: number): string {
   return `${m}m ${rem}s`;
 }
 
-/* Compact token / count formatting: 4380809 -> "4.4M", 6250 -> "6.3k". */
-export function fmtCompact(n: number): string {
-  if (!Number.isFinite(n)) return '0';
-  const abs = Math.abs(n);
-  if (abs >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
-  return String(Math.round(n));
-}
+export { fmtCompact } from '../../shared/format';
 
 /* USD cost: sub-cent shows "<$0.01", else two decimals. */
 export function fmtUsd(n: number): string {

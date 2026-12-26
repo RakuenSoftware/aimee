@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Panel, Badge, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { isValidIdentifier } from "../shared/format";
 
 /* Personas page: edit the PERSONA definitions (identity + the roles each persona
  * may use). Roles themselves — their bodies and per-role turn caps — live on the
@@ -35,7 +36,7 @@ const ta: React.CSSProperties = {
   border: "1px solid var(--sg-border-medium)",
   boxSizing: "border-box",
 };
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9_-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s);
 
 type Status = { kind: "ok" | "err"; msg: string } | null;
 

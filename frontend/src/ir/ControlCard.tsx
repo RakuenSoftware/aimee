@@ -1,4 +1,5 @@
 import { stringifyJSON } from './json';
+import { utf8Bytes } from './validate';
 import { useRef, useState } from 'react';
 import './ControlCard.css';
 import type { Control } from './session';
@@ -31,11 +32,10 @@ function elicitationURL(request: Record<string, unknown>): { href: string; host:
   const value = request.url;
   if (!value || typeof value !== 'object' || request.form) return undefined;
   const url = value as Record<string, unknown>;
-  const bytes = (value: string) => new TextEncoder().encode(value).length;
-  if (Object.keys(url).length !== 4 || typeof url.href !== 'string' || bytes(url.href) > 8192 || /[\u0000-\u0020\u007f\\]/.test(url.href) ||
-      typeof url.elicitation_id !== 'string' || !url.elicitation_id || bytes(url.elicitation_id) > 1024 ||
-      typeof url.message !== 'string' || bytes(url.message) > 65535 ||
-      typeof url.server !== 'string' || !url.server || bytes(url.server) > 256) return undefined;
+  if (Object.keys(url).length !== 4 || typeof url.href !== 'string' || utf8Bytes(url.href) > 8192 || /[\u0000-\u0020\u007f\\]/.test(url.href) ||
+      typeof url.elicitation_id !== 'string' || !url.elicitation_id || utf8Bytes(url.elicitation_id) > 1024 ||
+      typeof url.message !== 'string' || utf8Bytes(url.message) > 65535 ||
+      typeof url.server !== 'string' || !url.server || utf8Bytes(url.server) > 256) return undefined;
   try {
     const parsed = new URL(url.href);
     if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) return undefined;
