@@ -1284,7 +1284,9 @@ int aimee_ir_remove_tool_paths(aimee_request_t *request, const cJSON *paths)
       aimee_tool_t *tools = request->tools;
       int *count = &request->n_tools;
       const cJSON *el = path->child;
-      while (el && el->next)
+      if (!el)
+         continue;
+      while (el->next)
       {
          aimee_tool_t *parent = &tools[el->valueint];
          tools = parent->children;
