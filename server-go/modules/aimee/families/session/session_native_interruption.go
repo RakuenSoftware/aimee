@@ -238,7 +238,7 @@ func nativeRecordInterruptions(ctx context.Context, q store.Queryer, v nativeRes
 			return err
 		}
 		id := fmt.Sprintf("native-interruption:%s:%s:%d", v.Owner, source.Sequence, source.BlockIndex)
-		status, _, err := sessionIRAppendAuthorized(ctx, q, []string{v.Session, id, v.Turn, v.Actor, string(raw)}, false, true, false)
+		status, _, err := sessionIRAppendWithPolicy(ctx, q, []string{v.Session, id, v.Turn, v.Actor, string(raw)}, sessionIRAppendPolicy{allowInterruption: true})
 		if err != nil {
 			return err
 		}

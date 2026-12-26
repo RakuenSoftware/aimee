@@ -15,7 +15,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
 	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
-	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 )
 
 // storePrincipalRef is the store module's OUTBOUND identity, used to call the
@@ -65,7 +65,7 @@ func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.Director
 	if ctx == nil || moduleBusSocket == "" {
 		return aimee.NoDirectory{}, "none: db1 was asked for but there is no module bus socket", noop
 	}
-	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, aimeeDirectoryPrincipalRef)
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, aimeeDirectoryPrincipalRef)
 	if err != nil {
 		// Reported, not silently downgraded: a module that was told to use db1
 		// and quietly did not would answer no_directory for a reason nobody
@@ -73,21 +73,8 @@ func aimeeDirectory(ctx context.Context, moduleBusSocket string) (aimee.Director
 		return aimee.NoDirectory{}, fmt.Sprintf("none: could not attach as principal %d: %v",
 			aimeeDirectoryPrincipalRef, err), noop
 	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
-	if err != nil {
-		busClient.Detach()
-		return aimee.NoDirectory{}, fmt.Sprintf("none: no module caller: %v", err), noop
-	}
-	cleanup := func() {
-		caller.CloseAndWait()
-		busClient.Detach()
-	}
 	directory, err := aimee.NewSessionDirectory(caller, 5*time.Second)
 	if err != nil {
-		// CloseAndWait BEFORE Detach. The caller's goroutine is polling the
-		// shared-memory region by now and Detach unmaps it; the Detach above is
-		// safe only because the constructor failed and no goroutine exists yet.
-		// Same defect that segfaulted the probe after every check passed.
 		cleanup()
 		return aimee.NoDirectory{}, fmt.Sprintf("none: %v", err), noop
 	}
@@ -174,18 +161,9 @@ func storeBackend(ctx context.Context, moduleBusSocket string) (database.Store, 
 	if ctx == nil || moduleBusSocket == "" {
 		return nil, nil, errors.New("store: no module bus to reach the postgres module on")
 	}
-	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, storePrincipalRef)
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, storePrincipalRef)
 	if err != nil {
 		return nil, nil, err
-	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
-	if err != nil {
-		busClient.Detach()
-		return nil, nil, err
-	}
-	cleanup := func() {
-		caller.CloseAndWait()
-		busClient.Detach()
 	}
 	db, err := database.NewStore(caller)
 	if err != nil {

@@ -3,11 +3,35 @@
 package webcommon
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
+	"regexp"
 )
+
+var (
+	// InlineScriptRE matches inline <script> blocks in single-file SPAs.
+	InlineScriptRE = regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
+	// InlineStyleRE matches inline <style> blocks in single-file SPAs.
+	InlineStyleRE = regexp.MustCompile(`(?s)<style[^>]*>(.*?)</style>`)
+)
+
+// InlineHashes computes CSP 'sha256-...' tokens for every submatch captured by re.
+func InlineHashes(html []byte, re *regexp.Regexp) []string {
+	matches := re.FindAllSubmatch(html, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	hashes := make([]string, 0, len(matches))
+	for _, m := range matches {
+		sum := sha256.Sum256(m[1])
+		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+	return hashes
+}
 
 // ApplyBaselineSecurityHeaders sets response hardening headers safe for both
 // runtime-web (including same-origin /vscode iframe/WS) and control-web.

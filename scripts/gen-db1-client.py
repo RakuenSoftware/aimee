@@ -268,8 +268,6 @@ def render_operation(op: dict[str, Any], fam_cfg: dict[str, Any]) -> str:
 def render_family(family: str, operations: list[dict[str, Any]]) -> str:
     fam_cfg = FAMILY_CONFIG[family]
     upper = family.upper()
-    has_write = any(op_uses_write_result(op) for op in operations)
-    has_read = any(op_uses_read_result(op) for op in operations)
 
     parts: list[str] = [
         f"/* {family}.c: typed DB1 operations over the shared bus transport.",
@@ -281,6 +279,7 @@ def render_family(family: str, operations: list[dict[str, Any]]) -> str:
     parts.extend([
         "",
         '#include "db1_module_api.h"',
+        '#include "result_helpers.h"',
         '#include "transport.h"',
         "",
         "#include <aimee/audit/obs_bus.h>",
@@ -300,35 +299,8 @@ def render_family(family: str, operations: list[dict[str, Any]]) -> str:
             f"AIMEE_DB1_EVENT_{upper}, AIMEE_DB1_STAGE_{upper}, {fam_cfg['timeout_ms']}, 0}};"
         ),
         "",
+        "",
     ])
-    if has_write:
-        parts.extend([
-            "",
-            "/* A write answers 0 or -1; the store either took it or it did not. */",
-            "static int write_result(int status)",
-            "{",
-            "   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;",
-            "}",
-        ])
-    if has_read:
-        parts.extend([
-            "",
-            "/* A read answers found(1) / not-found(0) / error(-1), which is what the direct",
-            "   implementation returns and what its callers already branch on. */",
-            "static int read_result(int status, const char *value_out)",
-            "{",
-            "   if (status == (int)AIMEE_DB1_STATUS_OK)",
-            "      return (value_out && value_out[0]) ? 1 : 0;",
-            "   if (status == (int)AIMEE_DB1_STATUS_MISSING)",
-            "      return 0;",
-            "   return -1;",
-            "}",
-        ])
-    if has_write and not has_read:
-        parts.append("")
-    if not has_write and not has_read:
-        parts.append("")
-    parts.append("")
     parts.append("\n\n".join(render_operation(op, fam_cfg) for op in operations))
     parts.extend(["", "/* clang-format on */", ""])
     return "\n".join(parts)

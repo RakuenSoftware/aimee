@@ -29,7 +29,6 @@ void cmd_require_db1(const char *errmsg);
 void ensure_mcp_json(const char *dir);
 void ensure_client_integrations(void);
 void ensure_codex_project_trusted(const char *codex_home, const char *project_root);
-void ensure_codex_current_project_trusted(const char *codex_home);
 
 /* client_integrations.c */
 void ensure_claude_code_trust(const char *dir);

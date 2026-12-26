@@ -1,14 +1,11 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
@@ -29,11 +26,6 @@ type server struct {
 	logins           *webcommon.FailureLimiter
 }
 
-var (
-	reInlineScript = regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
-	reInlineStyle  = regexp.MustCompile(`(?s)<style[^>]*>(.*?)</style>`)
-)
-
 // loadSPA caches the single-file SPA and precomputes its CSP. The bundle inlines
 // its JS/CSS, so a plain `script-src 'self'` would block it; instead we pin the
 // exact inline-content sha256 hashes (no HTML mutation, no 'unsafe-inline').
@@ -45,16 +37,10 @@ func (s *server) loadSPA() {
 		return
 	}
 	s.spa = b
-	s.spaCSP = s.cspHeader(inlineHashes(b, reInlineScript), inlineHashes(b, reInlineStyle))
-}
-
-func inlineHashes(html []byte, re *regexp.Regexp) []string {
-	var hs []string
-	for _, m := range re.FindAllSubmatch(html, -1) {
-		sum := sha256.Sum256(m[1])
-		hs = append(hs, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
-	}
-	return hs
+	s.spaCSP = s.cspHeader(
+		webcommon.InlineHashes(b, webcommon.InlineScriptRE),
+		webcommon.InlineHashes(b, webcommon.InlineStyleRE),
+	)
 }
 
 // cspHeader builds the CSP. The only non-self entries are the IdP origin (for the
@@ -106,11 +92,9 @@ func (s *server) routes() http.Handler {
 func (s *server) securityHeaders(next http.Handler) http.Handler {
 	defaultCSP := s.cspHeader(nil, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webcommon.ApplyBaselineSecurityHeaders(w.Header())
 		w.Header().Set("Content-Security-Policy", defaultCSP)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/learning"
 	mcpmodule "github.com/RakuenSoftware/aimee/server-go/modules/mcp"
 	memoryadapter "github.com/RakuenSoftware/aimee/server-go/modules/memory/adapter"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"
 	"github.com/RakuenSoftware/aimee/server-go/modules/observability"
 	"github.com/RakuenSoftware/aimee/server-go/modules/postgres"
@@ -72,21 +73,13 @@ func economizerStore(ctx context.Context, moduleBusSocket string) economizer.Sta
 	if ctx == nil || moduleBusSocket == "" {
 		return nil
 	}
-	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, economizerStorePrincipalRef)
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, economizerStorePrincipalRef)
 	if err != nil {
-		return nil
-	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
-	if err != nil {
-		busClient.Detach()
 		return nil
 	}
 	store, err := aimeecontract.NewClient(caller, 0)
 	if err != nil {
-		// CloseAndWait before Detach: the poll goroutine is live here and
-		// Detach unmaps the region it reads.
-		caller.CloseAndWait()
-		busClient.Detach()
+		cleanup()
 		return nil
 	}
 	return store
@@ -99,21 +92,14 @@ func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint
 	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
 		return nil
 	}
-	client, err := ring.ConnectClient(ctx, moduleBusSocket, 1, principalRef)
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, principalRef)
 	if err != nil {
 		log.Printf("egress: could not attach outbound principal %d: %v", principalRef, err)
 		return nil
 	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, client)
-	if err != nil {
-		client.Detach()
-		log.Printf("egress: could not create outbound caller %d: %v", principalRef, err)
-		return nil
-	}
 	transport, err := egress.NewBusAuthorizer(caller)
 	if err != nil {
-		caller.CloseAndWait()
-		client.Detach()
+		cleanup()
 		return nil
 	}
 	return transport
@@ -131,21 +117,13 @@ func roundtableReviewer(ctx context.Context, moduleBusSocket string) (*roundtabl
 	if err != nil {
 		return nil, err
 	}
-	busClient, err := ring.ConnectClient(ctx, moduleBusSocket, 1, roundtableDelegatePrincipalRef)
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, roundtableDelegatePrincipalRef)
 	if err != nil {
-		return nil, err
-	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, busClient)
-	if err != nil {
-		busClient.Detach()
 		return nil, err
 	}
 	client, err := delegatecontract.NewBusClient(caller, 0)
 	if err != nil {
-		// CloseAndWait before Detach: the poll goroutine is live here and
-		// Detach unmaps the region it reads.
-		caller.CloseAndWait()
-		busClient.Detach()
+		cleanup()
 		return nil, err
 	}
 	return roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),

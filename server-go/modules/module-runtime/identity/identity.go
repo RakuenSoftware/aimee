@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
 const FileName = "instance-identity.json"
@@ -182,4 +184,31 @@ func Bootstrap(args []string) (bool, int) {
 	}
 	fmt.Fprintln(os.Stdout, result.Role)
 	return true, 0
+}
+
+// NewRoleHandler returns a ring stage handler that verifies the persisted
+// first-boot instance identity matches expectedRole and answers {"operation":"identity"}.
+func NewRoleHandler(home, expectedRole string, stageID uint32, mismatchMessage string) (ring.ModuleHandler, error) {
+	instance, err := Read(home)
+	if err != nil {
+		return nil, err
+	}
+	if instance.Role != expectedRole {
+		return nil, errors.New(mismatchMessage)
+	}
+	return func(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.ModuleStatus) {
+		var request struct {
+			Operation string `json:"operation"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(frame))
+		decoder.DisallowUnknownFields()
+		if invocation.StageID != stageID || decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.Operation != "identity" {
+			return nil, ring.ModuleStatusInvalidRequest
+		}
+		reply, err := json.Marshal(instance)
+		if err != nil {
+			return nil, ring.ModuleStatusInternal
+		}
+		return reply, ring.ModuleStatusOK
+	}, nil
 }

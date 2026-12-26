@@ -17,16 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *dupstr(const char *s)
-{
-   return s ? strdup(s) : NULL;
-}
-
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
+#include "translation_util.h"
 
 /* See aimee_backend.h: accepts `summary` as a bare string OR as an array of typed
  * parts, so neither parser has to bet on which shape the wire uses. */
@@ -81,21 +72,6 @@ static aimee_block_t *grow_content(aimee_response_t *out)
    memset(b, 0, sizeof *b);
    out->n_content++;
    return b;
-}
-
-static char *blocks_text(const aimee_block_t *blocks, int n)
-{
-   size_t len = 0;
-   for (int i = 0; i < n; i++)
-      if (blocks[i].type == AIMEE_BLK_TEXT && blocks[i].text)
-         len += strlen(blocks[i].text);
-   char *s = calloc(len + 1, 1);
-   if (!s)
-      return NULL;
-   for (int i = 0; i < n; i++)
-      if (blocks[i].type == AIMEE_BLK_TEXT && blocks[i].text)
-         strcat(s, blocks[i].text);
-   return s;
 }
 
 cJSON *aimee_codex_history_items(const aimee_request_t *history)

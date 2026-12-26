@@ -106,11 +106,11 @@ func sessionInputAttachmentAppend(ctx context.Context, q store.Queryer, f []stri
 	}
 	// One registered Tx=true operation: any failed second insert/outbox must roll
 	// back the first. Real PostgreSQL transaction qualification is still required.
-	status, first, err := sessionIRAppendInputAuthorized(ctx, q, []string{f[0], prefix + ":begin", f[2], f[3], string(batch.Begin)}, false, false, false, false, false, false)
+	status, first, err := sessionIRAppendWithPolicy(ctx, q, []string{f[0], prefix + ":begin", f[2], f[3], string(batch.Begin)}, sessionIRAppendPolicy{})
 	if err != nil || status != store.StatusOK {
 		return status, nil, err
 	}
-	status, last, err := sessionIRAppendInputAuthorized(ctx, q, []string{f[0], prefix + ":input", f[2], f[3], string(batch.Input)}, false, false, false, false, false, true)
+	status, last, err := sessionIRAppendWithPolicy(ctx, q, []string{f[0], prefix + ":input", f[2], f[3], string(batch.Input)}, sessionIRAppendPolicy{allowInput: true})
 	if err != nil || status != store.StatusOK {
 		return status, nil, err
 	}

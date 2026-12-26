@@ -18,6 +18,7 @@
 AIMEE_OWNED_GUARD_CONTRACT_V1(aimee_owned_store_legacy_guard_contract_v1);
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -33,12 +34,6 @@ AIMEE_OWNED_GUARD_CONTRACT_V1(aimee_owned_store_legacy_guard_contract_v1);
 #include <string.h>
 
 static db1_family_t family = {"db1.runtime", "runtime", AIMEE_DB1_EVENT_RUNTIME, AIMEE_DB1_STAGE_RUNTIME, 2000, 0};
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 int db1_runtime_state_set(const char *key, const char *value)
 {

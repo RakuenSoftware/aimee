@@ -92,5 +92,5 @@ func sessionToolSourceAppend(ctx context.Context, q store.Queryer, f []string) (
 		return store.StatusInvalid, nil, nil
 	}
 	// Shared transaction owns the actor lock; insertion and learning outbox are atomic.
-	return sessionIRAppendSourceAuthorized(ctx, q, f, false, false, false, false, true)
+	return sessionIRAppendWithPolicy(ctx, q, f, sessionIRAppendPolicy{allowToolSource: true})
 }

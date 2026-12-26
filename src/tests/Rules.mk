@@ -124,8 +124,6 @@ TEST_WORM_OBJS = $(OBJDIR)/modules/audit/audit_worm.o \
                  $(OBJDIR)/platform_random.o \
                  $(filter %/platform_random.o,$(PLATFORM_BASIC_OBJS))
 
-.PHONY: 
-
 .PHONY: unit-test-server-tls-init-cause
 unit-test-server-tls-init-cause: $(TESTPREFIX)/unit-test-server-tls-init-cause
 	$<
@@ -3197,13 +3195,6 @@ $(TESTPREFIX)/unit-test-delegate-permissions: $(OBJDIR)/tests/test_delegate_perm
                              $(OBJDIR)/log.o $(OBJDIR)/aimee_home.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 
-# Trigger end-to-end: the REAL scan_proposals (textually included, real git
-# subprocesses + real DB1) files a work item from a committed pending proposal
-# and the real autonomy scheduler drives it to terminal (stub executors only).
-$(OBJDIR)/tests/test_trigger_e2e.o: tests/test_trigger_e2e.c server/scheduling/trigger_scheduler.c
-	@mkdir -p $(dir $@)
-	$(CC) -c $(TEST_C_FLAGS) -I. -o $@ $<
-
 $(TESTPREFIX)/unit-test-trigger: $(OBJDIR)/tests/test_trigger.o $(OBJDIR)/tests/support/log_stub.o $(OBJDIR)/modules/workflows/gw_orch_workflows.o $(OBJDIR)/pipeline/gw_orchestration_seam.o $(OBJDIR)/cJSON.o
 	$(TESTLINK_MIN) -o $@ $^ $(L_MINIMAL)
 $(OBJDIR)/tests/test_trigger.o: tests/test_trigger.c server/scheduling/trigger_scheduler.c
@@ -4892,17 +4883,6 @@ $(TESTPREFIX)/unit-test-eval-candidates: $(OBJDIR)/tests/test_eval_candidates.o 
 $(TESTPREFIX)/unit-test-integrity-gate: $(OBJDIR)/tests/test_integrity_gate.o \
                      $(OBJDIR)/integrity_gate.o $(OBJDIR)/integrity_ingress.o
 	$(TESTLINK) -o $@ $^ $(L_MINIMAL)
-
-# Manual-inspection harness for the virtual-context rollout (AC#2/AC#3). Drives
-# the real record->flush->assemble->search->expand path with the flag on and
-# prints reviewer evidence. Source lives under tests/eval/ (outside src/tests).
-$(OBJDIR)/tests/inspect_real_session.o: ../tests/eval/agentic_context_virtualization/inspect_real_session.c
-	@mkdir -p $(dir $@) && $(CC) $(TEST_C_FLAGS) -Idb1_client -c -o $@ $<
-
-$(TESTPREFIX)/virtual-context-inspect: $(OBJDIR)/tests/inspect_real_session.o \
-                     $(OBJDIR)/conversation_context.o \
-                     $(TEST_CORE_OBJS)
-	$(TESTLINK) -o $@ $^ $(TEST_L_FLAGS)
 
 $(TESTPREFIX)/unit-test-kb-scope: $(OBJDIR)/tests/test_kb_scope.o \
                      $(OBJDIR)/kb/kb_scope.o $(PLATFORM_BASIC_OBJS)

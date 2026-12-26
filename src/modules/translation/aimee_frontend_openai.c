@@ -12,10 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *dupstr(const char *s)
-{
-   return s ? strdup(s) : NULL;
-}
+#include "translation_util.h"
 
 int openai_family_prompt_cache_parse(const cJSON *native, aimee_request_t *out, char *error,
                                      size_t capacity)
@@ -43,25 +40,6 @@ fail:
    if (error && capacity)
       snprintf(error, capacity, "invalid OpenAI prompt cache configuration");
    return -1;
-}
-
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
-
-/* grow `*arr` (of element size `esz`) by one, return the new (zeroed) slot or NULL. */
-static void *grow1(void **arr, int *n, size_t esz)
-{
-   void *p = realloc(*arr, (size_t)(*n + 1) * esz);
-   if (!p)
-      return NULL;
-   *arr = p;
-   void *slot = (char *)p + (size_t)(*n) * esz;
-   memset(slot, 0, esz);
-   (*n)++;
-   return slot;
 }
 
 /* Parse an OpenAI content value (string OR array of parts) and APPEND blocks to

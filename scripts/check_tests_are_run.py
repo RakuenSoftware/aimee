@@ -94,7 +94,6 @@ INFRASTRUCTURE = {
     "p7-tpm2-harness": "needs swtpm; scripts/p7_tpm2*_test.sh drive it",
     "p7-pkcs11-harness": "needs SoftHSM; scripts/p7_pkcs11_softhsm_test.sh drives it",
     "p7-reseal-d2b-live": "needs swtpm and Postgres; scripts/p7_reseal_d2b_swtpm_pg_test.sh drives it",
-    "virtual-context-inspect": "an inspection tool; `make virtual-context-inspect` runs it",
 
     # Driven by NOTHING. Recorded as such rather than described as covered,
     # because a target nobody runs cannot fail and therefore cannot tell you
