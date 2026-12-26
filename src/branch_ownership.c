@@ -21,17 +21,7 @@
  * workspace through its registered client-side runner. */
 extern char *mcp_git_run(const char *cmd, int *exit_code);
 
-/* --- Helpers --- */
-
-static cJSON *mcp_text(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
+#include "mcp_reply.h"
 
 /* Get the canonical git repo root for the current cwd. Returns 0 on success.
  * In a worktree, --show-toplevel returns the worktree root, not the main repo.

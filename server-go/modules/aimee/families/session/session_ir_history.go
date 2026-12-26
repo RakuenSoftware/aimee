@@ -76,7 +76,7 @@ func sessionIRHistorySaveInputAuthorized(ctx context.Context, q store.Queryer, f
 		return sessionIRHistoryAppendBatchAuthorized(ctx, q, f, events, allowToolSource, allowInput)
 	}
 	for i, event := range events {
-		status, _, err := sessionIRAppendInputAuthorized(ctx, q, []string{f[0], f[1] + ":" + strconv.Itoa(i), f[1], f[3], event}, false, false, false, false, allowToolSource, allowInput)
+		status, _, err := sessionIRAppendWithPolicy(ctx, q, []string{f[0], f[1] + ":" + strconv.Itoa(i), f[1], f[3], event}, sessionIRAppendPolicy{allowToolSource: allowToolSource, allowInput: allowInput})
 		if err != nil || status != store.StatusOK {
 			return status, nil, err
 		}

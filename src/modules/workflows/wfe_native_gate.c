@@ -7,20 +7,7 @@
 
 #include "tool_egress.h"         /* authoritative built-in egress declaration */
 #include "wfe_externalization.h" /* wfe_is_externalization_tool */
-
-static int eq_ci(const char *a, const char *b)
-{
-   if (!a || !b)
-      return 0;
-   while (*a && *b)
-   {
-      if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-         return 0;
-      a++;
-      b++;
-   }
-   return *a == *b;
-}
+#include "wfe_str_util.h"
 
 int wfe_is_shell_tool(const char *tool_name)
 {

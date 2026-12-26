@@ -21,28 +21,7 @@
 #define GIT_BUF_SIZE 65536
 #define SUMMARY_MAX  4096
 
-/* --- Helpers --- */
-
-static cJSON *mcp_text(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
-
-static cJSON *mcp_error(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static cJSON *mcp_error(const char *fmt, ...)
-{
-   char buf[1024];
-   va_list ap;
-   va_start(ap, fmt);
-   vsnprintf(buf, sizeof(buf), fmt, ap);
-   va_end(ap);
-   return mcp_text(buf);
-}
+#include "mcp_reply.h"
 
 /* Read a git config value through mcp_git_run — the SAME runner the commit
  * below uses. These tools do not execute in the server process's own working

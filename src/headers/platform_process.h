@@ -33,11 +33,6 @@ int platform_get_exe_path(char *buf, size_t size);
 #endif
 
 #ifdef AIMEE_WINDOWS
-static inline pid_t platform_spawn_daemon(const char *const argv[])
-{
-   return (pid_t)ouro_spawn_daemon(argv);
-}
-
 static inline int platform_exec_capture_cancellable(const char *cmd, char **out, size_t *out_len,
                                                     int timeout_ms,
                                                     platform_process_cancel_fn_t cancel_fn,
@@ -83,15 +78,6 @@ static inline int platform_signal_send_term(int pid)
    return ouro_signal_send_term(pid);
 }
 #else
-/* Spawn a daemon process. The child:
- *   - calls setsid() (POSIX) or detaches (Windows)
- *   - redirects stdin/stdout/stderr to /dev/null (or NUL)
- *   - execs |argv[0]| with the given argument list (NULL-terminated)
- *
- * Returns the child PID on success (to the parent), -1 on error.
- * The parent does not wait for the child. */
-pid_t platform_spawn_daemon(const char *const argv[]);
-
 /* Spawn a subprocess and capture its stdout.
  * |cmd| is executed via /bin/sh -c (POSIX) or cmd.exe /c (Windows).
  * |out| receives the captured stdout (caller must free).

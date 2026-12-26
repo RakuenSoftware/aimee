@@ -11,6 +11,7 @@
 #include "token_audit.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -27,12 +28,6 @@
 static db1_family_t family = {"db1.telemetry", "telemetry", AIMEE_DB1_EVENT_TELEMETRY, AIMEE_DB1_STAGE_TELEMETRY, 2000, 0};
 /* Exact canonical child evidence can span bounded SQL source pages. */
 static db1_family_t source_family = {"db1.telemetry", "telemetry", AIMEE_DB1_EVENT_TELEMETRY, AIMEE_DB1_STAGE_TELEMETRY, 30000, 0};
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 int db1_token_audit_insert(const db1_token_audit_row_t *row)
 {

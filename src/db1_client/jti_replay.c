@@ -5,6 +5,7 @@
 #include "server_management_jti.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -20,7 +21,6 @@
 
 
 static db1_family_t family = {"db1.jti_replay", "jti replay", AIMEE_DB1_EVENT_JTI_REPLAY, AIMEE_DB1_STAGE_JTI_REPLAY, 2000, 0};
-
 
 
 server_identity_jti_result_t db1_identity_jti_consume_row(const db1_identity_jti_consume_t *in)

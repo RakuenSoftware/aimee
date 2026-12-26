@@ -46,7 +46,7 @@ func sessionIRHistoryAppendBatch(ctx context.Context, q store.Queryer, f, events
 	entries := make([]historyAppendEntry, 0, len(events))
 	for index, event := range events {
 		entry := historyAppendEntry{f[1] + ":" + strconv.Itoa(index), event, index}
-		kind, valid := sessionIRAppendInputValid([]string{f[0], entry.ID, f[1], f[3], event}, false, false, false, allowImport, allowToolSource, allowInput)
+		kind, valid := sessionIRAppendInputValid([]string{f[0], entry.ID, f[1], f[3], event}, sessionIRAppendPolicy{allowImport: allowImport, allowToolSource: allowToolSource, allowInput: allowInput})
 		if !valid || kind != "history" {
 			return store.StatusInvalid, nil, nil
 		}
@@ -94,7 +94,7 @@ func sessionIRHistoryAppendChunk(ctx context.Context, q store.Queryer, f []strin
 	// A single oversized event retains the old bounded individual append path.
 	if len(encoded) > historyAppendBatchBytes {
 		for _, e := range entries {
-			status, _, err := sessionIRAppendInputAuthorized(ctx, q, []string{f[0], e.ID, f[1], f[3], e.Payload}, false, false, false, allowImport, allowToolSource, allowInput)
+			status, _, err := sessionIRAppendWithPolicy(ctx, q, []string{f[0], e.ID, f[1], f[3], e.Payload}, sessionIRAppendPolicy{allowImport: allowImport, allowToolSource: allowToolSource, allowInput: allowInput})
 			if err != nil || status != store.StatusOK {
 				return status, err
 			}

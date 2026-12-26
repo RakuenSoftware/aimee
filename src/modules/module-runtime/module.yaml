@@ -19,6 +19,7 @@
     "docs/modules/module-runtime.md"
   ],
   "go_sources": [
+    "server-go/modules/module-runtime/busclient/busclient.go",
     "server-go/modules/module-runtime/identity/identity.go",
     "server-go/modules/module-runtime/supervisor/child_unix.go",
     "server-go/modules/module-runtime/supervisor/child_windows.go",

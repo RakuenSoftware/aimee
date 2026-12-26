@@ -950,67 +950,6 @@ void ensure_codex_project_trusted(const char *codex_home, const char *project_ro
    (void)ensure_codex_trusted_project_in_config(config_path, root);
 }
 
-static char *codex_shell_quote(const char *raw)
-{
-   if (!raw)
-      return NULL;
-   size_t len = 2; /* surrounding single quotes */
-   for (const char *p = raw; *p; p++)
-      len += (*p == '\'') ? 4u : 1u;
-   char *out = malloc(len + 1);
-   if (!out)
-      return NULL;
-   size_t pos = 0;
-   out[pos++] = '\'';
-   for (const char *p = raw; *p; p++)
-   {
-      if (*p == '\'')
-      {
-         out[pos++] = '\'';
-         out[pos++] = '\\';
-         out[pos++] = '\'';
-         out[pos++] = '\'';
-      }
-      else
-         out[pos++] = *p;
-   }
-   out[pos++] = '\'';
-   out[pos] = '\0';
-   return out;
-}
-
-void ensure_codex_current_project_trusted(const char *codex_home)
-{
-   if (!codex_home || !codex_home[0])
-      return;
-
-   char cwd[MAX_PATH_LEN];
-   if (!getcwd(cwd, sizeof(cwd)))
-      return;
-
-   ensure_codex_project_trusted(codex_home, cwd);
-
-   char *esc = codex_shell_quote(cwd);
-   if (!esc)
-      return;
-   char cmd[MAX_PATH_LEN + 128];
-   snprintf(cmd, sizeof(cmd), "git -C %s rev-parse --show-toplevel 2>/dev/null", esc);
-   free(esc);
-
-   char *git_root = NULL;
-   size_t git_root_len = 0;
-   int rc = platform_exec_capture(cmd, &git_root, &git_root_len, 5000);
-   if (rc == 0 && git_root && git_root[0])
-   {
-      size_t len = strlen(git_root);
-      while (len > 0 && (git_root[len - 1] == '\n' || git_root[len - 1] == '\r'))
-         git_root[--len] = '\0';
-      if (git_root[0])
-         ensure_codex_project_trusted(codex_home, git_root);
-   }
-   free(git_root);
-}
-
 static int format_codex_plugin_json(char *buf, size_t cap, int compat,
                                     client_tool_registration_plan_t plan,
                                     const char *cli_only_allowlist, const char *aimee_bin)

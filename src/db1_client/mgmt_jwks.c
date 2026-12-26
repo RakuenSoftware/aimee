@@ -4,6 +4,7 @@
 #include "mgmt_jwks_cache.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -19,7 +20,6 @@
 
 
 static db1_family_t family = {"db1.mgmt_jwks", "mgmt jwks", AIMEE_DB1_EVENT_MGMT_JWKS, AIMEE_DB1_STAGE_MGMT_JWKS, 2000, 0};
-
 
 
 int db1_mgmt_jwks_read(db1_mgmt_jwks_row_t *out)

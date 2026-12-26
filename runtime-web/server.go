@@ -398,21 +398,6 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
 }
 
-func (s *server) handleStubArray(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, "[]")
-}
-
-func (s *server) handleStubObject(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, "{}")
-}
-
-func (s *server) handleLSPStub(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"errors":0,"warnings":0,"active_servers":0}`)
-}
-
 func openDB(dbPath string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, err

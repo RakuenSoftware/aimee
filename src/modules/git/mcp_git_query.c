@@ -550,7 +550,7 @@ char *mcp_git_run(const char *cmd, int *exit_code)
  *
  * Returns an error response to hand straight back, or NULL when the operation may
  * proceed. */
-static cJSON *mcp_text(const char *text); /* defined below with the other helpers */
+#include "mcp_reply.h"
 
 cJSON *mcp_git_durability_guard(const char *operation)
 {
@@ -581,29 +581,6 @@ static void trim_trailing_newline(char *s)
    size_t len = strlen(s);
    while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r'))
       s[--len] = '\0';
-}
-
-/* --- Helpers --- */
-
-static cJSON *mcp_text(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
-
-static cJSON *mcp_error(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static cJSON *mcp_error(const char *fmt, ...)
-{
-   char buf[1024];
-   va_list ap;
-   va_start(ap, fmt);
-   vsnprintf(buf, sizeof(buf), fmt, ap);
-   va_end(ap);
-   return mcp_text(buf);
 }
 
 static int mcp_git_candidate_root(const char *candidate, char *git_root, size_t git_root_len)

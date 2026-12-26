@@ -4,6 +4,21 @@
 .github
 .claude
 
+# Non-build documentation, benchmarks, and auxiliary directories.
+# docs/modules/ stays in context because export_c_repositories.py validates
+# module.yaml doc entries during runtime-bundle export.
+docs/validation
+docs/proposals
+docs/reviews
+benchmarks
+examples
+skills
+plugins
+editors
+data
+modules
+frontend/src/**/*.test.*
+
 build
 src/build
 src/vendor/tree-sitter*

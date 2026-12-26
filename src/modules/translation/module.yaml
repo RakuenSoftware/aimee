@@ -52,6 +52,7 @@
   "private_headers": [
     "src/modules/translation/anthropic_refusal.h",
     "src/modules/translation/tool_result_ir.h",
+    "src/modules/translation/translation_util.h",
     "src/modules/translation/usage_observation.h"
   ],
   "go_sources": [

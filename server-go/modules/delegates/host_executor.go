@@ -10,6 +10,7 @@ import (
 
 	contract "github.com/RakuenSoftware/aimee/server-go/delegate"
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -23,22 +24,16 @@ func NewProcessHandler(ctx context.Context, socket string) (ring.ModuleHandler, 
 	if ctx == nil || socket == "" {
 		return nil, errors.New("native host execution requires the owned module bus")
 	}
-	client, err := ring.ConnectClient(ctx, socket, 1, HostExecutePrincipal)
+	caller, cleanup, err := busclient.Connect(ctx, socket, 1, HostExecutePrincipal)
 	if err != nil {
-		return nil, err
-	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, client)
-	if err != nil {
-		client.Detach()
 		return nil, err
 	}
 	executor, err := NewRegistryExecutorWithHost(os.Getenv("AIMEE_HOME"), caller)
 	if err != nil {
-		caller.CloseAndWait()
-		client.Detach()
+		cleanup()
 		return nil, err
 	}
-	go func() { <-ctx.Done(); caller.CloseAndWait(); client.Detach() }()
+	go func() { <-ctx.Done(); cleanup() }()
 	return NewHandler(executor), nil
 }
 

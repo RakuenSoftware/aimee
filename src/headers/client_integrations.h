@@ -29,6 +29,5 @@ int client_integrations_pick_bin_path(const char *installed, const char *exe, ch
 int claude_code_proxy_configure(const char *server_url, const char *token, int enable);
 
 void ensure_codex_project_trusted(const char *codex_home, const char *project_root);
-void ensure_codex_current_project_trusted(const char *codex_home);
 
 #endif /* DEC_CLIENT_INTEGRATIONS_H */

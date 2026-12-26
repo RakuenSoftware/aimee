@@ -708,21 +708,21 @@ func sessionIRProofBindings(encoded []byte, session, turn, actor string, allowPr
 	}
 	return true
 }
+type sessionIRAppendPolicy struct {
+	allowProof        bool
+	allowInterruption bool
+	allowNativeOwner  bool
+	allowImport       bool
+	allowToolSource   bool
+	allowInput        bool
+}
+
 func sessionIRAppendInternal(ctx context.Context, q store.Queryer, f []string, allowProof bool) (uint32, []string, error) {
-	return sessionIRAppendAuthorized(ctx, q, f, allowProof, false, false)
-}
-func sessionIRAppendAuthorized(ctx context.Context, q store.Queryer, f []string, allowProof, allowInterruption, allowNativeOwner bool) (uint32, []string, error) {
-	return sessionIRAppendImportAuthorized(ctx, q, f, allowProof, allowInterruption, allowNativeOwner, false)
-}
-func sessionIRAppendImportAuthorized(ctx context.Context, q store.Queryer, f []string, allowProof, allowInterruption, allowNativeOwner, allowImport bool) (uint32, []string, error) {
-	return sessionIRAppendSourceAuthorized(ctx, q, f, allowProof, allowInterruption, allowNativeOwner, allowImport, false)
-}
-func sessionIRAppendSourceAuthorized(ctx context.Context, q store.Queryer, f []string, allowProof, allowInterruption, allowNativeOwner, allowImport, allowToolSource bool) (uint32, []string, error) {
-	return sessionIRAppendInputAuthorized(ctx, q, f, allowProof, allowInterruption, allowNativeOwner, allowImport, allowToolSource, false)
+	return sessionIRAppendWithPolicy(ctx, q, f, sessionIRAppendPolicy{allowProof: allowProof})
 }
 
 // Shared admission checks are identical for individual and checkpoint appends.
-func sessionIRAppendInputValid(f []string, allowProof, allowInterruption, allowNativeOwner, allowImport, allowToolSource, allowInput bool) (string, bool) {
+func sessionIRAppendInputValid(f []string, policy sessionIRAppendPolicy) (string, bool) {
 	if len(f) != 5 {
 		return "", false
 	}
@@ -731,13 +731,13 @@ func sessionIRAppendInputValid(f []string, allowProof, allowInterruption, allowN
 			return "", false
 		}
 	}
-	if (strings.HasPrefix(f[1], operatorCancelPrefix) || strings.HasPrefix(f[1], "operator-interruption:")) || !validSessionIREvent([]byte(f[4])) || !sessionIRProofBindings([]byte(f[4]), f[0], f[2], f[3], allowProof) {
+	if (strings.HasPrefix(f[1], operatorCancelPrefix) || strings.HasPrefix(f[1], "operator-interruption:")) || !validSessionIREvent([]byte(f[4])) || !sessionIRProofBindings([]byte(f[4]), f[0], f[2], f[3], policy.allowProof) {
 		return "", false
 	}
-	if canonical.EventHasInputAttachments([]byte(f[4])) && !allowInput {
+	if canonical.EventHasInputAttachments([]byte(f[4])) && !policy.allowInput {
 		return "", false
 	}
-	if canonical.EventHasToolSources([]byte(f[4])) && !allowToolSource {
+	if canonical.EventHasToolSources([]byte(f[4])) && !policy.allowToolSource {
 		return "", false
 	}
 	var eventKind struct {
@@ -750,16 +750,16 @@ func sessionIRAppendInputValid(f []string, allowProof, allowInterruption, allowN
 	if json.Unmarshal([]byte(f[4]), &top) != nil {
 		return "", false
 	}
-	if _, present := top["native_owner"]; present && !allowNativeOwner {
+	if _, present := top["native_owner"]; present && !policy.allowNativeOwner {
 		return "", false
 	}
-	if _, present := top["partial"]; present && !allowNativeOwner {
+	if _, present := top["partial"]; present && !policy.allowNativeOwner {
 		return "", false
 	}
-	if eventKind.Kind == "tool_interruption" && !allowInterruption {
+	if eventKind.Kind == "tool_interruption" && !policy.allowInterruption {
 		return "", false
 	}
-	if eventKind.Kind == "history" && !allowImport {
+	if eventKind.Kind == "history" && !policy.allowImport {
 		var e struct {
 			Kind    string                 `json:"kind"`
 			Payload canonical.HistoryEvent `json:"payload"`
@@ -774,8 +774,8 @@ func sessionIRAppendInputValid(f []string, allowProof, allowInterruption, allowN
 	return eventKind.Kind, true
 }
 
-func sessionIRAppendInputAuthorized(ctx context.Context, q store.Queryer, f []string, allowProof, allowInterruption, allowNativeOwner, allowImport, allowToolSource, allowInput bool) (uint32, []string, error) {
-	kind, valid := sessionIRAppendInputValid(f, allowProof, allowInterruption, allowNativeOwner, allowImport, allowToolSource, allowInput)
+func sessionIRAppendWithPolicy(ctx context.Context, q store.Queryer, f []string, policy sessionIRAppendPolicy) (uint32, []string, error) {
+	kind, valid := sessionIRAppendInputValid(f, policy)
 	if !valid {
 		return store.StatusInvalid, nil, nil
 	}
@@ -803,7 +803,7 @@ func sessionIRAppendInputAuthorized(ctx context.Context, q store.Queryer, f []st
 	if !store.IsNoRows(err) {
 		return 0, nil, err
 	}
-	if kind == "history" && !allowInput {
+	if kind == "history" && !policy.allowInput {
 		var event struct {
 			Kind    string                 `json:"kind"`
 			Payload canonical.HistoryEvent `json:"payload"`
@@ -821,7 +821,7 @@ func sessionIRAppendInputAuthorized(ctx context.Context, q store.Queryer, f []st
 			}
 		}
 	}
-	if kind == "message" && !allowInput {
+	if kind == "message" && !policy.allowInput {
 		var event struct {
 			MessageID string `json:"message_id"`
 		}

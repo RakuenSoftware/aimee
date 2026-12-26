@@ -144,15 +144,11 @@ struct wfe_node; /* a graph node; defined in wfe_def.h */
 
 typedef wfe_step_result_t (*wfe_block_exec_fn)(struct wfe_ctx *ctx, const struct wfe_node *node);
 
-/* Register / look up the executor for a block type. W2 registers stubs; later
- * slices register real executors WITHOUT editing the engine. */
-void wfe_register_block_executor(wfe_block_type_t type, wfe_block_exec_fn fn);
+/* Look up the executor for a block type. */
 wfe_block_exec_fn wfe_lookup_block_executor(wfe_block_type_t type);
 void wfe_reset_block_executors(void); /* test helper */
 
 /* Convenience for building results. */
-wfe_step_result_t wfe_step_advanced(const char *artifact_handle, const char *content_hash,
-                                    double cost_usd);
 wfe_step_result_t wfe_step_pending(wfe_pause_reason_t reason);
 wfe_step_result_t wfe_step_failed(void);
 wfe_step_result_t wfe_step_looped(void);
@@ -190,23 +186,5 @@ const char *wfe_repo_local(const char *wi_repo);
  * F4's live forge resolves its PR base + merge target through these. */
 const char *wfe_autonomous_base(void);
 int wfe_base_is_protected(const char *branch); /* 1 if main/master/release* (refused) */
-int wfe_autonomous_target_ok(void);            /* 1 if the configured base is mergeable */
-/* 1 iff a pr.open with no explicit base should prefer this run's feature branch over
- * the autonomous base. Reads AIMEE_PR_BASE_MODE ("default_branch" opts out); the server
- * exports the configured pr_base_mode into it at startup. Default: prefer the feature
- * branch, so a feature's slices accumulate on one branch. */
-int wfe_pr_base_prefers_feature(void);
-
-/* 1 iff `base` is an aimee-managed feature branch (an "aimee/feat/" prefix) — the
- * ONLY base an autonomous merge may land a PR into. The merge seam refuses every
- * other base (integration/protected branches) so a misconfigured pr.open base
- * cannot merge work into a non-feature branch. */
-int wfe_base_is_feature(const char *base);
-
-/* Authoritative server-side USD cost for a delegate turn of `elapsed_secs`
- * wall-clock (rate AIMEE_AUTONOMY_USD_PER_SEC, default 0.0005). Provider-agnostic,
- * so the per-run budget cap is enforced on a figure the provider can't understate.
- * Negative elapsed -> 0. */
-double wfe_autonomy_cost_estimate(double elapsed_secs);
 
 #endif /* DEC_WFE_IFACE_H */

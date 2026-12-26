@@ -577,7 +577,6 @@ SERVER_SRCS += server/audit_bridges/turn_integrity_audit_bridge.c
 SERVER_SRCS += server/audit_bridges/obs_bus_adapter.c
 # Pure policy: which provider names may be persisted as the durable primary
 # (unit tested standalone, so it stays out of the server/server_provider.c handler TU).
-SERVER_SRCS += 
 SERVER_SRCS += server/module_routing_adapter.c
 SERVER_SRCS += server/module_stage_adapters.c
 SERVER_SRCS += server/native/server_native_delegate.c server/native/server_native_history.c server/policy/server_unknown_effect_policy.c server/native/server_native_execution.c server/native/server_native_cache_lease.c server/native/server_native_containment.c server/native/server_native_launch.c clients/cli_proxy.c server/native/server_native_runtime.c server/native/server_native_cli.c server/native/server_native_tool_source.c server/native/server_native_replay.c server/native/server_native_tool_admission.c
@@ -651,7 +650,6 @@ KB_SRCS += kb/management/kb_mgmt_token_authority_ipc.c
 # The pre-auth login brute-force budget. In KB_SRCS rather than a route-local
 # helper because the accept loop in kb/http/kb_http.c also calls it, to record the
 # peer address before the request is served.
-KB_SRCS +=
 KB_SRCS += shared/auth_token_verify.c kb/auth/kb_caller_token.c
 KB_SRCS += kb/vault/kb_vault_operator_status.c kb/vault/kb_vault_protected_secret.c \
            kb/vault/kb_vault_activation_latch.c kb/vault/kb_vault_operator_mutation.c \
@@ -1664,10 +1662,6 @@ $(OBJDIR)/server/%.o: %.c
 $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -o $@ $<
-
-: 
-	@mkdir -p $(dir $@)
-	$(CC) -c $(C_FLAGS) $(CFLAGS_DATADIR) -o $@ $<
 
 # Subdirectories are created at make startup via $(shell mkdir -p ...) above.
 $(OBJDIR)/linux/%.o: linux/%.c

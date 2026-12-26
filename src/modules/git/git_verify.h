@@ -139,7 +139,6 @@ int project_yaml_path(const char *project_root, char *out, size_t out_len);
 
 /* Read primary_branch from the project's project.yaml.
  * Returns 0 and writes branch name into out if set, -1 if absent or unreadable. */
-int project_primary_branch(const char *project_root, char *out, size_t out_len);
 
 /* Install a pre-push git hook that checks the aimee verify gate before each
  * push. The hook calls `aimee git verify action=check` and blocks the push

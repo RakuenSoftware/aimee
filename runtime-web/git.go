@@ -15,20 +15,29 @@ import (
 	"strings"
 )
 
+// decodeGitRelay validates a git-plane upstream reply, writes a sanitized
+// error response on transport or non-200 failures, and unmarshals the allowlisted
+// payload type T on success.
+func decodeGitRelay[T any](w http.ResponseWriter, st int, data []byte, err error) (T, bool) {
+	var up T
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
+		return up, false
+	}
+	if st != http.StatusOK {
+		writeJSONError(w, st, vaultSafeErrorMessage(data))
+		return up, false
+	}
+	_ = json.Unmarshal(data, &up)
+	return up, true
+}
+
 // gitRelay writes a sanitized browser response from an aimee-server reply,
 // passing through a small allowlist of fields ({ok, name, output, projects})
 // and never the raw upstream body.
 func (s *server) gitRelay(w http.ResponseWriter, st int, data []byte, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
-		return
-	}
-	if st != http.StatusOK {
-		writeJSONError(w, st, vaultSafeErrorMessage(data))
-		return
-	}
-	var up struct {
+	type gitReply struct {
 		OK       bool     `json:"ok"`
 		Name     string   `json:"name"`
 		Output   string   `json:"output"`
@@ -50,7 +59,10 @@ func (s *server) gitRelay(w http.ResponseWriter, st int, data []byte, err error)
 		KBReason  string `json:"kb_reason"`
 		OrgNote   string `json:"org_note"`
 	}
-	_ = json.Unmarshal(data, &up)
+	up, ok := decodeGitRelay[gitReply](w, st, data, err)
+	if !ok {
+		return
+	}
 	m := map[string]any{
 		"ok": true, "name": up.Name, "output": up.Output, "projects": up.Projects,
 		"hosts": up.Hosts, "root": up.Root,
@@ -74,16 +86,7 @@ func (s *server) gitRelay(w http.ResponseWriter, st int, data []byte, err error)
 // gitOAuthRelay passes through the GitHub device-flow fields (no secrets — the
 // device_code stays server-side; only the user-facing code/URI + status cross).
 func (s *server) gitOAuthRelay(w http.ResponseWriter, st int, data []byte, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
-		return
-	}
-	if st != http.StatusOK {
-		writeJSONError(w, st, vaultSafeErrorMessage(data))
-		return
-	}
-	var up struct {
+	type oauthReply struct {
 		OK              bool   `json:"ok"`
 		UserCode        string `json:"user_code"`
 		VerificationURI string `json:"verification_uri"`
@@ -94,7 +97,10 @@ func (s *server) gitOAuthRelay(w http.ResponseWriter, st int, data []byte, err e
 		ClientID        string `json:"client_id"`
 		Web             bool   `json:"web"`
 	}
-	_ = json.Unmarshal(data, &up)
+	up, ok := decodeGitRelay[oauthReply](w, st, data, err)
+	if !ok {
+		return
+	}
 	out, _ := json.Marshal(map[string]any{
 		"ok": true, "user_code": up.UserCode, "verification_uri": up.VerificationURI,
 		"interval": up.Interval, "status": up.Status, "error": up.Error,
@@ -106,16 +112,7 @@ func (s *server) gitOAuthRelay(w http.ResponseWriter, st int, data []byte, err e
 // gitReposRelay passes through the org-repos enumeration ({provider, repos:[…]}).
 // Typed passthrough (like gitOAuthRelay), never the raw upstream body.
 func (s *server) gitReposRelay(w http.ResponseWriter, st int, data []byte, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
-		return
-	}
-	if st != http.StatusOK {
-		writeJSONError(w, st, vaultSafeErrorMessage(data))
-		return
-	}
-	var up struct {
+	type reposReply struct {
 		Provider string `json:"provider"`
 		Repos    []struct {
 			Name     string `json:"name"`
@@ -124,23 +121,17 @@ func (s *server) gitReposRelay(w http.ResponseWriter, st int, data []byte, err e
 			Private  bool   `json:"private"`
 		} `json:"repos"`
 	}
-	_ = json.Unmarshal(data, &up)
+	up, ok := decodeGitRelay[reposReply](w, st, data, err)
+	if !ok {
+		return
+	}
 	out, _ := json.Marshal(map[string]any{"provider": up.Provider, "repos": up.Repos})
 	w.Write(out)
 }
 
 // gitCloneOrgRelay passes through the bulk-clone per-repo results ({results:[…]}).
 func (s *server) gitCloneOrgRelay(w http.ResponseWriter, st int, data []byte, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
-		return
-	}
-	if st != http.StatusOK {
-		writeJSONError(w, st, vaultSafeErrorMessage(data))
-		return
-	}
-	var up struct {
+	type cloneOrgReply struct {
 		Results []struct {
 			Name    string  `json:"name"`
 			OK      bool    `json:"ok"`
@@ -148,7 +139,10 @@ func (s *server) gitCloneOrgRelay(w http.ResponseWriter, st int, data []byte, er
 			Error   *string `json:"error"`
 		} `json:"results"`
 	}
-	_ = json.Unmarshal(data, &up)
+	up, ok := decodeGitRelay[cloneOrgReply](w, st, data, err)
+	if !ok {
+		return
+	}
 	out, _ := json.Marshal(map[string]any{"results": up.Results})
 	w.Write(out)
 }
@@ -494,22 +488,15 @@ func (s *server) handleGitClone(w http.ResponseWriter, r *http.Request) {
 // Keep this typed rather than forwarding the raw upstream body: deleting a
 // checkout deliberately does not claim that shared KB data was purged.
 func (s *server) gitDeleteRelay(w http.ResponseWriter, st int, data []byte, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "git: aimee-server unavailable")
-		return
-	}
-	if st != http.StatusOK {
-		writeJSONError(w, st, vaultSafeErrorMessage(data))
-		return
-	}
-	var up struct {
+	type deleteReply struct {
 		OK  bool   `json:"ok"`
 		Ref string `json:"ref"`
 	}
-	_ = json.Unmarshal(data, &up)
-	m := map[string]any{"ok": up.OK, "ref": up.Ref}
-	out, _ := json.Marshal(m)
+	up, ok := decodeGitRelay[deleteReply](w, st, data, err)
+	if !ok {
+		return
+	}
+	out, _ := json.Marshal(map[string]any{"ok": up.OK, "ref": up.Ref})
 	w.Write(out)
 }
 

@@ -135,7 +135,8 @@
     "src/modules/workflows/wfe_externalization.h",
     "src/modules/workflows/wfe_iface.h",
     "src/modules/workflows/wfe_native_gate.h",
-    "src/modules/workflows/wfe_router.h"
+    "src/modules/workflows/wfe_router.h",
+    "src/modules/workflows/wfe_str_util.h"
   ],
   "tests": [
     "src/tests/test_gw_orch_workflows.c",

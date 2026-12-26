@@ -32,6 +32,7 @@
 #include "webchat_live.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -86,12 +87,6 @@ static uint64_t sessions_call_timeout_ms(uint32_t op)
    default:
       return DB1_SESSIONS_CALL_TIMEOUT_MS;
    }
-}
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
 }
 
 int db1_server_session_create(const char *id, const char *client_type, const char *principal)

@@ -4,40 +4,11 @@
 #include "wfe_externalization.h"
 
 #include "tool_egress.h"
+#include "wfe_str_util.h"
 
 #include <ctype.h>
 #include <string.h>
 #include <strings.h> /* strncasecmp */
-
-/* case-insensitive substring match (needle assumed lowercase). */
-static int has_ci(const char *hay, const char *needle)
-{
-   if (!hay || !needle)
-      return 0;
-   size_t nl = strlen(needle);
-   if (nl == 0)
-      return 0;
-   for (const char *p = hay; *p; p++)
-   {
-      size_t i = 0;
-      while (i < nl && p[i] && (char)tolower((unsigned char)p[i]) == needle[i])
-         i++;
-      if (i == nl)
-         return 1;
-   }
-   return 0;
-}
-
-/* case-insensitive equality against a canonical tool name. */
-static int eq_ci(const char *a, const char *b)
-{
-   if (!a || !b)
-      return 0;
-   for (; *a && *b; a++, b++)
-      if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-         return 0;
-   return *a == *b;
-}
 
 /* Exact/canonical externalization tool names.
  *

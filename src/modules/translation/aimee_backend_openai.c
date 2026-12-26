@@ -16,32 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *dupstr(const char *s)
-{
-   return s ? strdup(s) : NULL;
-}
-
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
-
-/* concat the text of a block array into a malloc'd string ("" if none). */
-static char *blocks_text(const aimee_block_t *blocks, int n)
-{
-   size_t len = 0;
-   for (int i = 0; i < n; i++)
-      if (blocks[i].type == AIMEE_BLK_TEXT && blocks[i].text)
-         len += strlen(blocks[i].text);
-   char *s = calloc(len + 1, 1);
-   if (!s)
-      return NULL;
-   for (int i = 0; i < n; i++)
-      if (blocks[i].type == AIMEE_BLK_TEXT && blocks[i].text)
-         strcat(s, blocks[i].text);
-   return s;
-}
+#include "translation_util.h"
 
 cJSON *openai_family_output_format_build(const aimee_output_format_t *format, int responses_shape)
 {
