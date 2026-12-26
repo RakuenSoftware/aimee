@@ -449,11 +449,19 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
        (!out->error_message || (options && options->capture_error_observations)) &&
        aimee_ir_session_emit_buffered_response_checked(out, NULL, &capture_cause))
    {
-      snprintf(error, capacity, "%s",
-               capture_cause == AIMEE_IR_CAPTURE_CAUSE_INPUT_ADMISSION
-                   ? "module tool input admission refused"
-                   : "canonical response persistence failed");
-      return -1;
+      /* Once live chat deltas have already been streamed to the client on an
+       * HTTP 200 SSE connection, do not abort the completed response (dropping
+       * finish_reason) on a transient post-stream session persistence failure.
+       * Explicit tool input admission refusals remain fail-closed. */
+      if (!(options && options->chat_stream && options->chat_stream->streamed &&
+            capture_cause != AIMEE_IR_CAPTURE_CAUSE_INPUT_ADMISSION))
+      {
+         snprintf(error, capacity, "%s",
+                  capture_cause == AIMEE_IR_CAPTURE_CAUSE_INPUT_ADMISSION
+                      ? "module tool input admission refused"
+                      : "canonical response persistence failed");
+         return -1;
+      }
    }
    if (options && options->response_projection && options->response_projection(out))
       return -1;

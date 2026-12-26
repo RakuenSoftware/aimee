@@ -290,6 +290,18 @@ static long io_read(int fd, aimee_tls_t *tls, void *buf, size_t len)
 extern const char *cli_workspace_proxy_runner_channel(void) __attribute__((weak));
 #endif
 
+static void proxy_retry_sleep_ms(int ms)
+{
+   if (ms <= 0)
+      return;
+#ifdef AIMEE_WINDOWS
+   Sleep((DWORD)ms);
+#else
+   struct timespec ts = {ms / 1000, (long)(ms % 1000) * 1000000L};
+   nanosleep(&ts, NULL);
+#endif
+}
+
 int aimee_client_proxy_request(const char *method, const char *path, const char *headers,
                                const void *body, unsigned long body_len, const char *session_id,
                                int (*write_response)(const void *, unsigned long, void *),
@@ -310,18 +322,45 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
             session_id && *session_id ? session_id : "");
    if (aimee_core_bearer_value(authorization, sizeof(authorization), auth_token) != 0)
       return -1;
-   int fd = aimee_core_socket_connect(endpoint.host, endpoint.port, 10000);
+
+   /* Retry transient connect/TLS handshake failures briefly before any request
+    * bytes are transmitted so brief remote restarts do not immediately bounce
+    * clients with 502. */
+   static const int k_connect_backoff_ms[] = {0, 250, 500, 1000};
+   int fd = -1;
+   aimee_tls_t *tls = NULL;
+   for (size_t attempt = 0;
+        attempt < sizeof(k_connect_backoff_ms) / sizeof(k_connect_backoff_ms[0]); attempt++)
+   {
+      if (k_connect_backoff_ms[attempt] > 0)
+         proxy_retry_sleep_ms(k_connect_backoff_ms[attempt]);
+      fd = aimee_core_socket_connect(endpoint.host, endpoint.port, 10000);
+      if (fd < 0)
+         continue;
+      aimee_core_socket_set_timeouts(fd, 600000, 30000);
+#ifdef WITH_TLS
+      if (endpoint.secure)
+      {
+         tls = aimee_tls_connect(fd, endpoint.host);
+         if (!tls)
+         {
+            aimee_core_socket_close(fd);
+            fd = -1;
+            continue;
+         }
+      }
+#endif
+      break;
+   }
    if (fd < 0)
+   {
+      fprintf(stderr, "aimee: upstream connect/TLS failed for %s:%s (%s %s)\n", endpoint.host,
+              endpoint.port, method ? method : "?", path ? path : "?");
       return -1;
+   }
    if (on_socket)
       on_socket(fd, context);
-   aimee_core_socket_set_timeouts(fd, 600000, 30000);
-   aimee_tls_t *tls = NULL;
    int rc = -1;
-#ifdef WITH_TLS
-   if (endpoint.secure && !(tls = aimee_tls_connect(fd, endpoint.host)))
-      goto done;
-#endif
    const char *runner_ch = "";
 #ifndef AIMEE_WINDOWS
    if (cli_workspace_proxy_runner_channel)
@@ -342,9 +381,16 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
       goto done;
    char buffer[16384];
    long count;
+   unsigned long relayed = 0;
    while ((count = io_read(fd, tls, buffer, sizeof(buffer))) > 0)
+   {
+      relayed += (unsigned long)count;
       if (write_response(buffer, (unsigned long)count, context) != 0)
          goto done;
+   }
+   if (count < 0)
+      fprintf(stderr, "aimee: upstream read interrupted after %lu bytes on %s %s\n", relayed,
+              method ? method : "?", path ? path : "?");
    rc = count == 0 ? 0 : -1;
 done:
    if (on_socket)
