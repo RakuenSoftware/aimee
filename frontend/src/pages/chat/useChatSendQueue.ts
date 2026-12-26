@@ -324,6 +324,8 @@ export function useChatSendQueue({
         throw new Error('Cancellation was not confirmed for this turn. Your message is retained.');
       const deadline = Date.now() + 30000;
       while (!irSessions.current[sid]?.terminalSources[turnId]) {
+        if (version !== sendQueueVersionRef.current || activeContextSid.current !== sid)
+          throw new Error('Conversation changed while stopping. Your message is retained; select the conversation before continuing.');
         if (Date.now() >= deadline) throw new Error('The turn is still stopping. Your message is retained; wait for its terminal status before continuing.');
         await new Promise(resolve => window.setTimeout(resolve, 100));
       }

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { memo, useEffect, useRef, useState, useCallback } from 'react';
 import { Button, Drawer, tokens } from '@rakuensoftware/smoothgui';
 import { getCsrf } from '../../api/client';
 import type { MetricRow, PluginInfo, WorkflowSessionInfo } from './chatTypes';
@@ -16,21 +16,27 @@ interface CollabRule {
   decided_at: string;
 }
 
-export function RulesPanel({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+export const RulesPanel = memo(function RulesPanel({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const [rules, setRules] = useState<CollabRule[]>([]);
   const [epoch, setEpoch] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const fetchRules = useCallback(() => {
     fetch('/api/rules')
       .then(r => r.json())
       .then((data: CollabRule[]) => {
-        if (Array.isArray(data)) setRules(data);
+        if (mountedRef.current && Array.isArray(data)) setRules(data);
       })
       .catch(() => {});
     fetch('/api/rules/active')
       .then(r => r.json())
       .then((data: { epoch?: number }) => {
-        if (typeof data.epoch === 'number') setEpoch(data.epoch);
+        if (mountedRef.current && typeof data.epoch === 'number') setEpoch(data.epoch);
       })
       .catch(() => {});
   }, []);
@@ -152,11 +158,11 @@ export function RulesPanel({ open, onToggle }: { open: boolean; onToggle: () => 
         )}
     </Drawer>
   );
-}
+});
 
 const COLLAB_MAX_ACTIVE = 10;
 
-export function ContextPanel({ open, onToggle, sessionUsage, sessionId, msgCount, metrics }: {
+export const ContextPanel = memo(function ContextPanel({ open, onToggle, sessionUsage, sessionId, msgCount, metrics }: {
   open: boolean;
   onToggle: () => void;
   sessionUsage: { in: number; out: number; cost: number; kind: string };
@@ -263,7 +269,7 @@ export function ContextPanel({ open, onToggle, sessionUsage, sessionId, msgCount
         )}
     </Drawer>
   );
-}
+});
 
 export function PluginsPanel({ open, plugins, loading, error, onToggle, onRefresh, onPluginToggle }: {
   open: boolean;

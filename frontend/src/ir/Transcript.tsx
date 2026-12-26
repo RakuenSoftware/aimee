@@ -1,6 +1,7 @@
 import { parseJSON, stringifyJSON } from './json';
+import { openIRSessionStream } from './stream';
 import { toolInterruptionText } from './interruption';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Message, ThinkingBlock, ToolBlock } from '../pages/chat/ChatPrimitives';
 import { emptySession, reduceSession, toolResults, toolBlockKey } from './session';
 import type { ChildExecution, Envelope, SessionState } from './session';
@@ -20,6 +21,7 @@ const pretty = (value: unknown): string => {
   }
   return stringifyJSON(value, 2) ?? '';
 };
+const EMPTY_ANCESTORS: string[] = [];
 const incompleteResponse = 'Provider stream failed canonical admission or ended before completion';
 function ExecutionError({ error }: { error: string }) {
   if (error === incompleteResponse) return <>The provider did not return a complete response.</>;
@@ -63,70 +65,53 @@ const ChildExecutionView = memo(function ChildExecutionView({ reference, ancesto
     setError('');
     readyRef.current = false;
     setReady(false);
-    let disposed = false;
-    const stream = new EventSource(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(reference.session_id)}&cursor=${current.current.sequence}`);
-    stream.addEventListener('ir', (message) => {
-      if (disposed) return;
-      try {
-        const envelope = parseJSON((message as MessageEvent).data) as Envelope;
-        const next = reduceSession(current.current, envelope);
+    const stream = openIRSessionStream({
+      sessionId: reference.session_id,
+      cursor: current.current.sequence,
+      getCurrentSequence: () => current.current.sequence,
+      onEvent: (raw) => {
+        const next = reduceSession(current.current, raw as unknown as Envelope);
         current.current = next;
         setState(next);
         // Post-terminal lifecycle metadata can follow the execution terminal.
         // The expanded view owns this read-only stream until collapse/unmount.
-      } catch {
-        disposed = true;
-        readyRef.current = false;
-        setReady(false);
-        setError('Delegate history could not be read. Close and reopen to retry.');
-        stream.close();
-      }
-    });
-    stream.addEventListener('replay_complete', (message) => {
-      if (disposed) return;
-      try {
-        const boundary = parseJSON((message as MessageEvent).data) as { session_id?: string; cursor?: string };
-        if (boundary.session_id !== reference.session_id || typeof boundary.cursor !== 'string' ||
-            !/^(0|[1-9][0-9]*)$/.test(boundary.cursor) || BigInt(boundary.cursor) > BigInt(current.current.sequence))
-          throw new Error('Invalid delegate replay boundary');
+      },
+      onReplayComplete: () => {
         readyRef.current = true;
         setReady(true);
-      } catch {
-        disposed = true;
+      },
+      onError: (reason) => {
         readyRef.current = false;
         setReady(false);
-        setError('Delegate history could not be read. Close and reopen to retry.');
-        stream.close();
-      }
+        setError(
+          reason === 'transport'
+            ? 'Delegate history is unavailable. Close and reopen to retry.'
+            : 'Delegate history could not be read. Close and reopen to retry.',
+        );
+      },
     });
-    stream.onerror = () => {
-      if (disposed) return;
-      disposed = true;
-      readyRef.current = false;
-      setReady(false);
-      setError('Delegate history is unavailable. Close and reopen to retry.');
-      stream.close();
-    };
-    return () => { disposed = true; readyRef.current = false; stream.close(); };
+    return () => { readyRef.current = false; stream.close(); };
   }, [expanded, cyclic, reference.session_id, reference.turn_id]);
+  const handleReply = useCallback<ReplyControl>(async (id, reply, session = reference.session_id) => {
+    if (!onReply) return;
+    if (!expandedRef.current || !readyRef.current || ownerRef.current.session_id !== reference.session_id ||
+        ownerRef.current.turn_id !== reference.turn_id || current.current.session !== reference.session_id)
+      throw new Error('Reopen this delegate history before replying.');
+    // Each descendant validates its own pending control. Ancestors retain
+    // live ownership/readiness checks without looking it up in the wrong log.
+    if (session === reference.session_id) {
+      const control = current.current.controls[id];
+      if (!control || control.closed || control.response || control.turn !== reference.turn_id)
+        throw new Error('This delegate request is no longer awaiting a reply.');
+    }
+    return onReply(id, reply, session);
+  }, [onReply, reference.session_id, reference.turn_id]);
   return <details onToggle={event => { expandedRef.current = event.currentTarget.open; setExpanded(event.currentTarget.open); }}>
     <summary>Delegate: {reference.role} — {reference.status}</summary>
     {expanded && (cyclic ? <p role="alert">This execution reference forms a cycle.</p> : <>
       {!state.messages.length && !error && <p role="status">Loading delegate history…</p>}
       <IRTranscript state={state} ancestors={ancestors} controlsReady={ready}
-        onReply={onReply ? async (id, reply, session = reference.session_id) => {
-          if (!expandedRef.current || !readyRef.current || ownerRef.current.session_id !== reference.session_id ||
-              ownerRef.current.turn_id !== reference.turn_id || current.current.session !== reference.session_id)
-            throw new Error('Reopen this delegate history before replying.');
-          // Each descendant validates its own pending control. Ancestors retain
-          // live ownership/readiness checks without looking it up in the wrong log.
-          if (session === reference.session_id) {
-            const control = current.current.controls[id];
-            if (!control || control.closed || control.response || control.turn !== reference.turn_id)
-              throw new Error('This delegate request is no longer awaiting a reply.');
-          }
-          return onReply(id, reply, session);
-        } : undefined}
+        onReply={onReply ? handleReply : undefined}
         pendingReplies={pendingRepliesBySession?.[reference.session_id]} pendingRepliesBySession={pendingRepliesBySession} />
       {error && <p role="alert">{error}</p>}
     </>)}
@@ -148,7 +133,7 @@ function ProjectionNotice({ report }: { report: SessionState['projections'][numb
     {(report.omitted_cache_controls ?? 0) > 0 && <> {report.omitted_cache_controls} requested cache {report.omitted_cache_controls === 1 ? 'setting was' : 'settings were'} not applied for {report.model}.</>}
   </>;
 }
-const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = [], controlsReady = true, messageLimit, pendingReplies, pendingRepliesBySession, historicalRoles = false }: {
+const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = EMPTY_ANCESTORS, controlsReady = true, messageLimit, pendingReplies, pendingRepliesBySession, historicalRoles = false }: {
   state: SessionState; historicalRoles?: boolean; onReply?: ReplyControl; ancestors?: string[]; controlsReady?: boolean; messageLimit?: number; pendingReplies?: ReadonlySet<string>;
   pendingRepliesBySession?: Readonly<Record<string, ReadonlySet<string>>>;
 }) {

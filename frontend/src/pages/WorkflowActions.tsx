@@ -124,11 +124,14 @@ export default function WorkflowActions() {
 
   // Persist the in-progress draft locally (device-local; cleared on logout).
   useEffect(() => {
-    try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-    } catch {
-      /* quota/full — drafting still works in-memory */
-    }
+    const id = window.setTimeout(() => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      } catch {
+        /* quota/full — drafting still works in-memory */
+      }
+    }, 300);
+    return () => window.clearTimeout(id);
   }, [draft]);
 
   const startNew = useCallback(() => {

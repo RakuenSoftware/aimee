@@ -83,25 +83,34 @@ export function SuccessByAgentPanel({ data }: { data: Delegation[] }) {
 }
 
 /* Latency by Role — p50 / p95 / max per role (from delegation latencies). */
+interface LatencyRow {
+  role: string;
+  p50: number;
+  p95: number;
+  max: number;
+  n: number;
+}
+
+const LATENCY_COLUMNS: Column<LatencyRow>[] = [
+  { key: 'role', label: 'Role', render: r => e(r.role) },
+  { key: 'p50', label: 'p50', align: 'right', render: r => fmtDuration(r.p50) },
+  { key: 'p95', label: 'p95', align: 'right', render: r => fmtDuration(r.p95) },
+  { key: 'max', label: 'max', align: 'right', render: r => fmtDuration(r.max) },
+];
+
 export function LatencyByRolePanel({ data }: { data: Delegation[] }) {
   const by = new Map<string, number[]>();
   for (const d of data) {
     const a = by.get(d.role) ?? []; a.push(d.latency_ms); by.set(d.role, a);
   }
-  const rows = [...by.entries()].map(([role, lats]) => {
+  const rows: LatencyRow[] = [...by.entries()].map(([role, lats]) => {
     const s = [...lats].sort((a, b) => a - b);
     return { role, p50: percentile(s, 50), p95: percentile(s, 95), max: s[s.length - 1], n: s.length };
   }).sort((a, b) => b.p95 - a.p95);
-  const columns: Column<typeof rows[number]>[] = [
-    { key: 'role', label: 'Role', render: r => e(r.role) },
-    { key: 'p50', label: 'p50', align: 'right', render: r => fmtDuration(r.p50) },
-    { key: 'p95', label: 'p95', align: 'right', render: r => fmtDuration(r.p95) },
-    { key: 'max', label: 'max', align: 'right', render: r => fmtDuration(r.max) },
-  ];
   return (
     <Panel title="Latency by Role" count={rows.length}>
       {rows.length === 0 ? <EmptyState message="No delegations" inline /> : (
-        <DataTable columns={columns} rows={rows} rowKey={r => r.role} />
+        <DataTable columns={LATENCY_COLUMNS} rows={rows} rowKey={r => r.role} />
       )}
     </Panel>
   );

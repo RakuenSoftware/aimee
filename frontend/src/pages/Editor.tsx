@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import ProjectPicker from '../components/ProjectPicker';
+import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
 import { apiFetch as api } from '../api/client';
 
@@ -12,7 +12,7 @@ import { apiFetch as api } from '../api/client';
  * falls back to the project checkout. The browser never sees the editor's
  * loopback port or any git credential — creds stay server-side in the vault. */
 export default function Editor() {
-  const { active, patchSession } = useSessions();
+  const { active } = useSessions();
   const projectRoot = active?.projectRoot || '';
   const aimeeSid = active?.aimeeSid || '';
   const binding = JSON.stringify([projectRoot, aimeeSid]);
@@ -60,14 +60,7 @@ export default function Editor() {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <ProjectPicker
-        key={active?.id}
-        value={active?.projectRoot ?? ''}
-        onChange={sel => {
-          const r = sel ? `${sel.root}/${sel.project}` : '';
-          if (active) patchSession(active.id, { projectRoot: r, projectName: sel?.project ?? '' });
-        }}
-      />
+      <SessionProjectPicker />
       {error ? <div role="alert" style={{ padding: 16 }}>{error}</div> : folder ? (
         <iframe
           key={folder}

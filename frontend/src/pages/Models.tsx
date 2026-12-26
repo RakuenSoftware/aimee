@@ -92,7 +92,8 @@ export default function Models() {
   useEffect(() => {
     if (!editing) return;
     const fresh = models.find((m) => m.name === editing.name);
-    if (fresh && fresh !== editing) setEditing(fresh);
+    if (!fresh) setEditing(null);
+    else if (fresh !== editing) setEditing(fresh);
   }, [models, editing]);
 
   return (

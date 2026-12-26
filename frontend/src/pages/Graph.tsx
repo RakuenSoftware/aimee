@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, Panel } from '@rakuensoftware/smoothgui';
 import { useSessions } from '../SessionContext';
-import ProjectPicker from '../components/ProjectPicker';
-import { getCsrf } from '../api/client';
+import SessionProjectPicker from '../components/SessionProjectPicker';
+import { apiFetch as api } from '../api/client';
 
 /* §8 code-graph visualization. A read-only, navigable view of the code projection
  * graph for the active session's project, backed by /api/graph/* (which forward
@@ -10,10 +10,6 @@ import { getCsrf } from '../api/client';
  * force-directed canvas: rank the hubs, click one to expand its callers/callees/
  * neighbors with provenance, drill into any neighbor, and surface "surprising links"
  * (semantically close yet structurally far file pairs). Off the agent's hot path. */
-
-async function api(path: string): Promise<Response> {
-  return fetch(path, { headers: { 'X-CSRF-Token': getCsrf() } });
-}
 
 interface Hub { node: string; degree: number; in_degree: number; out_degree: number; weighted_degree: number; }
 interface Neighbor { neighbor: string; relation: string; direction: string; structural_weight: number; provenance: string; }
@@ -23,7 +19,7 @@ const dirVariant = (d: string): 'success' | 'info' | 'neutral' =>
   d === 'out' ? 'info' : d === 'in' ? 'success' : 'neutral';
 
 export default function Graph() {
-  const { active, patchSession } = useSessions();
+  const { active } = useSessions();
   const project = active?.projectName || '';
 
   const [hubs, setHubs] = useState<Hub[]>([]);
@@ -88,15 +84,7 @@ export default function Graph() {
    * graph its own private selection. Rendered above the empty state too: this
    * page used to dead-end on "bind this session to a project" with no control to
    * do it with. */
-  const picker = (
-    <ProjectPicker
-      key={active?.id ?? 'none'}
-      value={active?.projectRoot ?? ''}
-      onChange={sel => {
-        if (active) patchSession(active.id, { projectRoot: sel ? `${sel.root}/${sel.project}` : '', projectName: sel?.project ?? '' });
-      }}
-    />
-  );
+  const picker = <SessionProjectPicker />;
 
   if (!project) {
     return (

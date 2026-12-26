@@ -570,13 +570,13 @@ export default function TypedFacts() {
       <div style={{ border: "1px solid var(--sg-border)", borderRadius: 8, overflow: "hidden", marginTop: 18 }}>
         <div style={panelHead}>
           Assertion review{" "}
-          <span style={{ fontWeight: 400, color: "#999", fontSize: 12 }}>
+          <span style={{ fontWeight: 400, color: "var(--sg-text-hint)", fontSize: 12 }}>
             {(data?.assertion_candidates ?? []).length} quarantined candidate
             {(data?.assertion_candidates ?? []).length === 1 ? "" : "s"}
           </span>
         </div>
         {(data?.assertion_candidates ?? []).length === 0 ? (
-          <div style={{ padding: "10px 12px", fontSize: 12, color: "#999" }}>
+          <div style={{ padding: "10px 12px", fontSize: 12, color: "var(--sg-text-hint)" }}>
             Nothing waiting. Candidate assertions stay out of default recall until approved here.
           </div>
         ) : (
@@ -589,7 +589,7 @@ export default function TypedFacts() {
                 <div style={{ fontSize: 14 }}>
                   <code>{candidate.subject}</code> · <code>{candidate.relation}</code> · <code>{candidate.object}</code>
                 </div>
-                <div style={{ fontSize: 12, color: "#777", marginTop: 3 }}>
+                <div style={{ fontSize: 12, color: "var(--sg-text-faint)", marginTop: 3 }}>
                   {candidate.assertion_kind} · {candidate.evidence_count} evidence mention
                   {candidate.evidence_count === 1 ? "" : "s"} · authority {candidate.authority_rank}
                 </div>
@@ -707,7 +707,7 @@ export default function TypedFacts() {
               onClick={() => runErasure("erase")} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>erase permanently</button>
           </div>
           {erasurePreview && (
-            <div style={{ fontSize: 12, color: "#555" }}>
+            <div style={{ fontSize: 12, color: "var(--sg-text-secondary)" }}>
               {erasurePreview.assertions} assertion{erasurePreview.assertions === 1 ? "" : "s"}, {erasurePreview.evidence_mentions} evidence mention{erasurePreview.evidence_mentions === 1 ? "" : "s"}. {erasurePreview.residual_data}
             </div>
           )}
@@ -739,7 +739,7 @@ const textStyle: React.CSSProperties = {
   fontSize: 12,
   padding: "6px 8px",
   borderRadius: 6,
-  border: "1px solid #ccc",
+  border: "1px solid var(--sg-border-medium)",
 };
 const jsonStyle: React.CSSProperties = {
   maxHeight: 240,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { parseJSON, stringifyJSON } from '../../ir/json';
+import { stringifyJSON } from '../../ir/json';
+import { openIRSessionStream } from '../../ir/stream';
 import { emptySession, reduceSessionBatch } from '../../ir/session';
 import type { Envelope, SessionState } from '../../ir/session';
 import type { ControlReply } from '../../ir/ControlCard';
@@ -76,62 +77,39 @@ export function useIRSessionStream({
    * tab). Only meaningful once the tab has attached (presence exists). */
   useEffect(() => {
     if (!activeAimeeSid || !activeAttached) return;
-    let disposed = false;
     updateIRReady(activeAimeeSid, false);
     const state = irSessions.current[activeAimeeSid] ?? emptySession(activeAimeeSid);
-    const es = new EventSource(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(activeAimeeSid)}&cursor=${state.sequence}`);
-    presenceSseRef.current = es;
-    es.addEventListener('error', () => {
-      if (disposed) return;
-      failedHistory.current.add(activeAimeeSid);
-      historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-      disposed = true;
-      updateIRReady(activeAimeeSid, false);
-      // EventSource hides HTTP refusal details. Keep history and drafts, but
-      // withdraw controls until an explicit reconnect completes canonical replay.
-      setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: 'Conversation connection failed. Reconnect to load the latest history.' }));
-      es.close();
-    });
-    es.addEventListener('replay_complete', (event: MessageEvent<string>) => {
-      if (disposed) return;
-      try {
-        const ready = parseJSON(event.data) as { session_id?: string; cursor?: string };
-        const cursor = irSessions.current[activeAimeeSid]?.sequence ?? '0';
-        if (ready.session_id !== activeAimeeSid || typeof ready.cursor !== 'string' ||
-            !/^(0|[1-9][0-9]*)$/.test(ready.cursor) || BigInt(ready.cursor) > BigInt(cursor))
-          throw new Error('Invalid conversation replay boundary');
+    const stream = openIRSessionStream({
+      sessionId: activeAimeeSid,
+      cursor: state.sequence,
+      getCurrentSequence: () => irSessions.current[activeAimeeSid]?.sequence ?? '0',
+      onEvent: (raw) => {
+        ingestIR(activeAimeeSid, raw);
+        setIRTransportErrors(prev => prev[activeAimeeSid] ? { ...prev, [activeAimeeSid]: '' } : prev);
+      },
+      onReplayComplete: () => {
         failedHistory.current.delete(activeAimeeSid);
         updateIRReady(activeAimeeSid, true);
         setIRTransportErrors(prev => prev[activeAimeeSid] ? { ...prev, [activeAimeeSid]: '' } : prev);
-      } catch (error) {
+      },
+      onError: (reason, error) => {
         failedHistory.current.add(activeAimeeSid);
         historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-        disposed = true;
         updateIRReady(activeAimeeSid, false);
-        setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: error instanceof Error ? error.message : 'Session replay failed' }));
-        es.close();
-      }
+        // EventSource hides HTTP refusal details. Keep history and drafts, but
+        // withdraw controls until an explicit reconnect completes canonical replay.
+        const msg = reason === 'transport'
+          ? 'Conversation connection failed. Reconnect to load the latest history.'
+          : (error instanceof Error ? error.message : 'Session replay failed');
+        setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: msg }));
+      },
     });
-    es.addEventListener('ir', (event: MessageEvent<string>) => {
-      if (disposed) return;
-      try {
-        ingestIR(activeAimeeSid, parseJSON(event.data) as Record<string, unknown>);
-        setIRTransportErrors(prev => prev[activeAimeeSid] ? { ...prev, [activeAimeeSid]: '' } : prev);
-      } catch (error) {
-        failedHistory.current.add(activeAimeeSid);
-        historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-        disposed = true;
-        updateIRReady(activeAimeeSid, false);
-        setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: error instanceof Error ? error.message : 'Session replay failed' }));
-        es.close();
-      }
-    });
+    presenceSseRef.current = stream.source;
     return () => {
-      disposed = true;
       updateIRReady(activeAimeeSid, false);
       historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-      es.close();
-      if (presenceSseRef.current === es) presenceSseRef.current = null;
+      stream.close();
+      if (presenceSseRef.current === stream.source) presenceSseRef.current = null;
     };
   }, [activeAimeeSid, activeAttached, irReconnect, updateIRReady, ingestIR]);
 

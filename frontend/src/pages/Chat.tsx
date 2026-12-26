@@ -10,7 +10,7 @@ import { useIRSessionStream } from './chat/useIRSessionStream';
 import { useChatSendQueue } from './chat/useChatSendQueue';
 import { useChannels } from './chat/useChannels';
 import { useWorkflowStatus } from './chat/useWorkflowStatus';
-import ProjectPicker from '../components/ProjectPicker';
+import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
 import IRTranscript from '../ir/Transcript';
 import type { SessionState } from '../ir/session';
@@ -381,14 +381,7 @@ export default function Chat() {
       {/* Reserve the tutorial launcher's top-right corner so "?" does not overlap Clear. */}
       <div className="chat-session-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 48, boxSizing: 'border-box' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <ProjectPicker
-            key={activeSession?.id}
-            value={activeSession?.projectRoot ?? ''}
-            onChange={sel => {
-              const r = sel ? `${sel.root}/${sel.project}` : '';
-              if (activeSession) patchSession(activeSession.id, { projectRoot: r, projectName: sel?.project ?? '' });
-            }}
-          />
+          <SessionProjectPicker />
         </div>
         <Button size="md" aria-expanded={channelsOpen} aria-controls="chat-channels"
           onClick={() => setChannelsOpen(open => !open)}>Channels{channels.length ? ` (${channels.length})` : ''}</Button>
