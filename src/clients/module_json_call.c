@@ -10,9 +10,84 @@
 
 #include "module_json_call.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+/* Thread-local reusable reply buffer so hot-path module calls with 16-24 MB
+ * upper bounds do not trigger mmap/munmap + cross-core TLB shootdowns on every
+ * small reply. When a reply actually touches more than 256 KB of physical pages
+ * we release the buffer back to the OS so steady-state RSS stays minimal;
+ * pthread_key_t ensures clean free on thread exit for LSan/ASan. */
+typedef struct
+{
+   char *buf;
+   size_t cap;
+} tls_reply_buf_t;
+
+#define TLS_REPLY_RSS_RELEASE_THRESHOLD (256u * 1024u)
+
+static pthread_key_t g_reply_buf_key;
+static pthread_once_t g_reply_buf_once = PTHREAD_ONCE_INIT;
+
+static void tls_reply_buf_destroy(void *p)
+{
+   tls_reply_buf_t *slot = (tls_reply_buf_t *)p;
+   if (!slot)
+      return;
+   free(slot->buf);
+   free(slot);
+}
+
+static void tls_reply_buf_init_key(void)
+{
+   (void)pthread_key_create(&g_reply_buf_key, tls_reply_buf_destroy);
+}
+
+static char *tls_reply_buf_acquire(size_t need, tls_reply_buf_t **slot_out)
+{
+   *slot_out = NULL;
+   (void)pthread_once(&g_reply_buf_once, tls_reply_buf_init_key);
+   tls_reply_buf_t *slot = (tls_reply_buf_t *)pthread_getspecific(g_reply_buf_key);
+   if (!slot)
+   {
+      slot = calloc(1, sizeof(*slot));
+      if (!slot)
+         return malloc(need);
+      if (pthread_setspecific(g_reply_buf_key, slot) != 0)
+      {
+         free(slot);
+         return malloc(need);
+      }
+   }
+   if (slot->cap < need)
+   {
+      char *fresh = malloc(need);
+      if (!fresh)
+         return NULL;
+      free(slot->buf);
+      slot->buf = fresh;
+      slot->cap = need;
+   }
+   *slot_out = slot;
+   return slot->buf;
+}
+
+static void tls_reply_buf_release(tls_reply_buf_t *slot, char *buf, size_t touched)
+{
+   if (!slot)
+   {
+      free(buf);
+      return;
+   }
+   if (touched > TLS_REPLY_RSS_RELEASE_THRESHOLD)
+   {
+      free(slot->buf);
+      slot->buf = NULL;
+      slot->cap = 0;
+   }
+}
 
 uint64_t aimee_module_call_deadline_ns(int timeout_ms)
 {
@@ -50,7 +125,8 @@ cJSON *aimee_module_json_call_raw(uint32_t event_kind, uint32_t stage_id, const 
       return NULL;
    }
 
-   char *response = malloc(max_body);
+   tls_reply_buf_t *slot = NULL;
+   char *response = tls_reply_buf_acquire(max_body, &slot);
    if (!response)
    {
       if (result)
@@ -66,12 +142,12 @@ cJSON *aimee_module_json_call_raw(uint32_t event_kind, uint32_t stage_id, const 
       *result = rc;
    if (rc != OURO_MODULE_CALL_OK)
    {
-      free(response);
+      tls_reply_buf_release(slot, response, response_len);
       return NULL;
    }
 
    cJSON *parsed = cJSON_ParseWithLength(response, response_len);
-   free(response);
+   tls_reply_buf_release(slot, response, response_len);
    /* rc stays OK on an unparseable body: the module answered, the payload was
     * the problem. The caller distinguishes the two by result vs NULL return. */
    return parsed;

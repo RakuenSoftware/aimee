@@ -48,7 +48,12 @@ func encodeRows(rows pgx.Rows) ([]byte, error) {
 	fields := rows.FieldDescriptions()
 	width := len(fields)
 
-	var cells []any
+	w := &writer{buf: make([]byte, 0, 1024)}
+	w.header(statusOK, "", "")
+	w.u32(uint32(width))
+	countOffset := len(w.buf)
+	w.u32(0)
+
 	count := 0
 	for rows.Next() {
 		values, err := rows.Values()
@@ -59,21 +64,16 @@ func encodeRows(rows pgx.Rows) ([]byte, error) {
 		if count > maxRowsPerReply {
 			return nil, fmt.Errorf("%w: over %d rows", errResultTooLarge, maxRowsPerReply)
 		}
-		cells = append(cells, values...)
+		for _, v := range values {
+			if err := w.value(v); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
-	w := &writer{}
-	w.header(statusOK, "", "")
-	w.u32(uint32(width))
-	w.u32(uint32(count))
-	for _, v := range cells {
-		if err := w.value(v); err != nil {
-			return nil, err
-		}
-	}
+	binary.LittleEndian.PutUint32(w.buf[countOffset:countOffset+4], uint32(count))
 	return w.buf, nil
 }
 

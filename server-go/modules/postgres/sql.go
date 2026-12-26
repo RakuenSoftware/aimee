@@ -126,6 +126,7 @@ type txRegistry struct {
 }
 
 type openTx struct {
+	mu       sync.Mutex
 	tx       pgx.Tx
 	conn     *pgxpool.Conn
 	lastUsed time.Time
@@ -161,21 +162,27 @@ func newTxRegistryWithEntropy(entropy io.Reader) *txRegistry {
 // add registers a live transaction, reaping idle ones first.
 func (r *txRegistry) add(tx pgx.Tx, conn *pgxpool.Conn) (uint64, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.initErr != nil {
-		return 0, r.initErr
+		err := r.initErr
+		r.mu.Unlock()
+		return 0, err
 	}
 	if r.next == ^uint64(0) {
+		r.mu.Unlock()
 		return 0, fmt.Errorf("transaction handle space exhausted")
 	}
-	r.reapLocked()
+	expired := r.detachExpiredLocked()
 	if len(r.open) >= r.maxOpen {
+		r.mu.Unlock()
+		rollbackExpired(expired)
 		return 0, fmt.Errorf("the store holds %d open transactions, its ceiling; "+
 			"a caller is beginning transactions it never ends", r.maxOpen)
 	}
 	r.next++
 	id := r.next
 	r.open[id] = &openTx{tx: tx, conn: conn, lastUsed: time.Now()}
+	r.mu.Unlock()
+	rollbackExpired(expired)
 	return id, nil
 }
 
@@ -199,25 +206,37 @@ func (r *txRegistry) remove(id uint64) (*openTx, bool) {
 	return t, ok
 }
 
-// reapLocked rolls back and releases transactions idle past the TTL.
-//
-// ROLLBACK, never commit. An abandoned transaction's writes were never
-// confirmed to anyone, and committing them here would turn a caller's crash
-// into a durable change nobody asked for.
-func (r *txRegistry) reapLocked() {
+// detachExpiredLocked removes transactions idle past the TTL so rollback I/O
+// runs outside r.mu without stalling unrelated transactions.
+func (r *txRegistry) detachExpiredLocked() []*openTx {
 	if r.ttl <= 0 {
-		return
+		return nil
 	}
 	cutoff := time.Now().Add(-r.ttl)
+	var expired []*openTx
 	for id, t := range r.open {
 		if t.lastUsed.After(cutoff) {
 			continue
 		}
+		delete(r.open, id)
+		expired = append(expired, t)
+	}
+	return expired
+}
+
+// rollbackExpired rolls back and releases abandoned transactions outside r.mu.
+//
+// ROLLBACK, never commit. An abandoned transaction's writes were never
+// confirmed to anyone, and committing them here would turn a caller's crash
+// into a durable change nobody asked for.
+func rollbackExpired(expired []*openTx) {
+	for _, t := range expired {
+		t.mu.Lock()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = t.tx.Rollback(ctx)
 		cancel()
 		t.conn.Release()
-		delete(r.open, id)
+		t.mu.Unlock()
 	}
 }
 
@@ -395,7 +414,8 @@ func (h *sqlHandler) queryer(pool *pgxpool.Pool, handle uint64) (interface {
 			fmt.Sprintf("no open transaction %d: it was committed, rolled back, "+
 				"or reaped after being idle", handle))
 	}
-	return t.tx, nil, nil
+	t.mu.Lock()
+	return t.tx, t.mu.Unlock, nil
 }
 
 func (h *sqlHandler) begin(ctx context.Context, pool *pgxpool.Pool, r *reader) ([]byte, ring.ModuleStatus) {
@@ -446,6 +466,8 @@ func (h *sqlHandler) finish(ctx context.Context, op uint32, r *reader) ([]byte, 
 		return refuse(statusFailed, sqlStateNoActiveTransaction,
 			fmt.Sprintf("no open transaction %d to finish", handle)), ring.ModuleStatusOK
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	// The connection goes back to the pool whatever the outcome. Leaking it on
 	// a failed commit would remove one connection per failure until there were
 	// none, and present as the store slowing down rather than as an error.

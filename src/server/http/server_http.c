@@ -1334,12 +1334,13 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
    int total = 0;
    while (total < SHTTP_READ_MAX - 1)
    {
+      int scan_from = total > 3 ? total - 3 : 0;
       int n = server_conn_io_read(fd, buf + total, (int)(SHTTP_READ_MAX - 1 - total));
       if (n <= 0)
          break;
       total += n;
       buf[total] = '\0';
-      if (strstr(buf, "\r\n\r\n") || strstr(buf, "\n\n"))
+      if (strstr(buf + scan_from, "\r\n\r\n") || strstr(buf + scan_from, "\n\n"))
          break;
    }
    buf[total] = '\0';

@@ -101,7 +101,10 @@ static int workspace_is_ephemeral_worktree(const char *path)
    return path && (strstr(path, "/.aimee/worktrees/") != NULL ||
                    strstr(path, "\\.aimee\\worktrees\\") != NULL ||
                    strstr(path, "/opencode/worktree/") != NULL ||
-                   strstr(path, "\\opencode\\worktree\\") != NULL);
+                   strstr(path, "\\opencode\\worktree\\") != NULL ||
+                   strstr(path, "/.gemini/antigravity-cli/worktrees/") != NULL ||
+                   strstr(path, "/.gemini/antigravity-cli/brain/") != NULL ||
+                   strncmp(path, "/tmp/", 5) == 0);
 }
 
 /* Reclaim the oldest ephemeral session-worktree registration when the 64-entry

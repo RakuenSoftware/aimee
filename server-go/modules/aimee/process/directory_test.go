@@ -25,7 +25,8 @@ import (
 func TestDirectorySelectionAndItsDescription(t *testing.T) {
 	t.Run("unset means none, and says how to ask", func(t *testing.T) {
 		t.Setenv("AIMEE_PEER_DIRECTORY", "")
-		dir, description := aimeeDirectory(context.Background(), "/nonexistent.sock")
+		dir, description, closeDir := aimeeDirectory(context.Background(), "/nonexistent.sock")
+		defer closeDir()
 		if _, ok := dir.(aimee.NoDirectory); !ok {
 			t.Fatalf("dir = %T; want NoDirectory when the variable is unset", dir)
 		}
@@ -40,7 +41,8 @@ func TestDirectorySelectionAndItsDescription(t *testing.T) {
 		// treated as the empty case either -- both would be a configuration the
 		// operator did not write.
 		t.Setenv("AIMEE_PEER_DIRECTORY", "db-1")
-		dir, _ := aimeeDirectory(context.Background(), "/nonexistent.sock")
+		dir, _, closeDir := aimeeDirectory(context.Background(), "/nonexistent.sock")
+		defer closeDir()
 		if _, ok := dir.(aimee.NoDirectory); !ok {
 			t.Fatalf("dir = %T; want NoDirectory for an unrecognised value", dir)
 		}
@@ -48,7 +50,8 @@ func TestDirectorySelectionAndItsDescription(t *testing.T) {
 
 	t.Run("db1 without a socket says WHY it is none", func(t *testing.T) {
 		t.Setenv("AIMEE_PEER_DIRECTORY", "db1")
-		dir, description := aimeeDirectory(context.Background(), "")
+		dir, description, closeDir := aimeeDirectory(context.Background(), "")
+		defer closeDir()
 		if _, ok := dir.(aimee.NoDirectory); !ok {
 			t.Fatalf("dir = %T; want NoDirectory with no bus socket", dir)
 		}
@@ -62,7 +65,8 @@ func TestDirectorySelectionAndItsDescription(t *testing.T) {
 
 	t.Run("db1 with an unreachable socket reports the attach failure", func(t *testing.T) {
 		t.Setenv("AIMEE_PEER_DIRECTORY", "db1")
-		dir, description := aimeeDirectory(context.Background(), "/nonexistent/bus.sock")
+		dir, description, closeDir := aimeeDirectory(context.Background(), "/nonexistent/bus.sock")
+		defer closeDir()
 		if _, ok := dir.(aimee.NoDirectory); !ok {
 			t.Fatalf("dir = %T; want NoDirectory when the attach fails", dir)
 		}

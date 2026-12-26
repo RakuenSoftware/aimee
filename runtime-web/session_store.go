@@ -139,12 +139,16 @@ func (s *signedSessionStore) ValidateSession(token string) (string, error) {
 		return "", err
 	}
 	expires, err := time.Parse(time.RFC3339, expiresAt)
-	if err != nil || time.Now().UTC().After(expires) {
+	now := time.Now().UTC()
+	if err != nil || now.After(expires) {
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token=?`, id)
 		return "", auth.ErrSessionNotFound
 	}
-	_, _ = s.db.Exec(`UPDATE sessions SET expires_at=? WHERE token=?`,
-		time.Now().UTC().Add(s.duration).Format(time.RFC3339), id)
+	newExpires := now.Add(s.duration)
+	if newExpires.Sub(expires) >= time.Minute {
+		_, _ = s.db.Exec(`UPDATE sessions SET expires_at=? WHERE token=?`,
+			newExpires.Format(time.RFC3339), id)
+	}
 	return username, nil
 }
 

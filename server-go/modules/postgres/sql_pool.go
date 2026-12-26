@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -21,10 +22,12 @@ import (
 // reporting on the pool it borrows reads healthy right up until it cannot
 // answer at all.
 var (
-	sqlPoolMu       sync.Mutex
-	sqlPool         *pgxpool.Pool
-	migrationPoolMu sync.Mutex
-	migrationPool   *pgxpool.Pool
+	sqlPoolMu        sync.Mutex
+	sqlPool          *pgxpool.Pool
+	sqlPoolPtr       atomic.Pointer[pgxpool.Pool]
+	migrationPoolMu  sync.Mutex
+	migrationPool    *pgxpool.Pool
+	migrationPoolPtr atomic.Pointer[pgxpool.Pool]
 )
 
 func parseStoreConfig(dsn string) (*pgxpool.Config, error) {
@@ -77,9 +80,13 @@ func parseMigrationConfig(migrationDSN, runtimeDSN string) (*pgxpool.Config, err
 // SQLPool caches successful initialization. Credentials and TLS files can arrive
 // after the first request during startup or upgrade; failed attempts must retry.
 func SQLPool(ctx context.Context) (*pgxpool.Pool, error) {
+	if pool := sqlPoolPtr.Load(); pool != nil {
+		return pool, nil
+	}
 	sqlPoolMu.Lock()
 	defer sqlPoolMu.Unlock()
 	if sqlPool != nil {
+		sqlPoolPtr.Store(sqlPool)
 		return sqlPool, nil
 	}
 	return initializeSQLPool(ctx)
@@ -111,6 +118,7 @@ func initializeSQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("postgres: the SQL stage could not open its pool: %w", err)
 	}
 	sqlPool = pool
+	sqlPoolPtr.Store(pool)
 	return sqlPool, nil
 }
 
@@ -119,9 +127,13 @@ func initializeSQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 // the ordinary query path does not inherit DDL authority. Deployments must supply
 // a distinct owner DSN and may remove it after startup migration completes.
 func MigrationPool(ctx context.Context) (*pgxpool.Pool, error) {
+	if pool := migrationPoolPtr.Load(); pool != nil {
+		return pool, nil
+	}
 	migrationPoolMu.Lock()
 	defer migrationPoolMu.Unlock()
 	if migrationPool != nil {
+		migrationPoolPtr.Store(migrationPool)
 		return migrationPool, nil
 	}
 	return initializeMigrationPool(ctx)
@@ -162,6 +174,7 @@ func initializeMigrationPool(ctx context.Context) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 	migrationPool = pool
+	migrationPoolPtr.Store(pool)
 	return migrationPool, nil
 }
 

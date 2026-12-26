@@ -44,6 +44,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS sessions (
 		id TEXT PRIMARY KEY,
 		csrf TEXT NOT NULL,
@@ -158,7 +159,9 @@ func (s *sessionStore) get(id string) (*session, error) {
 	if oidcExpires > 0 {
 		sess.oidcExpires = time.Unix(oidcExpires, 0)
 	}
-	_, _ = s.db.Exec(`UPDATE sessions SET last_seen=? WHERE id=?`, now.Unix(), id)
+	if now.Unix()-lastSeen >= 60 {
+		_, _ = s.db.Exec(`UPDATE sessions SET last_seen=? WHERE id=?`, now.Unix(), id)
+	}
 	return &sess, nil
 }
 

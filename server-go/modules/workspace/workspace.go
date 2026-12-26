@@ -31,8 +31,10 @@ const (
 	runnerPathMax    = 1024
 	runnerRequestLen = 8 + runnerPathMax
 	runnerRespLen    = 8 + runnerIDMax
-	// The same ceiling the transport keeps on live runners.
-	runnerMax = 64
+	// The same ceiling the transport keeps on live runners, with idle eviction
+	// when full so stale registrations never permanently lock out new trees.
+	runnerMax     = 256
+	runnerIdleTTL = 10 * time.Minute
 
 	RunnerOpRegister   byte = 1
 	RunnerOpUnregister byte = 2
@@ -80,6 +82,14 @@ func runnerRegister(id string) bool {
 	defer runnersMu.Unlock()
 	if _, ok := runners[id]; ok {
 		return true // idempotent: re-serving the same tree is not an error
+	}
+	if len(runners) >= runnerMax {
+		for other, point := range runners {
+			if point.idleFor() > runnerIdleTTL {
+				delete(runners, other)
+				point.close()
+			}
+		}
 	}
 	if len(runners) >= runnerMax {
 		return false
@@ -213,20 +223,20 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 	if len(request) != runnerRequestLen ||
 		binary.LittleEndian.Uint32(request[0:4]) != runnerRequestMagic ||
 		request[4] != wireVersion {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("invalid runner frame"), ring.ModuleStatusInvalidRequest
 	}
 	op := request[5]
 	length := int(binary.LittleEndian.Uint16(request[6:8]))
 	if length == 0 || length > runnerPathMax {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("invalid runner path length"), ring.ModuleStatusInvalidRequest
 	}
 	if op != RunnerOpRegister && op != RunnerOpUnregister && op != RunnerOpResolve {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("unknown runner op"), ring.ModuleStatusInvalidRequest
 	}
 	// A registered id is the rendezvous key the transport looks up, so it has to
 	// fit that key; a path being asked about does not.
 	if (op == RunnerOpRegister || op == RunnerOpUnregister) && length > runnerIDMax {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("runner id exceeds 128-byte wire limit"), ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
@@ -241,11 +251,11 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 		if isRunnerChannel(value) {
 			point := channelFor(value)
 			if point == nil {
-				return nil, ring.ModuleStatusInvalidRequest
+				return []byte("runner channel closed or table full"), ring.ModuleStatusInvalidRequest
 			}
 			point.markServing()
 		} else if !runnerRegister(value) {
-			return nil, ring.ModuleStatusInvalidRequest
+			return []byte("runner table full"), ring.ModuleStatusInvalidRequest
 		}
 	case RunnerOpUnregister:
 		if isRunnerChannel(value) {

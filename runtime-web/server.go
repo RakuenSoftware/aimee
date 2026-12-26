@@ -422,6 +422,7 @@ func openDB(dbPath string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 
 	for _, m := range auth.Migrations {
 		if _, err := db.Exec(m); err != nil {
