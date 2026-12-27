@@ -4,8 +4,6 @@ import type { Message } from '../../ir/session';
 import { mergeChannelMessages, type ChannelMessage } from './channelMessages';
 import { loadActiveChannel, saveActiveChannel, type ChannelInfo } from './chatTypes';
 
-const EMPTY_UNREAD: Record<string, number> = {};
-
 export function useChannels(onSelectReset: () => void) {
   const [channels, setChannels] = useState<ChannelInfo[]>([]);
   const [activeChannel, setActiveChannel] = useState<string | null>(loadActiveChannel);
@@ -96,7 +94,6 @@ export function useChannels(onSelectReset: () => void) {
     channelsOpen,
     setChannelsOpen,
     channelMsgs,
-    unreadCounts: EMPTY_UNREAD,
     selectChannel,
     createChannel,
     sendChannelMessage,

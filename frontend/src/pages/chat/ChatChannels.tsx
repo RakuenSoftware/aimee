@@ -10,23 +10,18 @@ interface MentionQuery {
   query: string;
 }
 
-/* ---- Persistence ---- */
-
-/* ---- @mention highlight ---- */
-
 /* ---- ChannelSidebar ---- */
 
 interface ChannelSidebarProps {
   channels: ChannelInfo[];
   activeChannel: string | null;
-  unreadCounts: Record<string, number>;
   onSelect: (name: string) => void;
   onDeselect: () => void;
   onCreateChannel: (name: string) => void;
 }
 
 export function ChannelSidebar({
-  channels, activeChannel, unreadCounts, onSelect, onDeselect, onCreateChannel,
+  channels, activeChannel, onSelect, onDeselect, onCreateChannel,
 }: ChannelSidebarProps) {
   const [newName, setNewName] = useState('');
 
@@ -72,7 +67,6 @@ export function ChannelSidebar({
           </div>
         )}
         {channels.map(ch => {
-          const unread = unreadCounts[ch.name] ?? 0;
           const isActive = activeChannel === ch.name;
           return (
             <button
@@ -92,15 +86,6 @@ export function ChannelSidebar({
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 # {ch.name}
               </span>
-              {unread > 0 && (
-                <span style={{
-                  background: tokens.primary, color: 'var(--sg-surface)',
-                  borderRadius: '10px', fontSize: '10px', fontWeight: 700,
-                  padding: '1px 6px', minWidth: '18px', textAlign: 'center',
-                }}>
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
             </button>
           );
         })}

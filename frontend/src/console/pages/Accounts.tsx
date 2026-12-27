@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiSend } from '../api';
+import { usePendingKeys } from '../../hooks/usePendingKeys';
 
 // S3 Accounts UI over the S2a backend: the issued-cert enrollment table with
 // per-row revoke, and the scope lattice. (Enroll-a-client / mint lands once the
@@ -185,7 +186,7 @@ export default function Accounts() {
   const [loading, setLoading] = useState(true);
   // Track every in-flight revoke independently so concurrent revokes on
   // different rows don't clobber each other's disabled/busy state.
-  const [busy, setBusy] = useState<Set<number>>(new Set());
+  const pending = usePendingKeys<number>();
   const mountedRef = useRef(true);
   const reqRef = useRef(0);
 
@@ -221,22 +222,17 @@ export default function Accounts() {
   }, [refresh]);
 
   async function revoke(id: number) {
-    if (busy.has(id)) return;
+    if (pending.isPending(id)) return;
     if (!window.confirm(`Revoke enrollment #${id}? The client certificate stops working immediately.`))
       return;
-    setBusy((b) => new Set(b).add(id));
-    try {
-      await apiSend('POST', `/v1/enrollments/${id}/revoke`);
-      await refresh();
-    } catch (e) {
-      setErr(`revoke failed: ${e}`);
-    } finally {
-      setBusy((b) => {
-        const n = new Set(b);
-        n.delete(id);
-        return n;
-      });
-    }
+    await pending.run(id, async () => {
+      try {
+        await apiSend('POST', `/v1/enrollments/${id}/revoke`);
+        await refresh();
+      } catch (e) {
+        setErr(`revoke failed: ${e}`);
+      }
+    });
   }
 
   return (
@@ -308,8 +304,8 @@ export default function Accounts() {
                 <td>{e.last_seen_at || '—'}</td>
                 <td>
                   {e.state !== 'revoked' && (
-                    <button disabled={busy.has(e.id)} onClick={() => revoke(e.id)}>
-                      {busy.has(e.id) ? 'Revoking…' : 'Revoke'}
+                    <button disabled={pending.isPending(e.id)} onClick={() => revoke(e.id)}>
+                      {pending.isPending(e.id) ? 'Revoking…' : 'Revoke'}
                     </button>
                   )}
                 </td>

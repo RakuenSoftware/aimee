@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
 import { apiPostJsonOrThrow as postJSON } from '../api/client';
+import { useOAuthFlow, type OAuthVendor } from '../providers/useOAuthFlow';
+import { fieldInputMonoFull as input } from '../shared/formStyles';
 import { Field } from './SetupField';
 
 /* Provider chooser — wizard page 1 AND the Models tab's "add model" first
@@ -46,7 +48,7 @@ interface SubSpec {
   kind: SubKind;
   label: string;
   blurb: string;
-  vendor: 'claude' | 'codex' | 'gemini';
+  vendor: OAuthVendor;
   provider: string; // `provider` config breadcrumb
 }
 
@@ -104,19 +106,6 @@ const SUB_SPECS: SubSpec[] = [
   },
 ];
 
-const input: React.CSSProperties = {
-  width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-  border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
-};
-
-// OAuth flow state for a subscription primary.
-interface OauthState {
-  session: string;
-  url: string;
-  code: string;          // device code to show (codex), '' otherwise
-  needsCodeBack: boolean; // claude: operator pastes a code back
-}
-
 export interface PrimaryChooserProps {
   /** Called after the agent is fully configured (primary mode: and set as the
    * global default); the argument is the provider string ('primary' mode stamps
@@ -130,8 +119,8 @@ export interface PrimaryChooserProps {
 export default function PrimaryChooser({ onConfigured, mode = 'primary' }: PrimaryChooserProps) {
   const delegate = mode === 'delegate';
   const [selected, setSelected] = useState<Kind | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [apiBusy, setApiBusy] = useState(false);
+  const [apiError, setApiError] = useState('');
 
   // API-key form fields (seeded when a card is chosen).
   const [endpoint, setEndpoint] = useState('');
@@ -146,19 +135,32 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
   // other agent. Persisted per-agent (agents.json `primary_only`).
   const [primaryOnly, setPrimaryOnly] = useState(false);
 
-  // Subscription OAuth flow.
-  const [oauth, setOauth] = useState<OauthState | null>(null);
-  const [codeBack, setCodeBack] = useState('');
-  const [polling, setPolling] = useState(false);
-  const alive = useRef(true);
-  const pollGen = useRef(0);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      pollGen.current++;
-    };
-  }, []);
+  const handleOAuthAuthenticated = useCallback(
+    async (agent: string, vendor: OAuthVendor) => {
+      // Apply the operator's "Primary Agent Only" choice to the freshly
+      // OAuth-registered agent (the server registers a claude subscription
+      // primary-only by default; this honours an unchecked box so it can serve
+      // as a delegate). Primary mode also promotes it to the global primary.
+      const setArgs = [agent, '--primary-only', primaryOnly ? 'on' : 'off'];
+      if (!delegate) setArgs.push('--default');
+      await postJSON('/api/models/set', { args: setArgs });
+      const matched = SUB_SPECS.find((s) => s.vendor === vendor);
+      await onConfigured(matched?.provider ?? vendor);
+    },
+    [delegate, primaryOnly, onConfigured],
+  );
+
+  const oauthFlow = useOAuthFlow({
+    onAuthenticated: handleOAuthAuthenticated,
+    emptyCodeError: 'Paste the code shown on the authorization page.',
+    failedError: 'Login failed or timed out.',
+    pollFallbackError: 'Poll failed.',
+    submitFallbackError: 'Could not submit the code.',
+  });
+
+  const busy = apiBusy || oauthFlow.busy;
+  const polling = oauthFlow.polling;
+  const error = apiError || oauthFlow.error;
 
   const apiSpec = API_SPECS.find((s) => s.kind === selected);
   const subSpec = SUB_SPECS.find((s) => s.kind === selected);
@@ -169,37 +171,37 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
     setModel(spec.model);
     setApiKey('');
     setName(delegate ? `${spec.provider}-delegate` : '');
-    setError('');
-    setOauth(null);
+    setApiError('');
+    oauthFlow.reset();
     setPrimaryOnly(false); // API-key agents are delegate-eligible by default
   };
   const chooseSub = (spec: SubSpec) => {
     setSelected(spec.kind);
-    setError('');
-    setOauth(null);
-    setCodeBack('');
+    setApiError('');
+    oauthFlow.reset();
     // A Claude subscription defaults to primary-only (ToS); Codex does not.
     setPrimaryOnly(spec.vendor === 'claude');
   };
   const reset = () => {
-    pollGen.current++;
-    setSelected(null); setError(''); setOauth(null); setCodeBack('');
-    setBusy(false); setPolling(false);
+    setSelected(null);
+    setApiError('');
+    setApiBusy(false);
+    oauthFlow.reset();
   };
 
   // --- API-key agent: agent.add (primary mode adds --default) -------------
   const submitApi = async () => {
     if (!apiSpec) return;
     if (!endpoint.trim() || !model.trim() || ((apiSpec.kind === 'anthropic' || apiSpec.kind === 'gemini') && !apiKey.trim())) {
-      setError((apiSpec.kind === 'anthropic' || apiSpec.kind === 'gemini') ? 'Endpoint, model, and API key are all required.' : 'Endpoint and model are required.');
+      setApiError((apiSpec.kind === 'anthropic' || apiSpec.kind === 'gemini') ? 'Endpoint, model, and API key are all required.' : 'Endpoint and model are required.');
       return;
     }
     if (delegate && !name.trim()) {
-      setError('Give the delegate a name.');
+      setApiError('Give the delegate a name.');
       return;
     }
-    setBusy(true);
-    setError('');
+    setApiBusy(true);
+    setApiError('');
     try {
       const args = [
         delegate ? name.trim() : apiSpec.provider, endpoint.trim(), model.trim(),
@@ -215,85 +217,26 @@ export default function PrimaryChooser({ onConfigured, mode = 'primary' }: Prima
       await postJSON('/api/models/add', { args });
       await onConfigured(apiSpec.provider);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add the agent.');
-      setBusy(false);
+      setApiError(e instanceof Error ? e.message : 'Could not add the agent.');
+      setApiBusy(false);
     }
   };
 
-  // --- Subscription agent: OAuth login (primary mode then agent.set --default)
-  const pollOnce = useCallback(async (vendor: string, session: string): Promise<'pending' | 'authenticated' | 'failed'> => {
-    try {
-      const r = await postJSON<{ state?: string; agent?: string; error?: string }>(
-        '/api/models/oauth/poll', { vendor, session });
-      if (r.state === 'authenticated') {
-        // Apply the operator's "Primary Agent Only" choice to the freshly
-        // OAuth-registered agent (the server registers a claude subscription
-        // primary-only by default; this honours an unchecked box so it can serve
-        // as a delegate). Primary mode also promotes it to the global primary.
-        const agent = r.agent || vendor;
-        const setArgs = [agent, '--primary-only', primaryOnly ? 'on' : 'off'];
-        if (!delegate) setArgs.push('--default');
-        await postJSON('/api/models/set', { args: setArgs });
-        return 'authenticated';
-      }
-      if (r.state === 'failed') { setError(r.error || 'Login failed or timed out.'); return 'failed'; }
-      return 'pending';
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Poll failed.');
-      return 'failed';
-    }
-  }, [delegate, primaryOnly]);
-
-  const runPoll = useCallback(async (vendor: string, session: string, provider: string) => {
-    const gen = ++pollGen.current;
-    setPolling(true);
-    for (let i = 0; i < 120 && alive.current && pollGen.current === gen; i++) {
-      const state = await pollOnce(vendor, session);
-      if (!alive.current || pollGen.current !== gen) return;
-      if (state === 'authenticated') { setPolling(false); await onConfigured(provider); return; }
-      if (state === 'failed') { setPolling(false); return; }
-      await new Promise((res) => setTimeout(res, 3000));
-    }
-    if (alive.current && pollGen.current === gen) { setPolling(false); setError('Timed out waiting for sign-in.'); }
-  }, [pollOnce, onConfigured]);
-
-  const startSub = async () => {
+  const startSub = () => {
     if (!subSpec) return;
-    setBusy(true);
-    setError('');
-    try {
-      const r = await postJSON<{ url: string; code?: string; session: string; needs_code_back?: boolean }>(
-        '/api/models/oauth/start', { vendor: subSpec.vendor });
-      const st: OauthState = {
-        session: r.session, url: r.url, code: r.code || '', needsCodeBack: !!r.needs_code_back,
-      };
-      setOauth(st);
-      setBusy(false);
-      // Codex surfaces a device code and needs no code-back — start polling
-      // immediately. Claude waits for the operator to paste a code back first.
-      if (!st.needsCodeBack) void runPoll(subSpec.vendor, st.session, subSpec.provider);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start sign-in.');
-      setBusy(false);
-    }
+    setApiError('');
+    void oauthFlow.start(subSpec.vendor);
   };
 
-  const submitCodeBack = async () => {
-    if (!subSpec || !oauth) return;
-    if (!codeBack.trim()) { setError('Paste the code shown on the authorization page.'); return; }
-    setBusy(true);
-    setError('');
-    try {
-      await postJSON('/api/models/oauth/code', {
-        vendor: subSpec.vendor, session: oauth.session, code: codeBack.trim(),
-      });
-      setBusy(false);
-      void runPoll(subSpec.vendor, oauth.session, subSpec.provider);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not submit the code.');
-      setBusy(false);
-    }
+  const submitCodeBack = () => {
+    if (!subSpec) return;
+    setApiError('');
+    void oauthFlow.submitCode(subSpec.vendor);
   };
+
+  const oauth = oauthFlow.oauth;
+  const codeBack = oauthFlow.codeBack;
+  const setCodeBack = oauthFlow.setCodeBack;
 
   // --- render -------------------------------------------------------------
   if (!selected) {

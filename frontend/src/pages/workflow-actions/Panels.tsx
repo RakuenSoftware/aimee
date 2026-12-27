@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, EmptyState } from "@rakuensoftware/smoothgui";
+import { usePendingKeys } from "../../hooks/usePendingKeys";
 import {
   KIND_LABEL,
   loadWorkflowConfig,
@@ -76,7 +77,7 @@ const RUN_POLICY_FIELDS: { key: string; label: string; help: string; kind: "int"
 export function RunPolicyPanel({ editable }: { editable: boolean }) {
   const [open, setOpen] = useState(false);
   const [cfg, setCfg] = useState<Record<string, unknown> | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
+  const saving = usePendingKeys();
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!open || cfg !== null) return;
@@ -94,17 +95,16 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
     };
   }, [open, cfg]);
   const save = async (key: string, value: unknown) => {
-    setSaving(key);
-    setErr(null);
-    try {
-      const r = await saveWorkflowConfig(key, value);
-      if (r.ok) setCfg((c) => ({ ...(c || {}), [key]: r.value }));
-      else setErr(`${key}: ${r.error}`);
-    } catch (error) {
-      setErr(`${key}: ${error instanceof Error ? error.message : "save failed"}`);
-    } finally {
-      setSaving(null);
-    }
+    await saving.run(key, async () => {
+      setErr(null);
+      try {
+        const r = await saveWorkflowConfig(key, value);
+        if (r.ok) setCfg((c) => ({ ...(c || {}), [key]: r.value }));
+        else setErr(`${key}: ${r.error}`);
+      } catch (error) {
+        setErr(`${key}: ${error instanceof Error ? error.message : "save failed"}`);
+      }
+    });
   };
   return (
     <div style={{ marginTop: 10, borderTop: "1px solid var(--sg-border-light)", paddingTop: 8 }}>
@@ -140,7 +140,7 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
                     <input
                       type="checkbox"
                       checked={!!cfg?.[f.key]}
-                      disabled={!editable || saving !== null}
+                      disabled={!editable || saving.isPending(f.key)}
                       onChange={(e) => save(f.key, e.target.checked)}
                     />
                   ) : (
@@ -149,7 +149,7 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
                       min={f.min}
                       max={f.max}
                       defaultValue={Number(cfg?.[f.key] ?? 0)}
-                      disabled={!editable || saving !== null}
+                      disabled={!editable || saving.isPending(f.key)}
                       style={{
                         width: 90,
                         fontFamily: "ui-monospace, monospace",
@@ -171,7 +171,7 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
                       }}
                     />
                   )}
-                  {saving === f.key && <span style={{ fontSize: 11, color: "var(--sg-text-hint)" }}>saving…</span>}
+                  {saving.isPending(f.key) && <span style={{ fontSize: 11, color: "var(--sg-text-hint)" }}>saving…</span>}
                 </div>
               ))}
               {err && <div style={{ fontSize: 11, color: "var(--sg-danger-dark)", marginTop: 4 }}>{err}</div>}

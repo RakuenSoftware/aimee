@@ -1,5 +1,16 @@
 /** Shared runtime-web API helpers: safe CSRF token lookup and JSON/CSRF fetch. */
 
+export interface ApiRequestOptions {
+  signal?: AbortSignal;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
 export function getCsrf(): string {
   try {
     if (typeof window !== 'undefined') {
@@ -22,13 +33,21 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
   });
 }
 
-export async function apiGetJson<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { 'X-CSRF-Token': getCsrf() } });
+export async function apiGetJson<T>(url: string, opts?: ApiRequestOptions): Promise<T> {
+  const init: RequestInit = { headers: { 'X-CSRF-Token': getCsrf() } };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(url, init);
   return (await r.json()) as T;
 }
 
-export async function apiGetJsonOrThrow<T>(url: string, fallbackError?: string): Promise<T> {
-  const r = await fetch(url, { headers: { 'X-CSRF-Token': getCsrf() } });
+export async function apiGetJsonOrThrow<T>(
+  url: string,
+  fallbackError?: string,
+  opts?: ApiRequestOptions,
+): Promise<T> {
+  const init: RequestInit = { headers: { 'X-CSRF-Token': getCsrf() } };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(url, init);
   let data: unknown = {};
   try {
     data = await r.json();
@@ -47,14 +66,17 @@ export async function apiSendJson<T>(
   method: 'POST' | 'PUT' | 'DELETE',
   url: string,
   body?: unknown,
+  opts?: ApiRequestOptions,
 ): Promise<{ status: number; data: T }> {
   const headers: Record<string, string> = { 'X-CSRF-Token': getCsrf() };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const r = await fetch(url, {
+  const init: RequestInit = {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(url, init);
   let data = {} as T;
   try {
     data = (await r.json()) as T;
@@ -64,12 +86,20 @@ export async function apiSendJson<T>(
   return { status: r.status, data };
 }
 
-export async function apiPostJson<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
-  return apiSendJson<T>('POST', url, body);
+export async function apiPostJson<T>(
+  url: string,
+  body: unknown,
+  opts?: ApiRequestOptions,
+): Promise<{ status: number; data: T }> {
+  return apiSendJson<T>('POST', url, body, opts);
 }
 
-export async function apiPostJsonOrThrow<T>(url: string, body: unknown): Promise<T> {
-  const { status, data } = await apiSendJson<T & { error?: string }>('POST', url, body);
+export async function apiPostJsonOrThrow<T>(
+  url: string,
+  body: unknown,
+  opts?: ApiRequestOptions,
+): Promise<T> {
+  const { status, data } = await apiSendJson<T & { error?: string }>('POST', url, body, opts);
   if (status < 200 || status >= 300 || (data && typeof data === 'object' && 'error' in data && data.error)) {
     throw new Error((data && typeof data === 'object' && 'error' in data && data.error) || `request failed (${status})`);
   }

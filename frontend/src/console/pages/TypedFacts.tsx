@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api";
+import { usePendingKeys } from "../../hooks/usePendingKeys";
 
 /* Typed Facts page: the kb's typed-fact layer — its knobs, and the promotion
  * review queue for provisional relations.
@@ -118,7 +119,7 @@ interface ReviewList {
 export default function TypedFacts() {
   const [data, setData] = useState<TypedFacts | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState("");
+  const pending = usePendingKeys();
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
   const [threshold, setThreshold] = useState(0);
@@ -135,7 +136,7 @@ export default function TypedFacts() {
   const invalidateCommitPreview = () => {
     ++commitPreviewRequest.current;
     setCommitPreview(null);
-    setBusy((current) => current === "commit-preview" ? "" : current);
+    pending.remove("commit-preview");
   };
   const [eraseSubject, setEraseSubject] = useState("");
   const [eraseRelation, setEraseRelation] = useState("");
@@ -146,7 +147,7 @@ export default function TypedFacts() {
   const invalidateErasurePreview = () => {
     ++erasurePreviewRequest.current;
     setErasurePreview(null);
-    setBusy((current) => current === "erasure:preview" ? "" : current);
+    pending.remove("erasure:preview");
   };
   const [mergeFrom, setMergeFrom] = useState("");
   const [mergeInto, setMergeInto] = useState("");
@@ -203,18 +204,17 @@ export default function TypedFacts() {
   }, [refresh]);
 
   const patchConfig = async (patch: Record<string, boolean | number>, msg: string) => {
-    setBusy(JSON.stringify(patch));
-    setNotice("");
-    try {
-      await apiSend("POST", "/v1/console/typed_facts/config", patch);
-      setNotice(msg);
-      setErr("");
-      refresh();
-    } catch (e) {
-      setErr(`Save failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run(`config:${JSON.stringify(patch)}`, async () => {
+      setNotice("");
+      try {
+        await apiSend("POST", "/v1/console/typed_facts/config", patch);
+        setNotice(msg);
+        setErr("");
+        refresh();
+      } catch (e) {
+        setErr(`Save failed: ${e}`);
+      }
+    });
   };
 
   /* approve promotes a provisional relation, reject drops it, map folds it into
@@ -229,70 +229,66 @@ export default function TypedFacts() {
     } else if (!window.confirm(`${action === "approve" ? "Approve" : "Reject"} "${relation}"?`)) {
       return;
     }
-    setBusy(relation);
-    setNotice("");
-    try {
-      await apiSend("POST", "/v1/console/typed_facts/relation", { action, relation, target });
-      setNotice(`${relation} ${action === "map" ? `mapped onto ${target}` : `${action}d`}`);
-      setErr("");
-      refresh();
-    } catch (e) {
-      setErr(`Action failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run(`relation:${relation}`, async () => {
+      setNotice("");
+      try {
+        await apiSend("POST", "/v1/console/typed_facts/relation", { action, relation, target });
+        setNotice(`${relation} ${action === "map" ? `mapped onto ${target}` : `${action}d`}`);
+        setErr("");
+        refresh();
+      } catch (e) {
+        setErr(`Action failed: ${e}`);
+      }
+    });
   };
 
   const reviewAssertion = async (action: "approve" | "reject", id: number) => {
-    setBusy(`assertion:${id}`);
-    try {
-      await apiSend("POST", "/v1/console/typed_facts/assertion", { action, assertion_id: id });
-      setNotice(`Assertion ${id} ${action === "approve" ? "approved" : "declined"}`);
-      refresh();
-    } catch (e) {
-      setErr(`Assertion review failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run(`assertion:${id}`, async () => {
+      try {
+        await apiSend("POST", "/v1/console/typed_facts/assertion", { action, assertion_id: id });
+        setNotice(`Assertion ${id} ${action === "approve" ? "approved" : "declined"}`);
+        refresh();
+      } catch (e) {
+        setErr(`Assertion review failed: ${e}`);
+      }
+    });
   };
 
   const mergeEntities = async () => {
     if (!mergeFrom || !mergeInto || mergeFrom === mergeInto) return;
-    setBusy("entity-merge");
-    try {
-      await apiSend("POST", "/v1/console/typed_facts/entity", {
-        action: "merge", from_id: Number(mergeFrom), into_id: Number(mergeInto),
-      });
-      setMergeFrom("");
-      setMergeInto("");
-      setNotice("Entities merged in a reversible changeset");
-      refresh();
-    } catch (e) {
-      setErr(`Entity merge failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run("entity-merge", async () => {
+      try {
+        await apiSend("POST", "/v1/console/typed_facts/entity", {
+          action: "merge", from_id: Number(mergeFrom), into_id: Number(mergeInto),
+        });
+        setMergeFrom("");
+        setMergeInto("");
+        setNotice("Entities merged in a reversible changeset");
+        refresh();
+      } catch (e) {
+        setErr(`Entity merge failed: ${e}`);
+      }
+    });
   };
 
   const unmergeEntity = async (mergeId: number) => {
     if (!window.confirm(`Undo entity merge ${mergeId}?`)) return;
-    setBusy(`entity-unmerge:${mergeId}`);
-    try {
-      await apiSend("POST", "/v1/console/typed_facts/entity", { action: "unmerge", merge_id: mergeId });
-      setNotice(`Entity merge ${mergeId} reversed`);
-      refresh();
-    } catch (e) {
-      setErr(`Entity unmerge failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run(`entity-unmerge:${mergeId}`, async () => {
+      try {
+        await apiSend("POST", "/v1/console/typed_facts/entity", { action: "unmerge", merge_id: mergeId });
+        setNotice(`Entity merge ${mergeId} reversed`);
+        refresh();
+      } catch (e) {
+        setErr(`Entity unmerge failed: ${e}`);
+      }
+    });
   };
 
   const previewCommit = async () => {
     const requestId = ++commitPreviewRequest.current;
     const selector = commitSelector;
     setCommitPreview(null);
-    setBusy("commit-preview");
+    pending.add("commit-preview");
     try {
       const payload = ingestRunId.trim()
         ? { action: "preview", ingest_run_id: ingestRunId.trim() }
@@ -304,26 +300,25 @@ export default function TypedFacts() {
     } catch (e) {
       if (requestId === commitPreviewRequest.current) setErr(`Changeset preview failed: ${e}`);
     } finally {
-      if (requestId === commitPreviewRequest.current) setBusy("");
+      if (requestId === commitPreviewRequest.current) pending.remove("commit-preview");
     }
   };
 
   const rollbackCommit = async () => {
     if (!commitPreview || !matchingCommitPreview || !window.confirm("Apply this compensating revert?")) return;
-    setBusy("commit-rollback");
-    try {
-      const payload = ingestRunId.trim()
-        ? { action: "rollback", ingest_run_id: ingestRunId.trim() }
-        : { action: "rollback", commit_id: commitId.trim() };
-      await apiSend("POST", "/v1/console/typed_facts/commit", payload);
-      setCommitPreview(null);
-      setNotice("Compensating changeset applied");
-      refresh();
-    } catch (e) {
-      setErr(`Changeset revert failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run("commit-rollback", async () => {
+      try {
+        const payload = ingestRunId.trim()
+          ? { action: "rollback", ingest_run_id: ingestRunId.trim() }
+          : { action: "rollback", commit_id: commitId.trim() };
+        await apiSend("POST", "/v1/console/typed_facts/commit", payload);
+        setCommitPreview(null);
+        setNotice("Compensating changeset applied");
+        refresh();
+      } catch (e) {
+        setErr(`Changeset revert failed: ${e}`);
+      }
+    });
   };
 
   const erasureSelector = () => [eraseSubject, eraseRelation, eraseObject].map((v) => v.trim()).join("\n");
@@ -331,7 +326,8 @@ export default function TypedFacts() {
     if (action === "erase" && !window.confirm("Permanently erase the previewed evidence?")) return;
     const reqId = action === "preview" ? ++erasurePreviewRequest.current : erasurePreviewRequest.current;
     const selector = erasureSelector();
-    setBusy(`erasure:${action}`);
+    const key = `erasure:${action}`;
+    pending.add(key);
     try {
       const result = await apiSend<ErasureImpact>("POST", "/v1/console/typed_facts/erasure", {
         action, subject: eraseSubject.trim(), relation: eraseRelation.trim(), object: eraseObject.trim(),
@@ -349,7 +345,7 @@ export default function TypedFacts() {
       if (action === "preview" && reqId !== erasurePreviewRequest.current) return;
       setErr(`Erasure ${action} failed: ${e}`);
     } finally {
-      if (action !== "preview" || reqId === erasurePreviewRequest.current) setBusy("");
+      if (action !== "preview" || reqId === erasurePreviewRequest.current) pending.remove(key);
     }
   };
 
@@ -368,20 +364,19 @@ export default function TypedFacts() {
     } else if (!window.confirm(`${decision} ${item.subject_kind}:${item.subject_id}?`)) {
       return;
     }
-    setBusy(`review:${item.item_id}`);
-    try {
-      await apiSend("POST", "/v1/console/evidence", {
-        action: "review.decide", item_id: item.item_id, item_head: item.item_head,
-        decision, requested_value: requestedValue, preview_token: previewToken,
-      });
-      setNotice(`${decision} recorded as a reversible knowledge changeset`);
-      refresh();
-    } catch (e) {
-      setErr(`Review decision refused: ${e}`);
-      refresh();
-    } finally {
-      setBusy("");
-    }
+    await pending.run(`review:${item.item_id}`, async () => {
+      try {
+        await apiSend("POST", "/v1/console/evidence", {
+          action: "review.decide", item_id: item.item_id, item_head: item.item_head,
+          decision, requested_value: requestedValue, preview_token: previewToken,
+        });
+        setNotice(`${decision} recorded as a reversible knowledge changeset`);
+        refresh();
+      } catch (e) {
+        setErr(`Review decision refused: ${e}`);
+        refresh();
+      }
+    });
   };
 
   const selectedReviewItem = useMemo(
@@ -446,7 +441,7 @@ export default function TypedFacts() {
               <input
                 type="checkbox"
                 checked={cfg.typed_facts_enabled}
-                disabled={!!busy}
+                disabled={pending.anyPending}
                 onChange={(e) =>
                   patchConfig(
                     { enabled: e.target.checked },
@@ -478,7 +473,7 @@ export default function TypedFacts() {
                   {thresholdDirty && (
                     <>
                       <button
-                        disabled={!!busy}
+                        disabled={pending.anyPending}
                         onClick={() => patchConfig({ promote_threshold: threshold }, `threshold set to ${threshold}`)}
                         style={primaryBtn}
                       >
@@ -536,7 +531,7 @@ export default function TypedFacts() {
                 </details>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                   {selectedReviewItem.offered_decisions.map((decision) => (
-                    <button key={decision} disabled={!!busy} onClick={() => decideReview(selectedReviewItem, decision)}
+                    <button key={decision} disabled={pending.isPending(`review:${selectedReviewItem.item_id}`)} onClick={() => decideReview(selectedReviewItem, decision)}
                       style={decision === selectedReviewItem.suggested_operation ? primaryBtn : plainBtn}>{decision}</button>
                   ))}
                 </div>
@@ -579,14 +574,14 @@ export default function TypedFacts() {
                 </span>
               )}
               <div style={{ display: "flex", gap: 6 }}>
-                <button disabled={busy === c.relation} onClick={() => act("approve", c.relation)} style={primaryBtn}>
+                <button disabled={pending.isPending(`relation:${c.relation}`)} onClick={() => act("approve", c.relation)} style={primaryBtn}>
                   approve
                 </button>
-                <button disabled={busy === c.relation} onClick={() => act("map", c.relation)} style={plainBtn}>
+                <button disabled={pending.isPending(`relation:${c.relation}`)} onClick={() => act("map", c.relation)} style={plainBtn}>
                   map…
                 </button>
                 <button
-                  disabled={busy === c.relation}
+                  disabled={pending.isPending(`relation:${c.relation}`)}
                   onClick={() => act("reject", c.relation)}
                   style={{ ...plainBtn, color: "var(--sg-danger-dark)", borderColor: "var(--sg-danger-bg)" }}
                 >
@@ -627,14 +622,14 @@ export default function TypedFacts() {
               </div>
               <div style={{ display: "flex", gap: 6 }}>
                 <button
-                  disabled={busy === `assertion:${candidate.id}`}
+                  disabled={pending.isPending(`assertion:${candidate.id}`)}
                   onClick={() => reviewAssertion("approve", candidate.id)}
                   style={primaryBtn}
                 >
                   approve
                 </button>
                 <button
-                  disabled={busy === `assertion:${candidate.id}`}
+                  disabled={pending.isPending(`assertion:${candidate.id}`)}
                   onClick={() => reviewAssertion("reject", candidate.id)}
                   style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}
                 >
@@ -677,7 +672,7 @@ export default function TypedFacts() {
               ))}
             </select>
           </label>
-          <button disabled={!!busy || !mergeFrom || !mergeInto || mergeFrom === mergeInto}
+          <button disabled={pending.isPending("entity-merge") || !mergeFrom || !mergeInto || mergeFrom === mergeInto}
             onClick={mergeEntities} style={{ ...primaryBtn, justifySelf: "start" }}>merge entities</button>
           {(data?.entity_merges ?? []).length > 0 && (
             <div style={{ fontSize: 12, marginTop: 4 }}>
@@ -688,7 +683,7 @@ export default function TypedFacts() {
                     {merge.undone ? " · undone" : ""}
                   </span>
                   {!merge.undone && (
-                    <button disabled={!!busy} onClick={() => unmergeEntity(merge.merge_id)} style={plainBtn}>undo merge</button>
+                    <button disabled={pending.isPending(`entity-unmerge:${merge.merge_id}`)} onClick={() => unmergeEntity(merge.merge_id)} style={plainBtn}>undo merge</button>
                   )}
                 </div>
               ))}
@@ -706,8 +701,8 @@ export default function TypedFacts() {
           <input aria-label="Ingest run ID" placeholder="ingest run ID (for example memory-facts:42)" value={ingestRunId}
             disabled={!!commitId} onChange={(e) => { setIngestRunId(e.target.value); invalidateCommitPreview(); }} style={textStyle} />
           <div style={{ display: "flex", gap: 6 }}>
-            <button disabled={!!busy || (!commitId.trim() && !ingestRunId.trim())} onClick={previewCommit} style={plainBtn}>preview diff</button>
-            <button disabled={!!busy || !matchingCommitPreview} onClick={rollbackCommit} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>rollback previewed changes</button>
+            <button disabled={pending.isPending("commit-preview") || pending.isPending("commit-rollback") || (!commitId.trim() && !ingestRunId.trim())} onClick={previewCommit} style={plainBtn}>preview diff</button>
+            <button disabled={pending.isPending("commit-preview") || pending.isPending("commit-rollback") || !matchingCommitPreview} onClick={rollbackCommit} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>rollback previewed changes</button>
           </div>
           {commitPreview && matchingCommitPreview && (
             <div style={{ fontSize: 12 }}>
@@ -733,8 +728,8 @@ export default function TypedFacts() {
           <input aria-label="Erasure object" placeholder="object (optional)" value={eraseObject}
             onChange={(e) => { setEraseObject(e.target.value); invalidateErasurePreview(); }} style={textStyle} />
           <div style={{ display: "flex", gap: 6 }}>
-            <button disabled={!!busy || !eraseSubject.trim()} onClick={() => runErasure("preview")} style={plainBtn}>preview impact</button>
-            <button disabled={!!busy || !erasurePreview || previewedSelector !== erasureSelector()}
+            <button disabled={pending.isPending("erasure:preview") || pending.isPending("erasure:erase") || !eraseSubject.trim()} onClick={() => runErasure("preview")} style={plainBtn}>preview impact</button>
+            <button disabled={pending.isPending("erasure:preview") || pending.isPending("erasure:erase") || !erasurePreview || previewedSelector !== erasureSelector()}
               onClick={() => runErasure("erase")} style={{ ...plainBtn, color: "var(--sg-danger)", borderColor: "var(--sg-danger-border)" }}>erase permanently</button>
           </div>
           {erasurePreview && (

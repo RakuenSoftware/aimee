@@ -12,6 +12,16 @@ export const fieldInputMono: CSSProperties = {
   fontFamily: 'monospace',
 };
 
+export const fieldInputMonoFull: CSSProperties = {
+  width: '100%',
+  boxSizing: 'border-box',
+  padding: '7px 9px',
+  borderRadius: 6,
+  border: '1px solid var(--sg-border-medium)',
+  fontSize: 13,
+  fontFamily: 'ui-monospace, monospace',
+};
+
 export const fieldLabel: CSSProperties = {
   display: 'block',
   fontSize: '11px',

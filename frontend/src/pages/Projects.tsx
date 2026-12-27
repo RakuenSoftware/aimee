@@ -36,6 +36,16 @@ const OP_HELP: Record<string, string> = {
   push: 'Push local commits to the remote.',
 };
 
+function projectDetailsEqual(a: ProjectDetail[], b: ProjectDetail[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].ref !== b[i].ref || a[i].org !== b[i].org || a[i].name !== b[i].name || a[i].remote !== b[i].remote) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default function Projects() {
   const { active } = useSessions();
   const [projects, setProjects] = useState<string[]>([]);
@@ -91,7 +101,7 @@ export default function Projects() {
       const ps: string[] = d.projects || [];
       const nextDetails = d.details || [];
       setProjects(prev => (prev.length === ps.length && prev.every((v, i) => v === ps[i]) ? prev : ps));
-      setDetails(prev => (JSON.stringify(prev) === JSON.stringify(nextDetails) ? prev : nextDetails));
+      setDetails(prev => (projectDetailsEqual(prev, nextDetails) ? prev : nextDetails));
       setSelected(s => (s && ps.includes(s) ? s : ps[0] || ''));
       return d;
     } catch {
