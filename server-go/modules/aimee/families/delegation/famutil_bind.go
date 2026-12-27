@@ -26,7 +26,6 @@ var (
 	readMany   = famutil.ReadMany
 	scalar     = famutil.Scalar
 
-	collect                    = famutil.Collect
 	decodeExperienceChild      = famutil.DecodeExperienceChild
 	encodeSessionIR            = famutil.EncodeSessionIR
 	validDelegateChildIdentity = famutil.ValidDelegateChildIdentity

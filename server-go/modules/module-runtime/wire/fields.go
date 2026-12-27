@@ -21,6 +21,20 @@ func NonzeroText(value []byte) bool {
 	return true
 }
 
+// DecodeFixedText validates a length-prefixed NUL-padded field inside slot,
+// rejecting lengths past maximum (or len(slot)), embedded NULs, and nonzero
+// trailing padding.
+func DecodeFixedText(slot []byte, length, maximum uint32) (string, bool) {
+	if length > maximum || int(length) > len(slot) {
+		return "", false
+	}
+	n := int(length)
+	if !NonzeroText(slot[:n]) || !ZeroPadding(slot[n:]) {
+		return "", false
+	}
+	return string(slot[:n]), true
+}
+
 // IsLowerHex reports whether value is an exact-length lowercase hex string.
 func IsLowerHex(value string, length int) bool {
 	if len(value) != length {

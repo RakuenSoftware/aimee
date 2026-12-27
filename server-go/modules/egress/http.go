@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -214,46 +214,20 @@ func (p policy) executeHTTP(invocation ring.ModuleInvocation, request HTTPReques
 	if err != nil {
 		return HTTPResponse{Error: "egress: invalid authorized target"}
 	}
-	port := parsed.Port()
-	if port == "" {
-		if parsed.Scheme == "https" {
-			port = "443"
-		} else {
-			port = "80"
-		}
-	}
 	tlsConfig, err := modelTLSConfig(parsed, request.Purpose, "/run/aimee-model-tls")
 	if err != nil {
 		return HTTPResponse{Error: "egress: " + err.Error()}
 	}
-	dialer := &net.Dialer{Timeout: time.Duration(request.TimeoutMS) * time.Millisecond}
-	transport := &http.Transport{
-		Proxy:                  nil,
-		DisableKeepAlives:      true,
-		ResponseHeaderTimeout:  time.Duration(request.TimeoutMS) * time.Millisecond,
-		MaxResponseHeaderBytes: maxHTTPHeaders,
-		TLSClientConfig:        tlsConfig,
+	timeout := time.Duration(request.TimeoutMS) * time.Millisecond
+	transport, err := pinnedTransport(decision.Target, decision.ResolvedIPs, timeout, tlsConfig, true)
+	if err != nil {
+		return HTTPResponse{Error: err.Error()}
 	}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		requestedHost, _, splitErr := net.SplitHostPort(address)
-		if splitErr != nil || !strings.EqualFold(requestedHost, parsed.Hostname()) || len(decision.ResolvedIPs) == 0 {
-			return nil, errors.New("egress: dial target escaped the authorized host")
-		}
-		var last error
-		for _, ip := range decision.ResolvedIPs {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			last = dialErr
-		}
-		return nil, last
-	}
-	client := &http.Client{Transport: transport, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond,
+	client := &http.Client{Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer transport.CloseIdleConnections()
-	ctx, cancel := context.WithTimeout(context.Background(), invocation.Remaining(time.Duration(request.TimeoutMS)*time.Millisecond))
-	defer cancel()
+	ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(timeout), 25*time.Millisecond, invocation.Cancelled)
+	defer release()
 	httpRequest, err := http.NewRequestWithContext(ctx, request.Method, decision.Target, bytes.NewReader(request.Body))
 	if err != nil {
 		return HTTPResponse{Error: "egress: " + err.Error()}

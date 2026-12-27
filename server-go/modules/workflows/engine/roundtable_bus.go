@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
@@ -27,10 +26,10 @@ const (
 // spends the money, and the reply arrives correlated on the same bus -- there
 // is no polling and no second transport.
 type BusReviewer struct {
-	// mu serializes reviews. The WFE's shared ConcurrentModuleCaller still
-	// multiplexes this call with DB/config/delegate traffic on its one admitted
-	// principal.
-	mu      sync.Mutex
+	// sem serializes reviews while remaining responsive to ctx cancellation.
+	// The WFE's shared ConcurrentModuleCaller still multiplexes this call with
+	// DB/config/delegate traffic on its one admitted principal.
+	sem     chan struct{}
 	caller  busStageCaller
 	timeout time.Duration
 }
@@ -52,7 +51,7 @@ func NewBusReviewerFromCaller(caller busStageCaller, timeout time.Duration) (*Bu
 		// never answers at all.
 		timeout = 20 * time.Minute
 	}
-	return &BusReviewer{caller: caller, timeout: timeout}, nil
+	return &BusReviewer{sem: make(chan struct{}, 1), caller: caller, timeout: timeout}, nil
 }
 
 // Review sends one review to the module and returns its verdict.
@@ -67,8 +66,12 @@ func (r *BusReviewer) Review(ctx context.Context, request roundtablecfg.ReviewRe
 	if err != nil {
 		return roundtablecfg.RunResult{}, err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return roundtablecfg.RunResult{}, fmt.Errorf("roundtable review cancelled while waiting for slot: %w", ctx.Err())
+	case r.sem <- struct{}{}:
+		defer func() { <-r.sem }()
+	}
 	reply, err := r.caller.Call(ctx, roundtablemod.EventReview, roundtablemod.StageReview, 0, r.timeout, body)
 	if err != nil {
 		return roundtablecfg.RunResult{}, fmt.Errorf("roundtable review over the bus: %w", err)

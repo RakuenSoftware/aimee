@@ -32,6 +32,7 @@ const (
 	MinAutonomyMaxWallSecs     = 360
 	DefaultDeadline            = 5 * time.Second
 	defaultMaxResponseBodySize = 16 * 1024 * 1024
+	maxReplyCacheEntries       = 1024
 )
 
 type TriggerRule struct {
@@ -181,6 +182,9 @@ func (r *replyCache) store(key string, reply []byte, gen uint64) {
 		if r.replies == nil {
 			r.replies = map[string][]byte{}
 		}
+		if _, exists := r.replies[key]; !exists && len(r.replies) >= maxReplyCacheEntries {
+			return
+		}
 		r.replies[key] = reply
 	}
 }
@@ -255,12 +259,14 @@ func (c *Client) request(request Request) (Response, error) {
 		return Response{}, ErrConfig
 	}
 	key := cacheKey(request)
+	var gen uint64
 	if cacheable[request.Operation] {
-		if reply, _, ok := c.cache.lookup(key); ok {
+		reply, cacheGen, ok := c.cache.lookup(key)
+		if ok {
 			return decodeReply(reply)
 		}
+		gen = cacheGen
 	}
-	_, gen, _ := c.cache.lookup(key)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return Response{}, err

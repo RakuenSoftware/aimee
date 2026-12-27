@@ -10,6 +10,7 @@ import (
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 	"github.com/RakuenSoftware/aimee/server-go/modules/git/attribution"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -525,8 +526,8 @@ func handleForgeRequest(executor egress.Executor, invocation ring.ModuleInvocati
 	if decoded.Op == OpPRMerge {
 		limit = 55 * time.Second // leave time to return before the 60s C RPC/envelope expiry
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), invocation.Remaining(limit))
-	defer cancel()
+	ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(limit), 25*time.Millisecond, invocation.Cancelled)
+	defer release()
 	encoded, err := json.Marshal(PerformForge(ctx, invocation.TraceID, forgeInvocationExecutor{executor, invocation}, decoded))
 	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
 		return nil, ring.ModuleStatusInternal

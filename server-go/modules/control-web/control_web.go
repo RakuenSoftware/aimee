@@ -28,17 +28,6 @@ const (
 	responseLen      = 16
 )
 
-func decodeText(slot []byte, wireLength uint32, maximum uint32) (string, bool) {
-	if wireLength > maximum {
-		return "", false
-	}
-	length := int(wireLength)
-	if !modulewire.NonzeroText(slot[:length]) || !modulewire.ZeroPadding(slot[length:]) {
-		return "", false
-	}
-	return string(slot[:length]), true
-}
-
 func decodeRequest(request []byte) (uint32, string, string, bool) {
 	if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
 		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
@@ -51,12 +40,12 @@ func decodeRequest(request []byte) (uint32, string, string, bool) {
 	if target != TargetConsoleAdmin && target != TargetFleet {
 		return 0, "", "", false
 	}
-	method, valid := decodeText(request[requestMethodOff:requestPathOff],
+	method, valid := modulewire.DecodeFixedText(request[requestMethodOff:requestPathOff],
 		binary.LittleEndian.Uint32(request[12:16]), methodMax)
 	if !valid {
 		return 0, "", "", false
 	}
-	path, valid := decodeText(request[requestPathOff:],
+	path, valid := modulewire.DecodeFixedText(request[requestPathOff:],
 		binary.LittleEndian.Uint32(request[16:20]), pathMax)
 	if !valid {
 		return 0, "", "", false

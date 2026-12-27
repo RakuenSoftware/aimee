@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -58,6 +59,20 @@ func WriteJSONError(w http.ResponseWriter, status int, msg string) {
 // DecodeJSONBounded decodes a JSON request body bounded to limit bytes.
 func DecodeJSONBounded(r *http.Request, limit int64, dst any) error {
 	return json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(dst)
+}
+
+// DecodeJSONStrictBounded decodes a single JSON value bounded to limit bytes,
+// rejecting unknown fields and any trailing JSON values.
+func DecodeJSONStrictBounded(r *http.Request, limit int64, dst any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("request body must contain a single JSON value")
+	}
+	return nil
 }
 
 // ZeroBytes overwrites every byte in b with zero to scrub sensitive material.

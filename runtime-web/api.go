@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 
@@ -52,9 +51,7 @@ func decodeBoundedChatJSON(r *http.Request, dst any) error {
 }
 
 func decodeStrictBoundedJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxControlJSONBodyBytes))
-	dec.DisallowUnknownFields()
-	return dec.Decode(dst)
+	return webcommon.DecodeJSONStrictBounded(r, maxControlJSONBodyBytes, dst)
 }
 
 func (s *server) socketCallForRequest(r *http.Request, req map[string]any) (map[string]json.RawMessage, error) {

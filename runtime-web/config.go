@@ -20,10 +20,8 @@ type config struct {
 	trustedProxyAdminUser  string
 	certFile               string
 	keyFile              string
-	socketPath           string
-	wfeEngine            string
-	wfeSocket            string
-	dbPath               string
+	socketPath             string
+	dbPath                 string
 	spaPath              string
 	// PAM service backing dashboard logins (/etc/pam.d/<name>). Overridable so a
 	// deployment can point at its own stack rather than the shipped default.

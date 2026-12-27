@@ -430,10 +430,12 @@ func runDatabase(ctx context.Context, command []string, started func()) error {
 		return err
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		stopTimer := time.NewTimer(45 * time.Second)
+		defer stopTimer.Stop()
 		select {
 		case <-done:
 			return nil
-		case <-time.After(45 * time.Second):
+		case <-stopTimer.C:
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			<-done
 			return errors.New("postgres storage: database forced to stop")

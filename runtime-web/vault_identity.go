@@ -40,7 +40,7 @@ type webchatVaultStore interface {
 // service. Secret bytes use stdout/stdin pipes and never argv, environment, or a
 // temporary file.
 type commandWebchatVault struct {
-	mu sync.Mutex
+	mu sync.RWMutex
 }
 
 // aimeeServerPath resolves aimee-server in THIS process's PATH before handing it
@@ -83,8 +83,8 @@ func aimeeServerPath() string {
 }
 
 func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	v.mu.RLock()
+	defer v.mu.RUnlock()
 	ctx, cancel := context.WithTimeout(context.Background(), webchatVaultCmdTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-export")

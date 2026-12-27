@@ -25,7 +25,6 @@ type panelResponse struct {
 }
 type panelSeat struct {
 	persona, selector, participant string
-	ordinal                        int
 }
 
 // ensureRoundtableDeadlineFits avoids spending an expiring workflow window on
