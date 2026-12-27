@@ -85,4 +85,40 @@ char *append_write_slop_advisory(const char *result, const slop_finding_t *slop,
  * Returns `path` or `buf`. Defined in agent_tools.c. */
 const char *path_in_thread_cwd(const char *path, char *buf, size_t buf_len);
 
+/* Workflow/notes/background/diagnose dispatch handlers (agent_tools_workflow_handlers.c). */
+char *td_create_note(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                     const char *dispatch_sid, int timeout_ms);
+char *td_list_notes(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                    const char *dispatch_sid, int timeout_ms);
+char *td_search_notes(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                      const char *dispatch_sid, int timeout_ms);
+char *td_run_background_process(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                                const char *dispatch_sid, int timeout_ms);
+char *td_get_background_output(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                               const char *dispatch_sid, int timeout_ms);
+char *td_kill_background_process(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                                 const char *dispatch_sid, int timeout_ms);
+char *td_list_background_processes(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                                   const char *dispatch_sid, int timeout_ms);
+char *td_rules_propose(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                       const char *dispatch_sid, int timeout_ms);
+char *td_rules_list(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                    const char *dispatch_sid, int timeout_ms);
+char *td_learning_propose(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                          const char *dispatch_sid, int timeout_ms);
+char *td_learning_review(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                         const char *dispatch_sid, int timeout_ms);
+char *td_clarify_start(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                       const char *dispatch_sid, int timeout_ms);
+char *td_clarify_answer(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                        const char *dispatch_sid, int timeout_ms);
+char *td_diagnose_start(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                        const char *dispatch_sid, int timeout_ms);
+char *td_diagnose_observe(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                          const char *dispatch_sid, int timeout_ms);
+char *td_diagnose_evidence(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                           const char *dispatch_sid, int timeout_ms);
+char *td_diagnose_status(struct cJSON *args, const char *name, const char *dispatch_cwd,
+                         const char *dispatch_sid, int timeout_ms);
+
 #endif /* DEC_POSIX_AGENT_TOOLS_INTERNAL_H */

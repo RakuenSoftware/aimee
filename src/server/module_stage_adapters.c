@@ -900,17 +900,26 @@ static int delegate_review_evidence(const char *role, const char *response, unsi
                                     unsigned *verdict, char *message, size_t message_cap)
 {
    /* A delegate's report, plus a short role. Larger than any real review; a
-    * report that does not fit is not judged rather than judged in part. */
-   static _Thread_local uint8_t request[256 * 1024];
-   int request_len =
-       aimee_delegates_reviewev_request_encode(role, response, flags, request, sizeof(request));
-   if (request_len < 0)
+    * report that does not fit is not judged rather than judged in part.
+    * Heap-allocated so every idle server thread does not carry 256 KB in .tbss. */
+   const size_t request_cap = 256 * 1024;
+   uint8_t *request = malloc(request_cap);
+   if (!request)
       return -1;
+   int request_len =
+       aimee_delegates_reviewev_request_encode(role, response, flags, request, request_cap);
+   if (request_len < 0)
+   {
+      free(request);
+      return -1;
+   }
 
    uint8_t buf[1024];
    uint32_t response_len = 0;
-   if (call_module(AIMEE_DELEGATES_EVENT_REVIEWEV, AIMEE_DELEGATES_STAGE_REVIEWEV, request,
-                   (uint32_t)request_len, buf, sizeof(buf), &response_len) != 0)
+   int call_rc = call_module(AIMEE_DELEGATES_EVENT_REVIEWEV, AIMEE_DELEGATES_STAGE_REVIEWEV,
+                             request, (uint32_t)request_len, buf, sizeof(buf), &response_len);
+   free(request);
+   if (call_rc != 0)
       return -1;
    return aimee_delegates_reviewev_response_decode(buf, response_len, verdict, message,
                                                    message_cap);

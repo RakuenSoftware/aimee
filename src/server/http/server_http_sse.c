@@ -34,7 +34,8 @@
 #endif
 #include "presence.h"
 #include "request_context.h"
-#include "server_http_identity.h"   /* WP-C.0 attested-identity capture/threading */
+#include "server_http_identity.h" /* WP-C.0 attested-identity capture/threading */
+#include "server/host_original_submission.h"
 #include "../server_workflow_api.h" /* W7: /v1/workflow read+author handlers */
 #include "cJSON.h"
 #include <arpa/inet.h>
@@ -472,6 +473,242 @@ void handle_session_events(int fd, const char *id_in, const char *request_id)
          break;
       /* PRESENCE_WAIT_TIMEOUT: heartbeat; a failed write means the client
        * disconnected, so stop streaming and free the listener. */
+      if (write_all_fd(fd, ": keep-alive\n\n", 13) < 0)
+         break;
+   }
+   free(data);
+}
+
+/* Write the SSE response headers (echoing X-Request-ID when present). */
+void write_sse_headers(int fd, const char *request_id)
+{
+   char rid[96];
+   request_id_header(rid, sizeof(rid), request_id);
+   char reh[80];
+   retrieval_event_header(reh, sizeof(reh));
+   char head[384];
+   int hlen = snprintf(head, sizeof(head),
+                       "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                       "Cache-Control: no-cache\r\nX-Accel-Buffering: no\r\n%s%s"
+                       "Connection: close\r\n\r\n",
+                       rid, reh);
+   write_all_fd(fd, head, hlen);
+}
+
+void handle_stream(int fd, const char *body, server_http_stream_fn fn, const char *request_id)
+{
+   write_sse_headers(fd, request_id);
+   server_http_sse_chat_live_run(fd, body, fn);
+   write_all_fd(fd, "data: [DONE]\n\n", 14);
+}
+
+static void write_ndjson_stream_headers(int fd, const char *request_id)
+{
+   char rid[96];
+   request_id_header(rid, sizeof(rid), request_id);
+   char head[256];
+   int hlen =
+       snprintf(head, sizeof(head),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+                "Cache-Control: no-cache\r\nX-Accel-Buffering: no\r\n%sConnection: close\r\n\r\n",
+                rid);
+   write_all_fd(fd, head, hlen);
+}
+
+static void chat_ingress_wipe(cJSON *node)
+{
+   for (cJSON *item = node; item; item = item->next)
+   {
+      chat_ingress_wipe(item->child);
+      if (!(item->type & cJSON_IsReference) && item->valuestring)
+      {
+         volatile char *p = item->valuestring;
+         size_t n = strlen(item->valuestring);
+         while (n--)
+            *p++ = 0;
+      }
+   }
+}
+
+typedef struct
+{
+   host_original_submission *submission;
+   host_original_submission **previous;
+   cJSON *request;
+   server_conn_t connection;
+   int tls_read_fd, tls_write_fd;
+   int initialized, bound, protected_input;
+} chat_ingress_scope;
+
+static void chat_ingress_cleanup(void *state)
+{
+   chat_ingress_scope *scope = state;
+   if (!scope)
+      return;
+   if (scope->tls_write_fd >= 0)
+      close(scope->tls_write_fd);
+   if (scope->tls_read_fd >= 0)
+      close(scope->tls_read_fd);
+   if (scope->bound)
+      host_original_submission_pending_bind(scope->previous);
+   host_original_submission_destroy(&scope->submission);
+   if (scope->protected_input)
+      chat_ingress_wipe(scope->request);
+   cJSON_Delete(scope->request);
+   if (scope->initialized)
+   {
+      pthread_mutex_destroy(&scope->connection.mutex);
+      pthread_cond_destroy(&scope->connection.can_close);
+   }
+   free(scope);
+}
+
+void handle_native_chat_stream_mode(int fd, const char *headers, const char *body,
+                                    size_t body_length, uint32_t conn_caps, const char *request_id,
+                                    int source_only)
+{
+   int previous_cancel;
+   pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &previous_cancel);
+   /* Heap-allocate chat_ingress_scope (embeds 262 KB server_conn_t) rather than
+    * faulting 262 KB of worker stack on every streaming chat request. */
+   chat_ingress_scope *scope = calloc(1, sizeof(*scope));
+   if (!scope)
+   {
+      send_response(fd, 500, "{\"error\":\"out of memory\"}", request_id);
+      pthread_setcancelstate(previous_cancel, NULL);
+      return;
+   }
+   scope->tls_read_fd = -1;
+   scope->tls_write_fd = -1;
+   host_text_status status =
+       source_only
+           ? host_original_submission_capture_user_source(headers, body, body_length,
+                                                          &scope->submission)
+           : host_original_submission_capture(headers, body, body_length, &scope->submission);
+   if (status != HOST_TEXT_OK && status != HOST_TEXT_PASSTHROUGH)
+   {
+      chat_ingress_cleanup(scope);
+      send_response(fd, status == HOST_TEXT_UNAVAILABLE ? 503 : 400,
+                    "{\"error\":\"original input admission unavailable\"}", request_id);
+      pthread_setcancelstate(previous_cancel, NULL);
+      return;
+   }
+   scope->protected_input = status == HOST_TEXT_OK;
+   scope->request = body ? cJSON_Parse(body) : NULL;
+   if (!scope->request)
+   {
+      chat_ingress_cleanup(scope);
+      send_response(fd, 400, "{\"error\":\"invalid JSON body\"}", request_id);
+      pthread_setcancelstate(previous_cancel, NULL);
+      return;
+   }
+   int tls_bridge = server_http_tls_bridge_open(fd, &scope->tls_read_fd, &scope->tls_write_fd);
+   if (tls_bridge < 0)
+   {
+      chat_ingress_cleanup(scope);
+      send_response(fd, 503, "{\"error\":\"chat stream transport unavailable\"}", request_id);
+      pthread_setcancelstate(previous_cancel, NULL);
+      return;
+   }
+   scope->connection.fd = tls_bridge ? scope->tls_write_fd : fd;
+   scope->connection.capabilities = conn_caps;
+   server_http_identity_apply(&scope->connection);
+   pthread_mutex_init(&scope->connection.mutex, NULL);
+   pthread_cond_init(&scope->connection.can_close, NULL);
+   scope->initialized = 1;
+   scope->previous = host_original_submission_pending_bind(&scope->submission);
+   scope->bound = 1;
+   pthread_cleanup_push(chat_ingress_cleanup, scope);
+   pthread_setcancelstate(previous_cancel, NULL);
+   write_ndjson_stream_headers(fd, request_id);
+   handle_chat_send_stream(server_active_ctx(), &scope->connection, scope->request);
+   if (tls_bridge)
+      server_http_tls_bridge_pump(fd, scope->tls_read_fd, &scope->tls_write_fd);
+   pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+   pthread_cleanup_pop(1);
+   pthread_setcancelstate(previous_cancel, NULL);
+}
+
+void handle_native_chat_stream(int fd, const char *headers, const char *body, size_t body_length,
+                               uint32_t conn_caps, const char *request_id)
+{
+   handle_native_chat_stream_mode(fd, headers, body, body_length, conn_caps, request_id, 0);
+}
+
+void handle_typed_stream(int fd, const char *body, server_http_responses_stream_fn handler,
+                         const char *request_id)
+{
+   write_sse_headers(fd, request_id);
+   server_http_sse_live_run(fd, body, handler);
+}
+
+void handle_cli_session_stream(int fd, const char *id, const char *request_id)
+{
+   if (!cli_session_pty_forwarding_enabled())
+   {
+      send_response(fd, 404, "{\"error\":\"cli session forwarding disabled\"}", request_id);
+      return;
+   }
+   write_sse_headers(fd, request_id);
+   cli_session_pty_stream(id, fd);
+}
+
+void handle_run_events(int fd, const char *id, const char *request_id)
+{
+   if (openai_runs_store_access(id, server_http_identity_principal()) == 0)
+   {
+      send_response(fd, 404, "{\"error\":\"no such run\"}", request_id);
+      return;
+   }
+   openai_run_status_t st0;
+   if (!openai_runs_store_status(id, &st0))
+   {
+      openai_runs_missing_t why = openai_runs_store_classify_missing(id);
+      if (why == OPENAI_RUNS_MISSING_INTERRUPTED)
+         send_response(fd, 410,
+                       "{\"error\":\"run interrupted by server replacement\","
+                       "\"status\":\"interrupted\"}",
+                       request_id);
+      else if (why == OPENAI_RUNS_MISSING_EVICTED)
+         send_response(fd, 410,
+                       "{\"error\":\"run record evicted from live store\","
+                       "\"status\":\"evicted\"}",
+                       request_id);
+      else
+         send_response(fd, 404, "{\"error\":\"no such run\"}", request_id);
+      return;
+   }
+   write_sse_headers(fd, request_id);
+   char *data = (char *)malloc(OPENAI_RUNS_EVENT_MAX + 1);
+   if (!data)
+      return;
+   char ev[64];
+   size_t cursor = 0;
+   for (;;)
+   {
+      openai_runs_wait_t w = openai_runs_store_wait(id, &cursor, 1000, ev, sizeof(ev), data,
+                                                    OPENAI_RUNS_EVENT_MAX + 1);
+      if (w == OPENAI_RUNS_WAIT_EVENT)
+      {
+         if (ev[0])
+         {
+            if (write_all_fd(fd, "event: ", 7) < 0)
+               break;
+            if (write_all_fd(fd, ev, (int)strlen(ev)) < 0)
+               break;
+            if (write_all_fd(fd, "\n", 1) < 0)
+               break;
+         }
+         if (write_all_fd(fd, "data: ", 6) < 0)
+            break;
+         if (write_all_fd(fd, data, (int)strlen(data)) < 0)
+            break;
+         if (write_all_fd(fd, "\n\n", 2) < 0)
+            break;
+         continue;
+      }
+      if (w == OPENAI_RUNS_WAIT_TERMINAL || w == OPENAI_RUNS_WAIT_GONE)
+         break;
       if (write_all_fd(fd, ": keep-alive\n\n", 13) < 0)
          break;
    }

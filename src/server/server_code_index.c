@@ -443,7 +443,28 @@ typedef struct
    int failures;  /* consecutive failed scans of this sha and clone */
    time_t retry_at;
 } scanned_repo_t;
-static scanned_repo_t scanned_repos[512];
+#define SCANNED_REPOS_MAX 512
+static scanned_repo_t *scanned_repos;
+static int scanned_cap;
+static int scanned_count;
+static int scanned_state_loaded;
+
+static int scanned_repos_grow(void)
+{
+   if (scanned_count < scanned_cap)
+      return 0;
+   if (scanned_cap >= SCANNED_REPOS_MAX)
+      return -1;
+   int next = scanned_cap ? scanned_cap * 2 : 16;
+   if (next > SCANNED_REPOS_MAX)
+      next = SCANNED_REPOS_MAX;
+   scanned_repo_t *grown = realloc(scanned_repos, (size_t)next * sizeof(*grown));
+   if (!grown)
+      return -1;
+   scanned_repos = grown;
+   scanned_cap = next;
+   return 0;
+}
 
 long code_index_retry_delay(int failures)
 {
@@ -452,8 +473,6 @@ long code_index_retry_delay(int failures)
       delay *= 2;
    return delay < SCAN_RETRY_MAX_S ? delay : SCAN_RETRY_MAX_S;
 }
-static int scanned_count;
-static int scanned_state_loaded;
 
 static int code_index_state_path(char *out, size_t cap)
 {
@@ -476,7 +495,7 @@ static void code_index_state_load(void)
    if (!fp)
       return;
    char line[4200];
-   while (scanned_count < 512 && fgets(line, sizeof(line), fp) != NULL)
+   while (scanned_count < SCANNED_REPOS_MAX && fgets(line, sizeof(line), fp) != NULL)
    {
       size_t len = strlen(line);
       while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
@@ -491,6 +510,8 @@ static void code_index_state_load(void)
       size_t root_len = strlen(root);
       if (sha_len >= sizeof(scanned_repos[0].sha) || root_len >= sizeof(scanned_repos[0].root))
          continue;
+      if (scanned_repos_grow() != 0)
+         break;
       scanned_repo_t *repo = &scanned_repos[scanned_count++];
       memset(repo, 0, sizeof(*repo));
       memcpy(repo->root, root, root_len + 1);
@@ -575,7 +596,7 @@ static void scan_repo(const char *root, void *base_v)
    {
       kb_client_index_scan_result_t result;
       int failed = kb_client_index_scan(ref, root, 0, &result) != 0;
-      if (slot < 0 && scanned_count < 512)
+      if (slot < 0 && scanned_repos_grow() == 0)
       {
          slot = scanned_count++;
          memset(&scanned_repos[slot], 0, sizeof(scanned_repos[slot]));
@@ -658,4 +679,9 @@ void server_code_index_stop(void)
    if (scan_started)
       pthread_join(scan_thread, NULL);
    scan_started = 0;
+   free(scanned_repos);
+   scanned_repos = NULL;
+   scanned_cap = 0;
+   scanned_count = 0;
+   scanned_state_loaded = 0;
 }
