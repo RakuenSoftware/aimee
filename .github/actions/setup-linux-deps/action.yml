@@ -19,8 +19,9 @@ runs:
       run: |
         set -euo pipefail
         sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
+        apt_update_opts=(-o Acquire::Languages=none -o APT::Update::Post-Invoke-Success="")
         i=0
-        until timeout 240 sudo apt-get update -q; do
+        until timeout 240 sudo apt-get "${apt_update_opts[@]}" update -q; do
           i=$((i+1))
           [ "$i" -ge 5 ] && break
           echo "apt-get update retry $i (transient repo failure)"
@@ -29,11 +30,11 @@ runs:
         # shellcheck disable=SC2206
         pkgs=($APT_PACKAGES)
         i=0
-        until timeout "$APT_INSTALL_TIMEOUT" sudo apt-get install -y -q "${pkgs[@]}"; do
+        until timeout "$APT_INSTALL_TIMEOUT" sudo apt-get install -y -q --no-install-recommends "${pkgs[@]}"; do
           i=$((i+1))
           [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }
           echo "apt-get install retry $i (mirror hung or failed)"
           sleep $((i*5))
           sudo dpkg --configure -a || true
-          timeout 240 sudo apt-get update -q || true
+          timeout 240 sudo apt-get "${apt_update_opts[@]}" update -q || true
         done
