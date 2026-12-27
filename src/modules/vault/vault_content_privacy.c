@@ -1,4 +1,5 @@
 #include "vault_content_privacy.h"
+#include "lib/hex_codec.h"
 #include "vault_crypto.h"
 #include "vault_server_key.h"
 #include "vault_service.h"
@@ -731,8 +732,7 @@ static int intake_principal(char out[VAULT_PRINCIPAL_MAX])
          SHA256((unsigned char *)bound, n + m + 2, digest);
          free(bound);
          memcpy(out, "kb-content:", 11);
-         for (size_t i = 0; i < sizeof(digest); ++i)
-            snprintf(out + 11 + i * 2, 3, "%02x", digest[i]);
+         aimee_hex_encode_lower(digest, sizeof(digest), out + 11);
          cJSON_Delete(context);
          return 0;
       }

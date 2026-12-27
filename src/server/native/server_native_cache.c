@@ -1,6 +1,7 @@
 /* Native conversation files are a derived cache. The session log is the source;
  * the existing native-handle owner supplies a versioned exclusive claim. */
 #include "server_native_cache.h"
+#include "lib/hex_codec.h"
 #include "server_native_history.h"
 #include "agent_config.h"
 #include "db1_client/primary_sessions.h"
@@ -30,7 +31,7 @@ static const char *field(const cJSON *object, const char *key)
 }
 static int hex(const char *value, size_t size)
 {
-   return value && strlen(value) == size && strspn(value, "0123456789abcdef") == size;
+   return aimee_hex_is_lower_exact(value, size);
 }
 static int identity(const char *value)
 {

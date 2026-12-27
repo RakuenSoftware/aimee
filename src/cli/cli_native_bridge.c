@@ -2,6 +2,7 @@
  * Native child mode consumes an already marshalled command and never falls
  * back to global credentials, remote.conf or operator routes. */
 #include "cli_v1_routes_internal.h"
+#include "../lib/hex_codec.h"
 #include "cli_client.h"
 #include "cJSON.h"
 #include "aimee_client.h"
@@ -68,8 +69,7 @@ static cJSON *cli_native_bridge_request(cJSON *req, int *http_status, int *tool_
       cJSON_Delete(req);
       return NULL;
    }
-   for (unsigned i = 0; i < sizeof bytes; i++)
-      snprintf(nonce + i * 2, 3, "%02x", bytes[i]);
+   aimee_hex_encode_lower(bytes, sizeof bytes, nonce);
    /* A marshaller cannot choose a different host request identity. */
    while (cJSON_GetObjectItemCaseSensitive(req, "_cli_request_id"))
       cJSON_DeleteItemFromObjectCaseSensitive(req, "_cli_request_id");

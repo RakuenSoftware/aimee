@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "lib/hash_fnv1a.h"
 #include "log.h"
+#include "mono_time.h"
 #include "platform_path.h"
 #include "vault_service.h"
 
@@ -87,9 +88,7 @@ static gemini_resume_entry_t g_gemini_resume_cache[GEMINI_MAX_RESUME_CACHE];
 
 static uint64_t gemini_mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+   return aimee_monotonic_ms();
 }
 
 static uint64_t gemini_fnv1a(const char *s)

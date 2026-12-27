@@ -1,5 +1,6 @@
 /* kb_mgmt_status_peer.c: fail-closed P5 management-client peer profile. */
 #include "kb_mgmt_status_peer.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/bn.h>
 #include <openssl/crypto.h>
@@ -91,9 +92,7 @@ int kb_mgmt_status_peer_verify(SSL *ssl, kb_mgmt_status_peer_t *out)
    memcpy(out->issuer, issuer, strlen(issuer) + 1);
    for (size_t i = 0; serial[i]; i++)
       out->serial_norm[i] = (char)tolower((unsigned char)serial[i]);
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out->fingerprint + i * 2, 3, "%02x", digest[i]);
-   out->fingerprint[64] = '\0';
+   aimee_hex_encode_lower(digest, sizeof(digest), out->fingerprint);
    ok = 1;
 
 done:

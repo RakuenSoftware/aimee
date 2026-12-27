@@ -1,4 +1,5 @@
 #include "kb_doc_hash.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/sha.h>
 #include <stdio.h>
@@ -7,9 +8,7 @@
 
 static void hex_digest(const unsigned char *digest, char out[KB_DOC_HASH_HEX_LEN + 1])
 {
-   for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
-   out[KB_DOC_HASH_HEX_LEN] = '\0';
+   aimee_hex_encode_lower(digest, SHA256_DIGEST_LENGTH, out);
 }
 
 void kb_doc_content_hash(const char *bytes, int nbytes, char out[KB_DOC_HASH_HEX_LEN + 1])

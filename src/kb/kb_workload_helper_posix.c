@@ -3,6 +3,7 @@
 #endif
 
 #include "kb_workload_helper_posix.h"
+#include "mono_time.h"
 
 #include <elf.h>
 #include <errno.h>
@@ -29,10 +30,7 @@
 
 static int64_t monotonic_ms(void)
 {
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-      return -1;
-   return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+   return aimee_monotonic_ms_or_neg1();
 }
 
 static int remaining_ms(int64_t deadline)

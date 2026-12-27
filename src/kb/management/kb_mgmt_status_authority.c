@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include "kb_mgmt_status_authority.h"
 #include "cJSON.h"
 
@@ -221,13 +222,7 @@ static int b64url_decode(const char *in, unsigned char *out, size_t cap, size_t 
 
 static void digest_hex(const unsigned char digest[32], char out[65])
 {
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; ++i)
-   {
-      out[i * 2] = hex[digest[i] >> 4];
-      out[i * 2 + 1] = hex[digest[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(digest, 32, out);
 }
 
 kb_mgmt_status_authority_result_t

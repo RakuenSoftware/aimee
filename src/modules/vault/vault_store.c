@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include <limits.h>
 /* vault_store.c: the 0600 per-principal file substrate for the credential vault
  * (WP-C.1). Stores only ciphertext (envelope per vault_crypto). The filename is
@@ -1433,8 +1434,7 @@ int vault_store_content_index_key(const uint8_t *server_kek, char *out, size_t c
    char candidate[65], generation[VAULT_IMMUTABLE_GENERATION_CAP];
    if (vault_crypto_random(random, sizeof(random)))
       return -1;
-   for (size_t i = 0; i < sizeof(random); ++i)
-      snprintf(candidate + i * 2, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof(random), candidate);
    OPENSSL_cleanse(random, sizeof(random));
    vault_create_once_result_t created =
        jsonfile_create_server_once(NULL, "content-privacy-index", server_kek, "privacy", "index",

@@ -1,4 +1,5 @@
 #include "kb_mgmt_jwks_publication.h"
+#include "lib/hex_codec.h"
 #include "wire_endian.h"
 
 #include <limits.h>
@@ -25,13 +26,7 @@ static int digest(const void *value, size_t len, uint8_t out[32])
 
 static void hex_encode(const uint8_t *value, size_t len, char *out)
 {
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < len; ++i)
-   {
-      out[i * 2] = hex[value[i] >> 4];
-      out[i * 2 + 1] = hex[value[i] & 15];
-   }
-   out[len * 2] = 0;
+   aimee_hex_encode_lower(value, len, out);
 }
 
 static int digest_part(EVP_MD_CTX *md, const void *value, size_t len)

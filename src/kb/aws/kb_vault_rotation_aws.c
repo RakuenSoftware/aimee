@@ -4,6 +4,7 @@
 #define _GNU_SOURCE /* strptime, timegm */
 #endif
 #include "../kb_vault_rotation_aws.h"
+#include "lib/hex_codec.h"
 
 #include "modules/providers/aws/aws_sigv4.h"
 #include "../http/kb_http_client.h"
@@ -508,14 +509,12 @@ static int with_current(const kb_store_vault_rotation_row_t *row, const char *op
    char use_id[33], digest[65];
    if (RAND_bytes(rnd, sizeof(rnd)) != 1)
       return KB_VAULT_OP_UNCERTAIN;
-   for (size_t i = 0; i < sizeof(rnd); i++)
-      snprintf(use_id + i * 2, 3, "%02x", rnd[i]);
+   aimee_hex_encode_lower(rnd, sizeof(rnd), use_id);
    unsigned char hash[SHA256_DIGEST_LENGTH];
    char material[256];
    snprintf(material, sizeof(material), "%s|%s", op, operation);
    SHA256((const unsigned char *)material, strlen(material), hash);
-   for (size_t i = 0; i < sizeof(hash); i++)
-      snprintf(digest + i * 2, 3, "%02x", hash[i]);
+   aimee_hex_encode_lower(hash, sizeof(hash), digest);
    use_ctx_t u = {fn, ctx, KB_VAULT_OP_UNCERTAIN};
    kb_vault_key_use_status_t vu = kb_vault_key_use(
        t_caller, row->team_id, t_caller, use_id, row->key_id, row->principal, row->agent, row->cred,

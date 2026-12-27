@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
+#include "mono_time.h"
 #include <unistd.h>
 
 extern char **environ;
@@ -645,9 +646,7 @@ static int path_wanted(const char *rel)
 
 static long lci_monotonic_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+   return (long)aimee_monotonic_ms();
 }
 
 /* True if `root` (or any ancestor) contains a `.git` entry or GIT_DIR is set.

@@ -1,6 +1,7 @@
 /* harness_memory_common.c — see harness_memory_common.h. */
 
 #include "../../harness_memory_common.h"
+#include "../../lib/hex_codec.h"
 
 #include "cJSON.h"
 
@@ -132,9 +133,7 @@ void hmem_sha256_hex(const void *data, size_t len, char out[HMEM_HASH_HEX_LEN])
 {
    uint8_t h[32];
    hmem_sha256((const uint8_t *)data, len, h);
-   for (int i = 0; i < 32; i++)
-      snprintf(out + i * 2, 3, "%02x", h[i]);
-   out[64] = '\0';
+   aimee_hex_encode_lower(h, 32, out);
 }
 
 static int cmp_keys(const void *a, const void *b)

@@ -1,4 +1,5 @@
 #include "management_read.h"
+#include "lib/hex_codec.h"
 #include "cJSON.h"
 
 #include <openssl/sha.h>
@@ -165,8 +166,7 @@ int server_mgmt_read_digest(const server_mgmt_read_digest_input_t *in, char out[
    unsigned char digest[SHA256_DIGEST_LENGTH];
    if (!SHA256(t.bytes, t.n, digest))
       return -1;
-   for (size_t i = 0; i < sizeof(digest); ++i)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    return 0;
 }
 

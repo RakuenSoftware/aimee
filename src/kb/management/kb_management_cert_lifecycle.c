@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "../kb_management_cert_lifecycle.h"
+#include "lib/hex_codec.h"
 
 #include "../kb_management_cert_binding.h"
 #include "../kb_management_cert_codec.h"
@@ -305,16 +306,10 @@ static int random_bytes(uint8_t *out, size_t len)
 
 static int random_hex(kb_management_cert_lifecycle_t *lifecycle, char *out, size_t bytes)
 {
-   static const char digits[] = "0123456789abcdef";
    uint8_t random[32];
    if (!out || !bytes || bytes > sizeof(random) || lifecycle_random(lifecycle, random, bytes))
       return -1;
-   for (size_t i = 0; i < bytes; ++i)
-   {
-      out[2 * i] = digits[random[i] >> 4];
-      out[2 * i + 1] = digits[random[i] & 15];
-   }
-   out[2 * bytes] = 0;
+   aimee_hex_encode_lower(random, bytes, out);
    OPENSSL_cleanse(random, sizeof(random));
    return 0;
 }

@@ -6,6 +6,7 @@
  * Every primitive here is a thin wrapper over a single libc call, so a
  * co-located deployment pays nothing for going through the interface. */
 #include "modules/workspace/workspace_provider.h"
+#include "mono_time.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -118,9 +119,7 @@ static int set_nonblock(int fd);
 
 static int64_t ws_mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+   return (int64_t)aimee_monotonic_ms();
 }
 
 static void ws_reap_pgrp(pid_t pid, int force_kill)

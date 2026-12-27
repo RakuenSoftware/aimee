@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #endif
 #include "vault_operator_rewrap_runtime.h"
+#include "lib/hex_codec.h"
+#include "mono_time.h"
 
 #include <aimee/postgres/client.h>
 #include <openssl/crypto.h>
@@ -89,9 +91,7 @@ static pthread_mutex_t *runtime_mutex(kb_store_vault_operator_runtime_t *r)
 
 static int64_t mono_ms(void)
 {
-   struct timespec t;
-   return clock_gettime(CLOCK_MONOTONIC, &t) == 0 ? (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000
-                                                  : -1;
+   return aimee_monotonic_ms_or_neg1();
 }
 
 static int64_t deadline(void)
@@ -1202,26 +1202,11 @@ static kb_store_vault_rewrap_result_t complete(kb_store_vault_rewrap_tx_t *t, co
 
 static void bytes_hex(const uint8_t *p, size_t n, char *out)
 {
-   static const char h[] = "0123456789abcdef";
-   for (size_t i = 0; i < n; i++)
-   {
-      out[i * 2] = h[p[i] >> 4];
-      out[i * 2 + 1] = h[p[i] & 15];
-   }
-   out[n * 2] = 0;
+   aimee_hex_encode_lower(p, n, out);
 }
 static int hex_bytes(const char *s, size_t n, uint8_t *out)
 {
-   for (size_t i = 0; i < n; i++)
-   {
-      unsigned a = s[i * 2], b = s[i * 2 + 1];
-      a = a >= '0' && a <= '9' ? a - '0' : a >= 'a' && a <= 'f' ? a - 'a' + 10 : 99;
-      b = b >= '0' && b <= '9' ? b - '0' : b >= 'a' && b <= 'f' ? b - 'a' + 10 : 99;
-      if (a > 15 || b > 15)
-         return -1;
-      out[i] = (a << 4) | b;
-   }
-   return s[n * 2] ? -1 : 0;
+   return aimee_hex_decode_lower(s, out, n);
 }
 static int binding_row(aimee_postgres_result_t *r, int row, int base,
                        kb_store_vault_operator_rewrap_binding_t *out)
