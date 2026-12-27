@@ -7,6 +7,7 @@
 #include "module_json_call.h"
 #include "aimee_sha256.h"
 #include "aimee_home.h"
+#include "mono_time.h"
 #include "util.h"
 #include <aimee/git/module_api.h>
 #include <aimee/delegates/delegate_sandbox_image.h>
@@ -174,9 +175,7 @@ static int mount_table(char out[8192])
 }
 static double monotonic_seconds(void)
 {
-   struct timespec now;
-   clock_gettime(CLOCK_MONOTONIC, &now);
-   return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+   return (double)aimee_monotonic_ns() / 1e9;
 }
 /* File-backed private stdin/stdout avoids deadlocking on a full pipe. The
  * helper owns remote cancellation/cleanup; give SIGTERM its bounded join grace. */

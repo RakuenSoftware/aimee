@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include "../kb_management_health_exchange.h"
 
 #include "cJSON.h"
@@ -194,13 +195,7 @@ static int snapshot_equal(const kb_store_server_snapshot_t *a, const kb_store_se
 
 static void fp_hex(const unsigned char in[32], char out[65])
 {
-   static const char h[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; i++)
-   {
-      out[i * 2] = h[in[i] >> 4];
-      out[i * 2 + 1] = h[in[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(in, 32, out);
 }
 
 static kb_management_health_result_t status_check(const kb_mgmt_status_t *s,

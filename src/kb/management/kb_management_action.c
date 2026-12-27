@@ -1,4 +1,5 @@
 #include "../kb_management_action.h"
+#include "lib/hex_codec.h"
 
 #include "cJSON.h"
 #include "json_wire.h"
@@ -26,13 +27,7 @@ static int token(const char *s, size_t max)
 
 static void hex32(const uint8_t in[32], char out[65])
 {
-   static const char h[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; i++)
-   {
-      out[i * 2] = h[in[i] >> 4];
-      out[i * 2 + 1] = h[in[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(in, 32, out);
 }
 
 static cJSON *parse_exact(const char *raw, size_t len, size_t max)

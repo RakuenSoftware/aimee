@@ -1,4 +1,5 @@
 #include "kb_scope.h" /* KB_SERVER_CLIENT_SCOPE */
+#include "lib/hex_codec.h"
 #include "managed_server_identity.h"
 
 #include "cJSON.h"
@@ -46,9 +47,7 @@ static int digest_hex(const char *value, char out[65])
    unsigned int n = 0;
    if (!value || EVP_Digest(value, strlen(value), digest, &n, EVP_sha256(), NULL) != 1 || n != 32)
       return -1;
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
-   out[64] = '\0';
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }

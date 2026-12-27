@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../kb_management_cert_storage.h"
+#include "lib/hex_codec.h"
 #include "../kb_management_cert_codec.h"
 
 #include <openssl/crypto.h>
@@ -457,16 +458,10 @@ unlink_failed:
 
 static int random_hex(char out[33])
 {
-   static const char digits[] = "0123456789abcdef";
    uint8_t random[16];
    if (RAND_bytes(random, sizeof(random)) != 1)
       return -1;
-   for (size_t i = 0; i < sizeof(random); ++i)
-   {
-      out[2 * i] = digits[random[i] >> 4];
-      out[2 * i + 1] = digits[random[i] & 15];
-   }
-   out[32] = 0;
+   aimee_hex_encode_lower(random, sizeof(random), out);
    OPENSSL_cleanse(random, sizeof(random));
    return 0;
 }

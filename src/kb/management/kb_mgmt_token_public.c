@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include "kb_mgmt_token_public.h"
 #include "wire_endian.h"
 
@@ -52,13 +53,7 @@ int kb_mgmt_token_root_aad(int64_t version, uint8_t *out, size_t cap, size_t *ou
 
 static void hex_encode(const uint8_t *value, size_t len, char *out)
 {
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < len; ++i)
-   {
-      out[i * 2] = hex[value[i] >> 4];
-      out[i * 2 + 1] = hex[value[i] & 15];
-   }
-   out[len * 2] = 0;
+   aimee_hex_encode_lower(value, len, out);
 }
 
 static int b64url_encode(const uint8_t *value, size_t len, char *out, size_t cap, size_t *out_len)

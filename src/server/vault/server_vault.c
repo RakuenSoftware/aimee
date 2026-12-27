@@ -3,6 +3,7 @@
  * connection (WP-C.0, never from the request body), call vault_service, format
  * the response. All policy + crypto lives below in vault_service. */
 #include "server.h" /* server_conn_t, server_send_*, handle_vault_* decls */
+#include "lib/hex_codec.h"
 #include "vault_service.h"
 #include "vault_store.h"           /* legacy actor-vault existence check */
 #include "vault_crypto.h"          /* VAULT_ROOT_KEY_LEN */
@@ -51,25 +52,7 @@ static int vault_send_status_error(server_conn_t *conn, vault_status_t st)
 /* Decode `hex` (2*n chars) into out[n]; returns 0 on success, -1 otherwise. */
 static int hex_decode(const char *hex, uint8_t *out, size_t n)
 {
-   if (!hex || strlen(hex) != n * 2)
-      return -1;
-   for (size_t i = 0; i < n; i++)
-   {
-      int hi = -1, lo = -1;
-      char c = hex[i * 2], d = hex[i * 2 + 1];
-      hi = (c >= '0' && c <= '9')   ? c - '0'
-           : (c >= 'a' && c <= 'f') ? c - 'a' + 10
-           : (c >= 'A' && c <= 'F') ? c - 'A' + 10
-                                    : -1;
-      lo = (d >= '0' && d <= '9')   ? d - '0'
-           : (d >= 'a' && d <= 'f') ? d - 'a' + 10
-           : (d >= 'A' && d <= 'F') ? d - 'A' + 10
-                                    : -1;
-      if (hi < 0 || lo < 0)
-         return -1;
-      out[i] = (uint8_t)((hi << 4) | lo);
-   }
-   return 0;
+   return hex ? aimee_hex_decode(hex, strlen(hex), out, n) : -1;
 }
 
 /* POST /v1/vault/unlock — derive + cache the KEK from the client root key. The

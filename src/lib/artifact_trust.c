@@ -1,5 +1,6 @@
 /* Immutable identity and approval for executable agent artifacts. */
 #include "artifact_trust.h"
+#include "hex_codec.h"
 
 #include "aimee_home.h"
 
@@ -96,8 +97,7 @@ static void sha_hex(const void *bytes, size_t len, char out[65])
 {
    unsigned char digest[SHA256_DIGEST_LENGTH];
    SHA256(bytes, len, digest);
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
 }
 
 static char *read_private_file(const char *path, size_t max_len)

@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include "../server_mgmt_jwks_cache.h"
 #include "mgmt_jwks_cache.h"
 #include "wire_endian.h"
@@ -105,23 +106,12 @@ static int sha256(const void *value, size_t len, unsigned char out[32])
 
 static void hex_encode(const unsigned char *in, size_t n, char *out)
 {
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < n; ++i)
-   {
-      out[i * 2] = hex[in[i] >> 4];
-      out[i * 2 + 1] = hex[in[i] & 15];
-   }
-   out[n * 2] = '\0';
+   aimee_hex_encode_lower(in, n, out);
 }
 
 static int lower_hex(const char *s, size_t n)
 {
-   if (!s || strlen(s) != n)
-      return 0;
-   for (size_t i = 0; i < n; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, n);
 }
 
 static int b64_decode(const char *in, size_t n, unsigned char *out, size_t cap, size_t *out_n)
@@ -457,13 +447,7 @@ static int jwks_unhex(const char *hex, unsigned char *out)
 
 static void jwks_hex(const unsigned char *bytes, size_t len, char *out)
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < len; i++)
-   {
-      out[i * 2] = digits[bytes[i] >> 4];
-      out[i * 2 + 1] = digits[bytes[i] & 0x0f];
-   }
-   out[len * 2] = '\0';
+   aimee_hex_encode_lower(bytes, len, out);
 }
 
 server_mgmt_jwks_cache_result_t server_mgmt_jwks_cache_install(const char *trust_bundle,

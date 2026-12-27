@@ -1,6 +1,7 @@
 /* src/modules/kb/c/entity_nodes.c: entity_nodes table + aliases — Postgres via libpq. */
 
 #include "entity_nodes.h"
+#include "lib/hex_codec.h"
 #include "kb_store_internal.h"
 #include "db_postgres.h"
 
@@ -44,9 +45,7 @@ static void sha256_hex32(const char *str, char *out)
 {
    unsigned char hash[SHA256_DIGEST_LENGTH];
    SHA256((const unsigned char *)str, strlen(str), hash);
-   for (int i = 0; i < 16; i++)
-      snprintf(out + i * 2, 3, "%02x", hash[i]);
-   out[32] = '\0';
+   aimee_hex_encode_lower(hash, 16, out);
 }
 
 /* Build a canonical key: prefix:encoded.

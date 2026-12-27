@@ -1,4 +1,5 @@
 #include "../kb_vault_operator_runtime.h"
+#include "lib/hex_codec.h"
 
 #include "../kb_vault_protected_secret.h"
 #include "modules/vault/vault_crypto.h"
@@ -197,7 +198,6 @@ static int completed_event_row_hash_valid(const kb_store_vault_operator_open_eve
    static const char domain[] = "aimee-vault-open-row-v1";
    static const char kind[] = "completed_opened";
    static const char actor[] = ACTOR;
-   static const char digits[] = "0123456789abcdef";
    uint8_t input[(sizeof(domain) - 1) + (sizeof(kind) - 1) + 32 + 32 + (sizeof(actor) - 1) + 24];
    uint8_t digest[SHA256_DIGEST_LENGTH];
    size_t offset = 0;
@@ -209,16 +209,10 @@ static int completed_event_row_hash_valid(const kb_store_vault_operator_open_eve
    } while (0)
    APPEND_LITERAL(domain);
    APPEND_LITERAL(kind);
-   for (size_t i = 0; i < 16; ++i)
-   {
-      input[offset++] = digits[event->operation_id[i] >> 4];
-      input[offset++] = digits[event->operation_id[i] & 15];
-   }
-   for (size_t i = 0; i < 16; ++i)
-   {
-      input[offset++] = digits[event->request_id[i] >> 4];
-      input[offset++] = digits[event->request_id[i] & 15];
-   }
+   aimee_hex_encode_lower_raw(event->operation_id, 16, (char *)(input + offset));
+   offset += 32;
+   aimee_hex_encode_lower_raw(event->request_id, 16, (char *)(input + offset));
+   offset += 32;
    APPEND_LITERAL(actor);
 #undef APPEND_LITERAL
    put_be64(input + offset, (uint64_t)event->operation_fence);
@@ -483,13 +477,7 @@ static int runtime_random(uint8_t out[16], void *opaque)
 
 static void bytes_hex(const uint8_t *bytes, size_t length, char *hex)
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < length; ++i)
-   {
-      hex[i * 2] = digits[bytes[i] >> 4];
-      hex[i * 2 + 1] = digits[bytes[i] & 15];
-   }
-   hex[length * 2] = 0;
+   aimee_hex_encode_lower(bytes, length, hex);
 }
 
 static kb_vault_mutation_step_result_t runtime_reseal(kb_vault_mutation_reseal_mode_t mode,

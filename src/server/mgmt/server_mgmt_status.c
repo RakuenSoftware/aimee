@@ -1,4 +1,5 @@
 #include "server_mgmt_status.h"
+#include "lib/hex_codec.h"
 #include "mgmt_nonce.h"
 
 #include <openssl/rand.h>
@@ -11,13 +12,7 @@
    the caller; the store speaks hex because the wire has no bytes. */
 static void nonce_hex(const unsigned char *bytes, size_t len, char *out)
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < len; i++)
-   {
-      out[i * 2] = digits[bytes[i] >> 4];
-      out[i * 2 + 1] = digits[bytes[i] & 0x0f];
-   }
-   out[len * 2] = '\0';
+   aimee_hex_encode_lower(bytes, len, out);
 }
 
 static int purpose_known(const char *purpose)

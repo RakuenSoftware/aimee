@@ -9,6 +9,7 @@
 #include <aimee/delegates/delegate_credentials.h>
 #include "cost_fold.h"
 #include "log.h"
+#include "mono_time.h"
 #include "persona.h"
 #include "dstr.h"
 #include "roundtable_seat_resolve.h"
@@ -286,9 +287,7 @@ static int delegate_run_inline(agent_config_t *acfg, const char *agent_name, con
 
 static long monotonic_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long)ts.tv_sec * 1000L + (long)(ts.tv_nsec / 1000000L);
+   return (long)aimee_monotonic_ms();
 }
 
 static int build_synthesis_request(const aimee_request_t *task, const agent_result_t *results,

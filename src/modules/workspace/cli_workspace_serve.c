@@ -14,6 +14,7 @@
  * (workspace-resource-plane §3), so a client can serve its working tree to a
  * server on another host (e.g. a container). */
 #include "cli_client.h"
+#include "../../lib/hex_codec.h"
 #include "cli_v1_routes_internal.h"
 #include "mirror_sync_wire.h"
 #include "platform_process.h"
@@ -581,8 +582,7 @@ int cli_workspace_git_runner_start(const char *target)
       free(bearer);
       return -1;
    }
-   for (size_t i = 0; i < sizeof(raw); i++)
-      snprintf(hex + 2 * i, 3, "%02x", raw[i]);
+   aimee_hex_encode_lower(raw, sizeof(raw), hex);
    snprintf(g_git_runner_workspace, sizeof(g_git_runner_workspace), "%s%s",
             AIMEE_WS_RUNNER_CHANNEL_PREFIX, hex);
    snprintf(g_git_runner_endpoint, sizeof(g_git_runner_endpoint), "%s", endpoint);
@@ -722,8 +722,7 @@ int cli_workspace_proxy_runner_start(void)
       char hex[33];
       if (RAND_bytes(raw, sizeof(raw)) != 1)
          break;
-      for (size_t j = 0; j < sizeof(raw); j++)
-         snprintf(hex + 2 * j, 3, "%02x", raw[j]);
+      aimee_hex_encode_lower(raw, sizeof(raw), hex);
       snprintf(g_proxy_runner_channels[i], sizeof(g_proxy_runner_channels[i]), "%s%s",
                AIMEE_WS_RUNNER_CHANNEL_PREFIX, hex);
       if (i == 0)
@@ -995,9 +994,7 @@ static int rc_transfer_id(char *out, size_t cap)
    unsigned char raw[16];
    if (cap < 33 || platform_random_bytes(raw, sizeof raw) != 0)
       return -1;
-   for (size_t i = 0; i < sizeof raw; i++)
-      snprintf(out + i * 2u, cap - i * 2u, "%02x", raw[i]);
-   out[32] = '\0';
+   aimee_hex_encode_lower(raw, sizeof raw, out);
    return 0;
 }
 

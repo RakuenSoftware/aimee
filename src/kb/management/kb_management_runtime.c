@@ -11,6 +11,8 @@
 #include "../kb_workload_helper_posix.h"
 #include "kb_workload_provider.h"
 #include "management_read.h"
+#include "lib/hex_codec.h"
+#include "mono_time.h"
 #include "cJSON.h"
 #include <aimee/core/connection/auth.h>
 
@@ -280,10 +282,7 @@ static uint64_t wall_seconds(void *unused)
 static uint64_t monotonic_millis(void *unused)
 {
    (void)unused;
-   struct timespec ts;
-   if (clock_gettime(CLOCK_MONOTONIC, &ts))
-      return UINT64_MAX;
-   return (uint64_t)ts.tv_sec * 1000U + (uint64_t)ts.tv_nsec / 1000000U;
+   return aimee_monotonic_ms_or_max();
 }
 
 static kb_management_health_result_t runtime_health(void *unused, const kb_principal_t *actor,
@@ -431,10 +430,7 @@ static kb_management_action_result_t runtime_action(void *unused, const kb_princ
 
 static void hex32_runtime(const uint8_t in[32], char out[65])
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; ++i)
-      out[i * 2] = digits[in[i] >> 4], out[i * 2 + 1] = digits[in[i] & 15];
-   out[64] = 0;
+   aimee_hex_encode_lower(in, 32, out);
 }
 
 static void nonce64_runtime(const unsigned char in[32], char out[44])

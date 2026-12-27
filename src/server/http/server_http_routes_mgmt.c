@@ -6,6 +6,7 @@
 #endif
 
 #include "../server_http_routes_mgmt.h"
+#include "lib/hex_codec.h"
 
 #include "../server_http_mgmt_read_routes.h"
 #include "../server_mgmt_audit.h"
@@ -127,8 +128,7 @@ static int management_staple_verify(void *ctx, const server_mgmt_endpoint_reques
    if (rc != SERVER_MGMT_NONCE_OK ||
        !SHA256((const unsigned char *)rq->staple, rq->staple_len, digest))
       return -1;
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(staple_digest + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), staple_digest);
    *generation = st.revocation_generation;
    return 0;
 }

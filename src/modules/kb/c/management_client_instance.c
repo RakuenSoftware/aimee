@@ -1,4 +1,5 @@
 #include "management_client_instance.h"
+#include "lib/hex_codec.h"
 
 #include "kb_store_internal.h"
 #include "kb_store_tenant.h"
@@ -136,26 +137,12 @@ static int exact_hex(const char *s, size_t n)
 
 static void hex_encode(const uint8_t in[32], char out[65])
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; ++i)
-   {
-      out[2 * i] = digits[in[i] >> 4];
-      out[2 * i + 1] = digits[in[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(in, 32, out);
 }
 
 static int hex_decode(const char *s, uint8_t out[32])
 {
-   if (!exact_hex(s, 64))
-      return -1;
-   for (size_t i = 0; i < 32; ++i)
-   {
-      unsigned a = (unsigned)(s[2 * i] <= '9' ? s[2 * i] - '0' : s[2 * i] - 'a' + 10);
-      unsigned b = (unsigned)(s[2 * i + 1] <= '9' ? s[2 * i + 1] - '0' : s[2 * i + 1] - 'a' + 10);
-      out[i] = (uint8_t)((a << 4) | b);
-   }
-   return 0;
+   return aimee_hex_decode_lower(s, out, 32);
 }
 
 static int strict_text(const char *s, size_t cap)

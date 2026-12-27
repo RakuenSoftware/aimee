@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "kb_mgmt_status_listener.h"
+#include "mono_time.h"
 #include <aimee/core/connection/tls_openssl.h>
 
 #include <arpa/inet.h>
@@ -233,10 +234,7 @@ kb_mgmt_status_http_result_t kb_mgmt_status_http_parse(const unsigned char *in, 
 
 static int64_t monotonic_ms(void)
 {
-   struct timespec ts;
-   return clock_gettime(CLOCK_MONOTONIC, &ts) == 0
-              ? (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000
-              : -1;
+   return aimee_monotonic_ms_or_neg1();
 }
 
 static int wait_fd(int fd, short events, int64_t deadline)

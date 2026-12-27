@@ -1,4 +1,5 @@
 #include "../server_http_mgmt_read_routes.h"
+#include "lib/hex_codec.h"
 
 #include "kb_client_mtls.h"
 #include "server_http_identity.h"
@@ -105,8 +106,7 @@ static server_mgmt_read_result_t read_status(void *ctx, const server_mgmt_read_r
       return SERVER_MGMT_READ_INTEGRITY;
    memcpy(proof->nonce, st.nonce, sizeof(proof->nonce));
    proof->revocation_generation = st.revocation_generation;
-   for (size_t i = 0; i < sizeof(digest); ++i)
-      snprintf(proof->staple_sha256 + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), proof->staple_sha256);
    return SERVER_MGMT_READ_OK;
 }
 

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../server_mgmt_checkpoint_client.h"
+#include "lib/hex_codec.h"
 
 #include "kb_client_management.h"
 #include "kb_mgmt_endpoint.h"
@@ -143,13 +144,7 @@ static int b64url(const unsigned char *in, size_t n, char *out, size_t cap)
 
 static void digest_hex(const unsigned char digest[32], char out[65])
 {
-   static const char h[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; i++)
-   {
-      out[i * 2] = h[digest[i] >> 4];
-      out[i * 2 + 1] = h[digest[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(digest, 32, out);
 }
 
 int server_mgmt_checkpoint_request_build(const server_mgmt_endpoint_request_t *rq,

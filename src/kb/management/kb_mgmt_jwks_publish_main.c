@@ -2,6 +2,7 @@
  * custody decrypt/sign closure, and provider-CAS seam must never enter an
  * online binary or installation target. */
 #include "kb_mgmt_cli_common.h"
+#include "lib/hex_codec.h"
 #include "kb_mgmt_jwks_publication.h"
 #include "../kb_mgmt_offline_hardening.h"
 #include "lib/protected_arena.h"
@@ -131,13 +132,7 @@ static int canonical_time(const char *value, int64_t *out)
 
 static void hex_encode(const uint8_t value[32], char out[65])
 {
-   static const char digits[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; ++i)
-   {
-      out[i * 2] = digits[value[i] >> 4];
-      out[i * 2 + 1] = digits[value[i] & 15];
-   }
-   out[64] = '\0';
+   aimee_hex_encode_lower(value, 32, out);
 }
 
 static int key_use_id(uint64_t generation, uint64_t seal_epoch, const char *candidate_id,

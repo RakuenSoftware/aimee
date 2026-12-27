@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../kb_mgmt_token_authority_service.h"
+#include "lib/hex_codec.h"
 
 #include "kb_mgmt_token_authority.h"
 #include "kb_mgmt_token_public.h"
@@ -31,16 +32,10 @@ static int exact_hex(const char *s, size_t n)
 
 static int random_hex(char out[65])
 {
-   static const char digits[] = "0123456789abcdef";
    unsigned char raw[32];
    if (RAND_bytes(raw, sizeof(raw)) != 1)
       return -1;
-   for (size_t i = 0; i < sizeof(raw); ++i)
-   {
-      out[i * 2] = digits[raw[i] >> 4];
-      out[i * 2 + 1] = digits[raw[i] & 15];
-   }
-   out[64] = 0;
+   aimee_hex_encode_lower(raw, sizeof(raw), out);
    OPENSSL_cleanse(raw, sizeof(raw));
    return 0;
 }

@@ -1,4 +1,5 @@
 #include "server_native_history.h"
+#include "lib/hex_codec.h"
 #include "db1_client/primary_sessions.h"
 #include "../server_tool_source_unavailable.h"
 #include <aimee/ir/session_event.h>
@@ -30,8 +31,7 @@ static int bounded(const cJSON *value, const char *name, size_t maximum)
 }
 static int hex(const cJSON *value, const char *name, size_t size)
 {
-   const char *s = text(value, name);
-   return s && strlen(s) == size && strspn(s, "0123456789abcdef") == size;
+   return aimee_hex_is_lower_exact(text(value, name), size);
 }
 static int positive(const cJSON *value, const char *name)
 {

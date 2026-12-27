@@ -6,6 +6,7 @@
  * spread across globals in server_http.c. Its own translation unit because
  * server_http.c sits at the 2500-line ceiling enforced by line-check.
  */
+#include "lib/hex_codec.h"
 #include <stdio.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -176,9 +177,7 @@ static int bearer_sha256(const char *bearer, char out[65])
    if (!bearer || !bearer[0] || !out ||
        !SHA256((const unsigned char *)bearer, strlen(bearer), digest))
       return -1;
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
-   out[64] = '\0';
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }

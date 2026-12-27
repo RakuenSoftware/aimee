@@ -1,4 +1,5 @@
 #include <aimee/core/codec/base64.h>
+#include "lib/hex_codec.h"
 #include "kb_mgmt_token_roots_provision.h"
 #include "lib/protected_arena.h"
 #include "wire_endian.h"
@@ -54,13 +55,7 @@ static int sha256(const void *value, size_t len, uint8_t out[32])
 
 static void hex_encode(const uint8_t *value, size_t len, char *out)
 {
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < len; ++i)
-   {
-      out[i * 2] = hex[value[i] >> 4];
-      out[i * 2 + 1] = hex[value[i] & 15];
-   }
-   out[len * 2] = 0;
+   aimee_hex_encode_lower(value, len, out);
 }
 
 static int fixed_text(const char *s, size_t max)
@@ -174,16 +169,7 @@ int kb_mgmt_public_bundle(const uint8_t *token_modulus, size_t token_modulus_len
 
 static int hex_decode_32(const char *s, uint8_t out[32])
 {
-   for (size_t i = 0; i < 32; ++i)
-   {
-      unsigned char a = (unsigned char)s[i * 2], b = (unsigned char)s[i * 2 + 1];
-      if (!((a >= '0' && a <= '9') || (a >= 'a' && a <= 'f')) ||
-          !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')))
-         return -1;
-      out[i] = (uint8_t)(((a <= '9' ? a - '0' : a - 'a' + 10) << 4) |
-                         (b <= '9' ? b - '0' : b - 'a' + 10));
-   }
-   return 0;
+   return aimee_hex_decode_lower_n(s, out, 32);
 }
 
 int kb_mgmt_public_bundle_validate(const char *bundle, size_t bundle_len)
