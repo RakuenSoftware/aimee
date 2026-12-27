@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Auto-configuration, local thin-client enrollment, and aimee-native wiring for aimee-embedded.
+"""Auto-configuration, local UDS wiring, and aimee-native setup for aimee-embedded.
 
 Stdlib-only helper used by install-embedded.sh and aimee-embedded-entrypoint:
 - Discovers local OpenAI-compatible inference servers (SmoothInfer/Radiance, llama.cpp, vLLM,
   SGLang, Ollama) and idempotently syncs $AIMEE_HOME/aimee.yaml and $AIMEE_HOME/models.json
   without clobbering operator customizations.
 - Auto-probes optional local Qdrant and embedder endpoints to enable typed facts when ready.
-- Auto-enrolls local thin-client mTLS profiles against the local embedded aimee-server via
-  the kernel-attested UDS (/v1/api/enroll_bearer -> `aimee remote set --token-stdin`), keeping
-  secrets out of argv, environment files, stdout, and temporary files.
-- Auto-configures aimee-native (`connect-aimee` against the enrolled thin-client profile +
-  standalone /etc/default/aimee-native arguments) and keeps it synced across hookups.
+- Uses direct local Unix domain socket transport (unix:<AIMEE_HOME>/aimee-http.sock) with
+  kernel SO_PEERCRED attestation for both the embedded thin client (`aimee` -> `aimee-embedded`)
+  and `aimee-native` on the same box (zero HTTPS/TLS/mTLS ceremony required locally).
+- Falls back cleanly to local UDS-minted mTLS enrollment only for older pre-UDS `aimee-native`
+  binaries or explicit remote authority hookups (`hookup --mode remote`).
 - Emits structured status JSON for `aimee-embedded-install status --json`.
 """
 
@@ -892,14 +892,50 @@ def _build_native_serve_args(
     return " ".join(parts)
 
 
+def _native_supports_embedded_uds(native_bin: Path) -> bool:
+    """Return True if the installed aimee-native binary supports `connect-embedded` (local UDS)."""
+    try:
+        proc = subprocess.run(
+            [str(native_bin), "connect-embedded", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _ensure_user_in_group(user: str, group: str) -> bool:
+    """Idempotently add a local service/operator user to the server group for local UDS access."""
+    if os.geteuid() != 0 or not user or user == "root" or not group:
+        return False
+    try:
+        pwd.getpwnam(user)
+        gr = grp.getgrnam(group)
+    except KeyError:
+        return False
+    if user in gr.gr_mem:
+        return True
+    usermod = shutil.which("usermod")
+    if not usermod:
+        return False
+    proc = subprocess.run([usermod, "-aG", group, user], capture_output=True, check=False)
+    return proc.returncode == 0
+
+
 def configure_aimee_native(
     *,
     native_bin: Path | None,
     native_root: Path,
     profile_dir: Path,
+    aimee_home: Path = DEFAULT_AIMEE_HOME,
+    server_user: str = "aimee",
     profile_owner: str | None = None,
     native_env_file: Path | None = None,
     smoothllm: bool = False,
+    prefer_local_uds: bool = True,
     endpoint: LlmEndpoint | None = None,
     native_engine: str = "",
     native_listen: str = DEFAULT_NATIVE_LISTEN,
@@ -909,12 +945,13 @@ def configure_aimee_native(
     native_budget_tokens: int = DEFAULT_NATIVE_BUDGET_TOKENS,
     native_tools: bool = True,
 ) -> dict[str, Any]:
-    """Connect aimee-native to the enrolled thin-client profile and render standalone env config."""
+    """Connect aimee-native directly over local embedded UDS (preferred on same box) or mTLS."""
     if native_bin is None or not native_bin.is_file():
         return {
             "ok": True,
             "installed": False,
             "connected": False,
+            "transport": "",
             "root_dir": str(native_root),
             "reason": "aimee-native binary not installed",
         }
@@ -928,34 +965,72 @@ def configure_aimee_native(
     _chown_path(native_root, profile_owner)
     _chown_path(slots_dir, profile_owner)
 
-    mtls = verify_mtls_profile(profile_dir)
-    connected = False
-    connect_err = ""
-    if mtls["enrolled"]:
-        cmd = [
-            str(native_bin),
-            "--root",
-            str(native_root),
-            "connect-aimee",
-            "--aimee-home",
-            str(profile_dir),
-        ]
-        run_user = ""
-        if profile_owner:
-            run_user = profile_owner.split(":", 1)[0].strip()
+    run_user = ""
+    if profile_owner:
+        run_user = profile_owner.split(":", 1)[0].strip()
+
+    def _run_native(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        cmd = [str(native_bin), *argv]
         if os.geteuid() == 0 and run_user and run_user != "root" and shutil.which("runuser"):
             try:
                 pwd.getpwnam(run_user)
                 cmd = ["runuser", "-u", run_user, "--", *cmd]
             except KeyError:
                 pass
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20.0, check=False)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=20.0, check=False)
+
+    mtls = verify_mtls_profile(profile_dir)
+    # If an explicit remote https:// authority is enrolled (not loopback), keep remote mTLS;
+    # otherwise on the same host prefer direct local UDS (zero HTTPS/TLS/mTLS).
+    remote_mtls_active = bool(
+        mtls["enrolled"]
+        and mtls["endpoint"]
+        and not re.match(r"^https://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?(/.*)?$", mtls["endpoint"])
+    )
+
+    sock_path = aimee_home / "aimee-http.sock"
+    connected = False
+    transport = ""
+    connect_err = ""
+
+    if prefer_local_uds and not remote_mtls_active and sock_path.exists() and _native_supports_embedded_uds(native_bin):
+        if run_user and run_user != server_user:
+            _ensure_user_in_group(run_user, server_user)
+        proc = _run_native(
+            [
+                "--root",
+                str(native_root),
+                "connect-embedded",
+                "--socket",
+                str(sock_path),
+            ]
+        )
         if proc.returncode == 0:
             connected = True
+            transport = "unix"
+        else:
+            connect_err = (proc.stderr or proc.stdout or f"connect-embedded rc={proc.returncode}").strip()
+
+    if not connected and mtls["enrolled"]:
+        proc = _run_native(
+            [
+                "--root",
+                str(native_root),
+                "connect-aimee",
+                "--aimee-home",
+                str(profile_dir),
+            ]
+        )
+        if proc.returncode == 0:
+            connected = True
+            transport = "mtls"
+            connect_err = ""
         else:
             connect_err = (proc.stderr or proc.stdout or f"connect-aimee rc={proc.returncode}").strip()
-    else:
-        connect_err = "thin-client mTLS profile not enrolled yet"
+    elif not connected and not connect_err:
+        connect_err = (
+            f"local embedded socket not ready ({sock_path}) and thin-client mTLS profile not enrolled"
+        )
 
     env_written = False
     if native_env_file is not None and not smoothllm:
@@ -994,12 +1069,13 @@ def configure_aimee_native(
         env_written = _atomic_write_text(native_env_file, merged, mode=0o640)
 
     return {
-        "ok": connected or not mtls["enrolled"],
+        "ok": connected or (not sock_path.exists() and not mtls["enrolled"]),
         "installed": True,
         "binary_path": str(native_bin),
         "version": _probe_binary_version(native_bin),
         "root_dir": str(native_root),
         "connected": connected,
+        "transport": transport,
         "env_written": env_written,
         "error": connect_err,
     }
@@ -1015,6 +1091,7 @@ def inspect_embedded_extras(
 ) -> dict[str, Any]:
     """Return structured JSON describing full thin client, local LLM models.json, and aimee-native."""
     cli_bin = prefix / "bin" / "aimee"
+    embedded_bin = prefix / "bin" / "aimee-embedded"
     lib_so = prefix / "lib" / "libaimee-client.so"
     sdk_header = prefix / "include" / "aimee-client" / "cli_client.h"
     pkg_pc = prefix / "lib" / "pkgconfig" / "aimee-client.pc"
@@ -1024,9 +1101,19 @@ def inspect_embedded_extras(
         if alt.is_file():
             proxy_unit = alt
 
+    embedded_multicall = False
+    try:
+        if cli_bin.exists() and embedded_bin.exists():
+            embedded_multicall = cli_bin.resolve() == embedded_bin.resolve()
+    except OSError:
+        embedded_multicall = False
+
     thin_client = {
         "cli_installed": cli_bin.is_file() and os.access(cli_bin, os.X_OK),
         "cli_path": str(cli_bin),
+        "embedded_binary_installed": embedded_bin.is_file() and os.access(embedded_bin, os.X_OK),
+        "embedded_multicall": embedded_multicall,
+        "local_transport": f"unix:{aimee_home / 'aimee-http.sock'}",
         "lib_installed": lib_so.is_file(),
         "sdk_header_installed": sdk_header.is_file(),
         "pkgconfig_installed": pkg_pc.is_file(),
@@ -1062,13 +1149,19 @@ def inspect_embedded_extras(
     native_connected = False
     native_endpoint = ""
     native_thinclient_home = ""
+    native_transport = ""
     if native_cfg_path.is_file() and not native_cfg_path.is_symlink():
         try:
             cfg = json.loads(native_cfg_path.read_text(encoding="utf-8", errors="replace"))
             if isinstance(cfg, dict):
                 native_endpoint = str(cfg.get("endpoint") or "")
                 native_thinclient_home = str(cfg.get("thinclient_home") or "")
-                native_connected = bool(native_endpoint and native_thinclient_home)
+                if native_endpoint.startswith("unix:"):
+                    native_connected = True
+                    native_transport = "unix"
+                elif native_endpoint and native_thinclient_home:
+                    native_connected = True
+                    native_transport = "mtls"
         except ValueError:
             pass
 
@@ -1092,6 +1185,7 @@ def inspect_embedded_extras(
         "version": _probe_binary_version(native_bin),
         "root_dir": str(native_root),
         "connected": native_connected,
+        "transport": native_transport,
         "endpoint": native_endpoint,
         "thinclient_home": native_thinclient_home,
         "service": native_service,
@@ -1180,7 +1274,36 @@ def _cmd_configure(args: argparse.Namespace) -> int:
 
     if not args.boot_sync:
         cli_bin = Path(args.cli_bin) if args.cli_bin else (prefix / "bin" / "aimee")
-        if args.enroll_local and args.profile_dir:
+        native_bin = resolve_aimee_native_bin(args.aimee_native_bin, prefix)
+
+        # Grant operator user direct local UDS access via server group (zero HTTPS/mTLS on same box).
+        if args.operator_user:
+            if _ensure_user_in_group(args.operator_user, args.server_user):
+                operator_enroll_result = {
+                    "ok": True,
+                    "transport": "unix",
+                    "socket": str(aimee_home / "aimee-http.sock"),
+                    "group": args.server_user,
+                }
+            else:
+                operator_enroll_result = {
+                    "ok": True,
+                    "transport": "unix",
+                    "socket": str(aimee_home / "aimee-http.sock"),
+                    "note": "ensure operator user is in group " + args.server_user,
+                }
+
+        # On the same host, embedded thin client + UDS-capable aimee-native talk directly over
+        # unix:<home>/aimee-http.sock with zero HTTPS/TLS/mTLS. Only fall back to local mTLS
+        # enrollment when an older pre-UDS aimee-native binary requires remote.conf/mTLS or
+        # --force-enroll is explicitly requested.
+        native_uses_uds = native_bin is not None and _native_supports_embedded_uds(native_bin)
+        need_local_mtls = bool(
+            args.enroll_local
+            and args.profile_dir
+            and (args.force_enroll or (native_bin is not None and not native_uses_uds))
+        )
+        if need_local_mtls:
             enroll_result = auto_enroll_local_client(
                 aimee_home=aimee_home,
                 profile_dir=Path(args.profile_dir),
@@ -1191,36 +1314,25 @@ def _cmd_configure(args: argparse.Namespace) -> int:
                 wait_seconds=args.wait_seconds,
                 force=args.force_enroll,
             )
-
-        if args.operator_user and args.enroll_local:
-            try:
-                pw = pwd.getpwnam(args.operator_user)
-                op_profile = Path(pw.pw_dir) / ".config" / "aimee"
-                operator_enroll_result = auto_enroll_local_client(
-                    aimee_home=aimee_home,
-                    profile_dir=op_profile,
-                    cli_bin=cli_bin,
-                    api_port=args.api_port,
-                    profile_owner=f"{args.operator_user}:{pw.pw_gid}",
-                    server_user=args.server_user,
-                    wait_seconds=min(args.wait_seconds, 10.0),
-                    force=args.force_enroll,
-                )
-            except KeyError:
-                operator_enroll_result = {
-                    "ok": False,
-                    "error": f"operator user not found: {args.operator_user}",
-                }
+        elif args.enroll_local:
+            enroll_result = {
+                "ok": True,
+                "transport": "unix",
+                "socket": str(aimee_home / "aimee-http.sock"),
+                "mtls_skipped_same_host": True,
+            }
 
         if not args.no_aimee_native and args.profile_dir:
-            native_bin = resolve_aimee_native_bin(args.aimee_native_bin, prefix)
             native_result = configure_aimee_native(
                 native_bin=native_bin,
                 native_root=Path(args.aimee_native_root),
                 profile_dir=Path(args.profile_dir),
+                aimee_home=aimee_home,
+                server_user=args.server_user,
                 profile_owner=args.profile_owner or None,
                 native_env_file=Path(args.native_env_file) if args.native_env_file else None,
                 smoothllm=args.smoothllm,
+                prefer_local_uds=True,
                 endpoint=endpoint,
                 native_engine=args.native_engine,
                 native_listen=args.native_listen,
@@ -1283,9 +1395,12 @@ def _cmd_configure_native(args: argparse.Namespace) -> int:
         native_bin=native_bin,
         native_root=Path(args.aimee_native_root),
         profile_dir=Path(args.profile_dir),
+        aimee_home=Path(args.home),
+        server_user=args.server_user,
         profile_owner=args.profile_owner or None,
         native_env_file=Path(args.native_env_file) if args.native_env_file else None,
         smoothllm=args.smoothllm,
+        prefer_local_uds=not args.prefer_mtls,
         endpoint=endpoint,
         native_engine=args.native_engine,
         native_listen=args.native_listen,
@@ -1365,6 +1480,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     nat = sub.add_parser("configure-native", help="Connect and configure aimee-native")
     add_common(nat)
+    nat.add_argument("--prefer-mtls", action="store_true", help="Prefer remote mTLS profile over local UDS")
     nat.set_defaults(func=_cmd_configure_native)
 
     ins = sub.add_parser("inspect", help="Emit JSON status of thin client, local LLM, and aimee-native")

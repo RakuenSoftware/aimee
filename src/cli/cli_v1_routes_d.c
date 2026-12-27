@@ -311,6 +311,13 @@ char *cli_v1_client_endpoint(void)
       snprintf(ep, sizeof(ep), "%s%s", is_https ? "tls:" : "tcp:", hostport);
       return strdup(ep);
    }
+   const char *embedded = cli_v1_get_embedded_uds();
+   if (embedded)
+   {
+      char ep[520];
+      snprintf(ep, sizeof(ep), "unix:%s", embedded);
+      return strdup(ep);
+   }
    return NULL;
 }
 

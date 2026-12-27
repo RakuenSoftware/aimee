@@ -3,9 +3,30 @@
 #include "aimee_home.h"
 #include "cJSON.h"
 #include "cli_client.h"
+#include "cli_v1_routes.h"
 #include <ouroboros/connection/http1_server.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+/* Embedded same-box UDS fallback. Populated ONLY by aimee-embedded (never the
+ * standalone remote thin client) so local CLI calls talk directly over the
+ * co-located Unix domain socket with zero HTTPS/TLS/mTLS ceremony unless an
+ * explicit remote override (--server / AIMEE_SERVER_URL / AIMEE_API_ENDPOINT /
+ * remote.conf) is configured. */
+static char g_embedded_uds_path[512];
+
+void cli_v1_set_embedded_uds(const char *sock_path)
+{
+   if (sock_path && sock_path[0])
+      snprintf(g_embedded_uds_path, sizeof(g_embedded_uds_path), "%s", sock_path);
+   else
+      g_embedded_uds_path[0] = '\0';
+}
+
+const char *cli_v1_get_embedded_uds(void)
+{
+   return g_embedded_uds_path[0] ? g_embedded_uds_path : NULL;
+}
 
 #ifdef _WIN32
 char *http_uds_request(const char *method, const char *path, const char *body, int *status_out)
@@ -24,6 +45,9 @@ int tokenize_for_search(const char *text, char **out, int max_tokens)
 #else
 char *http_uds_request(const char *method, const char *path, const char *body, int *status_out)
 {
+   const char *embedded = cli_v1_get_embedded_uds();
+   if (embedded && embedded[0])
+      return ouro_http1_uds_request(embedded, method, path, body, status_out);
    char sock_path[512];
    snprintf(sock_path, sizeof(sock_path), "%s/aimee-http.sock", aimee_home());
    return ouro_http1_uds_request(sock_path, method, path, body, status_out);

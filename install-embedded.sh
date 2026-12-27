@@ -54,11 +54,11 @@ AUTO_PROBE=1
 CONFIGURE_NATIVE=1
 PURGE=0
 
-SOURCE_MODE="image" # image | tarball | source
+SOURCE_MODE="source" # source | tarball | image
 IMAGE_REF="${AIMEE_EMBEDDED_IMAGE:-ghcr.io/rakuensoftware/aimee:latest}"
 TARBALL_SRC=""
 TARBALL_SHA256=""
-SOURCE_DIR=""
+SOURCE_DIR="${REPO_DIR}"
 BUILD_DIR=""
 MODULE_BUNDLE_DIR=""
 MEMORY_BUNDLE_DIR=""
@@ -127,26 +127,29 @@ Usage:
   install-embedded.sh [install|configure|hookup|status|uninstall] [options]
 
 Subcommands:
-  install     Install the aimee-embedded Linux runtime, full thin client (CLI,
-              libaimee-client.so, SDK header/pkg-config, aimee-proxy user unit),
-              systemd units, env config, local auto-enrollment, and aimee-native
-              auto-configuration.
+  install     Install the native Linux aimee-embedded single binary (embedding
+              both aimee-server and the full thin client over direct local UDS),
+              libaimee-client.so SDK, aimee-proxy user unit, systemd units,
+              local LLM auto-configuration, and direct local aimee-native wiring.
   configure   Idempotently auto-configure aimee.yaml, local LLM models.json,
-              Qdrant/embedder discovery, local thin-client mTLS enrollment, and
-              aimee-native wiring.
-  hookup      Enroll/re-point the local thin-client mTLS profile, aimee-native,
-              and embedded upstream metadata to a local or remote Aimee authority.
-  status      Inspect installed binaries, full thin client SDK/proxy, systemd
-              state, local LLM models, aimee-native, and mTLS profile security.
+              Qdrant/embedder discovery, direct local UDS permissions, and
+              aimee-native wiring (zero HTTPS required on the same host).
+  hookup      Optionally enroll/re-point the local thin-client mTLS profile and
+              aimee-native to a remote full-fat Aimee authority (or switch back
+              to direct local embedded UDS).
+  status      Inspect installed aimee-embedded multicall binary, full thin
+              client SDK/proxy, systemd state, local LLM models, aimee-native
+              UDS/mTLS connection, and profile security.
   uninstall   Stop/disable systemd services and remove installed embedded files
               (add --purge to also remove data/config directories).
 
-Installation source options:
-  --from-image <oci-ref>     Extract embedded subset from container image
-                             (default: ghcr.io/rakuensoftware/aimee:latest)
-  --from-tarball <path|url>  Install from a prebuilt aimee-embedded tarball
+Installation source options (native Linux install — no container required):
+  --from-source <dir>        Install from a local compiled Aimee source tree
+                             (default when run from a repo checkout)
+  --from-tarball <path|url>  Install from a prebuilt native Linux tarball
+                             (produced by scripts/package-embedded-tarball.sh)
   --sha256 <hex>             Optional SHA-256 verification for --from-tarball
-  --from-source <dir>        Stage from a local compiled Aimee source tree
+  --from-image <oci-ref>     Optional legacy fallback: extract from OCI image
   --build-dir <dir>          Optional CMake thin-client build dir (for --from-source)
   --module-bundle <dir>      Optional exported module bundle dir (for --from-source)
   --memory-bundle <dir>      Optional unpacked aims-memory bundle dir (for --from-source)
@@ -1207,15 +1210,23 @@ extract_from_tarball() {
 
   local f base
   for f in "${src_prefix}/bin/"*; do
-    [[ -f "$f" ]] || continue
+    [[ -e "$f" || -L "$f" ]] || continue
     base="$(basename "$f")"
     local skip=0 ex
     for ex in "${EMBEDDED_EXCLUDED_BINS[@]}"; do
       [[ "$base" == "$ex" ]] && skip=1
     done
     [[ "$skip" == "1" ]] && continue
-    install -m 0755 "$f" "${dst_root}${BIN_DIR}/${base}"
+    if [[ -L "$f" ]]; then
+      cp -a "$f" "${dst_root}${BIN_DIR}/${base}"
+    elif [[ -f "$f" ]]; then
+      install -m 0755 "$f" "${dst_root}${BIN_DIR}/${base}"
+    fi
   done
+  if [[ -x "${dst_root}${BIN_DIR}/aimee-embedded" ]]; then
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee-server"
+  fi
   if [[ -d "${src_prefix}/lib" ]]; then
     cp -a "${src_prefix}/lib/." "${dst_root}${LIB_DIR}/"
   fi
@@ -1254,49 +1265,68 @@ install_from_source() {
 
   install_common_support_files "${src_dir}" "${dst_root}"
 
-  # Locate compiled thin CLI + libaimee-client.so
-  local cli_bin="" cli_lib=""
-  for cand in \
-    "${BUILD_DIR}/aimee" \
-    "${src_dir}/build/aimee" \
-    "${src_dir}/src/aimee"; do
-    if [[ -n "${cand}" && -x "${cand}" ]]; then
-      cli_bin="${cand}"
-      break
-    fi
-  done
+  # Locate compiled libaimee-client.so (full thin-client C SDK)
+  local cli_lib=""
   for cand in \
     "${BUILD_DIR}/libaimee-client.so" \
+    "${src_dir}/libaimee-client.so" \
     "${src_dir}/build/libaimee-client.so"; do
     if [[ -n "${cand}" && -f "${cand}" ]]; then
       cli_lib="${cand}"
       break
     fi
   done
-  if [[ -z "${cli_bin}" ]]; then
-    log_err "compiled thin client binary 'aimee' not found under ${BUILD_DIR:-${src_dir}/build}"
-    exit 1
-  fi
-  install -m 0755 "${cli_bin}" "${dst_root}${BIN_DIR}/aimee"
   if [[ -n "${cli_lib}" ]]; then
     install -m 0755 "${cli_lib}" "${dst_root}${LIB_DIR}/libaimee-client.so"
   fi
 
-  # Locate compiled aimee-server
-  local srv_bin=""
+  # Prefer the single combined native Linux `aimee-embedded` binary (which embeds
+  # both `aimee-server` and the full `aimee` thin client with direct local UDS
+  # transport) and wire `aimee` + `aimee-server` as multicall symlinks to it.
+  local emb_bin=""
   for cand in \
-    "${src_dir}/src/aimee-server" \
-    "${BUILD_DIR}/aimee-server"; do
+    "${src_dir}/aimee-embedded" \
+    "${BUILD_DIR}/aimee-embedded" \
+    "${src_dir}/src/aimee-embedded"; do
     if [[ -n "${cand}" && -x "${cand}" ]]; then
-      srv_bin="${cand}"
+      emb_bin="${cand}"
       break
     fi
   done
-  if [[ -z "${srv_bin}" ]]; then
-    log_err "compiled 'aimee-server' binary not found under ${src_dir}/src"
-    exit 1
+
+  if [[ -n "${emb_bin}" ]]; then
+    install -m 0755 "${emb_bin}" "${dst_root}${BIN_DIR}/aimee-embedded"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee-server"
+  else
+    # Fallback for older/custom source layouts that built separate binaries.
+    local cli_bin="" srv_bin=""
+    for cand in \
+      "${BUILD_DIR}/aimee" \
+      "${src_dir}/aimee" \
+      "${src_dir}/build/aimee" \
+      "${src_dir}/src/aimee"; do
+      if [[ -n "${cand}" && -x "${cand}" ]]; then
+        cli_bin="${cand}"
+        break
+      fi
+    done
+    for cand in \
+      "${src_dir}/aimee-server" \
+      "${src_dir}/src/aimee-server" \
+      "${BUILD_DIR}/aimee-server"; do
+      if [[ -n "${cand}" && -x "${cand}" ]]; then
+        srv_bin="${cand}"
+        break
+      fi
+    done
+    if [[ -z "${cli_bin}" || -z "${srv_bin}" ]]; then
+      log_err "compiled 'aimee-embedded' binary not found under ${src_dir} (run 'make -C src embedded')"
+      exit 1
+    fi
+    install -m 0755 "${cli_bin}" "${dst_root}${BIN_DIR}/aimee"
+    install -m 0755 "${srv_bin}" "${dst_root}${BIN_DIR}/aimee-server"
   fi
-  install -m 0755 "${srv_bin}" "${dst_root}${BIN_DIR}/aimee-server"
 
   # Locate compiled aimee-runtime-web + SPA
   local web_bin="${RUNTIME_WEB_BIN}"
@@ -1504,9 +1534,18 @@ ensure_system_user_and_dirs() {
     useradd --system --user-group --home-dir "${AIMEE_HOME_DIR}" --create-home \
       --shell /usr/sbin/nologin "${AIMEE_USER}"
   fi
-  install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" "${AIMEE_HOME_DIR}"
+  # Traverse-only for group aimee (0710) so group-authorized local callers
+  # (embedded thin client / aimee-native) can connect directly to
+  # aimee-http.sock (0660) over UDS without reading private 0600/0700 files.
+  install -d -m 0710 -o "${AIMEE_USER}" -g "${AIMEE_USER}" "${AIMEE_HOME_DIR}"
   install -d -m 0755 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /opt/aims-memory
   install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /run/aimee
+  local local_u
+  for local_u in "${OPERATOR_USER}" "${PROFILE_OWNER%%:*}"; do
+    if [[ -n "${local_u}" && "${local_u}" != "root" && "${local_u}" != "${AIMEE_USER}" ]] && id -u "${local_u}" >/dev/null 2>&1; then
+      usermod -aG "${AIMEE_USER}" "${local_u}" 2>/dev/null || true
+    fi
+  done
 }
 
 setup_local_postgres_if_requested() {
@@ -1622,6 +1661,7 @@ run_embedded_configure_helper() {
 }
 
 sync_aimee_native_after_profile_change() {
+  local prefer_mtls="${1:-0}"
   [[ "${CONFIGURE_NATIVE}" == "1" ]] || return 0
   local helper
   helper="$(resolve_embedded_configure_bin)"
@@ -1631,6 +1671,7 @@ sync_aimee_native_after_profile_change() {
     configure-native
     --prefix "${PREFIX}"
     --home "${AIMEE_HOME_DIR}"
+    --server-user "${AIMEE_USER}"
     --profile-dir "${PROFILE_DIR}"
     --aimee-native-root "${AIMEE_NATIVE_ROOT}"
     --native-env-file "${NATIVE_ENV_FILE}"
@@ -1639,6 +1680,7 @@ sync_aimee_native_after_profile_change() {
     --native-limit-tokens "${NATIVE_LIMIT_TOKENS}"
     --native-budget-tokens "${NATIVE_BUDGET_TOKENS}"
   )
+  [[ "${prefer_mtls}" == "1" ]] && cmd+=(--prefer-mtls)
   [[ -n "${PROFILE_OWNER}" ]] && cmd+=(--profile-owner "${PROFILE_OWNER}")
   [[ -n "${AIMEE_NATIVE_BIN}" ]] && cmd+=(--aimee-native-bin "${AIMEE_NATIVE_BIN}")
   [[ -n "${NATIVE_ENGINE}" ]] && cmd+=(--native-engine "${NATIVE_ENGINE}")
@@ -1813,7 +1855,11 @@ do_hookup() {
 
   fix_profile_permissions "${PROFILE_DIR}"
   if [[ "${rc}" -eq 0 ]]; then
-    sync_aimee_native_after_profile_change
+    if [[ "${mode}" == "remote" ]]; then
+      sync_aimee_native_after_profile_change 1
+    else
+      sync_aimee_native_after_profile_change 0
+    fi
   fi
 
   # Update non-secret upstream metadata in ENV_FILE when writable or root
@@ -1854,14 +1900,16 @@ do_hookup() {
 }
 
 do_status() {
-  local cli_bin server_bin web_bin
+  local cli_bin server_bin embedded_bin web_bin
   cli_bin="$(resolve_aimee_cli)"
   server_bin="${BIN_DIR}/aimee-server"
+  embedded_bin="${BIN_DIR}/aimee-embedded"
   web_bin="${BIN_DIR}/aimee-runtime-web"
 
-  local cli_ok=false server_ok=false web_ok=false
+  local cli_ok=false server_ok=false embedded_ok=false web_ok=false
   [[ -x "${cli_bin}" ]] && cli_ok=true
   [[ -x "${server_bin}" ]] && server_ok=true
+  [[ -x "${embedded_bin}" ]] && embedded_ok=true
   [[ -x "${web_bin}" ]] && web_ok=true
 
   local svc_state="unknown"
@@ -1920,7 +1968,7 @@ do_status() {
   if [[ "${JSON_OUT}" == "1" ]]; then
     local extras_fields="${extras_json#\{}"
     extras_fields="${extras_fields%\}}"
-    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s,%s}\n' \
+    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee_embedded":%s,"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s,%s}\n' \
       "$(json_escape "${env_profile}")" \
       "$(json_escape "${UNIT_NAME}")" \
       "$(json_escape "${svc_state}")" \
@@ -1932,6 +1980,7 @@ do_status() {
       "$([[ -n "${env_upstream}" ]] && echo full_fat || echo standalone)" \
       "${mem_bundle_ok}" \
       "${mem_provisioned}" \
+      "${embedded_ok}" \
       "${cli_ok}" \
       "${server_ok}" \
       "${web_ok}" \
@@ -1944,7 +1993,8 @@ do_status() {
     printf '  Health:       %s\n' "${health_ok}"
     printf '  Web UI:       %s%s (trusted_proxy=%s)\n' "${env_web_bind}" "${env_base_path}/dashboard" "${trusted_proxy_ok}"
     printf '  aims-db:      bundle=%s provisioned=%s\n' "${mem_bundle_ok}" "${mem_provisioned}"
-    printf '  Binaries:     aimee=%s aimee-server=%s aimee-runtime-web=%s\n' "${cli_ok}" "${server_ok}" "${web_ok}"
+    printf '  Binaries:     aimee-embedded=%s aimee=%s aimee-server=%s aimee-runtime-web=%s\n' "${embedded_ok}" "${cli_ok}" "${server_ok}" "${web_ok}"
+    printf '  Local UDS:    unix:%s/aimee-http.sock\n' "${AIMEE_HOME_DIR}"
     printf '  Thin Client:  sdk_header=%s pkgconfig=%s proxy_unit=%s\n' \
       "$([[ -f "${INCLUDE_CLIENT_DIR}/cli_client.h" ]] && echo true || echo false)" \
       "$([[ -f "${PKGCONFIG_DIR}/aimee-client.pc" ]] && echo true || echo false)" \
@@ -1983,6 +2033,7 @@ do_uninstall() {
 
   local b
   for b in \
+    aimee-embedded \
     aimee \
     aimee-server \
     aimee-runtime-web \
@@ -2135,8 +2186,10 @@ do_install() {
     if [[ -z "${prov_accounts}" && -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
       prov_accounts="aimee,${TRUSTED_PROXY_ADMIN_USER:-admin}"
     fi
+    local prov_res_bin="${BIN_DIR}/aimee-embedded"
+    [[ -x "${prov_res_bin}" ]] || prov_res_bin="${BIN_DIR}/aimee-server"
     AIMEE_HOME="${AIMEE_HOME_DIR}" \
-    AIMEE_RESOURCE_BINARY="${BIN_DIR}/aimee-server" \
+    AIMEE_RESOURCE_BINARY="${prov_res_bin}" \
     AIMEE_MODULE_MANIFEST="/opt/aimee/module-grants/embedded.modules" \
     AIMEE_MODULE_GRANT_SRC="/opt/aimee/module-grants/embedded" \
     AIMEE_MEMORY_PROVISION="${MEMORY_PROVISION}" \

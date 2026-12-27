@@ -26,23 +26,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 COPY scripts/build-audit-sqlite.sh /tmp/build-audit-sqlite.sh
 RUN sh /tmp/build-audit-sqlite.sh /out
 
-# The module runtime is a static multicall binary, built alongside the Go WFE
-# control plane and delegate egress helper in one Go build stage. The canonical
-# process contracts decide which executable names are populated from it in the C
-# build stage below, so Docker never carries a second language-selection list.
-FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS module-go-build
+# The module runtime is a static multicall binary. The canonical process
+# contracts decide which executable names are populated from it in the C build
+# stage below, so Docker never carries a second language-selection list.
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS module-go-build
 WORKDIR /src/server-go
 COPY server-go/go.mod server-go/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN go mod download
 COPY server-go/ ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module ./cmd/aimee-module \
-    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-module-config \
-         github.com/RakuenSoftware/aimee-module-config/runtime \
-    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-wfe ./cmd/aimee-server \
-    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aimee-delegate-egress ./modules/delegates/cmd/aimee-delegate-egress
+RUN CGO_ENABLED=0 go build -trimpath -o /out/aimee-module ./cmd/aimee-module \
+    && CGO_ENABLED=0 go build -trimpath -o /out/aimee-module-config \
+         github.com/RakuenSoftware/aimee-module-config/runtime
 
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS build
 
@@ -52,10 +46,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 180 \
          https://www.postgresql.org/media/keys/ACCC4CF8.asc \
          -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
+    && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list
+
+RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
+        cmake \
         ca-certificates \
         cmake \
         libpq-dev \
@@ -71,13 +67,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /src
-# Fetch pinned tree-sitter grammars and build pinned ouroboros-ring before
-# copying the full source tree so Docker layer caching reuses both across edits.
-COPY scripts/fetch-treesitter.sh scripts/treesitter-sha256.txt ./scripts/
-RUN mkdir -p src/vendor && sh scripts/fetch-treesitter.sh
-COPY dependencies/ouroboros-ring.json ./dependencies/
-COPY scripts/provide_ouroboros_ring.py ./scripts/
-RUN OURO_RING_CFLAGS='-fPIC' python3 -I scripts/provide_ouroboros_ring.py src/build/deps/ouroboros-ring
 COPY . .
 COPY --from=module-go-build /out/aimee-module /tmp/aimee-module-go
 COPY --from=module-go-build /out/aimee-module-config /tmp/aimee-module-config-go
@@ -97,6 +86,7 @@ ARG TARGETARCH
 RUN build_version="$AIMEE_VERSION" \
     && if [ -z "$build_version" ]; then build_version=$(cat src/core/VERSION); fi \
     && if [ "${TARGETARCH:-amd64}" != amd64 ]; then echo "aimee images are built for linux/amd64 only (TARGETARCH=${TARGETARCH})" >&2; exit 1; fi \
+    && sh scripts/fetch-treesitter.sh \
     && memory_platform="linux-amd64" \
     && memory_make="" \
     && mkdir -p /memory-image \
@@ -107,34 +97,27 @@ RUN build_version="$AIMEE_VERSION" \
          && cp /memory-bundle/MANIFEST.json /memory-image/MANIFEST.json \
          && cp src/modules/process-contracts.json /memory-image/source/src/modules/ \
          && cp tests/baselines/modules/canonical-inventory.yaml /memory-image/source/tests/baselines/modules/ \
-    && make -C src $memory_make ../aimee-server ../aimee-kb ../aimee-kb-worm ../aimee ../aimee-forwarder ../libaimee-client.so -j"$(nproc)" \
+    && make -C src $memory_make ../aimee-server ../aimee-kb ../aimee-kb-worm ../aimee ../aimee-forwarder -j"$(nproc)" \
          AIMEE_TREESITTER=1 GIT_VERSION="v$build_version" \
-    && mkdir -p /thinclient-build \
-    && printf 'prefix=${pcfiledir}/../..\nlibdir=${prefix}/lib\nincludedir=${prefix}/include/aimee-client\n\nName: aimee-client\nDescription: Shared Aimee thinclient transport\nVersion: 1.0.0\nLibs: -L${libdir} -laimee-client\nCflags: -I${includedir}\n' > /thinclient-build/aimee-client-install.pc
+    && cmake -S . -B /thinclient-build \
+         -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr/local \
+    && cmake --build /thinclient-build --target aimee-client -j"$(nproc)"
 
 # Build the independently supervised same-container module adapters from the
-# canonical contract. Every module process is Go: a hardlink to the static
-# multicall runtime under its attested name (config uses its own external binary).
+# canonical contract. Every module process is Go: a copy of the static
+# multicall runtime under its attested name.
 RUN python3 scripts/export_c_repositories.py --runtime-bundle /module-runtime \
     && mkdir -p /module-runtime/bin \
-    && install -m 0755 /tmp/aimee-module-go /module-runtime/bin/.aimee-module-go \
     && while IFS= read -r module_id; do \
          [ -n "$module_id" ] || continue; \
-         if [ "$module_id" = config ]; then \
-           install -m 0755 /tmp/aimee-module-config-go "/module-runtime/bin/aimee-module-$module_id"; \
-         else \
-           ln /module-runtime/bin/.aimee-module-go "/module-runtime/bin/aimee-module-$module_id"; \
-         fi; \
-       done < /module-runtime/go.modules \
-    && rm -f /module-runtime/bin/.aimee-module-go
-
-# Pinned Node 20 runtime shared by the frontend build and the runtime stage
-# (@google/gemini-cli requires Node >= 20 for global WebIDL File).
-FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS node-runtime
+         if [ "$module_id" = config ]; then module_bin=/tmp/aimee-module-config-go; \
+         else module_bin=/tmp/aimee-module-go; fi; \
+         install -m 0755 "$module_bin" "/module-runtime/bin/aimee-module-$module_id"; \
+       done < /module-runtime/go.modules
 
 # --- webchat frontend: build the React SPA into a single index.html ---
 # vite-plugin-singlefile inlines all JS/CSS, so the runtime image ships one file.
-FROM node-runtime AS frontend-build
+FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS frontend-build
 WORKDIR /frontend
 # @rakuensoftware/smoothgui is vendored under frontend/vendor/ as a tarball and
 # referenced via a file: dependency, so `npm ci` resolves it from the build
@@ -142,13 +125,12 @@ WORKDIR /frontend
 # tarball must be present before `npm ci` reads the lockfile.
 COPY frontend/package.json frontend/package-lock.json ./
 COPY frontend/vendor/ ./vendor/
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci
+RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
 # --- webchat service: standalone Go browser server (cgo: legacy crypt migration + sqlite) ---
-FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS runtime-web-build
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS runtime-web-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -156,32 +138,39 @@ RUN apt-get update \
         libpam0g-dev \
         pkg-config \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /src/libaimee-client.so /usr/local/lib/libaimee-client.so
+COPY --from=build /thinclient-build/libaimee-client.so /usr/local/lib/libaimee-client.so
 COPY --from=build /thinclient-build/aimee-client-install.pc /usr/local/lib/pkgconfig/aimee-client.pc
 COPY --from=build /src/src/headers/cli_client.h /usr/local/include/aimee-client/cli_client.h
 WORKDIR /src/runtime-web
 COPY server-go/thinclient/ /src/server-go/thinclient/
 COPY server-go/go.mod server-go/go.sum /src/server-go/
 COPY server-go/modules/runtime-web/policy/ /src/server-go/modules/runtime-web/policy/
-COPY server-go/modules/runtime-web/webcommon/ /src/server-go/modules/runtime-web/webcommon/
-COPY server-go/modules/module-runtime/fsx/ /src/server-go/modules/module-runtime/fsx/
 COPY server-go/ir/ /src/server-go/ir/
 COPY runtime-web/go.mod runtime-web/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN go mod download
 COPY runtime-web/ ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/aimee-runtime-web .
+RUN CGO_ENABLED=1 go build -o /out/aimee-runtime-web .
 
-# Collect webchat artifacts into a uniform /runtime-web root layout so the final
-# image copies them directly without a temporary staging layer. The "1" variant
-# pulls from the frontend + Go builds above (only in the build graph when
-# WITH_RUNTIME_WEB=1 selects this stage). The "0" variant is empty -> no webchat
-# in the image (WITH_RUNTIME_WEB=0 opts the UI out of the build entirely).
+# Go owns the WFE control plane. It is built and run independently from the
+# temporary C agent resource plane so a provider crash restarts both processes
+# without putting C back in charge of workflow transitions. This is crash
+# containment, not an OS security boundary: both processes currently share the
+# appliance service identity for repository credentials and Unix-socket access.
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS wfe-build
+WORKDIR /src/server-go
+COPY server-go/go.mod server-go/go.sum ./
+RUN go mod download
+COPY server-go/ ./
+RUN CGO_ENABLED=0 go build -trimpath -o /out/aimee-wfe ./cmd/aimee-server \
+    && CGO_ENABLED=0 go build -trimpath -o /out/aimee-delegate-egress ./modules/delegates/cmd/aimee-delegate-egress
+
+# Collect webchat artifacts into a uniform /runtime-web layout. The "1" variant pulls
+# from the frontend + Go builds above (only in the build graph when
+# WITH_RUNTIME_WEB=1 selects this stage). The "0" variant is empty → no webchat in the
+# image (WITH_RUNTIME_WEB=0 opts the UI out of the build entirely).
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS runtime-web-stage-1
-COPY --from=runtime-web-build --chmod=0755 /out/aimee-runtime-web /runtime-web/usr/local/bin/aimee-runtime-web
-COPY --from=frontend-build /frontend/dist/index.html /runtime-web/usr/local/share/aimee-runtime-web/index.html
+COPY --from=runtime-web-build /out/aimee-runtime-web /runtime-web/aimee-runtime-web
+COPY --from=frontend-build /frontend/dist/index.html /runtime-web/index.html
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS runtime-web-stage-0
 RUN mkdir -p /runtime-web
 FROM runtime-web-stage-${WITH_RUNTIME_WEB} AS runtime-web-stage
@@ -213,72 +202,9 @@ FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe6
 RUN mkdir -p /opt/codeserver/usr
 FROM code-server-stage-${WITH_VSCODE} AS code-server-stage
 
-# Parallel build stage for pinned runtime CLI tools (docker CLI, compose plugin,
-# gh CLI, ast-grep). Downloading and verifying them in an independent stage lets
-# BuildKit run these fetches in parallel with the C, Go, and frontend builds and
-# cache them across source edits.
-FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS cli-tools
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl unzip \
-    && rm -rf /var/lib/apt/lists/*
-ARG TARGETARCH
-ARG DOCKER_CLI_VERSION=27.5.1
-ARG DOCKER_COMPOSE_VERSION=2.32.4
-ARG DOCKER_CLI_SHA256_amd64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
-ARG DOCKER_COMPOSE_SHA256_amd64=ed1917fb54db184192ea9d0717bcd59e3662ea79db48bff36d3475516c480a6b
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-      amd64) darch=x86_64; carch=x86_64 ;; \
-      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    eval "docker_want=\${DOCKER_CLI_SHA256_${TARGETARCH:-amd64}}"; \
-    eval "compose_want=\${DOCKER_COMPOSE_SHA256_${TARGETARCH:-amd64}}"; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://download.docker.com/linux/static/stable/${darch}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz; \
-    echo "${docker_want}  /tmp/docker.tgz" | sha256sum -c -; \
-    tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
-    install -Dm0755 /tmp/docker/docker /out/usr/local/bin/docker; \
-    rm -rf /tmp/docker /tmp/docker.tgz; \
-    mkdir -p /out/usr/local/lib/docker/cli-plugins; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-${carch}" \
-      -o /out/usr/local/lib/docker/cli-plugins/docker-compose; \
-    echo "${compose_want}  /out/usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c -; \
-    chmod 0755 /out/usr/local/lib/docker/cli-plugins/docker-compose; \
-    /out/usr/local/bin/docker --version
-
-ARG GH_CLI_VERSION=2.96.0
-ARG GH_CLI_SHA256_amd64=83d5c2ccad5498f58bf6368acb1ab32588cf43ab3a4b1c301bf36328b1c8bd60
-RUN set -eux; \
-    gharch="${TARGETARCH:-amd64}"; \
-    case "$gharch" in amd64) ;; *) echo "unsupported TARGETARCH=${gharch}" >&2; exit 1 ;; esac; \
-    eval "want=\${GH_CLI_SHA256_${gharch}}"; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/gh_${GH_CLI_VERSION}_linux_${gharch}.tar.gz" -o /tmp/gh.tar.gz; \
-    echo "${want}  /tmp/gh.tar.gz" | sha256sum -c -; \
-    tar -xzf /tmp/gh.tar.gz -C /tmp "gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh"; \
-    install -Dm0755 "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh" /out/usr/local/bin/gh; \
-    rm -rf "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}" /tmp/gh.tar.gz; \
-    /out/usr/local/bin/gh --version
-
-ARG AST_GREP_VERSION=0.45.1
-ARG AST_GREP_SHA256_amd64=76fb6555be6734fb5057dba8d2fb756430f374bb9e1af694cf1ce00e13238d63
-RUN set -eux; \
-    agarch="${TARGETARCH:-amd64}"; \
-    case "$agarch" in \
-      amd64) agtriple="x86_64-unknown-linux-gnu" ;; \
-      *) echo "unsupported TARGETARCH=${agarch}" >&2; exit 1 ;; \
-    esac; \
-    eval "want=\${AST_GREP_SHA256_${agarch}}"; \
-    curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors --retry-max-time 600 \
-      --connect-timeout 30 \
-      "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-${agtriple}.zip" \
-      -o /tmp/ast-grep.zip; \
-    echo "${want}  /tmp/ast-grep.zip" | sha256sum -c -; \
-    unzip -q /tmp/ast-grep.zip ast-grep -d /tmp/ast-grep; \
-    install -Dm0755 /tmp/ast-grep/ast-grep /out/usr/local/bin/ast-grep; \
-    rm -rf /tmp/ast-grep /tmp/ast-grep.zip; \
-    /out/usr/local/bin/ast-grep --version | grep -q '^ast-grep '
-
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
 COPY --from=audit-sqlite-build /out/libsqlite3.so.0 /usr/local/lib/libsqlite3.so.0
+RUN ldconfig
 
 # Verification builds the KB sources too. They use PostgreSQL 17's asynchronous
 # cancellation API, while Debian bookworm ships libpq 15 headers. Add the
@@ -286,6 +212,20 @@ COPY --from=audit-sqlite-build /out/libsqlite3.so.0 /usr/local/lib/libsqlite3.so
 # current major used by the KB image without changing the production runtime's
 # established Debian baseline.
 ARG VERIFY_PG_MAJOR=18
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && for attempt in 1 2 3 4 5; do \
+         curl -fsS --connect-timeout 10 --max-time 60 \
+           -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+           https://www.postgresql.org/media/keys/ACCC4CF8.asc && break; \
+         echo "pgdg key fetch failed (attempt ${attempt}/5); backing off"; sleep $((attempt * 5)); \
+       done \
+    && test -s /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && rm -rf /var/lib/apt/lists/*
+
 # Runtime shared libs the server links: libsqlite3 (the separate append-only
 # audit WORM), libssl/libcrypto (crypto), libzstd + zlib (compression). DB1 is
 # reached through the postgres module rather than linked into the server. The
@@ -300,25 +240,12 @@ ARG VERIFY_PG_MAJOR=18
 # image so repository verification does not fail merely because the
 # control-plane image was slimmed after its own build stage.
 #
-# tmux + Node 20 + npm are enablers for server-hosted OAuth CLI agents
-# (`claude-oauth`, `codex-oauth`, `gemini-oauth`): the vendor CLI is installed
-# on demand into the home-volume npm prefix (NPM_CONFIG_PREFIX below) and its
-# OAuth login runs in a server-side tmux session. Node 20 is copied from the
-# pinned node-runtime stage below because Debian bookworm's nodejs (v18) lacks
-# the global WebIDL File class required by @google/gemini-cli.
+# tmux + nodejs + npm are enablers for server-hosted OAuth CLI agents
+# (`aimee agent add claude-oauth` / `codex-oauth`): the vendor CLI is installed on
+# demand into the home-volume npm prefix (NPM_CONFIG_PREFIX below) and its OAuth
+# login runs in a server-side tmux session. The vendor CLIs support the current
+# Debian Node release (Node >= 18).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && for attempt in 1 2 3 4 5; do \
-         curl -fsS --connect-timeout 10 --max-time 60 \
-           -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-           https://www.postgresql.org/media/keys/ACCC4CF8.asc && break; \
-         echo "pgdg key fetch failed (attempt ${attempt}/5); backing off"; sleep $((attempt * 5)); \
-       done \
-    && test -s /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
-        > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
@@ -337,6 +264,8 @@ RUN apt-get update \
         libssl-dev \
         libzstd1 \
         libzstd-dev \
+        nodejs \
+        npm \
         openssh-client \
         pkg-config \
         "postgresql-client-${VERIFY_PG_MAJOR}" \
@@ -350,29 +279,121 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # `git verify` builds the repository's Go surfaces as well as its native ones.
-# Copy the exact Go toolchain used for the Go build stage instead of installing
+# Copy the exact Go toolchain used for the WFE build instead of installing
 # Debian bookworm's older golang-go package, which cannot load go 1.25 modules.
-COPY --from=module-go-build /usr/local/go/ /usr/local/go/
+COPY --from=wfe-build /usr/local/go/ /usr/local/go/
 
-# Copy the pinned Node 20 runtime + npm for server-hosted OAuth CLI agents.
-COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+# Docker CLI + compose plugin (static client binaries — no daemon). Lets
+# aimee-server orchestrate the managed sibling service (aimee-kb)
+# with `docker compose up -d` against a mounted host Docker socket, so
+# the setup wizard can bring the stack up itself (server-orchestrated deploy). This
+# is inert unless the deploy compose mounts /var/run/docker.sock and sets
+# AIMEE_DEPLOY_ENABLED=1 (compose.server-managed.yaml); the plain image is
+# unprivileged.
+ARG TARGETARCH
+ARG DOCKER_CLI_VERSION=27.5.1
+ARG DOCKER_COMPOSE_VERSION=2.32.4
+ARG DOCKER_CLI_SHA256_amd64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
+ARG DOCKER_COMPOSE_SHA256_amd64=ed1917fb54db184192ea9d0717bcd59e3662ea79db48bff36d3475516c480a6b
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) darch=x86_64; carch=x86_64 ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    eval "docker_want=\${DOCKER_CLI_SHA256_${TARGETARCH:-amd64}}"; \
+    eval "compose_want=\${DOCKER_COMPOSE_SHA256_${TARGETARCH:-amd64}}"; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://download.docker.com/linux/static/stable/${darch}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz; \
+    echo "${docker_want}  /tmp/docker.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
+    install -m0755 /tmp/docker/docker /usr/local/bin/docker; \
+    rm -rf /tmp/docker; \
+    mkdir -p /usr/local/lib/docker/cli-plugins; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-${carch}" \
+      -o /usr/local/lib/docker/cli-plugins/docker-compose; \
+    echo "${compose_want}  /usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c -; \
+    chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose; \
+    docker --version; docker compose version
 
-# Pinned runtime CLI tools (docker CLI + compose plugin, gh CLI, ast-grep).
-COPY --from=cli-tools /out/usr/local/ /usr/local/
+# GitHub CLI — backs the wizard's zero-config "Sign in with GitHub": when no
+# OAuth App client ID is configured, aimee-server runs GitHub's device flow
+# through `gh auth login` (gh's own public app identity), so sign-in works out
+# of the box with no app registration (git_oauth_gh.c).
+ARG GH_CLI_VERSION=2.96.0
+ARG GH_CLI_SHA256_amd64=83d5c2ccad5498f58bf6368acb1ab32588cf43ab3a4b1c301bf36328b1c8bd60
+RUN set -eux; \
+    gharch="${TARGETARCH:-amd64}"; \
+    case "$gharch" in amd64) ;; *) echo "unsupported TARGETARCH=${gharch}" >&2; exit 1 ;; esac; \
+    eval "want=\${GH_CLI_SHA256_${gharch}}"; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 180 --connect-timeout 30 "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/gh_${GH_CLI_VERSION}_linux_${gharch}.tar.gz" -o /tmp/gh.tar.gz; \
+    echo "${want}  /tmp/gh.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/gh.tar.gz -C /tmp "gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh"; \
+    install -m0755 "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}/bin/gh" /usr/local/bin/gh; \
+    rm -rf "/tmp/gh_${GH_CLI_VERSION}_linux_${gharch}"; \
+    gh --version
+
+# ast-grep — the binary behind the ast_grep_search MCP tool.
+#
+# NOTHING installed it before, in this image or any deploy script, so the tool
+# has never worked in a container. Worse than absent: `sg` is ALSO util-linux's
+# set-group-ID command and is present on every Debian base, so the resolver used
+# to find /usr/bin/sg, exec it with --json, capture its usage error as output,
+# parse that as NDJSON, and answer "No matches found." An agent asking whether a
+# pattern repeats was told no, authoritatively, on a machine where the search
+# never ran.
+#
+# Installed ONLY as `ast-grep`, deliberately. The zip also contains an `sg`, but
+# putting that in /usr/local/bin would shadow util-linux's sg for everything in
+# the image, and aimee's resolver prefers the unambiguous name anyway -- so
+# shadowing a system command would buy nothing and could break unrelated
+# callers. The release ships a zip, so unzip is a build-time-only dependency.
+# Release downloads go through GitHub/CDN edges that return 5xx in bursts: the
+# first run of this step took six 503s inside twenty seconds while the same URL
+# served 200 from elsewhere. The retry budget has to outlast a CDN wobble rather
+# than a dropped packet, hence 8 attempts across 10 minutes with a 15s gap.
+# --retry-all-errors is required because -f turns a 503 into exit 22, which plain
+# --retry does NOT retry.
+ARG AST_GREP_VERSION=0.45.1
+ARG AST_GREP_SHA256_amd64=76fb6555be6734fb5057dba8d2fb756430f374bb9e1af694cf1ce00e13238d63
+RUN set -eux; \
+    agarch="${TARGETARCH:-amd64}"; \
+    case "$agarch" in \
+      amd64) agtriple="x86_64-unknown-linux-gnu" ;; \
+      *) echo "unsupported TARGETARCH=${agarch}" >&2; exit 1 ;; \
+    esac; \
+    eval "want=\${AST_GREP_SHA256_${agarch}}"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends unzip; \
+    curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors --retry-max-time 600 \
+      --connect-timeout 30 \
+      "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-${agtriple}.zip" \
+      -o /tmp/ast-grep.zip; \
+    echo "${want}  /tmp/ast-grep.zip" | sha256sum -c -; \
+    unzip -o /tmp/ast-grep.zip -d /tmp/ast-grep; \
+    install -m0755 /tmp/ast-grep/ast-grep /usr/local/bin/ast-grep; \
+    rm -rf /tmp/ast-grep /tmp/ast-grep.zip; \
+    apt-get purge -y unzip; \
+    apt-get autoremove -y; \
+    rm -rf /var/lib/apt/lists/*; \
+    # Prove it is really ast-grep and not the util-linux sg we just shadowed --
+    # the whole point of shipping it is that the resolver's --version check passes.
+    ast-grep --version | grep -q '^ast-grep '
+
+# The managed compose the server launches for the orchestrated deploy (default
+# AIMEE_DEPLOY_COMPOSE_FILE). Inert until AIMEE_DEPLOY_ENABLED=1 + a mounted socket.
+COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed.compose.yaml
+
+# The embedder registry backs GET /v1/embedders — the setup wizard's page-2 picker.
+# The wizard runs BEFORE anything is deployed, so the list cannot come from a running
+# gateway; the server reads the same file the gateway and supervisor read.
+COPY scripts/embedders.json /opt/aimee/embedders.json
 
 ENV AIMEE_HOME=/var/lib/aimee
-# Cap glibc per-thread malloc arenas to prevent multi-hundred-MiB RSS inflation
-# across aimee-server and aims-db-module worker threads.
-ENV MALLOC_ARENA_MAX=2
-# On-demand-installed OAuth CLI agents (claude-code / codex / agy) install under
-# the persistent home volume so non-secret CLI binaries survive container
+# On-demand-installed OAuth CLI agents (claude-code / codex) global-install here,
+# on the persistent home volume, so the non-secret CLI binaries survive container
 # recreate. OAuth credentials live only in Vault; per-session compatibility files
 # are materialized beneath /run and removed with the session.
 ENV NPM_CONFIG_PREFIX=/var/lib/aimee/.npm-global
-ENV PATH=/var/lib/aimee/.local/bin:/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
+ENV PATH=/var/lib/aimee/.npm-global/bin:/usr/local/go/bin:$PATH
 # A host can verify several workflow branches simultaneously. Bound each
 # verifier's native build and test fan-out so five workflows do not multiply the
 # visible CPU count into hundreds of competing compiler/test processes.
@@ -435,34 +456,33 @@ COPY --from=build /src/aimee-kb-worm /usr/local/bin/aimee-kb-worm
 COPY --from=build /module-runtime/bin/ /usr/local/libexec/aimee-modules/
 COPY --from=build /module-runtime/grants/ /opt/aimee/module-grants/
 COPY --from=build /module-runtime/server.modules /module-runtime/kb.modules /opt/aimee/module-grants/
-COPY --from=module-go-build /out/aimee-wfe /usr/local/bin/aimee-wfe
-COPY --from=module-go-build /out/aimee-delegate-egress /usr/local/bin/aimee-delegate-egress
+COPY --from=wfe-build /out/aimee-wfe /usr/local/bin/aimee-wfe
+COPY --from=wfe-build /out/aimee-delegate-egress /usr/local/bin/aimee-delegate-egress
 # Static TCP<->UDS bridge; aimee-server docker-cp's it into a proxy-mode delegate sandbox.
 COPY --from=build /src/aimee-forwarder /usr/local/bin/aimee-forwarder
 # See the build stage: delegates reach aimee THROUGH this binary (`aimee mcp serve`
-# as their MCP server, `aimee hooks pre` as their PreToolUse guard). Include the
-# full thin-client SDK header, pkg-config descriptor, and user proxy unit so both
-# container and aimee-embedded installs ship the complete thin client surface.
+# as their MCP server, `aimee hooks pre` as their PreToolUse guard).
 COPY --from=build /src/aimee /usr/local/bin/aimee
-COPY --from=build /src/libaimee-client.so /usr/local/lib/libaimee-client.so
-COPY --from=build /src/src/headers/cli_client.h /usr/local/include/aimee-client/cli_client.h
-COPY --from=build /thinclient-build/aimee-client-install.pc /usr/local/lib/pkgconfig/aimee-client.pc
-COPY --chmod=0644 deploy/embedded/aimee-proxy.service /usr/local/lib/systemd/user/aimee-proxy.service
-COPY --chmod=0644 deploy/embedded/aimee-native.service /usr/local/share/aimee-embedded/aimee-native.service
-COPY --chmod=0755 deploy/embedded/aimee-embedded-entrypoint /usr/local/bin/aimee-embedded-entrypoint
-COPY --chmod=0755 deploy/embedded/aimee-embedded-configure.py /usr/local/bin/aimee-embedded-configure
-COPY --chmod=0755 install-embedded.sh /usr/local/bin/aimee-embedded-install
+COPY --from=build /thinclient-build/libaimee-client.so /usr/local/lib/libaimee-client.so
 
 # Co-located webchat browser UI: the Go service, the single-file React SPA, and
 # Vault-only bootstrap/launch helpers. webchat shares
 # AIMEE_HOME so its Unix-socket transports line up with the server.
-# Optional webchat: /runtime-web is empty unless built with WITH_RUNTIME_WEB=1.
-# Copy directly into / to avoid an extra ~20 MB temporary staging layer.
-COPY --from=runtime-web-stage /runtime-web/ /
+# Optional webchat: /runtime-web is empty unless built with WITH_RUNTIME_WEB=1. Install
+# the binary + SPA when present; the entrypoint skips the browser UI when absent.
+COPY --from=runtime-web-stage /runtime-web/ /tmp/runtime-web-stage/
+RUN if [ -f /tmp/runtime-web-stage/aimee-runtime-web ]; then \
+        install -m 0755 /tmp/runtime-web-stage/aimee-runtime-web /usr/local/bin/aimee-runtime-web; \
+        mkdir -p /usr/local/share/aimee-runtime-web; \
+        cp /tmp/runtime-web-stage/index.html /usr/local/share/aimee-runtime-web/index.html; \
+        echo "aimee: webchat bundled in image"; \
+    else echo "aimee: webchat not bundled (built with WITH_RUNTIME_WEB=0)"; fi; \
+    rm -rf /tmp/runtime-web-stage
 # Optional code-server: /opt/codeserver/usr is empty unless WITH_VSCODE=1, so
 # this COPY is a no-op in the default build. When present it lands code-server at
 # /usr/bin/code-server; the webchat supervisor launches a per-user instance.
 COPY --from=code-server-stage /opt/codeserver/usr/ /usr/
+RUN if command -v code-server >/dev/null 2>&1; then echo "aimee: code-server bundled ($(code-server --version 2>/dev/null | head -1))"; else echo "aimee: code-server not bundled (built with WITH_VSCODE=0)"; fi
 # PAM service for dashboard logins. runtime-web authenticates through
 # smoothgui/auth against /etc/pam.d/<service>; with no file every login fails as
 # "authentication unavailable".
@@ -470,20 +490,15 @@ COPY deploy/container/pam.d-aimee /etc/pam.d/aimee
 COPY deploy/container/runtime-web-lib.sh /usr/local/bin/runtime-web-lib.sh
 COPY deploy/container/optional-modules-lib.sh /usr/local/bin/optional-modules-lib.sh
 COPY deploy/container/startup-failure-lib.sh /usr/local/bin/startup-failure-lib.sh
-COPY --chmod=0755 deploy/container/plane-supervisor.sh /usr/local/bin/plane-supervisor.sh
-COPY --chmod=0755 deploy/container/module-supervisor.sh /usr/local/bin/module-supervisor.sh
-COPY --chmod=0755 deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
+COPY deploy/container/plane-supervisor.sh /usr/local/bin/plane-supervisor.sh
+COPY deploy/container/module-supervisor.sh /usr/local/bin/module-supervisor.sh
+COPY deploy/container/core-storage.sh /usr/local/bin/core-storage.sh
+COPY deploy/container/server-entrypoint.sh /usr/local/bin/aimee-server-entrypoint
 COPY --chmod=0755 deploy/container/kb-role-runtime.sh /usr/local/bin/aimee-kb-role-runtime
-RUN ldconfig
-
-# The managed compose the server launches for the orchestrated deploy (default
-# AIMEE_DEPLOY_COMPOSE_FILE). Inert until AIMEE_DEPLOY_ENABLED=1 + a mounted socket.
-COPY deploy/container/aimee-managed.compose.yaml /opt/aimee/deploy/aimee-managed.compose.yaml
-
-# The embedder registry backs GET /v1/embedders — the setup wizard's page-2 picker.
-# The wizard runs BEFORE anything is deployed, so the list cannot come from a running
-# gateway; the server reads the same file the gateway and supervisor read.
-COPY scripts/embedders.json /opt/aimee/embedders.json
+RUN chmod +x /usr/local/bin/aimee-server-entrypoint \
+    /usr/local/bin/core-storage.sh /usr/local/bin/plane-supervisor.sh \
+    /usr/local/bin/module-supervisor.sh \
+    && ldconfig
 
 # Baked default config (enables the inbound /v1 HTTP listener: port + bearer).
 # Kept OUTSIDE $AIMEE_HOME so a bind-mounted (empty) volume can't shadow it; the

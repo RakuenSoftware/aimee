@@ -113,8 +113,7 @@ chmod 0755 "${MOCK_MEM}/bin/aims-db-module" "${MOCK_MEM}/bin/aimee-memory-module
 printf '{"schema_version":1,"platform":"linux-amd64"}\n' > "${MOCK_MEM}/MANIFEST.json"
 
 for fake_bin in \
-  "${MOCK_BUILD}/aimee" \
-  "${MOCK_SRC}/src/aimee-server" \
+  "${MOCK_SRC}/aimee-embedded" \
   "${MOCK_SRC}/runtime-web/aimee-runtime-web" \
   "${MOCK_MODS}/bin/aimee-module-server" \
   "${MOCK_MODS}/bin/aimee-module-config" \
@@ -176,8 +175,9 @@ d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["staged"] is True and d["prefix"] == "/usr"
 PY
 
-# Verify required files present (embedded runtime + full thin client SDK & proxy unit)
+# Verify required files present (single aimee-embedded multicall binary + symlinks + full thin client SDK)
 for req in \
+  usr/bin/aimee-embedded \
   usr/bin/aimee \
   usr/bin/aimee-server \
   usr/bin/aimee-runtime-web \
@@ -210,6 +210,14 @@ for req in \
     fail "missing staged file ${req}"
   fi
 done
+
+# Verify aimee and aimee-server are multicall symlinks to aimee-embedded (single executable)
+if [[ -L "${STAGE_OUT}/usr/bin/aimee" && "$(readlink "${STAGE_OUT}/usr/bin/aimee")" == "aimee-embedded" && \
+      -L "${STAGE_OUT}/usr/bin/aimee-server" && "$(readlink "${STAGE_OUT}/usr/bin/aimee-server")" == "aimee-embedded" ]]; then
+  pass "aimee and aimee-server staged as multicall symlinks to aimee-embedded"
+else
+  fail "aimee and aimee-server should be symlinks to aimee-embedded"
+fi
 
 # Verify full-fat excluded modules/grants/ld.so.conf.d are ABSENT
 for absent in \
@@ -297,10 +305,14 @@ bash "${INSTALLER}" install \
   --sha256 "${SHA}" \
   --stage-dir "${TAR_STAGE}" \
   --no-systemd >/dev/null
-if [[ -x "${TAR_STAGE}/usr/local/bin/aimee-server" && -x "${TAR_STAGE}/usr/local/bin/aimee-runtime-web" ]]; then
-  pass "tarball package + sha256 verified install roundtrip"
+if [[ -x "${TAR_STAGE}/usr/local/bin/aimee-embedded" && \
+      -L "${TAR_STAGE}/usr/local/bin/aimee" && \
+      "$(readlink "${TAR_STAGE}/usr/local/bin/aimee")" == "aimee-embedded" && \
+      -L "${TAR_STAGE}/usr/local/bin/aimee-server" && \
+      -x "${TAR_STAGE}/usr/local/bin/aimee-runtime-web" ]]; then
+  pass "tarball package + sha256 verified install roundtrip preserves aimee-embedded multicall symlinks"
 else
-  fail "tarball install roundtrip missing core binaries"
+  fail "tarball install roundtrip missing aimee-embedded multicall binaries/symlinks"
 fi
 
 # 5. Hookup zero-secret contract: stdin secret never echoed in dry-run or live mock CLI

@@ -272,7 +272,7 @@ class AimeeEmbeddedConfigureTests(unittest.TestCase):
                 self.assertTrue(res2["already_enrolled"])
                 self.assertEqual(state["enroll_calls"], 1)
 
-                # Configure aimee-native against enrolled profile
+                # Configure aimee-native against enrolled profile (fallback for pre-UDS aimee-native)
                 ep = MOD.LlmEndpoint(
                     provider_name="local-llm",
                     host="127.0.0.1",
@@ -287,12 +287,14 @@ class AimeeEmbeddedConfigureTests(unittest.TestCase):
                     native_bin=native_bin,
                     native_root=native_root,
                     profile_dir=profile_dir,
+                    aimee_home=aimee_home,
                     native_env_file=native_env,
                     smoothllm=False,
                     endpoint=ep,
                 )
                 self.assertTrue(nres["ok"], nres)
                 self.assertTrue(nres["connected"])
+                self.assertEqual(nres["transport"], "mtls")
                 self.assertTrue(nres["env_written"])
                 env_txt = native_env.read_text(encoding="utf-8")
                 self.assertIn("serve-radiance", env_txt)
@@ -302,12 +304,70 @@ class AimeeEmbeddedConfigureTests(unittest.TestCase):
                 self.assertEqual(cfg["endpoint"], f"https://127.0.0.1:{api_port}")
                 self.assertEqual(cfg["thinclient_home"], str(profile_dir))
 
+                # UDS-capable aimee-native connects directly over unix: socket with ZERO HTTPS/mTLS!
+                uds_native_root = root / "uds-native-root"
+                uds_native_bin = root / "aimee-native-uds"
+                uds_native_bin.write_text(
+                    "#!/usr/bin/env bash\n"
+                    "set -euo pipefail\n"
+                    'if [[ "${1:-}" == "--version" ]]; then echo "aimee-native 0.3.5"; exit 0; fi\n'
+                    'if [[ "${1:-}" == "connect-embedded" && "${2:-}" == "--help" ]]; then echo "ok"; exit 0; fi\n'
+                    'root=""; sock=""\n'
+                    "while [[ $# -gt 0 ]]; do\n"
+                    '  case "$1" in\n'
+                    '    --root) root="$2"; shift 2 ;;\n'
+                    '    --socket) sock="$2"; shift 2 ;;\n'
+                    "    *) shift ;;\n"
+                    "  esac\n"
+                    "done\n"
+                    'mkdir -p "${root}"\n'
+                    'printf \'{"schema":1,"endpoint":"unix:%s"}\\n\' "${sock}" > "${root}/config.json"\n'
+                    'chmod 0600 "${root}/config.json"\n',
+                    encoding="utf-8",
+                )
+                uds_native_bin.chmod(0o755)
+                empty_profile = root / "no-mtls-profile"
+                uds_res = MOD.configure_aimee_native(
+                    native_bin=uds_native_bin,
+                    native_root=uds_native_root,
+                    profile_dir=empty_profile,
+                    aimee_home=aimee_home,
+                    smoothllm=True,
+                    endpoint=ep,
+                )
+                self.assertTrue(uds_res["ok"], uds_res)
+                self.assertTrue(uds_res["connected"])
+                self.assertEqual(uds_res["transport"], "unix")
+                uds_cfg = json.loads((uds_native_root / "config.json").read_text(encoding="utf-8"))
+                self.assertEqual(uds_cfg["endpoint"], f"unix:{sock_path}")
+
+                # inspect_embedded_extras reports direct UDS connection and multicall symlink
+                fake_prefix = root / "fake-prefix"
+                (fake_prefix / "bin").mkdir(parents=True)
+                emb_bin = fake_prefix / "bin" / "aimee-embedded"
+                emb_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                emb_bin.chmod(0o755)
+                (fake_prefix / "bin" / "aimee").symlink_to("aimee-embedded")
+                insp = MOD.inspect_embedded_extras(
+                    prefix=fake_prefix,
+                    aimee_home=aimee_home,
+                    native_root=uds_native_root,
+                    native_bin_arg=str(uds_native_bin),
+                )
+                self.assertTrue(insp["thin_client"]["embedded_binary_installed"])
+                self.assertTrue(insp["thin_client"]["embedded_multicall"])
+                self.assertEqual(insp["thin_client"]["local_transport"], f"unix:{sock_path}")
+                self.assertTrue(insp["aimee_native"]["connected"])
+                self.assertEqual(insp["aimee_native"]["transport"], "unix")
+                self.assertEqual(insp["aimee_native"]["endpoint"], f"unix:{sock_path}")
+
                 # SmoothLLM mode does NOT write standalone /etc/default/aimee-native
                 smooth_env = root / "should-not-exist.env"
                 nres_smooth = MOD.configure_aimee_native(
                     native_bin=native_bin,
                     native_root=native_root,
                     profile_dir=profile_dir,
+                    aimee_home=aimee_home,
                     native_env_file=smooth_env,
                     smoothllm=True,
                     endpoint=ep,
