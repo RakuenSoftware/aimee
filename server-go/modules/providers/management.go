@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -53,8 +54,8 @@ func (m *Manager) Handle(inv ring.ModuleInvocation, body []byte) ([]byte, ring.M
 	if json.Unmarshal(body, &req) != nil || req.Operation == "" {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), inv.Remaining(30*time.Second))
-	defer cancel()
+	ctx, release := busclient.InvocationContext(context.Background(), inv.Remaining(30*time.Second), 25*time.Millisecond, inv.Cancelled)
+	defer release()
 	reply, err := m.Manage(ctx, req)
 	if err != nil {
 		reply = object{"status": "error", "message": err.Error(), "kind": errorKind(err)}

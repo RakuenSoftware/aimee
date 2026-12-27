@@ -27,10 +27,9 @@ const (
 // publish on. Announcements are coalesced per kind: a consumer re-reads what it
 // needs, so it needs to know that something changed, not how many times.
 type Announcer struct {
-	mu        sync.Mutex
-	publisher ring.Publisher
-	pending   map[uint32]string
-	wake      chan struct{}
+	mu      sync.Mutex
+	pending map[uint32]string
+	wake    chan struct{}
 }
 
 func NewAnnouncer() *Announcer {
@@ -53,9 +52,6 @@ func (a *Announcer) Announce(kind uint32, op string) {
 // from the runtime's Started hook. An announcement made before the slot was
 // attached is published now; a consumer also reconciles when it attaches.
 func (a *Announcer) Start(ctx context.Context, publisher ring.Publisher) {
-	a.mu.Lock()
-	a.publisher = publisher
-	a.mu.Unlock()
 	go func() {
 		for {
 			select {

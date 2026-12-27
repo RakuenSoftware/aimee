@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
-const incrementalCatalogPath = "issues?state=all&filter=all&sort=updated&direction=asc&per_page=100"
+const (
+	incrementalCatalogPath = "issues?state=all&filter=all&sort=updated&direction=asc&per_page=100"
+	maxCatalogCacheRepos   = 64
+	catalogCheckpointPages = 10
+)
 
 type rejectedPullEntry struct {
 	number    int
@@ -59,6 +63,18 @@ func (cc *CatalogCache) commit(repo string, watermark time.Time, rejected map[in
 	defer cc.mu.Unlock()
 	if cc.repos == nil {
 		cc.repos = make(map[string]*repoCatalogState)
+	}
+	if _, exists := cc.repos[repo]; !exists && len(cc.repos) >= maxCatalogCacheRepos {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, st := range cc.repos {
+			if oldestKey == "" || st.watermark.Before(oldestTime) {
+				oldestKey, oldestTime = k, st.watermark
+			}
+		}
+		if oldestKey != "" {
+			delete(cc.repos, oldestKey)
+		}
 	}
 	copied := make(map[int]*rejectedPullEntry, len(rejected))
 	for k, v := range rejected {
@@ -166,10 +182,12 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 	}
 
 	var (
-		failures    []error
-		pages       []*catalogPage
-		nextCommit  int
-		prefixClean = true
+		failures         []error
+		pages            []*catalogPage
+		nextCommit       int
+		prefixClean      = true
+		pagesSinceCommit int
+		dirtyCheckpoint  bool
 	)
 	limit := make(chan struct{}, 8)
 
@@ -190,7 +208,13 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 		}
 		if pg.maxUpdated.After(watermark) {
 			watermark = pg.maxUpdated
-			c.Cache.commit(c.Repository, watermark, merged)
+			dirtyCheckpoint = true
+			pagesSinceCommit++
+			if pagesSinceCommit >= catalogCheckpointPages {
+				c.Cache.commit(c.Repository, watermark, merged)
+				pagesSinceCommit = 0
+				dirtyCheckpoint = false
+			}
 		}
 	}
 
@@ -216,6 +240,10 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			<-pages[nextCommit].done
 			applyPage(pages[nextCommit])
 			nextCommit++
+		}
+		if dirtyCheckpoint {
+			c.Cache.commit(c.Repository, watermark, merged)
+			dirtyCheckpoint = false
 		}
 		judged := make(chan error, len(failures))
 		for _, err := range failures {

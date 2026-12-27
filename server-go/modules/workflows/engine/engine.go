@@ -316,26 +316,28 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 	// the durable reservation is consumed only by reconciliation plus a lifecycle
 	// transition (or an explicit tree park), never by this invocation's defer.
 	retainBudget = true
+	commitCtx, cancelCommit := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancelCommit()
 	// Unmeasured spend is charged at the authorization the invocation was granted.
 	// Committing the reported zero would let a missing audit row silently spend
 	// the whole tree budget.
 	if step.CostUnknown && budget.Amount > step.CostUSD {
 		step.CostUSD = budget.Amount
 	}
-	allowed, budgetErr := e.db.ReconcileWorkflowBudget(context.WithoutCancel(ctx), item.ID, owner, step.CostUSD)
+	allowed, budgetErr := e.db.ReconcileWorkflowBudget(commitCtx, item.ID, owner, step.CostUSD)
 	if budgetErr != nil {
 		return out, budgetErr
 	}
 	if budget.MaxUSD > 0 {
 		if step.CostUSD > budget.Amount {
-			if err := e.db.ParkBudgetTree(context.WithoutCancel(ctx), budget.RootID, item.ID, step.CostUSD); err != nil {
+			if err := e.db.ParkBudgetTree(commitCtx, budget.RootID, item.ID, step.CostUSD); err != nil {
 				return out, err
 			}
 			out.Parked, out.PauseReason = true, "budget_cap"
 			return out, nil
 		}
 		if !allowed {
-			if err := e.db.ParkBudgetTree(context.WithoutCancel(ctx), budget.RootID, item.ID, step.CostUSD); err != nil {
+			if err := e.db.ParkBudgetTree(commitCtx, budget.RootID, item.ID, step.CostUSD); err != nil {
 				return out, err
 			}
 			out.Parked, out.PauseReason = true, "budget_cap"
@@ -388,14 +390,14 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 			next = node.OnPass
 		}
 		if next == "" {
-			if err := e.db.Finish(ctx, item.ID, node.ID, "accepted", step.Detail,
+			if err := e.db.Finish(commitCtx, item.ID, node.ID, "accepted", step.Detail,
 				step.ContentHash, step.CostUSD); err != nil {
 				return out, err
 			}
 			out.Terminal, out.State = true, "accepted"
 			return out, nil
 		}
-		if err := e.db.Move(ctx, item.ID, node.ID, next, "advance", step.Detail,
+		if err := e.db.Move(commitCtx, item.ID, node.ID, next, "advance", step.Detail,
 			step.ContentHash, step.CostUSD); err != nil {
 			return out, err
 		}
@@ -405,7 +407,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 	case StepAccepted:
 		// Nothing left to do — complete the item as an accepted no-op, skipping any
 		// remaining stages (no empty artifact to review, PR, or merge).
-		if err := e.db.Finish(ctx, item.ID, node.ID, "accepted", step.Detail,
+		if err := e.db.Finish(commitCtx, item.ID, node.ID, "accepted", step.Detail,
 			step.ContentHash, step.CostUSD); err != nil {
 			return out, err
 		}
@@ -418,7 +420,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 				errors.New("changes requires an on_fail edge"), step.CostUSD)
 		}
 		if node.Block != "gate.roundtable" && node.Block != "review" {
-			parked, err := e.db.RecordRetry(ctx, item.ID, node.ID, node.OnFail, step.Detail, maxIterations(node), step.CostUSD)
+			parked, err := e.db.RecordRetry(commitCtx, item.ID, node.ID, node.OnFail, step.Detail, maxIterations(node), step.CostUSD)
 			if err != nil {
 				return out, err
 			}
@@ -445,7 +447,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 		if err != nil {
 			return out, e.parkAfterSpend(ctx, item, "feedback_encode_failed", err, step.CostUSD)
 		}
-		transition, err := e.db.RecordRequestedChanges(ctx, item.ID, node.ID, node.OnFail,
+		transition, err := e.db.RecordRequestedChanges(commitCtx, item.ID, node.ID, node.OnFail,
 			reviewed.Hash, wfe.Hash(encoded),
 			convergencePayload(node.ID, unresolvedBlockers(step.Feedback), step.Feedback,
 				paramString(node, "blocker_convergence", "observe")),
@@ -472,14 +474,14 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 		// The delegate has already run and its spend is reconciled; a cancelled
 		// park loses the transition and strands the reservation in 'actual',
 		// which the next replay can only park as replay_unrecoverable.
-		if err := e.db.ParkWithDetail(context.WithoutCancel(ctx), item.ID, node.ID, reason, detail, step.CostUSD); err != nil {
+		if err := e.db.ParkWithDetail(commitCtx, item.ID, node.ID, reason, detail, step.CostUSD); err != nil {
 			return out, err
 		}
 		out.Parked, out.PauseReason = true, reason
 		return out, nil
 
 	case StepFailed:
-		if err := e.db.Finish(ctx, item.ID, node.ID, "rejected", step.Detail,
+		if err := e.db.Finish(commitCtx, item.ID, node.ID, "rejected", step.Detail,
 			step.ContentHash, step.CostUSD); err != nil {
 			return out, err
 		}
@@ -500,7 +502,9 @@ func (e *Engine) parkAfterSpend(ctx context.Context, item workflowstore.WorkItem
 	if cause != nil {
 		detail += ": " + safeDiagnostic(cause.Error())
 	}
-	if err := e.db.ParkWithDetail(context.WithoutCancel(ctx), item.ID, item.Stage, reason, detail, costUSD); err != nil {
+	parkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := e.db.ParkWithDetail(parkCtx, item.ID, item.Stage, reason, detail, costUSD); err != nil {
 		return fmt.Errorf("%s: %v; park failed: %w", reason, cause, err)
 	}
 	return nil

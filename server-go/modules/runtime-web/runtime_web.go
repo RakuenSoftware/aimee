@@ -29,15 +29,7 @@ func decodeRequest(request []byte) (string, bool) {
 		return "", false
 	}
 	wireLen := binary.LittleEndian.Uint32(request[8:12])
-	if wireLen > kindMax {
-		return "", false
-	}
-	kindLen := int(wireLen)
-	slot := request[requestKindOff:]
-	if !modulewire.NonzeroText(slot[:kindLen]) || !modulewire.ZeroPadding(slot[kindLen:]) {
-		return "", false
-	}
-	return string(slot[:kindLen]), true
+	return modulewire.DecodeFixedText(request[requestKindOff:], wireLen, kindMax)
 }
 
 // Handle maps one server-classified RPC fault kind onto runtime-web's HTTP status.

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -150,8 +151,8 @@ func (f Family) Handler(db DB) ring.ModuleHandler {
 		if timeout <= 0 {
 			return nil, ring.ModuleStatusCancelled
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
+		ctx, release := busclient.InvocationContext(context.Background(), timeout, 25*time.Millisecond, invocation.Cancelled)
+		defer release()
 
 		status, reply, err := f.run(ctx, db, spec, fields)
 		if invocation.Cancelled() {

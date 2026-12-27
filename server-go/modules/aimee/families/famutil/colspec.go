@@ -78,22 +78,26 @@ func newRowScanner(cols []Col) rowScanner {
 		}
 	}
 	if nText > 0 {
-		rs.texts = make([]string, len(cols))
+		rs.texts = make([]string, nText)
 	}
 	if nInt > 0 {
-		rs.ints = make([]int64, len(cols))
+		rs.ints = make([]int64, nInt)
 	}
 	if nFloat > 0 {
-		rs.floats = make([]float64, len(cols))
+		rs.floats = make([]float64, nFloat)
 	}
+	var ti, ii, fi int
 	for i, c := range cols {
 		switch c.Kind {
 		case KInt:
-			rs.dest[i] = &rs.ints[i]
+			rs.dest[i] = &rs.ints[ii]
+			ii++
 		case KFloat:
-			rs.dest[i] = &rs.floats[i]
+			rs.dest[i] = &rs.floats[fi]
+			fi++
 		default:
-			rs.dest[i] = &rs.texts[i]
+			rs.dest[i] = &rs.texts[ti]
+			ti++
 		}
 	}
 	return rs
@@ -103,14 +107,18 @@ func (rs *rowScanner) appendRow(cells []string, scan func(...any) error) ([]stri
 	if err := scan(rs.dest...); err != nil {
 		return nil, err
 	}
-	for i, c := range rs.cols {
+	var ti, ii, fi int
+	for _, c := range rs.cols {
 		switch c.Kind {
 		case KInt:
-			cells = append(cells, store.I64toa(rs.ints[i]))
+			cells = append(cells, store.I64toa(rs.ints[ii]))
+			ii++
 		case KFloat:
-			cells = append(cells, store.Ftoa(rs.floats[i]))
+			cells = append(cells, store.Ftoa(rs.floats[fi]))
+			fi++
 		default:
-			cells = append(cells, rs.texts[i])
+			cells = append(cells, rs.texts[ti])
+			ti++
 		}
 	}
 	return cells, nil

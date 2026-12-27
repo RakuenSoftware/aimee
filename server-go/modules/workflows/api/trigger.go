@@ -23,7 +23,10 @@ import (
 // trigger.watch-dir starts. It is safe to call on every scheduler tick: filing
 // uses immutable git identities and DB1 deduplication.
 func (s *Server) ScanTriggers(ctx context.Context) {
-	for _, request := range s.triggerRequests() {
+	requests := s.triggerRequests()
+	active := make(map[string]struct{}, len(requests))
+	for _, request := range requests {
+		active[triggerKey(request)] = struct{}{}
 		if request.Error != "" {
 			continue
 		}
@@ -32,6 +35,17 @@ func (s *Server) ScanTriggers(ctx context.Context) {
 			slog.Error("scan workflow trigger", "workspace", request.Workspace, "workflow", request.Pipeline, "error", err)
 		} else {
 			s.setTriggerError(request, "")
+		}
+	}
+	s.pruneTriggerErrors(active)
+}
+
+func (s *Server) pruneTriggerErrors(active map[string]struct{}) {
+	s.triggerErrorsMu.Lock()
+	defer s.triggerErrorsMu.Unlock()
+	for key := range s.triggerErrors {
+		if _, keep := active[key]; !keep {
+			delete(s.triggerErrors, key)
 		}
 	}
 }

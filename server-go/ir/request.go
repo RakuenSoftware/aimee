@@ -418,3 +418,22 @@ func validRequestJSONShape(raw json.RawMessage) bool {
 	}
 	return true
 }
+
+// UserInputText concatenates every text block from user messages in r.
+func (r *Request) UserInputText() string {
+	if r == nil {
+		return ""
+	}
+	var out strings.Builder
+	for _, message := range r.Messages {
+		if message.Role != "user" {
+			continue
+		}
+		for _, block := range message.Blocks {
+			if block.Type == "text" && block.Text != nil {
+				out.WriteString(*block.Text)
+			}
+		}
+	}
+	return out.String()
+}

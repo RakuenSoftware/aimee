@@ -88,6 +88,13 @@ func kbBaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(os.Getenv("AIMEE_KB_API_URL")), "/")
 }
 
+var authModeHTTPClient = &http.Client{
+	Timeout: 3 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 func fetchKBAuthMode(ctx context.Context) (string, error) {
 	base := kbBaseURL()
 	if base == "" {
@@ -100,7 +107,7 @@ func fetchKBAuthMode(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := authModeHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
