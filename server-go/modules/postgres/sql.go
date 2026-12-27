@@ -32,7 +32,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -265,6 +264,48 @@ func NewSQLHandler() ring.ModuleHandler {
 		migrationPoolFn: MigrationPool}).handle
 }
 
+// invocationContext bridges an atomic bus cancellation predicate into a
+// timeout context without importing module-runtime/busclient so standalone
+// exported postgres repositories stay self-contained.
+func invocationContext(parent context.Context, timeout time.Duration, cancelled func() bool) (context.Context, func()) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	if cancelled == nil {
+		return ctx, cancel
+	}
+	if cancelled() {
+		cancel()
+		return ctx, cancel
+	}
+	var (
+		mu      sync.Mutex
+		stopped bool
+		timer   *time.Timer
+	)
+	var poll func()
+	poll = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped || ctx.Err() != nil {
+			return
+		}
+		if cancelled() {
+			cancel()
+			return
+		}
+		timer.Reset(25 * time.Millisecond)
+	}
+	mu.Lock()
+	timer = time.AfterFunc(25*time.Millisecond, poll)
+	mu.Unlock()
+	return ctx, func() {
+		mu.Lock()
+		stopped = true
+		timer.Stop()
+		mu.Unlock()
+		cancel()
+	}
+}
+
 func (h *sqlHandler) handle(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.ModuleStatus) {
 	return h.handleContext(context.Background(), invocation, frame)
 }
@@ -314,7 +355,7 @@ func (h *sqlHandler) handleContext(parent context.Context, invocation ring.Modul
 		return refuse(statusFailed, "", "the request's deadline passed before the "+
 			"store could run it"), ring.ModuleStatusOK
 	}
-	ctx, cancel := busclient.InvocationContext(parent, deadline, 25*time.Millisecond, invocation.Cancelled)
+	ctx, cancel := invocationContext(parent, deadline, invocation.Cancelled)
 	defer cancel()
 
 	switch op {
