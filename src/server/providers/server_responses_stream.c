@@ -323,6 +323,8 @@ typedef struct
    sse_parser_t parser;
    char event[128];
    char last_event[128];
+   char fail_reason[128];
+   size_t fail_frame_len;
    char *data;
    size_t data_len, data_cap;
    char *raw;
@@ -438,7 +440,22 @@ static int chat_flush_event(chat_transport_t *transport)
    cJSON *frame = aimee_ir_json_parse_frame(transport->data, transport->data_len);
    int rc = 0;
    if (!frame)
+   {
       rc = -1;
+      if (!transport->fail_reason[0])
+      {
+         const char *end = NULL;
+         cJSON *raw = cJSON_ParseWithLengthOpts(transport->data, transport->data_len, &end, 0);
+         const char *why = "parse_syntax";
+         if (raw)
+         {
+            why = !aimee_ir_json_unique(raw) ? "parse_dup_keys" : "parse_utf8_or_ctrl";
+            cJSON_Delete(raw);
+         }
+         snprintf(transport->fail_reason, sizeof transport->fail_reason, "%s", why);
+         transport->fail_frame_len = transport->data_len;
+      }
+   }
    else if (transport->wire == AIMEE_WIRE_ANTHROPIC)
    {
       const char *ev = transport->event[0]
@@ -458,6 +475,12 @@ static int chat_flush_event(chat_transport_t *transport)
    {
       rc = aimee_responses_stream_feed(transport->rst, transport->event, frame,
                                        chat_responses_delta, transport);
+      if (rc && !transport->fail_reason[0])
+      {
+         snprintf(transport->fail_reason, sizeof transport->fail_reason, "feed:%s",
+                  aimee_responses_stream_fail_reason(transport->rst));
+         transport->fail_frame_len = transport->data_len;
+      }
       const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(frame, "type"));
       const char *ev = transport->event[0] ? transport->event : type;
       if (!rc && ev && (!strcmp(ev, "response.completed") || !strcmp(ev, "response.incomplete")))
@@ -495,7 +518,12 @@ static int chat_line(const char *text, size_t length, void *context)
          transport->saw_sse = 1;
          size_t offset = length > 6 && text[6] == ' ' ? 7 : 6;
          if (length - offset >= sizeof transport->event || transport->event[0])
+         {
+            if (!transport->fail_reason[0])
+               snprintf(transport->fail_reason, sizeof transport->fail_reason, "%s",
+                        transport->event[0] ? "dup_event_header" : "event_too_long");
             return -1;
+         }
          memcpy(transport->event, text + offset, length - offset);
          transport->event[length - offset] = 0;
       }
@@ -503,8 +531,14 @@ static int chat_line(const char *text, size_t length, void *context)
       {
          transport->saw_sse = 1;
          size_t offset = length > 5 && text[5] == ' ' ? 6 : 5;
-         return sse_data_append(&transport->data, &transport->data_len, &transport->data_cap,
-                                text + offset, length - offset);
+         if (sse_data_append(&transport->data, &transport->data_len, &transport->data_cap,
+                             text + offset, length - offset))
+         {
+            if (!transport->fail_reason[0])
+               snprintf(transport->fail_reason, sizeof transport->fail_reason, "data_append");
+            return -1;
+         }
+         return 0;
       }
       return 0;
    }
@@ -701,13 +735,19 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
           (transport.failed || transport.parser.buf_len || transport.data_len ||
            transport.event[0] || aimee_responses_stream_take(transport.rst, response)))
       {
+         const char *reason = transport.fail_reason[0]   ? transport.fail_reason
+                              : transport.parser.buf_len ? "eof_partial_line"
+                              : transport.data_len       ? "eof_unflushed_data"
+                              : transport.event[0]       ? "eof_dangling_event"
+                                                         : "take_incomplete";
          aimee_log(LOG_WARN, "chat_stream",
                    "responses stream degraded to -1: provider=%s model=%s bytes=%zu saw_sse=%d "
-                   "failed=%d buf_len=%zu data_len=%zu event=%s role_sent=%d",
+                   "failed=%d buf_len=%zu data_len=%zu event=%s role_sent=%d reason=%s "
+                   "frame_len=%zu",
                    provider ? provider : "?", model ? model : "?", transport.bytes,
                    transport.saw_sse, transport.failed, transport.parser.buf_len,
                    transport.data_len, transport.event[0] ? transport.event : transport.last_event,
-                   stream->role_sent);
+                   stream->role_sent, reason, transport.fail_frame_len);
          status = -1;
       }
    }

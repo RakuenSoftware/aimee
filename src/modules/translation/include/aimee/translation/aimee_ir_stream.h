@@ -55,6 +55,8 @@ void aimee_responses_stream_free(aimee_responses_stream_t *stream);
 int aimee_responses_stream_feed(aimee_responses_stream_t *stream, const char *event,
                                 const struct cJSON *payload, aimee_ir_delta_sink_fn sink,
                                 void *context);
+/* Non-content diagnostic tag naming the first structural refusal reason, or "none". */
+const char *aimee_responses_stream_fail_reason(const aimee_responses_stream_t *stream);
 /* Available only after an admitted terminal snapshot. No TURN_STOP is emitted:
  * the host must commit this full snapshot/history before publishing completion.
  * EOF without a terminal event, failure and any conflicting emitted prefix refuse.

@@ -305,11 +305,110 @@ static void empty_reasoning_before_live_tool_call(void)
    aimee_ir_response_builder_free(&observed);
 }
 
+/* In-progress output_item.added snapshots may carry placeholder payload fields
+ * that evolve by output_item.done; immutable identity fields must still agree. */
+static void added_to_done_payload_evolution(void)
+{
+   aimee_ir_response_builder_free(&observed);
+   aimee_responses_stream_t *stream = aimee_responses_stream_new();
+   assert(stream);
+   int count = 0;
+   assert(!event(stream, "response.created",
+                 "{\"type\":\"response.created\",\"response\":{\"id\":\"r_evo\","
+                 "\"status\":\"in_progress\"}}",
+                 &count));
+   assert(!event(stream, "response.output_item.added",
+                 "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{"
+                 "\"id\":\"rs_0\",\"type\":\"reasoning\",\"encrypted_content\":\"init\","
+                 "\"summary\":[{\"type\":\"summary_text\",\"text\":\"\"}],"
+                 "\"content\":[{\"type\":\"reasoning_text\",\"text\":\"\"}]}}",
+                 &count));
+   assert(!event(stream, "response.output_item.done",
+                 "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{"
+                 "\"id\":\"rs_0\",\"type\":\"reasoning\",\"encrypted_content\":\"final_cipher\","
+                 "\"summary\":[{\"type\":\"summary_text\",\"text\":\"thought\"}],"
+                 "\"content\":[{\"type\":\"reasoning_text\",\"text\":\"raw\"}]}}",
+                 &count));
+   assert(!event(stream, "response.output_item.added",
+                 "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{"
+                 "\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\","
+                 "\"name\":\"read\",\"arguments\":\"{}\"}}",
+                 &count));
+   assert(!event(stream, "response.output_item.done",
+                 "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{"
+                 "\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\","
+                 "\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"a.c\\\"}\"}}",
+                 &count));
+   assert(!event(stream, "response.completed",
+                 "{\"type\":\"response.completed\",\"response\":{\"id\":\"r_evo\","
+                 "\"status\":\"completed\",\"output\":[{\"id\":\"rs_0\",\"type\":\"reasoning\","
+                 "\"encrypted_content\":\"final_cipher\",\"summary\":[{\"type\":\"summary_text\","
+                 "\"text\":\"thought\"}]},{\"id\":\"fc_1\",\"type\":\"function_call\","
+                 "\"call_id\":\"call_1\",\"name\":\"read\","
+                 "\"arguments\":\"{\\\"path\\\":\\\"a.c\\\"}\"}],\"usage\":{\"input_tokens\":5,"
+                 "\"output_tokens\":3}}}",
+                 &count));
+   aimee_response_t final = {0};
+   assert(!aimee_responses_stream_take(stream, &final));
+   assert(final.n_content == 2);
+   assert(!strcmp(final.content[0].thinking_encrypted_content, "final_cipher"));
+   assert(!strcmp(final.content[0].text, "thought"));
+   assert(!strcmp(final.content[1].tool_name, "read"));
+   aimee_response_free(&final);
+   aimee_responses_stream_free(stream);
+
+   /* Immutable identity conflict between added and done still fails with diagnostic tag. */
+   aimee_ir_response_builder_free(&observed);
+   stream = aimee_responses_stream_new();
+   assert(stream);
+   count = 0;
+   assert(!event(stream, "response.output_item.added",
+                 "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{"
+                 "\"id\":\"fc_bad\",\"type\":\"function_call\",\"call_id\":\"c1\","
+                 "\"name\":\"read\"}}",
+                 &count));
+   assert(event(stream, "response.output_item.done",
+                "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{"
+                "\"id\":\"fc_bad\",\"type\":\"function_call\",\"call_id\":\"c1\","
+                "\"name\":\"write\",\"arguments\":\"{}\"}}",
+                &count) < 0);
+   assert(!strcmp(aimee_responses_stream_fail_reason(stream), "done_disagree:name"));
+   aimee_responses_stream_free(stream);
+
+   /* Message arriving only via output_item.done (without output_item.added or output_index). */
+   aimee_ir_response_builder_free(&observed);
+   stream = aimee_responses_stream_new();
+   assert(stream);
+   count = 0;
+   assert(!event(stream, "response.created",
+                 "{\"type\":\"response.created\",\"response\":{\"id\":\"r_msg\","
+                 "\"status\":\"in_progress\"}}",
+                 &count));
+   assert(!event(stream, "response.output_item.done",
+                 "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"m_only\","
+                 "\"type\":\"message\",\"role\":\"assistant\","
+                 "\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"}]}}",
+                 &count));
+   assert(!event(stream, "response.completed",
+                 "{\"type\":\"response.completed\",\"response\":{\"id\":\"r_msg\","
+                 "\"status\":\"completed\",\"output\":[{\"id\":\"m_only\",\"type\":\"message\","
+                 "\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\","
+                 "\"text\":\"hi\"}]}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}",
+                 &count));
+   assert(!aimee_responses_stream_take(stream, &final));
+   assert(final.n_content == 1 && !strcmp(final.content[0].text, "hi") &&
+          final.content[0].message_group == 1);
+   aimee_response_free(&final);
+   aimee_responses_stream_free(stream);
+   aimee_ir_response_builder_free(&observed);
+}
+
 int main(void)
 {
    buffered_alias_admission();
    buffered_live_parity();
    empty_reasoning_before_live_tool_call();
+   added_to_done_payload_evolution();
    initial_usage_observation();
    refusal_projection();
    int count;

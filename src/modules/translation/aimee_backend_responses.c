@@ -541,7 +541,26 @@ struct aimee_responses_stream
    size_t bytes;
    int failed, terminal, taken, groups;
    int message_groups[AIMEE_IR_MAX_BLOCKS];
+   char fail_reason[96];
 };
+
+static void stream_fail(aimee_responses_stream_t *stream, const char *reason)
+{
+   if (stream && !stream->fail_reason[0] && reason)
+      snprintf(stream->fail_reason, sizeof stream->fail_reason, "%s", reason);
+}
+
+static void stream_fail_key(aimee_responses_stream_t *stream, const char *prefix, const char *key)
+{
+   if (stream && !stream->fail_reason[0] && prefix)
+      snprintf(stream->fail_reason, sizeof stream->fail_reason, "%s:%s", prefix,
+               key && *key ? key : "?");
+}
+
+const char *aimee_responses_stream_fail_reason(const aimee_responses_stream_t *stream)
+{
+   return (stream && stream->fail_reason[0]) ? stream->fail_reason : "none";
+}
 
 static const char *string(const cJSON *object, const char *key)
 {
@@ -1179,15 +1198,10 @@ static int live_delta(aimee_responses_stream_t *stream, const char *event, const
        sink, context);
 }
 
-/* Completed item snapshots and the terminal snapshot can omit repeated values,
- * but two supplied semantic values cannot disagree. The shared buffered decoder
- * fills omissions only after this streaming consistency check. */
-static int item_agrees(const cJSON *left, const cJSON *right)
+static int item_keys_agree(const cJSON *left, const cJSON *right, const char *const *keys,
+                           size_t count, const char **mismatch)
 {
-   const char *keys[] = {"id",      "type",      "role",      "call_id",
-                         "name",    "namespace", "arguments", "encrypted_content",
-                         "summary", "content"};
-   for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+   for (size_t i = 0; i < count; i++)
    {
       const cJSON *a = cJSON_GetObjectItemCaseSensitive(left, keys[i]);
       const cJSON *b = cJSON_GetObjectItemCaseSensitive(right, keys[i]);
@@ -1198,17 +1212,45 @@ static int item_agrees(const cJSON *left, const cJSON *right)
       if (!cJSON_Compare(a, b, 1))
       {
          if (strcmp(keys[i], "arguments") || !cJSON_IsString(a) || !cJSON_IsString(b))
+         {
+            if (mismatch)
+               *mismatch = keys[i];
             return 0;
+         }
          cJSON *aa = aimee_ir_json_parse_frame(a->valuestring, strlen(a->valuestring));
          cJSON *bb = aimee_ir_json_parse_frame(b->valuestring, strlen(b->valuestring));
          int equal = cJSON_IsObject(aa) && cJSON_IsObject(bb) && cJSON_Compare(aa, bb, 1);
          cJSON_Delete(aa);
          cJSON_Delete(bb);
          if (!equal)
+         {
+            if (mismatch)
+               *mismatch = keys[i];
             return 0;
+         }
       }
    }
    return 1;
+}
+
+/* In-progress output_item.added snapshots may carry placeholder/partial payload
+ * fields (summary, content, arguments, encrypted_content) that evolve before
+ * output_item.done; only immutable item identity fields must agree. */
+static int item_identity_agrees(const cJSON *left, const cJSON *right, const char **mismatch)
+{
+   static const char *const keys[] = {"id", "type", "role", "call_id", "name", "namespace"};
+   return item_keys_agree(left, right, keys, sizeof keys / sizeof keys[0], mismatch);
+}
+
+/* Completed item snapshots and the terminal snapshot can omit repeated values,
+ * but two supplied semantic values cannot disagree. The shared buffered decoder
+ * fills omissions only after this streaming consistency check. */
+static int item_agrees(const cJSON *left, const cJSON *right, const char **mismatch)
+{
+   static const char *const keys[] = {"id",      "type",      "role",      "call_id",
+                                      "name",    "namespace", "arguments", "encrypted_content",
+                                      "summary", "content"};
+   return item_keys_agree(left, right, keys, sizeof keys / sizeof keys[0], mismatch);
 }
 
 static int native_done(aimee_responses_stream_t *stream, const cJSON *payload)
@@ -1217,34 +1259,50 @@ static int native_done(aimee_responses_stream_t *stream, const cJSON *payload)
    const cJSON *index = cJSON_GetObjectItemCaseSensitive(payload, "output_index");
    int position =
        index ? index_value(payload, "output_index") : cJSON_GetArraySize(stream->items_done);
-   if (!cJSON_IsObject(item) || position < 0 || position >= AIMEE_IR_MAX_BLOCKS)
+   if (!cJSON_IsObject(item))
+   {
+      stream_fail(stream, "done_item_not_object");
       return -1;
+   }
+   if (position < 0 || position >= AIMEE_IR_MAX_BLOCKS)
+   {
+      stream_fail(stream, "done_bad_pos");
+      return -1;
+   }
    while (cJSON_GetArraySize(stream->items_done) <= position)
    {
       cJSON *empty = cJSON_CreateNull();
       if (!empty || !cJSON_AddItemToArray(stream->items_done, empty))
       {
          cJSON_Delete(empty);
+         stream_fail(stream, "done_oom");
          return -1;
       }
    }
    const char *identity = string(item, "id");
-   if (identity)
+   if (identity && *identity)
    {
       const cJSON *done_item = NULL;
       cJSON_ArrayForEach(done_item, stream->items_done)
       {
          if (same(identity, string(done_item, "id")))
+         {
+            stream_fail(stream, "done_dup_id");
             return -1;
+         }
       }
    }
    const cJSON *previous = cJSON_GetArrayItem(stream->items_done, position);
    if (!cJSON_IsNull(previous))
+   {
+      stream_fail(stream, "done_dup_index");
       return -1;
+   }
    cJSON *copy = cJSON_Duplicate(item, 1);
    if (copy && cJSON_ReplaceItemInArray(stream->items_done, position, copy))
       return 0;
    cJSON_Delete(copy);
+   stream_fail(stream, "done_copy_oom");
    return -1;
 }
 
@@ -1257,9 +1315,20 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
    if (!event || !*event)
       event = type;
    if (!event)
+   {
+      stream_fail(stream, "missing_event");
       return sink ? -1 : 0;
-   if ((type && strcmp(type, event)) || !aimee_ir_json_unique(payload))
+   }
+   if (type && strcmp(type, event))
+   {
+      stream_fail(stream, "type_mismatch");
       return -1;
+   }
+   if (!aimee_ir_json_unique(payload))
+   {
+      stream_fail(stream, "dup_keys");
+      return -1;
+   }
    const cJSON *part = cJSON_GetObjectItemCaseSensitive(payload, "part");
    int refusal = !strcmp(event, "response.refusal.delta") ||
                  !strcmp(event, "response.refusal.done") ||
@@ -1270,8 +1339,16 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       if (!sink)
          return 0; /* Retain refusal diagnostics; never grant completion from contradictory text. */
    }
-   if (stream->terminal || response_identity(stream, payload))
+   if (stream->terminal)
+   {
+      stream_fail(stream, "post_terminal");
       return -1;
+   }
+   if (response_identity(stream, payload))
+   {
+      stream_fail(stream, "response_id");
+      return -1;
+   }
    if (sink)
    {
       /* Account the same bounded native JSON representation without retaining or
@@ -1282,7 +1359,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       if (size > RESPONSES_STREAM_BYTES || name > 127 ||
           stream->bytes > RESPONSES_STREAM_BYTES - size ||
           RESPONSES_STREAM_BYTES - stream->bytes - size < name + 32)
+      {
+         stream_fail(stream, "stream_bytes");
          return -1;
+      }
       stream->bytes += size + name + 16;
    }
    if (sink && !stream->builder.started)
@@ -1297,11 +1377,17 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                               "cached_tokens", &opening.usage_cache_read) ||
           aimee_ir_read_usage(cJSON_GetObjectItemCaseSensitive(usage, "output_tokens_details"),
                               "reasoning_tokens", &opening.usage_reasoning))
+      {
+         stream_fail(stream, "opening_meta");
          return -1;
+      }
       wire_unknown_delta_usage(&opening,
                                wire_usage_fields(usage, "input_tokens", "output_tokens") == 3);
       if (publish(stream, opening, sink, context))
+      {
+         stream_fail(stream, "opening_publish");
          return -1;
+      }
    }
    if (!strcmp(event, "response.output_item.added"))
    {
@@ -1311,13 +1397,22 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       if (index < 0 || stream->items[index] || (!string(item, "id") || !*string(item, "id")) ||
           !kind ||
           (strcmp(kind, "message") && strcmp(kind, "reasoning") && strcmp(kind, "function_call")))
+      {
+         stream_fail_key(stream, "added_invalid", kind);
          return -1;
+      }
       for (int i = 0; i < AIMEE_IR_MAX_BLOCKS; i++)
          if (stream->items[i] && same(string(stream->items[i], "id"), string(item, "id")))
+         {
+            stream_fail(stream, "added_dup_id");
             return -1;
+         }
       stream->items[index] = cJSON_Duplicate(item, 1);
       if (!stream->items[index])
+      {
+         stream_fail(stream, "added_oom");
          return -1;
+      }
       if (!strcmp(kind, "message"))
          stream->message_groups[index] = ++stream->groups;
       else if (sink)
@@ -1327,9 +1422,13 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
          {
             block.type = AIMEE_BLK_THINKING;
             block.thinking_id = (char *)string(item, "id");
-            block.thinking_encrypted_content = (char *)string(item, "encrypted_content");
+            /* Defer thinking_encrypted_content to done/reconcile so an initial
+             * placeholder on output_item.added never conflicts with final ciphertext. */
             if (slot(stream, index, -1, &block, sink, context) < 0)
+            {
+               stream_fail(stream, "added_slot_reasoning");
                return -1;
+            }
          }
          else if (!strcmp(kind, "function_call"))
          {
@@ -1342,7 +1441,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                block.tool_name = (char *)name;
                block.tool_namespace = (char *)string(item, "namespace");
                if (slot(stream, index, -1, &block, sink, context) < 0)
+               {
+                  stream_fail(stream, "added_slot_tool");
                   return -1;
+               }
             }
          }
       }
@@ -1352,17 +1454,37 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
         !strcmp(event, "response.output_text.done") ||
         !strcmp(event, "response.content_part.done")) &&
        response_text_observe(stream, event, payload))
+   {
+      stream_fail(stream, "text_observe");
       return -1;
+   }
    if (!strcmp(event, "response.output_text.delta") || !strcmp(event, "response.refusal.delta") ||
        !strcmp(event, "response.reasoning_summary_text.delta") ||
        !strcmp(event, "response.function_call_arguments.delta"))
-      return sink ? live_delta(stream, event, payload, sink, context) : 0;
+   {
+      int rc = sink ? live_delta(stream, event, payload, sink, context) : 0;
+      if (rc)
+         stream_fail(stream, "live_delta");
+      return rc;
+   }
    if (!strcmp(event, "response.output_item.done"))
    {
-      int index = index_value(payload, "output_index");
+      const cJSON *oi = cJSON_GetObjectItemCaseSensitive(payload, "output_index");
+      int index =
+          oi ? index_value(payload, "output_index") : cJSON_GetArraySize(stream->items_done);
       const cJSON *item = cJSON_GetObjectItemCaseSensitive(payload, "item");
-      if (sink && (index < 0 || (stream->items[index] && !item_agrees(stream->items[index], item))))
+      const char *mismatch = NULL;
+      if (sink && (index < 0 || index >= AIMEE_IR_MAX_BLOCKS))
+      {
+         stream_fail(stream, "done_bad_index");
          return -1;
+      }
+      if (sink && stream->items[index] &&
+          !item_identity_agrees(stream->items[index], item, &mismatch))
+      {
+         stream_fail_key(stream, "done_disagree", mismatch);
+         return -1;
+      }
       if (native_done(stream, payload))
          return -1;
       if (sink && cJSON_IsObject(item))
@@ -1375,7 +1497,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                                    .thinking_encrypted_content =
                                        (char *)string(item, "encrypted_content")};
             if (slot(stream, index, -1, &block, sink, context) < 0)
+            {
+               stream_fail(stream, "done_slot_reasoning");
                return -1;
+            }
          }
          else if (kind && !strcmp(kind, "function_call"))
          {
@@ -1388,11 +1513,16 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                                       .tool_name = (char *)name,
                                       .tool_namespace = (char *)string(item, "namespace")};
                if (slot(stream, index, -1, &block, sink, context) < 0)
+               {
+                  stream_fail(stream, "done_slot_tool");
                   return -1;
+               }
             }
          }
          else if (kind && !strcmp(kind, "message"))
          {
+            if (!stream->message_groups[index])
+               stream->message_groups[index] = ++stream->groups;
             const cJSON *content = cJSON_GetObjectItemCaseSensitive(item, "content");
             int parts = cJSON_IsArray(content) ? cJSON_GetArraySize(content) : 0;
             for (int p = 0; p < parts; p++)
@@ -1400,7 +1530,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                aimee_block_t block = {.type = AIMEE_BLK_TEXT,
                                       .message_group = stream->message_groups[index]};
                if (slot(stream, index, p, &block, sink, context) < 0)
+               {
+                  stream_fail(stream, "done_slot_message");
                   return -1;
+               }
             }
          }
       }
@@ -1420,13 +1553,20 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
              wire_usage_validate(cJSON_GetObjectItemCaseSensitive(response, "usage")) ||
              (status && strcmp(status, expected)) ||
              cJSON_GetArraySize(output) > AIMEE_IR_MAX_BLOCKS)
+         {
+            stream_fail(stream, "terminal_meta");
             return -1;
+         }
          const cJSON *done = stream->items_done ? stream->items_done->child : NULL;
          const cJSON *out_item = NULL;
          cJSON_ArrayForEach(out_item, output)
          {
-            if (done && cJSON_IsObject(done) && !item_agrees(done, out_item))
+            const char *mismatch = NULL;
+            if (done && cJSON_IsObject(done) && !item_agrees(done, out_item, &mismatch))
+            {
+               stream_fail_key(stream, "terminal_disagree", mismatch);
                return -1;
+            }
             if (done)
                done = done->next;
          }
@@ -1435,7 +1575,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                     : cJSON_IsObject(response) ? cJSON_Duplicate(response, 1)
                                                : NULL;
       if (!copy)
+      {
+         stream_fail(stream, "terminal_copy");
          return -1;
+      }
       if (error_event)
       {
          cJSON *failure = cJSON_Duplicate(payload, 1);
@@ -1443,6 +1586,7 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
          {
             cJSON_Delete(failure);
             cJSON_Delete(copy);
+            stream_fail(stream, "terminal_error_copy");
             return -1;
          }
       }
@@ -1453,6 +1597,7 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
                                                    : "completed"))
       {
          cJSON_Delete(copy);
+         stream_fail(stream, "terminal_status_oom");
          return -1;
       }
       cJSON_Delete(stream->terminal_object);
@@ -1462,10 +1607,27 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
       {
          cJSON *object = native_object(stream);
          char error[256];
-         if (!object || responses_backend_parse(object, &stream->final, error, sizeof error) ||
-             stream->final.error_message || aimee_ir_response_admit(&stream->final) ||
-             reconcile(stream, sink, context))
+         if (!object)
+         {
+            stream_fail(stream, "terminal_merge");
             return -1;
+         }
+         if (responses_backend_parse(object, &stream->final, error, sizeof error) ||
+             stream->final.error_message)
+         {
+            stream_fail(stream, "terminal_parse");
+            return -1;
+         }
+         if (aimee_ir_response_admit(&stream->final))
+         {
+            stream_fail(stream, "terminal_admit");
+            return -1;
+         }
+         if (reconcile(stream, sink, context))
+         {
+            stream_fail(stream, "reconcile");
+            return -1;
+         }
          stream->terminal = 1;
       }
    }
@@ -1482,7 +1644,10 @@ static int feed(aimee_responses_stream_t *stream, const char *event, const cJSON
             strcmp(event, "response.reasoning_summary_text.done") &&
             strcmp(event, "response.reasoning_text.delta") &&
             strcmp(event, "response.reasoning_text.done"))
+   {
+      stream_fail(stream, "unknown_event");
       return -1;
+   }
    return 0;
 }
 
