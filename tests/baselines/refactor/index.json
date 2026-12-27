@@ -15,7 +15,7 @@
         },
         {
           "path": "src/server/server_main.c",
-          "sha256": "05902df3fa2321024c0ad1744ef8eee8cda8b2ea1e81bf7f20a55023592ba055"
+          "sha256": "805da9e280156632b53b19375f80c89a29d5d8679751b73cbe15400cd354413f"
         }
       ]
     },
@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "3fec1c1bc0088f58b2e9bd30252937d95094abe7578d360d085c363af5356be8"
+          "sha256": "5de570552a2e3781aa337531f0a713a73ed97c35d4503fef3a74465f58146e47"
         }
       ]
     },
@@ -307,15 +307,15 @@
       "files": [
         {
           "path": "Dockerfile",
-          "sha256": "02feaf55d4ff18cd15fd938b116d083bf41db157916637b4fa0f312697eca8a6"
+          "sha256": "5056db9e069165461aeee7f392f1683063384139f2448a6cb4b457940f2033a6"
         },
         {
           "path": "Dockerfile.authority-bootstrap",
-          "sha256": "8cf7497c586577b6f86c0f8ce89267342f5301c499f066c58559fb77dae33a32"
+          "sha256": "42699c27e7aaf26181514e498fff29ec1fae217d9c2301b8a7bcf847b406d37b"
         },
         {
           "path": "Dockerfile.control-web",
-          "sha256": "297d3e6aa09dae0f3b72e00ed5e3de7db8c7023b9a338a2d5e1c142ba3d33fe7"
+          "sha256": "e922d032fe63f8ab787d2e251bee47a6477f51d7c2e263be849a6b37a0b10070"
         },
         {
           "path": "Dockerfile.embedder",
@@ -323,27 +323,19 @@
         },
         {
           "path": "Dockerfile.llm",
-          "sha256": "f4fd49e22c79d42ec4ff9556b6b0d6b8234e07656a743f43ddee1e8d612eb2bd"
-        },
-        {
-          "path": "Dockerfile.model",
-          "sha256": "530efe93341a4db591def4a4ebe6789e90f312253b777f253dfcc56fb2480326"
+          "sha256": "86a90cad44c05264931adf82a15f69b40b2c5473eb76ec0d4d37fd919371e0cb"
         },
         {
           "path": "Dockerfile.postgres",
-          "sha256": "78c8bd19e1d84e314a2eb1f98501fb14227c0a427d043999b4ce6bceb919d3ed"
-        },
-        {
-          "path": "Dockerfile.proxy",
-          "sha256": "d81696e4bcac4ce126ea95ecf3ba16985c391a557c9962403fd01103be6990cb"
+          "sha256": "5221e2cb726aa85e653f821eec78c5f4c22160b38ae2191490151bf6d806dfe0"
         },
         {
           "path": "Dockerfile.server",
-          "sha256": "02feaf55d4ff18cd15fd938b116d083bf41db157916637b4fa0f312697eca8a6"
+          "sha256": "5056db9e069165461aeee7f392f1683063384139f2448a6cb4b457940f2033a6"
         },
         {
           "path": "Dockerfile.status-authority",
-          "sha256": "9303cf480108a3af275ee1fba6982f43dd05f5560d5850aa23ef5baca5de4cd8"
+          "sha256": "b57e03525bf68ff7edc1f3b34f7be9ad3e71ff4aa4f258b7cb3882319faf27bc"
         },
         {
           "path": "editors/vscode/package-lock.json",
@@ -435,7 +427,7 @@
         },
         {
           "path": "src/headers/agent_runtime_messages.h",
-          "sha256": "7462929730e6418c3a460e2d39a3685bd4db65e939f2709a569ad348e881adcc"
+          "sha256": "97eaa6fe8e59c25f857c2b93d0072ba43115fa6857ed70235d47f70706ddde33"
         },
         {
           "path": "src/headers/agent_source_authority.h",
@@ -526,6 +518,10 @@
           "sha256": "913b5e9b4206d4a0b38631a5ef3cfb4b153236678ac920c33fd1fe499819af74"
         },
         {
+          "path": "src/headers/bare_username.h",
+          "sha256": "c7942440dfc5e861750728b5bd75349ff6b66f63ff4f2b0ab9e0c83c7ed18e34"
+        },
+        {
           "path": "src/headers/branch_ownership.h",
           "sha256": "1ac991ef38583f9e5cfecbff887cd9730cda4ed623d68fd39b501a0b0edb7486"
         },
@@ -536,6 +532,10 @@
         {
           "path": "src/headers/child_environment.h",
           "sha256": "c94240e87de49c85a3040121800313639d8f3c9db306c641e2baf794468d36ab"
+        },
+        {
+          "path": "src/headers/cjson_cleanse.h",
+          "sha256": "7b484db1241a7cbb931bdd3fbddbc4f30774e6fbe7a5b1b542579e14d04ccddb"
         },
         {
           "path": "src/headers/claude_headless.h",
@@ -571,7 +571,7 @@
         },
         {
           "path": "src/headers/cli_client.h",
-          "sha256": "4f6923d3ea366fd8e99d8e4da9c8b85974e4b1d3b404d7f5aaaaa58e7bdf3630"
+          "sha256": "36db619b0dfb6c465a38b574dacc186cd3f38a02059cf6019eab10346b9c8b57"
         },
         {
           "path": "src/headers/cli_code_audit.h",
@@ -647,7 +647,7 @@
         },
         {
           "path": "src/headers/cli_v1_routes.h",
-          "sha256": "7ae6f6f252200fd2b2bdee62cce344fe62e9c00d4e1d092c4f0863ae4ef2d667"
+          "sha256": "62eb58c1c1bde99e7090ef1c1f903d387e40e2747ce94967996fcbaeee819077"
         },
         {
           "path": "src/headers/cli_v1_routes_internal.h",
@@ -663,7 +663,7 @@
         },
         {
           "path": "src/headers/client_integrations.h",
-          "sha256": "0addc7b466c8a79024d464ba0278247e6394fca6ef325d1a761bd70518612680"
+          "sha256": "de456e32374d6ab915f0d2b9d3511a8e668af1282f566057f315c80b987d6312"
         },
         {
           "path": "src/headers/client_integrations_opencode.h",
@@ -675,11 +675,11 @@
         },
         {
           "path": "src/headers/cmd_agent_delegate_impl.h",
-          "sha256": "4911c09a4a3c3dce5289da46641c098d205099af9d47367e8e8203b03ee997a1"
+          "sha256": "0eb6dfda5122124fd2f9cad13e73caf5e482583cc8b711d1c8e97d7aed18b0c2"
         },
         {
           "path": "src/headers/cmd_describe_platform.h",
-          "sha256": "75d4057189ae8582f78cb0fc25ceaaadbb47f9af987ae582f6a57ac6d4f8642a"
+          "sha256": "17e1d90b14c9bfaf0e0b7f58e6a2da43f58eafcdc0f8ed982e32ee1ebbb88f39"
         },
         {
           "path": "src/headers/cmd_hooks_platform.h",
@@ -691,7 +691,7 @@
         },
         {
           "path": "src/headers/cmd_self_update.h",
-          "sha256": "eac941beb9c179d4c73ae0c2907acee46e4723739c6edaa165c58c9d93015d62"
+          "sha256": "3115c83c01198e72cf9e16e4609ca7ffc968545a3a1c1da86c2b3f7893c909be"
         },
         {
           "path": "src/headers/cmd_session_start_util.h",
@@ -751,7 +751,7 @@
         },
         {
           "path": "src/headers/commands.h",
-          "sha256": "4ee7e1914b02855ec9755fb3833f55b4f19a97e2f720e3c421f8a72898e83b10"
+          "sha256": "5c1c8e6a862e4c10fdb8373564d2a433801f1c15323a3e50f072374bacca6e21"
         },
         {
           "path": "src/headers/compute_pool.h",
@@ -771,7 +771,7 @@
         },
         {
           "path": "src/headers/config_client.h",
-          "sha256": "730505be0145ca1307eb7c5db65b3a63b19ee2daa7485bc70bbdd36b57ccf1a3"
+          "sha256": "f91af4c57cd3402ccc3f19fdac8e47c842a19154e92e094fbfcb6734b8924281"
         },
         {
           "path": "src/headers/config_database.h",
@@ -780,10 +780,6 @@
         {
           "path": "src/headers/config_embedder_dims.h",
           "sha256": "418a21c29c9d20fd67c6517e0ef7f2ba68de8b49f0a74a91abc9a11e4e056bdb"
-        },
-        {
-          "path": "src/headers/config_sections.h",
-          "sha256": "71213e1d8ddf3ba19ecd88ee10cb083809a162b935e25815f3563a8823399b19"
         },
         {
           "path": "src/headers/context_discover.h",
@@ -799,7 +795,7 @@
         },
         {
           "path": "src/headers/dashboard.h",
-          "sha256": "71d9636d9c59386e54de229b31cac157da690aa81abec922c8b961ac1c5d12cb"
+          "sha256": "cd499e28560c6408e8f77bf6a7f34e6339b23fea47437a418de6558329df3373"
         },
         {
           "path": "src/headers/db1_optional.h",
@@ -831,7 +827,7 @@
         },
         {
           "path": "src/headers/dstr.h",
-          "sha256": "2bba2426f339a687442f65edba92a0e55439b253c1f5ae939983980219d73e77"
+          "sha256": "ee3cbb752ec3ea40136e8c96c784a101e8b24a5d6b7314f6c78e6b0f21624a6d"
         },
         {
           "path": "src/headers/edit_anchored.h",
@@ -887,7 +883,7 @@
         },
         {
           "path": "src/headers/gemini_host_bridge.h",
-          "sha256": "b513364d8ee2ceee700c88f84f490ed2a9cc3bb0dcded40a4f74e1e70f103652"
+          "sha256": "a4366da18aaba53d82449237fbf0d62a15b1a6ed69ceec61da656ca31bc62c91"
         },
         {
           "path": "src/headers/gw_stage_completion.h",
@@ -951,7 +947,7 @@
         },
         {
           "path": "src/headers/kb.h",
-          "sha256": "c1f3a7304e40bee19e9cdcb942bdbc8de86d08f49b3f304285d4a4dc22016988"
+          "sha256": "3d7c6be8842baf1f462943d5c3a79ff91823ae2c27cd42056617c239a50682ab"
         },
         {
           "path": "src/headers/kb_auth_oidc.h",
@@ -960,6 +956,10 @@
         {
           "path": "src/headers/kb_background.h",
           "sha256": "a59425e361375f898fa5d47ee2539580cd5ef4d6a68de80065fa8a6927ac704c"
+        },
+        {
+          "path": "src/headers/kb_bandit.h",
+          "sha256": "2431a27f66f5844ba1c5be45c29c0c5272249d56d3023f65aeb6171240bafec5"
         },
         {
           "path": "src/headers/kb_blob_reconcile.h",
@@ -1110,6 +1110,10 @@
           "sha256": "0f199cfd9bf7e11da92b4ecf6cf1d3ac130954a7bed97982d0cf6e90e92c24a8"
         },
         {
+          "path": "src/headers/kb_mdl.h",
+          "sha256": "03c7d5ebd71637259d3290de2e705342a5be64d5c006a6f62b3f3e2b168226e0"
+        },
+        {
           "path": "src/headers/kb_metrics_listener.h",
           "sha256": "74deda1970485290d7de2528bac705ecb54629dbd2d428d1e7fb90e17a4cda38"
         },
@@ -1254,6 +1258,10 @@
           "sha256": "34e5c3bfc3b4d156d0c6643d3895441bf3cc2579b9726aebbeb78e0da5595cbf"
         },
         {
+          "path": "src/headers/mcp_reply.h",
+          "sha256": "873acad40e17e5aecf759e362120ce0d7bd26528098b4437f5d05bd616c9af1a"
+        },
+        {
           "path": "src/headers/memory.h",
           "sha256": "277288eb26167acf14a1761713d30e4da0a2f7e5141e99a029c5fad59318f211"
         },
@@ -1302,6 +1310,10 @@
           "sha256": "264714fb1aa4bf7dc5641d44d6586f2597ee606e80405f9988e652e881437429"
         },
         {
+          "path": "src/headers/mono_time.h",
+          "sha256": "e5cfe9de8aa56876f7909eead008e58044151c9f132c4c7e7bae38b788760268"
+        },
+        {
           "path": "src/headers/msg_session_key.h",
           "sha256": "0205c0db86314deff5c5e7b59698bb5b37dd31a10412935c310d95e2908e2a76"
         },
@@ -1347,7 +1359,7 @@
         },
         {
           "path": "src/headers/persona.h",
-          "sha256": "3710f49e991419a0c345a2ba7863b177a63b3eab355500f72b1050f1bedb4d81"
+          "sha256": "946bad4705fa32ec1c75b0e2179fa43994173129e6e1b47a289c3f90ffb69da9"
         },
         {
           "path": "src/headers/pki.h",
@@ -1366,16 +1378,12 @@
           "sha256": "de3b3871e5fef29d4f6713dcd24a9dd0f179d681a7b0946e64cccab04d31bbac"
         },
         {
-          "path": "src/headers/platform_net.h",
-          "sha256": "6b20e405d472cac68b5462ee20df4079c2cf0abb948f52d79dfaf34c7fb8d86a"
-        },
-        {
           "path": "src/headers/platform_path.h",
           "sha256": "ad3eaadc0f8a43bd443b78131d1c19a83875f4cef21d30ddd068b746aefba9cf"
         },
         {
           "path": "src/headers/platform_process.h",
-          "sha256": "ffb4751bcff8d2070c0f3b81f3515ae90ca302e4cbf9b57fe6be27434eeff532"
+          "sha256": "ff5ea6774520ab0f0183fa5646239df46d7cbc24adc8ce247afb17dd2d52ec8d"
         },
         {
           "path": "src/headers/platform_random.h",
@@ -1514,6 +1522,10 @@
           "sha256": "ed357f64d9f6abd7d18c8138a9d3331765529a66d1e68af56379bbb7b6724bd9"
         },
         {
+          "path": "src/headers/server_cron.h",
+          "sha256": "0f6e0187dff7c00efcdd7dbc90e59da1998489b99ffbad9f6d2c21ee56970efe"
+        },
+        {
           "path": "src/headers/server_delegate_input.h",
           "sha256": "76c7ceaf0feb9f52766a90dd6e51c2c94837433899ff7dc0892bc500e5ebf100"
         },
@@ -1539,7 +1551,7 @@
         },
         {
           "path": "src/headers/server_http_internal.h",
-          "sha256": "9a671fa3ffdd1ec56f30e213c410d16e70963266d194b80e467d1d167d8f5c02"
+          "sha256": "3ee31bb7b8ff4a4d9eb524fdf77e4be718cc56eb31c6dd282ebfeb20c176f133"
         },
         {
           "path": "src/headers/server_identity_token.h",
@@ -1607,7 +1619,7 @@
         },
         {
           "path": "src/headers/server_model_execution.h",
-          "sha256": "8bf94453801d4c008279957ccf6852f524b26f287e19e1f64eba37bc3816e2f6"
+          "sha256": "2f7a61e6524a831a8e9754a58a0278d527b853d036e2a46aed1e1908e9034809"
         },
         {
           "path": "src/headers/server_native_cache.h",
@@ -1706,6 +1718,10 @@
           "sha256": "1a9d4beaa2139574fc9f2c8d84cf758129a1d48fc2c4ae2282ef899462974fba"
         },
         {
+          "path": "src/headers/server_trigger.h",
+          "sha256": "d64d9ce4ac58d8ba9642c5a1d3b956a320db6eb3896d9dc7435cb0ba15bf2957"
+        },
+        {
           "path": "src/headers/server_unknown_effect_policy.h",
           "sha256": "c781b68ba76a899a1486dc21446a1971df567e67a296e4c2a786185190f62983"
         },
@@ -1747,7 +1763,7 @@
         },
         {
           "path": "src/headers/shutdown_forensics.h",
-          "sha256": "15520f62ff76f485017940fb9357687a7f5e5e4af0cad37d9fccdf95424d1664"
+          "sha256": "eb0e87d3db521fb627fbc42609434fbb6ab9b77ec8d0b3aad030dfda9a9ef9d1"
         },
         {
           "path": "src/headers/sketch.h",
@@ -1768,6 +1784,10 @@
         {
           "path": "src/headers/td_search_render.h",
           "sha256": "ee1b336ad7c5b05b9fe15133d3178920657b7d25c6bb0f69934c326ddde4f4ce"
+        },
+        {
+          "path": "src/headers/tls_buf.h",
+          "sha256": "6a0deb5caef4da51fede3febf531325e1afd008fe8c4838a1ceaf944d392dc75"
         },
         {
           "path": "src/headers/token_tracker.h",
@@ -1792,6 +1812,10 @@
         {
           "path": "src/headers/trajectory.h",
           "sha256": "fc5040ea358b3b92d642c744caf3eda4e2794d2fbd299602d98337b818b67e1b"
+        },
+        {
+          "path": "src/headers/trigger_scheduler.h",
+          "sha256": "c1043d08b373692100ecfd33d4279f89e9bf866a6f2387df74bd33e716101d19"
         },
         {
           "path": "src/headers/turn_registry.h",
@@ -1834,6 +1858,10 @@
           "sha256": "7ca481c1b95363789251a3b64ea1f074405decf073088d0a4d435a447a7718dd"
         },
         {
+          "path": "src/headers/wire_endian.h",
+          "sha256": "77986ee3ad484263201517d37261e596a7d5fd7ff08be72b9f47eae5286bad6e"
+        },
+        {
           "path": "src/headers/wire_fence.h",
           "sha256": "7a4b394ae2fee4c0327f35b22a462e274025e1add235890ab10808eba9ea1a8c"
         },
@@ -1848,6 +1876,10 @@
         {
           "path": "src/headers/workspace_scan_indexed.h",
           "sha256": "c2e6f5d2569625cbb32473a3948e487f11e72c53f7147760c82d5cedd99a5c11"
+        },
+        {
+          "path": "src/headers/worktree_gc.h",
+          "sha256": "59b5bb45142585e7480eb24e59bd1ef900402fbc8818fcc2bb2ec7fd82d138e7"
         },
         {
           "path": "src/headers/worktree_scope.h",
@@ -2151,7 +2183,7 @@
         },
         {
           "path": "src/modules/translation/include/aimee/translation/aimee_ir_stream.h",
-          "sha256": "68fb98510d758f5da169e8987e2274e30cd84f5af02813b79ce0e865fd6f025a"
+          "sha256": "4a05abcffe45d1ad958da8561062877dd577b47eff15ab604bf8f6e6b804f895"
         },
         {
           "path": "src/modules/translation/include/aimee/translation/codec_stdio.h",
@@ -2188,7 +2220,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "ad3658118e9fba6b31721b4f17cfdc9adc834ea20c208a2d67f152cf9b667580",
+      "sha256": "1d360482450278d0e9fc9a6a3724ef6ebdb65cc920c28a7b0b6dcbb134652958",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {
