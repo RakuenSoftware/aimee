@@ -200,7 +200,6 @@ KB_CONTAINER_FILES = frozenset(
         "deploy/container/kb-role-runtime.sh",
         "deploy/container/optional-modules-lib.sh",
         "deploy/container/module-supervisor.sh",
-        "deploy/container/aimee-kb-db-export.sh",
     )
 )
 
@@ -297,7 +296,7 @@ def consumers(path: str) -> frozenset[str]:
         return SERVER
     if path.startswith("src/server/"):
         return SERVER
-    if path == "src/gen_openapi_server.py":
+    if path == "src/gen_openapi_server.py" or path == "src/gen_help_data.py":
         return SERVER
     if path == "src/gen_openapi.py":
         return KB

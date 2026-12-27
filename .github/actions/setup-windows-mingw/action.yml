@@ -1,0 +1,60 @@
+name: Set up MinGW-w64 (Windows)
+description: Locate or install MSYS2/MinGW-w64 gcc, make, and OpenSSL headers and export GITHUB_PATH + OPENSSL_ROOT_DIR.
+runs:
+  using: composite
+  steps:
+    - name: Set up MinGW-w64
+      shell: pwsh
+      run: |
+        # Require a complete compiler/make pair, prefer the runner's MSYS2 toolchain,
+        # and install the matching OpenSSL package before falling back to Chocolatey.
+        function Find-MingwBin {
+          foreach ($candidate in @("C:\msys64\ucrt64\bin", "C:\msys64\mingw64\bin")) {
+            if ((Test-Path "$candidate\gcc.exe") -and
+                (Test-Path "$candidate\mingw32-make.exe")) { return $candidate }
+          }
+          $g = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\mingw","C:\ProgramData\mingw64" `
+                 -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue |
+               Where-Object { $_.FullName -match 'mingw64' } | Select-Object -First 1
+          if ($g) {
+            $candidate = Split-Path $g.FullName
+            if (Test-Path "$candidate\mingw32-make.exe") { return $candidate }
+          }
+          return $null
+        }
+        $bin = Find-MingwBin
+        $pacman = "C:\msys64\usr\bin\pacman.exe"
+        if (-not $bin -and (Test-Path $pacman)) {
+          for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
+            & $pacman -Sy --noconfirm --needed `
+              mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make `
+              mingw-w64-ucrt-x86_64-openssl
+            if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
+            $bin = Find-MingwBin
+          }
+        }
+        if (-not $bin) {
+          for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
+            choco install mingw -y --no-progress
+            if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
+            $bin = Find-MingwBin
+          }
+        }
+        if (-not $bin) { Write-Error "MinGW gcc.exe and mingw32-make.exe not found"; exit 1 }
+        $prefix = Split-Path $bin
+        if (-not (Test-Path "$prefix\include\openssl\evp.h") -and (Test-Path $pacman)) {
+          $opensslPackage = if ($bin -like "*\ucrt64\*") {
+            "mingw-w64-ucrt-x86_64-openssl"
+          } else {
+            "mingw-w64-x86_64-openssl"
+          }
+          & $pacman -Sy --noconfirm --needed $opensslPackage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        if (-not (Test-Path "$prefix\include\openssl\evp.h")) {
+          Write-Error "MinGW OpenSSL headers not found after install"; exit 1
+        }
+        Write-Host "Using MinGW at $bin"
+        & "$bin\gcc.exe" --version
+        echo "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        echo "OPENSSL_ROOT_DIR=$($prefix -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append

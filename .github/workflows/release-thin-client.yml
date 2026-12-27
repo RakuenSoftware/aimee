@@ -38,7 +38,7 @@ jobs:
       matrix:
         include:
           # Linux: authoritative make build. x86_64 + arm64 native runners.
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             kind: linux
             asset: aimee-linux-x86_64
           - os: ubuntu-24.04-arm
@@ -108,38 +108,7 @@ jobs:
       # the green macos-build CI job uses.
       - name: Build universal OpenSSL crypto (macOS)
         if: matrix.kind == 'macos'
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/openssl-3.6.3.tar.gz"
-          curl --fail --location --retry 3 \
-            --output "$archive" \
-            https://github.com/openssl/openssl/releases/download/openssl-3.6.3/openssl-3.6.3.tar.gz
-          echo "243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1  $archive" \
-            | shasum -a 256 --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          source_dir="$RUNNER_TEMP/openssl-3.6.3"
-          for arch in arm64 x86_64; do
-            build_dir="$RUNNER_TEMP/openssl-$arch"
-            prefix="$RUNNER_TEMP/openssl-$arch-install"
-            cp -R "$source_dir" "$build_dir"
-            cd "$build_dir"
-            if [ "$arch" = arm64 ]; then
-              target=darwin64-arm64-cc
-            else
-              target=darwin64-x86_64-cc
-            fi
-            ./Configure "$target" no-shared no-tests --prefix="$prefix"
-            make --jobs 3 build_libs
-            make install_dev
-          done
-          universal="$RUNNER_TEMP/openssl-universal"
-          mkdir -p "$universal/lib"
-          cp -R "$RUNNER_TEMP/openssl-arm64-install/include" "$universal/include"
-          lipo -create \
-            "$RUNNER_TEMP/openssl-arm64-install/lib/libcrypto.a" \
-            "$RUNNER_TEMP/openssl-x86_64-install/lib/libcrypto.a" \
-            -output "$universal/lib/libcrypto.a"
-          echo "OPENSSL_ROOT_DIR=$universal" >> "$GITHUB_ENV"
+        uses: ./.github/actions/setup-macos-openssl-universal
 
       - name: Build (macOS, CMake -- universal arm64+x86_64)
         if: matrix.kind == 'macos'
@@ -157,61 +126,7 @@ jobs:
       # --- Windows: CMake thin-client target via MinGW, lean profile ---
       - name: Set up MinGW-w64 (Windows)
         if: matrix.kind == 'windows'
-        shell: pwsh
-        run: |
-          # Match the green Windows CI setup: require a complete compiler/make
-          # pair, prefer the runner's MSYS2 toolchain, and install the matching
-          # OpenSSL package before falling back to Chocolatey.
-          function Find-MingwBin {
-            foreach ($candidate in @("C:\msys64\ucrt64\bin", "C:\msys64\mingw64\bin")) {
-              if ((Test-Path "$candidate\gcc.exe") -and
-                  (Test-Path "$candidate\mingw32-make.exe")) { return $candidate }
-            }
-            $g = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\mingw","C:\ProgramData\mingw64" `
-                   -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue |
-                 Where-Object { $_.FullName -match 'mingw64' } | Select-Object -First 1
-            if ($g) {
-              $candidate = Split-Path $g.FullName
-              if (Test-Path "$candidate\mingw32-make.exe") { return $candidate }
-            }
-            return $null
-          }
-          $bin = Find-MingwBin
-          $pacman = "C:\msys64\usr\bin\pacman.exe"
-          if (-not $bin -and (Test-Path $pacman)) {
-            for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
-              & $pacman -Sy --noconfirm --needed `
-                mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make `
-                mingw-w64-ucrt-x86_64-openssl
-              if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
-              $bin = Find-MingwBin
-            }
-          }
-          if (-not $bin) {
-            for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
-              choco install mingw -y --no-progress
-              if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
-              $bin = Find-MingwBin
-            }
-          }
-          if (-not $bin) { Write-Error "MinGW gcc.exe and mingw32-make.exe not found"; exit 1 }
-          $prefix = Split-Path $bin
-          if (-not (Test-Path "$prefix\include\openssl\evp.h") -and (Test-Path $pacman)) {
-            $opensslPackage = if ($bin -like "*\ucrt64\*") {
-              "mingw-w64-ucrt-x86_64-openssl"
-            } else {
-              "mingw-w64-x86_64-openssl"
-            }
-            & $pacman -Sy --noconfirm --needed $opensslPackage
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          if (-not (Test-Path "$prefix\include\openssl\evp.h")) {
-            Write-Error "MinGW OpenSSL headers not found after install"; exit 1
-          }
-          Write-Host "Using MinGW at $bin"
-          & "$bin\gcc.exe" --version
-          echo "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "OPENSSL_ROOT_DIR=$($prefix -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        uses: ./.github/actions/setup-windows-mingw
       - name: Build (Windows, CMake)
         if: matrix.kind == 'windows'
         run: |
@@ -236,7 +151,7 @@ jobs:
           node-version: '22'
       - name: Install pinned Codex for artifact compatibility
         if: matrix.kind == 'linux'
-        run: npm install --global @openai/codex@0.153.4
+        run: npm install --global @openai/codex@0.163.0
       - name: Gate Linux release artifact on the complete local proxy suite
         if: matrix.kind == 'linux'
         env:
@@ -253,7 +168,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       # Scope to the thin-client binaries only. When invoked via auto-release

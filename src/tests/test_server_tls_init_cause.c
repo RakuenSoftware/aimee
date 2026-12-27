@@ -11,10 +11,8 @@
  * this branch's own validation and cost real time before the db1 module was
  * identified as the actual missing piece.
  *
- * The live reproduction is staged by scripts/validation/fact-authority/
- * test-tls-failure-cause.sh, which SKIPS where the ramp completes without a db1
- * module. The mapping is deterministic, so it is pinned here instead of being
- * left to an environment that may or may not be able to fail.
+ * The mapping is deterministic, so it is pinned here instead of depending on
+ * an external live environment that may or may not be able to trigger the fault.
  */
 #include "server_tls.h"
 

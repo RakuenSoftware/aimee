@@ -1,0 +1,49 @@
+name: Build universal OpenSSL libcrypto (macOS)
+description: Build (or restore from cache) universal arm64+x86_64 static OpenSSL 3.6.3 libcrypto and export OPENSSL_ROOT_DIR.
+runs:
+  using: composite
+  steps:
+    - name: Cache universal OpenSSL crypto
+      id: openssl-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ${{ runner.temp }}/openssl-universal
+        key: openssl-universal-3.6.3-243a86649cf6f23e-${{ runner.os }}-${{ runner.arch }}
+    - name: Build universal OpenSSL crypto
+      if: steps.openssl-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/openssl-3.6.3.tar.gz"
+        curl --fail --location --retry 3 \
+          --output "$archive" \
+          https://github.com/openssl/openssl/releases/download/openssl-3.6.3/openssl-3.6.3.tar.gz
+        echo "243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1  $archive" \
+          | shasum -a 256 --check
+        tar -xzf "$archive" -C "$RUNNER_TEMP"
+        source_dir="$RUNNER_TEMP/openssl-3.6.3"
+        for arch in arm64 x86_64; do
+          build_dir="$RUNNER_TEMP/openssl-$arch"
+          prefix="$RUNNER_TEMP/openssl-$arch-install"
+          cp -R "$source_dir" "$build_dir"
+          cd "$build_dir"
+          if [ "$arch" = arm64 ]; then
+            target=darwin64-arm64-cc
+          else
+            target=darwin64-x86_64-cc
+          fi
+          ./Configure "$target" no-shared no-tests --prefix="$prefix"
+          make --jobs 3 build_libs
+          make install_dev
+        done
+        universal="$RUNNER_TEMP/openssl-universal"
+        mkdir -p "$universal/lib"
+        cp -R "$RUNNER_TEMP/openssl-arm64-install/include" "$universal/include"
+        lipo -create \
+          "$RUNNER_TEMP/openssl-arm64-install/lib/libcrypto.a" \
+          "$RUNNER_TEMP/openssl-x86_64-install/lib/libcrypto.a" \
+          -output "$universal/lib/libcrypto.a"
+    - name: Export OPENSSL_ROOT_DIR
+      shell: bash
+      run: |
+        echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl-universal" >> "$GITHUB_ENV"
