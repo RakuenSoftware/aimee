@@ -529,9 +529,22 @@ class EmbeddedHostStateSync(unittest.TestCase):
         (stale_db / 'IDENTITY').write_text('owner-uuid-6cda1726\n')
         (module.HOME / 'private-memory/server/state/native-db/vectors.redb').write_bytes(b'stale-vectors-v1')
 
+        saw_synced_home_before_prepare = []
+        orig_prepare = module.prepare
+
+        def checking_prepare(role, prefix, inputs, adopt):
+            saw_synced_home_before_prepare.append((
+                (adopt / 'state/native-db/vectors.redb').read_bytes(),
+                (adopt / 'state/erasure-authority/ledger.bin').read_bytes(),
+            ))
+            orig_prepare(role, prefix, inputs, adopt)
+
+        module.prepare = checking_prepare
         module.stale_reasons = lambda prefix, role: ['aimee-server differs']
         with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
             self.assertEqual(module.provision('server'), 'update')
+
+        self.assertEqual(saw_synced_home_before_prepare, [(b'live-vectors-v2', b'erasure-ledger')])
 
         # Prefix state kept live native-db + erasure-authority AND preserved new skeleton subdir
         self.assertEqual((module.ROOT / 'server/state/native-db/vectors.redb').read_bytes(), b'live-vectors-v2')

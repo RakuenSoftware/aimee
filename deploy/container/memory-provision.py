@@ -917,6 +917,11 @@ def provision(role: str, health: dict | None = None) -> str:
         if prefix.exists():
             shutil.rmtree(prefix)
     else:
+        if embedded and _any_state_has_files(prefix):
+            # Snapshot live bare-metal host state into <home>/private-memory/<role>/state
+            # before replacing the prefix so --adopt-source-owner and crash recovery both
+            # see the current native-db and erasure-authority state.
+            sync_embedded_host_state(prefix, installed)
         if retired.exists():
             shutil.rmtree(retired)
         if prefix.exists():
