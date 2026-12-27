@@ -197,7 +197,7 @@ const ChannelMessageRow = memo(function ChannelMessageRow({ message }: { message
   );
 });
 
-export function ChannelView({ channelName, messages, agents, onSend }: ChannelViewProps) {
+export const ChannelView = memo(function ChannelView({ channelName, messages, agents, onSend }: ChannelViewProps) {
   const [text, setText] = useState('');
   const [selectionStart, setSelectionStart] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -209,19 +209,16 @@ export function ChannelView({ channelName, messages, agents, onSend }: ChannelVi
   }, [messages]);
 
   const mention = findMentionQuery(text, selectionStart);
-  const mentionCandidates = mention
-    ? agents
-      .filter(agent => {
-        if (agent.state === 'offline') return false;
-        if (!mention.query) return true;
-        return agent.name.toLowerCase().startsWith(mention.query.toLowerCase());
-      })
-      .sort((a, b) => {
-        const stateRank = (value: string) => value === 'active' ? 0 : value === 'idle' ? 1 : 2;
-        return stateRank(a.state) - stateRank(b.state) || a.name.localeCompare(b.name);
-      })
-      .slice(0, 6)
-    : [];
+  const mentionQuery = mention ? mention.query : null;
+  const mentionCandidates = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    const stateRank = (value: string) => value === 'active' ? 0 : value === 'idle' ? 1 : 2;
+    return agents
+      .filter(agent => agent.state !== 'offline' && (!q || agent.name.toLowerCase().startsWith(q)))
+      .sort((a, b) => stateRank(a.state) - stateRank(b.state) || a.name.localeCompare(b.name))
+      .slice(0, 6);
+  }, [agents, mentionQuery]);
 
   useEffect(() => {
     setMentionIndex(0);
@@ -370,5 +367,5 @@ export function ChannelView({ channelName, messages, agents, onSend }: ChannelVi
       </div>
     </div>
   );
-}
+});
 

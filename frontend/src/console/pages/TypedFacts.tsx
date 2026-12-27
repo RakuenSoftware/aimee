@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api";
 
 /* Typed Facts page: the kb's typed-fact layer — its knobs, and the promotion
@@ -433,7 +434,7 @@ export default function TypedFacts() {
         provisional; recurrence raises review priority, while activation always remains an explicit
         operator governance decision.
       </p>
-      <p role="note">This page administers legacy SQL identities. Its rollback and erasure controls do not change native memory. <a href="/memory">Open memory administration</a> for native owner, ontology and correction requests.</p>
+      <p role="note">This page administers legacy SQL identities. Its rollback and erasure controls do not change native memory. <Link to="/memory">Open memory administration</Link> for native owner, ontology and correction requests.</p>
       {err && <p style={{ color: "var(--sg-danger-dark)", fontSize: 13 }}>{err}</p>}
       {notice && <p style={{ color: "var(--sg-success-dark)", fontSize: 13 }}>{notice}</p>}
 

@@ -89,8 +89,9 @@ export default function Projects() {
       if (!mountedRef.current || reqId !== projectsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'failed to list projects'); return; }
       const ps: string[] = d.projects || [];
-      setProjects(ps);
-      setDetails(d.details || []);
+      const nextDetails = d.details || [];
+      setProjects(prev => (prev.length === ps.length && prev.every((v, i) => v === ps[i]) ? prev : ps));
+      setDetails(prev => (JSON.stringify(prev) === JSON.stringify(nextDetails) ? prev : nextDetails));
       setSelected(s => (s && ps.includes(s) ? s : ps[0] || ''));
       return d;
     } catch {
@@ -110,7 +111,7 @@ export default function Projects() {
   useEffect(() => { loadProjects(); loadHosts(); }, [loadProjects, loadHosts]);
   useVisibilityInterval(() => {
     void loadProjects(false);
-  }, 5000, { refreshOnFocus: true });
+  }, connectOpen ? null : 5000, { refreshOnFocus: true });
 
   const ownerPreview = useMemo(() => parseOwnerOnly(url), [url]);
   const orgGroups = useMemo(() => groupProjectsByOrg(projects, details), [projects, details]);
@@ -124,6 +125,8 @@ export default function Projects() {
       });
       if (!r.ok) { const d = await r.json(); setErr(d.error || 'could not remove credential'); }
       else { await loadHosts(); }
+    } catch {
+      setErr('could not remove credential');
     } finally { setBusy(false); }
   }
 

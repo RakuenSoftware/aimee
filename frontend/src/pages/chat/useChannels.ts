@@ -66,11 +66,14 @@ export function useChannels(onSelectReset: () => void) {
 
   const createChannel = useCallback(async (name: string) => {
     try {
-      await apiFetch('/api/channels', {
+      const resp = await apiFetch('/api/channels', {
         method: 'POST',
         body: JSON.stringify({ name }),
       });
-      const d = await fetch('/api/channels').then(r => r.json()) as { channels?: ChannelInfo[] };
+      if (!resp.ok) return;
+      const listResp = await fetch('/api/channels');
+      if (!listResp.ok) return;
+      const d = await listResp.json() as { channels?: ChannelInfo[] };
       setChannels(d.channels ?? []);
       selectChannel(name);
     } catch { /* ignore */ }

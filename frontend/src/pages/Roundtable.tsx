@@ -185,15 +185,26 @@ export default function Roundtable() {
 
   const setGlobal = async (key: string, next: boolean) => {
     setGlobalsBusy(key);
-    const prev = globals[key];
-    setGlobals((g) => ({ ...g, [key]: next })); // optimistic
-    const { status: st } = await sendJSON("POST", "/api/config/set", { key, value: next });
-    setGlobalsBusy("");
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
-    } else {
-      setGlobals((g) => ({ ...g, [key]: prev }));
-      setStatus({ kind: "err", msg: `save failed (${st})` });
+    let prev: boolean | undefined;
+    setGlobals((g) => {
+      prev = g[key];
+      return { ...g, [key]: next };
+    }); // optimistic
+    try {
+      const { status: st } = await sendJSON("POST", "/api/config/set", { key, value: next });
+      if (!mountedRef.current) return;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
+      } else {
+        setGlobals((g) => ({ ...g, [key]: !!prev }));
+        setStatus({ kind: "err", msg: `save failed (${st})` });
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setGlobals((g) => ({ ...g, [key]: !!prev }));
+      setStatus({ kind: "err", msg: "save failed" });
+    } finally {
+      if (mountedRef.current) setGlobalsBusy("");
     }
   };
 
@@ -231,37 +242,53 @@ export default function Roundtable() {
     }
     const seats = form.seats.filter((s) => s.model.trim());
     const body = { ...form, seats };
-    const { status: st } = await sendJSON("PUT", `/api/roundtables/${encodeURIComponent(form.name)}`, body);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `preset “${form.name}” saved` });
-      refresh();
-      return true;
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/roundtables/${encodeURIComponent(form.name)}`, body);
+      if (!mountedRef.current) return false;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `preset “${form.name}” saved` });
+        refresh();
+        return true;
+      }
+      setStatus({ kind: "err", msg: `save failed (${st})` });
+      return false;
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "save failed" });
+      return false;
     }
-    setStatus({ kind: "err", msg: `save failed (${st})` });
-    return false;
   };
 
   const del = async () => {
     if (!sel) return;
     if (!window.confirm(`Delete roundtable preset “${sel}”?`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/roundtables/${encodeURIComponent(sel)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `preset “${sel}” deleted` });
-      setSel(null);
-      setForm(null);
-      refresh();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/roundtables/${encodeURIComponent(sel)}`);
+      if (!mountedRef.current) return;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `preset “${sel}” deleted` });
+        setSel(null);
+        setForm(null);
+        refresh();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   const makeActive = async () => {
     if (!form) return;
     // Persist first so activation mirrors the saved values, then activate.
     if (!(await save())) return;
-    const { status: st } = await sendJSON("POST", "/api/roundtables/active", { name: form.name });
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `“${form.name}” is now the active roundtable` });
-      refresh();
-    } else setStatus({ kind: "err", msg: `activate failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("POST", "/api/roundtables/active", { name: form.name });
+      if (!mountedRef.current) return;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `“${form.name}” is now the active roundtable` });
+        refresh();
+      } else setStatus({ kind: "err", msg: `activate failed (${st})` });
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "activate failed" });
+    }
   };
 
   // A datalist lets a seat pick a configured agent/persona while still allowing a

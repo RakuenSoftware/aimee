@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import TypedFacts from './TypedFacts';
 import { apiGet, apiSend } from '../api';
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 async function mount() {
-  render(<TypedFacts />);
+  render(<MemoryRouter><TypedFacts /></MemoryRouter>);
   return screen.findByLabelText('Commit ID');
 }
 function rollback() { return screen.getByRole('button', { name: 'rollback previewed changes' }) as HTMLButtonElement; }

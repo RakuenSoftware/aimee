@@ -105,22 +105,30 @@ export default function Personas() {
       principles: form.principles || "",
       brief: form.brief || "",
     };
-    const { status: st } = await sendJSON("PUT", `/api/chat/personas/${encodeURIComponent(name)}`, body);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `persona “${name}” saved` });
-      refreshPersonas();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/chat/personas/${encodeURIComponent(name)}`, body);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `persona “${name}” saved` });
+        refreshPersonas();
+      } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "save failed" });
+    }
   };
 
   const deletePersona = async () => {
     if (!form?.name) return;
     if (!window.confirm(`Delete persona “${form.name}”? (built-ins reset to default)`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/chat/personas/${encodeURIComponent(form.name)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `persona “${form.name}” deleted` });
-      setForm(null);
-      refreshPersonas();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/chat/personas/${encodeURIComponent(form.name)}`);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `persona “${form.name}” deleted` });
+        setForm(null);
+        refreshPersonas();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   useEffect(() => {

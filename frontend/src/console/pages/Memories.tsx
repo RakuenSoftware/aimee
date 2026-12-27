@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiGet, apiSend } from '../api';
 
 interface MemoryRow {
@@ -72,7 +73,7 @@ export default function Memories() {
         This page requires the legacy memory review owner and its row IDs. Native memory uses the separate administration page. Rejecting creates durable negative
         memory, keeps the row out of recall, and refuses automatic re-extraction until a human restores it.
       </p>
-      <p><a href="/memory">Open native memory administration</a></p>
+      <p><Link to="/memory">Open native memory administration</Link></p>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14 }}>
         <label>Show{' '}
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>

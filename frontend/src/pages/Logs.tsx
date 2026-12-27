@@ -88,6 +88,7 @@ export default function Logs() {
     fetchAbortRef.current = controller;
     const reqId = ++fetchReqRef.current;
     const setBusy = offset === 0 ? setLoading : setLoadingMore;
+    if (offset === 0) setLoadingMore(false);
     setBusy(true);
     try {
       const r = await fetch(`/api/audit?limit=${PAGE}&offset=${offset}`, { signal: controller.signal });

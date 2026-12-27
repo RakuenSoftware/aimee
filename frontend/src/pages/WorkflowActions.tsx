@@ -235,20 +235,31 @@ export default function WorkflowActions() {
   // once the item reaches a terminal state or the tab is backgrounded.
   const pollActiveSel = selId && (!detail || !isTerminal(detail.state)) ? selId : null;
   const selIdRef = useRef<string | null>(selId);
-  selIdRef.current = selId;
+  const pollInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    selIdRef.current = selId;
+  }, [selId]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   useVisibilityInterval(() => {
     const id = pollActiveSel;
-    if (!id) return;
+    if (!id || pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     void (async () => {
       try {
         const it = await getJSON<Item>(`/api/workflow/items/${encodeURIComponent(id)}`);
-        if (selIdRef.current !== id) return;
+        if (!mountedRef.current || selIdRef.current !== id) return;
         setDetail(it);
         setItems((prev) => prev.map((p) => (p.id === it.id ? it : p)));
         const d = await getJSON<{ events: WfEvent[]; next_after: number }>(
           `/api/workflow/items/${encodeURIComponent(id)}/events?after=${afterRef.current}&limit=200`,
         );
-        if (selIdRef.current !== id) return;
+        if (!mountedRef.current || selIdRef.current !== id) return;
         if (d.events && d.events.length) {
           // Idempotent append: keep only events past the last one we hold, so no
           // race (re-open, overlapping tick) can duplicate a row.
@@ -261,6 +272,8 @@ export default function WorkflowActions() {
         }
       } catch {
         /* transient; next tick retries */
+      } finally {
+        pollInFlightRef.current = false;
       }
     })();
   }, pollActiveSel ? POLL_MS : null);
@@ -269,15 +282,20 @@ export default function WorkflowActions() {
     async (decision: "approve" | "reject") => {
       if (!selId) return;
       setGateMsg("");
-      const { status: st, data } = await postJSON<{ error?: string }>(
-        `/api/workflow/items/${encodeURIComponent(selId)}/gate`,
-        { decision },
-      );
-      if (st >= 200 && st < 300) {
-        setGateMsg(decision === "approve" ? "Approved — resuming." : "Rejected.");
-        openProposal(selId); // refresh detail + events after the decision
-      } else {
-        setGateMsg(data.error || `failed (HTTP ${st})`);
+      try {
+        const { status: st, data } = await postJSON<{ error?: string }>(
+          `/api/workflow/items/${encodeURIComponent(selId)}/gate`,
+          { decision },
+        );
+        if (!mountedRef.current) return;
+        if (st >= 200 && st < 300) {
+          setGateMsg(decision === "approve" ? "Approved — resuming." : "Rejected.");
+          openProposal(selId); // refresh detail + events after the decision
+        } else {
+          setGateMsg(data.error || `failed (HTTP ${st})`);
+        }
+      } catch {
+        if (mountedRef.current) setGateMsg("gate decision failed");
       }
     },
     [selId, openProposal],

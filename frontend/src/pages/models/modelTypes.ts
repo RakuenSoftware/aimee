@@ -71,8 +71,14 @@ export const PROVIDERS = ["openai", "anthropic", "gemini", "mistral"];
 export const getJSON = <T,>(url: string): Promise<T> =>
   apiGetJsonOrThrow<T>(url, "Model service unavailable");
 
-export async function postArgs<T>(url: string, args: string[]): Promise<T> {
-  return (await apiPostJson<T>(url, { args })).data;
+export async function postArgs<T extends { error?: string }>(url: string, args: string[]): Promise<T> {
+  const { status, data } = await apiPostJson<T>(url, { args });
+  if (status < 200 || status >= 300) {
+    const msg = (data && typeof data === "object" && typeof data.error === "string" && data.error)
+      || `request failed (HTTP ${status})`;
+    return { ...(data && typeof data === "object" ? data : {}), error: msg } as T;
+  }
+  return data;
 }
 
 const btn: React.CSSProperties = {

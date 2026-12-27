@@ -1,3 +1,5 @@
+import { CURATOR_STAGE_HELP } from "./curatorStageHelp";
+
 /* Plain-English help for the Settings page. Keyed by the exact config key the
  * server's config_fields allowlist exposes. Descriptions are grounded in the
  * legacy_config_record field comments in src/headers/config.h — keep them in sync when a
@@ -157,33 +159,8 @@ export const FIELD_HELP: Record<string, string> = {
   "autonomy.max_resumes":
     "Max auto-resumes per run before the reaper is allowed to abandon it. Default 50. Bounds a genuinely-wedged run so auto-resume can't loop forever. 0 = never auto-resume.",
   // Knowledge curation — curator pipeline stage gates. Also read by the kb
-  // console's Pipeline page, which is where these stages are configured.
-  kb_curator_extract_docs_enabled:
-    "Curator: extract structured claims and entities from ingested documents (LLM). The entry stage for document knowledge; feeds claim indexing and contradiction detection.",
-  kb_curator_extract_code_enabled:
-    "Curator: extract code units (functions/types) from indexed source for the code knowledge graph (LLM).",
-  kb_curator_resolve_entities_enabled:
-    "Curator: resolve and deduplicate extracted entities into canonical records (LLM).",
-  kb_curator_index_narrative_enabled:
-    "Curator: embed narrative summaries into the vector store (CPU/index lane).",
-  kb_curator_index_claims_enabled:
-    "Curator: embed extracted claims into curator_claim_vectors — the prerequisite for contradiction detection (CPU/index lane).",
-  kb_curator_detect_contradictions_enabled:
-    "Curator: flag contradicting claims (same subject + attribute, different value) as 'contradicts' artifact links (CPU/index lane). Requires claim indexing to be on.",
-  kb_curator_index_code_unit_enabled:
-    "Curator: embed extracted code units into the vector store (CPU/index lane).",
-  kb_curator_link_artifacts_enabled:
-    "Curator: build relationship links between related artifacts (CPU/index lane).",
-  kb_curator_synthesize_enabled:
-    "Curator: synthesize per-topic summaries from clustered knowledge (LLM).",
-  kb_curator_promote_entity_enabled:
-    "Curator: promote well-supported entities to durable canonical status (LLM).",
-  kb_curator_projection_graph_enabled:
-    "Curator: publish the code projection graph (typed edges per changed project) and refresh cross-repo metadata (CPU/index lane).",
-  kb_curator_cross_repo_graph_enabled:
-    "Curator: keep cross-repo precision metadata (identities, routes, build deps, distinctiveness) fresh; also gates cross-repo dependency resolution. Refreshed alongside the projection graph.",
-  kb_evidence_embed_enabled:
-    "Curator: embed evidence spans backing each claim, for grounding and citation (CPU/index lane).",
+  // console's Pipeline page via curatorStageHelp.ts.
+  ...CURATOR_STAGE_HELP,
   // Providers & delegates
   guardrail_mode:
     "How aimee handles a risky tool call: 'approve' asks you first (default), 'prompt' warns but proceeds, 'deny' refuses it outright.",
