@@ -9,4 +9,6 @@ const char *cli_v1_route_for_method(const char *method, const char **verb_out);
 const char *cli_v1_pathid_route_for_method(const char *method, const char **verb_out,
                                            const char **suffix_out, const char **id_field_out);
 cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms);
+void cli_v1_set_embedded_uds(const char *sock_path);
+const char *cli_v1_get_embedded_uds(void);
 #endif

@@ -40,6 +40,7 @@ require_target_libraries() {
 
 require_target_libraries BINARY 0
 require_target_libraries SERVER 1
+require_target_libraries EMBEDDED 1
 require_target_libraries KB 1
 
 # OURO_RING_LIB may be defined/built once and consumed by a named set of
@@ -60,8 +61,13 @@ require_target_libraries KB 1
 # production objects rather than reimplementing them necessarily inherits what
 # those objects depend on -- that is the property that makes the rig worth
 # having.
+# $(EMBEDDED) (`aimee-embedded`) is the native Linux single-binary runtime that
+# embeds both aimee-server and the local thin client for same-box installs (such
+# as SmoothLLM). It hosts the same local module ring as $(SERVER) and is never
+# shipped as the remote thin client.
 RING_LIB_OWNERS='(variable)
 $(SERVER)
+$(EMBEDDED)
 $(KB)
 ../write-tier-enforce-live'
 

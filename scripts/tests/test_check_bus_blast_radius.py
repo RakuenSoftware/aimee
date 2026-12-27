@@ -20,6 +20,7 @@ class BusBlastRadiusTests(unittest.TestCase):
             "OURO_RING_LIB = provided-ring.a\n"
             "$(BINARY): $(CORE_CONNECTION_LIB)\n"
             "$(SERVER): $(CORE_CONNECTION_LIB) $(OURO_RING_LIB)\n"
+            "$(EMBEDDED): $(CORE_CONNECTION_LIB) $(OURO_RING_LIB)\n"
             "$(KB): $(CORE_CONNECTION_LIB) $(OURO_RING_LIB)\n"
             "../write-tier-enforce-live: $(CORE_CONNECTION_LIB) $(OURO_RING_LIB)\n")
         (root / "CMakeLists.txt").write_text("")

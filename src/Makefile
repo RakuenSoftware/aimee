@@ -20,6 +20,7 @@ NULLDEV = /dev/null
 RM      = rm -rf
 BINARY  = ../aimee
 SERVER  = ../aimee-server
+EMBEDDED = ../aimee-embedded
 CONFIG_MODULE = $(OBJDIR)/aimee-module-config
 # Statically-linked TCP<->UDS bridge that runs INSIDE a delegate sandbox container.
 FORWARDER = ../aimee-forwarder
@@ -884,7 +885,7 @@ endif
 
 # All source files for linting (excluding vendored cJSON)
 ALL_SRCS = $(sort $(patsubst $(OBJDIR)/%.o,%.c,$(OBS_BUS_RUNTIME_OBJ)) $(CORE_CODEC_SRCS) $(POSTGRES_CLIENT_SRCS) $(CORE_SRCS) $(DB1_SRCS) $(DB1_CLIENT_SRCS) $(DB1_INPUT_PLAN_CLIENT_SRCS) $(KB_STORE_PG_SRCS) $(KB_STORE_SRCS) $(KB_STORE_HOST_ADAPTER_SRCS) $(STATUS_AUTHORITY_SRCS) kb/management/kb_mgmt_token_authority_main.c kb/management/kb_mgmt_token_authority_daemon.c kb/management/kb_mgmt_token_authority_service.c kb/management/kb_mgmt_token_authority.c kb/management/kb_mgmt_token_public.c modules/kb/c/management_token_authority.c kb/management/kb_mgmt_status_provision_main.c kb/management/kb_mgmt_cli_common.c lib/tls_buf.c kb/management/kb_mgmt_offline_hardening.c kb/management/kb_mgmt_token_roots_provision_main.c kb/management/kb_mgmt_token_roots_provision.c modules/kb/c/management_token_roots.c kb/management/kb_mgmt_jwks_publish_main.c kb/management/kb_mgmt_jwks_publication.c modules/kb/c/management_jwks_publication.c $(MCP_GIT_SRCS) $(DATA_SRCS) $(AGENT_SRCS) \
-           $(CORE_CONNECTION_SRCS) $(CLI_SRCS) $(SERVER_SRCS) $(KB_SRCS) $(KB_SYNTHESIS_SRCS) $(PLATFORM_SRCS))
+           $(CORE_CONNECTION_SRCS) $(CLI_SRCS) $(SERVER_SRCS) embedded/embedded_main.c $(KB_SRCS) $(KB_SYNTHESIS_SRCS) $(PLATFORM_SRCS))
 LINT_SRCS = $(ALL_SRCS) kb/http/kb_http_resolver.c $(wildcard tests/test_*.c) $(wildcard tests/fuzz_*.c) $(wildcard tests/bench_*.c)
 
 # All object files for dependency tracking
@@ -908,9 +909,9 @@ else
 DEPS :=
 endif
 
-.PHONY: optional-tool-ownership-check refactor-baseline-check module-source-ownership-check go-package-ownership-check module-bus-boundary-check memory-c-boundary-check memory-bundle-check module-egress-check cleanup-ledger-check repository-lock-check postgres-provider-check all clean install inc-check forge-app-token-validation lint code-vector-graph-corpus-check line-check schema-sync-check memory-store-degradation-check config-schema-drift-check config-uninitialized-check charter-tables-check tier-deps-check module-boundary-check module-inventory-check background-skill-curator-absence-check guidance-tool-parity-check capability-ownership-check panel-contract-boundary-check published-compose-images-check dispatch-caps-check kb-v1-coverage-check kb-target-isolation-check kb-container-packaging-check deploy-env-consumed-check sidecar-clients-check docs-check docs-gen docs-gen-check api-conformance-check server-api-conformance-check v1-method-coverage-check cli-v1-routes-check manifest-emitter-linkage-check argspec-numeric-parity-check async-op-handlers-check v1-route-order-check cli-help-coverage-check kb-intelligence-surfaced-check proposal-links-check pending-audit-manifest-check proposal-reconcile-check dev-accept-check help-topics-check git-cred-centralized-check sanitizer-callsites-check lessons-isolation-check md-store-retired-check models-dev-snapshot-check test-tmpdir-check tests-are-run-check model-fallback-shadow-check p1-tenant-guard-check p1-rls-gate-check bus-blast-radius-check entrypoint-exit-report-check webchat-bootstrap-login-check deployed-image-check gen-sdks sdk-parity-check v1-ws-test format unit-tests configure-hooks-matrix-test go-unit-tests go-vulncheck verify-local integration-tests wizard-bootstrap-e2e v1-third-party-test v1-sdk-smoke init-migrate-service-test postgres-store-bootstrap-test server lean fuzz coverage static-analysis cppcheck clang-tidy bench bench-check bench-baseline memory-retrieval-eval-check learning-loop-evidence self-learning-efficacy virtual-context-eval-check virtual-context-inspect curator-eval curator-eval-check build-integrity build-variants check-linking retire-obsolete-binaries kb provider-seams-check provider-registration-check changeset-worm-seal-check worm-worker-boundary-check module-placement-check
+.PHONY: optional-tool-ownership-check refactor-baseline-check module-source-ownership-check go-package-ownership-check module-bus-boundary-check memory-c-boundary-check memory-bundle-check module-egress-check cleanup-ledger-check repository-lock-check postgres-provider-check all clean install inc-check forge-app-token-validation lint code-vector-graph-corpus-check line-check schema-sync-check memory-store-degradation-check config-schema-drift-check config-uninitialized-check charter-tables-check tier-deps-check module-boundary-check module-inventory-check background-skill-curator-absence-check guidance-tool-parity-check capability-ownership-check panel-contract-boundary-check published-compose-images-check dispatch-caps-check kb-v1-coverage-check kb-target-isolation-check kb-container-packaging-check deploy-env-consumed-check sidecar-clients-check docs-check docs-gen docs-gen-check api-conformance-check server-api-conformance-check v1-method-coverage-check cli-v1-routes-check manifest-emitter-linkage-check argspec-numeric-parity-check async-op-handlers-check v1-route-order-check cli-help-coverage-check kb-intelligence-surfaced-check proposal-links-check pending-audit-manifest-check proposal-reconcile-check dev-accept-check help-topics-check git-cred-centralized-check sanitizer-callsites-check lessons-isolation-check md-store-retired-check models-dev-snapshot-check test-tmpdir-check tests-are-run-check model-fallback-shadow-check p1-tenant-guard-check p1-rls-gate-check bus-blast-radius-check entrypoint-exit-report-check webchat-bootstrap-login-check deployed-image-check gen-sdks sdk-parity-check v1-ws-test format unit-tests configure-hooks-matrix-test go-unit-tests go-vulncheck verify-local integration-tests wizard-bootstrap-e2e v1-third-party-test v1-sdk-smoke init-migrate-service-test postgres-store-bootstrap-test server embedded lean fuzz coverage static-analysis cppcheck clang-tidy bench bench-check bench-baseline memory-retrieval-eval-check learning-loop-evidence self-learning-efficacy virtual-context-eval-check virtual-context-inspect curator-eval curator-eval-check build-integrity build-variants check-linking retire-obsolete-binaries kb provider-seams-check provider-registration-check changeset-worm-seal-check worm-worker-boundary-check module-placement-check
 
-all: retire-obsolete-binaries $(BINARY) $(ALL_RUNTIME_WEB) $(DELEGATE_EGRESS) $(SERVER) $(KB) $(KB_WORM) $(KB_RESOLVER) $(FORWARDER)
+all: retire-obsolete-binaries $(BINARY) $(ALL_RUNTIME_WEB) $(DELEGATE_EGRESS) $(SERVER) $(EMBEDDED) $(KB) $(KB_WORM) $(KB_RESOLVER) $(FORWARDER)
 
 # The forwarder is a standalone static binary (libc only, no aimee objects); it is
 # shipped in the aimee-server image and docker-cp'd into a delegate sandbox.
@@ -1077,6 +1078,8 @@ verify-local: all
 
 server: retire-obsolete-binaries $(SERVER) $(KB) $(KB_RESOLVER) $(FORWARDER)
 
+embedded: retire-obsolete-binaries $(EMBEDDED) $(THINCLIENT_LIBRARY) $(THINCLIENT_PC) $(ALL_RUNTIME_WEB)
+
 wizard-bootstrap-e2e: $(BINARY) $(SERVER)
 	@cd .. && ./scripts/test-wizard-first-user-bootstrap.sh
 
@@ -1120,9 +1123,9 @@ lean:
 # daemon system libraries are dynamically linked. Daemons link with -s, so the
 # only symbol table left is .dynsym: assert on IMPORTED (UND) library symbols
 # such as PQ*, never on internal definitions, which a stripped binary drops.
-check-linking: $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(KB)
+check-linking: $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(EMBEDDED) $(KB)
 	@fail=0; \
-	for bin in $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(KB); do \
+	for bin in $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(EMBEDDED) $(KB); do \
 		echo "check-linking: $$bin"; \
 		deps=$$(ldd "$$bin"); \
 		if [ "$$bin" = "$(BINARY)" ]; then \
@@ -1146,7 +1149,7 @@ check-linking: $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(KB)
 			continue; \
 		fi; \
 		case "$$bin" in \
-			*aimee-server*) \
+			*aimee-server*|*aimee-embedded*) \
 				if echo "$$deps" | grep -q libpq; then \
 					echo "  ERROR: PostgreSQL driver linked into native server"; \
 					fail=1; \
@@ -1176,7 +1179,7 @@ check-linking: $(BINARY) $(ALL_RUNTIME_WEB) $(SERVER) $(KB)
 		esac; \
 		for lib in libsqlite3 libssl libcrypto; do \
 			case "$$bin" in \
-				*aimee-server*) ;; \
+				*aimee-server*|*aimee-embedded*) ;; \
 				*) [ "$$lib" = "libssl" ] || [ "$$lib" = "libcrypto" ] && continue ;; \
 			esac; \
 			if echo "$$deps" | grep -q "$$lib"; then \
@@ -1384,7 +1387,29 @@ $(DELEGATE_EGRESS): $(DELEGATE_EGRESS_GO_SRCS)
 # synthesize a tcp: endpoint from a --server / AIMEE_SERVER_URL / remote.conf
 # target. --gc-sections drops the rest of aimee_client (the actual TCP/TLS
 # transport), so no extra net/tls/uds objects are needed here.
-$(SERVER): $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/cli/aimee_client.o $(TS_VENDOR_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
+SERVER_LINK_OBJS = $(DB1_INPUT_PLAN_CLIENT_OBJS) $(SERVER_OBJS) $(SERVER_KB_CLIENT_OBJS) $(AGENT_OBJS) $(SERVER_DATA_OBJS) $(SERVER_KB_STORE_OBJS) $(SERVER_KB_STORE_PG_OBJS) $(SERVER_CMD_OBJS) $(CORE_OBJS) $(DB1_OBJS) $(DB1_CLIENT_OBJS) $(PLATFORM_OBJS) $(MCP_GIT_OBJS) $(OBS_BUS_RUNTIME_OBJ) $(AUDIT_REPLAY_OBJ) $(OBJDIR)/cli/aimee_client.o $(TS_VENDOR_OBJS)
+
+$(SERVER): $(SERVER_LINK_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
+	$(AIMEE_RUNTIME_MUTATION_GUARD)
+	$(CC) -o $@ $^ $(L_SERVER)
+
+# Native Linux embedded single binary: embeds both aimee-server and the full thin
+# client (aimee) into one multicall executable (`aimee-embedded`) with direct
+# same-box local UDS transport (no HTTPS/mTLS needed on localhost).
+EMBEDDED_MAIN_OBJ = $(OBJDIR)/embedded/embedded_main.o
+EMBEDDED_SERVER_MAIN_OBJ = $(OBJDIR)/embedded/server_main_embedded.o
+EMBEDDED_CLI_MAIN_OBJ = $(OBJDIR)/embedded/cli_main_embedded.o
+EMBEDDED_CLI_EXTRA_OBJS = $(filter-out $(SERVER_LINK_OBJS) $(OBJDIR)/cli/cli_main.o $(OBJDIR)/modules/ir/%,$(CLI_OBJS))
+
+$(EMBEDDED_SERVER_MAIN_OBJ): server/server_main.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(C_FLAGS) -DAIMEE_EMBEDDED_SERVER -o $@ $<
+
+$(EMBEDDED_CLI_MAIN_OBJ): cli/cli_main.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CLIENT_C_FLAGS) -DAIMEE_EMBEDDED_CLI -o $@ $<
+
+$(EMBEDDED): $(filter-out $(OBJDIR)/server/server_main.o,$(SERVER_LINK_OBJS)) $(EMBEDDED_MAIN_OBJ) $(EMBEDDED_SERVER_MAIN_OBJ) $(EMBEDDED_CLI_MAIN_OBJ) $(EMBEDDED_CLI_EXTRA_OBJS) $(OURO_RING_LIB) $(CORE_CONNECTION_LIB)
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
 	$(CC) -o $@ $^ $(L_SERVER)
 

@@ -518,7 +518,11 @@ static int run_server(const char *socket_path, log_level_t log_level)
    return rc < 0 ? 1 : 0;
 }
 
+#ifdef AIMEE_EMBEDDED_SERVER
+int aimee_embedded_server_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
    if (argc == 2 && !strcmp(argv[1], "--module-model-codec"))
       return aimee_model_codec_stdio(stdin, stdout);

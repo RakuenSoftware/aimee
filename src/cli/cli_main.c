@@ -1833,7 +1833,11 @@ static int cli_index_watch(int argc, char **argv, int json_output)
 }
 #endif /* AIMEE_POSIX */
 
+#ifdef AIMEE_EMBEDDED_CLI
+int aimee_embedded_cli_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
    /* Ignore SIGPIPE so write() to a dead aimee-server socket returns EPIPE
     * instead of terminating the CLI mid-request. cli_client retries via

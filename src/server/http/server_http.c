@@ -64,6 +64,7 @@ extern int server_http_dispatch_route(const char *, const char *, const char *, 
 #include <string.h>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <stdatomic.h>
@@ -2037,6 +2038,15 @@ int server_http_start(const char *uds_path, int tcp_port, int tls_port, const ch
       g_listen_fd = -1;
       pthread_mutex_unlock(&g_listener_lifecycle_lock);
       return listener_failure;
+   }
+   /* In native Linux embedded mode, allow group-authorized local callers
+    * (e.g. operators/services in the aimee group) to connect over the local
+    * UDS socket with kernel SO_PEERCRED attestation instead of HTTPS/mTLS.
+    * The parent AIMEE_HOME directory (0710/0750) still gates access. */
+   {
+      const char *profile = getenv("AIMEE_DEPLOYMENT_PROFILE");
+      if (profile && strcmp(profile, "embedded") == 0)
+         (void)chmod(uds_path, 0660);
    }
    snprintf(g_uds_path, sizeof(g_uds_path), "%s", addr.sun_path);
 

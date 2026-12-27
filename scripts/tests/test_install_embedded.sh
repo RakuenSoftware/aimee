@@ -78,6 +78,7 @@ MOCK_MODS="${TMP_DIR}/mock-mods"
 STAGE_OUT="${TMP_DIR}/stage-smoothllm"
 mkdir -p \
   "${MOCK_SRC}/src" \
+  "${MOCK_SRC}/src/headers" \
   "${MOCK_SRC}/runtime-web" \
   "${MOCK_SRC}/frontend/dist" \
   "${MOCK_SRC}/deploy/container" \
@@ -89,6 +90,10 @@ mkdir -p \
 
 cp "${ROOT_DIR}/install-embedded.sh" "${MOCK_SRC}/install-embedded.sh"
 cp "${ROOT_DIR}/deploy/embedded/aimee-embedded-entrypoint" "${MOCK_SRC}/deploy/embedded/"
+cp "${ROOT_DIR}/deploy/embedded/aimee-embedded-configure.py" "${MOCK_SRC}/deploy/embedded/"
+cp "${ROOT_DIR}/deploy/embedded/aimee-proxy.service" "${MOCK_SRC}/deploy/embedded/"
+cp "${ROOT_DIR}/deploy/embedded/aimee-native.service" "${MOCK_SRC}/deploy/embedded/"
+cp "${ROOT_DIR}/src/headers/cli_client.h" "${MOCK_SRC}/src/headers/"
 cp "${ROOT_DIR}/deploy/container/"*.sh "${MOCK_SRC}/deploy/container/"
 cp "${ROOT_DIR}/deploy/container/aimee-server.yaml" "${MOCK_SRC}/deploy/container/"
 cp "${ROOT_DIR}/deploy/container/pam.d-aimee" "${MOCK_SRC}/deploy/container/"
@@ -108,8 +113,7 @@ chmod 0755 "${MOCK_MEM}/bin/aims-db-module" "${MOCK_MEM}/bin/aimee-memory-module
 printf '{"schema_version":1,"platform":"linux-amd64"}\n' > "${MOCK_MEM}/MANIFEST.json"
 
 for fake_bin in \
-  "${MOCK_BUILD}/aimee" \
-  "${MOCK_SRC}/src/aimee-server" \
+  "${MOCK_SRC}/aimee-embedded" \
   "${MOCK_SRC}/runtime-web/aimee-runtime-web" \
   "${MOCK_MODS}/bin/aimee-module-server" \
   "${MOCK_MODS}/bin/aimee-module-config" \
@@ -171,17 +175,23 @@ d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["staged"] is True and d["prefix"] == "/usr"
 PY
 
-# Verify required files present
+# Verify required files present (single aimee-embedded multicall binary + symlinks + full thin client SDK)
 for req in \
+  usr/bin/aimee-embedded \
   usr/bin/aimee \
   usr/bin/aimee-server \
   usr/bin/aimee-runtime-web \
   usr/bin/aimee-embedded-entrypoint \
+  usr/bin/aimee-embedded-configure \
   usr/bin/aimee-embedded-install \
   usr/bin/aimee-server-entrypoint \
   usr/bin/aimee-memory-provision \
   usr/bin/aimee-memory-activate-account \
   usr/lib/libaimee-client.so \
+  usr/include/aimee-client/cli_client.h \
+  usr/lib/pkgconfig/aimee-client.pc \
+  usr/lib/systemd/user/aimee-proxy.service \
+  usr/share/aimee-embedded/aimee-native.service \
   usr/libexec/aimee-modules/aimee-module-config \
   usr/libexec/aimee-modules/aimee-module-postgres \
   usr/share/aimee-runtime-web/index.html \
@@ -200,6 +210,14 @@ for req in \
     fail "missing staged file ${req}"
   fi
 done
+
+# Verify aimee and aimee-server are multicall symlinks to aimee-embedded (single executable)
+if [[ -L "${STAGE_OUT}/usr/bin/aimee" && "$(readlink "${STAGE_OUT}/usr/bin/aimee")" == "aimee-embedded" && \
+      -L "${STAGE_OUT}/usr/bin/aimee-server" && "$(readlink "${STAGE_OUT}/usr/bin/aimee-server")" == "aimee-embedded" ]]; then
+  pass "aimee and aimee-server staged as multicall symlinks to aimee-embedded"
+else
+  fail "aimee and aimee-server should be symlinks to aimee-embedded"
+fi
 
 # Verify full-fat excluded modules/grants/ld.so.conf.d are ABSENT
 for absent in \
@@ -233,6 +251,47 @@ else
   fail "rendered smoothllm-aimee-server.service missing embedded directives"
 fi
 
+# Verify full thin-client proxy user unit and pkgconfig point to staged prefix
+if grep -q '^ExecStart=/usr/bin/aimee proxy$' "${STAGE_OUT}/usr/lib/systemd/user/aimee-proxy.service" && \
+   grep -q '^Libs: -L\${libdir} -laimee-client$' "${STAGE_OUT}/usr/lib/pkgconfig/aimee-client.pc"; then
+  pass "full thin client proxy user unit and aimee-client.pc staged cleanly"
+else
+  fail "full thin client proxy unit or aimee-client.pc malformed"
+fi
+
+# Verify standalone staging with --aimee-native-bin stages aimee-native + aimee-native.service
+MOCK_NATIVE_BIN="${TMP_DIR}/mock-aimee-native"
+printf '#!/bin/sh\necho aimee-native 0.3.4\n' > "${MOCK_NATIVE_BIN}"
+chmod 0755 "${MOCK_NATIVE_BIN}"
+STAGE_STANDALONE="${TMP_DIR}/stage-standalone"
+bash "${INSTALLER}" install \
+  --from-source "${MOCK_SRC}" \
+  --build-dir "${MOCK_BUILD}" \
+  --module-bundle "${MOCK_MODS}" \
+  --memory-bundle "${MOCK_MEM}" \
+  --aimee-native-bin "${MOCK_NATIVE_BIN}" \
+  --stage-dir "${STAGE_STANDALONE}" >/dev/null
+if [[ -x "${STAGE_STANDALONE}/usr/local/bin/aimee-native" && \
+      -f "${STAGE_STANDALONE}/etc/systemd/system/aimee-native.service" && \
+      -f "${STAGE_STANDALONE}/usr/local/include/aimee-client/cli_client.h" && \
+      -f "${STAGE_STANDALONE}/usr/local/lib/pkgconfig/aimee-client.pc" && \
+      -f "${STAGE_STANDALONE}/usr/local/lib/systemd/user/aimee-proxy.service" ]]; then
+  pass "standalone staging includes full thin client SDK, proxy unit, aimee-native, and aimee-native.service"
+else
+  fail "standalone staging missing thin client SDK or aimee-native artifacts"
+fi
+
+# Verify configure --dry-run --json contract
+cfg_dry="$(bash "${INSTALLER}" configure --smoothllm --dry-run --json --llm-url http://127.0.0.1:8000/v1)"
+python3 - "$cfg_dry" <<'PY' && pass "configure --dry-run --json contract" || fail "configure --dry-run --json contract"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["ok"] is True and d["action"] == "configure" and d["dry_run"] is True
+assert d["auto_enroll"] is True and d["configure_native"] is True
+assert d["aimee_native_root"] == "/var/lib/smoothllm/aimee-native"
+assert d["llm_url"] == "http://127.0.0.1:8000/v1"
+PY
+
 # 4. Packager + --from-tarball roundtrip with SHA-256 check
 TARBALL="${TMP_DIR}/aimee-embedded-linux-amd64.tar.gz"
 bash "${PACKAGER}" --out "${TARBALL}" \
@@ -246,10 +305,14 @@ bash "${INSTALLER}" install \
   --sha256 "${SHA}" \
   --stage-dir "${TAR_STAGE}" \
   --no-systemd >/dev/null
-if [[ -x "${TAR_STAGE}/usr/local/bin/aimee-server" && -x "${TAR_STAGE}/usr/local/bin/aimee-runtime-web" ]]; then
-  pass "tarball package + sha256 verified install roundtrip"
+if [[ -x "${TAR_STAGE}/usr/local/bin/aimee-embedded" && \
+      -L "${TAR_STAGE}/usr/local/bin/aimee" && \
+      "$(readlink "${TAR_STAGE}/usr/local/bin/aimee")" == "aimee-embedded" && \
+      -L "${TAR_STAGE}/usr/local/bin/aimee-server" && \
+      -x "${TAR_STAGE}/usr/local/bin/aimee-runtime-web" ]]; then
+  pass "tarball package + sha256 verified install roundtrip preserves aimee-embedded multicall symlinks"
 else
-  fail "tarball install roundtrip missing core binaries"
+  fail "tarball install roundtrip missing aimee-embedded multicall binaries/symlinks"
 fi
 
 # 5. Hookup zero-secret contract: stdin secret never echoed in dry-run or live mock CLI
@@ -293,10 +356,38 @@ exit 0
 EOF
 chmod 0755 "${MOCK_PREFIX}/bin/aimee"
 
+MOCK_NATIVE_ROOT="${TMP_DIR}/mock-native-root"
+MOCK_NATIVE_ENV="${TMP_DIR}/mock-env/aimee-native"
+cat > "${MOCK_PREFIX}/bin/aimee-native" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "--version" ]]; then
+  echo "aimee-native 0.3.4-test"
+  exit 0
+fi
+root=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --root) root="$2"; shift 2 ;;
+    connect-aimee) shift ;;
+    --aimee-home) home="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+mkdir -p "${root}"
+ep="$(head -n 1 "${home}/remote.conf")"
+printf '{"schema":1,"endpoint":"%s","thinclient_home":"%s"}\n' "${ep}" "${home}" > "${root}/config.json"
+chmod 0600 "${root}/config.json"
+EOF
+chmod 0755 "${MOCK_PREFIX}/bin/aimee-native"
+
 hook_live="$(printf '%s\n' "${SECRET_TOKEN}" | bash "${INSTALLER}" hookup \
   --prefix "${MOCK_PREFIX}" \
   --env-file "${MOCK_ENV}" \
   --profile-dir "${MOCK_PROFILE}" \
+  --aimee-native-root "${MOCK_NATIVE_ROOT}" \
+  --native-env-file "${MOCK_NATIVE_ENV}" \
+  --no-probe \
   --no-systemd \
   --non-interactive \
   --json \
@@ -326,15 +417,17 @@ assert d["mtls_profile"]["enrolled"] is True
 assert d["mtls_profile"]["secure"] is True, d["mtls_profile"]
 PY
 
-# 6. Status --json check
+# 6. Status --json check (verifies hookup auto-connected aimee-native + full thin_client reporting)
 status_json="$(bash "${INSTALLER}" status \
   --prefix "${MOCK_PREFIX}" \
   --env-file "${MOCK_ENV}" \
   --profile-dir "${MOCK_PROFILE}" \
+  --aimee-native-root "${MOCK_NATIVE_ROOT}" \
   --json)"
-python3 - "$status_json" <<'PY' && pass "status --json reports embedded profile, aims_memory, and mTLS state" || fail "status --json failed"
+python3 - "$status_json" "${MOCK_PROFILE}" <<'PY' && pass "status --json reports embedded profile, thin_client, aimee_native, aims_memory, and mTLS state" || fail "status --json failed"
 import json, sys
 d = json.loads(sys.argv[1])
+profile = sys.argv[2]
 assert d["ok"] is True
 assert d["profile"] == "embedded"
 assert d["upstream_mode"] == "full_fat"
@@ -344,6 +437,11 @@ assert "bundle_installed" in d["aims_memory"] and "provisioned" in d["aims_memor
 assert d["trusted_proxy_auth"] is False
 assert d["mtls_profile"]["enrolled"] is True
 assert d["mtls_profile"]["secure"] is True
+assert d["thin_client"]["cli_installed"] is True
+assert d["aimee_native"]["installed"] is True
+assert d["aimee_native"]["connected"] is True
+assert d["aimee_native"]["endpoint"] == "https://aimee.lan:8743"
+assert d["aimee_native"]["thinclient_home"] == profile
 PY
 
 # 6b. Dry-run trusted proxy + aims-db options
