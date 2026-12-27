@@ -152,6 +152,9 @@ static cJSON *build_loop_policy(int native_budget_tokens)
       cJSON_AddStringToObject(stops, "qwen4", "</tool_call>");
       cJSON_AddStringToObject(stops, "qwen3_8", "</tool_call>");
       cJSON_AddStringToObject(stops, "gemma4", "<tool_call|>");
+      cJSON_AddStringToObject(stops, "muse_glimmer", "</atem:function_calls>");
+      cJSON_AddStringToObject(stops, "nemochonk", "</s>");
+      cJSON_AddStringToObject(stops, "inkling2_mini", "<|end_message|>");
    }
    return p;
 }

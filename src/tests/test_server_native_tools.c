@@ -138,6 +138,10 @@ int main(void)
    assert(cJSON_IsObject(lp) &&
           cJSON_GetObjectItemCaseSensitive(lp, "native_bank_budget_tokens")->valueint == 16384 &&
           cJSON_GetObjectItemCaseSensitive(lp, "max_hops")->valueint == 3);
+   const cJSON *stops = cJSON_GetObjectItemCaseSensitive(lp, "stop_tokens");
+   assert(cJSON_IsObject(stops) &&
+          strcmp(cJSON_GetObjectItemCaseSensitive(stops, "inkling2_mini")->valuestring,
+                 "<|end_message|>") == 0);
 
    /* Self-correcting CLI error receipt: exact usage + typo suggestion. */
    cJSON *err_exact = server_native_format_cli_error("index", "span", "missing file", cmds);
