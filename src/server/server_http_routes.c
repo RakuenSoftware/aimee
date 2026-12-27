@@ -1058,9 +1058,8 @@ static int rh_protected_intake(const route_req_t *rq, char *resp, int cap)
  * An agent's own MCP/ingress bearer cannot approve its pending tool request. */
 static int rh_chat_control_reply(const route_req_t *rq, char *resp, int cap)
 {
-   server_conn_t identity = {0};
-   server_http_identity_apply(&identity);
-   if (!server_http_identity_browser_operator() || !identity.vault_principal[0])
+   const char *principal = server_http_identity_principal();
+   if (!server_http_identity_browser_operator() || !principal[0])
       return err_json(resp, cap, 403, "control replies require an authenticated browser user");
    cJSON *body = rq->body && rq->body_len > 0
                      ? aimee_ir_json_parse_frame(rq->body, (size_t)rq->body_len)
@@ -1073,7 +1072,7 @@ static int rh_chat_control_reply(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 400, "session_id, request_id and reply are required");
    }
-   int rc = server_control_reply(session, request, identity.vault_principal, reply);
+   int rc = server_control_reply(session, request, principal, reply);
    cJSON_Delete(body);
    if (rc != 0)
       return err_json(resp, cap, rc == 1 ? 409 : 403,
@@ -1100,9 +1099,8 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return rh_dispatch_op(rq, resp, cap);
    }
-   server_conn_t identity = {0};
-   server_http_identity_apply(&identity);
-   if (!server_http_identity_browser_operator() || !identity.vault_principal[0])
+   const char *principal = server_http_identity_principal();
+   if (!server_http_identity_browser_operator() || !principal[0])
    {
       cJSON_Delete(body);
       return err_json(resp, cap, 403, "cancellation requires an authenticated browser user");
@@ -1121,7 +1119,7 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 503, "session ownership unavailable");
    }
-   if (strcmp(owner.principal, identity.vault_principal))
+   if (strcmp(owner.principal, principal))
    {
       cJSON_Delete(body);
       return err_json(resp, cap, 403, "session ownership mismatched");
@@ -1129,8 +1127,8 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
    int local = turn_registry_match_exact(session, turn);
    char sequence[32] = "";
    int rc = local < 0 ? 1
-                      : server_session_capture_cancel_owned(identity.vault_principal, session, turn,
-                                                            sequence, db1_session_ir_cancel);
+                      : server_session_capture_cancel_owned(principal, session, turn, sequence,
+                                                            db1_session_ir_cancel);
    /* Only the durable owner's exact native-active refusal authorizes a local
     * native stop without an operator terminal. Generic refusals never do. */
    if (rc == 2 && local != 1)

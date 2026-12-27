@@ -517,6 +517,7 @@ typedef struct
 {
    int output, part, summary;
    char *arguments;
+   size_t arguments_len, arguments_cap;
 } response_slot_t;
 
 /* Aliased native text observations share one semantic value per actual item/part.
@@ -524,6 +525,7 @@ typedef struct
 struct response_text
 {
    char *item_id, *text;
+   size_t text_len, text_cap;
    int output, part;
    unsigned closed;
 };
@@ -568,20 +570,38 @@ static const char *string(const cJSON *object, const char *key)
    return cJSON_IsString(value) ? value->valuestring : NULL;
 }
 
-static int response_append(char **text, const char *part, size_t size, int newline)
+static int response_append_buf(char **text, size_t *length, size_t *capacity, const char *part,
+                               size_t size, int newline)
 {
-   size_t length = *text ? strlen(*text) : 0;
-   size_t separator = newline && length ? 1 : 0;
-   if (length > SIZE_MAX - separator - 1 || size > SIZE_MAX - length - separator - 1)
+   size_t cur = *length;
+   size_t separator = newline && cur ? 1 : 0;
+   if (cur > SIZE_MAX - separator - 1 || size > SIZE_MAX - cur - separator - 1)
       return -1;
-   char *grown = realloc(*text, length + separator + size + 1);
-   if (!grown)
-      return -1;
+   size_t needed = cur + separator + size + 1;
+   if (needed > *capacity)
+   {
+      size_t next_cap = *capacity ? *capacity : 256u;
+      while (next_cap < needed)
+      {
+         if (next_cap > SIZE_MAX / 2u)
+         {
+            next_cap = needed;
+            break;
+         }
+         next_cap *= 2u;
+      }
+      char *grown = realloc(*text, next_cap);
+      if (!grown)
+         return -1;
+      *text = grown;
+      *capacity = next_cap;
+   }
    if (separator)
-      grown[length++] = '\n';
-   memcpy(grown + length, part, size);
-   grown[length + size] = 0;
-   *text = grown;
+      (*text)[cur++] = '\n';
+   if (size)
+      memcpy(*text + cur, part, size);
+   (*text)[cur + size] = '\0';
+   *length = cur + size;
    return 0;
 }
 
@@ -841,17 +861,24 @@ static int response_text_observe(aimee_responses_stream_t *stream, const char *e
    if (output >= 0)
       entry->output = output;
    if (delta)
-      return entry->closed ? -1 : response_append(&entry->text, text, strlen(text), 0);
+      return entry->closed
+                 ? -1
+                 : response_append_buf(&entry->text, &entry->text_len, &entry->text_cap, text,
+                                       strlen(text), 0);
    unsigned alias = part ? 2u : 1u;
    if ((entry->closed & alias) ||
        (entry->text && (entry->closed ? strcmp(entry->text, text)
-                                      : strncmp(text, entry->text, strlen(entry->text)))))
+                                      : strncmp(text, entry->text, entry->text_len))))
       return -1;
-   char *copy = strdup(text);
+   size_t tlen = strlen(text);
+   char *copy = malloc(tlen + 1);
    if (!copy)
       return -1;
+   memcpy(copy, text, tlen + 1);
    free(entry->text);
    entry->text = copy;
+   entry->text_len = tlen;
+   entry->text_cap = tlen + 1;
    entry->closed |= alias;
    return 0;
 }
@@ -1186,7 +1213,8 @@ static int live_delta(aimee_responses_stream_t *stream, const char *event, const
       stream->slots[id].summary = summary;
    }
    if (block.type == AIMEE_BLK_TOOL_USE &&
-       response_append(&stream->slots[id].arguments, text, strlen(text), 0))
+       response_append_buf(&stream->slots[id].arguments, &stream->slots[id].arguments_len,
+                           &stream->slots[id].arguments_cap, text, strlen(text), 0))
       return -1;
    return publish(
        stream,
@@ -1697,6 +1725,7 @@ int responses_backend_decode_body(const char *body, aimee_response_t *out, char 
    }
    aimee_responses_stream_t *stream = aimee_responses_stream_new();
    char event[128] = "", *data = NULL;
+   size_t data_len = 0, data_cap = 0;
    int rc = -1;
    if (!stream)
       return -1;
@@ -1708,17 +1737,18 @@ int responses_backend_decode_body(const char *body, aimee_response_t *out, char 
       cursor = end ? end + ((*end == '\r' && end[1] == '\n') ? 2 : 1) : line + size;
       if (!size)
       {
-         if (data && data[0] && strcmp(data, "[DONE]"))
+         if (data && data_len > 0 && strcmp(data, "[DONE]"))
          {
-            cJSON *frame = aimee_ir_json_parse_frame(data, strlen(data));
+            cJSON *frame = aimee_ir_json_parse_frame(data, data_len);
             int failed = !cJSON_IsObject(frame) || feed(stream, event, frame, NULL, NULL);
             cJSON_Delete(frame);
             if (failed)
                goto done;
          }
          event[0] = 0;
-         free(data);
-         data = NULL;
+         data_len = 0;
+         if (data)
+            data[0] = '\0';
          if (!*cursor)
             break;
       }
@@ -1733,7 +1763,7 @@ int responses_backend_decode_body(const char *body, aimee_response_t *out, char 
       else if (size >= 5 && !strncmp(line, "data:", 5))
       {
          size_t offset = size > 5 && line[5] == ' ' ? 6 : 5;
-         if (response_append(&data, line + offset, size - offset, 1))
+         if (response_append_buf(&data, &data_len, &data_cap, line + offset, size - offset, 1))
             goto done;
       }
       if (!*cursor && size)

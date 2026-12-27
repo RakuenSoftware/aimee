@@ -372,7 +372,7 @@ int loopback_rpc(const char *body, int body_len, char *resp, int resp_cap, uint3
       (void)setsockopt(sp[1], SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
 
    server_conn_t fake;
-   memset(&fake, 0, sizeof(fake));
+   server_conn_zero_fields(&fake);
    fake.fd = sp[1];
    fake.capabilities = conn_caps;
    /* WP-C.0 hop 2 of 3: the memset above zeroes the attested identity; restore

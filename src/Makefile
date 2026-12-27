@@ -597,8 +597,7 @@ SERVER_DATA_OBJS = $(SERVER_DATA_SRCS:%.c=$(OBJDIR)/server/%.o) \
 # session_start_emit (and its prune_stale_sessions helpers) in-process.
 SERVER_CMD_OBJS = $(OBJDIR)/server/cmd_session_lifecycle.o \
                   $(OBJDIR)/server/cli/cmd_hooks_scope.o \
-                  $(OBJDIR)/lib/hardware_probe.o \
-                  $(OBJDIR)/server/session/server_session_start_stubs.o
+                  $(OBJDIR)/lib/hardware_probe.o
 
 # kb_client objects — request-side glue from the daemon to the
 # aimee-kb sidecar. The daemon needs these so server_state /

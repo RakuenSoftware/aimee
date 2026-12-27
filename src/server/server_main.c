@@ -64,6 +64,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 /* Platform-specific server helpers (posix/server_main.c) */
 void platform_server_redirect_stderr(FILE *log_fp);
@@ -786,6 +789,12 @@ int main(int argc, char **argv)
          return 1;
       }
    }
+
+#ifdef __GLIBC__
+   /* Keep transient 1-2 MiB HTTP response and DB1 wire buffers on mmap() so
+    * freeing them returns pages to the OS instead of inflating heap arenas. */
+   (void)mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+#endif
 
    if (service_mode)
       return platform_server_service_dispatch(socket_path, log_level, run_server);

@@ -1748,7 +1748,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "585f9567de0ba7cac6ab26ee1b3a69dd531be00d4a8245e191a15cfa71011a79",
+      "sha256": "9c0013070ed1fb622bb0cd5d9fb4e0bf3e7da10a3f3e3d88681ff818af550a5f",
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
         {
@@ -1866,7 +1866,7 @@
       "symbols": [
         "AIMEE_MEMORY_COGNIFY_ASYNC_ENABLED"
       ],
-      "sha256": "0cd9eb67c2edcc53fef9d7d3b527ac006fe8a8002bccc4397e3fc81c89ca7c2f",
+      "sha256": "ab3be47f563ff4721f22f646f3031891f0094961088a2d402022ab7215e8c634",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -2888,7 +2888,7 @@
       "symbols": [
         "memory_stats"
       ],
-      "sha256": "ff44772a03b0f61cd2d072fa592f23bc90fe798fdf065ea8e19313420fd11d96",
+      "sha256": "7931d85250ddf3814551e835dbefeb7c0ace057267891fb50a6fc01e449efd78",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
       "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
       "source_revisions": [
