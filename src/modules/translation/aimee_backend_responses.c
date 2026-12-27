@@ -861,14 +861,13 @@ static int response_text_observe(aimee_responses_stream_t *stream, const char *e
    if (output >= 0)
       entry->output = output;
    if (delta)
-      return entry->closed
-                 ? -1
-                 : response_append_buf(&entry->text, &entry->text_len, &entry->text_cap, text,
-                                       strlen(text), 0);
+      return entry->closed ? -1
+                           : response_append_buf(&entry->text, &entry->text_len, &entry->text_cap,
+                                                 text, strlen(text), 0);
    unsigned alias = part ? 2u : 1u;
    if ((entry->closed & alias) ||
-       (entry->text && (entry->closed ? strcmp(entry->text, text)
-                                      : strncmp(text, entry->text, entry->text_len))))
+       (entry->text &&
+        (entry->closed ? strcmp(entry->text, text) : strncmp(text, entry->text, entry->text_len))))
       return -1;
    size_t tlen = strlen(text);
    char *copy = malloc(tlen + 1);
