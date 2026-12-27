@@ -433,19 +433,14 @@ func (r *Registry) Ask(ctx context.Context, from, to, text string) (Message, str
 
 	r.notify(to, q)
 
-	// sync.Cond has no context-aware Wait; this goroutine turns ctx expiry into
-	// a broadcast so the wait loop below re-checks and gives up.
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		select {
-		case <-ctx.Done():
-			r.mu.Lock()
-			r.cond.Broadcast()
-			r.mu.Unlock()
-		case <-stop:
-		}
-	}()
+	// sync.Cond has no context-aware Wait; AfterFunc turns ctx expiry into a
+	// broadcast without spawning a goroutine per Ask().
+	stop := context.AfterFunc(ctx, func() {
+		r.mu.Lock()
+		r.cond.Broadcast()
+		r.mu.Unlock()
+	})
+	defer stop()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -21,26 +21,19 @@ type Scheduler struct {
 	policySource      func() RunPolicy
 	pollEvery         time.Duration
 	transientPauses   []transientPause
-	cancelTerminal    func(context.Context) (int, error)
 	cleanupTerminal   func(context.Context, workflowstore.WorkItem) error
 	log               *slog.Logger
 
 	mu      sync.Mutex
+	wg      sync.WaitGroup
 	running map[string]struct{}
 	cancels map[string]context.CancelFunc
 	wake    chan struct{}
-	// lastTerminal is how many terminal runs the previous pass saw, and
-	// cancelRetry when to try cancelling their delegate jobs again.
-	lastTerminal int
-	cancelRetry  time.Time
 }
 
 const (
 	// storeRetry is how soon a pass that could not list the store tries again.
 	storeRetry = 5 * time.Second
-	// cancelTerminalRetry spaces retries of a delegate-job cancellation that
-	// failed, or that might have left more to cancel.
-	cancelTerminalRetry = 30 * time.Second
 )
 
 type transientPause struct {
@@ -153,6 +146,7 @@ func (s *Scheduler) Notify() {
 // expires. An idle scheduler makes no calls at all; it used to sweep the store
 // every second.
 func (s *Scheduler) Run(ctx context.Context) {
+	defer s.wg.Wait()
 	timer := time.NewTimer(time.Hour)
 	stopTimer(timer)
 	defer timer.Stop()
@@ -216,7 +210,6 @@ type pendingWork struct {
 	wallAbandon   bool
 	fanInParents  bool
 	orphans       bool
-	terminal      int
 	next          time.Time
 }
 
@@ -260,12 +253,7 @@ func (s *Scheduler) survey(items []workflowstore.WorkItem, policySource func() R
 		}
 	}
 	for _, item := range items {
-		switch item.State {
-		case "accepted", "rejected", "stopped", "abandoned":
-			work.terminal++
-			continue
-		case "active":
-		default:
+		if item.State != "active" {
 			continue
 		}
 		if item.ParentID != "" && !active[item.ParentID] {
@@ -315,12 +303,9 @@ func (s *Scheduler) fill(ctx context.Context) time.Time {
 	policySource := s.policySource
 	concurrencySource := s.concurrencySource
 	perWorkflowSource := s.perWorkflowSource
-	cancelTerminal := s.cancelTerminal
 	cleanupTerminal := s.cleanupTerminal
 	concurrency := s.concurrency
 	perWorkflow := s.perWorkflow
-	lastTerminal := s.lastTerminal
-	cancelRetry := s.cancelRetry
 	s.mu.Unlock()
 
 	items, err := s.db.WorkItems(ctx)
@@ -372,28 +357,6 @@ func (s *Scheduler) fill(ctx context.Context) time.Time {
 			}
 			s.log.Warn("stopped orphaned workflow descendants", "count", len(stopped))
 		}
-	}
-	// A terminal transition can leave delegate jobs to cancel. Look when the
-	// number of terminal runs grew, and keep retrying while cancellations fail.
-	retryAt := time.Time{}
-	if cancelTerminal != nil && (work.terminal > lastTerminal ||
-		(!cancelRetry.IsZero() && !now.Before(cancelRetry))) {
-		if cancelled, err := cancelTerminal(ctx); err != nil {
-			s.log.Error("cancel terminal workflow delegate jobs", "cancelled", cancelled, "error", err)
-			retryAt = now.Add(cancelTerminalRetry)
-		} else if cancelled > 0 {
-			s.log.Info("cancelled terminal workflow delegate jobs", "count", cancelled)
-			retryAt = now.Add(cancelTerminalRetry) // confirm none are left
-		}
-	} else if !cancelRetry.IsZero() {
-		retryAt = cancelRetry
-	}
-	s.mu.Lock()
-	s.lastTerminal = work.terminal
-	s.cancelRetry = retryAt
-	s.mu.Unlock()
-	if !retryAt.IsZero() {
-		work.dueAt(retryAt)
 	}
 	for _, pause := range s.transientPauses {
 		if !work.transientDue[pause.reason] {
@@ -494,6 +457,7 @@ func (s *Scheduler) dispatch(ctx context.Context, items []workflowstore.WorkItem
 		s.running[item.ID] = struct{}{}
 		s.mu.Unlock()
 		available--
+		s.wg.Add(1)
 		go s.drive(ctx, item.ID)
 	}
 }
@@ -521,6 +485,7 @@ func (s *Scheduler) runningForRootLocked(root string) int {
 }
 
 func (s *Scheduler) drive(ctx context.Context, workItemID string) {
+	defer s.wg.Done()
 	runCtx, runCancel := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.cancels[workItemID] = runCancel

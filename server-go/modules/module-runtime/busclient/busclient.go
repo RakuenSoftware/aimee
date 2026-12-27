@@ -5,6 +5,7 @@ package busclient
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
@@ -59,13 +60,10 @@ func ConnectWithRetry(ctx context.Context, socket string, principalClass, princi
 // InvocationContext bridges an atomic bus cancellation predicate into a
 // context.Context. If timeout > 0 the context carries that deadline; otherwise
 // it is cancel-only. Callers must invoke the returned release function, which
-// cancels the context and joins the polling goroutine before returning.
+// cancels the context and stops any active cancellation poller before returning.
 func InvocationContext(parent context.Context, timeout, pollInterval time.Duration, cancelled func() bool) (context.Context, func()) {
 	if parent == nil {
 		parent = context.Background()
-	}
-	if pollInterval <= 0 {
-		pollInterval = 25 * time.Millisecond
 	}
 	var (
 		ctx    context.Context
@@ -76,29 +74,44 @@ func InvocationContext(parent context.Context, timeout, pollInterval time.Durati
 	} else {
 		ctx, cancel = context.WithCancel(parent)
 	}
-	if cancelled != nil && cancelled() {
+	if cancelled == nil {
+		return ctx, cancel
+	}
+	if cancelled() {
 		cancel()
 		return ctx, cancel
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(pollInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if cancelled != nil && cancelled() {
-					cancel()
-					return
-				}
-			}
+	if pollInterval <= 0 {
+		pollInterval = 25 * time.Millisecond
+	}
+	// Schedule a lazy single-shot timer instead of spawning a goroutine and
+	// ticker up front so RPCs finishing under pollInterval allocate neither.
+	var (
+		mu      sync.Mutex
+		stopped bool
+		timer   *time.Timer
+	)
+	var poll func()
+	poll = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped || ctx.Err() != nil {
+			return
 		}
-	}()
+		if cancelled() {
+			cancel()
+			return
+		}
+		timer.Reset(pollInterval)
+	}
+	mu.Lock()
+	timer = time.AfterFunc(pollInterval, poll)
+	mu.Unlock()
 	return ctx, func() {
+		mu.Lock()
+		stopped = true
+		timer.Stop()
+		mu.Unlock()
 		cancel()
-		<-done
 	}
 }

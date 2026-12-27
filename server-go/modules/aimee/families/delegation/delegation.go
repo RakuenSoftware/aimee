@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // The delegation family: the spawn tree, the agent-job queue, the replay
@@ -293,7 +294,7 @@ func delegationSpawnListActive(ctx context.Context, q store.Queryer, f []string)
 	if !ok || max <= 0 || max > delegationListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return collectIDs(ctx, q, spawnListActiveSQL, liveSpawnStates, max)
+	return famutil.CollectIDs(ctx, q, spawnListActiveSQL, liveSpawnStates, max)
 }
 
 func delegationSpawnCancelByID(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -332,27 +333,6 @@ func delegationSpawnCancelStale(ctx context.Context, q store.Queryer, _ []string
 		return 0, nil, err
 	}
 	return store.StatusOK, []string{store.I64toa(tag.RowsAffected())}, nil
-}
-
-// collectIDs runs a query returning one bigint column and flattens it.
-func collectIDs(ctx context.Context, q store.Queryer, sql string, args ...any) (uint32, []string, error) {
-	rows, err := q.Query(ctx, sql, args...)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer rows.Close()
-	var cells []string
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return 0, nil, err
-		}
-		cells = append(cells, store.I64toa(id))
-	}
-	if err := rows.Err(); err != nil {
-		return 0, nil, err
-	}
-	return store.StatusOK, cells, nil
 }
 
 // --- the replay reservation -------------------------------------------------------

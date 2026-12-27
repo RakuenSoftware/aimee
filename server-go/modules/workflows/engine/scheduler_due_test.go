@@ -25,9 +25,6 @@ func TestAQuietStoreAsksForNothing(t *testing.T) {
 		work.fanInParents || work.orphans || !work.next.IsZero() {
 		t.Fatalf("survey = %+v; a store with nothing paused needs no sweep and no timer", work)
 	}
-	if work.terminal != 1 {
-		t.Fatalf("terminal = %d, want 1", work.terminal)
-	}
 }
 
 func TestATransientPauseIsDueAtItsBackoff(t *testing.T) {

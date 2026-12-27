@@ -25,7 +25,7 @@ type StateStore interface {
 // costs one cold turn, while failing the request costs the caller its whole
 // reduction. No store configured, no key, an unreachable store, and an
 // unreadable blob are therefore all the same outcome by design.
-func restoreState(store StateStore, stats *GatewayStatsStore, key string) *ReduceState {
+func restoreState(ctx context.Context, store StateStore, stats *GatewayStatsStore, key string) *ReduceState {
 	st := &ReduceState{Recall: NewRecallIndex()}
 	if key == "" {
 		// The caller named no conversation, so there is nothing to continue.
@@ -40,7 +40,7 @@ func restoreState(store StateStore, stats *GatewayStatsStore, key string) *Reduc
 		statsIncStore(stats, StatStateUnavailable)
 		return st
 	}
-	blob, found, err := store.LoadState(context.Background(), key)
+	blob, found, err := store.LoadState(ctx, key)
 	if err != nil {
 		statsIncStore(stats, StatStateUnavailable)
 		return st
@@ -66,7 +66,7 @@ func restoreState(store StateStore, stats *GatewayStatsStore, key string) *Reduc
 // persistState writes the state this turn produced. A blob that will not
 // serialize is left unwritten, which the next turn reads as "keep what you
 // have" rather than as a cleared boundary.
-func persistState(store StateStore, stats *GatewayStatsStore, key string, st *ReduceState) {
+func persistState(ctx context.Context, store StateStore, stats *GatewayStatsStore, key string, st *ReduceState) {
 	if store == nil || key == "" {
 		return
 	}
@@ -77,7 +77,7 @@ func persistState(store StateStore, stats *GatewayStatsStore, key string, st *Re
 	// A failed write costs the next turn its warmth and nothing else, so it is
 	// not worth failing a reduction that already succeeded -- but it is worth
 	// counting, because nothing else would show it.
-	if err := store.SaveState(context.Background(), key, blob); err != nil {
+	if err := store.SaveState(ctx, key, blob); err != nil {
 		statsIncStore(stats, StatStateSaveFailed)
 	}
 }

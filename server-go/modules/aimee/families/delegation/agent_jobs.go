@@ -4,6 +4,7 @@ import (
 	"context"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // --- agent jobs --------------------------------------------------------------------
@@ -366,7 +367,7 @@ func agentJobListRunningIDs(ctx context.Context, q store.Queryer, f []string) (u
 	if !ok || max <= 0 || max > delegationListMax {
 		return store.StatusInvalid, nil, nil
 	}
-	return collectIDs(ctx, q, agentJobListRunningSQL, max)
+	return famutil.CollectIDs(ctx, q, agentJobListRunningSQL, max)
 }
 
 func agentJobCancelByID(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {

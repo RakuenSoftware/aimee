@@ -284,6 +284,7 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 			cleared:    make(map[int]bool),
 		}
 		launched := false
+	issueLoop:
 		for _, rawIssue := range issues {
 			var issue struct {
 				Number    int             `json:"number"`
@@ -320,8 +321,15 @@ func (c *Checker) catalogCached(ctx context.Context, incoming map[string]bool) e
 				pg.mu.Unlock()
 				continue
 			}
+			select {
+			case limit <- struct{}{}:
+			case <-ctx.Done():
+				pg.mu.Lock()
+				pg.errs = append(pg.errs, ctx.Err())
+				pg.mu.Unlock()
+				break issueLoop
+			}
 			launched = true
-			limit <- struct{}{}
 			pg.wg.Add(1)
 			go func(p *catalogPage, raw json.RawMessage, number int, fastErr error, historical bool) {
 				defer p.wg.Done()

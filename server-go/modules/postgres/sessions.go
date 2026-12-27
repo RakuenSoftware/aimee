@@ -370,7 +370,7 @@ func (h *sessionHandler) handle(inv ring.ModuleInvocation, body []byte) ([]byte,
 		w.buf = append(w.buf, s.conn.Conn().PgConn().TxStatus())
 		w.u64(uint64(tag.RowsAffected()))
 	case sessionWait:
-		waitContext, stop := context.WithTimeout(ctx, time.Duration(waitMS)*time.Millisecond)
+		waitContext, stop := invocationContext(ctx, time.Duration(waitMS)*time.Millisecond, inv.Cancelled)
 		_, err := s.conn.Conn().WaitForNotification(waitContext)
 		stop()
 		notified := uint32(1)

@@ -46,6 +46,7 @@ func economizerStore(ctx context.Context, moduleBusSocket string) economizer.Sta
 		cleanup()
 		return nil
 	}
+	context.AfterFunc(ctx, cleanup)
 	return store
 }
 
@@ -66,6 +67,7 @@ func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint
 		cleanup()
 		return nil
 	}
+	context.AfterFunc(ctx, cleanup)
 	return transport
 }
 
@@ -90,8 +92,14 @@ func roundtableReviewer(ctx context.Context, moduleBusSocket string) (*roundtabl
 		cleanup()
 		return nil, err
 	}
-	return roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),
+	reviewer, err := roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),
 		moduleEgress(ctx, moduleBusSocket, egress.RoundtableClientRef))
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	context.AfterFunc(ctx, cleanup)
+	return reviewer, nil
 }
 
 // sandboxHome resolves the learned store's root the same way the WFE resolves

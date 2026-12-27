@@ -1,9 +1,12 @@
 package economizer
 
 import (
+	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -215,7 +218,9 @@ func NewHandlerWithStore(store StateStore) ring.ModuleHandler {
 			if !ir.Decode(request, &req) {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
-			return handleReduce(breaker, stats, store, &req)
+			ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(5*time.Second), 25*time.Millisecond, invocation.Cancelled)
+			defer release()
+			return handleReduce(ctx, breaker, stats, store, &req)
 		case StageJSONCompact:
 			return handleJSONCompact(invocation, request)
 		case StageToolRecall:
@@ -230,7 +235,7 @@ func NewHandlerWithStore(store StateStore) ring.ModuleHandler {
 	}
 }
 
-func handleReduce(breaker *SessionBreaker, stats *GatewayStatsStore, store StateStore,
+func handleReduce(ctx context.Context, breaker *SessionBreaker, stats *GatewayStatsStore, store StateStore,
 	req *ReduceRequest) ([]byte, ring.ModuleStatus) {
 	if _, err := ir.DecodeMessages(req.Messages); err != nil {
 		return nil, ring.ModuleStatusInvalidRequest
@@ -303,7 +308,7 @@ func handleReduce(breaker *SessionBreaker, stats *GatewayStatsStore, store State
 		cfg.DelegateSeam = true
 	}
 
-	st := restoreState(store, stats, req.StateKey)
+	st := restoreState(ctx, store, stats, req.StateKey)
 
 	out := Reduce(messages, req.SystemPrompt, seam, cfg, st)
 
@@ -365,7 +370,7 @@ func handleReduce(breaker *SessionBreaker, stats *GatewayStatsStore, store State
 	// that shipped a reduced payload: drop it on a bypass and the next turn
 	// re-folds from cold, moving the prefix and costing the cache read the
 	// freeze exists to keep.
-	persistState(store, stats, req.StateKey, st)
+	persistState(ctx, store, stats, req.StateKey, st)
 
 	body, err := json.Marshal(resp)
 	if err != nil {
