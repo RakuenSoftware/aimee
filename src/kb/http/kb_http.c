@@ -1653,7 +1653,7 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
          return 403;
       }
 
-      char (*projects)[MAX_PATH_LEN] = calloc(MAX_DISCOVERED_PROJECTS, MAX_PATH_LEN);
+      char(*projects)[MAX_PATH_LEN] = calloc(MAX_DISCOVERED_PROJECTS, MAX_PATH_LEN);
       if (!projects)
       {
          snprintf(out_buf, (size_t)out_cap, "{\"error\":\"out of memory\"}");

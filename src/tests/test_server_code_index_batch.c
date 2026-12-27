@@ -464,6 +464,7 @@ static void test_recall_gate_and_published_state_persistence(void)
       snprintf(saved_home, sizeof(saved_home), "%s", prev_home);
    assert(setenv("AIMEE_HOME", tmpdir, 1) == 0);
 
+   assert(scanned_repos_grow() == 0);
    scanned_count = 1;
    memset(&scanned_repos[0], 0, sizeof(scanned_repos[0]));
    snprintf(scanned_repos[0].root, sizeof(scanned_repos[0].root), "/var/lib/ws/rakuen/aimee");
@@ -473,9 +474,11 @@ static void test_recall_gate_and_published_state_persistence(void)
    code_index_state_save();
 
    /* Simulate fresh restart: clear in-memory table and reload from disk. */
+   free(scanned_repos);
+   scanned_repos = NULL;
+   scanned_cap = 0;
    scanned_count = 0;
    scanned_state_loaded = 0;
-   memset(scanned_repos, 0, sizeof(scanned_repos));
    code_index_state_load();
    assert(scanned_count == 1);
    assert(scanned_repos[0].published == 1);
@@ -491,6 +494,9 @@ static void test_recall_gate_and_published_state_persistence(void)
       setenv("AIMEE_HOME", saved_home, 1);
    else
       unsetenv("AIMEE_HOME");
+   free(scanned_repos);
+   scanned_repos = NULL;
+   scanned_cap = 0;
    scanned_count = 0;
    scanned_state_loaded = 0;
 }

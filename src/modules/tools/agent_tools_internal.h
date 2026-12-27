@@ -100,14 +100,6 @@ char *td_kill_background_process(struct cJSON *args, const char *name, const cha
                                  const char *dispatch_sid, int timeout_ms);
 char *td_list_background_processes(struct cJSON *args, const char *name, const char *dispatch_cwd,
                                    const char *dispatch_sid, int timeout_ms);
-char *td_rules_propose(struct cJSON *args, const char *name, const char *dispatch_cwd,
-                       const char *dispatch_sid, int timeout_ms);
-char *td_rules_list(struct cJSON *args, const char *name, const char *dispatch_cwd,
-                    const char *dispatch_sid, int timeout_ms);
-char *td_learning_propose(struct cJSON *args, const char *name, const char *dispatch_cwd,
-                          const char *dispatch_sid, int timeout_ms);
-char *td_learning_review(struct cJSON *args, const char *name, const char *dispatch_cwd,
-                         const char *dispatch_sid, int timeout_ms);
 char *td_clarify_start(struct cJSON *args, const char *name, const char *dispatch_cwd,
                        const char *dispatch_sid, int timeout_ms);
 char *td_clarify_answer(struct cJSON *args, const char *name, const char *dispatch_cwd,

@@ -1555,6 +1555,130 @@ static char *td_module_call(const char *volatile name, cJSON *args, volatile int
    pthread_cleanup_pop(1);
    return reply;
 }
+static char *td_rules_propose(cJSON *args, const char *name, const char *dispatch_cwd,
+                              const char *dispatch_sid, int timeout_ms)
+{
+   char *result = NULL;
+   cJSON *jtext = cJSON_GetObjectItem(args, "text");
+   cJSON *jreason = cJSON_GetObjectItem(args, "reason");
+   if (!jtext || !cJSON_IsString(jtext) || !jtext->valuestring[0])
+   {
+      result = safe_strdup("error: missing or empty 'text' parameter");
+   }
+   else
+   {
+      const char *reason = (jreason && cJSON_IsString(jreason)) ? jreason->valuestring : "";
+      int id = kb_client_collab_rules_propose(jtext->valuestring, reason, "agent");
+      if (id >= 0)
+      {
+         char buf[128];
+         snprintf(buf, sizeof(buf),
+                  "{\"id\":%d,\"status\":\"proposed\",\"message\":"
+                  "\"Rule proposed. Awaiting human approval.\"}",
+                  id);
+         result = safe_strdup(buf);
+      }
+      else
+      {
+         result = safe_strdup("error: could not propose rule");
+      }
+   }
+
+   return result;
+}
+
+static char *td_rules_list(cJSON *args, const char *name, const char *dispatch_cwd,
+                           const char *dispatch_sid, int timeout_ms)
+{
+   char *result = NULL;
+   char *json = kb_client_collab_rules_list_active_json();
+   result = json ? json : safe_strdup("{\"epoch\":0,\"rules\":[]}");
+
+   return result;
+}
+
+static char *td_learning_propose(cJSON *args, const char *name, const char *dispatch_cwd,
+                                 const char *dispatch_sid, int timeout_ms)
+{
+   char *result = NULL;
+   cJSON *jsig = cJSON_GetObjectItem(args, "signal_type");
+   if (!jsig || !cJSON_IsString(jsig) || !jsig->valuestring[0])
+   {
+      result = safe_strdup("error: missing 'signal_type' parameter");
+   }
+   else
+   {
+      char *envelope = kb_client_learning_propose_signal_json(args);
+      cJSON *resp = envelope ? cJSON_Parse(envelope) : NULL;
+      free(envelope);
+      cJSON *status = resp ? cJSON_GetObjectItemCaseSensitive(resp, "status") : NULL;
+      if (cJSON_IsString(status) && strcmp(status->valuestring, "ok") == 0)
+      {
+         cJSON *dispatch = cJSON_GetObjectItemCaseSensitive(resp, "dispatch");
+         if (cJSON_IsObject(dispatch))
+         {
+            cJSON *detached = cJSON_DetachItemViaPointer(resp, dispatch);
+            result = detached ? cJSON_PrintUnformatted(detached) : safe_strdup("{}");
+            cJSON_Delete(detached);
+         }
+         else
+         {
+            result = safe_strdup("{\"signal_id\":0}");
+         }
+      }
+      else
+      {
+         result = safe_strdup("error: failed to record learning signal");
+      }
+      cJSON_Delete(resp);
+   }
+
+   return result;
+}
+
+static char *td_learning_review(cJSON *args, const char *name, const char *dispatch_cwd,
+                                const char *dispatch_sid, int timeout_ms)
+{
+   char *result = NULL;
+   const char *state = "pending";
+   const char *sink = NULL;
+   int limit = 20;
+   cJSON *item = cJSON_GetObjectItem(args, "state");
+   if (cJSON_IsString(item) && item->valuestring[0])
+      state = item->valuestring;
+   item = cJSON_GetObjectItem(args, "sink");
+   if (cJSON_IsString(item) && item->valuestring[0])
+      sink = item->valuestring;
+   item = cJSON_GetObjectItem(args, "limit");
+   if (cJSON_IsNumber(item) && item->valueint > 0)
+      limit = item->valueint;
+
+   char *json = kb_client_learning_list_proposals_json(state, sink, limit);
+   cJSON *resp = json ? cJSON_Parse(json) : NULL;
+   free(json);
+   if (!resp)
+   {
+      result = safe_strdup("error: failed to list learning proposals");
+   }
+   else
+   {
+      cJSON *proposals = cJSON_GetObjectItemCaseSensitive(resp, "proposals");
+      if (cJSON_IsArray(proposals))
+      {
+         cJSON *detached = cJSON_DetachItemViaPointer(resp, proposals);
+         result = detached ? cJSON_PrintUnformatted(detached) : safe_strdup("[]");
+         cJSON_Delete(detached);
+      }
+      else
+      {
+         result = safe_strdup("[]");
+      }
+      cJSON_Delete(resp);
+   }
+
+   return result;
+}
+
 static char *dispatch_admitted_tool(const char *name, int timeout_ms, cJSON *args)
 {
    if (!args)
