@@ -48,7 +48,7 @@ int wire_fence_post_stream(const char *url, const char *auth, const void *body, 
    (void)headers;
    (void)provider;
    (void)model;
-   if (route == WIRE_FENCE_OPENAI_RESPONSES && strstr(frames, "response.output_item.added"))
+   if (route == WIRE_FENCE_OPENAI_RESPONSES && strstr(frames, "response.output_text.delta"))
    {
       for (size_t i = 0; frames[i]; i++)
       {
@@ -158,6 +158,37 @@ int main(void)
                                   "anthropic", "claude", 100, &cresp) == 200);
    assert(cstream.used && cstream.streamed && chat_frames == 2);
    assert(server_chat_stream_emit_terminal(&cstream, &cresp) == 0 && chat_frames == 3);
+   aimee_response_free(&cresp);
+
+   /* Verify Responses SSE upstream handles added->done payload evolution to OpenAI Chat SSE. */
+   chat_frames = 0;
+   frames = "event: response.created\ndata: {\"type\":\"response.created\","
+            "\"response\":{\"id\":\"resp_evo\",\"status\":\"in_progress\"}}\n\n"
+            "event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\","
+            "\"output_index\":0,\"item\":{\"id\":\"rs_0\",\"type\":\"reasoning\","
+            "\"summary\":[{\"type\":\"summary_text\",\"text\":\"\"}]}}\n\n"
+            "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\","
+            "\"output_index\":0,\"item\":{\"id\":\"rs_0\",\"type\":\"reasoning\","
+            "\"encrypted_content\":\"cipher\",\"summary\":[]}}\n\n"
+            "event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\","
+            "\"output_index\":1,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\","
+            "\"call_id\":\"call_1\",\"name\":\"read\",\"arguments\":\"{}\"}}\n\n"
+            "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\","
+            "\"output_index\":1,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\","
+            "\"call_id\":\"call_1\",\"name\":\"read\","
+            "\"arguments\":\"{\\\"path\\\":\\\"x\\\"}\"}}\n\n"
+            "event: response.completed\ndata: {\"type\":\"response.completed\","
+            "\"response\":{\"id\":\"resp_evo\",\"status\":\"completed\","
+            "\"output\":[{\"id\":\"rs_0\",\"type\":\"reasoning\","
+            "\"encrypted_content\":\"cipher\",\"summary\":[]},{\"id\":\"fc_1\","
+            "\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"read\","
+            "\"arguments\":\"{\\\"path\\\":\\\"x\\\"}\"}],\"usage\":{\"input_tokens\":4,"
+            "\"output_tokens\":2}}}\n\n";
+   server_chat_stream_init(&cstream, chat_emit, &chat_frames, "chatcmpl-3", "test-model", 1);
+   assert(server_chat_stream_post(&cstream, AIMEE_WIRE_RESPONSES, "url", "auth", "{}", 2, "",
+                                  "chatgpt", "gpt-6.2-sol", 100, &cresp) == 200);
+   assert(cstream.used && cstream.streamed && chat_frames >= 2);
+   assert(server_chat_stream_emit_terminal(&cstream, &cresp) == 0);
    aimee_response_free(&cresp);
    puts("Responses transport: fragmentation, early deltas, truncation and persistence refusal "
         "passed");
