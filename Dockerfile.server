@@ -71,10 +71,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /src
-# Fetch pinned tree-sitter grammars before copying the full source tree so
-# Docker layer caching reuses the grammar checkout across code edits.
+# Fetch pinned tree-sitter grammars and build pinned ouroboros-ring before
+# copying the full source tree so Docker layer caching reuses both across edits.
 COPY scripts/fetch-treesitter.sh scripts/treesitter-sha256.txt ./scripts/
 RUN mkdir -p src/vendor && sh scripts/fetch-treesitter.sh
+COPY dependencies/ouroboros-ring.json ./dependencies/
+COPY scripts/provide_ouroboros_ring.py ./scripts/
+RUN OURO_RING_CFLAGS='-fPIC' python3 -I scripts/provide_ouroboros_ring.py src/build/deps/ouroboros-ring
 COPY . .
 COPY --from=module-go-build /out/aimee-module /tmp/aimee-module-go
 COPY --from=module-go-build /out/aimee-module-config /tmp/aimee-module-config-go

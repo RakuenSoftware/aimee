@@ -87,13 +87,14 @@ endif
 # cleanup after branch and version changes.
 AIMEE_MAKE_FLAG_WORD := $(filter-out -%,$(firstword $(MAKEFLAGS)))
 AIMEE_MAKE_READ_ONLY := $(findstring n,$(AIMEE_MAKE_FLAG_WORD))$(findstring q,$(AIMEE_MAKE_FLAG_WORD))
+AIMEE_MAKE_NON_BUILD := $(or $(AIMEE_MAKE_READ_ONLY),$(filter clean distclean lint %-check script-tests fuzz-list docs-check docs-gen-check,$(MAKECMDGOALS)))
 
 # Branch tracking: auto-clean stale object files when the git branch changes.
 # Prevents linker errors from object files compiled on a different branch.
 BRANCH_FILE = $(OBJDIR)/branch.txt
 CURRENT_BRANCH := $(shell git rev-parse --abbrev-ref HEAD 2>$(NULLDEV) || echo unknown)
 PREVIOUS_BRANCH := $(shell cat $(BRANCH_FILE) 2>$(NULLDEV))
-ifeq ($(AIMEE_MAKE_READ_ONLY),)
+ifeq ($(AIMEE_MAKE_NON_BUILD),)
 ifneq ($(CURRENT_BRANCH),$(PREVIOUS_BRANCH))
 ifneq ($(PREVIOUS_BRANCH),)
 $(shell $(RM) $(OBJDIR) 2>$(NULLDEV))
@@ -108,7 +109,7 @@ endif # actual builds only
 # Prevents AIMEE_VERSION constant mismatches when HEAD changes (e.g. git commit --amend).
 VERSION_FILE = $(OBJDIR)/version.txt
 PREVIOUS_VERSION := $(shell cat $(VERSION_FILE) 2>$(NULLDEV))
-ifeq ($(AIMEE_MAKE_READ_ONLY),)
+ifeq ($(AIMEE_MAKE_NON_BUILD),)
 ifneq ($(GIT_VERSION),$(PREVIOUS_VERSION))
 ifneq ($(PREVIOUS_VERSION),)
 $(shell $(RM) $(OBJDIR) 2>$(NULLDEV))
@@ -124,7 +125,7 @@ endif # actual builds only
 # NOTE: must come AFTER the branch-switch block above, which deletes $(OBJDIR) on
 # branch changes — if this ran before, the directories would be wiped and gcc
 # would fail trying to write .d dependency files into non-existent subdirectories.
-ifeq ($(AIMEE_MAKE_READ_ONLY),)
+ifeq ($(AIMEE_MAKE_NON_BUILD),)
 _DUMMY := $(shell mkdir -p $(OBJDIR) $(OBJDIR)/posix $(OBJDIR)/linux $(OBJDIR)/tests $(OBJDIR)/db1 $(OBJDIR)/modules/kb/c)
 endif
 
@@ -1013,6 +1014,7 @@ CONFIG_TEST_DEFAULTS ?= $(shell cd ../server-go && $(GO) list -mod=mod -f '{{.Di
 # gate needed for the same reason: GO_MODULE_DIRS discovers go.mod files rather
 # than naming three directories.
 SCRIPT_TESTS = $(sort $(wildcard ../scripts/tests/test_*.py))
+SCRIPT_SH_TESTS = $(filter-out ../scripts/tests/test_postgres_store_bootstrap.sh,$(sort $(wildcard ../scripts/tests/test_*.sh)))
 
 # Tests another CI job already runs, named by file name. Not a list of what
 # runs: discovery above still decides that, and each skipped name must match a
@@ -1035,8 +1037,17 @@ script-tests:
 	printf '%s\n' $(SCRIPT_TESTS_RUN) | sed 's|^\.\./||' | \
 	  (cd .. && xargs -P "$(SCRIPT_TEST_JOBS)" -I{} sh -c \
 	    'log="$$1/$$(basename "$$2").log"; if python3 -I "$$2" >"$$log" 2>&1; then echo "script-tests: ok   $$2"; else echo "script-tests: FAIL $$2"; cat "$$log"; exit 1; fi' \
-	    _ "$$logs" {}) || { echo "script-tests: FAILED"; exit 1; }
-	@echo "script-tests: ok ($(words $(SCRIPT_TESTS_RUN)) tests, $(words $(SCRIPT_TESTS_SKIP)) run by another job)"
+	    _ "$$logs" {}) || { echo "script-tests: FAILED"; exit 1; }; \
+	for sh_test in $(SCRIPT_SH_TESTS); do \
+	  rel=$${sh_test#../}; \
+	  log="$$logs/$$(basename "$$rel").log"; \
+	  if (cd .. && bash "$$rel") >"$$log" 2>&1; then \
+	    echo "script-tests: ok   $$rel"; \
+	  else \
+	    echo "script-tests: FAIL $$rel"; cat "$$log"; exit 1; \
+	  fi; \
+	done
+	@echo "script-tests: ok ($(words $(SCRIPT_TESTS_RUN)) py + $(words $(SCRIPT_SH_TESTS)) sh tests, $(words $(SCRIPT_TESTS_SKIP)) run by another job)"
 
 # CGo consumers use the same SDK as the browser product, including from a clean
 # CI checkout. Keep existing caller-supplied dependency and loader paths.
