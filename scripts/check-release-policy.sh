@@ -61,6 +61,8 @@ main_approval="$repo_root/.github/workflows/main-merge-approval.yml"
 publish_images="$repo_root/.github/workflows/publish-images.yml"
 publish_llm="$repo_root/.github/workflows/publish-llm.yml"
 release_client="$repo_root/.github/workflows/release-thin-client.yml"
+macos_openssl_action="$repo_root/.github/actions/setup-macos-openssl-universal/action.yml"
+windows_mingw_action="$repo_root/.github/actions/setup-windows-mingw/action.yml"
 
 require_reusable_only "$publish_images"
 require_reusable_only "$release_client"
@@ -105,18 +107,22 @@ done
 # Windows needs the OpenSSL package matching the selected MSYS2 toolchain and
 # must expose that prefix to CMake. Losing any of these makes the gated release
 # fail only after it has created the version tag.
-grep -Fq 'Build universal OpenSSL crypto (macOS)' "$release_client" ||
-    fail "$release_client must build universal OpenSSL crypto for macOS"
-grep -Fq 'lipo -create \' "$release_client" ||
-    fail "$release_client must combine both macOS libcrypto architectures"
+grep -Fq 'uses: ./.github/actions/setup-macos-openssl-universal' "$release_client" ||
+    fail "$release_client must invoke the shared universal OpenSSL action for macOS"
+grep -Fq 'lipo -create \' "$macos_openssl_action" ||
+    fail "$macos_openssl_action must combine both macOS libcrypto architectures"
+grep -Fq 'OPENSSL_ROOT_DIR=' "$macos_openssl_action" ||
+    fail "$macos_openssl_action must export OPENSSL_ROOT_DIR for macOS CMake"
 grep -Fq -- '-DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR"' "$release_client" ||
     fail "$release_client must pass its universal OpenSSL prefix to macOS CMake"
-grep -Fq 'mingw-w64-ucrt-x86_64-openssl' "$release_client" ||
-    fail "$release_client must install OpenSSL for the Windows UCRT toolchain"
-grep -Fq 'mingw-w64-x86_64-openssl' "$release_client" ||
-    fail "$release_client must install OpenSSL for the Windows MinGW toolchain"
-grep -Fq 'echo "OPENSSL_ROOT_DIR=$($prefix -replace' "$release_client" ||
-    fail "$release_client must pass its MinGW OpenSSL prefix to Windows CMake"
+grep -Fq 'uses: ./.github/actions/setup-windows-mingw' "$release_client" ||
+    fail "$release_client must invoke the shared MinGW-w64 setup action for Windows"
+grep -Fq 'mingw-w64-ucrt-x86_64-openssl' "$windows_mingw_action" ||
+    fail "$windows_mingw_action must install OpenSSL for the Windows UCRT toolchain"
+grep -Fq 'mingw-w64-x86_64-openssl' "$windows_mingw_action" ||
+    fail "$windows_mingw_action must install OpenSSL for the Windows MinGW toolchain"
+grep -Fq 'echo "OPENSSL_ROOT_DIR=$($prefix -replace' "$windows_mingw_action" ||
+    fail "$windows_mingw_action must pass its MinGW OpenSSL prefix to Windows CMake"
 
 approval_job=$(awk '
     /^  approval:[[:space:]]*$/ { in_approval = 1; print; next }
