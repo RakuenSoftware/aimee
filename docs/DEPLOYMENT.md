@@ -168,15 +168,30 @@ sudo ./install-embedded.sh install \
 
 Subcommands:
 
-- **`install`** extracts or stages the embedded binaries, writes `/etc/default/aimee-embedded` and
-  `aimee-embedded.service`, and runs hookup when `--upstream-url` is provided.
-- **`hookup`** enrolls or updates the local thin-client mTLS profile and upstream metadata against
-  a local or remote full Aimee authority. Pass `--invitation-stdin` (or `aimee remote set
-  --token-stdin`) to keep enrollment tokens out of command arguments and environment variables.
-- **`status`** checks installed binaries, systemd state, embedded settings, and profile file
+- **`install`** extracts or stages the embedded server runtime and the **full thin client**
+  (`aimee` CLI with tree-sitter indexing/proxy/MCP/hooks, `libaimee-client.so`,
+  `include/aimee-client/cli_client.h`, `lib/pkgconfig/aimee-client.pc`, and the
+  `aimee-proxy.service` systemd user unit), writes `/etc/default/aimee-embedded` and
+  `aimee-embedded.service`, auto-provisions local PostgreSQL when available, auto-discovers
+  local OpenAI-compatible inference endpoints (`:8000` SmoothInfer/Radiance/vLLM, `:8080`
+  llama.cpp, `:30000` SGLang, `:11434` Ollama) into `$AIMEE_HOME/models.json`, auto-enrolls the
+  local thin-client mTLS profile over the kernel-attested UDS (`/v1/api/enroll_bearer`), and
+  automatically connects and configures `aimee-native` when installed (or hooks up to a parent
+  authority when `--upstream-url` is provided).
+- **`configure`** runs the idempotent auto-configuration helper (`aimee-embedded-configure`)
+  on demand: seeds `aimee.yaml`, syncs discovered local LLM models into `$AIMEE_HOME/models.json`,
+  probes optional local Qdrant/embedder endpoints (auto-enabling `AIMEE_MEMORY_TYPED_FACTS=on`
+  when both embedder and synthesis endpoint are present), auto-enrolls local thin-client mTLS
+  profiles (including optional `--operator-user`), and connects/configures `aimee-native`.
+- **`hookup`** enrolls or updates the local thin-client mTLS profile, automatically re-connects
+  `aimee-native` (`connect-aimee`) to that profile, and updates upstream metadata against a local
+  or remote full Aimee authority. Pass `--invitation-stdin` (or `aimee remote set --token-stdin`)
+  to keep enrollment tokens out of command arguments and environment variables.
+- **`status`** checks installed binaries, full thin client SDK/proxy unit, systemd state,
+  embedded settings, local LLM `models.json`, `aimee-native` connection state, and profile file
   permissions. Add `--json` for machine-readable output.
-- **`uninstall`** stops and disables the systemd service and removes installed embedded files.
-  Add `--purge` to delete data and configuration directories.
+- **`uninstall`** stops and disables the systemd services and removes installed embedded and
+  thin-client files. Add `--purge` to delete data and configuration directories.
 
 Installation sources:
 

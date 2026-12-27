@@ -1,0 +1,19 @@
+[Unit]
+Description=Aimee Native Memory & Tool Bank Bridge
+Documentation=https://github.com/RakuenSoftware/aimee
+After=network-online.target aimee-embedded.service
+Wants=aimee-embedded.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/aimee-native
+ExecStart=/usr/local/bin/aimee-native $AIMEE_NATIVE_ARGS
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

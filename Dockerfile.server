@@ -440,9 +440,18 @@ COPY --from=module-go-build /out/aimee-delegate-egress /usr/local/bin/aimee-dele
 # Static TCP<->UDS bridge; aimee-server docker-cp's it into a proxy-mode delegate sandbox.
 COPY --from=build /src/aimee-forwarder /usr/local/bin/aimee-forwarder
 # See the build stage: delegates reach aimee THROUGH this binary (`aimee mcp serve`
-# as their MCP server, `aimee hooks pre` as their PreToolUse guard).
+# as their MCP server, `aimee hooks pre` as their PreToolUse guard). Include the
+# full thin-client SDK header, pkg-config descriptor, and user proxy unit so both
+# container and aimee-embedded installs ship the complete thin client surface.
 COPY --from=build /src/aimee /usr/local/bin/aimee
 COPY --from=build /src/libaimee-client.so /usr/local/lib/libaimee-client.so
+COPY --from=build /src/src/headers/cli_client.h /usr/local/include/aimee-client/cli_client.h
+COPY --from=build /thinclient-build/aimee-client-install.pc /usr/local/lib/pkgconfig/aimee-client.pc
+COPY --chmod=0644 deploy/embedded/aimee-proxy.service /usr/local/lib/systemd/user/aimee-proxy.service
+COPY --chmod=0644 deploy/embedded/aimee-native.service /usr/local/share/aimee-embedded/aimee-native.service
+COPY --chmod=0755 deploy/embedded/aimee-embedded-entrypoint /usr/local/bin/aimee-embedded-entrypoint
+COPY --chmod=0755 deploy/embedded/aimee-embedded-configure.py /usr/local/bin/aimee-embedded-configure
+COPY --chmod=0755 install-embedded.sh /usr/local/bin/aimee-embedded-install
 
 # Co-located webchat browser UI: the Go service, the single-file React SPA, and
 # Vault-only bootstrap/launch helpers. webchat shares

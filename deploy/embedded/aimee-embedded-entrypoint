@@ -80,6 +80,26 @@ fi
 if [ -d "$_prefix_dir/lib/aimee" ]; then
     export LD_LIBRARY_PATH="$_prefix_dir/lib/aimee${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
+if [ -d /usr/lib/smoothllm/aimee ]; then
+    case ":${LD_LIBRARY_PATH:-}:" in
+        *:/usr/lib/smoothllm/aimee:*) ;;
+        *) export LD_LIBRARY_PATH="/usr/lib/smoothllm/aimee${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
+    esac
+fi
+
+# Idempotently seed embedded aimee.yaml and discover local OpenAI-compatible
+# inference endpoints into $AIMEE_HOME/models.json on boot unless disabled.
+_emb_cfg=""
+if [ -x "$_self_dir/aimee-embedded-configure" ]; then
+    _emb_cfg="$_self_dir/aimee-embedded-configure"
+elif command -v aimee-embedded-configure >/dev/null 2>&1; then
+    _emb_cfg=$(command -v aimee-embedded-configure)
+fi
+if [ "${AIMEE_EMBEDDED_AUTO_CONFIGURE:-on}" != off ] && [ -n "$_emb_cfg" ] && \
+   command -v python3 >/dev/null 2>&1; then
+    "$_emb_cfg" configure --boot-sync --prefix "$_prefix_dir" --home "$AIMEE_HOME" >/dev/null 2>&1 || true
+fi
+unset _emb_cfg
 
 # Provision full aims-db + Aimee native memory on the host before starting
 # aimee-server-entrypoint so embedded Aimee achieves complete LLM & memory
