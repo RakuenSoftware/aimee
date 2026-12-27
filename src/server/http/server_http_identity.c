@@ -283,6 +283,16 @@ const char *server_http_identity_query(void)
    return tl_query ? tl_query : "";
 }
 
+void server_conn_zero_fields(server_conn_t *c)
+{
+   if (!c)
+      return;
+   /* Zero metadata fields without faulting the 256 KiB write_buf[] pages. */
+   memset(c, 0, offsetof(server_conn_t, write_buf));
+   memset((char *)c + offsetof(server_conn_t, write_len), 0,
+          sizeof(server_conn_t) - offsetof(server_conn_t, write_len));
+}
+
 void http_error_json(char *resp, size_t cap, const char *msg)
 {
    if (!resp || cap == 0)

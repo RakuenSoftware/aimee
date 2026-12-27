@@ -274,9 +274,10 @@ static int submit_op_run_internal(const char *op_method, const char *body_json, 
 static int submit_op_run_captured(const char *op, const char *body, uint32_t caps,
                                   const server_conn_t *conn, int preflight, char *resp, int cap)
 {
-   server_conn_t http_conn = {0};
+   server_conn_t http_conn;
    if (!conn)
    {
+      server_conn_zero_fields(&http_conn);
       http_conn.capabilities = caps;
       server_http_identity_apply(&http_conn);
       conn = &http_conn;

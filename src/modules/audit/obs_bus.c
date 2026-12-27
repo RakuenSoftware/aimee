@@ -1091,7 +1091,7 @@ static int start_locked(void)
    cfg.max_slots = 128;  /* internal pools + producer/consumer + separately shipped modules */
    cfg.slot_size = 2048; /* an audit row (7 short strings + an int) fits inline */
    cfg.inline_budget = 1900;
-   cfg.queue_capacity = 1024; /* absorb bursts between drain ticks */
+   cfg.queue_capacity = 256; /* 1 MiB/qpair (down from 4 MiB); absorbs bursts cleanly */
    cfg.arena_size = 256 * 1024;
 
    if (ouro_host_create(&g.host, &cfg, NULL, NULL) != OURO_HOST_OK)

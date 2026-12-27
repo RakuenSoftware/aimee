@@ -13,8 +13,10 @@
 #include <string.h>
 #include <time.h>
 
-#define OPENAI_RUNS_STORE_MAX 256
-#define OPENAI_RUNS_ID_MAX    128
+#define OPENAI_RUNS_STORE_MAX       256
+#define OPENAI_RUNS_ID_MAX          128
+#define OPENAI_RUNS_MAX_EVENTS      2048
+#define OPENAI_RUNS_MAX_EVENT_BYTES (4u * 1024u * 1024u)
 
 typedef struct
 {
@@ -28,6 +30,7 @@ typedef struct
    char **ev_data;
    int ev_count;
    int ev_cap;
+   size_t ev_bytes;
    long seq; /* creation order, for oldest-slot reuse */
 } run_record_t;
 
@@ -153,6 +156,7 @@ static void free_entry_locked(run_record_t *e)
    e->ev_data = NULL;
    e->ev_count = 0;
    e->ev_cap = 0;
+   e->ev_bytes = 0;
    e->in_use = 0;
    e->cancel_requested = 0;
    e->id[0] = '\0';
@@ -261,9 +265,19 @@ void openai_runs_store_append_event(const char *run_id, const char *event_name,
       return;
    }
    run_record_t *e = &g_entries[i];
+   size_t nn_len = event_name ? strlen(event_name) : 0;
+   size_t dn = data_json ? strnlen(data_json, OPENAI_RUNS_EVENT_MAX) : 0;
+   if (e->ev_count >= OPENAI_RUNS_MAX_EVENTS ||
+       e->ev_bytes + nn_len + dn > OPENAI_RUNS_MAX_EVENT_BYTES)
+   {
+      pthread_mutex_unlock(&g_lock);
+      return;
+   }
    if (e->ev_count == e->ev_cap)
    {
       int ncap = e->ev_cap ? e->ev_cap * 2 : 16;
+      if (ncap > OPENAI_RUNS_MAX_EVENTS)
+         ncap = OPENAI_RUNS_MAX_EVENTS;
       char **nn = realloc(e->ev_name, (size_t)ncap * sizeof(*nn));
       char **nd = realloc(e->ev_data, (size_t)ncap * sizeof(*nd));
       if (!nn || !nd)
@@ -283,7 +297,6 @@ void openai_runs_store_append_event(const char *run_id, const char *event_name,
    }
    /* Copy the name and the (bounded) data payload. */
    e->ev_name[e->ev_count] = strdup(event_name ? event_name : "");
-   size_t dn = data_json ? strnlen(data_json, OPENAI_RUNS_EVENT_MAX) : 0;
    char *dcopy = malloc(dn + 1);
    if (dcopy)
    {
@@ -295,6 +308,7 @@ void openai_runs_store_append_event(const char *run_id, const char *event_name,
    if (e->ev_name[e->ev_count] && e->ev_data[e->ev_count])
    {
       e->ev_count++;
+      e->ev_bytes += nn_len + dn;
       pthread_cond_broadcast(&g_cond);
    }
    else

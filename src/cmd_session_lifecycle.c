@@ -510,22 +510,6 @@ static char *build_session_context(const char *client_cwd)
       free(ws_ctx);
    }
 
-   /* aimee capabilities reference */
-   if (verbose)
-   {
-      char *caps = build_capabilities_text();
-      if (caps)
-      {
-         size_t clen = strlen(caps);
-         if (pos + clen < cap)
-         {
-            memcpy(buf + pos, caps, clen);
-            pos += clen;
-         }
-         free(caps);
-      }
-   }
-
    persona_free(&persona);
    if (owns_memory_scope)
       kb_client_memory_scope_context_clear();
@@ -934,7 +918,6 @@ static void session_ensure_mcp_files(void)
    char mcp_cwd[MAX_PATH_LEN];
    if (getcwd(mcp_cwd, sizeof(mcp_cwd)))
    {
-      ensure_mcp_json(mcp_cwd);
       ensure_claude_code_trust(mcp_cwd);
    }
 }

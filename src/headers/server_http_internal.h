@@ -96,6 +96,8 @@ void handle_cli_session_stream(int fd, const char *id, const char *request_id);
 void handle_run_events(int fd, const char *id, const char *request_id);
 
 /* promoted cross-TU (former .inc statics) */
+struct server_conn;
+void server_conn_zero_fields(struct server_conn *c);
 int loopback_rpc(const char *body, int body_len, char *resp, int resp_cap, uint32_t conn_caps);
 int route_capabilities(char *resp, int cap);
 int route_completion(server_http_completion_fn fn, const char *body, char *resp, int cap);
