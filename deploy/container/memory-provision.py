@@ -349,6 +349,128 @@ def install_home(prefix: Path) -> None:
     owned_tree(HOME / 'private-memory' / role)
 
 
+def _dir_has_files(path: Path | None) -> bool:
+    """True when `path` is a real directory holding at least one non-symlink file."""
+    if path is None or not path.is_dir() or path.is_symlink():
+        return False
+    return any(entry.is_file() and not entry.is_symlink() for entry in path.rglob('*'))
+
+
+def _state_subdirs(prefix: Path) -> tuple[str, ...]:
+    """Return persistent state subpaths (e.g. 'state', 'shared-owner/state') declared by the manifest."""
+    manifest_path = prefix / 'overlay-manifest.json'
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            manifest = json.loads(manifest_path.read_text())
+            mutable = (manifest.get('container_install') or {}).get('mutable_directories')
+            if isinstance(mutable, list):
+                states = tuple(
+                    entry for entry in mutable
+                    if isinstance(entry, str) and (entry == 'state' or entry.endswith('/state'))
+                )
+                if states:
+                    return states
+        except (OSError, ValueError):
+            pass
+    return ('state',)
+
+
+def _any_state_has_files(base: Path) -> bool:
+    if not base.is_dir() or base.is_symlink():
+        return False
+    return any(_dir_has_files(base / rel) for rel in _state_subdirs(base))
+
+
+def _reject_symlinks(path: Path | None) -> None:
+    if path is None or not (path.exists() or path.is_symlink()):
+        return
+    if path.is_symlink():
+        raise Refused(f'private memory state path cannot be a symlink: {path}')
+    if path.is_dir() and any(entry.is_symlink() for entry in path.rglob('*')):
+        raise Refused(f'private memory state directory cannot contain symlinks: {path}')
+
+
+def _copy_state_tree_atomic(src: Path, dst: Path) -> None:
+    """Atomically replace `dst` with a symlink-free copy of `src`, preserving empty skeleton subdirs."""
+    if not src.is_dir() or src.is_symlink():
+        raise Refused(f'private memory state source must be a regular directory: {src}')
+    _reject_symlinks(src)
+    _reject_symlinks(dst)
+    dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staged = dst.parent / f'.{dst.name}.sync-new'
+    backup = dst.parent / f'.{dst.name}.sync-old'
+    for stale in (staged, backup):
+        if stale.is_symlink():
+            stale.unlink()
+        elif stale.exists():
+            shutil.rmtree(stale)
+    shutil.copytree(src, staged, symlinks=False)
+    if dst.is_dir():
+        for sub in sorted(dst.rglob('*')):
+            if sub.is_dir() and not sub.is_symlink():
+                rel = sub.relative_to(dst)
+                target = staged / rel
+                if not target.exists():
+                    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staged.chmod(0o700)
+    owned_tree(staged)
+    had_dst = dst.exists()
+    if had_dst:
+        dst.rename(backup)
+    try:
+        staged.rename(dst)
+    except BaseException:
+        if had_dst and backup.exists() and not dst.exists():
+            backup.rename(dst)
+        if staged.exists():
+            shutil.rmtree(staged, ignore_errors=True)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup)
+
+
+def sync_embedded_host_state(prefix: Path, installed: Path, retired: Path | None = None) -> list[str]:
+    """Keep host `/opt/aims-memory/<role>/state` and `<home>/private-memory/<role>/state` aligned.
+
+    In Docker containers, Compose bind-mounts `<home>/private-memory/<role>/state`
+    onto `/opt/aims-memory/<role>/state`, so `prepare.py --adopt-source-owner`
+    deliberately leaves `prefix/state/native-db` as an empty placeholder.
+
+    On bare-metal embedded Linux hosts (`AIMEE_DEPLOYMENT_PROFILE=embedded`) there
+    is no bind mount: `aims-db` runs directly against `prefix/state`. Without this
+    host-state sync, an upgrade replaces `prefix` with an empty placeholder while
+    adopting the existing `source-owner.key`, causing `aims-db` to create a fresh
+    database with a mismatched owner UUID and discarding prior live state.
+    """
+    actions: list[str] = []
+    for rel in _state_subdirs(prefix):
+        p_state = prefix / rel
+        i_state = installed / rel
+        r_state = (retired / rel) if retired is not None else None
+        _reject_symlinks(p_state)
+        _reject_symlinks(i_state)
+        _reject_symlinks(r_state)
+        if retired is not None:
+            if _dir_has_files(r_state):
+                _copy_state_tree_atomic(r_state, p_state)
+                _copy_state_tree_atomic(p_state, i_state)
+                log(f'restored embedded host {rel} from retired installation into {p_state} and synced {i_state}')
+                actions.append(f'restored-retired:{rel}')
+            elif _dir_has_files(i_state):
+                _copy_state_tree_atomic(i_state, p_state)
+                log(f'restored embedded host {rel} from {i_state} into {p_state}')
+                actions.append(f'restored-installed:{rel}')
+        else:
+            if not _dir_has_files(p_state) and _dir_has_files(i_state):
+                _copy_state_tree_atomic(i_state, p_state)
+                log(f'restored missing embedded host {rel} from {i_state} into {p_state}')
+                actions.append(f'healed-prefix:{rel}')
+            elif _dir_has_files(p_state):
+                _copy_state_tree_atomic(p_state, i_state)
+                actions.append(f'synced-installed:{rel}')
+    return actions
+
+
 def supplied_identity(raw: bytes) -> dict | None:
     """The embedder health document handed over on standard input, if any."""
     if not raw.strip():
@@ -763,6 +885,8 @@ def provision(role: str, health: dict | None = None) -> str:
         reasons.append('live PAM account activation policy changed')
     if not reasons:
         install_home(prefix)
+        if embedded and not application_running(role):
+            sync_embedded_host_state(prefix, installed)
         return 'current'
 
     # Stored memory exists and the installation has to change. Keep the node,
@@ -788,10 +912,20 @@ def provision(role: str, health: dict | None = None) -> str:
             shutil.rmtree(regenerated)
         write_inputs(role, regenerated, desired, health, recorded['node'], inputs)
     retired = ROOT / f'.retired-{role}'
-    if retired.exists():
-        shutil.rmtree(retired)
-    if prefix.exists():
-        prefix.rename(retired)
+    if embedded and retired.exists() and not _any_state_has_files(prefix) and _any_state_has_files(retired):
+        log(f'preserving live state from interrupted previous upgrade in {retired}')
+        if prefix.exists():
+            shutil.rmtree(prefix)
+    else:
+        if embedded and _any_state_has_files(prefix):
+            # Snapshot live bare-metal host state into <home>/private-memory/<role>/state
+            # before replacing the prefix so --adopt-source-owner and crash recovery both
+            # see the current native-db and erasure-authority state.
+            sync_embedded_host_state(prefix, installed)
+        if retired.exists():
+            shutil.rmtree(retired)
+        if prefix.exists():
+            prefix.rename(retired)
     try:
         if embedded and os.geteuid() == 0:
             shutil.chown(ROOT, RUNTIME_USER, RUNTIME_USER)
@@ -816,6 +950,8 @@ def provision(role: str, health: dict | None = None) -> str:
         shutil.rmtree(inputs)
         regenerated.rename(inputs)
     install_home(prefix)
+    if embedded:
+        sync_embedded_host_state(prefix, installed, retired if retired.exists() else None)
     if retired.exists():
         shutil.rmtree(retired)
     return 'update'
