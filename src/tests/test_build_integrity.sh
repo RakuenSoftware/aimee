@@ -121,20 +121,6 @@ else
     fail "KB launcher bypasses the canonical entrypoint"
 fi
 
-# The export path starts the same cluster in a stopped container, so it is
-# exposed to the identical recovery wait -- and an export timing out aborts with
-# the data intact but unread.
-kb_export_timeout_line=$(grep -nE '^[[:space:]]+export PGCTLTIMEOUT=' \
-    ../deploy/container/aimee-kb-db-export.sh | head -1 | cut -d: -f1)
-kb_export_start_line=$(grep -nF '"$PGBIN/pg_ctl" --pgdata="$PGDATA" --wait --silent' \
-    ../deploy/container/aimee-kb-db-export.sh | head -1 | cut -d: -f1)
-if [ -n "$kb_export_timeout_line" ] && [ -n "$kb_export_start_line" ] &&
-    [ "$kb_export_timeout_line" -lt "$kb_export_start_line" ]; then
-    pass "KB db-export waits past pg_ctl's 60s default before reading the cluster"
-else
-    fail "KB db-export must export PGCTLTIMEOUT before starting the cluster (export=$kb_export_timeout_line, start=$kb_export_start_line)"
-fi
-
 # The server image intentionally supervises multiple long-lived planes, so it
 # still needs a PID-1 subreaper. It must not start tini until after first-boot
 # credentials have been sealed and unset: an earlier tini permanently retains

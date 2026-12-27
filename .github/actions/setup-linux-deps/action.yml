@@ -19,7 +19,8 @@ runs:
       run: |
         set -euo pipefail
         sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-        apt_update_opts=(-o Acquire::Languages=none -o APT::Update::Post-Invoke-Success="")
+        apt_update_opts=(-o Acquire::Languages=none -o Acquire::Retries=3 -o APT::Update::Post-Invoke-Success="")
+        apt_install_opts=(-o Dpkg::Use-Pty=0 -o Acquire::Retries=3)
         i=0
         until timeout 240 sudo apt-get "${apt_update_opts[@]}" update -q; do
           i=$((i+1))
@@ -30,7 +31,7 @@ runs:
         # shellcheck disable=SC2206
         pkgs=($APT_PACKAGES)
         i=0
-        until timeout "$APT_INSTALL_TIMEOUT" sudo apt-get install -y -q --no-install-recommends "${pkgs[@]}"; do
+        until timeout "$APT_INSTALL_TIMEOUT" sudo apt-get "${apt_install_opts[@]}" install -y -q --no-install-recommends "${pkgs[@]}"; do
           i=$((i+1))
           [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }
           echo "apt-get install retry $i (mirror hung or failed)"

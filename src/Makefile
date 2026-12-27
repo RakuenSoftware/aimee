@@ -789,7 +789,7 @@ KB_DATA_SRCS = code_index/code_match.c rel_types.c \
                modules/learning/dogfood.c modules/learning/learning_router.c modules/learning/learning_implicit.c modules/learning/learning_endogeneity.c modules/learning/learning_regret.c modules/learning/learning_approach_memory.c modules/learning/learning_attribution.c modules/learning/learning_policy_arms.c shared/integrity_gate.c runtime/session_briefing.c modules/workspace/workspace.c modules/workspace/workspace_identity.c modules/workspace/workspace_manifest.c modules/workspace/workspace_handle.c modules/workspace/workspace_scope.c kb/kb.c kb/kb_fusion.c kb/intelligence/kb_neardup.c lib/sketch.c modules/learning/learning_evidence.c modules/learning/learning_bundle.c kb/intelligence/kb_calibrate.c kb/intelligence/kb_features.c kb/intelligence/kb_ranker.c kb/intelligence/kb_ranker_fit.c kb/intelligence/kb_detect.c kb/intelligence/kb_reasoning.c kb/intelligence/kb_bandit.c kb/roadmap.c kb/intelligence/kb_mdl.c
 KB_DATA_SRCS += shared/integrity_ingress.c
 KB_DATA_OBJS = $(KB_DATA_SRCS:%.c=$(OBJDIR)/kb/%.o)
-KB_PLATFORM_OBJS = $(CLIENT_TRANSPORT_OBJS) $(PLATFORM_BASIC_OBJS) $(filter %/posix_agent_bridge.o %/cli_client.o %/memory.o,$(PLATFORM_EXTRA_OBJS) $(PLATFORM_AGENT_OBJS))
+KB_PLATFORM_OBJS = $(CLIENT_TRANSPORT_OBJS) $(PLATFORM_BASIC_OBJS) $(filter %/posix_agent_bridge.o %/cli_client.o,$(PLATFORM_EXTRA_OBJS) $(PLATFORM_AGENT_OBJS))
 
 # --- §2 tree-sitter extraction front-end (on by default; `make AIMEE_TREESITTER=0` opts out) ---
 # The runtime + grammars are fetched (scripts/fetch-treesitter.sh) and compiled (with -w,
@@ -805,30 +805,48 @@ ifdef AIMEE_TREESITTER
 # a $(call ts_obj,...) below. ts_obj compiles one vendored source with -w (vendored generated
 # code does not pass -Werror), -fPIC (the client and server link as PIE whatever the
 # compiler's default) and the grammar's own src dir on the include path.
+# Single-source grammar table: name:vendor-src-subdir. Parser-only grammars build
+# parser.c; scanner grammars build parser.c + scanner.c. Both TS_VENDOR_OBJS, the
+# grouped fetch target, and the per-file compile rules derive from this table.
+TS_GRAMMARS_PARSER_ONLY := \
+	c:tree-sitter-c/src \
+	go:tree-sitter-go/src \
+	java:tree-sitter-java/src \
+	groovy:tree-sitter-groovy/src \
+	objc:tree-sitter-objc/src
+
+TS_GRAMMARS_WITH_SCANNER := \
+	cpp:tree-sitter-cpp/src \
+	csharp:tree-sitter-c-sharp/src \
+	python:tree-sitter-python/src \
+	javascript:tree-sitter-javascript/src \
+	typescript:tree-sitter-typescript/typescript/src \
+	tsx:tree-sitter-typescript/tsx/src \
+	rust:tree-sitter-rust/src \
+	ruby:tree-sitter-ruby/src \
+	php:tree-sitter-php/php/src \
+	lua:tree-sitter-lua/src \
+	bash:tree-sitter-bash/src \
+	swift:tree-sitter-swift/src \
+	kotlin:tree-sitter-kotlin/src \
+	dart:tree-sitter-dart/src \
+	css:tree-sitter-css/src \
+	scala:tree-sitter-scala/src \
+	elixir:tree-sitter-elixir/src \
+	powershell:tree-sitter-powershell/src
+
+TS_GRAMMARS_ALL := $(TS_GRAMMARS_PARSER_ONLY) $(TS_GRAMMARS_WITH_SCANNER)
+_ts_name = $(firstword $(subst :, ,$(1)))
+_ts_dir  = $(word 2,$(subst :, ,$(1)))
+
 TS_VENDOR_OBJS = $(OBJDIR)/vendor/ts_runtime.o \
-                 $(OBJDIR)/vendor/ts_c.o \
-                 $(OBJDIR)/vendor/ts_cpp.o $(OBJDIR)/vendor/ts_cpp_scan.o \
-                 $(OBJDIR)/vendor/ts_csharp.o $(OBJDIR)/vendor/ts_csharp_scan.o \
-                 $(OBJDIR)/vendor/ts_python.o $(OBJDIR)/vendor/ts_python_scan.o \
-                 $(OBJDIR)/vendor/ts_go.o \
-                 $(OBJDIR)/vendor/ts_javascript.o $(OBJDIR)/vendor/ts_javascript_scan.o \
-                 $(OBJDIR)/vendor/ts_typescript.o $(OBJDIR)/vendor/ts_typescript_scan.o \
-                 $(OBJDIR)/vendor/ts_tsx.o $(OBJDIR)/vendor/ts_tsx_scan.o \
-                 $(OBJDIR)/vendor/ts_rust.o $(OBJDIR)/vendor/ts_rust_scan.o \
-                 $(OBJDIR)/vendor/ts_java.o \
-                 $(OBJDIR)/vendor/ts_ruby.o $(OBJDIR)/vendor/ts_ruby_scan.o \
-                 $(OBJDIR)/vendor/ts_php.o $(OBJDIR)/vendor/ts_php_scan.o \
-                 $(OBJDIR)/vendor/ts_lua.o $(OBJDIR)/vendor/ts_lua_scan.o \
-                 $(OBJDIR)/vendor/ts_bash.o $(OBJDIR)/vendor/ts_bash_scan.o \
-                 $(OBJDIR)/vendor/ts_swift.o $(OBJDIR)/vendor/ts_swift_scan.o \
-                 $(OBJDIR)/vendor/ts_kotlin.o $(OBJDIR)/vendor/ts_kotlin_scan.o \
-                 $(OBJDIR)/vendor/ts_dart.o $(OBJDIR)/vendor/ts_dart_scan.o \
-                 $(OBJDIR)/vendor/ts_css.o $(OBJDIR)/vendor/ts_css_scan.o \
-                 $(OBJDIR)/vendor/ts_scala.o $(OBJDIR)/vendor/ts_scala_scan.o \
-                 $(OBJDIR)/vendor/ts_groovy.o \
-                 $(OBJDIR)/vendor/ts_objc.o \
-                 $(OBJDIR)/vendor/ts_elixir.o $(OBJDIR)/vendor/ts_elixir_scan.o \
-                 $(OBJDIR)/vendor/ts_powershell.o $(OBJDIR)/vendor/ts_powershell_scan.o
+	$(foreach g,$(TS_GRAMMARS_ALL),$(OBJDIR)/vendor/ts_$(call _ts_name,$(g)).o) \
+	$(foreach g,$(TS_GRAMMARS_WITH_SCANNER),$(OBJDIR)/vendor/ts_$(call _ts_name,$(g))_scan.o)
+
+TS_VENDOR_SRCS = vendor/tree-sitter/lib/src/lib.c \
+	$(foreach g,$(TS_GRAMMARS_ALL),vendor/$(call _ts_dir,$(g))/parser.c) \
+	$(foreach g,$(TS_GRAMMARS_WITH_SCANNER),vendor/$(call _ts_dir,$(g))/scanner.c)
+
 TS_FRONTEND_OBJS = $(OBJDIR)/code_index/code_treesitter.o $(OBJDIR)/server/code_index/code_treesitter.o $(OBJDIR)/kb/code_index/code_treesitter.o
 $(TS_FRONTEND_OBJS): C_FLAGS += -DAIMEE_TREESITTER -Ivendor/tree-sitter/lib/include
 # code_index/code_treesitter.c includes tree_sitter/api.h, which the fetch produces — so on a cold
@@ -847,30 +865,7 @@ $(TS_TEST_LIB): $(TS_VENDOR_OBJS)
 $(TS_FRONTEND_OBJS): | $(TS_TEST_LIB)
 # Any missing vendored source triggers a single fetch of the whole set: a grouped
 # target (&:), so a parallel build runs the fetch once rather than once per file.
-vendor/tree-sitter/lib/src/lib.c \
-vendor/tree-sitter-c/src/parser.c \
-vendor/tree-sitter-cpp/src/parser.c vendor/tree-sitter-cpp/src/scanner.c \
-vendor/tree-sitter-c-sharp/src/parser.c vendor/tree-sitter-c-sharp/src/scanner.c \
-vendor/tree-sitter-python/src/parser.c vendor/tree-sitter-python/src/scanner.c \
-vendor/tree-sitter-go/src/parser.c \
-vendor/tree-sitter-javascript/src/parser.c vendor/tree-sitter-javascript/src/scanner.c \
-vendor/tree-sitter-typescript/typescript/src/parser.c vendor/tree-sitter-typescript/typescript/src/scanner.c \
-vendor/tree-sitter-typescript/tsx/src/parser.c vendor/tree-sitter-typescript/tsx/src/scanner.c \
-vendor/tree-sitter-rust/src/parser.c vendor/tree-sitter-rust/src/scanner.c \
-vendor/tree-sitter-java/src/parser.c \
-vendor/tree-sitter-ruby/src/parser.c vendor/tree-sitter-ruby/src/scanner.c \
-vendor/tree-sitter-php/php/src/parser.c vendor/tree-sitter-php/php/src/scanner.c \
-vendor/tree-sitter-lua/src/parser.c vendor/tree-sitter-lua/src/scanner.c \
-vendor/tree-sitter-bash/src/parser.c vendor/tree-sitter-bash/src/scanner.c \
-vendor/tree-sitter-swift/src/parser.c vendor/tree-sitter-swift/src/scanner.c \
-vendor/tree-sitter-kotlin/src/parser.c vendor/tree-sitter-kotlin/src/scanner.c \
-vendor/tree-sitter-dart/src/parser.c vendor/tree-sitter-dart/src/scanner.c \
-vendor/tree-sitter-css/src/parser.c vendor/tree-sitter-css/src/scanner.c \
-vendor/tree-sitter-scala/src/parser.c vendor/tree-sitter-scala/src/scanner.c \
-vendor/tree-sitter-groovy/src/parser.c \
-vendor/tree-sitter-objc/src/parser.c \
-vendor/tree-sitter-elixir/src/parser.c vendor/tree-sitter-elixir/src/scanner.c \
-vendor/tree-sitter-powershell/src/parser.c vendor/tree-sitter-powershell/src/scanner.c &:
+$(TS_VENDOR_SRCS) &:
 	../scripts/fetch-treesitter.sh
 $(OBJDIR)/vendor/ts_runtime.o: vendor/tree-sitter/lib/src/lib.c
 	@mkdir -p $(OBJDIR)/vendor
@@ -881,55 +876,16 @@ $$(OBJDIR)/vendor/ts_$(1).o: vendor/$(2)/$(3)
 	@mkdir -p $$(OBJDIR)/vendor
 	$$(CC) -c -Os -w -fPIC -Ivendor/$(2) -o $$@ $$<
 endef
-$(eval $(call ts_obj,c,tree-sitter-c/src,parser.c))
-$(eval $(call ts_obj,cpp,tree-sitter-cpp/src,parser.c))
-$(eval $(call ts_obj,cpp_scan,tree-sitter-cpp/src,scanner.c))
-$(eval $(call ts_obj,csharp,tree-sitter-c-sharp/src,parser.c))
-$(eval $(call ts_obj,csharp_scan,tree-sitter-c-sharp/src,scanner.c))
-$(eval $(call ts_obj,python,tree-sitter-python/src,parser.c))
-$(eval $(call ts_obj,python_scan,tree-sitter-python/src,scanner.c))
-$(eval $(call ts_obj,go,tree-sitter-go/src,parser.c))
-$(eval $(call ts_obj,javascript,tree-sitter-javascript/src,parser.c))
-$(eval $(call ts_obj,javascript_scan,tree-sitter-javascript/src,scanner.c))
-$(eval $(call ts_obj,typescript,tree-sitter-typescript/typescript/src,parser.c))
-$(eval $(call ts_obj,typescript_scan,tree-sitter-typescript/typescript/src,scanner.c))
-$(eval $(call ts_obj,tsx,tree-sitter-typescript/tsx/src,parser.c))
-$(eval $(call ts_obj,tsx_scan,tree-sitter-typescript/tsx/src,scanner.c))
-$(eval $(call ts_obj,rust,tree-sitter-rust/src,parser.c))
-$(eval $(call ts_obj,rust_scan,tree-sitter-rust/src,scanner.c))
-$(eval $(call ts_obj,java,tree-sitter-java/src,parser.c))
-$(eval $(call ts_obj,ruby,tree-sitter-ruby/src,parser.c))
-$(eval $(call ts_obj,ruby_scan,tree-sitter-ruby/src,scanner.c))
-$(eval $(call ts_obj,php,tree-sitter-php/php/src,parser.c))
-$(eval $(call ts_obj,php_scan,tree-sitter-php/php/src,scanner.c))
-$(eval $(call ts_obj,lua,tree-sitter-lua/src,parser.c))
-$(eval $(call ts_obj,lua_scan,tree-sitter-lua/src,scanner.c))
-$(eval $(call ts_obj,bash,tree-sitter-bash/src,parser.c))
-$(eval $(call ts_obj,bash_scan,tree-sitter-bash/src,scanner.c))
-$(eval $(call ts_obj,swift,tree-sitter-swift/src,parser.c))
-$(eval $(call ts_obj,swift_scan,tree-sitter-swift/src,scanner.c))
-$(eval $(call ts_obj,kotlin,tree-sitter-kotlin/src,parser.c))
-$(eval $(call ts_obj,kotlin_scan,tree-sitter-kotlin/src,scanner.c))
-$(eval $(call ts_obj,dart,tree-sitter-dart/src,parser.c))
-$(eval $(call ts_obj,dart_scan,tree-sitter-dart/src,scanner.c))
-$(eval $(call ts_obj,css,tree-sitter-css/src,parser.c))
-$(eval $(call ts_obj,css_scan,tree-sitter-css/src,scanner.c))
-$(eval $(call ts_obj,scala,tree-sitter-scala/src,parser.c))
-$(eval $(call ts_obj,scala_scan,tree-sitter-scala/src,scanner.c))
-$(eval $(call ts_obj,groovy,tree-sitter-groovy/src,parser.c))
-$(eval $(call ts_obj,objc,tree-sitter-objc/src,parser.c))
-$(eval $(call ts_obj,elixir,tree-sitter-elixir/src,parser.c))
-$(eval $(call ts_obj,elixir_scan,tree-sitter-elixir/src,scanner.c))
-$(eval $(call ts_obj,powershell,tree-sitter-powershell/src,parser.c))
-$(eval $(call ts_obj,powershell_scan,tree-sitter-powershell/src,scanner.c))
+$(foreach g,$(TS_GRAMMARS_ALL),$(eval $(call ts_obj,$(call _ts_name,$(g)),$(call _ts_dir,$(g)),parser.c)))
+$(foreach g,$(TS_GRAMMARS_WITH_SCANNER),$(eval $(call ts_obj,$(call _ts_name,$(g))_scan,$(call _ts_dir,$(g)),scanner.c)))
 else
 CLIENT_TREESITTER_OBJS = $(OBJDIR)/cli_code_treesitter.o
 TS_TEST_LIB =
 endif
 
 # All source files for linting (excluding vendored cJSON)
-ALL_SRCS = $(sort $(patsubst $(OBJDIR)/%.o,%.c,$(OBS_BUS_RUNTIME_OBJ)) $(CORE_CODEC_SRCS) $(POSTGRES_CLIENT_SRCS) $(KB_MEMORY_SPLIT_SRCS) $(CORE_SRCS) $(DB1_SRCS) $(DB1_CLIENT_SRCS) $(DB1_INPUT_PLAN_CLIENT_SRCS) $(KB_STORE_PG_SRCS) $(KB_STORE_SRCS) $(KB_STORE_HOST_ADAPTER_SRCS) $(STATUS_AUTHORITY_SRCS) kb/management/kb_mgmt_token_authority_main.c kb/management/kb_mgmt_token_authority_daemon.c kb/management/kb_mgmt_token_authority_service.c kb/management/kb_mgmt_token_authority.c kb/management/kb_mgmt_token_public.c modules/kb/c/management_token_authority.c kb/management/kb_mgmt_status_provision_main.c kb/management/kb_mgmt_cli_common.c lib/tls_buf.c kb/management/kb_mgmt_offline_hardening.c kb/management/kb_mgmt_token_roots_provision_main.c kb/management/kb_mgmt_token_roots_provision.c modules/kb/c/management_token_roots.c kb/management/kb_mgmt_jwks_publish_main.c kb/management/kb_mgmt_jwks_publication.c modules/kb/c/management_jwks_publication.c $(MCP_GIT_SRCS) $(DATA_SRCS) $(AGENT_SRCS) \
-           $(CORE_CONNECTION_SRCS) $(CLI_SRCS) $(SERVER_SRCS) $(KB_SRCS) $(KB_SYNTHESIS_SRCS) $(PLATFORM_SRCS) $(PLATFORM_AGENT_SRCS))
+ALL_SRCS = $(sort $(patsubst $(OBJDIR)/%.o,%.c,$(OBS_BUS_RUNTIME_OBJ)) $(CORE_CODEC_SRCS) $(POSTGRES_CLIENT_SRCS) $(CORE_SRCS) $(DB1_SRCS) $(DB1_CLIENT_SRCS) $(DB1_INPUT_PLAN_CLIENT_SRCS) $(KB_STORE_PG_SRCS) $(KB_STORE_SRCS) $(KB_STORE_HOST_ADAPTER_SRCS) $(STATUS_AUTHORITY_SRCS) kb/management/kb_mgmt_token_authority_main.c kb/management/kb_mgmt_token_authority_daemon.c kb/management/kb_mgmt_token_authority_service.c kb/management/kb_mgmt_token_authority.c kb/management/kb_mgmt_token_public.c modules/kb/c/management_token_authority.c kb/management/kb_mgmt_status_provision_main.c kb/management/kb_mgmt_cli_common.c lib/tls_buf.c kb/management/kb_mgmt_offline_hardening.c kb/management/kb_mgmt_token_roots_provision_main.c kb/management/kb_mgmt_token_roots_provision.c modules/kb/c/management_token_roots.c kb/management/kb_mgmt_jwks_publish_main.c kb/management/kb_mgmt_jwks_publication.c modules/kb/c/management_jwks_publication.c $(MCP_GIT_SRCS) $(DATA_SRCS) $(AGENT_SRCS) \
+           $(CORE_CONNECTION_SRCS) $(CLI_SRCS) $(SERVER_SRCS) $(KB_SRCS) $(KB_SYNTHESIS_SRCS) $(PLATFORM_SRCS))
 LINT_SRCS = $(ALL_SRCS) kb/http/kb_http_resolver.c $(wildcard tests/test_*.c) $(wildcard tests/fuzz_*.c) $(wildcard tests/bench_*.c)
 
 # All object files for dependency tracking
@@ -1134,7 +1090,7 @@ WITNESS_VERIFY = ../aimee-witness-verify
 WITNESS_VERIFY_OBJS = $(OBJDIR)/tools/witness_verify.o \
    $(OBJDIR)/modules/vault/vault_witness_merkle.o
 $(WITNESS_VERIFY): $(WITNESS_VERIFY_OBJS) $(OURO_AUDIT_LIB) $(OURO_CODEC_LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -lcrypto
+	$(CC) $(C_FLAGS) $(HARDEN_L_FLAGS) -o $@ $^ -lcrypto
 witness-verify: $(WITNESS_VERIFY)
 
 # Lean build: size-optimized, stripped binary for minimal deployments.
@@ -1664,7 +1620,7 @@ $(OBJDIR)/posix/cli_client.o: posix/cli_client.c $(BUILD_ID_FILE)
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_BUILD_ID='"$(BUILD_ID)"' -o $@ $<
 
-$(OBJDIR)/server/server.o: server/server.c server/server_provider.c server/server_insights.c server/policy/server_eval.c server/server_api_status.c server/server_seed_config.c $(BUILD_ID_FILE)
+$(OBJDIR)/server/server.o: server/server.c $(BUILD_ID_FILE)
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -DAIMEE_BUILD_ID='"$(BUILD_ID)"' -o $@ $<
 
@@ -1696,18 +1652,10 @@ install:
 
 # --- Embedded docs (compiled into binary) ---
 
-agent_help_data.h: ../docs/agent.md
-	@tmp='$@.$$$$.tmp'; \
-	python3 -c "\
-import sys; \
-data = open(sys.argv[1], 'rb').read(); \
-print('/* Auto-generated from docs/agent.md -- do not edit directly */'); \
-print('static const unsigned char agent_help_data[] = {'); \
-print(', '.join('0x{:02x}'.format(b) for b in data) + '};'); \
-print('static const unsigned int agent_help_data_len = {};'.format(len(data))); \
-" $< > "$$tmp" && mv "$$tmp" $@
+agent_help_data.h: ../docs/agent.md gen_help_data.py
+	python3 gen_help_data.py $< $@
 
-$(OBJDIR)/server/server_mcp.o: server/server_mcp.c server/mcp/server_mcp_surface.c server/server_mcp_call_table.c server/mcp/server_mcp_ast_grep.c server/mcp/server_mcp_notes_jobs.c agent_help_data.h
+$(OBJDIR)/server/server_mcp.o: server/server_mcp.c server/mcp/server_mcp_notes_jobs.c agent_help_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -c $(C_FLAGS) -o $@ $<
 
@@ -1725,7 +1673,7 @@ schema_data.h: $(SCHEMA_FILES) gen_schema.py
 kb/http/openapi_data.h: ../api/openapi-v1.yaml gen_openapi.py
 	python3 gen_openapi.py $@
 
-$(OBJDIR)/kb/kb_http.o $(OBJDIR)/kb/http/kb_http.o $(OBJDIR)/kb/http/kb_http_conn.o: kb/http/openapi_data.h
+$(OBJDIR)/kb/http/kb_http.o $(OBJDIR)/kb/http/kb_http_conn.o: kb/http/openapi_data.h
 
 server/openapi_server_data.h: ../api/openapi-server-v1.yaml gen_openapi_server.py
 	python3 gen_openapi_server.py $@
@@ -1940,7 +1888,7 @@ frontend:
 
 clean:
 	$(AIMEE_RUNTIME_MUTATION_GUARD)
-	$(RM) build $(BINARY) $(SERVER) $(RUNTIME_WEB) $(KB) $(KB_WORM) $(KB_RESOLVER) $(KB_TOKEN_ROOTS_PROVISIONER) $(KB_JWKS_PUBLISHER) $(FORWARDER) $(RETIRED_ROOT_BINARIES) \
+	$(RM) build $(BINARY) $(SERVER) $(RUNTIME_WEB) $(KB) $(KB_WORM) $(KB_RESOLVER) $(KB_TOKEN_ROOTS_PROVISIONER) $(KB_JWKS_PUBLISHER) $(WITNESS_VERIFY) $(FORWARDER) $(RETIRED_ROOT_BINARIES) \
 	       $(BINARY)-asan $(SERVER)-asan \
 	       $(LEAN_BINARY) $(LEAN_SERVER) $(LEAN_KB) \
 	       tests/unit-test-* tests/bench-perf tests/fuzz_extractors tests/fuzz_json_parse \

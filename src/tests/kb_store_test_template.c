@@ -125,9 +125,7 @@ int main(int argc, char **argv)
     * wrong for the one question a template can never answer: whether a database
     * carrying an OLDER schema survives this one being applied over it. Dropping
     * first makes every teardown statement look like it worked, because there
-    * was nothing to tear down. See
-    * scripts/validation/kb_store-schema/upgrade-over-installed-schema.sh, which sets
-    * this and found two defects that every from-scratch suite reported green. */
+    * was nothing to tear down. */
    char sql[768];
    if (!getenv("AIMEE_TEMPLATE_KEEP"))
    {

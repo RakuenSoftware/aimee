@@ -180,16 +180,10 @@ if [ "$#" -gt 0 ]; then
     exec "$@"
 fi
 if [ "$vault_bootstrapped" -eq 0 ] || [ "$had_credential_env" -eq 1 ]; then
-    # Migrate any legacy browser credential files only after first-boot env
-    # values have been sealed and scrubbed. The sealed pair is first-boot
-    # transport: webchat_provision_bootstrap_account reads it back out and
-    # provisions a real PAM account, which is the only thing authentication
-    # consults thereafter. Force a clean process image whenever this invocation
-    # inherited credentials, even if an external caller supplied the internal
-    # marker.
-    if [ "$AIMEE_INSTANCE_ROLE" = server ]; then
-        webchat_prepare
-    fi
+    # Force a clean process image whenever this invocation inherited
+    # credentials, even if an external caller supplied the internal marker.
+    # webchat_migrate_legacy_credentials already ran above and webchat_prepare
+    # runs in the clean re-exec'd process below.
     if [ "${AIMEE_NO_TINI:-0}" = 1 ] || [ ! -x /usr/bin/tini ]; then
         exec "$0" --aimee-internal-vault-bootstrapped
     fi
@@ -559,12 +553,7 @@ for cli_dir in .codex .claude .config .npm-global; do
     [ -e "$AIMEE_HOME/$cli_dir" ] && chown -R aimee:aimee "$AIMEE_HOME/$cli_dir" 2>/dev/null || true
 done
 
-plane_supervisor_lib=/usr/local/bin/plane-supervisor.sh
-if [ ! -r "$plane_supervisor_lib" ]; then
-    entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
-    plane_supervisor_lib="$entrypoint_dir/plane-supervisor.sh"
-fi
-. "$plane_supervisor_lib"
+source_entrypoint_lib plane-supervisor.sh "plane supervisor"
 
 webchat_prepare
 

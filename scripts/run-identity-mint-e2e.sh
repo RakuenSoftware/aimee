@@ -16,9 +16,8 @@
 # fixed files and then clearenv() before forking the helper, so an unprivileged
 # run fails configuration before it does anything.
 #
-# The KMS setup mirrors scripts/run-p2b-egress-ct260.sh, which is the working
-# recipe for the same helper. A local Ed25519 key stands in for a hardware
-# signer; p2b_kms_helper.py produces the identical
+# A local Ed25519 key stands in for a hardware signer; p2b_kms_helper.py produces
+# the identical attestation format.
 # "aimee-hwm-v1|<key_id>|<version>|<domain>" attestation the CT 261 service does,
 # so nothing here depends on that host being reachable.
 #
@@ -121,8 +120,7 @@ fi
 # directory up to / and rejects any that is group- or other-writable, which /tmp
 # (mode 1777) is. That is an anti-substitution guard — it stops a non-root user
 # swapping the helper or the pubkey under a path root will execute — so the work
-# directory has to sit somewhere only root can write. run-p2b-egress-ct260.sh uses
-# /tmp safely because it never invokes these binaries, only a unit test.
+# directory has to sit somewhere only root can write.
 workroot=/var/lib/aimee-identity-mint
 install -d -m 0700 -o root -g root "$workroot"
 work=$(mktemp -d "$workroot/run.XXXXXX")
@@ -207,9 +205,8 @@ step "Signed-HWM KMS helper (local Ed25519; same attestation format as CT 261)"
 openssl genpkey -algorithm Ed25519 -out "$work/hwm-private.pem" 2>/dev/null
 openssl pkey -in "$work/hwm-private.pem" -pubout -outform DER | tail -c 32 >"$work/hwm-public.raw"
 head -c 32 /dev/urandom >"$work/kek.raw"
-# The protected-use path reaches the vault store and KEK cache under AIMEE_HOME.
-# run-p2b-egress-ct260.sh sets this for the same reason; without it the store has
-# nowhere to live and the signing step fails with a bare UNAVAILABLE.
+# The protected-use path reaches the vault store and KEK cache under AIMEE_HOME;
+# without it the store has nowhere to live and signing fails with UNAVAILABLE.
 export AIMEE_HOME="$work/aimee-home"
 mkdir -p "$AIMEE_HOME"
 chmod 0700 "$AIMEE_HOME"

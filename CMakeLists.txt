@@ -517,21 +517,11 @@ endif()
 
 # Generate embedded help data from docs/agent.md
 set(AGENT_HELP_HEADER "${AIMEE_SRC_DIR}/agent_help_data.h")
-set(AGENT_HELP_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/gen_help_data.py")
-file(WRITE "${AGENT_HELP_SCRIPT}"
-"import sys\n\
-data = open(sys.argv[1], 'rb').read()\n\
-with open(sys.argv[2], 'w') as f:\n\
-    f.write('/* Auto-generated from docs/agent.md -- do not edit */\\n')\n\
-    f.write('static const unsigned char agent_help_data[] = {')\n\
-    f.write(', '.join('0x{:02x}'.format(b) for b in data))\n\
-    f.write('};\\n')\n\
-    f.write('static const unsigned int agent_help_data_len = {};\\n'.format(len(data)))\n\
-")
+set(AGENT_HELP_SCRIPT "${AIMEE_SRC_DIR}/gen_help_data.py")
 add_custom_command(
     OUTPUT "${AGENT_HELP_HEADER}"
     COMMAND "${Python3_EXECUTABLE}" "${AGENT_HELP_SCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md" "${AGENT_HELP_HEADER}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md" "${AGENT_HELP_SCRIPT}"
     COMMENT "Generating agent_help_data.h from docs/agent.md"
 )
 add_custom_target(agent_help_header DEPENDS "${AGENT_HELP_HEADER}")
