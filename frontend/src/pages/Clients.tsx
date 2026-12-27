@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel } from "@rakuensoftware/smoothgui";
 import { remoteSetCommand } from "../setup/DeployPanel";
-import { apiFetch } from "../api/client";
+import { apiFetch, isAbortError } from "../api/client";
 import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 
 type Client = { id: string; name: string; state: "pending" | "paired" | "expired" | "revoked"; expires_at: number };
 type Invitation = { id: string; bearer_token: string; tls_port: number; expires_at: number };
-async function clientRequest(path: string, body?: unknown) {
+async function clientRequest(path: string, body?: unknown, signal?: AbortSignal) {
   const r = await apiFetch(path, {
     method: body === undefined ? "GET" : "POST",
     cache: "no-store",
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal ? { signal } : {}),
   });
   const result = await r.json();
   if (!r.ok) throw new Error(typeof result.error === "string" ? result.error : "Could not manage clients");
@@ -24,18 +25,28 @@ export default function Clients() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const refreshAbortRef = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
-    const data = await clientRequest("/api/clients");
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+    const data = await clientRequest("/api/clients", undefined, controller.signal);
+    if (controller.signal.aborted) return;
     setClients(data.clients || []);
     setInvitation(current => current && data.clients?.some((c: Client) => c.id === current.id && c.state === "pending") ? current : null);
   }, []);
   const activeRef = useRef(true);
   useEffect(() => {
     activeRef.current = true;
-    return () => { activeRef.current = false; };
+    return () => {
+      activeRef.current = false;
+      refreshAbortRef.current?.abort();
+    };
   }, []);
   useVisibilityInterval(() => {
-    void refresh().catch(e => { if (activeRef.current) setError(e.message); });
+    void refresh().catch(e => {
+      if (activeRef.current && !isAbortError(e)) setError(e.message);
+    });
   }, 10000, { immediate: true });
   async function add() {
     setBusy(true); setError(""); setCopied(false);

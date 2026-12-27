@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, Badge, Spinner, InlineStatus, EmptyState, Button } from "@rakuensoftware/smoothgui";
+import { isAbortError } from "../api/client";
 import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 import { renderMd } from "./chat/markdown";
 import {
@@ -62,15 +63,23 @@ export default function WorkflowActions() {
   const [submitting, setSubmitting] = useState(false);
   const afterRef = useRef(0); // events pagination cursor for the open proposal
   const reqRef = useRef(0); // monotonic open token: stale async loads (older selection) no-op
+  const openAbortRef = useRef<AbortController | null>(null);
   const listReqRef = useRef(0);
+  const listAbortRef = useRef<AbortController | null>(null);
 
   const refreshList = useCallback(() => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
     const reqId = ++listReqRef.current;
-    getJSON<{ items: Item[] }>(showAll ? "/api/workflow/items/all" : "/api/workflow/items")
+    getJSON<{ items: Item[] }>(showAll ? "/api/workflow/items/all" : "/api/workflow/items", {
+      signal: controller.signal,
+    })
       .then((d) => {
-        if (reqId === listReqRef.current) setItems(d.items || []);
+        if (!controller.signal.aborted && reqId === listReqRef.current) setItems(d.items || []);
       })
       .catch((e) => {
+        if (controller.signal.aborted || isAbortError(e)) return;
         if (reqId === listReqRef.current)
           setStatus({ kind: "err", msg: showAll ? `list all failed: ${e.message}` : "list failed" });
       });
@@ -78,19 +87,23 @@ export default function WorkflowActions() {
 
   useEffect(() => {
     refreshList();
+    return () => {
+      listAbortRef.current?.abort();
+    };
   }, [refreshList]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const opts = { signal: controller.signal };
     // Workflow choices for the composer's picker (falls back to "build").
-    getJSON<{ defs: { name: string; valid?: boolean }[] }>("/api/workflow/defs")
-      .then((d) => { if (active) setDefs((d.defs || []).filter((x) => x.valid !== false).map((x) => x.name)); })
-      .catch(() => { if (active) setDefs([]); });
+    getJSON<{ defs: { name: string; valid?: boolean }[] }>("/api/workflow/defs", opts)
+      .then((d) => { if (!controller.signal.aborted) setDefs((d.defs || []).filter((x) => x.valid !== false).map((x) => x.name)); })
+      .catch((e) => { if (!controller.signal.aborted && !isAbortError(e)) setDefs([]); });
     // Configured trigger rules — what auto-starts runs and whether this caller
     // may edit the global registry.
-    getJSON<TriggerRegistryResponse>("/api/workflow/triggers")
+    getJSON<TriggerRegistryResponse>("/api/workflow/triggers", opts)
       .then((d) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setTriggers(d.triggers || []);
         setTriggerVersion(d.version || "");
         setTriggerEditable(d.editable === true);
@@ -100,7 +113,7 @@ export default function WorkflowActions() {
         setTriggerLoadError("");
       })
       .catch((e: Error) => {
-        if (!active) return;
+        if (controller.signal.aborted || isAbortError(e)) return;
         setTriggers([]);
         setTriggerEditable(false);
         setWorkflowOperator(false);
@@ -108,9 +121,9 @@ export default function WorkflowActions() {
       });
     // Offer managed repositories by name. A custom server-visible path remains
     // available for repositories outside the managed workspace root.
-    getJSON<{ root?: string; projects?: string[] }>("/api/git/projects")
+    getJSON<{ root?: string; projects?: string[] }>("/api/git/projects", opts)
       .then((d) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         const root = (d.root || "").replace(/\/+$/, "");
         const byPath = new Map<string, string>();
         for (const name of d.projects || []) {
@@ -118,8 +131,8 @@ export default function WorkflowActions() {
         }
         setTriggerWorkspaces([...byPath].map(([value, label]) => ({ value, label })));
       })
-      .catch(() => { if (active) setTriggerWorkspaces([]); });
-    return () => { active = false; };
+      .catch((e) => { if (!controller.signal.aborted && !isAbortError(e)) setTriggerWorkspaces([]); });
+    return () => { controller.abort(); };
   }, []);
 
   // Persist the in-progress draft locally (device-local; cleared on logout).
@@ -152,8 +165,12 @@ export default function WorkflowActions() {
   // Load a proposal's full detail: the item row, its source markdown, and the head
   // of its event timeline (resetting the pagination cursor).
   const openProposal = useCallback((id: string) => {
+    openAbortRef.current?.abort();
+    const controller = new AbortController();
+    openAbortRef.current = controller;
+    const opts = { signal: controller.signal };
     const myReq = ++reqRef.current; // invalidates any still-in-flight prior load
-    const live = () => myReq === reqRef.current;
+    const live = () => !controller.signal.aborted && myReq === reqRef.current;
     setComposing(false);
     setSelId(id);
     setLoading(true);
@@ -161,11 +178,12 @@ export default function WorkflowActions() {
     afterRef.current = 0;
     setGateMsg("");
     Promise.all([
-      getJSON<Item>(`/api/workflow/items/${encodeURIComponent(id)}`)
+      getJSON<Item>(`/api/workflow/items/${encodeURIComponent(id)}`, opts)
         .then((d) => live() && setDetail(d))
         .catch(() => live() && setDetail(null)),
       getJSON<{ proposal_md: string; truncated: boolean }>(
         `/api/workflow/items/${encodeURIComponent(id)}/proposal`,
+        opts,
       )
         .then((d) => {
           if (!live()) return;
@@ -179,6 +197,7 @@ export default function WorkflowActions() {
         }),
       getJSON<{ events: WfEvent[]; next_after: number }>(
         `/api/workflow/items/${encodeURIComponent(id)}/events?limit=200`,
+        opts,
       )
         .then((d) => {
           if (!live()) return;
@@ -244,6 +263,7 @@ export default function WorkflowActions() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      openAbortRef.current?.abort();
     };
   }, []);
   useVisibilityInterval(() => {
@@ -557,8 +577,3 @@ export default function WorkflowActions() {
     </div>
   );
 }
-
-// Run policy: trigger admission plus the autonomy safety caps that govern how many
-// workflows start and how far each one drives (trigger -> PR). Kept here under
-// Workflows because that is exactly what they tune. Config-backed + live; exported
-// Values saved here are the live runtime authority.

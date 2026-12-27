@@ -5,6 +5,7 @@ import { parseOwner, type GitProjectsResponse, type ProjectDetail } from './owne
 import { useOrgRepoClone } from './useOrgRepoClone';
 import { apiFetch as api } from '../api/client';
 import { useVisibilityInterval } from '../hooks/useVisibilityInterval';
+import { fieldInputMonoFull } from '../shared/formStyles';
 
 /* Wizard — Workspaces & projects. A workspace is your collection of projects: the
  * repos under an owner/org (e.g. github.com/RakuenSoftware). Point at that owner,
@@ -157,7 +158,4 @@ export default function ConnectWorkspace({ onDone, onProjectsChanged }: ConnectW
   );
 }
 
-const input: React.CSSProperties = {
-  boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-  border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
-};
+const input: React.CSSProperties = { ...fieldInputMonoFull, width: undefined };

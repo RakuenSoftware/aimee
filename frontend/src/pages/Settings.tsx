@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, Badge, InlineStatus, Button } from "@rakuensoftware/smoothgui";
 import Clients from "./Clients";
 import KnowledgeBase from "../setup/KnowledgeBase";
@@ -56,6 +56,10 @@ const input: React.CSSProperties = {
 export default function Settings() {
   const [values, setValues] = useState<Record<string, Val>>({});
   const [draft, setDraft] = useState<Record<string, Val>>({});
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   // Surface group per NON-runtime key ("deploy" | "advanced" | "dev"), as advertised
   // by config.show. Runtime keys are absent from this map. Drives the default-hidden
   // "advanced" surface so the everyday page shows only the operator-facing options.
@@ -99,13 +103,14 @@ export default function Settings() {
       // rejecting an unknown persona) still runs; both endpoints proxy the same
       // /v1/config/set and return the same shape.
       const url = enumOptions[key] ? "/api/settings" : "/api/config/set";
+      const val = draftRef.current[key];
       try {
         const { status: st, data } = await postJSON<{ error?: string; notice?: string; value?: Val }>(
           url,
-          { key, value: draft[key] },
+          { key, value: val },
         );
         if (st >= 200 && st < 300 && !data.error) {
-          const v = data.value !== undefined ? data.value : draft[key];
+          const v = data.value !== undefined ? data.value : val;
           setValues((p) => ({ ...p, [key]: v }));
           setDraft((p) => ({ ...p, [key]: v }));
           setStatus({ kind: "ok", msg: data.notice ? data.notice : `${key} saved` });
@@ -116,8 +121,16 @@ export default function Settings() {
         setStatus({ kind: "err", msg: `${key}: save failed` });
       }
     },
-    [draft, enumOptions],
+    [enumOptions],
   );
+
+  const handleFieldChange = useCallback((key: string, v: Val) => {
+    setDraft((p) => ({ ...p, [key]: v }));
+  }, []);
+
+  const handleFieldReset = useCallback((key: string) => {
+    setDraft((p) => ({ ...p, [key]: valuesRef.current[key] }));
+  }, []);
 
   // Group + filter the fields for rendering.
   const groups = useMemo(() => {
@@ -269,9 +282,9 @@ export default function Settings() {
                   dirty={draft[k] !== values[k]}
                   group={fieldGroups[k]}
                   options={enumOptions[k]}
-                  onChange={(v) => setDraft((p) => ({ ...p, [k]: v }))}
-                  onSave={() => save(k)}
-                  onReset={() => setDraft((p) => ({ ...p, [k]: values[k] }))}
+                  onChange={handleFieldChange}
+                  onSave={save}
+                  onReset={handleFieldReset}
                 />
               ))}
             </div>
@@ -282,7 +295,13 @@ export default function Settings() {
   );
 }
 
-function SettingRow({
+const GROUP_TITLE: Record<string, string> = {
+  deploy: "Deploy-time: set once when standing up the stack; not tuned day-to-day.",
+  advanced: "Advanced tuning: has a sensible default; rarely changed.",
+  dev: "Dev-only: internal QA/dogfood knob.",
+};
+
+const SettingRow = memo(function SettingRow({
   fieldKey,
   value,
   dirty,
@@ -297,18 +316,12 @@ function SettingRow({
   dirty: boolean;
   group?: string;
   options?: string[];
-  onChange: (v: Val) => void;
-  onSave: () => void;
-  onReset: () => void;
+  onChange: (key: string, v: Val) => void;
+  onSave: (key: string) => void;
+  onReset: (key: string) => void;
 }) {
   const help = FIELD_HELP[fieldKey];
   const needsRestart = RESTART_KEYS.has(fieldKey);
-  // Off-surface classification badge (deploy/advanced/dev); runtime keys carry none.
-  const groupTitle: Record<string, string> = {
-    deploy: "Deploy-time: set once when standing up the stack; not tuned day-to-day.",
-    advanced: "Advanced tuning: has a sensible default; rarely changed.",
-    dev: "Dev-only: internal QA/dogfood knob.",
-  };
   return (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 300px", minWidth: 220 }}>
@@ -325,7 +338,7 @@ function SettingRow({
                 borderRadius: 4,
                 padding: "0 5px",
               }}
-              title={groupTitle[group] || group}
+              title={GROUP_TITLE[group] || group}
             >
               {group}
             </span>
@@ -354,7 +367,7 @@ function SettingRow({
         {options ? (
           <select
             value={String(value ?? "")}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => onChange(fieldKey, e.target.value)}
             style={{ ...input, width: 220, fontFamily: "system-ui" }}
           >
             {/* Keep an out-of-list saved value selectable so the dropdown never
@@ -368,7 +381,7 @@ function SettingRow({
         ) : typeof value === "boolean" ? (
           <Button
             size="sm"
-            onClick={() => onChange(!value)}
+            onClick={() => onChange(fieldKey, !value)}
             style={
               value
                 ? { minWidth: 44, background: "var(--sg-success-dark)", color: "var(--sg-surface)", borderColor: "var(--sg-success-dark)" }
@@ -381,22 +394,22 @@ function SettingRow({
           <input
             type="number"
             value={value}
-            onChange={(e) => onChange(e.target.value === "" ? 0 : Number(e.target.value))}
+            onChange={(e) => onChange(fieldKey, e.target.value === "" ? 0 : Number(e.target.value))}
             style={{ ...input, width: 120 }}
           />
         ) : (
           <input
             value={value ?? ""}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => onChange(fieldKey, e.target.value)}
             style={{ ...input, width: 220, fontFamily: "system-ui" }}
           />
         )}
         {dirty && (
           <>
-            <Button variant="primary" size="sm" onClick={onSave}>
+            <Button variant="primary" size="sm" onClick={() => onSave(fieldKey)}>
               save
             </Button>
-            <Button size="sm" onClick={onReset} title="discard change">
+            <Button size="sm" onClick={() => onReset(fieldKey)} title="discard change">
               ↺
             </Button>
           </>
@@ -404,4 +417,4 @@ function SettingRow({
       </div>
     </div>
   );
-}
+});

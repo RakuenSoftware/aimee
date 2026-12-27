@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessions } from '../SessionContext';
 import { apiFetch } from '../api/client';
+import { usePendingKeys } from '../hooks/usePendingKeys';
 
 type MemoryId = number | string;
 
@@ -27,7 +28,7 @@ export default function Memory() {
   const [view, setView] = useState('active');
   const [store, setStore] = useState('user');
   const requestVersion = useRef(0);
-  const [busy, setBusy] = useState<MemoryId | null>(null);
+  const pending = usePendingKeys<MemoryId>();
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -54,16 +55,16 @@ export default function Memory() {
     const reason = action === 'reject'
       ? window.prompt('Why is this memory wrong?', row.review_reason || '') : '';
     if (action === 'reject' && reason === null) return;
-    setBusy(row.id);
-    try {
-      await memoryPost(action === 'retire' ? '/v1/memory/delete' : action === 'reject' ? '/v1/memory/reject' : '/v1/memory/restore', {
-        ...scope, id: row.id, reason: reason || undefined,
-      });
-      // Refresh the currently selected view, even if it changed while the
-      // mutation was in flight; an old closure must not replace its rows.
-      setReloadTick((value) => value + 1);
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(null); }
+    await pending.run(row.id, async () => {
+      try {
+        await memoryPost(action === 'retire' ? '/v1/memory/delete' : action === 'reject' ? '/v1/memory/reject' : '/v1/memory/restore', {
+          ...scope, id: row.id, reason: reason || undefined,
+        });
+        // Refresh the currently selected view, even if it changed while the
+        // mutation was in flight; an old closure must not replace its rows.
+        setReloadTick((value) => value + 1);
+      } catch (e) { setError(String(e)); }
+    });
   }
 
   return (
@@ -74,7 +75,7 @@ export default function Memory() {
       </p>
       {store === 'kb' && !active?.projectRoot && <p style={{ color: 'var(--sg-warning-dark)' }}>No project is bound to the active session; only global memories are shown.</p>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
-        <select aria-label="Memory store" value={store} disabled={busy !== null} onChange={(e) => {
+        <select aria-label="Memory store" value={store} disabled={pending.anyPending} onChange={(e) => {
           ++requestVersion.current;
           setRows([]);
           setError('');
@@ -105,11 +106,11 @@ export default function Memory() {
               <code>{store}:memory:{row.id}</code><small style={{ color: 'var(--sg-text-faint)' }}>{row.tier} · {row.kind} · {row.updated_at}</small>
               <span style={{ flex: 1 }} />
               {store === 'user'
-                ? row.lifecycle === 'active' && <button disabled={busy === row.id} onClick={() => void decide(row, 'retire')}>Retire</button>
+                ? row.lifecycle === 'active' && <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'retire')}>Retire</button>
                 : row.lifecycle === 'rejected'
-                ? <button disabled={busy === row.id} onClick={() => void decide(row, 'restore')}>Restore</button>
+                ? <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'restore')}>Restore</button>
                 : (row.lifecycle === 'active' || row.lifecycle === 'pending')
-                  ? <button disabled={busy === row.id} onClick={() => void decide(row, 'reject')}>Reject</button> : null}
+                  ? <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'reject')}>Reject</button> : null}
             </div>
           </article>
         ))}

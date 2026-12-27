@@ -36,6 +36,11 @@ import {
 
 /* ---- Main Chat component ---- */
 
+const PROMPT_TIER_OPTIONS = (['MINIMAL', 'STANDARD', 'EXTENDED'] as const).map(tier => ({
+  value: tier,
+  label: tier.charAt(0) + tier.slice(1).toLowerCase(),
+}));
+
 export default function Chat() {
   const { sessions, active: activeSession, patchSession } = useSessions();
   const activeContextSid = useRef(activeSession?.aimeeSid ?? '');
@@ -156,7 +161,6 @@ export default function Chat() {
     channelsOpen,
     setChannelsOpen,
     channelMsgs,
-    unreadCounts,
     selectChannel,
     createChannel,
     sendChannelMessage,
@@ -377,6 +381,34 @@ export default function Chat() {
     void togglePlugin(name);
   }, [togglePlugin]);
 
+  const handleDeselectChannel = useCallback(() => {
+    setActiveChannel(null);
+  }, [setActiveChannel]);
+
+  const handleCreateChannel = useCallback((name: string) => {
+    void createChannel(name);
+  }, [createChannel]);
+
+  const handleSendChannelMessage = useCallback((text: string) => {
+    void sendChannelMessage(text);
+  }, [sendChannelMessage]);
+
+  const handleRefreshWorkflow = useCallback(() => {
+    void refreshWorkflow();
+  }, [refreshWorkflow]);
+
+  const handlePauseWorkflow = useCallback(() => {
+    void pauseWorkflow();
+  }, [pauseWorkflow]);
+
+  const handleDismissRetainedDraft = useCallback(() => {
+    setRetainedSendDrafts(prev => {
+      const next = { ...prev };
+      delete next[activeAimeeSid];
+      return next;
+    });
+  }, [activeAimeeSid, setRetainedSendDrafts]);
+
   function clearChat() {
     const nextAimeeSid = newAimeeSessionId();
     if (activeSession) patchSession(activeSession.id, {
@@ -437,10 +469,9 @@ export default function Chat() {
           <ChannelSidebar
             channels={channels}
             activeChannel={activeChannel}
-            unreadCounts={unreadCounts}
             onSelect={selectChannel}
-            onDeselect={() => setActiveChannel(null)}
-            onCreateChannel={name => { void createChannel(name); }}
+            onDeselect={handleDeselectChannel}
+            onCreateChannel={handleCreateChannel}
           />
         </aside>}
 
@@ -450,7 +481,7 @@ export default function Chat() {
             channelName={activeChannel}
             messages={channelMsgs[activeChannel] ?? []}
             agents={agents}
-            onSend={text => { void sendChannelMessage(text); }}
+            onSend={handleSendChannelMessage}
           />
         ) : (<>
 
@@ -463,8 +494,8 @@ export default function Chat() {
         error={workflowError}
         changed={workflowChanged}
         onChannelChange={setCurrentWorkflowChannel}
-        onRefresh={() => { void refreshWorkflow(); }}
-        onPause={() => { void pauseWorkflow(); }}
+        onRefresh={handleRefreshWorkflow}
+        onPause={handlePauseWorkflow}
       /></details>
 
       {banner && (
@@ -571,7 +602,7 @@ export default function Chat() {
       <ChatComposer
         ref={composerRef}
         retainedDraft={activeSessionMatched ? retainedSendDrafts[activeAimeeSid] : undefined}
-        onDismissRetainedDraft={() => setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[activeAimeeSid]; return next; })}
+        onDismissRetainedDraft={handleDismissRetainedDraft}
         onSend={sendMessage}
         steering={working || remoteTurnActive}
         busy={working || remoteTurnActive}
@@ -594,10 +625,7 @@ export default function Chat() {
             ariaLabel="Prompt tier"
             value={promptTier}
             onChange={(v) => changePromptTier(v as 'MINIMAL' | 'STANDARD' | 'EXTENDED')}
-            options={(['MINIMAL', 'STANDARD', 'EXTENDED'] as const).map(tier => ({
-              value: tier,
-              label: tier.charAt(0) + tier.slice(1).toLowerCase(),
-            }))}
+            options={PROMPT_TIER_OPTIONS}
           />
         </div>
         {availableSkills.length > 0 && (

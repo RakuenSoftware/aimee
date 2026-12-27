@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
 import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { usePendingKeys } from "../hooks/usePendingKeys";
+import { saveConfigValue } from "../setup/configApi";
 import { isValidIdentifier } from "../shared/format";
 
 /* Roundtable page: configure the named multi-model review panels ("roundtables")
@@ -139,7 +141,7 @@ export default function Roundtable() {
    * apply to every panel regardless of which preset is active — but they had no
    * owner in the GUI. They live here, next to the presets they govern. */
   const [globals, setGlobals] = useState<Record<string, boolean>>({});
-  const [globalsBusy, setGlobalsBusy] = useState("");
+  const globalsPending = usePendingKeys();
   const mountedRef = useRef(true);
   const openSeqRef = useRef(0);
 
@@ -184,28 +186,21 @@ export default function Roundtable() {
   }, [refresh]);
 
   const setGlobal = async (key: string, next: boolean) => {
-    setGlobalsBusy(key);
-    let prev: boolean | undefined;
-    setGlobals((g) => {
-      prev = g[key];
-      return { ...g, [key]: next };
-    }); // optimistic
-    try {
-      const { status: st } = await sendJSON("POST", "/api/config/set", { key, value: next });
+    await globalsPending.run(key, async () => {
+      let prev: boolean | undefined;
+      setGlobals((g) => {
+        prev = g[key];
+        return { ...g, [key]: next };
+      }); // optimistic
+      const res = await saveConfigValue(key, next);
       if (!mountedRef.current) return;
-      if (st >= 200 && st < 300) {
+      if (res.ok) {
         setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
       } else {
         setGlobals((g) => ({ ...g, [key]: !!prev }));
-        setStatus({ kind: "err", msg: `save failed (${st})` });
+        setStatus({ kind: "err", msg: res.error || "save failed" });
       }
-    } catch {
-      if (!mountedRef.current) return;
-      setGlobals((g) => ({ ...g, [key]: !!prev }));
-      setStatus({ kind: "err", msg: "save failed" });
-    } finally {
-      if (mountedRef.current) setGlobalsBusy("");
-    }
+    });
   };
 
   const patch = (p: Partial<Preset>) => setForm((f) => (f ? { ...f, ...p } : f));
@@ -333,7 +328,7 @@ export default function Roundtable() {
                 <input
                   type="checkbox"
                   checked={!!globals[f.key]}
-                  disabled={globalsBusy === f.key}
+                  disabled={globalsPending.isPending(f.key)}
                   onChange={(e) => setGlobal(f.key, e.target.checked)}
                   style={{ marginTop: 2 }}
                 />

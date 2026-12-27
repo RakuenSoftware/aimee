@@ -90,8 +90,8 @@ export function loadDraft(): Draft {
   return emptyDraft();
 }
 
-export function getJSON<T>(url: string): Promise<T> {
-  return apiGetJsonOrThrow<T>(url);
+export function getJSON<T>(url: string, opts?: { signal?: AbortSignal }): Promise<T> {
+  return apiGetJsonOrThrow<T>(url, undefined, opts);
 }
 export function postJSON<T>(url: string, body: unknown): Promise<{ status: number; data: T }> {
   return apiPostJson<T>(url, body);

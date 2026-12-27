@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Button, useToast } from '@rakuensoftware/smoothgui';
-import { loadConfig, saveConfigValue, type ConfigMap } from './configApi';
-import { isRestartKey } from './wizardSteps';
+import { loadConfig, type ConfigMap } from './configApi';
+import { saveConfigBatch } from './saveConfigBatch';
 import { type KbMode } from './deployTopology';
+import { fieldInputMonoFull as input } from '../shared/formStyles';
 import { Field } from './SetupField';
 
 /* Optional connection to an existing shared KB, configured from Settings. */
@@ -132,30 +133,27 @@ export default function KnowledgeBase({
 
     // Persist only what changed (mirrors DeployTopology.save); abort + Toast on
     // the first failure, keeping the operator on the step with input intact.
-    const savedCfg: ConfigMap = { ...cfg };
-    const restart = new Set<string>();
-    for (const [key, value] of Object.entries(desired)) {
-      const original = cfg[key] == null ? '' : String(cfg[key]);
-      if (value === original) continue;
-      const res = await saveConfigValue(key, value, { fetchImpl });
-      if (!res.ok) {
-        setError(`Couldn’t save ${key}: ${res.error ?? 'unknown error'}`);
-        toast.error(`Couldn’t save ${key}: ${res.error ?? 'unknown error'}`);
-        setSaving(false);
-        setCfg(savedCfg); // keep whatever already succeeded
-        return;
-      }
-      savedCfg[key] = res.value !== undefined ? String(res.value) : value;
-      if (isRestartKey(key)) restart.add(key);
+    const batch = await saveConfigBatch(
+      cfg,
+      Object.entries(desired).map(([key, value]) => ({ key, comparable: value })),
+      { fetchImpl, stringifySavedValue: true },
+    );
+    if (!batch.ok) {
+      const msg = `Couldn’t save ${batch.failedKey}: ${batch.error}`;
+      setError(msg);
+      toast.error(msg);
+      setSaving(false);
+      setCfg(batch.savedCfg); // keep whatever already succeeded
+      return;
     }
 
-    setCfg(savedCfg);
+    setCfg(batch.savedCfg);
     setKbBearer('');
     setServiceIdentity('');
     if (enrollment) setKbUrl('');
     setSaving(false);
     toast.success('Knowledge base saved');
-    await onSaved(Array.from(restart), kbMode);
+    await onSaved(batch.restartKeys, kbMode);
   }
 
   if (!loaded) {
@@ -250,9 +248,5 @@ export default function KnowledgeBase({
 }
 
 const radioRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' };
-const input: React.CSSProperties = {
-  width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-  border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
-};
 
 // Field lives in ./SetupField.tsx.

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, InlineStatus, Switch } from "@rakuensoftware/smoothgui";
 import { apiGet, apiSend } from "../api";
+import { isAbortError } from "../../api/client";
+import { usePendingKeys } from "../../hooks/usePendingKeys";
 // Shared help text for the stage config keys. Leaf data-only module so the
 // console bundle stays small without pulling the full Settings help catalog.
 import { CURATOR_STAGE_HELP as FIELD_HELP } from "../../shared/curatorStageHelp";
@@ -87,10 +89,11 @@ export default function Pipeline() {
   const [presets, setPresets] = useState<Preset[]>([]);
   const [cfg, setCfg] = useState<Record<string, Val>>({});
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState<string>("");
+  const pending = usePendingKeys();
   const [status, setStatus] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const [workerDrafts, setWorkerDrafts] = useState<Record<string, string>>({});
   const refreshReqRef = useRef(0);
+  const refreshAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -98,14 +101,21 @@ export default function Pipeline() {
     return () => {
       mountedRef.current = false;
       ++refreshReqRef.current;
+      refreshAbortRef.current?.abort();
     };
   }, []);
 
   const refresh = useCallback(() => {
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
     const reqId = ++refreshReqRef.current;
-    apiGet<{ stages?: Stage[]; presets?: Preset[]; config?: Record<string, Val> }>("/v1/console/pipeline")
+    apiGet<{ stages?: Stage[]; presets?: Preset[]; config?: Record<string, Val> }>(
+      "/v1/console/pipeline",
+      { signal: controller.signal },
+    )
       .then((d) => {
-        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
+        if (!mountedRef.current || controller.signal.aborted || reqId !== refreshReqRef.current) return;
         const c = d.config || {};
         const orderStr = typeof c.kb_curator_stage_order === "string" ? c.kb_curator_stage_order : "";
         setStages(applyOrder(d.stages || [], orderStr));
@@ -115,7 +125,7 @@ export default function Pipeline() {
         setLoaded(true);
       })
       .catch((e) => {
-        if (!mountedRef.current || reqId !== refreshReqRef.current) return;
+        if (!mountedRef.current || controller.signal.aborted || isAbortError(e) || reqId !== refreshReqRef.current) return;
         setStatus({ kind: "err", msg: `Failed to load the pipeline: ${e}` });
         setLoaded(true);
       });
@@ -123,42 +133,42 @@ export default function Pipeline() {
   useEffect(() => { refresh(); }, [refresh]);
 
   const toggle = useCallback(async (key: string, next: boolean) => {
-    setBusy(key);
-    const err = await setKey(key, next);
-    setBusy("");
-    if (err) {
-      setStatus({ kind: "err", msg: err });
-      return;
-    }
-    setCfg((p) => ({ ...p, [key]: next }));
-    setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
-  }, []);
+    await pending.run(key, async () => {
+      const err = await setKey(key, next);
+      if (err) {
+        setStatus({ kind: "err", msg: err });
+        return;
+      }
+      setCfg((p) => ({ ...p, [key]: next }));
+      setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
+    });
+  }, [pending.run]);
 
   // Apply a preset: enable its listed config keys, disable every other toggleable
   // stage. One set per stage, in parallel; embedder-gated stages untouched.
   const applyPreset = useCallback(async (p: Preset) => {
-    setBusy(`preset:${p.name}`);
-    const on = new Set(p.enabled);
-    const targets = stages.filter((s) => s.config_key);
-    const errs = await Promise.all(
-      targets.map((s) => setKey(s.config_key as string, on.has(s.config_key as string))),
-    );
-    setBusy("");
-    setCfg((prev) => {
-      const next = { ...prev };
-      targets.forEach((s, i) => {
-        if (!errs[i]) next[s.config_key as string] = on.has(s.config_key as string);
+    await pending.run(`preset:${p.name}`, async () => {
+      const on = new Set(p.enabled);
+      const targets = stages.filter((s) => s.config_key);
+      const errs = await Promise.all(
+        targets.map((s) => setKey(s.config_key as string, on.has(s.config_key as string))),
+      );
+      setCfg((prev) => {
+        const next = { ...prev };
+        targets.forEach((s, i) => {
+          if (!errs[i]) next[s.config_key as string] = on.has(s.config_key as string);
+        });
+        return next;
       });
-      return next;
+      const failed = errs.filter(Boolean).length;
+      setStatus(
+        failed
+          ? { kind: "err", msg: `preset "${p.name}" applied with ${failed} error(s)` }
+          : { kind: "ok", msg: `preset "${p.name}" applied` },
+      );
+      if (failed) refresh();
     });
-    const failed = errs.filter(Boolean).length;
-    setStatus(
-      failed
-        ? { kind: "err", msg: `preset "${p.name}" applied with ${failed} error(s)` }
-        : { kind: "ok", msg: `preset "${p.name}" applied` },
-    );
-    if (failed) refresh();
-  }, [stages, refresh]);
+  }, [stages, refresh, pending.run]);
 
   // User presets are stored as a JSON array in the kb_curator_user_presets config
   // string; the GUI reads/edits it and persists it back (no bespoke op).
@@ -174,16 +184,16 @@ export default function Pipeline() {
   }, [cfg.kb_curator_user_presets]);
 
   const writeUserPresets = useCallback(async (list: Preset[], okMsg: string) => {
-    setBusy("user-presets");
-    const err = await setKey("kb_curator_user_presets", JSON.stringify(list));
-    setBusy("");
-    if (err) {
-      setStatus({ kind: "err", msg: err });
-      return;
-    }
-    setStatus({ kind: "ok", msg: okMsg });
-    refresh();
-  }, [refresh]);
+    await pending.run("user-presets", async () => {
+      const err = await setKey("kb_curator_user_presets", JSON.stringify(list));
+      if (err) {
+        setStatus({ kind: "err", msg: err });
+        return;
+      }
+      setStatus({ kind: "ok", msg: okMsg });
+      refresh();
+    });
+  }, [refresh, pending.run]);
 
   const saveCurrentAsPreset = useCallback(async () => {
     const name = window.prompt("Save the current stage toggles as a preset named:")?.trim();
@@ -218,16 +228,16 @@ export default function Pipeline() {
   }, [cfg.kb_curator_custom_stages]);
 
   const writeCustomStages = useCallback(async (list: CustomStageCfg[], okMsg: string) => {
-    setBusy("custom-stages");
-    const err = await setKey("kb_curator_custom_stages", JSON.stringify(list));
-    setBusy("");
-    if (err) {
-      setStatus({ kind: "err", msg: err });
-      return;
-    }
-    setStatus({ kind: "ok", msg: okMsg });
-    refresh();
-  }, [refresh]);
+    await pending.run("custom-stages", async () => {
+      const err = await setKey("kb_curator_custom_stages", JSON.stringify(list));
+      if (err) {
+        setStatus({ kind: "err", msg: err });
+        return;
+      }
+      setStatus({ kind: "ok", msg: okMsg });
+      refresh();
+    });
+  }, [refresh, pending.run]);
 
   const addCustomStage = useCallback(async () => {
     // Valid base ops = built-in run()-backed stages the backend marks eligible.
@@ -276,16 +286,16 @@ export default function Pipeline() {
   const persistOrder = useCallback(async (arr: Stage[]) => {
     // Only built-ins participate in stage_order; custom stages append after them.
     const order = arr.filter((s) => !s.custom).map((s) => s.name).join(",");
-    setBusy("order");
-    const err = await setKey("kb_curator_stage_order", order);
-    setBusy("");
-    if (err) {
-      setStatus({ kind: "err", msg: err });
-      return;
-    }
-    setCfg((p) => ({ ...p, kb_curator_stage_order: order }));
-    setStatus({ kind: "ok", msg: "stage order saved" });
-  }, []);
+    await pending.run("order", async () => {
+      const err = await setKey("kb_curator_stage_order", order);
+      if (err) {
+        setStatus({ kind: "err", msg: err });
+        return;
+      }
+      setCfg((p) => ({ ...p, kb_curator_stage_order: order }));
+      setStatus({ kind: "ok", msg: "stage order saved" });
+    });
+  }, [pending.run]);
 
   // Move a stage one slot within its lane. Refused if it would cross a same-lane
   // dependency edge (using `requires` from the backend DAG).
@@ -322,16 +332,16 @@ export default function Pipeline() {
    * rather than patching one row. The worker counts are the extract stages'
    * concurrency. */
   const setRuntimeKey = useCallback(async (key: string, value: Val, msg: string) => {
-    setBusy(key);
-    const err = await setKey(key, value);
-    setBusy("");
-    if (err) {
-      setStatus({ kind: "err", msg: err });
-      return;
-    }
-    setStatus({ kind: "ok", msg });
-    refresh();
-  }, [refresh]);
+    await pending.run(key, async () => {
+      const err = await setKey(key, value);
+      if (err) {
+        setStatus({ kind: "err", msg: err });
+        return;
+      }
+      setStatus({ kind: "ok", msg });
+      refresh();
+    });
+  }, [refresh, pending.run]);
 
   const { builtInByLane, customStages } = useMemo(() => {
     const byLane: Record<Lane, Stage[]> = { llm: [], index: [] };
@@ -348,7 +358,7 @@ export default function Pipeline() {
 
   const arrowBtn = (enabled: boolean, glyph: string, title: string, onClick: () => void) => (
     <button
-      disabled={!enabled || busy === "order"}
+      disabled={!enabled || pending.isPending("order")}
       onClick={onClick}
       title={title}
       style={{
@@ -391,7 +401,7 @@ export default function Pipeline() {
             <Switch
               checked={on}
               onChange={(next) => toggle(s.config_key as string, next)}
-              disabled={busy === s.config_key}
+              disabled={pending.isPending(s.config_key as string)}
               ariaLabel={on ? "Disable stage" : "Enable stage"}
             />
           </span>
@@ -416,20 +426,20 @@ export default function Pipeline() {
         {presets.map((p) => (
           <span key={p.name} style={{ display: "inline-flex", alignItems: "center" }}>
             <button
-              disabled={busy === `preset:${p.name}`}
+              disabled={pending.isPending(`preset:${p.name}`)}
               onClick={() => applyPreset(p)}
               title={p.description}
               style={{
                 padding: "5px 12px", fontSize: 13, cursor: "pointer", border: "1px solid var(--sg-border-medium)",
                 borderRadius: p.builtin === false ? "14px 0 0 14px" : 14,
-                background: busy === `preset:${p.name}` ? "var(--sg-surface-sunken)" : "var(--sg-surface-alt)",
+                background: pending.isPending(`preset:${p.name}`) ? "var(--sg-surface-sunken)" : "var(--sg-surface-alt)",
               }}
             >
               {p.name}
             </button>
             {p.builtin === false && (
               <button
-                disabled={busy === "user-presets"}
+                disabled={pending.isPending("user-presets")}
                 onClick={() => deletePreset(p.name)}
                 title={`Delete preset "${p.name}"`}
                 style={{
@@ -443,7 +453,7 @@ export default function Pipeline() {
           </span>
         ))}
         <button
-          disabled={busy === "user-presets"}
+          disabled={pending.isPending("user-presets")}
           onClick={saveCurrentAsPreset}
           title="Save the current stage toggles as a named preset"
           style={{
@@ -464,7 +474,7 @@ export default function Pipeline() {
           <span style={{ fontWeight: 600, color: "var(--sg-text-muted)" }}>Tier</span>
           <select
             value={tier}
-            disabled={busy === "kb_curator_tier"}
+            disabled={pending.isPending("kb_curator_tier")}
             onChange={(e) => setRuntimeKey("kb_curator_tier", e.target.value, `tier set to ${e.target.value}`)}
             style={{ fontSize: 13, padding: "3px 6px", borderRadius: 6, border: "1px solid var(--sg-border-medium)" }}
           >
@@ -483,7 +493,7 @@ export default function Pipeline() {
               type="number"
               min={1}
               value={workerDrafts[w.key] ?? String(workerCount(w.key))}
-              disabled={busy === w.key}
+              disabled={pending.isPending(w.key)}
               onChange={(e) => {
                 setWorkerDrafts((prev) => ({ ...prev, [w.key]: e.target.value }));
               }}
@@ -531,7 +541,7 @@ export default function Pipeline() {
             Recompose a built-in op under a new name/budget. Runs on the base op's lane (re-laning is not supported).
           </span>
           <button
-            disabled={busy === "custom-stages"}
+            disabled={pending.isPending("custom-stages")}
             onClick={addCustomStage}
             title="Add a custom stage that recomposes a built-in op"
             style={{
@@ -567,14 +577,14 @@ export default function Pipeline() {
                   <Switch
                     checked={on}
                     onChange={(next) => toggleCustomStage(s.name, next)}
-                    disabled={busy === "custom-stages"}
+                    disabled={pending.isPending("custom-stages")}
                     ariaLabel={on ? "Disable stage" : "Enable stage"}
                   />
                 </span>
                 <Button
                   variant="danger"
                   size="md"
-                  disabled={busy === "custom-stages"}
+                  disabled={pending.isPending("custom-stages")}
                   onClick={() => deleteCustomStage(s.name)}
                   title={`Delete custom stage "${s.name}"`}
                   style={{ padding: "5px 8px" }}

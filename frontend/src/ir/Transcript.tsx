@@ -22,6 +22,7 @@ const pretty = (value: unknown): string => {
   return stringifyJSON(value, 2) ?? '';
 };
 const EMPTY_ANCESTORS: string[] = [];
+const mutedCaptionStyle = { fontSize: '12px', color: 'var(--sg-text-muted)' } as const;
 const incompleteResponse = 'Provider stream failed canonical admission or ended before completion';
 function ExecutionError({ error }: { error: string }) {
   if (error === incompleteResponse) return <>The provider did not return a complete response.</>;
@@ -200,7 +201,7 @@ const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = EM
     };
   }, [state, messageLimit, controlsReady]);
   const renderDiagnostic = (index: number, earlier = false) => <div key={`error:${index}`}>
-    {earlier && <p className="text-xs text-muted-foreground">Earlier turn</p>}
+    {earlier && <p style={mutedCaptionStyle}>Earlier turn</p>}
     <div role="alert"><ExecutionError error={state.errors[index]} /></div>
     {secondary.has(index) && <details className="ir-response-details">
       <summary>Response details</summary>
@@ -214,7 +215,7 @@ const IRTranscript = memo(function IRTranscript({ state, onReply, ancestors = EM
         state={{ ...emptySession(state.session), messages: imported.map((message, index) => ({ ...message, id: `${observation.id}:message:${index}`,
           turn: observation.turn, complete: true, argumentFragments: {}, stoppedBlocks: message.blocks.map((_, i) => i) })) }} />} />
     </section>)}
-    {messages.flatMap(m => [...(historicalRoles ? [<p key={`${m.id}:role`} className="text-xs text-muted-foreground">{m.role}</p>] : []), ...m.blocks.map((b, index) => {
+    {messages.flatMap(m => [...(historicalRoles ? [<p key={`${m.id}:role`} style={mutedCaptionStyle}>{m.role}</p>] : []), ...m.blocks.map((b, index) => {
       const key = toolBlockKey(m, index);
       switch (b.type) {
         case 'text': {
