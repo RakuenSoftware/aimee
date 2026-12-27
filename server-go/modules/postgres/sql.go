@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -313,7 +314,7 @@ func (h *sqlHandler) handleContext(parent context.Context, invocation ring.Modul
 		return refuse(statusFailed, "", "the request's deadline passed before the "+
 			"store could run it"), ring.ModuleStatusOK
 	}
-	ctx, cancel := context.WithTimeout(parent, deadline)
+	ctx, cancel := busclient.InvocationContext(parent, deadline, 25*time.Millisecond, invocation.Cancelled)
 	defer cancel()
 
 	switch op {

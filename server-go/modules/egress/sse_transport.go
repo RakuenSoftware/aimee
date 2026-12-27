@@ -127,9 +127,11 @@ func newNetworkSSE(request SSERequest, bearer []byte, decision Decision) (*netwo
 }
 
 func (t *networkSSE) auth(req *http.Request) {
+	t.endpointMu.RLock()
 	if len(t.bearer) != 0 {
 		req.Header.Set("Authorization", "Bearer "+string(t.bearer))
 	}
+	t.endpointMu.RUnlock()
 }
 
 func (t *networkSSE) resolveEndpoint(value string) string {
@@ -244,8 +246,10 @@ func (t *networkSSE) Close() error {
 		}
 		t.streamClient.CloseIdleConnections()
 		t.postClient.CloseIdleConnections()
+		t.endpointMu.Lock()
 		clear(t.bearer)
 		t.bearer = nil
+		t.endpointMu.Unlock()
 	})
 	return nil
 }

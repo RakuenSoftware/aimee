@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
@@ -77,21 +78,12 @@ func (t *SSETransport) Recv(timeout time.Duration) ([]byte, error) {
 	}
 	frame, err := t.stream.Recv(timeout)
 	if err != nil {
-		if timeout > 0 && containsTimeout(err.Error()) {
+		if timeout > 0 && strings.Contains(err.Error(), "timeout") {
 			return nil, ErrTimeout
 		}
 		return nil, fmt.Errorf("%w: %v", ErrTransport, err)
 	}
 	return frame, nil
-}
-
-func containsTimeout(value string) bool {
-	for i := 0; i+7 <= len(value); i++ {
-		if value[i:i+7] == "timeout" {
-			return true
-		}
-	}
-	return false
 }
 
 func (t *SSETransport) Close() error {

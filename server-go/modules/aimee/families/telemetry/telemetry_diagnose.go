@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families/famutil"
 )
 
 // Diagnoses: a symptom, the hypotheses raised about it, and the evidence for
@@ -485,21 +486,6 @@ func diagnoseSuggestProbes(ctx context.Context, q store.Queryer, f []string) (ui
 // C used a fixed array of this size for the same reason.
 const diagnoseRankScanMax = 64
 
-// concludeOrAbandon is the shape both closing operations share: they only act
-// on a diagnosis that is still open.
-func concludeOrAbandon(ctx context.Context, q store.Queryer, sql string, args ...any) (uint32, []string, error) {
-	tag, err := q.Exec(ctx, sql, args...)
-	if err != nil {
-		return store.StatusFailed, nil, err
-	}
-	if tag.RowsAffected() == 0 {
-		// Either it does not exist or it was already closed. Both mean this
-		// call did not close it.
-		return store.StatusMissing, nil, nil
-	}
-	return store.StatusOK, nil, nil
-}
-
 func diagnoseConclude(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
 	id, ok := store.Atoi64(f[0])
 	if !ok || id <= 0 {
@@ -515,7 +501,7 @@ func diagnoseConclude(ctx context.Context, q store.Queryer, f []string) (uint32,
 	if !ok || confidence < 0 || confidence > 1 {
 		return store.StatusInvalid, nil, nil
 	}
-	return concludeOrAbandon(ctx, q, diagnoseConcludeSQL, id, f[1], confidence)
+	return famutil.TouchedOrMissing(ctx, q, diagnoseConcludeSQL, id, f[1], confidence)
 }
 
 func diagnoseAbandon(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
@@ -523,5 +509,5 @@ func diagnoseAbandon(ctx context.Context, q store.Queryer, f []string) (uint32, 
 	if !ok || id <= 0 {
 		return store.StatusInvalid, nil, nil
 	}
-	return concludeOrAbandon(ctx, q, diagnoseAbandonSQL, id)
+	return famutil.TouchedOrMissing(ctx, q, diagnoseAbandonSQL, id)
 }

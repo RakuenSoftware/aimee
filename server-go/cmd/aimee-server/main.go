@@ -123,11 +123,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("attach to the module bus: %v", err)
 	}
-	// Shutdown must cancel and drain callers before unmapping their shared bus
-	// region. Detaching first races scheduler/config calls already inside emit
-	// and can turn an ordinary SIGTERM into a use-after-unmap SIGSEGV.
+	// Shutdown must cancel and drain background callers before unmapping their
+	// shared bus region. Detaching first races scheduler/config calls already
+	// inside emit and can turn an ordinary SIGTERM into a use-after-unmap SIGSEGV.
+	var bgWG sync.WaitGroup
 	defer func() {
 		rootCancel()
+		bgWG.Wait()
 		closeBus()
 	}()
 	storeClient, err := aimeecontract.NewClient(caller, 0)
@@ -291,7 +293,11 @@ func main() {
 		if worktreeManager != nil {
 			handler.SetWorktreeCleanup(worktreeManager.Cleanup)
 		}
-		go scheduler.Run(rootCtx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			scheduler.Run(rootCtx)
+		}()
 		// Trigger definitions are live UI/config state, so a saved workflow or a
 		// config change rescans at once. A defined trigger watches a git ref,
 		// which nothing announces, so only then is the scan also periodic; with
@@ -305,12 +311,16 @@ func main() {
 		}
 		configClient.OnChange(retrigger)
 		handler.SetTriggersChanged(retrigger)
+		bgWG.Add(1)
 		go func() {
+			defer bgWG.Done()
 			if err := wfe.WatchDefinitions(rootCtx, *workflowDir, retrigger); err != nil && rootCtx.Err() == nil {
 				log.Printf("workflow files edited on disk will apply on the next trigger scan: %v", err)
 			}
 		}()
+		bgWG.Add(1)
 		go func() {
+			defer bgWG.Done()
 			for {
 				handler.ScanTriggers(rootCtx)
 				var due <-chan time.Time

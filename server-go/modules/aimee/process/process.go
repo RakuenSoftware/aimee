@@ -256,6 +256,12 @@ func New(ctx context.Context, moduleBusSocket string, announcer *Announcer) (*ai
 		return nil, err
 	}
 	ok = true
+	if ctx != nil {
+		context.AfterFunc(ctx, func() {
+			closeStore()
+			closeDir()
+		})
+	}
 	return module, nil
 }
 
