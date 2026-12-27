@@ -450,5 +450,162 @@ class RetiredQdrantPruning(unittest.TestCase):
             self.assertEqual(module.browser_logins(home), ['admin', 'virant'])
 
 
+class EmbeddedHostStateSync(unittest.TestCase):
+    """Bare-metal embedded hosts have no Docker bind mounts over /opt/aims-memory/<role>/state."""
+
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        root = Path(self.work.name)
+        self.saved = {name: getattr(module, name) for name in (
+            'ROOT', 'HOME', 'BUNDLE', 'owned', 'owned_tree', 'recorded_policy', 'stale_reasons',
+            'application_running', 'install_home', 'prepare', 'served_accounts', 'seal_embedded_prefix', 'log')}
+        module.ROOT, module.HOME, module.BUNDLE = root / 'volume', root / 'home', root / 'bundle'
+        for path in (
+            module.ROOT / 'server/etc',
+            module.ROOT / 'server/state/native-db',
+            module.HOME / 'private-memory/server/etc/keys',
+            module.HOME / 'private-memory/server/state/native-db',
+            module.HOME / 'private-memory/server/run',
+            module.HOME / 'private-memory/inputs-server',
+            module.BUNDLE / 'provision',
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+        (module.BUNDLE / 'provision/prepare.py').write_text('')
+        (module.HOME / 'private-memory/server/installation.json').write_text('{}')
+        (module.HOME / 'private-memory/server/etc/keys/source-owner.key').write_bytes(b'k' * 32)
+        (module.HOME / 'private-memory/inputs-server/database.json').write_text(
+            json.dumps({'pam_account_registry': module.pam_registry_policy()}))
+        self.manifest = {
+            'role': 'server',
+            'image_packaging': {'schema_version': 1},
+            'container_install': {'mutable_directories': ['etc', 'state', 'run']},
+        }
+        (module.ROOT / 'server/overlay-manifest.json').write_text(json.dumps(self.manifest))
+        module.owned = lambda path: None
+        module.owned_tree = lambda path: None
+        module.log = lambda message: None
+        module.seal_embedded_prefix = lambda prefix: None
+        import shutil, types
+        self.saved_shutil = module.shutil
+        module.shutil = types.SimpleNamespace(**{name: getattr(shutil, name) for name in dir(shutil)
+                                                 if not name.startswith('__')})
+        module.shutil.chown = lambda *args, **kwargs: None
+        module.recorded_policy = lambda inputs: {'accounts': ['aimee'], 'embedding_provider_identity_digest': None,
+                                                 'node': 'n', 'shared_scopes': []}
+        module.served_accounts = lambda role, value, home: 'aimee'
+        module.install_home = lambda prefix: None
+        module.application_running = lambda role, *args: False
+
+        def fake_prepare(role, prefix, inputs, adopt):
+            # Mimic prepare.py --adopt-source-owner: adopts source-owner.key into etc/
+            # and leaves prefix/state/native-db as an empty placeholder.
+            (prefix / 'etc/keys').mkdir(parents=True, exist_ok=True)
+            (prefix / 'etc/database.json').write_text('{}')
+            (prefix / 'etc/keys/source-owner.key').write_bytes(b'k' * 32)
+            (prefix / 'state/native-db').mkdir(parents=True, exist_ok=True)
+            (prefix / 'state/memory-health').mkdir(parents=True, exist_ok=True)
+            (prefix / 'overlay-manifest.json').write_text(json.dumps(self.manifest))
+
+        module.prepare = fake_prepare
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(module, name, value)
+        module.shutil = self.saved_shutil
+        self.work.cleanup()
+
+    def test_embedded_update_restores_live_retired_state_and_syncs_home(self):
+        # Live host DB + erasure-authority reside under /opt/aims-memory/server/state
+        live_db = module.ROOT / 'server/state/native-db/storage.rocksdb'
+        live_db.mkdir(parents=True)
+        (live_db / 'IDENTITY').write_text('owner-uuid-6cda1726\n')
+        (module.ROOT / 'server/state/native-db/vectors.redb').write_bytes(b'live-vectors-v2')
+        erasure = module.ROOT / 'server/state/erasure-authority'
+        erasure.mkdir(parents=True)
+        (erasure / 'ledger.bin').write_bytes(b'erasure-ledger')
+        # Stale home backup still has older snapshot and no erasure-authority
+        stale_db = module.HOME / 'private-memory/server/state/native-db/storage.rocksdb'
+        stale_db.mkdir(parents=True)
+        (stale_db / 'IDENTITY').write_text('owner-uuid-6cda1726\n')
+        (module.HOME / 'private-memory/server/state/native-db/vectors.redb').write_bytes(b'stale-vectors-v1')
+
+        module.stale_reasons = lambda prefix, role: ['aimee-server differs']
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
+            self.assertEqual(module.provision('server'), 'update')
+
+        # Prefix state kept live native-db + erasure-authority AND preserved new skeleton subdir
+        self.assertEqual((module.ROOT / 'server/state/native-db/vectors.redb').read_bytes(), b'live-vectors-v2')
+        self.assertEqual((module.ROOT / 'server/state/erasure-authority/ledger.bin').read_bytes(), b'erasure-ledger')
+        self.assertTrue((module.ROOT / 'server/state/memory-health').is_dir())
+        # Durable home copy is now synced to match live host state
+        self.assertEqual((module.HOME / 'private-memory/server/state/native-db/vectors.redb').read_bytes(),
+                         b'live-vectors-v2')
+        self.assertEqual((module.HOME / 'private-memory/server/state/erasure-authority/ledger.bin').read_bytes(),
+                         b'erasure-ledger')
+        self.assertFalse((module.ROOT / '.retired-server').exists())
+
+    def test_embedded_update_falls_back_to_installed_state_when_prefix_was_empty_or_absent(self):
+        # Simulate wiped /opt/aims-memory/server while /var/lib/aimee/private-memory/server/state survives
+        saved_db = module.HOME / 'private-memory/server/state/native-db/storage.rocksdb'
+        saved_db.mkdir(parents=True)
+        (saved_db / 'IDENTITY').write_text('owner-uuid-6cda1726\n')
+        (module.HOME / 'private-memory/server/state/native-db/vectors.redb').write_bytes(b'home-vectors')
+        module.stale_reasons = lambda prefix, role: ['aimee-server differs']
+
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
+            self.assertEqual(module.provision('server'), 'update')
+
+        self.assertEqual((module.ROOT / 'server/state/native-db/storage.rocksdb/IDENTITY').read_text(),
+                         'owner-uuid-6cda1726\n')
+        self.assertEqual((module.ROOT / 'server/state/native-db/vectors.redb').read_bytes(), b'home-vectors')
+
+    def test_embedded_current_self_heals_empty_prefix_and_mirrors_live_state_when_stopped(self):
+        saved_db = module.HOME / 'private-memory/server/state/native-db/storage.rocksdb'
+        saved_db.mkdir(parents=True)
+        (saved_db / 'IDENTITY').write_text('owner-uuid-6cda1726\n')
+        module.stale_reasons = lambda prefix, role: []
+
+        # Prefix state is empty placeholder -> self-heals from installed/state
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
+            self.assertEqual(module.provision('server'), 'current')
+        self.assertEqual((module.ROOT / 'server/state/native-db/storage.rocksdb/IDENTITY').read_text(),
+                         'owner-uuid-6cda1726\n')
+
+        # Now prefix state advances -> mirrored back into installed/state on next stopped restart
+        (module.ROOT / 'server/state/native-db/vectors.redb').write_bytes(b'new-live-data')
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
+            self.assertEqual(module.provision('server'), 'current')
+        self.assertEqual((module.HOME / 'private-memory/server/state/native-db/vectors.redb').read_bytes(),
+                         b'new-live-data')
+
+        # While running, do not copy live mutating DB files
+        (module.ROOT / 'server/state/native-db/vectors.redb').write_bytes(b'mutating-while-live')
+        module.application_running = lambda role, *args: True
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': 'embedded'}, clear=False):
+            self.assertEqual(module.provision('server'), 'current')
+        self.assertEqual((module.HOME / 'private-memory/server/state/native-db/vectors.redb').read_bytes(),
+                         b'new-live-data')
+
+    def test_container_update_keeps_prefix_state_as_empty_placeholder(self):
+        # Non-embedded (Docker) relies on bind mounts and must NOT copy state into the RO volume
+        saved_db = module.HOME / 'private-memory/server/state/native-db/storage.rocksdb'
+        saved_db.mkdir(parents=True)
+        (saved_db / 'IDENTITY').write_text('docker-owner\n')
+        module.stale_reasons = lambda prefix, role: ['aimee-server differs']
+
+        with patch.dict(os.environ, {'AIMEE_DEPLOYMENT_PROFILE': ''}, clear=False):
+            self.assertEqual(module.provision('server'), 'update')
+
+        self.assertFalse(module._dir_has_files(module.ROOT / 'server/state'))
+        self.assertEqual((module.HOME / 'private-memory/server/state/native-db/storage.rocksdb/IDENTITY').read_text(),
+                         'docker-owner\n')
+
+    def test_sync_refuses_symlinks_in_state_tree(self):
+        bad_link = module.HOME / 'private-memory/server/state/escape'
+        bad_link.symlink_to('/etc/passwd')
+        with self.assertRaises(module.Refused):
+            module.sync_embedded_host_state(module.ROOT / 'server', module.HOME / 'private-memory/server')
+
+
 if __name__ == '__main__':
     unittest.main()
