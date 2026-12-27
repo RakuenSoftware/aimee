@@ -705,6 +705,7 @@ ENV_DESC = {
     "AIMEE_TRANSPORT_THINCLIENT_GZIP_ENABLED": ("Client & session", "Negotiated gzip for eligible buffered thin-client routes. Defaults off; set to 1 only for a measured remote link profile."),
     "AIMEE_API_ENDPOINT": ("Client & session", "Override the `/v1` API endpoint used by the client RPC layer."),
     "AIMEE_API_BEARER": ("Client & session", "Bearer token for the `/v1` API endpoint."),
+    "AIMEE_EMBEDDED_SOCKET": ("Client & session", "Override the co-located Unix domain socket path used by aimee-embedded thin-client calls on the same host (default `$AIMEE_HOME/aimee-http.sock` or `/var/lib/aimee/aimee-http.sock`)."),
     "AIMEE_SESSION_ID": ("Client & session", "Pre-set the session id (enables non-blocking session attach)."),
     "AIMEE_TUI_SESSION": ("Client & session", "Identifies the TUI session."),
     "AIMEE_ATTACH_ID": ("Client & session", "Presence attach id used when joining an existing session."),

@@ -154,8 +154,8 @@ one multicall executable:
 
 - **`aimee`** (symlink to `aimee-embedded`) or **`aimee-embedded cli ...`** runs the full thin
   client directly over the co-located Unix domain socket (`unix:/var/lib/aimee/aimee-http.sock`)
-  with kernel `SO_PEERCRED` attestation — **no HTTPS, TLS cert pinning, mTLS client certs, or
-  bearer tokens required on the same host**.
+  with kernel `SO_PEERCRED` attestation, so no HTTPS, TLS cert pinning, mTLS client certs, or
+  bearer tokens are required on the same host.
 - **`aimee-server`** (symlink to `aimee-embedded`) or **`aimee-embedded server ...`** runs the
   embedded server daemon.
 - **`aimee-native`** connects directly over the same local Unix domain socket
