@@ -64,13 +64,14 @@ export function useWorkflowStatus({ activeSession, patchSession, enabled }: UseW
       const data = await resp.json() as WorkflowSessionInfo & { error?: string };
       if (reqId !== reqIdRef.current) return;
       if (data.error) {
-        if (data.error.includes('not found')) {
+        const err = data.error;
+        if (err.includes('not found')) {
           setWorkflowInfo(prev => (prev === null ? prev : null));
           setWorkflowError(prev => (prev === null ? prev : null));
           workflowUpdatedAtRef.current = null;
         } else {
           setWorkflowInfo(prev => (prev === null ? prev : null));
-          setWorkflowError(prev => (prev === data.error ? prev : data.error));
+          setWorkflowError(prev => (prev === err ? prev : err));
         }
         return;
       }
