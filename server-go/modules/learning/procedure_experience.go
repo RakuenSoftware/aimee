@@ -4,10 +4,8 @@ package learning
 // exposure references, never raw model claims that a procedure was used. The
 // host admits and persists events; memory consumes the resulting projection.
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"reflect"
 	"sort"
@@ -15,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -379,9 +378,7 @@ func handleExperience(invocation ring.ModuleInvocation, raw []byte) ([]byte, rin
 		Exposure ProcedureExposure `json:"exposure"`
 		Events   []ProcedureEvent  `json:"events"`
 	}
-	d := json.NewDecoder(bytes.NewReader(args))
-	d.DisallowUnknownFields()
-	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+	if jsonx.DecodeStrict(args, &req) != nil {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	var result any

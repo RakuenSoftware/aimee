@@ -24,7 +24,7 @@ The server-domain module uses this client. The domain
 caller contract is now `server-go/aimee` (formerly `server-go/db1`), and session
 ownership uses `SessionDirectory` rather than a numbered database directory.
 The workflow engine's domain facade and live fixture are now
-`server-go/internal/workflowstore` and `workflowstore/workflowstoretest`; neither
+`server-go/modules/workflows/workflowstore` and `workflowstore/workflowstoretest`; neither
 is a separate database implementation. The numbered Go runtime caller paths are
 removed, including their engine, API, build-ownership and validation references.
 These are domain operations, separate from the shared SQL/transaction contract.

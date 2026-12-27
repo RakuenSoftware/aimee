@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadConfig, type ConfigMap } from '../setup/configApi';
+import { type ConfigMap } from '../setup/configApi';
 import { computeReadiness, stepsRemaining } from '../setup/readiness';
-import { fetchGitIdentityReady, fetchHostCount, fetchProjectCount, fetchSetupAccountStatus } from '../setup/setupSignals';
+import { fetchSetupReadinessSignals } from '../setup/readinessSignals';
 import { requestOpenWizard, isDismissed, isSetupDismissed, SETUP_UPDATED_EVENT } from '../setup/setupState';
 
 /* Header chip: "Setup — N left". Reads GET /api/config once (and again whenever
@@ -21,16 +21,26 @@ export default function SetupChip() {
   const [hostsConnected, setHostsConnected] = useState(0);
   const [gitIdentityReady, setGitIdentityReady] = useState(false);
 
+  const mountedRef = useRef(true);
+  const reqIdRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const load = useCallback(() => {
-    Promise.all([loadConfig(), fetchSetupAccountStatus(), fetchProjectCount(), fetchHostCount(), fetchGitIdentityReady()])
-      .then(([config, account, projects, hosts, identity]) => {
+    const reqId = ++reqIdRef.current;
+    void fetchSetupReadinessSignals()
+      .then(({ config, account, projectCount: projects, hostCount: hosts, gitIdentityReady: identity }) => {
+        if (!mountedRef.current || reqId !== reqIdRef.current) return;
         setCfg(config);
         setAccountReady(account.complete);
         setDismissalScope(account.dismissal_scope);
         setProjectCount(projects);
         setHostsConnected(hosts);
         setGitIdentityReady(identity);
-      });
+      })
+      .catch(() => { /* ignore transient readiness load error */ });
   }, []);
 
   useEffect(() => { load(); }, [load]);

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // A minimal in-memory server_sessions table: enough to observe whether a

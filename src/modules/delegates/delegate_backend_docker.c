@@ -792,10 +792,10 @@ static void docker_pkg_forwarder_setup(const char *container)
                              container,
                              "sh",
                              "-c",
-                             "mkdir -p /etc/apt/apt.conf.d 2>/dev/null && "
+                             "{ mkdir -p /etc/apt/apt.conf.d && [ -w /etc/apt/apt.conf.d ] && "
                              "printf 'Acquire::http::Proxy \"http://127.0.0.1:3129\";\\n"
                              "Acquire::https::Proxy \"http://127.0.0.1:3129\";\\n' "
-                             "> /etc/apt/apt.conf.d/99aimee-proxy 2>/dev/null || true",
+                             "> /etc/apt/apt.conf.d/99aimee-proxy; } 2>/dev/null || true",
                              NULL};
    (void)run_docker(apt_argv);
    aimee_log(LOG_INFO, "delegate-sandbox",

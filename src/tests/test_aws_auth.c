@@ -28,10 +28,10 @@
 #include <openssl/evp.h>
 #include <openssl/rsa.h>
 
-#include "modules/aws/aws_sigv4.h"
-#include "modules/aws/aws_sts.h"
-#include "modules/aws/bedrock_policy.h"
-#include "modules/aws/sts_cache.h"
+#include "modules/providers/aws/aws_sigv4.h"
+#include "modules/providers/aws/aws_sts.h"
+#include "modules/providers/aws/bedrock_policy.h"
+#include "modules/providers/aws/sts_cache.h"
 
 /* ============================ (a) SigV4 vectors ============================ */
 

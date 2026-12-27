@@ -1,7 +1,7 @@
 # External memory conversation support
 
 - **State:** done for the declared `aimee-conversation-v2` integration profile.
-- **Contract:** [external memory contract](../../../integrations/memory/CONTRACT.md).
+- **Contract:** [external memory contract](../../architecture/external-memory-contract.md).
 - **Validation:** [disposable LXC support validation](../../validation/external-memory-support-2026-10-08.md).
 
 Completed common Cognee/Hillock work: independent durable canonical catalogs; authenticated public export; recall and personal/shared composition; evidence briefing; shared exact history; audience and validity filtering; collection/revision revalidation; retained send barriers; idempotent erasure receipts and host-captured epochs permitting fresh writes while refusing stale writers/restores; typed capacity/unsupported/unavailable failures; published capabilities and limits; bounded lexical selection across the eligible corpus; portable catalog transfer and native record/history maintenance bridge. Cognee supports Vault-backed service API keys as well as bearer authentication.

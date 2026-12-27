@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, Panel } from '@rakuensoftware/smoothgui';
 import { useSessions } from '../SessionContext';
-import ProjectPicker from '../components/ProjectPicker';
+import SessionProjectPicker from '../components/SessionProjectPicker';
+import { apiFetch as api, isAbortError } from '../api/client';
+import { usePendingKeys } from '../hooks/usePendingKeys';
 
 /* §8 code-graph visualization. A read-only, navigable view of the code projection
  * graph for the active session's project, backed by /api/graph/* (which forward
@@ -9,10 +11,6 @@ import ProjectPicker from '../components/ProjectPicker';
  * force-directed canvas: rank the hubs, click one to expand its callers/callees/
  * neighbors with provenance, drill into any neighbor, and surface "surprising links"
  * (semantically close yet structurally far file pairs). Off the agent's hot path. */
-
-async function api(path: string): Promise<Response> {
-  return fetch(path, { headers: { 'X-CSRF-Token': window._csrf || '' } });
-}
 
 interface Hub { node: string; degree: number; in_degree: number; out_degree: number; weighted_degree: number; }
 interface Neighbor { neighbor: string; relation: string; direction: string; structural_weight: number; provenance: string; }
@@ -22,7 +20,7 @@ const dirVariant = (d: string): 'success' | 'info' | 'neutral' =>
   d === 'out' ? 'info' : d === 'in' ? 'success' : 'neutral';
 
 export default function Graph() {
-  const { active, patchSession } = useSessions();
+  const { active } = useSessions();
   const project = active?.projectName || '';
 
   const [hubs, setHubs] = useState<Hub[]>([]);
@@ -32,41 +30,91 @@ export default function Graph() {
   const [links, setLinks] = useState<Link[]>([]);
   const [judge, setJudge] = useState(false);
   const [err, setErr] = useState<string>('');
-  const [loading, setLoading] = useState(false);
+  const pending = usePendingKeys();
+  const hubsReqRef = useRef(0);
+  const neighborsReqRef = useRef(0);
+  const surprisingReqRef = useRef(0);
+  const hubsAbortRef = useRef<AbortController | null>(null);
+  const neighborsAbortRef = useRef<AbortController | null>(null);
+  const surprisingAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    hubsAbortRef.current?.abort();
+    neighborsAbortRef.current?.abort();
+    surprisingAbortRef.current?.abort();
+  }, []);
 
   const loadHubs = useCallback(async () => {
     if (!project) return;
-    setErr(''); setLoading(true); setNode(''); setNeighbors([]);
+    hubsAbortRef.current?.abort();
+    neighborsAbortRef.current?.abort();
+    surprisingAbortRef.current?.abort();
+    const controller = new AbortController();
+    hubsAbortRef.current = controller;
+    const reqId = ++hubsReqRef.current;
+    neighborsReqRef.current++;
+    surprisingReqRef.current++;
+    setErr(''); pending.add('hubs'); pending.remove('neighbors'); pending.remove('surprising');
+    setNode(''); setNeighbors([]);
     try {
-      const r = await api(`/api/graph/hubs?project=${encodeURIComponent(project)}&max_results=30`);
+      const r = await api(`/api/graph/hubs?project=${encodeURIComponent(project)}&max_results=30`, {
+        signal: controller.signal,
+      });
       const d = await r.json();
+      if (controller.signal.aborted || reqId !== hubsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load hubs'); setHubs([]); return; }
       setHubs(d.hubs || []);
       setEdgeCount(typeof d.edge_count === 'number' ? d.edge_count : null);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
-  }, [project]);
+    } catch (e) {
+      if (!controller.signal.aborted && !isAbortError(e) && reqId === hubsReqRef.current) setErr(String(e));
+    } finally {
+      if (reqId === hubsReqRef.current) pending.remove('hubs');
+    }
+  }, [project, pending.add, pending.remove]);
 
   const loadNeighbors = useCallback(async (n: string) => {
     if (!project || !n) return;
-    setErr(''); setLoading(true); setNode(n);
+    neighborsAbortRef.current?.abort();
+    const controller = new AbortController();
+    neighborsAbortRef.current = controller;
+    const reqId = ++neighborsReqRef.current;
+    setErr(''); pending.add('neighbors'); setNode(n);
     try {
-      const r = await api(`/api/graph/neighbors?project=${encodeURIComponent(project)}&node=${encodeURIComponent(n)}&max_results=50`);
+      const r = await api(`/api/graph/neighbors?project=${encodeURIComponent(project)}&node=${encodeURIComponent(n)}&max_results=50`, {
+        signal: controller.signal,
+      });
       const d = await r.json();
+      if (controller.signal.aborted || reqId !== neighborsReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load neighbors'); setNeighbors([]); return; }
       setNeighbors(d.neighbors || []);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
-  }, [project]);
+    } catch (e) {
+      if (!controller.signal.aborted && !isAbortError(e) && reqId === neighborsReqRef.current) setErr(String(e));
+    } finally {
+      if (reqId === neighborsReqRef.current) pending.remove('neighbors');
+    }
+  }, [project, pending.add, pending.remove]);
 
   const loadSurprising = useCallback(async () => {
     if (!project) return;
-    setErr(''); setLoading(true);
+    surprisingAbortRef.current?.abort();
+    const controller = new AbortController();
+    surprisingAbortRef.current = controller;
+    const reqId = ++surprisingReqRef.current;
+    setErr(''); pending.add('surprising');
     try {
-      const r = await api(`/api/graph/surprising?project=${encodeURIComponent(project)}&max_results=20${judge ? '&judge=true' : ''}`);
+      const r = await api(`/api/graph/surprising?project=${encodeURIComponent(project)}&max_results=20${judge ? '&judge=true' : ''}`, {
+        signal: controller.signal,
+      });
       const d = await r.json();
+      if (controller.signal.aborted || reqId !== surprisingReqRef.current) return;
       if (!r.ok) { setErr(d.error || 'could not load surprising links'); setLinks([]); return; }
       setLinks(d.links || []);
-    } catch (e) { setErr(String(e)); } finally { setLoading(false); }
-  }, [project, judge]);
+    } catch (e) {
+      if (!controller.signal.aborted && !isAbortError(e) && reqId === surprisingReqRef.current) setErr(String(e));
+    } finally {
+      if (reqId === surprisingReqRef.current) pending.remove('surprising');
+    }
+  }, [project, judge, pending.add, pending.remove]);
 
   useEffect(() => { loadHubs(); setLinks([]); }, [loadHubs]);
 
@@ -76,14 +124,7 @@ export default function Graph() {
    * graph its own private selection. Rendered above the empty state too: this
    * page used to dead-end on "bind this session to a project" with no control to
    * do it with. */
-  const picker = (
-    <ProjectPicker
-      value={active?.projectRoot ?? ''}
-      onChange={sel => {
-        if (active) patchSession(active.id, { projectRoot: sel ? `${sel.root}/${sel.project}` : '', projectName: sel?.project ?? '' });
-      }}
-    />
-  );
+  const picker = <SessionProjectPicker />;
 
   if (!project) {
     return (
@@ -101,7 +142,7 @@ export default function Graph() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <strong>Code graph — {project}</strong>
         {edgeCount != null && <Badge label={`${edgeCount} edges`} variant="neutral" />}
-        {loading && <span style={{ color: 'var(--sg-text-faint)', fontSize: 12 }}>loading…</span>}
+        {pending.anyPending && <span style={{ color: 'var(--sg-text-faint)', fontSize: 12 }}>loading…</span>}
         <Button size="sm" onClick={loadHubs} style={{ marginLeft: 'auto' }} title="Reload the ranked hub list for this project's code graph.">↻ refresh</Button>
       </div>
       {err && <div style={{ color: 'var(--sg-danger-dark)', fontSize: 13 }}>{err}</div>}

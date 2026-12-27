@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"strings"
@@ -112,7 +112,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 		if err != nil || status != store.StatusOK {
 			t.Fatal("owner retry", status, err)
 		}
-		r.Expected = r.token("pending")
+		r.Expected = r.Token("pending")
 		return r
 	}
 	count := func(sql string, args ...any) int {
@@ -125,7 +125,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 	}
 	token := func(r nativeOwnerRequest) string {
 		var s string
-		if err := pool.QueryRow(ctx, `SELECT native_id FROM session_harness_handles WHERE session_id=$1 AND harness=$2`, r.Session, r.key()).Scan(&s); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT native_id FROM session_harness_handles WHERE session_id=$1 AND harness=$2`, r.Session, r.Key()).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s
@@ -135,7 +135,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 	if err != nil || status != store.StatusOK || len(cells) != 1 || cells[0] != "3" {
 		t.Fatal("atomic interrupted source reconciliation", status, cells, err)
 	}
-	if token(r) != r.token("invalid") || count(`SELECT count(*) FROM session_native_recovery_fences WHERE session_id=$1`, r.Session) != 1 || count(`SELECT count(*) FROM session_ir_events WHERE session_id=$1`, r.Session) != 3 {
+	if token(r) != r.Token("invalid") || count(`SELECT count(*) FROM session_native_recovery_fences WHERE session_id=$1`, r.Session) != 1 || count(`SELECT count(*) FROM session_ir_events WHERE session_id=$1`, r.Session) != 3 {
 		t.Fatal("partial recovery state")
 	}
 	var terminal string
@@ -201,8 +201,8 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 		if err != nil || status != store.StatusOK {
 			t.Fatal(status, err)
 		}
-		done.Expected = done.token("finishing")
-		if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, done.Session, done.key(), done.Expected); err != nil {
+		done.Expected = done.Token("finishing")
+		if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, done.Session, done.Key(), done.Expected); err != nil {
 			t.Fatal(err)
 		}
 		status, cells, err := invoke(opSessionNativeReconcile, done)
@@ -220,7 +220,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 	}
 	stale := newClaim("replacement-cache")
 	replacement := "pending:" + strings.Repeat("9", 32) + ":replacement-turn"
-	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, stale.Session, stale.key(), replacement); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE session_harness_handles SET native_id=$3 WHERE session_id=$1 AND harness=$2`, stale.Session, stale.Key(), replacement); err != nil {
 		t.Fatal(err)
 	}
 	status, _, err = invoke(opSessionNativeReconcile, stale)
@@ -283,7 +283,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 	next.Turn = "replacement-turn"
 	next.Owner = strings.Repeat("1", 32)
 	next.Claim = strings.Repeat("2", 32)
-	next.Expected = r.token("invalid")
+	next.Expected = r.Token("invalid")
 	status, _, err = appendEvent(next, "new-owner-running", `{"kind":"execution","payload":{"status":"running"}}`, false)
 	if err != nil || status != store.StatusOK {
 		t.Fatal(status, err)
@@ -293,7 +293,7 @@ func TestSessionNativeLiveAtomicRecoveryAndWriterFence(t *testing.T) {
 		t.Fatal("new qualified owner registration", status, err)
 	}
 	status, _, err = invoke(opSessionNativeReconcile, r)
-	if err != nil || status != store.StatusInvalid || token(next) != next.token("pending") {
+	if err != nil || status != store.StatusInvalid || token(next) != next.Token("pending") {
 		t.Fatal("old recovery replaced a registered new owner", status, err)
 	}
 

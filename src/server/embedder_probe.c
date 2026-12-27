@@ -9,6 +9,7 @@
 #include "aimee.h" /* EMBED_MAX_DIM + memory.h prerequisites */
 #include "lifecycle.h"
 #include "log.h"
+#include "mono_time.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,9 +22,7 @@ static char g_embed_cmd[1024] = "";
 
 static long probe_mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+   return (long)aimee_monotonic_ms();
 }
 
 /* One probe attempt: run `<embed_cmd> --dim`, return the parsed positive dim, or

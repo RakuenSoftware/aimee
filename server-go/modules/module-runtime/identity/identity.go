@@ -11,6 +11,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
 const FileName = "instance-identity.json"
@@ -66,9 +70,7 @@ func Read(home string) (Identity, error) {
 	if err != nil {
 		return result, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || !result.valid() {
+	if jsonx.DecodeStrict(data, &result) != nil || !result.valid() {
 		return Identity{}, errors.New("invalid instance identity record")
 	}
 	canonical, err := json.Marshal(result)
@@ -108,36 +110,7 @@ func Ensure(home, role string) (Identity, error) {
 		return Identity{}, err
 	}
 	data = append(data, '\n')
-	file, err := os.CreateTemp(home, ".instance-identity-")
-	if err != nil {
-		return Identity{}, err
-	}
-	defer os.Remove(file.Name())
-	_, err = io.Copy(file, bytes.NewReader(data))
-	if err == nil {
-		err = file.Chmod(0444)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return Identity{}, err
-	}
-	if closeErr != nil {
-		return Identity{}, closeErr
-	}
-	err = os.Link(file.Name(), filepath.Join(home, FileName))
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return Identity{}, err
-	}
-	directory, err := os.Open(home)
-	if err != nil {
-		return Identity{}, err
-	}
-	err = directory.Sync()
-	directory.Close()
-	if err != nil {
+	if _, err := fsx.WriteFileExclusive(filepath.Join(home, FileName), data, 0o444, ".instance-identity-*", true); err != nil {
 		return Identity{}, err
 	}
 	current, err := Read(home)
@@ -182,4 +155,29 @@ func Bootstrap(args []string) (bool, int) {
 	}
 	fmt.Fprintln(os.Stdout, result.Role)
 	return true, 0
+}
+
+// NewRoleHandler returns a ring stage handler that verifies the persisted
+// first-boot instance identity matches expectedRole and answers {"operation":"identity"}.
+func NewRoleHandler(home, expectedRole string, stageID uint32, mismatchMessage string) (ring.ModuleHandler, error) {
+	instance, err := Read(home)
+	if err != nil {
+		return nil, err
+	}
+	if instance.Role != expectedRole {
+		return nil, errors.New(mismatchMessage)
+	}
+	return func(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.ModuleStatus) {
+		var request struct {
+			Operation string `json:"operation"`
+		}
+		if invocation.StageID != stageID || jsonx.DecodeStrict(frame, &request) != nil || request.Operation != "identity" {
+			return nil, ring.ModuleStatusInvalidRequest
+		}
+		reply, err := json.Marshal(instance)
+		if err != nil {
+			return nil, ring.ModuleStatusInternal
+		}
+		return reply, ring.ModuleStatusOK
+	}, nil
 }

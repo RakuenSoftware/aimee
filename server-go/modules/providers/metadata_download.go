@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 )
 
 func metadataCachePath() string {
@@ -35,31 +37,7 @@ func (m *Manager) downloadMetadata(ctx context.Context) (object, error) {
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".models-dev-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(file.Name())
-	if _, err = file.Write(response.Body); err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return nil, err
-	}
-	if closeErr != nil {
-		return nil, closeErr
-	}
-	if err = os.Rename(file.Name(), path); err != nil {
-		return nil, err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	err = dir.Sync()
-	dir.Close()
-	if err != nil {
+	if err = fsx.WriteFileAtomic(path, response.Body, 0, ".models-dev-*", true); err != nil {
 		return nil, err
 	}
 	return m.metadata.request("metadata.refresh", nil)

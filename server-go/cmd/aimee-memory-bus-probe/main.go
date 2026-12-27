@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/memory"
+	"github.com/RakuenSoftware/aimee/server-go/memory"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

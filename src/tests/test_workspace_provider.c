@@ -235,6 +235,23 @@ int main(void)
       out = ws->exec_shell_timeout(ws, "sleep 2", 20, &rc);
       assert(rc == SAFE_EXEC_TIMEOUT);
       free(out);
+
+      /* Verify child process-group isolation and MSBUILDDISABLENODEREUSE=1 so
+       * host_exec children/grandchildren cannot leak into the proxy's PGID. */
+      rc = -1;
+      out = ws->exec_shell_timeout(ws, "printf '%s' \"$MSBUILDDISABLENODEREUSE\"", 5000, &rc);
+      assert(rc == 0 && out != NULL && strcmp(out, "1") == 0);
+      free(out);
+
+      rc = -1;
+      out = ws->exec_shell_timeout(ws,
+                                   "if [ -r /proc/self/stat ]; then awk '{print $5}' "
+                                   "/proc/self/stat; else ps -o pgid= -p $$; fi",
+                                   5000, &rc);
+      assert(rc == 0 && out != NULL);
+      long child_pgid = strtol(out, NULL, 10);
+      assert(child_pgid > 0 && child_pgid != (long)getpgrp());
+      free(out);
    }
 
    /* cleanup */

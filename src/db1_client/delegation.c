@@ -8,6 +8,7 @@
 #include "db1_client/delegations.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -22,12 +23,6 @@
 #include <string.h>
 
 static db1_family_t family = {"db1.delegation", "delegation", AIMEE_DB1_EVENT_DELEGATION, AIMEE_DB1_STAGE_DELEGATION, 2000, 0};
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 int db1_delegation_spawn_record(const char *delegation_id, const char *parent_delegation_id, const char *session_id, int depth, const char *role)
 {

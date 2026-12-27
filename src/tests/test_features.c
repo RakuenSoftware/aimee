@@ -24,9 +24,9 @@
 #include "../modules/kb/c/db_postgres.h"
 #include "../modules/kb/c/lifecycle.h"
 #include "../modules/kb/c/sketch.h"
-#include "../kb_features.h"
-#include "../kb_ranker.h"
-#include "../kb_detect.h"
+#include "../kb/headers/kb_features.h"
+#include "../kb/headers/kb_ranker.h"
+#include "../kb/headers/kb_detect.h"
 #include "config.h"
 
 static void open_db(void)

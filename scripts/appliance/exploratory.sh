@@ -29,9 +29,9 @@ run "cwd/kb.search"          kb search "thin client"
 run "cwd/worktree.gc"        worktree gc --days 9999
 run "cwd/init.run"           init --anything
 # arity gates: one positional vs several
-run "arity/structure-1"      index structure src/cli_argspec.c
-run "arity/structure-2"      index structure someproject src/cli_argspec.c
-run "arity/blast-1"          index blast-radius src/cli_argspec.c
+run "arity/structure-1"      index structure src/cli/cli_argspec.c
+run "arity/structure-2"      index structure someproject src/cli/cli_argspec.c
+run "arity/blast-1"          index blast-radius src/cli/cli_argspec.c
 run "arity/hybrid-1"         index hybrid "one query"
 run "arity/hybrid-2"         index hybrid alpha beta
 run "arity/investigate-2"    index investigate alpha beta

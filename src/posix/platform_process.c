@@ -18,11 +18,6 @@ static int exec_pipe_timeout_ms(void)
    return 0; /* ouro_exec_pipe uses default 120000 ms */
 }
 
-pid_t platform_spawn_daemon(const char *const argv[])
-{
-   return ouro_spawn_daemon(argv);
-}
-
 int platform_exec_capture_cancellable(const char *cmd, char **out, size_t *out_len, int timeout_ms,
                                       platform_process_cancel_fn_t cancel_fn, void *cancel_ctx)
 {

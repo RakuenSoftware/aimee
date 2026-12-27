@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import { apiFetch as api } from '../api/client';
 
 /* Setup-wizard summary panel — server-orchestrated deploy.
  *
@@ -14,22 +15,6 @@ import { Button } from '@rakuensoftware/smoothgui';
  * Independent of the optional KB connection; the
  * wizard renders nothing here. When orchestration is disabled the panel falls back
  * to the copy-paste compose command, so the operator is never left without a path. */
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf(), ...(init?.headers || {}) },
-  });
-}
 
 interface DeployStatus {
   enabled: boolean;
@@ -115,16 +100,19 @@ export default function DeployPanel() {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   const loadStatus = useCallback(async (): Promise<DeployStatus | null> => {
     try {
       const r = await api('/api/deploy/status', { method: 'GET' });
+      if (!mountedRef.current) return null;
       if (r.status === 503) {
         const disabled = { enabled: false, running: false, last_exit: null, output: '', ps: '' };
         setStatus(disabled);
         return disabled;
       }
       const d = await r.json();
+      if (!mountedRef.current) return null;
       if (r.ok) {
         const s: DeployStatus = {
           enabled: !!d.enabled,
@@ -137,7 +125,9 @@ export default function DeployPanel() {
         return s;
       }
     } catch {
-      setStatus({ enabled: false, running: false, last_exit: null, output: '', ps: '' });
+      if (mountedRef.current) {
+        setStatus({ enabled: false, running: false, last_exit: null, output: '', ps: '' });
+      }
     }
     return null;
   }, []);
@@ -147,7 +137,9 @@ export default function DeployPanel() {
   // wizard in its blocking Deploying state, so a later container failure is
   // surfaced while this finish screen remains open.
   const poll = useCallback(async () => {
+    if (!mountedRef.current) return;
     const current = await loadStatus();
+    if (!mountedRef.current) return;
     if (current?.running) {
       timer.current = setTimeout(poll, 3000);
     } else {
@@ -158,8 +150,10 @@ export default function DeployPanel() {
   }, [loadStatus]);
 
   useEffect(() => {
+    mountedRef.current = true;
     (async () => {
       const current = await loadStatus();
+      if (!mountedRef.current) return;
       setLoading(false);
       if (current?.running || parsePs(current?.ps ?? '').some(servicePending)) {
         setApplying(!!current?.running);
@@ -167,6 +161,7 @@ export default function DeployPanel() {
       }
     })();
     return () => {
+      mountedRef.current = false;
       if (timer.current) clearTimeout(timer.current);
     };
   }, [loadStatus, poll]);
@@ -181,6 +176,7 @@ export default function DeployPanel() {
     try {
       const r = await api('/api/deploy/apply', { method: 'POST' });
       const d = await r.json().catch(() => ({}));
+      if (!mountedRef.current) return;
       if (!r.ok) {
         setErr(d.error || 'could not start the deploy');
         setApplying(false);
@@ -197,10 +193,12 @@ export default function DeployPanel() {
         });
       }
       await loadStatus();
-      timer.current = setTimeout(poll, 3000);
+      if (mountedRef.current) timer.current = setTimeout(poll, 3000);
     } catch {
-      setErr('aimee-server unavailable');
-      setApplying(false);
+      if (mountedRef.current) {
+        setErr('aimee-server unavailable');
+        setApplying(false);
+      }
     }
   }
 

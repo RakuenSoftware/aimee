@@ -80,17 +80,6 @@ func (c *config) loadOIDC(path string) error {
 	return json.Unmarshal(b, &c.oidc)
 }
 
-// fetchOIDCFromKB populates the OIDC config from the kb's KB_STORE-backed
-// /v1/config/oidc (S2b) when no local file configured it. The console reads this
-// once at startup; restart the console to re-apply an edited config. Best-effort:
-// a failure just leaves the console break-glass-only.
-func (c *config) fetchOIDCFromKB(kbBase, bearer string, client *http.Client) {
-	d, ok := fetchOIDCConfigFromKB(kbBase, bearer, client)
-	if ok {
-		c.oidc = d
-	}
-}
-
 func fetchOIDCConfigFromKB(kbBase, bearer string, client *http.Client) (oidcConfig, bool) {
 	req, err := http.NewRequest("GET", strings.TrimRight(kbBase, "/")+"/v1/config/oidc", nil)
 	if err != nil {
@@ -123,10 +112,14 @@ func fetchOIDCConfigFromKB(kbBase, bearer string, client *http.Client) (oidcConf
 	}, true
 }
 
+func (c *config) oidcAlignedWith(active oidcConfig) bool {
+	return c.oidcConfigured() && c.oidc.Issuer == active.Issuer &&
+		c.oidc.Audience == active.Audience
+}
+
 func (c *config) fleetOIDCAligned(kbBase, bearer string, client *http.Client) bool {
 	active, ok := fetchOIDCConfigFromKB(kbBase, bearer, client)
-	return ok && c.oidcConfigured() && c.oidc.Issuer == active.Issuer &&
-		c.oidc.Audience == active.Audience
+	return ok && c.oidcAlignedWith(active)
 }
 
 // oidcConfigured reports whether OIDC login is available (vs break-glass-only).

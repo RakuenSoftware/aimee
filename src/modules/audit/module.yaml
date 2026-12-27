@@ -14,6 +14,7 @@
     "src/modules/audit/audit_action.c",
     "src/modules/audit/obs_bus.c",
     "src/modules/audit/obs_bus_call.c",
+    "src/modules/audit/obs_bus_wire.c",
     "src/modules/audit/audit_ledger.c",
     "src/modules/audit/audit_replay.c",
     "src/modules/audit/audit_worm.c",
@@ -47,6 +48,7 @@
   ],
   "private_headers": [
     "src/modules/audit/audit_worm_sql.h",
-    "src/modules/audit/obs_bus_call.h"
+    "src/modules/audit/obs_bus_call.h",
+    "src/modules/audit/obs_bus_wire.h"
   ]
 }

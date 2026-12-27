@@ -3,13 +3,58 @@
 #include "platform_process.h"
 #include "platform_random.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
+#if !defined(_WIN32) && !defined(_WIN64)
+#include <dirent.h>
+#include <signal.h>
+#include <sys/stat.h>
+#endif
 
 static _Thread_local char g_session_override[128];
 static _Thread_local int g_session_drop;
+
+#if !defined(_WIN32) && !defined(_WIN64)
+/* Best-effort bounded cleanup of dead-PID session-ppid-* files so long-lived
+ * hosts do not accumulate hundreds of orphaned session markers over weeks. */
+static void prune_stale_session_ppid_files(const char *dir, int live_ppid)
+{
+   DIR *d = opendir(dir);
+   if (!d)
+      return;
+   time_t now = time(NULL);
+   int removed = 0;
+   struct dirent *e;
+   while ((e = readdir(d)) != NULL && removed < 64)
+   {
+      if (strncmp(e->d_name, "session-ppid-", 13) != 0)
+         continue;
+      char *end = NULL;
+      long pid = strtol(e->d_name + 13, &end, 10);
+      if (!end || *end != '\0' || pid <= 1 || pid == (long)live_ppid)
+         continue;
+      char full[MAX_PATH_LEN];
+      if ((size_t)snprintf(full, sizeof(full), "%s/%s", dir, e->d_name) >= sizeof(full))
+         continue;
+      struct stat st;
+      if (stat(full, &st) != 0 || !S_ISREG(st.st_mode))
+         continue;
+      if (now >= st.st_mtime && (now - st.st_mtime) < 3600)
+         continue;
+      if (kill((pid_t)pid, 0) == -1 && errno == ESRCH)
+      {
+         if (unlink(full) == 0)
+            removed++;
+      }
+   }
+   closedir(d);
+}
+#endif
 
 void session_id_refresh(void)
 {
@@ -53,13 +98,17 @@ const char *session_id(void)
             random[15]);
    if (ppid > 1)
    {
-      (void)platform_mkdir_p(config_default_dir(), 0700);
-      snprintf(path, sizeof(path), "%s/session-ppid-%d", config_default_dir(), ppid);
+      const char *dir = config_default_dir();
+      (void)platform_mkdir_p(dir, 0700);
+      snprintf(path, sizeof(path), "%s/session-ppid-%d", dir, ppid);
       int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
       if (fd >= 0)
       {
          (void)write(fd, id, strlen(id));
          close(fd);
+#if !defined(_WIN32) && !defined(_WIN64)
+         prune_stale_session_ppid_files(dir, ppid);
+#endif
       }
    }
    return id;

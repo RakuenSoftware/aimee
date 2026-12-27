@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend } from "../api";
+import { isAbortError } from "../../api/client";
+import { usePendingKeys } from "../../hooks/usePendingKeys";
+import { humanize } from "../../shared/format";
 
 /* Settings page for the kb console: the config the KB OWNS.
  *
@@ -23,23 +26,22 @@ interface Field {
   value: Val;
 }
 
-// Friendly label from a snake_case key: "llm_embed_host" → "Llm embed host".
-function humanize(key: string): string {
-  const s = key.replace(/_/g, " ").trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 export default function Settings() {
   const [fields, setFields] = useState<Field[]>([]);
   const [draft, setDraft] = useState<Record<string, Val>>({});
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState("");
+  const pending = usePendingKeys();
   const [notice, setNotice] = useState("");
   const [err, setErr] = useState("");
+  const refreshAbortRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => {
-    apiGet<{ fields?: Field[] }>("/v1/console/settings")
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+    apiGet<{ fields?: Field[] }>("/v1/console/settings", { signal: controller.signal })
       .then((d) => {
+        if (controller.signal.aborted) return;
         const fs = d.fields || [];
         setFields(fs);
         setDraft(Object.fromEntries(fs.map((f) => [f.key, f.value])));
@@ -47,6 +49,7 @@ export default function Settings() {
         setLoaded(true);
       })
       .catch((e) => {
+        if (controller.signal.aborted || isAbortError(e)) return;
         setErr(`Failed to load settings: ${e}`);
         setLoaded(true);
       });
@@ -54,28 +57,30 @@ export default function Settings() {
 
   useEffect(() => {
     refresh();
+    return () => {
+      refreshAbortRef.current?.abort();
+    };
   }, [refresh]);
 
   const save = async (f: Field) => {
-    setBusy(f.key);
-    setNotice("");
-    try {
-      await apiSend("POST", "/v1/console/settings/config", { key: f.key, value: draft[f.key] });
-      // Take the saved value from our own draft: the response echoes what the
-      // backend stored, but refetching every field on each save would stomp any
-      // other row the operator is mid-edit.
-      setFields((prev) => prev.map((x) => (x.key === f.key ? { ...x, value: draft[f.key] } : x)));
-      setNotice(
-        f.restart
-          ? `${f.key} saved — restart aimee-kb for this to take effect`
-          : `${f.key} saved`,
-      );
-      setErr("");
-    } catch (e) {
-      setErr(`Save failed: ${e}`);
-    } finally {
-      setBusy("");
-    }
+    await pending.run(f.key, async () => {
+      setNotice("");
+      try {
+        await apiSend("POST", "/v1/console/settings/config", { key: f.key, value: draft[f.key] });
+        // Take the saved value from our own draft: the response echoes what the
+        // backend stored, but refetching every field on each save would stomp any
+        // other row the operator is mid-edit.
+        setFields((prev) => prev.map((x) => (x.key === f.key ? { ...x, value: draft[f.key] } : x)));
+        setNotice(
+          f.restart
+            ? `${f.key} saved — restart aimee-kb for this to take effect`
+            : `${f.key} saved`,
+        );
+        setErr("");
+      } catch (e) {
+        setErr(`Save failed: ${e}`);
+      }
+    });
   };
 
   // Preserve the backend's field order within each section, and the order the
@@ -167,7 +172,7 @@ export default function Settings() {
                   {dirty && (
                     <>
                       <button
-                        disabled={busy === f.key}
+                        disabled={pending.isPending(f.key)}
                         onClick={() => save(f)}
                         style={{ padding: "4px 10px", borderRadius: 6, border: "1px solid var(--sg-info)", background: "var(--sg-info)", color: "var(--sg-surface)", cursor: "pointer" }}
                       >

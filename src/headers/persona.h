@@ -71,6 +71,10 @@ extern "C"
     * none. Lists the persona's roles. */
    void persona_delegation_block(const persona_t *p, char *buf, size_t n);
 
+   /* Substitute the first "%s" in persona prose with cwd (no printf). Returns
+    * a heap string (caller frees); "" on NULL/OOM, never NULL. */
+   char *persona_apply_cwd(const char *text, const char *cwd);
+
    /* Compose a delegate (or session) system prompt for the persona resolved
     * from `name`: the persona's principles lead, then — for a non-engineer
     * built-in or a custom persona — its identity prose (the "You are ..." body,

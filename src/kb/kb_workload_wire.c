@@ -1,18 +1,11 @@
 /* kb_workload_wire.c: allocation-free strict helper frame codec. */
 #include "kb_workload_wire.h"
+#include "wire_endian.h"
 
 #include <limits.h>
 #include <string.h>
 
 static const unsigned char k_magic[8] = {'A', 'I', 'M', 'E', 'E', 'W', 'I', '1'};
-
-static void put_u32be(unsigned char out[4], uint32_t value)
-{
-   out[0] = (unsigned char)(value >> 24);
-   out[1] = (unsigned char)(value >> 16);
-   out[2] = (unsigned char)(value >> 8);
-   out[3] = (unsigned char)value;
-}
 
 static uint32_t get_u32be(const unsigned char in[4])
 {
@@ -38,7 +31,7 @@ static int valid_request_data(kb_workload_operation_t operation, const void *dat
 
 static void put_field(unsigned char *out, size_t *offset, const void *data, size_t len)
 {
-   put_u32be(out + *offset, (uint32_t)len);
+   aimee_put_u32be(out + *offset, (uint32_t)len);
    *offset += 4;
    if (len)
    {
@@ -69,7 +62,7 @@ int kb_workload_wire_build_request(kb_workload_operation_t operation,
    memcpy(out, k_magic, sizeof(k_magic));
    out[8] = (unsigned char)operation;
    out[9] = out[10] = out[11] = 0;
-   put_u32be(out + 12, (uint32_t)payload_len);
+   aimee_put_u32be(out + 12, (uint32_t)payload_len);
    size_t offset = KB_WORKLOAD_WIRE_HEADER_LEN;
    put_field(out, &offset, challenge, KB_WORKLOAD_CHALLENGE_LEN);
    put_field(out, &offset, binding, KB_WORKLOAD_BINDING_LEN);

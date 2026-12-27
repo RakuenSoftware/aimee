@@ -1,6 +1,6 @@
 package roundtable
 
-import canonical "github.com/JBailes/aimee/server-go/ir"
+import canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 
 // All public canonical input is caller data, including all-capability callers.
 // Transport authorization never supplies platform provenance or revision proof.

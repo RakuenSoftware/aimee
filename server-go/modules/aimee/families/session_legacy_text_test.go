@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 func TestLegacyPrimaryTextChecksCompleteOrderedUTF8Source(t *testing.T) {

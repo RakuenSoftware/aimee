@@ -1,15 +1,14 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 const sessionCookie = "kbc_session"
@@ -24,13 +23,8 @@ type server struct {
 	fleetOIDCEnabled bool
 	spa              []byte // cached SPA bytes (read once at startup)
 	spaCSP           string // CSP for the SPA route, with inline-content hashes
-	logins           *rateLimiter
+	logins           *webcommon.FailureLimiter
 }
-
-var (
-	reInlineScript = regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
-	reInlineStyle  = regexp.MustCompile(`(?s)<style[^>]*>(.*?)</style>`)
-)
 
 // loadSPA caches the single-file SPA and precomputes its CSP. The bundle inlines
 // its JS/CSS, so a plain `script-src 'self'` would block it; instead we pin the
@@ -43,16 +37,10 @@ func (s *server) loadSPA() {
 		return
 	}
 	s.spa = b
-	s.spaCSP = s.cspHeader(inlineHashes(b, reInlineScript), inlineHashes(b, reInlineStyle))
-}
-
-func inlineHashes(html []byte, re *regexp.Regexp) []string {
-	var hs []string
-	for _, m := range re.FindAllSubmatch(html, -1) {
-		sum := sha256.Sum256(m[1])
-		hs = append(hs, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
-	}
-	return hs
+	s.spaCSP = s.cspHeader(
+		webcommon.InlineHashes(b, webcommon.InlineScriptRE),
+		webcommon.InlineHashes(b, webcommon.InlineStyleRE),
+	)
 }
 
 // cspHeader builds the CSP. The only non-self entries are the IdP origin (for the
@@ -104,11 +92,9 @@ func (s *server) routes() http.Handler {
 func (s *server) securityHeaders(next http.Handler) http.Handler {
 	defaultCSP := s.cspHeader(nil, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webcommon.ApplyBaselineSecurityHeaders(w.Header())
 		w.Header().Set("Content-Security-Policy", defaultCSP)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -137,12 +123,12 @@ func (s *server) retainOIDCCredential(sess *session, p *principal, raw string) e
 // set, a break-glass bearer. On success it rotates in a fresh session.
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ipKey := clientIP(r) + "|login"
-	if !s.logins.allow(ipKey) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts; try again later"})
+	if !s.logins.Allow(ipKey) {
+		writeJSONError(w, http.StatusTooManyRequests, "too many attempts; try again later")
 		return
 	}
 
@@ -151,12 +137,12 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		BreakGlassBearer string `json:"break_glass_bearer"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "malformed request body"})
+		writeJSONError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
 	// Ambiguous intent: reject rather than silently prefer one path.
 	if req.IDToken != "" && req.BreakGlassBearer != "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provide exactly one of id_token or break_glass_bearer"})
+		writeJSONError(w, http.StatusBadRequest, "provide exactly one of id_token or break_glass_bearer")
 		return
 	}
 
@@ -166,39 +152,39 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	case req.IDToken != "" && s.cfg.oidcConfigured():
 		pp, err := s.auth.verifyOIDC(req.IDToken)
 		if err != nil {
-			s.logins.fail(ipKey)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "oidc verification failed"})
+			s.logins.Fail(ipKey)
+			writeJSONError(w, http.StatusUnauthorized, "oidc verification failed")
 			return
 		}
 		p = pp
 	case req.BreakGlassBearer != "" && breakGlassEnabled(s.cfg.consoleHome):
 		if !constEq(req.BreakGlassBearer, s.kbBearer) {
-			s.logins.fail(ipKey)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "break-glass denied"})
+			s.logins.Fail(ipKey)
+			writeJSONError(w, http.StatusUnauthorized, "break-glass denied")
 			return
 		}
 		p = &principal{iss: "break-glass", sub: "break-glass", viaBreakGlass: true}
 		breakGlass = true
 	default:
-		s.logins.fail(ipKey)
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no usable credential (oidc not configured / break-glass off)"})
+		s.logins.Fail(ipKey)
+		writeJSONError(w, http.StatusUnauthorized, "no usable credential (oidc not configured / break-glass off)")
 		return
 	}
 
 	sess, err := s.sessions.create(p, breakGlass)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session create failed"})
+		writeJSONError(w, http.StatusInternalServerError, "session create failed")
 		return
 	}
 	if !breakGlass {
 		if s.retainOIDCCredential(sess, p, req.IDToken) != nil {
 			req.IDToken = ""
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "OIDC session capacity unavailable"})
+			writeJSONError(w, http.StatusServiceUnavailable, "OIDC session capacity unavailable")
 			return
 		}
 		req.IDToken = ""
 	}
-	s.logins.reset(ipKey)
+	s.logins.Reset(ipKey)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: sess.id, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
@@ -224,7 +210,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.requireSession(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"csrf": sess.csrf, "break_glass": sess.breakGlass,
@@ -233,31 +219,31 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleFleetAck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	sess, err := s.requireSession(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	if tok := r.Header.Get("X-CSRF-Token"); tok == "" || !constEq(tok, sess.csrf) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf token mismatch"})
+		writeJSONError(w, http.StatusForbidden, "csrf token mismatch")
 		return
 	}
 	ackToken := r.Header.Get("X-Aimee-Fleet-Ack")
 	if ackToken == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "fleet acknowledgement token required"})
+		writeJSONError(w, http.StatusBadRequest, "fleet acknowledgement token required")
 		return
 	}
 	acknowledged, err := s.sessions.acknowledgeFleetMutation(sess.id, ackToken)
 	if err != nil {
 		s.sessions.del(sess.id)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "fleet acknowledgement unavailable; sign in again"})
+		writeJSONError(w, http.StatusServiceUnavailable, "fleet acknowledgement unavailable; sign in again")
 		return
 	}
 	if !acknowledged {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "no matching fleet result awaiting acknowledgement"})
+		writeJSONError(w, http.StatusConflict, "no matching fleet result awaiting acknowledgement")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "acknowledged"})
@@ -266,7 +252,7 @@ func (s *server) handleFleetAck(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.requireSession(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	s.proxyAPI(w, r, sess)

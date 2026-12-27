@@ -64,5 +64,13 @@ class AccountActivation(unittest.TestCase):
         with self.assertRaises(ValueError):self.activate('bob')
         self.assertEqual(self.roster.read_bytes(),raw)
 
+    def test_trusted_proxy_activation_allows_host_user_and_refuses_system_accounts(self):
+        with mock.patch.object(activation.pwd,'getpwnam',side_effect=lambda name:SimpleNamespace(pw_uid=0 if name in ('root','daemon') else 1000,pw_gid=1000) if name in ('root','daemon','aimee') else (_ for _ in ()).throw(KeyError(name))):
+            activation.activate('admin',self.home,self.configuration,trusted_proxy=True)
+            self.assertEqual(json.loads(self.roster.read_text())['accounts'],['admin'])
+            for forbidden in ('root','daemon','nobody','www-data','aimee','../admin','Admin'):
+                with self.assertRaises(ValueError):
+                    activation.activate(forbidden,self.home,self.configuration,trusted_proxy=True)
+
 
 if __name__=='__main__':unittest.main()

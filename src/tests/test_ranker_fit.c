@@ -38,8 +38,8 @@
 #include "../modules/kb/c/kb_store_internal.h"
 #include "../modules/kb/c/artifacts.h"
 #include "feature_rows.h"
-#include "../kb_ranker.h"
-#include "../kb_ranker_fit.h"
+#include "../kb/headers/kb_ranker.h"
+#include "../kb/headers/kb_ranker_fit.h"
 #include "config.h"
 #include <cJSON.h>
 

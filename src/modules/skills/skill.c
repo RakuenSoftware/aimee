@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #endif
 #include "aimee.h"
+#include "lib/hex_codec.h"
 #include <aimee/skills/skill.h>
 #include "skill_trigger_policy.h"
 #include "config.h"
@@ -289,8 +290,7 @@ static int skill_project_artifact_approved(const char *path, const char *content
    unsigned char digest[SHA256_DIGEST_LENGTH];
    SHA256((const unsigned char *)content, strlen(content), digest);
    char digest_hex[SHA256_DIGEST_LENGTH * 2 + 1];
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(digest_hex + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), digest_hex);
    char *canonical = realpath(path, NULL);
    if (!canonical)
    {
@@ -976,9 +976,7 @@ static void skill_trial_hash(const void *bytes, size_t n, char out[65])
 {
    unsigned char digest[SHA256_DIGEST_LENGTH];
    SHA256((const unsigned char *)(bytes ? bytes : ""), bytes ? n : 0, digest);
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(out + i * 2, 3, "%02x", digest[i]);
-   out[64] = '\0';
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
 }
 
 static int skill_trial_name_compare(const void *a, const void *b)

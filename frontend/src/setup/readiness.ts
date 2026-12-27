@@ -1,6 +1,6 @@
 /* Single-user setup readiness; optional KB connection never supplies local model readiness. */
 
-import { FIELD_HELP } from '../pages/settingsHelp';
+import { FIELD_HELP } from '../shared/configHelp';
 
 export type StepId = 'memory' | 'account' | 'provider' | 'embedding' | 'git_identity' | 'connection' | 'project';
 

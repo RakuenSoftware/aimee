@@ -2,12 +2,14 @@ package families
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -92,9 +94,58 @@ func (r guardRow) Scan(dest ...any) error {
 		*(dest[2].(*string)) = s.tddMode
 		*(dest[3].(*int64)) = s.activeTaskID
 		*(dest[4].(*int64)) = s.hookCalls
-		for i := 5; i < len(dest); i++ {
+		for i := 5; i < 10; i++ {
 			*(dest[i].(*int64)) = 0
 		}
+		seenPaths := []string{}
+		for _, row := range r.db.children["session_state_seen_paths"] {
+			seenPaths = append(seenPaths, row[0].(string))
+		}
+		readPaths := []string{}
+		for _, row := range r.db.children["session_state_read_paths"] {
+			readPaths = append(readPaths, row[0].(string))
+		}
+		worktrees := [][2]string{}
+		for _, row := range r.db.children["session_state_worktrees"] {
+			worktrees = append(worktrees, [2]string{row[0].(string), row[1].(string)})
+		}
+		type tddRow struct {
+			S string `json:"s"`
+			T bool   `json:"t"`
+		}
+		tddWrites := []tddRow{}
+		for _, row := range r.db.children["session_state_tdd_writes"] {
+			tddWrites = append(tddWrites, tddRow{S: row[0].(string), T: row[1].(bool)})
+		}
+		type apRow struct {
+			P int64 `json:"p"`
+			H int64 `json:"h"`
+		}
+		apHits := []apRow{}
+		for _, row := range r.db.children["session_state_ap_hits"] {
+			apHits = append(apHits, apRow{P: row[0].(int64), H: row[1].(int64)})
+		}
+		type fhRow struct {
+			P string `json:"p"`
+			H int64  `json:"h"`
+		}
+		fileHashes := []fhRow{}
+		for _, row := range r.db.children["session_state_file_hashes"] {
+			fileHashes = append(fileHashes, fhRow{P: row[0].(string), H: row[1].(int64)})
+		}
+		marshal := func(v any) string {
+			b, err := json.Marshal(v)
+			if err != nil {
+				panic(err)
+			}
+			return string(b)
+		}
+		*(dest[10].(*string)) = marshal(seenPaths)
+		*(dest[11].(*string)) = marshal(readPaths)
+		*(dest[12].(*string)) = marshal(worktrees)
+		*(dest[13].(*string)) = marshal(tddWrites)
+		*(dest[14].(*string)) = marshal(apHits)
+		*(dest[15].(*string)) = marshal(fileHashes)
 	}
 	return nil
 }
@@ -143,7 +194,23 @@ func newGuardDB() *guardDB {
 	return &guardDB{children: map[string][][]any{}}
 }
 
+// assertWireArgs mirrors server-go/db/store_wire.go's frameWriter.value type set
+// so unit tests immediately reject unsupported argument types (e.g. []int64 or []bool).
+func assertWireArgs(args []any) error {
+	for _, a := range args {
+		switch a.(type) {
+		case nil, string, int, int64, float64, bool, []byte, []string:
+		default:
+			return fmt.Errorf("unsupported store wire arg type %T", a)
+		}
+	}
+	return nil
+}
+
 func (d *guardDB) Exec(_ context.Context, sql string, args ...any) (store.Tag, error) {
+	if err := assertWireArgs(args); err != nil {
+		return store.RowsAffected(0), err
+	}
 	d.executed = append(d.executed, sql)
 	d.args = append(d.args, args)
 	if d.execErr != nil {
@@ -270,14 +337,14 @@ func TestSaveClampsAnOverstatedCount(t *testing.T) {
 	if status != store.StatusOK {
 		t.Fatalf("status = %d, want OK", status)
 	}
-	inserts := 0
-	for _, sql := range db.executed {
+	written := 0
+	for i, sql := range db.executed {
 		if strings.Contains(sql, "INSERT INTO session_state_seen_paths") {
-			inserts++
+			written += len(db.args[i][1].([]string))
 		}
 	}
-	if inserts != maxSeenPaths {
-		t.Fatalf("wrote %d seen paths, want the capacity %d", inserts, maxSeenPaths)
+	if written != maxSeenPaths {
+		t.Fatalf("wrote %d seen paths, want the capacity %d", written, maxSeenPaths)
 	}
 }
 
@@ -379,8 +446,9 @@ func TestSaveStoresTheHashAsItsBits(t *testing.T) {
 	}
 	for i, sql := range db.executed {
 		if strings.Contains(sql, "INSERT INTO session_state_file_hashes") {
-			if db.args[i][2].(int64) != -1 {
-				t.Fatalf("stored %v, want -1 (the bits of 2^64-1)", db.args[i][2])
+			hashes := db.args[i][2].([]string)
+			if len(hashes) != 1 || hashes[0] != "-1" {
+				t.Fatalf("stored %v, want [\"-1\"] (the bits of 2^64-1)", hashes)
 			}
 			return
 		}
@@ -489,6 +557,40 @@ func TestLoadReportsAStoreFailure(t *testing.T) {
 	db.scanErr = errors.New("store broke")
 	if status, _ := guardCall(t, db, opSessionStateLoad, []string{"sess"}); status != store.StatusFailed {
 		t.Fatalf("status = %d, want %d (failed)", status, store.StatusFailed)
+	}
+}
+
+func TestLoadAndSaveBatchStatements(t *testing.T) {
+	t.Parallel()
+	db := newGuardDB()
+	db.scalars = &guardScalars{sessionMode: "implement", guardrailMode: "approve", tddMode: "off"}
+	db.children["session_state_seen_paths"] = [][]any{{"/a"}, {"/b"}}
+	db.children["session_state_worktrees"] = [][]any{{"/repo", "/wt"}}
+
+	status, _ := guardCall(t, db, opSessionStateLoad, []string{"sess"})
+	if status != store.StatusOK {
+		t.Fatalf("load status = %d, want OK", status)
+	}
+	if len(db.executed) != 1 {
+		t.Fatalf("load ran %d statements, want 1", len(db.executed))
+	}
+
+	saveDB := newGuardDB()
+	f := saveFrame("sess")
+	f[offSeenCount] = "2"
+	f[offSeenPaths] = "/a"
+	f[offSeenPaths+1] = "/b"
+	f[offWorktreeCnt] = "1"
+	f[offWorktrees] = "/repo"
+	f[offWorktrees+1] = "/wt"
+
+	status, _ = guardCall(t, saveDB, opSessionStateSave, f)
+	if status != store.StatusOK {
+		t.Fatalf("save status = %d, want OK", status)
+	}
+	// 1 upsert + 1 combined CTE clear + 2 non-empty bulk unnest inserts
+	if len(saveDB.executed) != 4 {
+		t.Fatalf("save ran %d statements, want 4: %v", len(saveDB.executed), saveDB.executed)
 	}
 }
 

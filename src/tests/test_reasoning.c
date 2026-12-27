@@ -13,7 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "modules/kb/c/kb_store_test_shim.h"
-#include "../kb_reasoning.h"
+#include "../kb/headers/kb_reasoning.h"
 #include "config.h"
 #include "support/config_test_setters.h"
 #include "platform_test_util.h" /* platform_tmpdir: honour TMPDIR, do not leak into /tmp */

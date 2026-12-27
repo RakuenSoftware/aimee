@@ -46,13 +46,11 @@ var (
 	ErrNulInField = errors.New("aimee request field contains NUL")
 )
 
-// EncodeFields builds a db1-fields-v2 request frame.
-func EncodeFields(op uint32, fields []string) ([]byte, error) {
+// EncodeFrame builds a db1-fields-v2 frame carrying a u32 header word (op or
+// status) and counted length-prefixed string fields without NUL validation.
+func EncodeFrame(head uint32, fields []string) []byte {
 	size := 8
 	for _, f := range fields {
-		if strings.ContainsRune(f, 0) {
-			return nil, ErrNulInField
-		}
 		size += 4 + len(f)
 	}
 	frame := make([]byte, 0, size)
@@ -61,13 +59,23 @@ func EncodeFields(op uint32, fields []string) ([]byte, error) {
 		binary.LittleEndian.PutUint32(scratch[:], v)
 		frame = append(frame, scratch[:]...)
 	}
-	put(op)
+	put(head)
 	put(uint32(len(fields)))
 	for _, f := range fields {
 		put(uint32(len(f)))
 		frame = append(frame, f...)
 	}
-	return frame, nil
+	return frame
+}
+
+// EncodeFields builds a db1-fields-v2 request frame.
+func EncodeFields(op uint32, fields []string) ([]byte, error) {
+	for _, f := range fields {
+		if strings.ContainsRune(f, 0) {
+			return nil, ErrNulInField
+		}
+	}
+	return EncodeFrame(op, fields), nil
 }
 
 // DecodeFields splits a response frame into its status and its fields. It

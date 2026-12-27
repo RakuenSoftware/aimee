@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Memories from './Memories';
 
@@ -21,7 +22,7 @@ afterEach(cleanup);
 
 describe('operator memory review', () => {
   it('shows retained content and performs an explicit restore', async () => {
-    render(<Memories />);
+    render(<MemoryRouter><Memories /></MemoryRouter>);
     expect(await screen.findByText('deploy to prod')).toBeTruthy();
     expect(screen.getByText('project:project-a')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));

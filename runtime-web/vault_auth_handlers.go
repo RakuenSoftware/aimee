@@ -28,6 +28,10 @@ func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		authError(w, http.StatusMethodNotAllowed, "method not allowed", "auth.method_not_allowed")
 		return
 	}
+	if s.trustedProxy != nil {
+		authError(w, http.StatusForbidden, "local password login disabled in trusted proxy mode", "auth.trusted_proxy_only")
+		return
+	}
 	ip := auth.ClientIP(r)
 	limited, err := s.rl.IsLimited(ip)
 	if err != nil {
@@ -42,7 +46,7 @@ func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		authError(w, http.StatusBadRequest, "invalid request body", "auth.invalid_request")
 		return
 	}
@@ -96,11 +100,15 @@ func (s *server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 		authError(w, http.StatusMethodNotAllowed, "method not allowed", "auth.method_not_allowed")
 		return
 	}
+	if s.trustedProxy != nil {
+		authError(w, http.StatusForbidden, "local password updates disabled in trusted proxy mode", "auth.trusted_proxy_only")
+		return
+	}
 	var req struct {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		authError(w, http.StatusBadRequest, "invalid request body", "auth.invalid_request")
 		return
 	}

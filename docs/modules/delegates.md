@@ -64,7 +64,7 @@ Stage 6 request framing is version 2. Its strict JSON response carries a matched
 
 Provider wire parsing remains owned by `translation`; final-answer assembly remains owned by
 `response-composition`; server IR rollout, transport, and shadow controls remain outside this bounded
-delegate capability. The live bridge consumer is `src/posix/agent_ir_parse.c`.
+delegate capability. The live bridge consumer is `src/server/agent/agent_ir_parse.c`.
 
 ### Panel execution
 

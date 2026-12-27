@@ -11,6 +11,7 @@
 #include "db_postgres.h"
 #include "db_schema.h"
 #include "log.h" /* LOG_WARN */
+#include "mono_time.h"
 #include "entity_edges.h"
 
 #include <pthread.h>
@@ -214,9 +215,7 @@ kb_store_dim_source_t kb_store_dim_source(int pinned, int recorded_present, int 
 
 static long kb_store_mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+   return (long)aimee_monotonic_ms();
 }
 
 /* Acquire the dim-bootstrap advisory lock, polling pg_try_advisory_lock every

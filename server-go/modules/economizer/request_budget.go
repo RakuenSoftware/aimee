@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -62,12 +62,7 @@ func decodeRequestBudget(raw []byte) (requestBudgetLimits, bool) {
 			return limits, false
 		}
 	}
-	decoder := json.NewDecoder(bytes.NewReader(compact))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&limits) != nil || limits.SchemaVersion != 1 {
-		return limits, false
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	if jsonx.DecodeStrict(compact, &limits) != nil || limits.SchemaVersion != 1 {
 		return limits, false
 	}
 	return limits, true

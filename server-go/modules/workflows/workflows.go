@@ -3,7 +3,7 @@ package workflows
 
 import (
 	"encoding/binary"
-	modulewire "github.com/JBailes/aimee/server-go/modules/module-runtime/wire"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -60,14 +60,10 @@ type advanceRequest struct {
 }
 
 func decodeSlot(request []byte, offset, slotSize, length int) (string, bool) {
-	if length >= slotSize {
+	if length < 0 || length >= slotSize {
 		return "", false
 	}
-	slot := request[offset : offset+slotSize]
-	if !modulewire.NonzeroText(slot[:length]) || !modulewire.ZeroPadding(slot[length:]) {
-		return "", false
-	}
-	return string(slot[:length]), true
+	return modulewire.DecodeFixedText(request[offset:offset+slotSize], uint32(length), uint32(slotSize-1))
 }
 
 func decodeRequest(request []byte) (advanceRequest, bool) {

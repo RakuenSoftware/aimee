@@ -1,6 +1,6 @@
 /* Exercise the actual provenance consumer with backend-opaque references. */
 #include <assert.h>
-#include "../kb/kb_service_memory.c"
+#include "../kb/service/kb_service_memory.c"
 
 static cJSON *event, *current, *response;
 static int lookup = 1, dispatch = 1;

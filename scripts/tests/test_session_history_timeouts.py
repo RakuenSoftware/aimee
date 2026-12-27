@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 C_CLIENT = ROOT / "src/db1_client/sessions.c"
-GO_FAMILY = ROOT / "server-go/modules/aimee/families/sessions.go"
+GO_FAMILY = ROOT / "server-go/modules/aimee/families/session/sessions.go"
 
 
 class SessionHistoryTimeouts(unittest.TestCase):

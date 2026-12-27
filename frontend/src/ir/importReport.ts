@@ -1,5 +1,6 @@
 import type { Message } from './session';
 import { stringifyJSON } from './json';
+import { isExactObject, utf8Bytes } from './validate';
 
 export type ImportReport = {
   version: 1;
@@ -18,17 +19,15 @@ export type ImportHistory =
   | { scope: 'legacy-archive'; phase: 'archive'; index: number; archive_text: string };
 const fields = ['version', 'source_format', 'outcome', 'source_sha256', 'source_session', 'source_agent', 'source_provider',
   'source_messages', 'imported_messages', 'removed_thinking_bindings', 'tool_structure', 'archive_chunks'];
-const object = (value: unknown, keys: string[]): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value) &&
-  Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
 function text(value: unknown, minimum: number, maximum: number): value is string {
   if (typeof value !== 'string') return false;
   try { stringifyJSON(value); } catch { return false; }
-  const bytes = new TextEncoder().encode(value).length;
+  const bytes = utf8Bytes(value);
   return bytes >= minimum && bytes <= maximum;
 }
 const count = (value: unknown, maximum: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maximum;
 export function validImportReport(value: unknown): value is ImportReport {
-  if (!object(value, fields) || value.version !== 1 ||
+  if (!isExactObject(value, fields) || value.version !== 1 ||
       !['canonical', 'anthropic', 'openai_chat', 'responses', 'tmux_text', 'unknown'].includes(value.source_format as string) ||
       !['exact', 'normalized', 'archived', 'refused'].includes(value.outcome as string) ||
       typeof value.source_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.source_sha256) ||
@@ -47,15 +46,15 @@ export function validImportHistory(value: unknown): value is ImportHistory {
   if (!value || typeof value !== 'object') return false;
   const payload = value as Record<string, unknown>;
   if (payload.phase === 'message_fragment') {
-    if (!object(value, ['scope', 'phase', 'fragment']) || !text(payload.scope, 1, 128) ||
-        !object(payload.fragment, ['message_index', 'part_index', 'part_count', 'message_sha256', 'text'])) return false;
+    if (!isExactObject(value, ['scope', 'phase', 'fragment']) || !text(payload.scope, 1, 128) ||
+        !isExactObject(payload.fragment, ['message_index', 'part_index', 'part_count', 'message_sha256', 'text'])) return false;
     const fragment = payload.fragment;
     return count(fragment.message_index, 16777215) && count(fragment.part_index, 4095) && count(fragment.part_count, 4096) &&
       fragment.part_count > 0 && fragment.part_index < fragment.part_count && typeof fragment.message_sha256 === 'string' &&
       /^[a-f0-9]{64}$/.test(fragment.message_sha256) && text(fragment.text, 1, 65536);
   }
-  if (payload.phase === 'archive') return object(value, ['scope', 'phase', 'index', 'archive_text']) && payload.scope === 'legacy-archive' &&
+  if (payload.phase === 'archive') return isExactObject(value, ['scope', 'phase', 'index', 'archive_text']) && payload.scope === 'legacy-archive' &&
     count(payload.index, 4095) && text(payload.archive_text, 1, 65536);
-  return payload.phase === 'import_report' && object(value, ['scope', 'phase', 'import_report']) && text(payload.scope, 1, 128) &&
+  return payload.phase === 'import_report' && isExactObject(value, ['scope', 'phase', 'import_report']) && text(payload.scope, 1, 128) &&
     validImportReport(payload.import_report) && (payload.import_report.outcome !== 'archived' || payload.scope === 'legacy-archive');
 }

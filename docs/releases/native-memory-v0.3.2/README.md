@@ -44,7 +44,7 @@ without deduplication or a 32-record cap. Overlapping sections can repeat the sa
 plugin rejects duplicate source identities. A route that works with an empty store can therefore
 fail with an ordinary populated store.
 
-The application follow-up now uses [server_native_primitive_rows](../../../src/server/server_native_primitive.c)
+The application follow-up now uses [server_native_primitive_rows](../../../src/server/native/server_native_primitive.c)
 to emit unique immutable source versions and cap the selected view at 32 records. It checks the
 complete authorized view before truncating, so conflicting versions or content outside that window
 also refuse export. The ordinary recall path and authorization remain unchanged.

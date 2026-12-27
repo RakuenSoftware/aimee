@@ -86,13 +86,13 @@ func validateOTLPSignal(signal string, allowInsecure bool) error {
 		"client certificate": clientCertificate,
 	} {
 		if path != "" {
-			if err := validateOTLPFile(path, purpose, false); err != nil {
+			if err := validateObservabilityFile(path, purpose, false); err != nil {
 				return fmt.Errorf("observability OTLP %s: %w", strings.ToLower(signal), err)
 			}
 		}
 	}
 	if clientKey != "" {
-		if err := validateOTLPFile(clientKey, "client key", true); err != nil {
+		if err := validateObservabilityFile(clientKey, "client key", true); err != nil {
 			return fmt.Errorf("observability OTLP %s: %w", strings.ToLower(signal), err)
 		}
 	}
@@ -125,7 +125,7 @@ func otlpEndpointLoopback(endpoint *url.URL) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func validateOTLPFile(path, purpose string, private bool) error {
+func validateObservabilityFile(path, purpose string, private bool) error {
 	clean := filepath.Clean(path)
 	info, err := os.Stat(clean)
 	if err != nil {

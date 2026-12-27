@@ -16,6 +16,9 @@ Slice=aimee.slice
 ExecStart=%h/.local/bin/aimee-server
 Restart=on-failure
 RestartSec=5
+# Do not tear down the whole service cgroup when a child build/test subprocess
+# triggers the OOM killer; only the offending child should be reaped.
+OOMPolicy=continue
 StandardOutput=journal
 StandardError=journal
 

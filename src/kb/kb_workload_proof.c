@@ -1,5 +1,6 @@
 /* kb_workload_proof.c: canonical SPKI, transcript, and low-S ECDSA verifier. */
 #include "kb_workload_proof.h"
+#include "wire_endian.h"
 
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
@@ -113,17 +114,9 @@ int kb_workload_proof_anchor_id(const kb_workload_proof_key_t *key,
    return 0;
 }
 
-static void put_u32be(unsigned char out[4], uint32_t value)
-{
-   out[0] = (unsigned char)(value >> 24);
-   out[1] = (unsigned char)(value >> 16);
-   out[2] = (unsigned char)(value >> 8);
-   out[3] = (unsigned char)value;
-}
-
 static void put_field(unsigned char *out, size_t *offset, const void *data, size_t len)
 {
-   put_u32be(out + *offset, (uint32_t)len);
+   aimee_put_u32be(out + *offset, (uint32_t)len);
    *offset += 4;
    memcpy(out + *offset, data, len);
    *offset += len;

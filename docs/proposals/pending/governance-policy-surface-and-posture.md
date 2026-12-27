@@ -12,7 +12,7 @@
 Several hazards from the 2026-07-13 draft have already been fixed in the current checkout:
 
 - **`wfe_live_forge_enabled` is now default-OFF** (`docs/gen/configuration.md`, `src/headers/wfe_live_forge.h:4`, `src/server/wfe_live_delegate.c:547`). Live forge requires explicit operator opt-in and re-checks the merge-target rail on every operation.
-- **Centralized integrity ingress (`src/integrity_ingress.c`) is wired** across learning (`src/modules/learning/learning_router.c`), KB PDF and document ingest (`src/kb/kb_doc_pdf.c`, `src/kb/kb_ingest_workers.c`), memory recall (`src/modules/kb_client/kb_client_memory.c`, `src/server/server_memory.c`), and ingress preinjection (`src/server/ingress_preinject.c`).
+- **Centralized integrity ingress (`src/integrity_ingress.c`) is wired** across learning (`src/modules/learning/learning_router.c`), KB PDF and document ingest (`src/kb/ingest/kb_doc_pdf.c`, `src/kb/ingest/kb_ingest_workers.c`), memory recall (`src/modules/kb_client/kb_client_memory.c`, `src/server/server_memory.c`), and ingress preinjection (`src/server/ingress_preinject.c`).
 - **Proposal-trigger kill switch exists** (`test_scan_proposals_honors_autonomy_kill_switch` in `src/tests/test_trigger.c`).
 - **Org-level budgets, rate limits, and spend reporting exist on KB** (`docs/ORG_GOVERNANCE.md`: `aimee-kb budget set/show`, `aimee-kb rate set/show`, `aimee-kb spend`).
 
@@ -30,7 +30,7 @@ Operators still configure individual defensive flags piecemeal rather than throu
 - **Go `governance`** (`server-go/modules/governance`) and **Go `config`** (`server-go/modules/config`) own the `governance.profile` expansion table, override resolution, and `policy_rev` / `policy.snapshot` emission.
 - **Go `execution-policy`** (`server-go/modules/execution-policy`, principal `17`, event `8449`) owns `allow | deny | require_approval` action verdicts, blast-radius enforcement thresholds, and externalization gating.
 - **Go `workflows` (`aimee-wfe`)** owns parking `approval_required` work items behind `gate.human` and enforcing `autonomy stop / resume` across active runs.
-- **C resource plane and hooks** (`src/server/`, `src/cmd_hooks.c`) mechanically apply the Go verdict and surface synchronous approval instructions without owning policy decisions.
+- **C resource plane and hooks** (`src/server/`, `src/cli/cmd_hooks.c`) mechanically apply the Go verdict and surface synchronous approval instructions without owning policy decisions.
 
 ## Remaining deliverables
 

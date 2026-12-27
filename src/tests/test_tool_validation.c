@@ -193,7 +193,7 @@ static void test_validate_valid_bash(void)
  * execution. It now happens once in the canonicalizer, before any gate, and
  * these tests exercise that order rather than the validator alone. */
 
-/* What src/posix/agent_runtime.c does per call: canonicalize once, then let
+/* What src/server/agent/posix_agent_runtime.c does per call: canonicalize once, then let
  * every gate judge the bytes that will actually execute. */
 static int canonicalize_then_validate(const char *tool, const char *raw, char *err, size_t err_len)
 {

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessions } from '../SessionContext';
+import { apiFetch } from '../api/client';
+import { usePendingKeys } from '../hooks/usePendingKeys';
 
 type MemoryId = number | string;
 
@@ -10,10 +12,9 @@ interface MemoryRow {
 }
 
 async function memoryPost<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
     body: JSON.stringify(body),
   });
   const data = await response.json();
@@ -27,7 +28,7 @@ export default function Memory() {
   const [view, setView] = useState('active');
   const [store, setStore] = useState('user');
   const requestVersion = useRef(0);
-  const [busy, setBusy] = useState<MemoryId | null>(null);
+  const pending = usePendingKeys<MemoryId>();
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -44,23 +45,26 @@ export default function Memory() {
   }, [scope, view]);
   useEffect(() => { void load(); }, [load, reloadTick]);
 
-  const visible = rows.filter((row) => view === 'all' ||
-    (view === 'review' ? row.lifecycle === 'pending' || row.lifecycle === 'rejected' : row.lifecycle === view));
+  const visible = useMemo(
+    () => rows.filter((row) => view === 'all' ||
+      (view === 'review' ? row.lifecycle === 'pending' || row.lifecycle === 'rejected' : row.lifecycle === view)),
+    [rows, view],
+  );
 
   async function decide(row: MemoryRow, action: 'reject' | 'restore' | 'retire') {
     const reason = action === 'reject'
       ? window.prompt('Why is this memory wrong?', row.review_reason || '') : '';
     if (action === 'reject' && reason === null) return;
-    setBusy(row.id);
-    try {
-      await memoryPost(action === 'retire' ? '/v1/memory/delete' : action === 'reject' ? '/v1/memory/reject' : '/v1/memory/restore', {
-        ...scope, id: row.id, reason: reason || undefined,
-      });
-      // Refresh the currently selected view, even if it changed while the
-      // mutation was in flight; an old closure must not replace its rows.
-      setReloadTick((value) => value + 1);
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(null); }
+    await pending.run(row.id, async () => {
+      try {
+        await memoryPost(action === 'retire' ? '/v1/memory/delete' : action === 'reject' ? '/v1/memory/reject' : '/v1/memory/restore', {
+          ...scope, id: row.id, reason: reason || undefined,
+        });
+        // Refresh the currently selected view, even if it changed while the
+        // mutation was in flight; an old closure must not replace its rows.
+        setReloadTick((value) => value + 1);
+      } catch (e) { setError(String(e)); }
+    });
   }
 
   return (
@@ -71,7 +75,7 @@ export default function Memory() {
       </p>
       {store === 'kb' && !active?.projectRoot && <p style={{ color: 'var(--sg-warning-dark)' }}>No project is bound to the active session; only global memories are shown.</p>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
-        <select aria-label="Memory store" value={store} disabled={busy !== null} onChange={(e) => {
+        <select aria-label="Memory store" value={store} disabled={pending.anyPending} onChange={(e) => {
           ++requestVersion.current;
           setRows([]);
           setError('');
@@ -102,11 +106,11 @@ export default function Memory() {
               <code>{store}:memory:{row.id}</code><small style={{ color: 'var(--sg-text-faint)' }}>{row.tier} · {row.kind} · {row.updated_at}</small>
               <span style={{ flex: 1 }} />
               {store === 'user'
-                ? row.lifecycle === 'active' && <button disabled={busy === row.id} onClick={() => void decide(row, 'retire')}>Retire</button>
+                ? row.lifecycle === 'active' && <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'retire')}>Retire</button>
                 : row.lifecycle === 'rejected'
-                ? <button disabled={busy === row.id} onClick={() => void decide(row, 'restore')}>Restore</button>
+                ? <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'restore')}>Restore</button>
                 : (row.lifecycle === 'active' || row.lifecycle === 'pending')
-                  ? <button disabled={busy === row.id} onClick={() => void decide(row, 'reject')}>Reject</button> : null}
+                  ? <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'reject')}>Reject</button> : null}
             </div>
           </article>
         ))}
@@ -140,7 +144,15 @@ interface Proposal {
   state: string; proposer: string; reviewer?: string; decision_id?: string;
   draft?: ProposalDraft;
 }
-function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
+const ProposedMetadata = memo(function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
+  const baselineJson = useMemo(
+    () => (draft.native_required_jobs ? JSON.stringify(draft.native_required_jobs.baseline, null, 2) : ''),
+    [draft.native_required_jobs],
+  );
+  const inputsJson = useMemo(
+    () => (draft.native_inputs !== undefined ? JSON.stringify(draft.native_inputs, null, 2) : ''),
+    [draft.native_inputs],
+  );
   return <section aria-label="Proposed validity and processing">
     <h4>Proposed validity</h4>
     {draft.native_validity === undefined
@@ -161,14 +173,14 @@ function ProposedMetadata({ draft }: { draft: ProposalDraft }) {
           <dt>Synthesis model</dt><dd><code>{draft.native_required_jobs.producer.synthesis_model}</code></dd>
           <dt>Embedding generation</dt><dd><code>{draft.native_required_jobs.producer.embedding_generation}</code></dd>
           <dt>Proposed baseline reference</dt>
-          <dd><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(draft.native_required_jobs.baseline, null, 2)}</pre></dd>
+          <dd><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{baselineJson}</pre></dd>
         </dl>}
     {draft.native_inputs !== undefined && <details>
       <summary>Proposed input versions ({draft.native_inputs.length})</summary>
-      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(draft.native_inputs, null, 2)}</pre>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{inputsJson}</pre>
     </details>}
   </section>;
-}
+});
 function sameVersion(a: RecordVersion | undefined, b: RecordVersion) {
   return a?.schema_version === b.schema_version && a.owner_id === b.owner_id &&
     a.record_id === b.record_id && a.record_revision === b.record_revision;

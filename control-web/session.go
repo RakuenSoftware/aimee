@@ -44,6 +44,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS sessions (
 		id TEXT PRIMARY KEY,
 		csrf TEXT NOT NULL,
@@ -57,6 +58,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 		fleet_indeterminate INTEGER NOT NULL DEFAULT 0,
 		fleet_ack_token TEXT NOT NULL DEFAULT ''
 	)`); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN oidc_expires INTEGER NOT NULL DEFAULT 0`); err != nil &&
@@ -158,7 +160,9 @@ func (s *sessionStore) get(id string) (*session, error) {
 	if oidcExpires > 0 {
 		sess.oidcExpires = time.Unix(oidcExpires, 0)
 	}
-	_, _ = s.db.Exec(`UPDATE sessions SET last_seen=? WHERE id=?`, now.Unix(), id)
+	if now.Unix()-lastSeen >= 60 {
+		_, _ = s.db.Exec(`UPDATE sessions SET last_seen=? WHERE id=?`, now.Unix(), id)
+	}
 	return &sess, nil
 }
 

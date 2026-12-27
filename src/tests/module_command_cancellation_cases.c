@@ -26,7 +26,7 @@ static uint64_t direct_now_ns(void)
 #include <sys/stat.h>
 #define DIRECT_KIND    5896u
 #define DIRECT_STAGE   8u
-#define DIRECT_BLOCKED 8
+#define DIRECT_BLOCKED 24
 static char direct_socket[108];
 static pthread_t direct_server_thread;
 static atomic_int direct_ready, direct_stop, direct_entered, direct_cancel_seen, direct_late_sent,
@@ -224,7 +224,7 @@ void module_command_cancellation_cases(void)
    for (int i = 0; i < 5000 && atomic_load(&direct_entered) != DIRECT_BLOCKED; ++i)
       direct_pause();
    assert(atomic_load(&direct_entered) == DIRECT_BLOCKED);
-   /* This ninth caller is in the real pool condition wait, not a fake RPC. */
+   /* This caller beyond DIRECT_BLOCKED is in the real pool condition wait, not a fake RPC. */
    assert(pthread_create(&waiter, NULL, direct_blocked_call, NULL) == 0);
    for (int i = 0; i < 30; ++i)
       direct_pause();

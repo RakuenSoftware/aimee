@@ -6,7 +6,7 @@
 
 ## Completed baseline (PR #3020, PR #3024, v1.0.2)
 
-The optional `conversation-v2` Discord profile and reusable external conversation contract ([`integrations/memory/CONTRACT.md`](../../../integrations/memory/CONTRACT.md)) are implemented and qualified on native, Cognee, and Hillock (see [qualification evidence](../../validation/memory-backend-completion-2026-10-11/README.md)):
+The optional `conversation-v2` Discord profile and reusable external conversation contract ([`docs/architecture/external-memory-contract.md`](../../architecture/external-memory-contract.md)) are implemented and qualified on native, Cognee, and Hillock (see [qualification evidence](../../validation/memory-backend-completion-2026-10-11/README.md)):
 
 - Admitted episodes are captured before inference and rebuilt from the selected memory owner (`server-go/modules/memory/`, with `backendstore/`, `cognee/`, and `hillock/`) after restart.
 - Raw text, authenticated speaker identity, and original measurement units are preserved; bot turns remain agent-authored evidence rather than world facts.

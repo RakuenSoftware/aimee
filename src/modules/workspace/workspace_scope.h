@@ -89,4 +89,7 @@ int ws_scope_openat2_available(void);
  * WS_REF_COMP_MAX+1 bytes. */
 int ws_scope_ref_split(const char *ref, char *org, size_t org_cap, char *repo, size_t repo_cap);
 
+/* mkdir -p each component of `path` with mode 0700 (idempotent). */
+int ws_scope_mkdirs_0700(const char *path);
+
 #endif /* WORKSPACE_SCOPE_H */

@@ -29,6 +29,8 @@ func modelServicesLock(ctx context.Context, home string) (func(), error) {
 		unix.Close(fd)
 		return nil, errors.New("invalid model identity bootstrap lock")
 	}
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
@@ -42,7 +44,7 @@ func modelServicesLock(ctx context.Context, home string) (func(), error) {
 		case <-ctx.Done():
 			unix.Close(fd)
 			return nil, ctx.Err()
-		case <-time.After(25 * time.Millisecond):
+		case <-ticker.C:
 		}
 	}
 }

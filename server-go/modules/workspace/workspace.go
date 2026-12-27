@@ -31,8 +31,10 @@ const (
 	runnerPathMax    = 1024
 	runnerRequestLen = 8 + runnerPathMax
 	runnerRespLen    = 8 + runnerIDMax
-	// The same ceiling the transport keeps on live runners.
-	runnerMax = 64
+	// The same ceiling the transport keeps on live runners, with idle eviction
+	// when full so stale registrations never permanently lock out new trees.
+	runnerMax     = 256
+	runnerIdleTTL = 10 * time.Minute
 
 	RunnerOpRegister   byte = 1
 	RunnerOpUnregister byte = 2
@@ -82,6 +84,14 @@ func runnerRegister(id string) bool {
 		return true // idempotent: re-serving the same tree is not an error
 	}
 	if len(runners) >= runnerMax {
+		for other, point := range runners {
+			if point.idleFor() > runnerIdleTTL {
+				delete(runners, other)
+				point.close()
+			}
+		}
+	}
+	if len(runners) >= runnerMax {
 		return false
 	}
 	runners[id] = newRendezvous()
@@ -116,7 +126,32 @@ const (
 	runnerChannelIdle = 2 * time.Minute
 )
 
-var channels = map[string]*rendezvous{}
+var (
+	channels       = map[string]*rendezvous{}
+	closedChannels = map[string]time.Time{}
+)
+
+func pruneClosedChannelsLocked(now time.Time) {
+	for id, closedAt := range closedChannels {
+		if now.Sub(closedAt) > runnerChannelIdle {
+			delete(closedChannels, id)
+		}
+	}
+}
+
+func channelWasClosed(id string) bool {
+	runnersMu.Lock()
+	defer runnersMu.Unlock()
+	closedAt, ok := closedChannels[id]
+	if !ok {
+		return false
+	}
+	if time.Since(closedAt) > runnerChannelIdle {
+		delete(closedChannels, id)
+		return false
+	}
+	return true
+}
 
 func isRunnerChannel(id string) bool {
 	if len(id) != runnerChannelLen || id[:len(runnerChannelPrefix)] != runnerChannelPrefix {
@@ -136,6 +171,11 @@ func isRunnerChannel(id string) bool {
 func channelFor(id string) *rendezvous {
 	runnersMu.Lock()
 	defer runnersMu.Unlock()
+	now := time.Now()
+	pruneClosedChannelsLocked(now)
+	if _, closed := closedChannels[id]; closed {
+		return nil
+	}
 	if point := channels[id]; point != nil {
 		return point
 	}
@@ -156,8 +196,25 @@ func channelFor(id string) *rendezvous {
 
 func channelClose(id string) {
 	runnersMu.Lock()
+	now := time.Now()
+	pruneClosedChannelsLocked(now)
 	point := channels[id]
 	delete(channels, id)
+	if len(closedChannels) >= runnerChannelMax*4 {
+		// Evict only the oldest tombstone so recently closed channels stay tombstoned.
+		var oldestID string
+		var oldestAt time.Time
+		for other, closedAt := range closedChannels {
+			if oldestID == "" || closedAt.Before(oldestAt) {
+				oldestID = other
+				oldestAt = closedAt
+			}
+		}
+		if oldestID != "" {
+			delete(closedChannels, oldestID)
+		}
+	}
+	closedChannels[id] = now
 	runnersMu.Unlock()
 	if point != nil {
 		point.close()
@@ -177,20 +234,20 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 	if len(request) != runnerRequestLen ||
 		binary.LittleEndian.Uint32(request[0:4]) != runnerRequestMagic ||
 		request[4] != wireVersion {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("invalid runner frame"), ring.ModuleStatusInvalidRequest
 	}
 	op := request[5]
 	length := int(binary.LittleEndian.Uint16(request[6:8]))
 	if length == 0 || length > runnerPathMax {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("invalid runner path length"), ring.ModuleStatusInvalidRequest
 	}
 	if op != RunnerOpRegister && op != RunnerOpUnregister && op != RunnerOpResolve {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("unknown runner op"), ring.ModuleStatusInvalidRequest
 	}
 	// A registered id is the rendezvous key the transport looks up, so it has to
 	// fit that key; a path being asked about does not.
 	if (op == RunnerOpRegister || op == RunnerOpUnregister) && length > runnerIDMax {
-		return nil, ring.ModuleStatusInvalidRequest
+		return []byte("runner id exceeds 128-byte wire limit"), ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
@@ -203,11 +260,16 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 	switch op {
 	case RunnerOpRegister:
 		if isRunnerChannel(value) {
-			if channelFor(value) == nil {
-				return nil, ring.ModuleStatusInvalidRequest
+			if channelWasClosed(value) {
+				return []byte("runner channel closed"), ring.ModuleStatusCapabilityAbsent
 			}
+			point := channelFor(value)
+			if point == nil {
+				return []byte("runner channel table full"), ring.ModuleStatusInvalidRequest
+			}
+			point.markServing()
 		} else if !runnerRegister(value) {
-			return nil, ring.ModuleStatusInvalidRequest
+			return []byte("runner table full"), ring.ModuleStatusInvalidRequest
 		}
 	case RunnerOpUnregister:
 		if isRunnerChannel(value) {

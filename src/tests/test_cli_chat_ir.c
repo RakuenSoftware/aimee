@@ -16,7 +16,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-#include "../cli_chat_stream.c"
+#include "../cli/cli_chat_stream.c"
 static aimee_context_meta_t block_context(aimee_context_origin_t origin,
                                           aimee_context_authority_t authority, int visible)
 {

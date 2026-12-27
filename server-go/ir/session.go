@@ -52,12 +52,16 @@ type RefusalDetails struct {
 }
 
 func validRefusalDetails(raw json.RawMessage) bool {
+	return ValidJSON(raw) && validRefusalDetailsValidated(raw)
+}
+
+func validRefusalDetailsValidated(raw json.RawMessage) bool {
 	var fields map[string]json.RawMessage
-	if !Decode(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
+	if !decodeValidated(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
 		return false
 	}
 	var details RefusalDetails
-	if !Decode(raw, &details) {
+	if !decodeValidated(raw, &details) {
 		return false
 	}
 	for _, field := range []struct {
@@ -103,7 +107,7 @@ func ValidSessionEvent(encoded []byte) bool {
 	}
 	if e.Partial != nil {
 		var partial bool
-		if e.NativeOwner == nil || !Decode(e.Partial, &partial) || !partial {
+		if e.NativeOwner == nil || !decodeValidated(e.Partial, &partial) || !partial {
 			return false
 		}
 	}
@@ -155,15 +159,15 @@ func ValidSessionEvent(encoded []byte) bool {
 			UsageReasoning  *int64          `json:"usage_reasoning"`
 			Error           string          `json:"error_message"`
 		}
-		if e.MessageID == "" || e.Role == "" || !Decode(e.Payload, &d) || (d.RawStopReason != "" && d.Type != "TURN_STOP") {
+		if e.MessageID == "" || e.Role == "" || !decodeValidated(e.Payload, &d) || (d.RawStopReason != "" && d.Type != "TURN_STOP") {
 			return false
 		}
-		if d.Refusal != nil && (d.Type != "TURN_STOP" || (!bytes.Equal(bytes.TrimSpace(d.Refusal), []byte("null")) && (d.StopReason != "content_filter" || !validRefusalDetails(d.Refusal)))) {
+		if d.Refusal != nil && (d.Type != "TURN_STOP" || (!bytes.Equal(bytes.TrimSpace(d.Refusal), []byte("null")) && (d.StopReason != "content_filter" || !validRefusalDetailsValidated(d.Refusal)))) {
 			return false
 		}
 		if d.MessageGroup != nil {
 			var group int
-			if !Decode(d.MessageGroup, &group) || group < 1 || group > 4096 || d.Type != "BLOCK_START" || d.Kind != "text" {
+			if !decodeValidated(d.MessageGroup, &group) || group < 1 || group > 4096 || d.Type != "BLOCK_START" || d.Kind != "text" {
 				return false
 			}
 		}
@@ -174,7 +178,7 @@ func ValidSessionEvent(encoded []byte) bool {
 		for _, value := range []json.RawMessage{d.ThinkingID, d.Encrypted} {
 			if value != nil {
 				var text string
-				if !Decode(value, &text) {
+				if !decodeValidated(value, &text) {
 					return false
 				}
 			}
@@ -203,7 +207,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			}
 			if d.Input != nil {
 				var input map[string]json.RawMessage
-				if d.Kind != "tool_use" || d.Type != "BLOCK_START" || !Decode(d.Input, &input) || input == nil {
+				if d.Kind != "tool_use" || d.Type != "BLOCK_START" || !decodeValidated(d.Input, &input) || input == nil {
 					return false
 				}
 			}
@@ -213,12 +217,12 @@ func ValidSessionEvent(encoded []byte) bool {
 		}
 	case "control_request", "control_response":
 		var c map[string]json.RawMessage
-		return e.RequestID != "" && e.ControlKind != "" && Decode(e.Payload, &c) && c != nil
+		return e.RequestID != "" && e.ControlKind != "" && decodeValidated(e.Payload, &c) && c != nil
 	case "native_compaction":
 		var compaction struct {
 			Harness string `json:"harness"`
 		}
-		return Decode(e.Payload, &compaction) && (compaction.Harness == "codex" || compaction.Harness == "claude")
+		return decodeValidated(e.Payload, &compaction) && (compaction.Harness == "codex" || compaction.Harness == "claude")
 	case "native_checkpoint":
 		var checkpoint struct {
 			Scope    string `json:"scope"`
@@ -229,7 +233,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			Claim    string `json:"claim"`
 			Count    *int   `json:"message_count"`
 		}
-		if !Decode(e.Payload, &checkpoint) || checkpoint.Count == nil || *checkpoint.Count < 1 || *checkpoint.Count > 4096 ||
+		if !decodeValidated(e.Payload, &checkpoint) || checkpoint.Count == nil || *checkpoint.Count < 1 || *checkpoint.Count > 4096 ||
 			(checkpoint.Harness != "codex" && checkpoint.Harness != "claude") || len(checkpoint.NativeID) == 0 || len(checkpoint.NativeID) > 1024 ||
 			len(checkpoint.Claim) != 32 || strings.Trim(checkpoint.Claim, "0123456789abcdef") != "" {
 			return false
@@ -247,7 +251,7 @@ func ValidSessionEvent(encoded []byte) bool {
 			Wire    string          `json:"wire"`
 			Binding json.RawMessage `json:"thinking_binding,omitempty"`
 		}
-		if !Decode(e.Payload, &proof) || len(proof.Scope) != 64 || strings.Trim(proof.Scope, "0123456789abcdef") != "" ||
+		if !decodeValidated(e.Payload, &proof) || len(proof.Scope) != 64 || strings.Trim(proof.Scope, "0123456789abcdef") != "" ||
 			len(proof.Digest) != 64 || strings.Trim(proof.Digest, "0123456789abcdef") != "" {
 			return false
 		}
@@ -258,11 +262,11 @@ func ValidSessionEvent(encoded []byte) bool {
 			return false
 		}
 		var value string
-		if !Decode(proof.Binding, &value) {
+		if !decodeValidated(proof.Binding, &value) {
 			return false
 		}
 		return len(value) == 198 && strings.HasPrefix(value, "ap1:") && value[68] == ':' && value[133] == ':' &&
-			strings.Trim(value[4:68]+value[69:133]+value[134:], "0123456789abcdef") == ""
+			isLowerHex(value[4:68], 64) && isLowerHex(value[69:133], 64) && isLowerHex(value[134:], 64)
 	case "projection":
 		var projection struct {
 			Model           string          `json:"model"`
@@ -276,12 +280,12 @@ func ValidSessionEvent(encoded []byte) bool {
 			EmptyMessages   json.RawMessage `json:"omitted_empty_messages,omitempty"`
 			ExternalTools   json.RawMessage `json:"unverified_external_tool_reports,omitempty"`
 		}
-		if !Decode(e.Payload, &projection) {
+		if !decodeValidated(e.Payload, &projection) {
 			return false
 		}
 		counts := [5]int64{}
 		for i, raw := range []json.RawMessage{projection.HostContext, projection.ExternalTools, projection.History, projection.RequestControls, projection.EmptyMessages} {
-			if len(raw) != 0 && (bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || !Decode(raw, &counts[i])) {
+			if len(raw) != 0 && (bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || !decodeValidated(raw, &counts[i])) {
 				return false
 			}
 		}
@@ -297,13 +301,13 @@ func ValidSessionEvent(encoded []byte) bool {
 	case "child_execution":
 		var child ChildExecutionPayload
 		var fields map[string]json.RawMessage
-		if !Decode(e.Payload, &fields) {
+		if !decodeValidated(e.Payload, &fields) {
 			return false
 		}
 		if binding, present := fields["learning_binding"]; present && bytes.Equal(bytes.TrimSpace(binding), []byte("null")) {
 			return false
 		}
-		return Decode(e.Payload, &child) && ValidDelegateLearningBinding(child.LearningBinding) && child.Session != "" && len(child.Session) <= 127 &&
+		return decodeValidated(e.Payload, &child) && ValidDelegateLearningBinding(child.LearningBinding) && child.Session != "" && len(child.Session) <= 127 &&
 			child.Turn != "" && len(child.Turn) <= 127 && child.Role != "" && len(child.Role) <= 127 &&
 			(child.Status == "running" || child.Status == "completed" || child.Status == "failed" || child.Status == "cancelled")
 	case "execution":
@@ -312,12 +316,12 @@ func ValidSessionEvent(encoded []byte) bool {
 			Error              string          `json:"error,omitempty"`
 			VerificationProofs json.RawMessage `json:"verification_proofs,omitempty"`
 		}
-		if !Decode(e.Payload, &x) {
+		if !decodeValidated(e.Payload, &x) {
 			return false
 		}
 		if x.VerificationProofs != nil {
 			var proofs []json.RawMessage
-			if x.Status != "completed" || !Decode(x.VerificationProofs, &proofs) || len(proofs) < 1 || len(proofs) > 8 {
+			if x.Status != "completed" || !decodeValidated(x.VerificationProofs, &proofs) || len(proofs) < 1 || len(proofs) > 8 {
 				return false
 			}
 			for _, proof := range proofs {
@@ -351,382 +355,13 @@ func Decode(encoded []byte, out any) bool {
 	}
 	return decodeValidated(encoded, out)
 }
-func irBlockKind(kind string) bool {
-	switch kind {
-	case "text", "thinking", "tool_use", "tool_result", "image", "document":
-		return true
-	default:
-		return false
-	}
-}
-func ValidBlock(encoded []byte) bool {
-	if !ValidJSON(encoded) {
-		return false
-	}
-	return validBlockValidated(encoded, nil)
-}
-func validBlockValidated(encoded []byte, parsed *Block) bool {
-	var b Block
-	if parsed != nil {
-		b = *parsed
-	} else if !decodeValidated(encoded, &b) {
-		return false
-	}
-	if !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
-		return false
-	}
-	var fields map[string]json.RawMessage
-	if !decodeValidated(encoded, &fields) {
-		return false
-	}
-	allowed := map[string]bool{"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true}
-	specific := map[string][]string{"text": {"text", "input_attachment"}, "thinking": {"text", "signature", "thinking_binding", "redacted_content", "thinking_id", "encrypted_content"}, "tool_use": {"tool_id", "name", "namespace", "input"}, "tool_result": {"tool_id", "content", "is_error", "tool_source"}, "image": {"media_type", "media_ref"}, "document": {"media_type", "media_ref"}}
-	for _, key := range specific[b.Type] {
-		allowed[key] = true
-	}
-	for key := range fields {
-		if !allowed[key] {
-			return false
-		}
-	}
-	for _, key := range []string{"type", "text", "signature", "thinking_binding", "redacted_content", "thinking_id", "encrypted_content", "cache_control", "cache_ttl", "tool_id", "name", "namespace", "media_type", "media_ref"} {
-		if value := fields[key]; value != nil {
-			var text string
-			if !decodeValidated(value, &text) {
-				return false
-			}
-		}
-	}
-	if raw := fields["context"]; raw != nil && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return false
-	}
-	if raw := fields["message_group"]; raw != nil {
-		var group int
-		if !decodeValidated(raw, &group) {
-			return false
-		}
-	}
-	if raw := fields["is_error"]; raw != nil {
-		var value bool
-		if !decodeValidated(raw, &value) {
-			return false
-		}
-	}
 
-	if raw, present := fields["input_attachment"]; present {
-		if b.InputAttachment == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "text" || b.Text == nil || !ValidInputAttachment(raw, *b.Text) {
-			return false
-		}
-	}
-	if raw, present := fields["tool_source"]; present {
-		if b.ToolSource == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "tool_result" || !ValidToolSource(raw, b.Content) {
-			return false
-		}
-	}
-	if b.ThinkingBinding != nil {
-		value := *b.ThinkingBinding
-		if b.Type != "thinking" || len(value) != 198 || value[:4] != "ap1:" || (value[68] != ':' || value[133] != ':') {
-			return false
-		}
-		for i := 4; i < len(value); i++ {
-			if i != 68 && i != 133 && !(value[i] >= '0' && value[i] <= '9' || value[i] >= 'a' && value[i] <= 'f') {
-				return false
-			}
-		}
-	}
-
-	switch b.Type {
-	case "text", "thinking":
-		return b.Text != nil
-	case "tool_use":
-		return b.ToolID != "" && b.Name != ""
-	case "tool_result":
-		return b.ToolID != ""
-	case "image", "document":
-		return b.MediaRef != ""
-	default:
+// DecodeValidSessionEvent validates encoded as a canonical session event once
+// and unmarshals the already-validated JSON into out without re-running
+// ValidJSON.
+func DecodeValidSessionEvent(encoded []byte, out any) bool {
+	if !ValidSessionEvent(encoded) {
 		return false
 	}
-}
-
-// HistoryImportReport is host migration metadata, never model content/effect evidence.
-type HistoryImportReport struct {
-	Version                 int    `json:"version"`
-	SourceFormat            string `json:"source_format"`
-	Outcome                 string `json:"outcome"`
-	SourceSHA256            string `json:"source_sha256"`
-	SourceSession           string `json:"source_session"`
-	SourceAgent             string `json:"source_agent"`
-	SourceProvider          string `json:"source_provider"`
-	SourceMessages          int    `json:"source_messages"`
-	ImportedMessages        int    `json:"imported_messages"`
-	RemovedThinkingBindings int    `json:"removed_thinking_bindings"`
-	ToolStructure           string `json:"tool_structure"`
-	ArchiveChunks           int    `json:"archive_chunks"`
-}
-
-func ValidHistoryImportReport(r *HistoryImportReport) bool {
-	if r == nil || r.Version != 1 || len(r.SourceSHA256) != 64 || strings.Trim(r.SourceSHA256, "0123456789abcdef") != "" || r.SourceSession == "" || len(r.SourceSession) >= 128 || len(r.SourceAgent) >= 64 || len(r.SourceProvider) >= 64 || r.SourceMessages < 0 || r.SourceMessages > 16777216 || r.ImportedMessages < 0 || r.ImportedMessages > 16777216 || r.RemovedThinkingBindings < 0 || r.RemovedThinkingBindings > 16777216 || r.ArchiveChunks < 0 || r.ArchiveChunks > 4096 {
-		return false
-	}
-	for _, v := range []string{r.SourceSession, r.SourceAgent, r.SourceProvider} {
-		if strings.ContainsRune(v, 0) || !utf8.ValidString(v) {
-			return false
-		}
-	}
-	switch r.SourceFormat {
-	case "canonical", "anthropic", "openai_chat", "responses", "tmux_text", "unknown":
-	default:
-		return false
-	}
-	switch r.Outcome {
-	case "exact":
-		return r.SourceFormat == "canonical" && r.SourceMessages == r.ImportedMessages && r.RemovedThinkingBindings == 0 && r.ToolStructure == "preserved" && r.ArchiveChunks == 0
-	case "normalized":
-		return r.SourceFormat != "tmux_text" && r.SourceFormat != "unknown" && r.ToolStructure == "preserved" && r.ArchiveChunks == 0
-	case "archived":
-		return r.SourceFormat == "tmux_text" && r.SourceMessages == 0 && r.ImportedMessages == 0 && r.RemovedThinkingBindings == 0 && r.ToolStructure == "unrecoverable" && r.ArchiveChunks > 0
-	case "refused":
-		return r.ImportedMessages == 0 && r.ToolStructure == "unrecoverable" && r.ArchiveChunks == 0
-	}
-	return false
-}
-
-func DecodeHistoryImportReport(raw json.RawMessage, r *HistoryImportReport) bool {
-	var fields map[string]json.RawMessage
-	if !Decode(raw, &fields) || len(fields) != 12 {
-		return false
-	}
-	for _, v := range fields {
-		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-			return false
-		}
-	}
-	return Decode(raw, r) && ValidHistoryImportReport(r)
-}
-
-type HistoryMessageFragment struct {
-	MessageIndex  int    `json:"message_index"`
-	PartIndex     int    `json:"part_index"`
-	PartCount     int    `json:"part_count"`
-	MessageSHA256 string `json:"message_sha256"`
-	Text          string `json:"text"`
-}
-
-func ValidHistoryMessageFragment(f *HistoryMessageFragment) bool {
-	return f != nil && f.MessageIndex >= 0 && f.MessageIndex < 16777216 && f.PartIndex >= 0 && f.PartIndex < 4096 && f.PartCount > 0 && f.PartCount <= 4096 && f.PartIndex < f.PartCount && len(f.MessageSHA256) == 64 && strings.Trim(f.MessageSHA256, "0123456789abcdef") == "" && len(f.Text) > 0 && len(f.Text) <= 65536 && utf8.ValidString(f.Text)
-}
-
-type HistoryEvent struct {
-	Fragment     *HistoryMessageFragment `json:"fragment,omitempty"`
-	ImportReport *HistoryImportReport    `json:"import_report,omitempty"`
-	ArchiveText  *string                 `json:"archive_text,omitempty"`
-	Scope        string                  `json:"scope"`
-	Phase        string                  `json:"phase"`
-	Index        int                     `json:"index,omitempty"`
-	Count        int                     `json:"count,omitempty"`
-	Message      json.RawMessage         `json:"message,omitempty"`
-}
-
-func ValidMessage(raw json.RawMessage) bool {
-	if !ValidJSON(raw) {
-		return false
-	}
-	return validMessageValidated(raw)
-}
-
-func validMessageValidated(raw json.RawMessage) bool {
-	var message struct {
-		Role          string            `json:"role"`
-		Blocks        []json.RawMessage `json:"blocks"`
-		Boundary      bool              `json:"_compaction_boundary,omitempty"`
-		ContentScalar *bool             `json:"content_scalar,omitempty"`
-	}
-	if !decodeValidated(raw, &message) || message.Role == "" || message.Blocks == nil || len(message.Blocks) > 4096 {
-		return false
-	}
-	for _, block := range message.Blocks {
-		var b Block
-		if !decodeValidated(block, &b) || b.InputAttachment != nil && message.Role != "user" {
-			return false
-		}
-		if !validBlockValidated(block, &b) {
-			return false
-		}
-	}
-	return true
-}
-
-func ValidHistoryEvent(raw json.RawMessage) bool {
-	if !ValidJSON(raw) {
-		return false
-	}
-	return validHistoryEventValidated(raw)
-}
-
-func validHistoryEventValidated(raw json.RawMessage) bool {
-	var event HistoryEvent
-	if !decodeValidated(raw, &event) || event.Scope == "" || len(event.Scope) > 128 || (event.Phase != "import_report" && event.ImportReport != nil) || (event.Phase != "archive" && event.ArchiveText != nil) || (event.Phase != "message_fragment" && event.Fragment != nil) {
-		return false
-	}
-	switch event.Phase {
-	case "message_fragment":
-		if event.Index != 0 || event.Count != 0 || event.Message != nil || event.ImportReport != nil || event.ArchiveText != nil || !ValidHistoryMessageFragment(event.Fragment) {
-			return false
-		}
-		var outer map[string]json.RawMessage
-		var fields map[string]json.RawMessage
-		if !decodeValidated(raw, &outer) || len(outer) != 3 || !decodeValidated(outer["fragment"], &fields) || len(fields) != 5 {
-			return false
-		}
-		for _, v := range fields {
-			if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-				return false
-			}
-		}
-		return fields["message_index"] != nil && fields["part_index"] != nil && fields["part_count"] != nil && fields["message_sha256"] != nil && fields["text"] != nil
-	case "import_report":
-		var fields map[string]json.RawMessage
-		var report HistoryImportReport
-		if !decodeValidated(raw, &fields) || len(fields) != 3 || !DecodeHistoryImportReport(fields["import_report"], &report) {
-			return false
-		}
-		return event.Index == 0 && event.Count == 0 && event.Message == nil && event.ArchiveText == nil && ValidHistoryImportReport(event.ImportReport) && (event.ImportReport.Outcome != "archived" || event.Scope == "legacy-archive")
-	case "archive":
-		var fields map[string]json.RawMessage
-		if !decodeValidated(raw, &fields) || len(fields) != 4 || fields["index"] == nil || bytes.Equal(bytes.TrimSpace(fields["index"]), []byte("null")) {
-			return false
-		}
-		return event.Scope == "legacy-archive" && event.Index >= 0 && event.Index < 4096 && event.Count == 0 && event.Message == nil && event.ImportReport == nil && event.ArchiveText != nil && len(*event.ArchiveText) > 0 && len(*event.ArchiveText) <= 65536 && utf8.ValidString(*event.ArchiveText)
-	case "message":
-		return event.Index >= 0 && event.Count == 0 && validMessageValidated(event.Message)
-	case "commit":
-		return event.Count >= 0 && event.Index == 0 && event.Message == nil
-	default:
-		return false
-	}
-}
-
-// Reject duplicate member names before typed decoding, including opaque values.
-// Otherwise different producers and stores can disagree on the same JSON bytes.
-func uniqueJSON(encoded []byte) bool {
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	var value func(int) bool
-	value = func(depth int) bool {
-		if depth > 512 {
-			return false
-		}
-		token, err := decoder.Token()
-		if err != nil {
-			return false
-		}
-		delim, ok := token.(json.Delim)
-		if !ok {
-			return true
-		}
-		switch delim {
-		case '{':
-			names := make(map[string]bool)
-			for decoder.More() {
-				token, err := decoder.Token()
-				name, ok := token.(string)
-				if err != nil || !ok || names[name] {
-					return false
-				}
-				names[name] = true
-				if !value(depth + 1) {
-					return false
-				}
-			}
-			token, err = decoder.Token()
-			return err == nil && token == json.Delim('}')
-		case '[':
-			for decoder.More() {
-				if !value(depth + 1) {
-					return false
-				}
-			}
-			token, err = decoder.Token()
-			return err == nil && token == json.Delim(']')
-		default:
-			return false
-		}
-	}
-	if !value(0) {
-		return false
-	}
-	_, err := decoder.Token()
-	return err == io.EOF
-}
-
-// ValidJSON preserves opaque values while refusing spellings that native UTF-8
-// strings cannot represent. In particular, replacement decoding must not turn
-// an unpaired surrogate or embedded NUL into a different tool argument/key.
-func ValidJSON(encoded []byte) bool {
-	return utf8.Valid(encoded) && jsonScalarStrings(encoded) && uniqueJSON(encoded)
-}
-func jsonScalarStrings(encoded []byte) bool {
-	hex := func(at int) (int, bool) {
-		if at+4 > len(encoded) {
-			return 0, false
-		}
-		n := 0
-		for _, c := range encoded[at : at+4] {
-			n *= 16
-			switch {
-			case c >= '0' && c <= '9':
-				n += int(c - '0')
-			case c >= 'a' && c <= 'f':
-				n += int(c-'a') + 10
-			case c >= 'A' && c <= 'F':
-				n += int(c-'A') + 10
-			default:
-				return 0, false
-			}
-		}
-		return n, true
-	}
-	quoted := false
-	for i := 0; i < len(encoded); i++ {
-		c := encoded[i]
-		if c == '"' {
-			quoted = !quoted
-			continue
-		}
-		if !quoted {
-			continue
-		}
-		if c < 0x20 {
-			return false
-		}
-		if c != '\\' {
-			continue
-		}
-		i++
-		if i >= len(encoded) {
-			return false
-		}
-		if encoded[i] != 'u' {
-			continue
-		}
-		code, ok := hex(i + 1)
-		if !ok || code == 0 {
-			return false
-		}
-		i += 4
-		if code >= 0xd800 && code <= 0xdbff {
-			if i+6 >= len(encoded) || encoded[i+1] != '\\' || encoded[i+2] != 'u' {
-				return false
-			}
-			low, ok := hex(i + 3)
-			if !ok || low < 0xdc00 || low > 0xdfff {
-				return false
-			}
-			i += 6
-		} else if code >= 0xdc00 && code <= 0xdfff {
-			return false
-		}
-	}
-	return !quoted
+	return json.Unmarshal(encoded, out) == nil
 }

@@ -311,9 +311,10 @@ int aimee_responses_frontend_complete(aimee_responses_frontend_t *state,
       int reasoning = type && !strcmp(type, "reasoning");
       const cJSON *parts =
           cJSON_GetObjectItemCaseSensitive(item, reasoning ? "summary" : "content");
-      for (int part = 0; part < cJSON_GetArraySize(parts); part++)
+      int part = 0;
+      const cJSON *content = NULL;
+      cJSON_ArrayForEach(content, parts)
       {
-         const cJSON *content = cJSON_GetArrayItem(parts, part);
          cJSON *event = envelope(item, index, part, reasoning);
          if (!event || !cJSON_AddStringToObject(
                            event, "text",
@@ -336,6 +337,7 @@ int aimee_responses_frontend_complete(aimee_responses_frontend_t *state,
                   reasoning ? "response.reasoning_summary_part.done" : "response.content_part.done",
                   event))
             goto done;
+         part++;
       }
       if (type && !strcmp(type, "function_call"))
       {

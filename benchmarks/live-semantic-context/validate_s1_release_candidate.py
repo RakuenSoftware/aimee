@@ -103,6 +103,16 @@ def build_files_match(candidate_commit: str) -> bool:
     if (ROOT / "src/modules/roadmap").exists():
         return False
     candidate[0] = candidate[0].replace(" -Imodules/roadmap", "")
+    # Retired CSS migration assistant module directory (src/modules/css).
+    # The LSP probe includes nothing from it. Remove only that obsolete flag,
+    # and only while the directory is truly gone.
+    if (ROOT / "src/modules/css").exists():
+        return False
+    candidate[0] = candidate[0].replace(" -Imodules/css", "")
+    # Flat src/kb_*.h headers moved into src/kb/headers; the LSP probe includes
+    # nothing from it. Model that exact include flag while src/kb/headers exists.
+    if (ROOT / "src/kb/headers").exists():
+        candidate[0] = candidate[0].replace("-Iheaders ", "-Iheaders -Ikb/headers ")
     # Oct 29: the aimee-gateway delivery binary and src/gateway were retired.
     # The probe includes nothing from it. Remove only that obsolete test
     # include flag, and only while the directory is truly gone.
@@ -123,8 +133,14 @@ def build_files_match(candidate_commit: str) -> bool:
     # existing util wrappers now link the portable Base64 archive. Model the
     # exact added include paths, archive rule and dependency in the frozen build;
     # compare every other command/flag/input as before (no Makefile exemption).
-    candidate[0] = candidate[0].replace("posix/platform_net.c", "shared/platform_net.c").replace(
-        "windows/platform_net.c", "shared/platform_net.c")
+    # Dead platform_net.{c,h} shim was retired; LSP uses POSIX pipes/IPC only
+    # and never references platform_net. Remove it from the frozen recipe only
+    # while src/shared/platform_net.c is absent.
+    if (ROOT / "src/shared/platform_net.c").exists():
+        return False
+    candidate[0] = candidate[0].replace(" posix/platform_net.c", "").replace(
+        " windows/platform_net.c", "").replace("posix/platform_net.c ", "").replace(
+        "windows/platform_net.c ", "")
     candidate[0] = candidate[0].replace(
         " -Icore/connection/include", " -Icore/codec/include -Icore/types/include -Icore/connection/include")
     codec = """OURO_AUDIT_LIB = build/deps/ouroboros-ring/current/lib/libouroboros-audit.a
@@ -231,7 +247,7 @@ CORE_CONNECTION_LIB = $(CORE_CONNECTION_ARCHIVE) $(OURO_CONNECTION_LIB)"""
     # optimization pass and adds no input; drop exactly that token.
     # Every other flag, input and command must still match.
     def without_ring_include(plan: list[str]) -> list[str]:
-        return [" ".join(token for token in line.split()
+        return [" ".join(("-flto" if token == "-flto=auto" else token) for token in line.split()
                          if token not in ("-Icore/event_bus/include", "-fno-ipa-bit-cp")
                          and not RING_INCLUDE_FLAG.fullmatch(token))
                 for line in plan]

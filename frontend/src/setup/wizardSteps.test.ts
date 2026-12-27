@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { WIZARD_STEPS, visibleSteps, isRestartKey, helpFor, ownsPrimaryAction } from './wizardSteps';
-import { RESTART_KEYS, FIELD_HELP } from '../pages/settingsHelp';
+import { RESTART_KEYS, FIELD_HELP } from '../shared/configHelp';
 import { saveConfigValue, loadConfig } from './configApi';
 import type { StepId } from './readiness';
 

@@ -4,8 +4,8 @@
 #include <aimee/translation/aimee_backend.h>
 #include <aimee/translation/aimee_ir_stream.h>
 #include "modules/kb/c/org_model_catalog.h"
-#include "modules/aws/aws_eventstream.h"
-#include "modules/aws/aws_sigv4.h"
+#include "modules/providers/aws/aws_eventstream.h"
+#include "modules/providers/aws/aws_sigv4.h"
 
 #include <stddef.h>
 

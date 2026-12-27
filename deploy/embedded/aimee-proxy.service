@@ -1,0 +1,13 @@
+[Unit]
+Description=Aimee Thin Client Local Model Proxy
+Documentation=https://github.com/RakuenSoftware/aimee
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/aimee proxy
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

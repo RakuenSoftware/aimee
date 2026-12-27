@@ -4,49 +4,44 @@
 from pathlib import Path
 import argparse
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib.make_isolation import make_vars_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "src" / "Makefile"
-MAIN = ROOT / "src" / "kb" / "kb_mgmt_token_authority_main.c"
-DAEMON = ROOT / "src" / "kb" / "kb_mgmt_token_authority_daemon.c"
-IPC = ROOT / "src" / "kb" / "kb_mgmt_token_authority_ipc.c"
+MAIN = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_main.c"
+DAEMON = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_daemon.c"
+IPC = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_authority_ipc.c"
 PRIVATE = {
-    "kb/kb_mgmt_token_authority_main.o",
-    "kb/kb_mgmt_token_authority_daemon.o",
-    "kb/kb_mgmt_token_authority_service.o",
-    "kb/kb_mgmt_token_authority.o",
+    "kb/management/kb_mgmt_token_authority_main.o",
+    "kb/management/kb_mgmt_token_authority_daemon.o",
+    "kb/management/kb_mgmt_token_authority_service.o",
+    "kb/management/kb_mgmt_token_authority.o",
     "modules/kb/c/management_token_authority.o",
 }
-CLIENT = "kb/kb_mgmt_token_authority_ipc.o"
-
-
-def make_var(name: str, extra: str = "") -> set[str]:
-    program = f"include {MAKEFILE}\n{extra}\nprint:\n\t@printf '%s\\n' '$({name})'\n"
-    proc = subprocess.run(
-        ["make", "--no-print-directory", "-f", "-", "print"],
-        cwd=MAKEFILE.parent,
-        input=program,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
-    if proc.returncode:
-        raise RuntimeError(proc.stderr.strip() or f"cannot expand {name}")
-    return {
-        word.removeprefix("build/obj/")
-        for word in proc.stdout.split()
-        if word.endswith(".o")
-    }
+CLIENT = "kb/management/kb_mgmt_token_authority_ipc.o"
 
 
 def check(extra: str = "") -> list[str]:
     failures: list[str] = []
-    authority = make_var("TOKEN_AUTHORITY_OBJS", extra)
-    kb = make_var("KB_OBJS", extra)
+    forbidden_vars = (
+        "KB_OBJS",
+        "SERVER_OBJS",
+        "STATUS_AUTHORITY_OBJS",
+        "STATUS_PROVISIONER_OBJS",
+        "TOKEN_ROOTS_PROVISIONER_OBJS",
+        "JWKS_PUBLISHER_OBJS",
+    )
+    objs = make_vars_objects(
+        MAKEFILE,
+        ("TOKEN_AUTHORITY_OBJS", *forbidden_vars),
+        extra=extra,
+    )
+    authority = objs["TOKEN_AUTHORITY_OBJS"]
+    kb = objs["KB_OBJS"]
     for obj in sorted(PRIVATE - authority):
         failures.append(f"authority closure omits private object {obj}")
     if CLIENT not in authority:
@@ -54,15 +49,8 @@ def check(extra: str = "") -> list[str]:
     if CLIENT not in kb:
         failures.append("ordinary KB omits bounded IPC client")
 
-    for variable in (
-        "KB_OBJS",
-        "SERVER_OBJS",
-        "STATUS_AUTHORITY_OBJS",
-        "STATUS_PROVISIONER_OBJS",
-        "TOKEN_ROOTS_PROVISIONER_OBJS",
-        "JWKS_PUBLISHER_OBJS",
-    ):
-        leaked = PRIVATE & make_var(variable, extra)
+    for variable in forbidden_vars:
+        leaked = PRIVATE & objs[variable]
         for obj in sorted(leaked):
             failures.append(f"{variable} includes token-authority private object {obj}")
 
@@ -125,10 +113,10 @@ def main() -> int:
     parser.add_argument("--plant-test", action="store_true")
     args = parser.parse_args()
     if args.plant_test:
-        failures = check("KB_SRCS += kb/kb_mgmt_token_authority_service.c")
+        failures = check("KB_SRCS += kb/management/kb_mgmt_token_authority_service.c")
         expected = (
             "KB_OBJS includes token-authority private object "
-            "kb/kb_mgmt_token_authority_service.o"
+            "kb/management/kb_mgmt_token_authority_service.o"
         )
         if expected not in failures:
             print("token authority isolation plant test: failed", file=sys.stderr)

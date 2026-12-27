@@ -374,13 +374,16 @@ int aimee_ir_message_parse(const cJSON *json, aimee_message_t *out)
       if (!out->blocks)
          goto fail;
    }
-   for (int i = 0; i < count; i++)
+   const cJSON *blk = NULL;
+   int i = 0;
+   cJSON_ArrayForEach(blk, blocks)
    {
       out->n_blocks++;
-      if (parse_block(cJSON_GetArrayItem(blocks, i), &out->blocks[i]))
+      if (parse_block(blk, &out->blocks[i]))
          goto fail;
       if (out->blocks[i].input_attachment && strcmp(out->role, "user"))
          goto fail;
+      i++;
    }
    return 0;
 fail:

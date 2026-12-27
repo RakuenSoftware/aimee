@@ -55,10 +55,12 @@ git -C <path> worktree remove <path>
 
 ## Server startup is slow, or slower once after an upgrade
 
-At every start the server verifies the whole audit (WORM) ledger before it serves requests, so
-startup time grows with the ledger: about 7 minutes for a 48 GB, 143M-row ledger. The first start
-after upgrading to a release with receipt lookup indexes also builds two small indexes over the
-ledger's memory-provider rows, which takes one more pass over the ledger. Later starts skip it.
+At every start the server verifies the whole active audit (WORM) ledger before it serves requests,
+so startup time grows with the live ledger: about 7 minutes for a 48 GB, 143M-row ledger. From
+1.3.0, online WORM rotation seals older rows into an archive prefix so the active ledger stays
+bounded. The first start after upgrading to a release with receipt lookup indexes also builds two
+small indexes over the ledger's memory-provider rows, which takes one more pass over the ledger.
+Later starts skip it.
 
 If the index build fails, for example on a full disk, the server logs
 `audit_worm: receipt lookup index failed` and starts anyway. Receipt inspection still returns exact
@@ -68,6 +70,34 @@ results without the indexes, but each lookup then reads the whole ledger. Free s
 
 Check `AIMEE_KB_API_URL`, service bearer, TLS, KB health, PostgreSQL readiness, extensions, disk, and
 connection limits. The server does not autostart a missing KB.
+
+## Memory is offline or synthesis model changed
+
+When the memory module is offline, requests degrade cleanly and the dashboard shows a
+memory-offline alert. Check `/v1/ready` and `aimee-memory-init` logs to confirm provisioning
+succeeded and `aims-db-module` finished opening the store (on a large store, initial recovery can
+take two minutes before `/v1/ready` flips to `"ready": true`).
+
+To swap `SYNTHESIS_MODEL` or `SYNTHESIS_ENDPOINT` on a 1.3.0 deployment, update `.env` and run
+`docker compose up -d`. `aimee-memory-init` re-provisions the processing worker cleanly without
+triggering cascade retraction of historical extracted facts.
+
+## OpenCode messages do not interrupt a running Gemini turn
+
+If messages sent from OpenCode while Gemini (`agy`) is busy never ingest into the conversation:
+
+1. Confirm the local thin client is `1.3.0` or newer (`aimee version`) and the server runs `1.3.0`
+   or newer.
+2. Refresh the OpenCode plugin without starting a server command:
+
+   ```bash
+   AIMEE_CONFIGURE_CLIENT_INTEGRATIONS_ONLY=1 aimee
+   ```
+
+3. Verify `~/.config/opencode/plugins/aimee-worktrees.js` uses `Bun.spawn` (zero `Bun.spawnSync`
+   calls), injects `<aimee-session-id>`, and subscribes to `message.updated`.
+4. Restart the open OpenCode session so Bun loads the updated plugin. Mid-turn yield applies to
+   sessions that supply a session ID; requests without one run to completion.
 
 ## Search returns nothing
 

@@ -6,6 +6,7 @@
  * enters the single-use registry, and that registry is encrypted in Vault; the
  * named path is an empty cross-process lock inode. Token checks are constant-time. */
 #include "kb_enroll.h"
+#include "lib/hex_codec.h"
 #include "vault_service.h"
 #include "kb_pki.h"     /* internal CA: load-or-create + fingerprint */
 #include "oauth_pkce.h" /* oauth_pkce_base64url_encode */
@@ -47,9 +48,7 @@ int kb_enroll_token_hash(const char *token, char *hex_out, size_t cap)
       return -1;
    unsigned char digest[SHA256_DIGEST_LENGTH];
    SHA256((const unsigned char *)token, strlen(token), digest);
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(hex_out + i * 2, 3, "%02x", digest[i]);
-   hex_out[SHA256_DIGEST_LENGTH * 2] = '\0';
+   aimee_hex_encode_lower(digest, sizeof(digest), hex_out);
    return 0;
 }
 

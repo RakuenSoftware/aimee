@@ -4,6 +4,7 @@
 #include "db1_client/git_ownership.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -20,23 +21,6 @@
 
 static db1_family_t family = {"db1.git_ownership", "git ownership", AIMEE_DB1_EVENT_GIT_OWNERSHIP, AIMEE_DB1_STAGE_GIT_OWNERSHIP, 2000, 0};
 
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
-
-/* A read answers found(1) / not-found(0) / error(-1), which is what the direct
-   implementation returns and what its callers already branch on. */
-static int read_result(int status, const char *value_out)
-{
-   if (status == (int)AIMEE_DB1_STATUS_OK)
-      return (value_out && value_out[0]) ? 1 : 0;
-   if (status == (int)AIMEE_DB1_STATUS_MISSING)
-      return 0;
-   return -1;
-}
 
 int db1_git_ownership_upsert(const char *repo_path, const char *branch_name, const char *session_id)
 {

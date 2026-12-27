@@ -4,9 +4,11 @@
 Supports two outputs for local LLM specialization on Radiance + vLLM:
   1. LoRA SFT traces (`--mode lora`, rank 8-16): full multi-turn trajectories
      rendered in the target model family's native tool envelope (`qwen4` /
-     `qwen3_8` `<tool_call><function=aimee_cli>...` or `gemma4`
-     `<|tool_call>call:aimee_cli{...}<tool_call|>`), with completed-hop
-     `<think>` blocks pruned and only verified-success episodes retained.
+     `qwen3_8` `<tool_call><function=aimee_cli>...`, `gemma4`
+     `<|tool_call>call:aimee_cli{...}<tool_call|>`, or `inkling2_mini`
+     `<|message_model|>aimee_cli<|content_invoke_tool_json|>...<|end_message|>`),
+     with completed-hop reasoning blocks pruned and only verified-success
+     episodes retained.
   2. Slot-1 soft-prompt calibration pairs (`--mode soft-prompt`): first-hop
      `(prompt -> aimee_cli call)` pairs targeting the 5-family / 14-verb CLI
      floor without touching model weights.
@@ -68,6 +70,9 @@ ALLOWED_PREFIXES = (
 
 THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 GEMMA_THOUGHT_RE = re.compile(r"<\|channel>thought.*?<channel\|>\s*", re.DOTALL)
+INKLING_THOUGHT_RE = re.compile(
+    r"(?:<\|message_model\|>)?<\|content_thinking\|>.*?<\|end_message\|>\s*", re.DOTALL
+)
 
 
 def map_tool_call_to_cli(name: str, arguments: dict[str, Any] | str) -> tuple[str, list[str]] | None:
@@ -113,6 +118,13 @@ def render_native_call(model: str, cmd: str, args: list[str]) -> str:
     if model == "gemma4":
         args_lit = json.dumps(args, ensure_ascii=False)
         return f'<|tool_call>call:aimee_cli{{command:"{cmd}",args:{args_lit}}}<tool_call|>'
+    if model == "inkling2_mini":
+        payload = json.dumps(
+            {"name": "aimee_cli", "args": {"command": cmd, "args": args}},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return f"<|message_model|>aimee_cli<|content_invoke_tool_json|>{payload}<|end_message|>"
     # qwen4 / qwen3_8 native XML format
     args_lit = json.dumps(args, ensure_ascii=False)
     return (
@@ -128,6 +140,7 @@ def render_native_call(model: str, cmd: str, args: list[str]) -> str:
 def strip_completed_think(text: str) -> str:
     text = THINK_RE.sub("", text)
     text = GEMMA_THOUGHT_RE.sub("", text)
+    text = INKLING_THOUGHT_RE.sub("", text)
     return text.strip()
 
 
@@ -185,11 +198,12 @@ def distill_record(
         elif role == "tool":
             # Wrap bounded tool observation in native envelope.
             body = content[:4096]
-            wrapped = (
-                f"<|tool_response>{body}<tool_response|>"
-                if model == "gemma4"
-                else f"<tool_response>\n{body}\n</tool_response>"
-            )
+            if model == "gemma4":
+                wrapped = f"<|tool_response>{body}<tool_response|>"
+            elif model == "inkling2_mini":
+                wrapped = f"<|message_tool|>aimee_cli<|content_text|>{body}<|end_message|>"
+            else:
+                wrapped = f"<tool_response>\n{body}\n</tool_response>"
             rendered_msgs.append({"role": "user", "content": wrapped})
 
     if not has_cli_call:
@@ -212,7 +226,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--input", required=True, type=Path, help="Input aimee.trajectory.v2 JSONL")
     ap.add_argument("--output", required=True, type=Path, help="Output training JSONL")
-    ap.add_argument("--model", choices=("qwen4", "qwen3_8", "gemma4"), default="qwen4")
+    ap.add_argument(
+        "--model", choices=("qwen4", "qwen3_8", "gemma4", "inkling2_mini"), default="qwen4"
+    )
     ap.add_argument("--mode", choices=("lora", "soft-prompt"), default="lora")
     ap.add_argument("--allow-unverified", action="store_true", help="Include non-verified rows")
     args = ap.parse_args(argv)

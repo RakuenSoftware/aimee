@@ -19,8 +19,9 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent
 FIXTURES_PATH = SCRIPT_DIR / "fixtures.json"
-MCTS_PLANNER = Path(__file__).resolve().parents[2] / "scripts" / "mcts-planner.py"
-Z3_SOLVER = Path(__file__).resolve().parents[2] / "scripts" / "z3-solver.py"
+SIDECARS_DIR = Path(__file__).resolve().parents[1] / "sidecars"
+MCTS_PLANNER = SIDECARS_DIR / "mcts-planner.py"
+Z3_SOLVER = SIDECARS_DIR / "z3-solver.py"
 
 
 def run_subprocess(script_path: Path, request: dict) -> tuple[dict, int]:

@@ -136,11 +136,6 @@ char *kb_search(const char *project, const char *query, const char *embedding_cm
  *
  * Fusion mode is controlled by config intelligence.kb.fusion_mode
  * ("rrf" | "static_alpha" | "dynamic_alpha"; default "rrf").
- * Same retrieval path and cap semantics as kb_search(). */
-char *kb_search_json(const char *project, const char *query, const char *embedding_cmd,
-                     int max_results);
-
-/* Like kb_search_json but with an explicit per-call fusion mode override.
  * fusion_mode_override: "rrf" | "static_alpha" | "dynamic_alpha"; NULL = use config. */
 char *kb_search_json_ex(const char *project, const char *query, const char *embedding_cmd,
                         int max_results, const char *fusion_mode_override);

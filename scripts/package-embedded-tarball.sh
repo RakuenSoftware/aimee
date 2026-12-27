@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# package-embedded-tarball.sh — Assemble a standalone Linux aimee-embedded tarball
-# from either a built OCI image (--from-image) or a local source build (--from-source)
+# package-embedded-tarball.sh — Assemble a standalone native Linux aimee-embedded
+# tarball (no container required) from a local source build (--from-source, default)
 # using install-embedded.sh --stage-dir as the single source of truth.
 set -euo pipefail
 
@@ -12,6 +12,7 @@ case "${ARCH}" in
   aarch64) ARCH="arm64" ;;
 esac
 PREFIX="/usr/local"
+HAS_SOURCE_FLAG=0
 EXTRA_ARGS=()
 
 usage() {
@@ -20,9 +21,7 @@ Usage: package-embedded-tarball.sh --out <path.tar.gz> [install-embedded.sh sour
 
 Examples:
   scripts/package-embedded-tarball.sh --out dist/aimee-embedded-linux-amd64.tar.gz \
-      --from-image ghcr.io/rakuensoftware/aimee:testing
-  scripts/package-embedded-tarball.sh --out dist/aimee-embedded-linux-amd64.tar.gz \
-      --from-source . --build-dir build --module-bundle build/module-runtime
+      --from-source . --module-bundle build/module-runtime
 EOF
 }
 
@@ -41,6 +40,11 @@ while [[ $# -gt 0 ]]; do
       EXTRA_ARGS+=("$1" "$2")
       shift 2
       ;;
+    --from-source|--from-tarball|--from-image)
+      HAS_SOURCE_FLAG=1
+      EXTRA_ARGS+=("$1" "${2:?$1 requires an argument}")
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -51,6 +55,10 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "${HAS_SOURCE_FLAG}" == "0" ]]; then
+  EXTRA_ARGS=(--from-source "${REPO_DIR}" "${EXTRA_ARGS[@]}")
+fi
 
 if [[ -z "${OUT_FILE}" ]]; then
   OUT_FILE="${REPO_DIR}/dist/aimee-embedded-linux-${ARCH}.tar.gz"

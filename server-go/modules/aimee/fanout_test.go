@@ -3,7 +3,7 @@ package aimee
 import (
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 )
 
 // A channel fan-out that actually DELIVERS, which nothing exercised anywhere.

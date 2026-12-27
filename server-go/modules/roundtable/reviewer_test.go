@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/delegate"
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/delegate"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 func testPresets(t *testing.T, seats int) *panel.Store {

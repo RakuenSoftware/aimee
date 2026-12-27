@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -235,28 +236,7 @@ func containsControlChars(values ...string) bool {
 // The bus exposes cancellation as an atomic observation, not a context. Poll it
 // only while this request is active; release joins the watcher before returning.
 func controlRequestContext(parent context.Context, remaining time.Duration, cancelled func() bool) (context.Context, func()) {
-	ctx, cancel := context.WithTimeout(parent, remaining)
-	if cancelled() {
-		cancel()
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(5 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if cancelled() {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	return ctx, func() { cancel(); <-done }
+	return busclient.InvocationContext(parent, remaining, 5*time.Millisecond, cancelled)
 }
 
 func controlCancellationStatus(ctx context.Context, invocation ring.ModuleInvocation) ring.ModuleStatus {

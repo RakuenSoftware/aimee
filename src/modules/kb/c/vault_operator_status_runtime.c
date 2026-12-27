@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "vault_operator_status_runtime.h"
+#include "mono_time.h"
 
 #include <aimee/postgres/client.h>
 
@@ -32,9 +33,7 @@ static void set_error(char *out, size_t cap, const char *message)
 
 static int64_t now_ms(void)
 {
-   struct timespec t;
-   return clock_gettime(CLOCK_MONOTONIC, &t) == 0 ? (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000
-                                                  : -1;
+   return aimee_monotonic_ms_or_neg1();
 }
 
 static int deadline_new(int64_t *out)

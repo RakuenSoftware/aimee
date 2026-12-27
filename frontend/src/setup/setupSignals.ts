@@ -1,12 +1,5 @@
+import { getCsrf as csrf } from '../api/client';
 import { resolveSetupDismissalScope } from './setupState';
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
 
 async function getJSON(path: string): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   try {
@@ -26,9 +19,6 @@ export async function fetchSetupAccountStatus(): Promise<SetupAccountStatus> {
     ? data.dismissal_scope : undefined;
   resolveSetupDismissalScope(scope);
   return { complete: ok && data.complete === true, dismissal_scope: scope };
-}
-export async function fetchSetupAccountReady(): Promise<boolean> {
-  return (await fetchSetupAccountStatus()).complete;
 }
 
 export async function fetchProjectCount(): Promise<number> {

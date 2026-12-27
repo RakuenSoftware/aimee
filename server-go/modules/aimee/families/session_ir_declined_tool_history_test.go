@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 const declinedIntent = `{"kind":"message","message_id":"declined-model","payload":{"role":"assistant","blocks":[{"type":"tool_use","tool_id":"declined-read","name":"read_file","input":{"path":"README.md","exact":123.123456789012345678901234567890}},{"type":"tool_use","tool_id":"declined-write","name":"write_file","input":{"path":"never-written","content":"must not execute"}}]}}`

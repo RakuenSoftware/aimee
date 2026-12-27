@@ -12,11 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
+#include "translation_util.h"
 
 static aimee_stop_reason_t finish_to_stop(const char *f)
 {

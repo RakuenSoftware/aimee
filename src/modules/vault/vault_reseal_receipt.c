@@ -1,4 +1,6 @@
 #include "vault_reseal_receipt.h"
+#include "lib/endian_codec.h"
+#include "lib/hex_codec.h"
 
 #include <limits.h>
 #include <openssl/crypto.h>
@@ -8,43 +10,12 @@
 
 static const uint8_t receipt_magic[8] = {'A', 'I', 'M', 'R', 'S', 'E', 'A', 'L'};
 
-static void put_u16(uint8_t *p, uint16_t v)
-{
-   p[0] = (uint8_t)(v >> 8);
-   p[1] = (uint8_t)v;
-}
-
-static void put_u32(uint8_t *p, uint32_t v)
-{
-   p[0] = (uint8_t)(v >> 24);
-   p[1] = (uint8_t)(v >> 16);
-   p[2] = (uint8_t)(v >> 8);
-   p[3] = (uint8_t)v;
-}
-
-static void put_u64(uint8_t *p, uint64_t v)
-{
-   for (unsigned i = 0; i < 8; i++)
-      p[i] = (uint8_t)(v >> (56U - 8U * i));
-}
-
-static uint16_t get_u16(const uint8_t *p)
-{
-   return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-
-static uint32_t get_u32(const uint8_t *p)
-{
-   return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
-static uint64_t get_u64(const uint8_t *p)
-{
-   uint64_t v = 0;
-   for (unsigned i = 0; i < 8; i++)
-      v = (v << 8) | p[i];
-   return v;
-}
+#define put_u16 aimee_put_be16
+#define put_u32 aimee_put_be32
+#define put_u64 aimee_put_be64
+#define get_u16 aimee_get_be16
+#define get_u32 aimee_get_be32
+#define get_u64 aimee_get_be64
 
 static int generations_valid(uint64_t old_generation, uint64_t new_generation)
 {
@@ -164,7 +135,6 @@ int vault_reseal_receipt_equal(const vault_tpm2_reseal_receipt_t *a,
 int vault_reseal_operation_id_to_hex(const uint8_t operation_id[VAULT_RESEAL_OPERATION_ID_LEN],
                                      char out[VAULT_RESEAL_OPERATION_HEX_LEN + 1])
 {
-   static const char digits[] = "0123456789abcdef";
    if (!out)
       return -1;
    if (operation_id && overlaps(operation_id, VAULT_RESEAL_OPERATION_ID_LEN, out,
@@ -176,11 +146,7 @@ int vault_reseal_operation_id_to_hex(const uint8_t operation_id[VAULT_RESEAL_OPE
    memset(out, 0, VAULT_RESEAL_OPERATION_HEX_LEN + 1);
    if (!operation_id)
       return -1;
-   for (size_t i = 0; i < VAULT_RESEAL_OPERATION_ID_LEN; i++)
-   {
-      out[i * 2] = digits[operation_id[i] >> 4];
-      out[i * 2 + 1] = digits[operation_id[i] & 0x0f];
-   }
+   aimee_hex_encode_lower(operation_id, VAULT_RESEAL_OPERATION_ID_LEN, out);
    return 0;
 }
 

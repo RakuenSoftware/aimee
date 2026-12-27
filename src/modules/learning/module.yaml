@@ -12,6 +12,7 @@
   },
   "ownership_complete": true,
   "sources": [
+    "src/modules/learning/dogfood.c",
     "src/modules/learning/learning_approach_memory.c",
     "src/modules/learning/learning_attribution.c",
     "src/modules/learning/learning_bundle.c",

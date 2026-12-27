@@ -1,0 +1,3066 @@
+{
+  "family": "sessions",
+  "operations": [
+    {
+      "family": "sessions",
+      "id": 1,
+      "name": "server_session_create",
+      "c_name": "db1_server_session_create",
+      "c_params": [
+        "id",
+        "client_type",
+        "principal"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "client_type",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 2,
+      "name": "server_session_get",
+      "c_name": "db1_server_session_get",
+      "c_params": [
+        "id",
+        "out"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "struct": "db1_server_session_t",
+        "out": "out",
+        "fields": [
+          {
+            "name": "id",
+            "type": "text"
+          },
+          {
+            "name": "client_type",
+            "type": "text"
+          },
+          {
+            "name": "principal",
+            "type": "text"
+          },
+          {
+            "name": "title",
+            "type": "text"
+          },
+          {
+            "name": "created_at",
+            "type": "text"
+          },
+          {
+            "name": "last_activity_at",
+            "type": "text"
+          },
+          {
+            "name": "claude_session_id",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "source",
+            "type": "text"
+          },
+          {
+            "name": "chat_key",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4096
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 3,
+      "name": "server_session_set_outcome",
+      "c_name": "db1_server_session_set_outcome",
+      "c_params": [
+        "id",
+        "outcome"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "outcome",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 4,
+      "name": "server_session_delete",
+      "c_name": "db1_server_session_delete",
+      "c_params": [
+        "id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "conflict"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 5,
+      "name": "server_session_list_recent",
+      "c_name": "db1_server_session_list_recent",
+      "c_params": [
+        "out",
+        "max"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "max",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "struct": "db1_server_session_t",
+        "list": {
+          "out": "out",
+          "bound": "max",
+          "max_rows": 256
+        },
+        "fields": [
+          {
+            "name": "id",
+            "type": "text"
+          },
+          {
+            "name": "client_type",
+            "type": "text"
+          },
+          {
+            "name": "principal",
+            "type": "text"
+          },
+          {
+            "name": "title",
+            "type": "text"
+          },
+          {
+            "name": "created_at",
+            "type": "text"
+          },
+          {
+            "name": "last_activity_at",
+            "type": "text"
+          },
+          {
+            "name": "claude_session_id",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "source",
+            "type": "text"
+          },
+          {
+            "name": "chat_key",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 1048576
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 6,
+      "name": "server_session_search_by_title",
+      "c_name": "db1_server_session_search_by_title",
+      "c_params": [
+        "pattern",
+        "out",
+        "max"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "pattern",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "max",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "struct": "db1_server_session_t",
+        "list": {
+          "out": "out",
+          "bound": "max",
+          "max_rows": 256
+        },
+        "fields": [
+          {
+            "name": "id",
+            "type": "text"
+          },
+          {
+            "name": "client_type",
+            "type": "text"
+          },
+          {
+            "name": "principal",
+            "type": "text"
+          },
+          {
+            "name": "title",
+            "type": "text"
+          },
+          {
+            "name": "created_at",
+            "type": "text"
+          },
+          {
+            "name": "last_activity_at",
+            "type": "text"
+          },
+          {
+            "name": "claude_session_id",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "source",
+            "type": "text"
+          },
+          {
+            "name": "chat_key",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 1048576
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 7,
+      "name": "server_session_count",
+      "c_name": "db1_server_session_count",
+      "c_params": [
+        "since_or_null"
+      ],
+      "c_returns": "int64",
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "since_or_null",
+            "type": "text",
+            "required": false,
+            "null_when_empty": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "count",
+            "type": "int"
+          }
+        ],
+        "max_bytes": 32
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 8,
+      "name": "server_session_list_expired",
+      "c_name": "db1_server_session_list_expired",
+      "c_params": [
+        "threshold_seconds",
+        "out_ids",
+        "max"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "threshold_seconds",
+            "type": "int",
+            "required": true
+          },
+          {
+            "name": "max",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "list": {
+          "out": "out_ids",
+          "bound": "max",
+          "max_rows": 256,
+          "column": {
+            "kind": "text",
+            "width": "DB1_SS_ID_LEN"
+          }
+        },
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 9,
+      "name": "server_session_delete_expired",
+      "c_name": "db1_server_session_delete_expired",
+      "c_params": [
+        "threshold_seconds"
+      ],
+      "c_returns": "int64",
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "threshold_seconds",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "deleted",
+            "type": "int"
+          }
+        ],
+        "max_bytes": 32
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 15,
+      "name": "primary_session_get_latest",
+      "c_name": "db1_primary_session_get_latest",
+      "c_params": [
+        "session_id",
+        "out"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "too_long",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "struct": "db1_primary_session_row_t",
+        "out": "out",
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text"
+          },
+          {
+            "name": "agent_name",
+            "type": "text"
+          },
+          {
+            "name": "provider",
+            "type": "text"
+          },
+          {
+            "name": "created_at",
+            "type": "text"
+          },
+          {
+            "name": "updated_at",
+            "type": "text"
+          },
+          {
+            "name": "messages_json",
+            "type": "text",
+            "alloc": 16777216
+          }
+        ],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 16,
+      "name": "session_write_path_record",
+      "c_name": "db1_session_write_path_record",
+      "c_params": [
+        "session_id",
+        "path"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "path",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 17,
+      "name": "session_stale_reads",
+      "c_name": "db1_session_stale_reads",
+      "c_params": [
+        "parent_session_id",
+        "child_session_id",
+        "out_paths",
+        "max"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "parent_session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "child_session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "max",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "list": {
+          "out": "out_paths",
+          "bound": "max",
+          "max_rows": 256,
+          "column": {
+            "kind": "text",
+            "width": "DB1_SESSION_PATH_LEN"
+          }
+        },
+        "fields": [
+          {
+            "name": "path",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 131072
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 21,
+      "name": "webchat_live_set",
+      "c_name": "db1_webchat_live_set",
+      "c_params": [
+        "session_id",
+        "turn_id",
+        "text",
+        "status"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn_id",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "text",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "status",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 22,
+      "name": "webchat_live_get",
+      "c_name": "db1_webchat_live_get",
+      "c_params": [
+        "session_id",
+        "since_rev",
+        "turn_id",
+        "text",
+        "status",
+        "rev"
+      ],
+      "c_returns": "found",
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "since_rev",
+            "type": "int64",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "scalars": true,
+        "fields": [
+          {
+            "name": "turn_id",
+            "type": "text",
+            "alloc": 256
+          },
+          {
+            "name": "text",
+            "type": "text",
+            "alloc": 1048576
+          },
+          {
+            "name": "status",
+            "type": "text",
+            "alloc": 64
+          },
+          {
+            "name": "rev",
+            "type": "int64"
+          }
+        ],
+        "max_bytes": 1048576
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 23,
+      "name": "server_session_persona_delivery_claim",
+      "c_name": "db1_server_session_persona_delivery_claim",
+      "c_params": [
+        "id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "claimed",
+            "type": "int"
+          }
+        ],
+        "max_bytes": 32
+      },
+      "c_returns": "int64"
+    },
+    {
+      "family": "sessions",
+      "id": 24,
+      "name": "server_session_persona_delivery_finish",
+      "c_name": "db1_server_session_persona_delivery_finish",
+      "c_params": [
+        "id",
+        "delivered"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "delivered",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 28,
+      "name": "session_ir_append",
+      "c_name": "db1_session_ir_append",
+      "c_params": [
+        "session_id",
+        "event_id",
+        "turn_id",
+        "actor",
+        "payload",
+        "out_sequence"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "event_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "payload",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4194304
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 29,
+      "name": "session_ir_page",
+      "c_name": "db1_session_ir_page",
+      "c_params": [
+        "session_id",
+        "after",
+        "limit",
+        "principal"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "after",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "limit",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "events_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4194304
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 30,
+      "name": "session_harness_get",
+      "c_name": "db1_session_harness_get",
+      "c_params": [
+        "session_id",
+        "harness",
+        "out_native_id",
+        "capacity",
+        "principal"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "harness",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "native_id",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 31,
+      "name": "session_harness_bind",
+      "c_name": "db1_session_harness_bind",
+      "c_params": [
+        "session_id",
+        "harness",
+        "native_id",
+        "principal"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "harness",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "native_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 34,
+      "name": "session_harness_compare_swap",
+      "c_name": "db1_session_harness_compare_swap",
+      "c_params": [
+        "session_id",
+        "harness",
+        "expected",
+        "replacement",
+        "principal"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "harness",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "expected",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "replacement",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 32,
+      "name": "session_ir_history_save",
+      "c_name": "db1_session_ir_history_save",
+      "c_params": [
+        "session_id",
+        "checkpoint",
+        "scope",
+        "actor",
+        "messages_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "checkpoint",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "messages_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 33,
+      "name": "session_ir_history_load",
+      "c_name": "db1_session_ir_history_load",
+      "c_params": [
+        "session_id",
+        "scope",
+        "actor",
+        "active_turn"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "active_turn",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "messages_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 35,
+      "name": "session_ir_running_history_load",
+      "c_name": "db1_session_ir_running_history_load",
+      "c_params": [
+        "session_id",
+        "actor",
+        "active_turn"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "active_turn",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "messages_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 36,
+      "name": "session_ir_append_verified",
+      "c_name": "db1_session_ir_append_verified",
+      "c_params": [
+        "session_id",
+        "event_id",
+        "turn_id",
+        "actor",
+        "payload",
+        "out_sequence"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "event_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "payload",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4194304
+      },
+      "host_only": true
+    },
+    {
+      "family": "sessions",
+      "id": 37,
+      "name": "session_ir_search",
+      "c_name": "db1_session_ir_search",
+      "c_params": [
+        "principal",
+        "request_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "result_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 2097216
+      },
+      "host_only": true
+    },
+    {
+      "family": "sessions",
+      "id": 38,
+      "name": "session_native_owner_claim",
+      "c_name": "db1_session_native_owner_claim",
+      "c_params": [
+        "principal",
+        "request_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 39,
+      "name": "session_native_reconcile",
+      "c_name": "db1_session_native_reconcile",
+      "c_params": [
+        "principal",
+        "request_json",
+        "out_sequence"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 65536
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 40,
+      "name": "session_native_reserve",
+      "c_name": "db1_session_native_reserve",
+      "c_params": [
+        "principal",
+        "request_json",
+        "out_epoch"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 41,
+      "name": "session_native_reservation_reconcile",
+      "c_name": "db1_session_native_reservation_reconcile",
+      "c_params": [
+        "principal",
+        "request_json",
+        "out_sequence",
+        "out_epoch"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          },
+          {
+            "name": "epoch",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 42,
+      "name": "session_native_epoch",
+      "c_name": "db1_session_native_epoch",
+      "c_params": [
+        "principal",
+        "request_json",
+        "out_epoch"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 43,
+      "name": "session_native_reservation_lookup",
+      "c_name": "db1_session_native_reservation_lookup",
+      "c_params": [
+        "principal",
+        "request_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "reservation_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 44,
+      "name": "session_native_reservation_finish",
+      "c_name": "db1_session_native_reservation_finish_checked",
+      "c_params": [
+        "principal",
+        "request_json",
+        "out_sequence",
+        "out_epoch",
+        "out_absent"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "request_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          },
+          {
+            "name": "epoch",
+            "type": "text"
+          },
+          {
+            "name": "disposition",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 46,
+      "name": "session_native_active_owned",
+      "c_name": "db1_session_native_active_owned",
+      "c_params": [
+        "principal",
+        "session_id",
+        "out_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "owners_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 524288
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 45,
+      "name": "session_native_history",
+      "c_name": "db1_session_native_history_load",
+      "c_params": [
+        "principal",
+        "session_id",
+        "mode",
+        "active_turn",
+        "out_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "mode",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "active_turn",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 47,
+      "name": "session_native_source_append",
+      "c_name": "db1_session_native_source_append",
+      "c_params": [
+        "session_id",
+        "event_id",
+        "turn",
+        "actor",
+        "payload",
+        "out_sequence"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "event_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "payload",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 48,
+      "name": "server_session_primary_get",
+      "c_name": "db1_server_session_primary_get",
+      "c_params": [
+        "principal",
+        "session_id",
+        "out",
+        "cap"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "agent",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 49,
+      "name": "server_session_primary_set",
+      "c_name": "db1_server_session_primary_set",
+      "c_params": [
+        "principal",
+        "session_id",
+        "agent"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "principal",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "agent",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 50,
+      "name": "session_ir_history_import",
+      "c_name": "db1_session_ir_history_import",
+      "c_params": [
+        "session_id",
+        "scope",
+        "actor",
+        "source_session",
+        "source_agent",
+        "source_sha256",
+        "messages_json",
+        "report_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "source_session",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "source_agent",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "source_sha256",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "messages_json",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "report_json",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "mode",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "disposition",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 53,
+      "name": "session_ir_cancel",
+      "c_name": "db1_session_ir_cancel",
+      "c_params": [
+        "actor",
+        "session_id",
+        "turn_id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 54,
+      "name": "session_tool_source_append",
+      "c_name": "db1_session_tool_source_append",
+      "c_params": [
+        "session_id",
+        "event_id",
+        "turn",
+        "actor",
+        "payload",
+        "out_sequence"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "event_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "payload",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "sequence",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 55,
+      "name": "session_tool_source_history_save",
+      "c_name": "db1_session_tool_source_history_save",
+      "c_params": [
+        "session_id",
+        "checkpoint",
+        "scope",
+        "actor",
+        "active_turn",
+        "messages_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed",
+        "missing"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "checkpoint",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "active_turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "messages_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 16777216
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 56,
+      "name": "session_original_input_begin",
+      "c_name": "db1_session_original_input_begin",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "proposed_turn",
+        "actor",
+        "batch_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "proposed_turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "batch_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "begin_sequence",
+            "type": "text"
+          },
+          {
+            "name": "input_sequence",
+            "type": "text"
+          },
+          {
+            "name": "original_turn",
+            "type": "text"
+          },
+          {
+            "name": "contract_version",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 57,
+      "name": "session_input_attachment_history_save",
+      "c_name": "db1_session_input_attachment_history_save",
+      "c_params": [
+        "session_id",
+        "checkpoint",
+        "scope",
+        "actor",
+        "active_turn",
+        "messages_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "checkpoint",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "active_turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "messages_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "contract_version",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 58,
+      "name": "session_original_input_begin_delivery",
+      "c_name": "db1_session_original_input_begin_delivery",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "proposed_turn",
+        "actor",
+        "batch_json",
+        "delivery_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "proposed_turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "batch_json",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "delivery_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "begin_sequence",
+            "type": "text"
+          },
+          {
+            "name": "input_sequence",
+            "type": "text"
+          },
+          {
+            "name": "original_turn",
+            "type": "text"
+          },
+          {
+            "name": "contract_version",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "delivery_id",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 59,
+      "name": "session_original_input_delivery_get",
+      "c_name": "db1_session_original_input_delivery_get",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "actor",
+        "receiver_tag"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "receiver_tag",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "delivery_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4194304
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 60,
+      "name": "session_original_input_delivery_page",
+      "c_name": "db1_session_original_input_delivery_page",
+      "c_params": [
+        "receiver_tag",
+        "actor",
+        "after_id",
+        "limit",
+        "max_bytes"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "receiver_tag",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "after_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "limit",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "max_bytes",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "page_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 4194304
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 61,
+      "name": "session_original_input_delivery_ack",
+      "c_name": "db1_session_original_input_delivery_ack",
+      "c_params": [
+        "delivery_id",
+        "receiver_tag",
+        "actor",
+        "intent_key",
+        "outcome",
+        "result_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "delivery_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "receiver_tag",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "intent_key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "outcome",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "result_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "contract_version",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 62,
+      "name": "session_original_input_probe",
+      "c_name": "db1_session_original_input_probe",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "actor"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed",
+        "conflict"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "state_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 524288
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 63,
+      "name": "session_original_input_plan_reserve",
+      "c_name": "db1_session_original_input_plan_reserve",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "actor",
+        "receiver_tag",
+        "safe_text_sha256",
+        "plan_sha256",
+        "opaque_plan"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed",
+        "conflict"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "receiver_tag",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "safe_text_sha256",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "plan_sha256",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "opaque_plan",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "plan_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 524288
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 64,
+      "name": "session_original_input_begin_planned_delivery",
+      "c_name": "db1_session_original_input_begin_planned_delivery",
+      "c_params": [
+        "session_id",
+        "operation_uuid",
+        "proposed_turn",
+        "actor",
+        "batch_json",
+        "delivery_json",
+        "plan_id",
+        "plan_sha256"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed",
+        "conflict"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "proposed_turn",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "batch_json",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "delivery_json",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "plan_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "plan_sha256",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "begin_sequence",
+            "type": "text"
+          },
+          {
+            "name": "input_sequence",
+            "type": "text"
+          },
+          {
+            "name": "original_turn",
+            "type": "text"
+          },
+          {
+            "name": "contract_version",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "delivery_id",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 65,
+      "name": "session_original_input_plan_terminal",
+      "c_name": "db1_session_original_input_plan_terminal",
+      "c_params": [
+        "plan_id",
+        "session_id",
+        "operation_uuid",
+        "actor",
+        "receiver_tag",
+        "plan_sha256",
+        "result_json"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "required",
+      "idempotency": "safe",
+      "host_only": true,
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed",
+        "conflict"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "plan_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "operation_uuid",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "actor",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "receiver_tag",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "plan_sha256",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "result_json",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "contract_version",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 32768
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 66,
+      "name": "chatlog_turn_append",
+      "c_name": "db1_chatlog_turn_append",
+      "c_params": [
+        "session_id",
+        "project",
+        "account",
+        "principal",
+        "user_text",
+        "assistant_text"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "append",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "project",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "account",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "principal",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "user_text",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "assistant_text",
+            "type": "text",
+            "required": false
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 1024
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 67,
+      "name": "chatlog_session_pick_idle",
+      "c_name": "db1_chatlog_session_pick_idle",
+      "c_params": [
+        "idle_secs",
+        "session_out",
+        "session_cap",
+        "turns_json_out"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "idle_secs",
+            "type": "int",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text"
+          },
+          {
+            "name": "turns_json",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 1048576
+      }
+    },
+    {
+      "family": "sessions",
+      "id": 68,
+      "name": "chatlog_session_delete",
+      "c_name": "db1_chatlog_session_delete",
+      "c_params": [
+        "session_id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 1024
+      }
+    }
+  ]
+}

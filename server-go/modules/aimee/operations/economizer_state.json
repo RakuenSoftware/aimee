@@ -1,0 +1,71 @@
+{
+  "family": "economizer_state",
+  "operations": [
+    {
+      "family": "economizer_state",
+      "id": 1,
+      "name": "state_load",
+      "wire_format": "db1-keyed-blob-v1",
+      "scope": "conversation",
+      "transaction": "single",
+      "idempotency": "unsafe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "state",
+            "type": "state"
+          }
+        ],
+        "max_bytes": 6144
+      }
+    },
+    {
+      "family": "economizer_state",
+      "id": 2,
+      "name": "state_save",
+      "wire_format": "db1-keyed-blob-v1",
+      "scope": "conversation",
+      "transaction": "single",
+      "idempotency": "idempotent",
+      "results": [
+        "ok",
+        "invalid",
+        "too_long",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "state",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    }
+  ]
+}

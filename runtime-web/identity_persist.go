@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 )
 
 // Persist the managed login accounts so they survive the container being
@@ -107,19 +109,7 @@ func writeIdentityRecord(path, contents string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(contents), 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fsx.WriteFileAtomic(path, []byte(contents), 0o600, ".identities.*.tmp", true)
 }
 
 // snapshotManagedIdentities records the current members of the managed group.

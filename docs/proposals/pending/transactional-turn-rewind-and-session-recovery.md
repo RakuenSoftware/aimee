@@ -27,7 +27,7 @@ Git `HEAD` is not the turn baseline because uncommitted user edits (`HEAD = A`, 
 
 The shipped legacy path spans:
 
-- `src/server/agent_tools.c` (`agent_tools_begin_turn`) resetting a thread-local snapshot ID per internal tool round;
+- `src/server/agent/agent_tools.c` (`agent_tools_begin_turn`) resetting a thread-local snapshot ID per internal tool round;
 - `src/modules/tools/agent_tools_dispatch.c:845,888` calling `auto_snapshot_record()` before edit/write paths;
 - `src/modules/tools/agent_tools.c:690-713` calling `db1_fsnap_get_or_create` / `db1_fsnap_record_file` when `config_rewind_auto_snapshot()` is enabled;
 - `server-go/modules/aimee/families/runtime_fsnap.go` (migrated from retired SQLite `src/db1/fsnap.c` to PostgreSQL via Go `postgres` on principal `30`);

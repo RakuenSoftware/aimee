@@ -4,7 +4,7 @@
 aimee has two tool surfaces that grew apart:
 
   MCP    (server/server_mcp_call_table.c)  -> external clients: Claude Code, thin clients
-  native (server/agent_tools.c)            -> aimee's OWN delegates and review panelists
+  native (server/agent/agent_tools.c)            -> aimee's OWN delegates and review panelists
 
 Adding a tool to the MCP table gives it to everyone EXCEPT aimee's agents, silently.
 That is not hypothetical. git_commit/git_push/git_pr were MCP-only, so the wfe
@@ -161,7 +161,7 @@ def native_toolset_names(src: Path) -> dict:
 
 def declared_toolsets(src: Path) -> set:
     """Toolset names the builtin registry actually defines."""
-    body = (src / "toolset.c").read_text()
+    body = (src / "runtime" / "toolset.c").read_text()
     m = re.search(r"BUILTINS\[\] = \{(.*?)\n\};", body, re.S)
     if not m:
         # Loud rather than an empty set, which would pass every tool vacuously.
@@ -202,7 +202,7 @@ def native_tools(src: Path) -> set:
     hand-declared set should shrink to the genuinely native-only tools (bash,
     read_file, edit_file — things no MCP client needs from aimee).
     """
-    f = src / "server" / "agent_tools.c"
+    f = src / "server" / "agent" / "agent_tools.c"
     body = f.read_text()
     m = re.search(r"g_builtin_tools\[\] = \{(.*?)\n\};", body, re.S)
     if not m:
@@ -213,7 +213,7 @@ def native_tools(src: Path) -> set:
 
 def known_tools(src: Path) -> set:
     """The toolset name allowlist. A native tool missing here is pruned at runtime."""
-    body = (src / "toolset.c").read_text()
+    body = (src / "runtime" / "toolset.c").read_text()
     m = re.search(r"KNOWN_TOOLS\[\] = \{(.*?)NULL,?\s*\};", body, re.S)
     if not m:
         sys.exit("check-native-tool-parity: FAIL - could not find KNOWN_TOOLS[]")

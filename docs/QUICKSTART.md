@@ -5,17 +5,19 @@ implementation. A shared KB is optional. Server and KB use the same application 
 role established permanently on first boot. Each deployment has its own Vault and standardized
 PostgreSQL container.
 
-This guide follows the current tree, the release after published
-[1.0.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.0.2). Check
-[What's new](WHATS_NEW.md) before assuming a tagged image includes an integration feature.
+This guide follows published
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0). Check
+[What's new](WHATS_NEW.md) before assuming an older tagged image includes a 1.3.0 feature.
 
 **Memory is provisioned at first start.** The application image carries its memory implementation.
 The startup helper used below runs the one-shot `aimee-memory-init` service, which creates this
 deployment's memory installation before the application starts, so the Server becomes ready with
 working memory and no further step. It needs Docker Engine 26 or later and Compose 2.26 or later
 (the application mounts subdirectories of its home volume), and the `linux/amd64` image.
-Upgrading an existing 1.0.x deployment has its own procedure in
-[Upgrading](UPGRADING.md#upgrade-from-102).
+Existing 1.2.x deployments upgrade in place ([Upgrade from 1.2.x](UPGRADING.md#upgrade-from-12x));
+1.0.x deployments follow [Upgrade from 1.0.2](UPGRADING.md#upgrade-from-102). If you are
+embedding Aimee behind an existing Linux reverse proxy without the full container stack, follow
+[Embedded Linux runtime](DEPLOYMENT.md#embedded-linux-runtime).
 
 ![Standard personal Server deployment and separately deployed optional shared KB](images/architecture/deployment.svg)
 
@@ -41,10 +43,11 @@ scripts/compose-local.sh -f compose.yaml up -d
 scripts/compose-local.sh -f compose.yaml logs aimee-server
 ```
 
-The helper provisions memory and seals database credentials into the application Vault before
-starting services. It uses the selected Docker context without inspecting the client's kernel or
-devices. Start the stack through it every time, including after an image update: a plain
-`docker compose up` skips the step that reads the embedder's identity for memory.
+The helper provisions memory and seals first-boot database credentials into the application Vault
+before starting services. It uses the selected Docker context without inspecting the client's
+kernel or devices. Use it for first-boot setup and image upgrades that seal new bootstrap
+credentials; once the deployment is initialized, plain `docker compose up -d` restarts also
+re-provision memory cleanly, including synthesis model swaps.
 The examples use a POSIX shell. From PowerShell, after creating the private `.env`, run
 `python scripts/compose-vault-init.py -f compose.yaml up` followed by
 `docker compose -f compose.yaml up -d`.
@@ -87,9 +90,10 @@ optional Git-host connection, and workspaces. Completed steps may be hidden when
 There is no KB-installation or database-selection step.
 
 The default embedder is local Bekko A25M with 384 dimensions. A configured external embedding endpoint
-is also supported. Personal memories and their vectors stay in the Server's PostgreSQL store;
-connecting a KB does not move them. If you choose a remote embedding provider, that provider receives
-the text sent for embedding, so use the local model when that text must stay on your machine.
+is also supported. Personal memories live in the Server's aims-db memory store (with vectors
+projected into the private `aimee-vectors` Qdrant service); connecting a KB does not move them. If
+you choose a remote embedding provider, that provider receives the text sent for embedding, so use
+the local model when that text must stay on your machine.
 
 Synthesis may be off, local, or external. It is not required for personal memory storage and recall.
 In managed deployments, save the model choices and apply them from the summary. For a manually

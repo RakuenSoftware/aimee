@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Button, InlineStatus } from "@rakuensoftware/smoothgui";
+import { utf8Bytes } from "../ir/validate";
 import { providerRequest, type ProviderConnection } from "./api";
 
 export default function AddProviderModel({ onDone }: { onDone: (msg: string, ok: boolean) => void }) {
@@ -16,13 +17,15 @@ export default function AddProviderModel({ onDone }: { onDone: (msg: string, ok:
   const [error, setError] = useState("");
   const modelName = (customName ?? (model.trim() ? `${name}:${model.trim()}` : "")).trim();
   const nameError = model.trim() && (!modelName ? "Enter a model name." :
-    new TextEncoder().encode(modelName).length >= 64 ? "This name is too long. Choose a shorter model name." :
+    utf8Bytes(modelName) >= 64 ? "This name is too long. Choose a shorter model name." :
     /[\0\r\n]/.test(modelName) ? "Choose a model name without control characters." : "");
   useEffect(() => {
+    let active = true;
     providerRequest<{ providers: ProviderConnection[] }>("/api/providers")
-      .then(d => { setProviders(d.providers); setName(d.providers[0]?.name || ""); })
-      .catch(err => setError(err.message))
-      .finally(() => setLoading(false));
+      .then(d => { if (active) { setProviders(d.providers); setName(d.providers[0]?.name || ""); } })
+      .catch(err => { if (active) setError(err.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
   const discover = async () => {
     setDiscovering(true); setFound([]); setNote("");

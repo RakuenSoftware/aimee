@@ -1,0 +1,302 @@
+{
+  "family": "git_ownership",
+  "operations": [
+    {
+      "family": "git_ownership",
+      "id": 1,
+      "name": "ownership_upsert",
+      "c_name": "db1_git_ownership_upsert",
+      "c_params": [
+        "repo_path",
+        "branch_name",
+        "session_id"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "single",
+      "idempotency": "idempotent",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "branch",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 2,
+      "name": "ownership_delete",
+      "c_name": "db1_git_ownership_delete",
+      "c_params": [
+        "repo_path",
+        "branch_name"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "single",
+      "idempotency": "idempotent",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "branch",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 3,
+      "name": "ownership_owner_get",
+      "c_name": "db1_git_ownership_get_owner",
+      "c_params": [
+        "repo_path",
+        "branch_name",
+        "owner_out",
+        "owner_len"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "branch",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 512
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 4,
+      "name": "ownership_branch_for_session",
+      "c_name": "db1_git_ownership_get_branch_for_session",
+      "c_params": [
+        "repo_path",
+        "session_id",
+        "branch_out",
+        "branch_len"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 512
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 5,
+      "name": "ownership_session_by_prefix",
+      "c_name": "db1_git_ownership_find_session_by_prefix",
+      "c_params": [
+        "session_prefix",
+        "session_out",
+        "session_len"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "global",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "prefix",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 512
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 6,
+      "name": "feature_branch_upsert",
+      "c_name": "db1_session_feature_branch_upsert",
+      "c_params": [
+        "repo_path",
+        "session_id",
+        "feature_branch"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "single",
+      "idempotency": "idempotent",
+      "results": [
+        "ok",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "branch",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [],
+        "max_bytes": 0
+      }
+    },
+    {
+      "family": "git_ownership",
+      "id": 7,
+      "name": "feature_branch_get",
+      "c_name": "db1_session_feature_branch_get",
+      "c_params": [
+        "repo_path",
+        "session_id",
+        "branch_out",
+        "branch_len"
+      ],
+      "wire_format": "db1-fields-v2",
+      "scope": "repository",
+      "transaction": "none",
+      "idempotency": "safe",
+      "results": [
+        "ok",
+        "missing",
+        "invalid",
+        "failed"
+      ],
+      "request": {
+        "fields": [
+          {
+            "name": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "session",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      "reply": {
+        "fields": [
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "max_bytes": 512
+      }
+    }
+  ]
+}

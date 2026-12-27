@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { apiFetch, getCsrf } from './api/client';
+import { newAimeeSessionId as newAimeeSessionID } from './shared/sessionId';
 import {
   cacheBelongsToAccount,
   validMessages,
@@ -42,13 +44,6 @@ const ACTIVE_KEY = 'aimee_active_session';
 const SERVER_SYNC_KEY = 'aimee_server_sessions_authoritative_v1';
 const CACHE_OWNER_KEY = 'aimee_sessions_owner';
 const LEGACY_TABS_KEY = 'aimee_chat_tabs';
-
-function newAimeeSessionID(): string {
-  try {
-    if (globalThis.crypto?.randomUUID) return `web-${globalThis.crypto.randomUUID()}`;
-  } catch { /* ignore */ }
-  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 function blankSession(name: string): Session {
   const id = newAimeeSessionID();
@@ -118,9 +113,8 @@ function loadSessions(): Session[] {
 
 async function persistSession(session: Session, legacyProviderAliasID = ''): Promise<boolean> {
   try {
-    const response = await fetch('/api/chat/session', {
+    const response = await apiFetch('/api/chat/session', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
       body: JSON.stringify({
         id: session.aimeeSid,
         title: session.name,
@@ -145,7 +139,7 @@ async function forgetSessionRequest(aimeeSid: string): Promise<boolean> {
   try {
     const response = await fetch(`/api/chat/session?sid=${encodeURIComponent(aimeeSid)}`, {
       method: 'DELETE',
-      headers: { 'X-CSRF-Token': window._csrf || '' },
+      headers: { 'X-CSRF-Token': getCsrf() },
     });
     return response.ok;
   } catch {
@@ -159,10 +153,11 @@ function forgetSession(aimeeSid: string): void {
 
 const Ctx = createContext<SessionCtx | null>(null);
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children, initialUsername }: { children: ReactNode; initialUsername?: string }) {
   const [sessions, setSessions] = useState<Session[]>(loadSessions);
   const sessionsRef = useRef<Session[]>(sessions);
   const refreshingRef = useRef(false);
+  const initialUsernameRef = useRef(initialUsername?.trim() || '');
   const verifiedAccountRef = useRef('');
   const dirtySessionsRef = useRef(new Set<string>());
   const writesRef = useRef(new Map<string, Promise<boolean>>());
@@ -217,26 +212,41 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       updateSessions(next);
     };
     try {
-      // allSettled lets a successful identity response validate an owned cache
-      // even when the sessions request is temporarily offline. A rejected
-      // identity request can never authorize data loaded from browser storage.
-      const [identityResult, sessionsResult] = await Promise.allSettled([
-        fetch('/api/auth/me', { signal: controller.signal }),
-        fetch('/api/chat/sessions', { signal: controller.signal }),
-      ]);
-      if (identityResult.status !== 'fulfilled' || !identityResult.value.ok) {
-        // A transient focus-refresh failure cannot invalidate an account already
-        // verified in this page. An explicit auth rejection still clears it.
-        const rejected = identityResult.status === 'fulfilled' &&
-          (identityResult.value.status === 401 || identityResult.value.status === 403);
-        if (!rejected && verifiedAccountRef.current) cacheVerified = true;
-        if (rejected) verifiedAccountRef.current = '';
-        replaceUnverifiedCache();
-        return;
+      // Reuse the identity App.tsx already resolved on initial boot to avoid a
+      // duplicate /api/auth/me round-trip; subsequent refreshes always re-verify.
+      const preverified = initialUsernameRef.current;
+      initialUsernameRef.current = '';
+      let username = '';
+      let sessionsResult: PromiseSettledResult<Response>;
+      if (preverified) {
+        username = preverified;
+        verifiedAccountRef.current = username;
+        [sessionsResult] = await Promise.allSettled([
+          fetch('/api/chat/sessions', { signal: controller.signal }),
+        ]);
+      } else {
+        // allSettled lets a successful identity response validate an owned cache
+        // even when the sessions request is temporarily offline. A rejected
+        // identity request can never authorize data loaded from browser storage.
+        const [identityResult, fetchedSessions] = await Promise.allSettled([
+          fetch('/api/auth/me', { signal: controller.signal }),
+          fetch('/api/chat/sessions', { signal: controller.signal }),
+        ]);
+        sessionsResult = fetchedSessions;
+        if (identityResult.status !== 'fulfilled' || !identityResult.value.ok) {
+          // A transient focus-refresh failure cannot invalidate an account already
+          // verified in this page. An explicit auth rejection still clears it.
+          const rejected = identityResult.status === 'fulfilled' &&
+            (identityResult.value.status === 401 || identityResult.value.status === 403);
+          if (!rejected && verifiedAccountRef.current) cacheVerified = true;
+          if (rejected) verifiedAccountRef.current = '';
+          replaceUnverifiedCache();
+          return;
+        }
+        const identity = await identityResult.value.json() as { username?: string };
+        username = identity.username?.trim() || '';
+        verifiedAccountRef.current = username;
       }
-      const identity = await identityResult.value.json() as { username?: string };
-      const username = identity.username?.trim() || '';
-      verifiedAccountRef.current = username;
 
       let cachedOwner = '';
       try { cachedOwner = localStorage.getItem(CACHE_OWNER_KEY) || ''; } catch { /* ignore */ }

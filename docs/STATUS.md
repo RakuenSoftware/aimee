@@ -1,8 +1,8 @@
 # Feature status
 
-This page describes the current tree, preparing **1.3.0** after published
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2), checked on 2026-12-20.
-Published 1.2.2 predates the 1.3.0 additions. PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
+This page describes the current tree at published
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0), checked on 2026-12-21.
+PR status and release qualification are separate from implementation status. `Done` means the path is implemented and covered by
 its normal tests. `Gated` means it ships behind configuration or deployment requirements. `Next`
 means the contract or branch exists but is not part of the integrated path yet.
 
@@ -18,42 +18,27 @@ behaviour that implementation provides; public CI tests the packaging, provision
 paths, not the implementation's internals. Existing 1.0.x memories are carried forward with the
 procedure in [Upgrading](UPGRADING.md#upgrade-from-102).
 
-## Browser chat integration (2026-10-20)
+## Browser chat and canonical session log
 
 The browser submits canonical IR turns and replays the Server-owned event log through one reducer.
-Primary loading, model switching and compaction use that durable source. Qualified Linux Codex
-and Claude schedulers use held native executables, closed environments and the existing workspace
-and supervised tool owners. The Server supplies original model context, tool calls and typed results;
+Primary loading, model switching, and compaction use that durable source. Linux Codex and Claude
+schedulers use held native executables, closed environments, and the existing workspace and
+supervised tool owners. The Server supplies original model context, tool calls, and typed results;
 SDK conversation observations cannot replace them. Codex npm registrations resolve the matching
 native package without running the launcher script.
 
-Actual-SDK integration covers API-key and Vault OAuth forwarding, rotation,
-compaction, resume and seeded runs. The current continuation also passes actual
-Codex/Claude daemon-crash and interrupted-question recovery, source-bound unknown
-outcomes, one-use operator denial and replay without renewed effects or prompts.
-Session-selected models persist in owner-checked metadata across restarts.
-Private delegate histories now own canonical question/permission scopes; browser
-replies target the child session after replay readiness. The web transport rejects
-ambiguous reply frames before forwarding validated bytes unchanged.
-
-HTTP and host-owned native executors retain complete owned responses through
-selection and repair. Cache claims require durable terminal state and actual tree
-quiescence when the optional Linux containment boundary is configured. KB-free
-configured-test grading, delegate observations and source-checked next-run reuse
-are implemented and have actual-store integration coverage. Legacy import records
-exact/normalized fidelity, explicit refusal or a passive text archive, with large
-messages and retained sources handled in bounded chunks. Final exact-head CI
-qualification remains in progress in #3052.
-Production remains KB-free and unpromoted; live subscription and independently
-reviewed promotion are separate qualification gates. Existing macOS/Windows
-thin-client support does not imply native server execution on those platforms.
-See the [current handoff](IR_MIGRATION_HANDOFF.md).
+Session-selected models persist in owner-checked metadata across restarts. Private delegate
+histories own canonical question/permission scopes; browser replies target the child session after
+replay readiness. The web transport rejects ambiguous reply frames before forwarding validated
+bytes unchanged. Existing macOS and Windows thin-client support covers the client binary only;
+server execution runs on Linux. See the [IR migration handoff](IR_MIGRATION_HANDOFF.md) for
+historical qualification records.
 
 ## Runtime
 
 | Feature | State | Boundary |
 | --- | --- | --- |
-| Shared-memory event bus | Done | One host per daemon; typed routing, private queue pairs, backpressure, arena leases, capture. Linux v0. |
+| Shared-memory event bus | Done | One host per daemon via `ouroboros-ring` `v0.16.1`; typed routing, private queue pairs, backpressure, arena leases, bounded capture. Linux v0. |
 | C and pure-Go bus clients | Done | Shared golden vectors and cross-language conformance; no cgo. |
 | Audit and observability on the bus | Done | Actions, memory writes, guardrails, vault, sandbox, MCP, and tool outcomes. |
 | External bus clients | Next | Executable-bound module clients attach cross-process today. A general external/untrusted client API is not the supported public runtime path. |
@@ -69,8 +54,10 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | --- | --- | --- |
 | Shared memory on a KB | Done | Global and every project and workspace by default, or the exact list in `AIMEE_MEMORY_SHARED_SCOPES`; facts stored as written, no extraction pipeline. |
 | Memory boundary | Done | Generic memory SDK and module transport; implementation vendored as a binary bundle (`linux/amd64`), provisioned per deployment by `aimee-memory-init` and re-prepared on image update with stored memory kept. An instance without a provisioned installation reports `missing_module: memory` and is not ready. |
-| Persistent typed memory | Installed implementation | Facts, rules, decisions, episodes, provenance, contradiction, and staleness are the installed implementation's contract. |
-| Server/KB placement | Done | Independent stores and immutable roles. Server owns private code and the personal placement; KB owns the shared corpus and the shared placement. Both use the Go PostgreSQL module and select their own memory implementation. |
+| Persistent typed memory | Installed implementation | Facts, rules, decisions, episodes, provenance, contradiction, and staleness are the installed implementation's contract (`aims-db@879e90c` in 1.3.0, with typed-fact projection, WAND top-K, compact v2 posting lists, and whole-session chatlog synthesis). |
+| Project-scoped recall isolation | Done | `/v1/memory/recall` and `/v1/native/primitive` filter personal recall by resolved project/workspace scope and drop harness, verdict, and subagent envelopes. |
+| Graceful memory-offline degradation | Done | Requests continue cleanly when the memory module is offline, and the dashboard displays a memory-offline alert. Plain `docker compose up -d` restarts handle synthesis model swaps without cascade retraction. |
+| Server/KB placement | Done | Independent stores and immutable roles. Server owns private code (default branches in aims-db memory + `aimee-vectors` Qdrant; local working tree indexed by the thin client) and personal memory; KB owns the shared corpus and shared memory. Both use the Go PostgreSQL module and select their own memory implementation. |
 | PostgreSQL deployment | Done | Separate PostgreSQL service per standard composition; ordinary persistent storage by default, LUKS opt-in. Both roles use the Go PostgreSQL provider; native KB algorithms use session transport. |
 | KB-free personal recall | Installed implementation | Ordinary recall defaults to Server; local semantic retrieval needs its embedding service. Missing personal records never fall back to KB. |
 | Current-memory eligibility | Installed implementation | Active, unsuppressed, currently valid rows; legacy lifecycle flags do not enable this filter. Historical inspection uses a separate contract. |
@@ -111,6 +98,8 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | Feature | State | Boundary |
 | --- | --- | --- |
 | Canonical request/response IR | Done | Provider wire formats end at translation modules. |
+| Incremental live SSE streaming | Done | OpenAI Chat (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), and Anthropic (`/v1/messages`) stream deltas live across upstreams with inline subagent tool-call filtering, `max_completion_tokens`, `developer` role, `GET /v1/models/{id}`, chat SSE keepalives, and per-model `reasoning_effort`. |
+| Gemini headless steering and async OpenCode plugin | Done | `aimee-worktrees.js` runs async `Bun.spawn`, tags sessions with `<aimee-session-id>`, and triggers mid-turn yield with 5-second in-flight tool drain and per-session `agy --resume`. |
 | OpenAI, Anthropic, Gemini, Mistral, Bedrock, local endpoints | Done | Availability still depends on credentials and provider capability. |
 | Provider catalogs and model registry | Done | Context, output, price, capability, quota, and deprecation metadata. |
 | Context economizer | Done | Folding, cache alignment, and tool-output condensation are independently configurable. |
@@ -122,11 +111,11 @@ See the [current handoff](IR_MIGRATION_HANDOFF.md).
 | Sealed credential vault | Done | Server-side source of truth; use TPM, PKCS#11, KMS, or local root-key custody. |
 | Thin-client mTLS | Gated | Linux enrollment is automatic; other clients use their native TLS stores and configured certs. |
 | Per-user remote writes | Done | KB-signed identity, server/team/JWKS trust, and an exact subject grant. |
-| WORM audit chain | Done | Hash chain, checkpoints, verification, seal, and evidence exports. |
+| WORM audit chain | Done | Hash chain, checkpoints, verification, seal, online rotation with sealed archive prefix, and evidence exports. |
 | External witness and anchor | Gated | Needed for evidence against a compromised host. |
 | Org budgets and rate limits | Done | Catalog, admission, spend, and quota surfaces. |
-| Browser workspace | Done | Top session tabs open chat with a session-owned project and history. Chat forwards the authenticated actor and displays tool lifecycle activity, including direct primary models. The left panel opens projects, agents, workflows, graph, logs, settings, and VS Code. |
-| Canonical IR migration | In progress | Canonical primary/delegate history, persistent model selection, source-owned Linux native execution, durable interruption recovery and child browser replies are implemented. Legacy-import fidelity and final CI remain in progress; production promotion requires separate review. |
+| Browser workspace | Done | Top session tabs open chat with a session-owned project and history. Chat forwards the authenticated actor, surfaces memory-offline alerts, and displays tool lifecycle activity, including direct primary models. The left panel opens projects, agents, workflows, graph, logs, settings, and VS Code. |
+| Canonical IR session log | Done | Canonical primary/delegate history, persistent model selection, source-owned Linux native execution, durable interruption recovery, and child browser replies ship in 1.3.0. |
 | Managed container deploy | Done | Browser manages Server model containers through the mounted Docker socket. A KB is deployed and enrolled separately. |
 | Embedded Linux runtime | Done | `install-embedded.sh` installs the embedded `aimee-runtime-web` and server subset as a Linux systemd service behind a local reverse proxy, with zero-secret upstream hookup. Excludes workflows, roundtables, `code-server`, and KB hosting. |
 | Split deploy | Done | Server and KB can run without Docker-socket delegation. |

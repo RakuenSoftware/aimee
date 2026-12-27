@@ -40,18 +40,7 @@ static int b64_decode_canonical(const char *in, size_t n, unsigned char *out, si
    return 0;
 }
 
-static void json_cleanse(cJSON *item)
-{
-   for (cJSON *p = item; p; p = p->next)
-   {
-      if (p->child)
-         json_cleanse(p->child);
-      if (p->valuestring)
-         OPENSSL_cleanse(p->valuestring, strlen(p->valuestring));
-      if (p->string)
-         OPENSSL_cleanse(p->string, strlen(p->string));
-   }
-}
+#include "cjson_cleanse.h"
 
 static int has_decoded_nul_escape(const unsigned char *raw, size_t n)
 {
@@ -162,7 +151,7 @@ static int strict_claims(const unsigned char *payload, size_t payload_len,
    candidate->expires_at = expires;
    ok = 1;
 done:
-   json_cleanse(root);
+   aimee_cjson_cleanse(root);
    cJSON_Delete(root);
    return ok ? 0 : -1;
 }

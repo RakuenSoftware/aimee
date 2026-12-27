@@ -24,7 +24,7 @@ The retired C/DB2 seams named in the original draft (the former DB1 C user-memor
 
 - **Go `memory` owner (`server-go/modules/memory/`):** Owns both `server` (`store=user`, `user_memories`) and `kb` (`store=kb`, `memories`, `rules`) placements, PII/write/content gates (`content_gate.go`, `mutations.go`), correction-proposal review (`correction_proposals.go`, `personal_proposals.go`), and MR-14 hygiene (`hygiene_run.go`).
 - **Go `postgres` provider (`server-go/modules/postgres/`):** Owns all SQL connections, transactions, and migrations (`src/modules/kb/c/schema.sql` already has `rules` with `polarity`, `weight`, `domain`, `directive_type`, `expires_at`, `last_reinforced_at`).
-- **Capability and audit surfaces:** `CAP_MEMORY_ADMIN` already exists (`src/headers/server.h`, `src/server/server_auth.c`, `src/server/server_mcp_memory_gate.c`); `server-go/modules/audit/` and `kb_audit_outbox` own tamper-evident WORM audit intents.
+- **Capability and audit surfaces:** `CAP_MEMORY_ADMIN` already exists (`src/headers/server.h`, `src/server/auth/server_auth.c`, `src/server/mcp/server_mcp_memory_gate.c`); `server-go/modules/audit/` and `kb_audit_outbox` own tamper-evident WORM audit intents.
 - **Browser Memory Center:** Already provides a store-separated (`Personal (local)` vs `Knowledge base`) review queue for correction proposals.
 
 ## Design (pure Go `memory` + `learning` + `postgres` + `audit` over the event bus)

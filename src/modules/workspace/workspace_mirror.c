@@ -4,6 +4,7 @@
  * and unit-tests with a mock; production binds the forge-credential exec env. */
 #include "workspace_mirror.h"
 #include "aimee_home.h"
+#include "lib/hash_fnv1a.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -148,9 +149,12 @@ static int is_ancestor(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
    return run(ctx, args, NULL, 0) == 0 ? 1 : 0;
 }
 
-ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
-                                         const char *ref, const char *client_head)
+static ws_mirror_drift_t mirror_drift_eval(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
+                                           const char *ref, const char *client_head,
+                                           char *mhead_out, size_t mhead_cap)
 {
+   if (mhead_out && mhead_cap)
+      mhead_out[0] = '\0';
    if (!run || !client_head || !client_head[0])
       return WS_MIRROR_DRIFT_UNKNOWN;
 
@@ -158,6 +162,8 @@ ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const 
    if (workspace_mirror_head(run, ctx, mirror_dir, ref ? ref : "HEAD", mirror_head,
                              sizeof(mirror_head)) != 0)
       return WS_MIRROR_DRIFT_UNKNOWN;
+   if (mhead_out && mhead_cap)
+      snprintf(mhead_out, mhead_cap, "%s", mirror_head);
 
    if (strcmp(client_head, mirror_head) == 0)
       return WS_MIRROR_IN_SYNC;
@@ -171,6 +177,36 @@ ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const 
    return ws_mirror_drift_classify(client_head, mirror_head, client_anc_mirror, mirror_anc_client);
 }
 
+ws_mirror_drift_t workspace_mirror_drift(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
+                                         const char *ref, const char *client_head)
+{
+   return mirror_drift_eval(run, ctx, mirror_dir, ref, client_head, NULL, 0);
+}
+
+static int mirror_output_has_missing_object(const char *out)
+{
+   if (!out || !out[0])
+      return 0;
+   return strstr(out, "unable to read sha1 file") != NULL ||
+          strstr(out, "Could not reset index") != NULL || strstr(out, "missing blob") != NULL ||
+          strstr(out, "bad object") != NULL || strstr(out, "promisor") != NULL;
+}
+
+/* Backfill objects omitted by `--filter=blob:limit=10m` when a checkout or
+ * worktree needs blobs larger than the partial-clone filter. Runs through the
+ * caller's credentialed git runner so private remotes succeed cleanly. */
+static int mirror_heal_promisor(ws_git_runner_fn run, void *ctx, const char *mirror_dir)
+{
+   const char *unset_filter[] = {
+       "-C", mirror_dir, "config", "--unset-all", "remote.origin.partialclonefilter", NULL};
+   const char *unset_promisor[] = {
+       "-C", mirror_dir, "config", "--unset-all", "remote.origin.promisor", NULL};
+   const char *refetch[] = {"-C", mirror_dir, "fetch", "--refetch", "origin", NULL};
+   (void)run(ctx, unset_filter, NULL, 0);
+   (void)run(ctx, unset_promisor, NULL, 0);
+   return run(ctx, refetch, NULL, 0) == 0 ? 0 : -1;
+}
+
 int workspace_mirror_reconstruct(ws_git_runner_fn run, void *ctx, const char *mirror_dir,
                                  const char *work_dir, const char *head, const char *diff_path)
 {
@@ -180,16 +216,31 @@ int workspace_mirror_reconstruct(ws_git_runner_fn run, void *ctx, const char *mi
    /* Materialize a working tree at `head`. A fresh session adds a detached
     * worktree off the bare mirror; `worktree add` fails when work_dir is already
     * populated (a resumed session), so fall back to a hard checkout + clean to
-    * reach the same state idempotently. */
+    * reach the same state idempotently. If the bare mirror is a partial clone
+    * missing >10 MiB promisor blobs, backfill once and retry. */
    const char *add[] = {"-C",      mirror_dir, "worktree", "add", "--detach",
                         "--force", work_dir,   head,       NULL};
-   if (run(ctx, add, NULL, 0) != 0)
+   char err_buf[1024] = "";
+   if (run(ctx, add, err_buf, sizeof(err_buf)) != 0)
    {
-      const char *co[] = {"-C", work_dir, "checkout", "--detach", "--force", head, NULL};
-      if (run(ctx, co, NULL, 0) != 0)
-         return -1;
-      const char *clean[] = {"-C", work_dir, "clean", "-fd", NULL};
-      run(ctx, clean, NULL, 0); /* best-effort: drop a prior turn's stray untracked */
+      if (mirror_output_has_missing_object(err_buf) &&
+          mirror_heal_promisor(run, ctx, mirror_dir) == 0 && run(ctx, add, NULL, 0) == 0)
+      {
+         /* healed and materialized */
+      }
+      else
+      {
+         const char *co[] = {"-C", work_dir, "checkout", "--detach", "--force", head, NULL};
+         err_buf[0] = '\0';
+         if (run(ctx, co, err_buf, sizeof(err_buf)) != 0)
+         {
+            if (!mirror_output_has_missing_object(err_buf) ||
+                mirror_heal_promisor(run, ctx, mirror_dir) != 0 || run(ctx, co, NULL, 0) != 0)
+               return -1;
+         }
+         const char *clean[] = {"-C", work_dir, "clean", "-fd", NULL};
+         run(ctx, clean, NULL, 0); /* best-effort: drop a prior turn's stray untracked */
+      }
    }
 
    /* Apply the client's working-tree patch on top, if any. A clean client still
@@ -227,8 +278,13 @@ int workspace_mirror_reconstruct_branch(ws_git_runner_fn run, void *ctx, const c
    if (run(ctx, set_url, NULL, 0) != 0)
       return -1;
    const char *checkout[] = {"-C", work_dir, "checkout", "-B", branch, head, NULL};
-   if (run(ctx, checkout, NULL, 0) != 0)
-      return -1;
+   char err_buf[1024] = "";
+   if (run(ctx, checkout, err_buf, sizeof(err_buf)) != 0)
+   {
+      if (!mirror_output_has_missing_object(err_buf) ||
+          mirror_heal_promisor(run, ctx, mirror_dir) != 0 || run(ctx, checkout, NULL, 0) != 0)
+         return -1;
+   }
    if (upstream && upstream[0])
    {
       const char *track[] = {"-C", work_dir, "branch", "--set-upstream-to", upstream, branch, NULL};
@@ -251,11 +307,10 @@ ws_mirror_drift_t workspace_mirror_drift_report(ws_git_runner_fn run, void *ctx,
 {
    if (out && out_cap)
       out[0] = '\0';
-   ws_mirror_drift_t d = workspace_mirror_drift(run, ctx, mirror_dir, ref, client_head);
-
    char mhead[128];
    mhead[0] = '\0';
-   workspace_mirror_head(run, ctx, mirror_dir, ref ? ref : "HEAD", mhead, sizeof(mhead));
+   ws_mirror_drift_t d =
+       mirror_drift_eval(run, ctx, mirror_dir, ref, client_head, mhead, sizeof(mhead));
    const char *ch = client_head ? client_head : "";
 
    if (out && out_cap)
@@ -294,13 +349,7 @@ ws_mirror_drift_t workspace_mirror_drift_report(ws_git_runner_fn run, void *ctx,
 /* 8-hex FNV-1a of `s` into out[9]. Stable across processes (no salt). */
 static void fnv1a_hex8(const char *s, char out[9])
 {
-   uint32_t h = 2166136261u;
-   for (const unsigned char *p = (const unsigned char *)s; p && *p; p++)
-   {
-      h ^= *p;
-      h *= 16777619u;
-   }
-   snprintf(out, 9, "%08x", h);
+   snprintf(out, 9, "%08x", aimee_fnv1a_32_str(s));
 }
 
 int workspace_mirror_paths(const char *base_dir, const char *root, char *mirror_dir, size_t md_cap,

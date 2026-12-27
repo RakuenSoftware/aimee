@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // Calibration is operator deployment state, never a repository policy file or
@@ -59,9 +61,7 @@ func sha256Text(s string) bool {
 
 func parseExplorationCalibration(raw []byte, c explorationContract, now time.Time) (string, error) {
 	var a explorationCalibration
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if len(raw) == 0 || len(raw) > 65536 || decodeSingle(dec, &a) != nil || a.Version != 1 ||
+	if len(raw) == 0 || len(raw) > 65536 || jsonx.DecodeStrict(raw, &a) != nil || a.Version != 1 ||
 		a.ReviewedBy == "" || len(a.ReviewedBy) > 128 || a.Created.IsZero() || a.Created.After(now) ||
 		!a.Expires.After(now) || !a.Expires.After(a.Created) || a.Expires.Sub(a.Created) > 30*24*time.Hour {
 		return "", errors.New("invalid or expired reviewed calibration")

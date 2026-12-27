@@ -163,9 +163,6 @@ int handle_blast_radius_preview(server_ctx_t *ctx, server_conn_t *conn, cJSON *r
 /* Auditable-correctness /v1/audit/trace handler (kept in a textual include to
  * stay under the per-file line cap). */
 
-/* CSS migration assistant /v1/css/signals handler — a thin forward to the KB
- * (textual include for the line cap). */
-
 int handle_kb_search(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;
@@ -1726,8 +1723,12 @@ static cJSON *dashboard_audit_page(int offset, int limit, int *total)
    }
    int n = cJSON_GetArraySize(all);
    *total = n;
-   for (int i = n - 1 - offset; i >= 0 && cJSON_GetArraySize(out) < limit; i--)
+   int emitted = 0;
+   for (int i = n - 1 - offset; i >= 0 && emitted < limit; i--)
+   {
       cJSON_AddItemToArray(out, cJSON_DetachItemFromArray(all, i));
+      emitted++;
+   }
    cJSON_Delete(all);
    return out;
 }

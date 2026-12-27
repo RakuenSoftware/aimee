@@ -8,7 +8,7 @@
 
 ## Correction and lifecycle
 
-Old PR #2686 correctly observed that its prescribed `_Thread_local` state in `src/server/agent_tools.c` and binding in `src/server/server_compute.c` belonged to a superseded delegate execution path, but incorrectly rejected the safety objective along with that placement. The still-live resolve-once disclosure/dispatch parity invariant remains unimplemented in the current checkout and belongs to the Go `delegates` and `execution-policy` modules under the Module Doctrine.
+Old PR #2686 correctly observed that its prescribed `_Thread_local` state in `src/server/agent/agent_tools.c` and binding in `src/server/compute/server_compute.c` belonged to a superseded delegate execution path, but incorrectly rejected the safety objective along with that placement. The still-live resolve-once disclosure/dispatch parity invariant remains unimplemented in the current checkout and belongs to the Go `delegates` and `execution-policy` modules under the Module Doctrine.
 
 ## Problem and bounded objective
 

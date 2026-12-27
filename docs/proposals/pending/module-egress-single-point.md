@@ -42,7 +42,7 @@ deployment-level network isolation remain outside `egress`:
    `scripts/check-core-network-contracts.py` currently ratchets ten contract groups across C code.
    Excluding inbound listeners (`internet-listeners`) and declared local/transport seams
    (`thin-client-loopback-model-proxy`), the remaining outbound surfaces still bypass `egress`:
-   - `trusted-provider-http` (8 files, 13 calls: `src/provider_client.c`, `src/server/anthropic_http.c`,
+   - `trusted-provider-http` (8 files, 13 calls: `src/provider_client.c`, `src/server/providers/anthropic_http.c`,
      `src/forge_app_token.c`, `src/cmd_agent*.c`, etc.) — including streaming LLM traffic;
    - `legacy-core-module-http` (5 files, 17 calls) and `gateway-http` (5 files, 9 calls) and
      `kb-http` (3 files, 6 calls);

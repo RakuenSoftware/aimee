@@ -25,91 +25,6 @@
  * with util.c. NULL when unset. */
 extern const char *run_cmd_get_cwd(void);
 
-static int shared_read_all(const workspace_provider_t *p, const char *path, char **out, size_t *len)
-{
-   (void)p;
-   if (out)
-      *out = NULL;
-   if (len)
-      *len = 0;
-   if (!path || !out)
-      return -1;
-
-   FILE *f = fopen(path, "rb");
-   if (!f)
-      return -1;
-   if (fseek(f, 0, SEEK_END) != 0)
-   {
-      fclose(f);
-      return -1;
-   }
-   long sz = ftell(f);
-   if (sz < 0 || fseek(f, 0, SEEK_SET) != 0)
-   {
-      fclose(f);
-      return -1;
-   }
-   char *buf = malloc((size_t)sz + 1);
-   if (!buf)
-   {
-      fclose(f);
-      return -1;
-   }
-   size_t rd = fread(buf, 1, (size_t)sz, f);
-   if (ferror(f))
-   {
-      free(buf);
-      fclose(f);
-      return -1;
-   }
-   fclose(f);
-   buf[rd] = '\0';
-   *out = buf;
-   if (len)
-      *len = rd;
-   return 0;
-}
-
-static int shared_append(const workspace_provider_t *p, const char *path, const char *data,
-                         size_t len)
-{
-   (void)p;
-   if (!path)
-      return -1;
-
-   FILE *f = fopen(path, "ab");
-   if (!f)
-      return -1;
-   if (len > 0 && data && fwrite(data, 1, len, f) != len)
-   {
-      fclose(f);
-      return -1;
-   }
-   if (fclose(f) != 0)
-      return -1;
-   return 0;
-}
-
-static int shared_write_all(const workspace_provider_t *p, const char *path, const char *data,
-                            size_t len)
-{
-   (void)p;
-   if (!path)
-      return -1;
-
-   FILE *f = fopen(path, "wb");
-   if (!f)
-      return -1;
-   if (len > 0 && data && fwrite(data, 1, len, f) != len)
-   {
-      fclose(f);
-      return -1;
-   }
-   if (fclose(f) != 0)
-      return -1;
-   return 0;
-}
-
 static int shared_stat(const workspace_provider_t *p, const char *path, ws_stat_t *st)
 {
    (void)p;
@@ -298,9 +213,9 @@ static char *shared_exec_shell(const workspace_provider_t *p, const char *cmd, i
 
 static const workspace_provider_t g_shared_provider = {
     .kind = WS_PROVIDER_SHARED,
-    .read_all = shared_read_all,
-    .write_all = shared_write_all,
-    .append = shared_append,
+    .read_all = ws_stdio_read_all,
+    .write_all = ws_stdio_write_all,
+    .append = ws_stdio_append,
     .stat = shared_stat,
     .list = shared_list,
     .exec = shared_exec,
@@ -310,14 +225,4 @@ static const workspace_provider_t g_shared_provider = {
 const workspace_provider_t *workspace_provider_shared(void)
 {
    return &g_shared_provider;
-}
-
-/* Mirrors posix/workspace_provider.c: free each entry, then the array. NULL-safe. */
-void ws_provider_free_list(char **entries, int count)
-{
-   if (!entries)
-      return;
-   for (int i = 0; i < count; i++)
-      free(entries[i]);
-   free(entries);
 }

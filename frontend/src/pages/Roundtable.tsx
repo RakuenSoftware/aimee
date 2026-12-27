@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
+import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { usePendingKeys } from "../hooks/usePendingKeys";
+import { saveConfigValue } from "../setup/configApi";
+import { isValidIdentifier } from "../shared/format";
 
 /* Roundtable page: configure the named multi-model review panels ("roundtables")
  * aimee convenes. A preset captures required positive seat bindings (a model +
@@ -10,29 +14,6 @@ import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
  * stored server-side (roundtable_preset.{c,h}); making one "active" mirrors its
  * values into the live ensemble/roundtable config the runtime reads. Several
  * named presets can coexist; one is the active default. */
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE" | "POST",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
 
 type Seat = { model: string; persona: string };
 type Pipeline = {
@@ -70,7 +51,7 @@ const input: React.CSSProperties = {
   boxSizing: "border-box",
 };
 const num: React.CSSProperties = { ...input, width: 120 };
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9._-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s, true);
 
 const DEFAULT_PIPELINE: Pipeline = {
   done_bar: "zero_blocking",
@@ -160,55 +141,66 @@ export default function Roundtable() {
    * apply to every panel regardless of which preset is active — but they had no
    * owner in the GUI. They live here, next to the presets they govern. */
   const [globals, setGlobals] = useState<Record<string, boolean>>({});
-  const [globalsBusy, setGlobalsBusy] = useState("");
+  const globalsPending = usePendingKeys();
+  const mountedRef = useRef(true);
+  const openSeqRef = useRef(0);
 
   const refresh = useCallback(() => {
     getJSON<{ roundtables?: PresetSummary[]; active?: string }>("/api/roundtables")
       .then((d) => {
+        if (!mountedRef.current) return;
         setPresets(d.roundtables || []);
         setActive(d.active || "");
       })
-      .catch(() => setPresets([]));
+      .catch(() => { if (mountedRef.current) setPresets([]); });
   }, []);
 
   const openPreset = useCallback((name: string) => {
+    const seq = ++openSeqRef.current;
     setSel(name);
     setForm(null);
     getJSON<Partial<Preset> & { name?: string }>(`/api/roundtables/${encodeURIComponent(name)}`)
-      .then((d) => setForm(normalize({ ...d, name })))
-      .catch(() => setForm(emptyPreset(name)));
+      .then((d) => { if (mountedRef.current && seq === openSeqRef.current) setForm(normalize({ ...d, name })); })
+      .catch(() => { if (mountedRef.current && seq === openSeqRef.current) setForm(emptyPreset(name)); });
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     refresh();
     getJSON<{ models?: { name: string }[]; agents?: { name: string }[] }>("/api/models")
-      .then((d) => setModels((d.models || d.agents || []).map((a) => a.name).filter(Boolean).sort()))
-      .catch(() => setModels([]));
+      .then((d) => { if (mountedRef.current) setModels((d.models || d.agents || []).map((a) => a.name).filter(Boolean).sort()); })
+      .catch(() => { if (mountedRef.current) setModels([]); });
     getJSON<{ personas?: { name: string }[] }>("/api/chat/personas")
-      .then((d) => setPersonas((d.personas || []).map((p) => p.name).filter(Boolean).sort()))
-      .catch(() => setPersonas([]));
+      .then((d) => { if (mountedRef.current) setPersonas((d.personas || []).map((p) => p.name).filter(Boolean).sort()); })
+      .catch(() => { if (mountedRef.current) setPersonas([]); });
     getJSON<{ config?: Record<string, unknown> }>("/api/config")
       .then((d) => {
+        if (!mountedRef.current) return;
         const c = d.config || {};
         const out: Record<string, boolean> = {};
         for (const k of GLOBAL_FLAGS.map((f) => f.key)) out[k] = c[k] === true || c[k] === 1;
         setGlobals(out);
       })
-      .catch(() => setGlobals({}));
+      .catch(() => { if (mountedRef.current) setGlobals({}); });
+    return () => { mountedRef.current = false; };
   }, [refresh]);
 
   const setGlobal = async (key: string, next: boolean) => {
-    setGlobalsBusy(key);
-    const prev = globals[key];
-    setGlobals((g) => ({ ...g, [key]: next })); // optimistic
-    const { status: st } = await sendJSON("POST", "/api/config/set", { key, value: next });
-    setGlobalsBusy("");
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
-    } else {
-      setGlobals((g) => ({ ...g, [key]: prev }));
-      setStatus({ kind: "err", msg: `save failed (${st})` });
-    }
+    await globalsPending.run(key, async () => {
+      let prev: boolean | undefined;
+      setGlobals((g) => {
+        prev = g[key];
+        return { ...g, [key]: next };
+      }); // optimistic
+      const res = await saveConfigValue(key, next);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setStatus({ kind: "ok", msg: `${key} ${next ? "enabled" : "disabled"}` });
+      } else {
+        setGlobals((g) => ({ ...g, [key]: !!prev }));
+        setStatus({ kind: "err", msg: res.error || "save failed" });
+      }
+    });
   };
 
   const patch = (p: Partial<Preset>) => setForm((f) => (f ? { ...f, ...p } : f));
@@ -237,42 +229,61 @@ export default function Roundtable() {
     setForm(emptyPreset(name));
   };
 
-  const save = async () => {
-    if (!form) return;
+  const save = async (): Promise<boolean> => {
+    if (!form) return false;
     if (form.chairman_enabled && !form.chairman.trim()) {
       setStatus({ kind: "err", msg: "select a chairman before enabling final review" });
-      return;
+      return false;
     }
     const seats = form.seats.filter((s) => s.model.trim());
     const body = { ...form, seats };
-    const { status: st } = await sendJSON("PUT", `/api/roundtables/${encodeURIComponent(form.name)}`, body);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `preset “${form.name}” saved` });
-      refresh();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/roundtables/${encodeURIComponent(form.name)}`, body);
+      if (!mountedRef.current) return false;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `preset “${form.name}” saved` });
+        refresh();
+        return true;
+      }
+      setStatus({ kind: "err", msg: `save failed (${st})` });
+      return false;
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "save failed" });
+      return false;
+    }
   };
 
   const del = async () => {
     if (!sel) return;
     if (!window.confirm(`Delete roundtable preset “${sel}”?`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/roundtables/${encodeURIComponent(sel)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `preset “${sel}” deleted` });
-      setSel(null);
-      setForm(null);
-      refresh();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/roundtables/${encodeURIComponent(sel)}`);
+      if (!mountedRef.current) return;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `preset “${sel}” deleted` });
+        setSel(null);
+        setForm(null);
+        refresh();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   const makeActive = async () => {
     if (!form) return;
     // Persist first so activation mirrors the saved values, then activate.
-    await save();
-    const { status: st } = await sendJSON("POST", "/api/roundtables/active", { name: form.name });
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `“${form.name}” is now the active roundtable` });
-      refresh();
-    } else setStatus({ kind: "err", msg: `activate failed (${st})` });
+    if (!(await save())) return;
+    try {
+      const { status: st } = await sendJSON("POST", "/api/roundtables/active", { name: form.name });
+      if (!mountedRef.current) return;
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `“${form.name}” is now the active roundtable` });
+        refresh();
+      } else setStatus({ kind: "err", msg: `activate failed (${st})` });
+    } catch {
+      if (mountedRef.current) setStatus({ kind: "err", msg: "activate failed" });
+    }
   };
 
   // A datalist lets a seat pick a configured agent/persona while still allowing a
@@ -317,7 +328,7 @@ export default function Roundtable() {
                 <input
                   type="checkbox"
                   checked={!!globals[f.key]}
-                  disabled={globalsBusy === f.key}
+                  disabled={globalsPending.isPending(f.key)}
                   onChange={(e) => setGlobal(f.key, e.target.checked)}
                   style={{ marginTop: 2 }}
                 />

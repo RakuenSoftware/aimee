@@ -64,7 +64,9 @@ boundary.
 ## Remote access
 
 `aimee remote set` stores the supplied bearer, pins the server certificate, and on Linux enrolls a
-client certificate. It does not rotate the bearer. Verify the printed fingerprint out of band.
+client certificate. Pass `--token-stdin` (or `--invitation-stdin` in `install-embedded.sh`) to
+read enrollment tokens from stdin so secrets never appear in `argv`, process lists, or shell
+history. It does not rotate the bearer. Verify the printed fingerprint out of band.
 
 After bootstrap, `aimee remote enroll` adds a bounded per-client bearer without invalidating
 existing clients. A bearer rotation is an explicit revoke-all: it replaces the primary and clears

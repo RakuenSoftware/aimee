@@ -2,14 +2,22 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
-const maxWebchatVaultExport = 512 * 1024
+const (
+	maxWebchatVaultExport   = 512 * 1024
+	webchatVaultCmdTimeout  = 15 * time.Second
+)
 
 type webchatVaultSnapshot struct {
 	PrimaryUser   string
@@ -32,7 +40,7 @@ type webchatVaultStore interface {
 // service. Secret bytes use stdout/stdin pipes and never argv, environment, or a
 // temporary file.
 type commandWebchatVault struct {
-	mu sync.Mutex
+	mu sync.RWMutex
 }
 
 // aimeeServerPath resolves aimee-server in THIS process's PATH before handing it
@@ -44,17 +52,42 @@ type commandWebchatVault struct {
 // install directory the service exits at startup with "webchat Vault export
 // failed" -- an error about the Vault, for a binary that was never found.
 // Resolving here changes nothing where the bare name already worked.
+var (
+	aimeeServerPathMu       sync.RWMutex
+	aimeeServerPathValid    bool
+	aimeeServerPathEnv      string
+	aimeeServerPathResolved string
+)
+
 func aimeeServerPath() string {
-	if resolved, err := exec.LookPath("aimee-server"); err == nil {
+	pathEnv := os.Getenv("PATH")
+	aimeeServerPathMu.RLock()
+	if aimeeServerPathValid && aimeeServerPathEnv == pathEnv {
+		resolved := aimeeServerPathResolved
+		aimeeServerPathMu.RUnlock()
 		return resolved
 	}
-	return "aimee-server"
+	aimeeServerPathMu.RUnlock()
+
+	resolved := "aimee-server"
+	if found, err := exec.LookPath("aimee-server"); err == nil {
+		resolved = found
+	}
+
+	aimeeServerPathMu.Lock()
+	aimeeServerPathEnv = pathEnv
+	aimeeServerPathResolved = resolved
+	aimeeServerPathValid = true
+	aimeeServerPathMu.Unlock()
+	return resolved
 }
 
 func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	cmd := exec.Command("runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-export")
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	ctx, cancel := context.WithTimeout(context.Background(), webchatVaultCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-export")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = new(bytes.Buffer)
@@ -70,7 +103,9 @@ func (v *commandWebchatVault) Snapshot() (webchatVaultSnapshot, error) {
 func (v *commandWebchatVault) Seal(record string, value []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	cmd := exec.Command("runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-seal", record)
+	ctx, cancel := context.WithTimeout(context.Background(), webchatVaultCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "runuser", "-u", "aimee", "--", aimeeServerPath(), "--webchat-vault-seal", record)
 	cmd.Stdin = bytes.NewReader(value)
 	cmd.Stdout = new(bytes.Buffer)
 	cmd.Stderr = new(bytes.Buffer)
@@ -97,9 +132,7 @@ func parseWebchatVaultExport(raw string) (webchatVaultSnapshot, error) {
 			return snap, errors.New("invalid webchat Vault record")
 		}
 		s := string(value)
-		for i := range value {
-			value[i] = 0
-		}
+		webcommon.ZeroBytes(value)
 		switch label {
 		case "user":
 			snap.PrimaryUser = s

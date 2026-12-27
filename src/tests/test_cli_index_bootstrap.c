@@ -97,7 +97,7 @@ int cli_index_bootstrap_detached(const char *root)
    g_detached_calls++;
    return g_detached_rc;
 }
-#include "../cli_index_bootstrap.c"
+#include "../cli/cli_index_bootstrap.c"
 
 static void reset(int mode)
 {

@@ -1,5 +1,5 @@
 /* test_learning_version.c — unit tests for version-bump replay
- * (kb/kb_learning_version.c) and the store_vector idempotency it relies on.
+ * (kb/intelligence/kb_learning_version.c) and the store_vector idempotency it relies on.
  *
  * Tests:
  *   1. store_vector is idempotent per artifact (re-embed overwrites, no dupes).

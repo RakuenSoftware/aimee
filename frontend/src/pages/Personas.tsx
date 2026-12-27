@@ -1,33 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Panel, Badge, InlineStatus } from "@rakuensoftware/smoothgui";
+import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { isValidIdentifier } from "../shared/format";
+import { fieldLabel as lbl, fieldTextarea as ta } from "../shared/formStyles";
 
 /* Personas page: edit the PERSONA definitions (identity + the roles each persona
  * may use). Roles themselves — their bodies and per-role turn caps — live on the
  * separate Roles tab; this page only reads the role list to offer them as routing
  * chips. A persona never carries a turn limit. */
-
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE" | "POST",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
 
 interface PersonaInfo {
   name: string;
@@ -47,17 +27,7 @@ interface PersonaDef {
   builtin?: boolean;
 }
 
-const lbl: React.CSSProperties = { fontSize: 12, color: "var(--sg-text-secondary)", display: "block", marginBottom: 2 };
-const ta: React.CSSProperties = {
-  width: "100%",
-  fontFamily: "ui-monospace, monospace",
-  fontSize: 12,
-  padding: 6,
-  borderRadius: 6,
-  border: "1px solid var(--sg-border-medium)",
-  boxSizing: "border-box",
-};
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9_-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s);
 
 type Status = { kind: "ok" | "err"; msg: string } | null;
 
@@ -67,11 +37,21 @@ export default function Personas() {
   // Role names — read-only here, used only as routing chips. Roles are edited on
   // the Roles tab.
   const [roles, setRoles] = useState<string[]>([]);
+  const mountedRef = useRef(true);
+  const openReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++openReqRef.current;
+    };
+  }, []);
 
   const refreshRoles = useCallback(() => {
     getJSON<{ role_templates?: string[] }>("/api/roles")
-      .then((d) => setRoles((d.role_templates || []).slice().sort()))
-      .catch(() => setRoles([]));
+      .then((d) => { if (mountedRef.current) setRoles((d.role_templates || []).slice().sort()); })
+      .catch(() => { if (mountedRef.current) setRoles([]); });
   }, []);
 
   // ---- personas ----
@@ -80,14 +60,19 @@ export default function Personas() {
 
   const refreshPersonas = useCallback(() => {
     getJSON<{ personas?: PersonaInfo[] }>("/api/chat/personas")
-      .then((d) => setPersonas(d.personas || []))
-      .catch(() => setPersonas([]));
+      .then((d) => { if (mountedRef.current) setPersonas(d.personas || []); })
+      .catch(() => { if (mountedRef.current) setPersonas([]); });
   }, []);
 
   const openPersona = useCallback((name: string) => {
+    const reqId = ++openReqRef.current;
     getJSON<PersonaDef>(`/api/chat/personas/${encodeURIComponent(name)}`)
-      .then((d) => setForm({ ...d, name }))
-      .catch(() => setStatus({ kind: "err", msg: "could not load persona" }));
+      .then((d) => {
+        if (mountedRef.current && reqId === openReqRef.current) setForm({ ...d, name });
+      })
+      .catch(() => {
+        if (mountedRef.current && reqId === openReqRef.current) setStatus({ kind: "err", msg: "could not load persona" });
+      });
   }, []);
 
   const newPersona = () =>
@@ -120,22 +105,30 @@ export default function Personas() {
       principles: form.principles || "",
       brief: form.brief || "",
     };
-    const { status: st } = await sendJSON("PUT", `/api/chat/personas/${encodeURIComponent(name)}`, body);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `persona “${name}” saved` });
-      refreshPersonas();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/chat/personas/${encodeURIComponent(name)}`, body);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `persona “${name}” saved` });
+        refreshPersonas();
+      } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "save failed" });
+    }
   };
 
   const deletePersona = async () => {
     if (!form?.name) return;
     if (!window.confirm(`Delete persona “${form.name}”? (built-ins reset to default)`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/chat/personas/${encodeURIComponent(form.name)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `persona “${form.name}” deleted` });
-      setForm(null);
-      refreshPersonas();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/chat/personas/${encodeURIComponent(form.name)}`);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `persona “${form.name}” deleted` });
+        setForm(null);
+        refreshPersonas();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   useEffect(() => {

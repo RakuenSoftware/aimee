@@ -306,14 +306,34 @@ static int parse_heading(const char *line, int *depth_out, char *heading, size_t
 static void build_heading_path(char headings[7][CORPUS_SECTION_HEADING], int depth, char *out,
                                size_t cap)
 {
+   if (cap == 0)
+      return;
    out[0] = '\0';
+   size_t len = 0;
    for (int i = 1; i <= depth; i++)
    {
       if (!headings[i][0])
          continue;
-      if (out[0])
-         strncat(out, " > ", cap - strlen(out) - 1);
-      strncat(out, headings[i], cap - strlen(out) - 1);
+      if (len > 0)
+      {
+         size_t sep = 3;
+         size_t avail = cap - len - 1;
+         if (sep > avail)
+            sep = avail;
+         memcpy(out + len, " > ", sep);
+         len += sep;
+         out[len] = '\0';
+      }
+      size_t hlen = strlen(headings[i]);
+      size_t avail = cap - len - 1;
+      if (hlen > avail)
+         hlen = avail;
+      if (hlen > 0)
+      {
+         memcpy(out + len, headings[i], hlen);
+         len += hlen;
+         out[len] = '\0';
+      }
    }
 }
 

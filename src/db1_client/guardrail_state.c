@@ -4,6 +4,7 @@
 #include "session_state.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -18,12 +19,6 @@
 #include <string.h>
 
 static db1_family_t family = {"db1.guardrail_state", "guardrail state", AIMEE_DB1_EVENT_GUARDRAIL_STATE, AIMEE_DB1_STAGE_GUARDRAIL_STATE, 2000, 0};
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 int db1_session_state_load(const char *sid, session_state_t *out)
 {

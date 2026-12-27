@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -285,26 +284,15 @@ func trimOneLineEnding(value []byte) []byte {
 }
 
 func validatePrivateFile(path, purpose string) error {
-	if err := validateRegularFile(path, purpose); err != nil {
-		return err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("observability metrics: stat %s: %w", purpose, err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("observability metrics: %s file permissions must not grant group or other access", purpose)
+	if err := validateObservabilityFile(path, purpose, true); err != nil {
+		return fmt.Errorf("observability metrics: %w", err)
 	}
 	return nil
 }
 
 func validateRegularFile(path, purpose string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("observability metrics: stat %s: %w", purpose, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("observability metrics: %s must be a regular file", purpose)
+	if err := validateObservabilityFile(path, purpose, false); err != nil {
+		return fmt.Errorf("observability metrics: %w", err)
 	}
 	return nil
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
+import { Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom';
+import PageErrorBoundary from '../components/PageErrorBoundary';
 import { loadSession, login, type SessionInfo } from './api';
 import ConsoleDashboard from './pages/ConsoleDashboard';
 import Accounts from './pages/Accounts';
@@ -19,14 +20,20 @@ import NativeMemory from './pages/NativeMemory';
 // the aimee webchat GUI because the kb owns what they configure — the curator, the
 // typed-fact layer, and the embedder/synth tiers.
 export default function ConsoleApp() {
+  const location = useLocation();
   const [session, setSession] = useState<SessionInfo | null | undefined>(undefined);
   const [fleetMutationBlocked, setFleetMutationBlocked] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     loadSession().then((loaded) => {
+      if (!alive) return;
       setSession(loaded);
       setFleetMutationBlocked(loaded?.fleet_indeterminate ?? false);
-    }).catch(() => setSession(null));
+    }).catch(() => {
+      if (alive) setSession(null);
+    });
+    return () => { alive = false; };
   }, []);
 
   if (session === undefined) return <div className="kbc-loading">Loading…</div>;
@@ -51,6 +58,7 @@ export default function ConsoleApp() {
         <NavLink to="/settings">Settings</NavLink>
       </nav>
       <main className="kbc-main">
+        <PageErrorBoundary key={location.pathname}>
         <Routes>
           <Route path="/dashboard" element={<ConsoleDashboard />} />
           <Route path="/accounts" element={<Accounts />} />
@@ -63,6 +71,7 @@ export default function ConsoleApp() {
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
+        </PageErrorBoundary>
       </main>
     </div>
   );

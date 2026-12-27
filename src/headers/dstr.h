@@ -31,9 +31,6 @@ void dstr_append_char(dstr_t *s, char c);
 /* Append formatted output (printf-style). */
 __attribute__((format(printf, 2, 3))) void dstr_appendf(dstr_t *s, const char *fmt, ...);
 
-/* Append formatted output (va_list variant). */
-void dstr_vappendf(dstr_t *s, const char *fmt, va_list ap);
-
 /* Reset length to 0 without freeing (reuse buffer). */
 void dstr_reset(dstr_t *s);
 
@@ -43,10 +40,6 @@ void dstr_reserve(dstr_t *s, size_t additional);
 /* Steal the backing buffer. Caller owns the returned pointer (must free()).
  * The dstr is reset to empty after this call. Returns NULL if empty. */
 char *dstr_steal(dstr_t *s);
-
-/* Read the entire contents of an open FILE* stream and append to `s`.
- * Returns 0 on success, -1 on read error. The stream is not closed. */
-int dstr_read_stream(dstr_t *s, FILE *fp);
 
 /* Read the entire contents of a file at `path` and replace `s` with them.
  * Returns 0 on success, -1 if the file cannot be opened or read. Existing

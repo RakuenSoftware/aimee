@@ -61,9 +61,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var payload []byte
 	var err error
 	if req.Body != nil {
+		const maxThinclientRequestBytes = 64 << 20
 		readStopped := make(chan struct{})
 		stopRead := context.AfterFunc(req.Context(), func() { closeRequest(); close(readStopped) })
-		payload, err = io.ReadAll(req.Body)
+		payload, err = io.ReadAll(io.LimitReader(req.Body, maxThinclientRequestBytes+1))
 		if !stopRead() {
 			<-readStopped
 		}
@@ -72,6 +73,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if len(payload) > maxThinclientRequestBytes {
+			return nil, errors.New("thinclient: request body exceeds 64 MiB limit")
 		}
 	}
 	for _, value := range []string{t.Endpoint, t.Bearer, t.TLSHome, req.Method, req.URL.RequestURI(), req.Host, req.URL.Host} {

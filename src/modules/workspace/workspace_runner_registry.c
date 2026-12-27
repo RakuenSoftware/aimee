@@ -6,6 +6,8 @@
  * The handles below exist solely because callers hold a `ws_runner_queue_t *`;
  * each one carries an id and nothing else. */
 #include "workspace_runner_registry.h"
+#include "mono_time.h"
+#include "tls_buf.h"
 #include "cJSON.h"
 #include "config.h"
 
@@ -26,19 +28,11 @@
 
 static atomic_ullong g_trace = 1;
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec ts;
-   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-      return 0;
-   return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
 static int runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *request,
                            uint32_t request_len, void *response, uint32_t response_capacity,
                            uint32_t *response_len, uint64_t timeout_ms, int long_poll)
 {
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&g_trace, 1, memory_order_relaxed);
@@ -64,9 +58,7 @@ int ws_runner_bus_call(uint32_t event_kind, uint32_t stage_id, const void *reque
                           response_len, timeout_ms, 0);
 }
 
-/* Ask the module a register / forget / resolve question. On resolve, `out_id`
- * receives the serving tree's id, empty when nobody is serving it. */
-static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_cap)
+static int runner_ask_rc(unsigned op, const char *value, char *out_id, size_t id_cap)
 {
    uint8_t request[AIMEE_WS_RUNNER_REQUEST_LEN], response[AIMEE_WS_RUNNER_RESPONSE_LEN];
    uint32_t response_len = 0;
@@ -75,11 +67,19 @@ static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_ca
       return -1;
    if (aimee_ws_runner_request_encode(op, value, strlen(value), request, sizeof(request)) != 0)
       return -1;
-   if (ws_runner_bus_call(AIMEE_WORKSPACE_EVENT_RUNNER, AIMEE_WORKSPACE_STAGE_RUNNER, request,
-                          sizeof(request), response, sizeof(response), &response_len, 5000ULL) != 0)
-      return -1;
+   int rc = ws_runner_bus_call(AIMEE_WORKSPACE_EVENT_RUNNER, AIMEE_WORKSPACE_STAGE_RUNNER, request,
+                               sizeof(request), response, sizeof(response), &response_len, 5000ULL);
+   if (rc != 0)
+      return (rc == (int)OURO_MODULE_CALL_CAPABILITY_ABSENT) ? WS_RUNNER_IO_UNSERVED : -1;
    return aimee_ws_runner_response_decode(response, response_len, out_id ? out_id : scratch,
                                           out_id ? id_cap : sizeof(scratch));
+}
+
+/* Ask the module a register / forget / resolve question. On resolve, `out_id`
+ * receives the serving tree's id, empty when nobody is serving it. */
+static int runner_ask(unsigned op, const char *value, char *out_id, size_t id_cap)
+{
+   return runner_ask_rc(op, value, out_id, id_cap) == 0 ? 0 : -1;
 }
 
 /* Handles are bookkeeping for the C API's pointer, not state about a tree: the
@@ -120,15 +120,16 @@ static ws_runner_queue_t *handle_intern(const char *id)
 
 ws_runner_queue_t *ws_runner_registry_get_or_create(const char *id)
 {
-   /* Announce the tree, but hand back the handle either way. This answers "what
-    * is the handle for this tree", not "is the module up": the queue this
-    * replaced never proved a client existed either, it only allocated. Failing
-    * here instead would turn an unreachable module into "this workspace is not
-    * detached", and a turn would quietly act on the server's own filesystem
-    * rather than the client's -- a fallback that defeats the thing it falls back
-    * from. An unreachable module surfaces at the op that needs it, where it is
-    * visible and attributable. */
-   (void)runner_ask(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0);
+   /* Announce the tree, but hand back the handle either way for detached trees.
+    * This answers "what is the handle for this tree", not "is the module up":
+    * failing on an unreachable module would turn a detached workspace into a
+    * local fallback. However, for a client's private runner channel ("runner:"
+    * + 32 hex), CAPABILITY_ABSENT means the module explicitly rejected it as
+    * permanently closed; returning NULL stops callers from retrying IOOpSubmit
+    * against a closed channel. */
+   int rc = runner_ask_rc(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0);
+   if (rc == WS_RUNNER_IO_UNSERVED && aimee_ws_runner_channel_valid(id))
+      return NULL;
    return handle_intern(id);
 }
 
@@ -148,10 +149,24 @@ int ws_runner_registry_announce(const char *id)
    return runner_ask(AIMEE_WS_RUNNER_OP_REGISTER, id, NULL, 0) < 0 ? -1 : 0;
 }
 
+int ws_runner_registry_is_channel(const char *id)
+{
+   return aimee_ws_runner_channel_valid(id) ? 1 : 0;
+}
+
 int ws_runner_registry_close_channel(const char *channel)
 {
    if (!aimee_ws_runner_channel_valid(channel))
       return -1;
+   pthread_mutex_lock(&g_handles_mu);
+   for (int i = 0; i < WS_RUNNER_REGISTRY_MAX; i++)
+      if (g_handle_used[i] && strcmp(g_handles[i].id, channel) == 0)
+      {
+         g_handle_used[i] = 0;
+         g_handles[i].id[0] = '\0';
+         break;
+      }
+   pthread_mutex_unlock(&g_handles_mu);
    return runner_ask(AIMEE_WS_RUNNER_OP_UNREGISTER, channel, NULL, 0) < 0 ? -1 : 0;
 }
 
@@ -174,7 +189,8 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    }
 
    uint32_t response_cap = AIMEE_WS_IO_RESP_HEADER_LEN + AIMEE_WS_IO_PAYLOAD_MAX;
-   uint8_t *response = malloc(response_cap);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   uint8_t *response = aimee_tls_buf_acquire(response_cap, &resp_slot);
    if (!response)
    {
       free(request);
@@ -187,7 +203,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    free(request);
    if (rc != 0)
    {
-      free(response);
+      aimee_tls_buf_release(resp_slot, response, response_len);
       /* Keep "nobody is serving this tree" distinguishable from every other
        * failure. The module answers it as CAPABILITY_ABSENT precisely so this
        * layer can pass it on; collapsing it into -1 here is what let the poll
@@ -199,7 +215,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
    size_t body_len = 0;
    if (aimee_ws_io_response_decode(response, response_len, &body, &body_len, more) != 0)
    {
-      free(response);
+      aimee_tls_buf_release(resp_slot, response, response_len);
       return -1;
    }
    if (out)
@@ -207,7 +223,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
       char *copy = malloc(body_len + 1);
       if (!copy)
       {
-         free(response);
+         aimee_tls_buf_release(resp_slot, response, response_len);
          return -1;
       }
       memcpy(copy, body, body_len);
@@ -216,7 +232,7 @@ int ws_runner_io(unsigned op, const char *id, const char *payload, size_t payloa
       if (out_len)
          *out_len = body_len;
    }
-   free(response);
+   aimee_tls_buf_release(resp_slot, response, response_len);
    return 0;
 }
 

@@ -12,6 +12,7 @@
 #include <openssl/sha.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "lib/endian_codec.h"
 #include <string.h>
 
 #define ECON_AUX_WIRE_VERSION 1u
@@ -21,38 +22,11 @@
 #define ECON_STATS_MAGIC      0x41545354u
 #define ECON_STATS_LEN        72u
 
-static uint16_t get_u16(const uint8_t *p)
-{
-   return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
-}
-
-static uint32_t get_u32(const uint8_t *p)
-{
-   uint32_t value = 0;
-   for (unsigned i = 0; i < 4; i++)
-      value |= (uint32_t)p[i] << (i * 8u);
-   return value;
-}
-
-static uint64_t get_u64(const uint8_t *p)
-{
-   uint64_t value = 0;
-   for (unsigned i = 0; i < 8; i++)
-      value |= (uint64_t)p[i] << (i * 8u);
-   return value;
-}
-
-static void put_u16(uint8_t *p, uint16_t value)
-{
-   p[0] = (uint8_t)value;
-   p[1] = (uint8_t)(value >> 8);
-}
-
-static void put_u32(uint8_t *p, uint32_t value)
-{
-   for (unsigned i = 0; i < 4; i++)
-      p[i] = (uint8_t)(value >> (i * 8u));
-}
+#define get_u16 aimee_get_le16
+#define get_u32 aimee_get_le32
+#define get_u64 aimee_get_le64
+#define put_u16 aimee_put_le16
+#define put_u32 aimee_put_le32
 
 static uint8_t *call_bytes(uint32_t event_kind, uint32_t stage_id, const void *request,
                            size_t request_len, size_t response_capacity, uint32_t *response_len)

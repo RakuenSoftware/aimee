@@ -1412,7 +1412,8 @@ static char *kb_client_v1_post_json_impl(const char *path, cJSON *body, int time
    }
 
    free(body_json);
-   kb_transport_complete(path, NULL, -1);
+   dependency_breaker_cancel_probe(&g_kb_dependency[kb_dependency_class_for_path(path)]);
+   g_kb_last_result = KB_CLIENT_RESULT_UNAVAILABLE;
    return NULL;
 }
 
@@ -1474,7 +1475,8 @@ char *kb_client_v1_post_body_with_type(const char *path, const char *body, const
       return response;
    }
 
-   kb_transport_complete(path, NULL, -1);
+   dependency_breaker_cancel_probe(&g_kb_dependency[kb_dependency_class_for_path(path)]);
+   g_kb_last_result = KB_CLIENT_RESULT_UNAVAILABLE;
    return NULL;
 }
 
@@ -1527,7 +1529,8 @@ char *kb_client_v1_get_json(const char *path, int timeout_ms, int *status_out)
       return response;
    }
 
-   kb_transport_complete(path, NULL, -1);
+   dependency_breaker_cancel_probe(&g_kb_dependency[kb_dependency_class_for_path(path)]);
+   g_kb_last_result = KB_CLIENT_RESULT_UNAVAILABLE;
    return NULL;
 }
 

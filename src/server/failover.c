@@ -35,8 +35,9 @@ static int body_is_context_overflow(const char *body)
 static int body_is_billing(const char *body)
 {
    static const char *const markers[] = {
-       "insufficient quota", "credit balance", "billing", "payment required",
-       "quota exceeded",     "out of credits", NULL,
+       "insufficient quota",  "credit balance",   "billing",
+       "payment required",    "quota exceeded",   "out of credits",
+       "usage limit reached", "purchase credits", NULL,
    };
    return body_has_any(body, markers);
 }

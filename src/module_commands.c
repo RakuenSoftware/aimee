@@ -246,6 +246,8 @@ static void command_outcome_reset(aimee_module_command_outcome_v1 *outcome)
 }
 __attribute__((used, externally_visible, retain))
 const unsigned aimee_module_command_outcome_contract_v1 = 1;
+static void invalidate_collect_cache(void);
+
 static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_id, const char *verb,
                                            const cJSON *args, const cJSON *context, int timeout_ms,
                                            int raw_result, aimee_module_command_outcome_v1 *outcome)
@@ -363,6 +365,8 @@ static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_i
    }
    if (rc != OURO_MODULE_CALL_OK)
    {
+      if (rc == OURO_MODULE_CALL_CAPABILITY_ABSENT)
+         invalidate_collect_cache();
       LOG_WARN("commands", "command %s: invoke failed: %s", verb_copy,
                ouro_module_call_result_name(rc));
       goto done;
@@ -1011,6 +1015,14 @@ static uint64_t now_ms(void)
 }
 
 static pthread_mutex_t g_collect_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void invalidate_collect_cache(void)
+{
+   pthread_mutex_lock(&g_collect_lock);
+   g_collect_incomplete = 1;
+   g_last_collect_fingerprint = 0;
+   pthread_mutex_unlock(&g_collect_lock);
+}
 
 int aimee_module_commands_refresh(int ttl_ms)
 {

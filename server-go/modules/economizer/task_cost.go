@@ -4,16 +4,15 @@ package economizer
 // a reduction. Monetary amounts are decimal nanodollars,
 // encoded as strings so native JSON adapters cannot round integer accounting.
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"math/big"
 	"reflect"
 	"sort"
 	"strconv"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -226,9 +225,7 @@ func handleTaskCost(raw []byte) ([]byte, ring.ModuleStatus) {
 	}
 	if _, paired := kind["corpus"]; paired {
 		var req TaskCostPairRequest
-		d := json.NewDecoder(bytes.NewReader(compact))
-		d.DisallowUnknownFields()
-		if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		if jsonx.DecodeStrict(compact, &req) != nil {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		out, err := PairTaskCosts(req)
@@ -242,9 +239,7 @@ func handleTaskCost(raw []byte) ([]byte, ring.ModuleStatus) {
 		return body, ring.ModuleStatusOK
 	}
 	var req TaskCostRequest
-	decoder := json.NewDecoder(bytes.NewReader(compact))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
+	if jsonx.DecodeStrict(compact, &req) != nil {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	out, err := ReportTaskCost(req)

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { parseJSON } from './json';
 import { validateHistoryMessage, type Message } from './session';
 import type { ImportObservation } from './importReport';
+import { sha256Hex } from './validate';
 
 /** Read-only view of the acknowledged import base. It never enters live turn state. */
 export default function ImportedCheckpointView({ observation, renderMessages }: {
@@ -21,8 +22,7 @@ export default function ImportedCheckpointView({ observation, renderMessages }: 
           else {
             if (entry.parts.length !== entry.count || !globalThis.crypto?.subtle) throw new Error('Incomplete imported message');
             const raw = entry.parts.join('');
-            const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
-            const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+            const digest = await sha256Hex(raw);
             if (digest !== entry.sha256) throw new Error('Imported message digest mismatch');
             message = parseJSON(raw);
           }

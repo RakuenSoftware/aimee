@@ -3,9 +3,9 @@ package families
 import (
 	"context"
 	"encoding/json"
-	wire "github.com/JBailes/aimee/server-go/aimee"
-	canonical "github.com/JBailes/aimee/server-go/ir"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	wire "github.com/RakuenSoftware/aimee/server-go/aimee"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"strings"
 	"testing"

@@ -8,7 +8,6 @@
 #include "cli_client.h"
 #include "commands.h"
 #include "config.h"
-#include "config_sections.h"
 #include "forge_app_token.h"
 #include "modules/git/forge_credentials.h"
 #include "modules/git/git_host_cred.h"
@@ -65,6 +64,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 /* Platform-specific server helpers (posix/server_main.c) */
 void platform_server_redirect_stderr(FILE *log_fp);
@@ -516,7 +518,11 @@ static int run_server(const char *socket_path, log_level_t log_level)
    return rc < 0 ? 1 : 0;
 }
 
+#ifdef AIMEE_EMBEDDED_SERVER
+int aimee_embedded_server_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
    if (argc == 2 && !strcmp(argv[1], "--module-model-codec"))
       return aimee_model_codec_stdio(stdin, stdout);
@@ -787,6 +793,12 @@ int main(int argc, char **argv)
          return 1;
       }
    }
+
+#ifdef __GLIBC__
+   /* Keep transient 1-2 MiB HTTP response and DB1 wire buffers on mmap() so
+    * freeing them returns pages to the OS instead of inflating heap arenas. */
+   (void)mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+#endif
 
    if (service_mode)
       return platform_server_service_dispatch(socket_path, log_level, run_server);

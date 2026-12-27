@@ -4,10 +4,35 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 )
+
+type cachedModelTLS struct {
+	sig string
+	cfg *tls.Config
+}
+
+var (
+	modelTLSMu    sync.RWMutex
+	modelTLSCache = map[string]cachedModelTLS{}
+)
+
+func modelTLSSignature(dir string) (string, error) {
+	names := [3]string{"ca.pem", "client.pem", "client.key"}
+	var sig [3]string
+	for i, name := range names {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		sig[i] = fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+	}
+	return sig[0] + "|" + sig[1] + "|" + sig[2], nil
+}
 
 // Select a local identity from the authorized purpose and exact service origin.
 // Callers cannot supply key paths, trust roots or a profile override. Redirects
@@ -30,6 +55,16 @@ func modelTLSConfig(target *url.URL, purpose, root string) (*tls.Config, error) 
 		return config, nil
 	}
 	dir := filepath.Join(root, profile, "client")
+	cacheKey := dir + "|" + target.Hostname()
+	sig, sigErr := modelTLSSignature(dir)
+	if sigErr == nil {
+		modelTLSMu.RLock()
+		cached, ok := modelTLSCache[cacheKey]
+		modelTLSMu.RUnlock()
+		if ok && cached.sig == sig {
+			return cached.cfg.Clone(), nil
+		}
+	}
 	ca, err := os.ReadFile(filepath.Join(dir, "ca.pem"))
 	if err != nil {
 		return nil, errors.New("local model CA is unavailable")
@@ -43,5 +78,10 @@ func modelTLSConfig(target *url.URL, purpose, root string) (*tls.Config, error) 
 		return nil, errors.New("local model client identity is unavailable")
 	}
 	config.Certificates = []tls.Certificate{cert}
-	return config, nil
+	if sigErr == nil {
+		modelTLSMu.Lock()
+		modelTLSCache[cacheKey] = cachedModelTLS{sig: sig, cfg: config}
+		modelTLSMu.Unlock()
+	}
+	return config.Clone(), nil
 }

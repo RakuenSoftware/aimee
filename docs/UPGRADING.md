@@ -38,9 +38,10 @@ Run this once per instance (Server and KB separately, each in its own Compose pr
 
 4. **Verify readiness.** Confirm `GET /v1/ready` returns `"ready": true` on Server (or
    `GET /v1/health` reports `memory_ready: true` on KB).
-5. **Refresh client plugins if you use OpenCode.** Run `aimee install` (or reinstall the updated
-   `aimee` thin client) so `~/.config/opencode/plugins/aimee-worktrees.js` picks up the async v2
-   plugin and mid-turn yield hooks.
+5. **Refresh client plugins if you use OpenCode.** Update your local `aimee` thin client from the
+   `v1.3.0` release and run `AIMEE_CONFIGURE_CLIENT_INTEGRATIONS_ONLY=1 aimee` so
+   `~/.config/opencode/plugins/aimee-worktrees.js` picks up the async v2 plugin (`Bun.spawn`) and
+   mid-turn yield hooks. Restart open OpenCode sessions to reload the plugin.
 
 If you are upgrading from 1.1.x, follow the clean-install path in the
 [1.2.0 release notes](releases/v1.2.0/RELEASE_NOTES.md) instead.

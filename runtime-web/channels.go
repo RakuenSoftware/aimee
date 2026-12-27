@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"io"
 	"net/http"
 	"strconv"
@@ -49,7 +49,14 @@ func (b *channelBroker) unsubscribe(channel string, ch chan string) {
 	subs := b.subscribers[channel]
 	for i, s := range subs {
 		if s == ch {
-			b.subscribers[channel] = append(subs[:i], subs[i+1:]...)
+			copy(subs[i:], subs[i+1:])
+			subs[len(subs)-1] = nil
+			subs = subs[:len(subs)-1]
+			if len(subs) == 0 {
+				delete(b.subscribers, channel)
+			} else {
+				b.subscribers[channel] = subs
+			}
 			break
 		}
 	}
@@ -191,7 +198,7 @@ func (s *server) handleChannelsCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := decodeBoundedJSON(r, &body); err != nil || body.Name == "" {
 		http.Error(w, `{"error":"name required"}`, http.StatusBadRequest)
 		return
 	}
@@ -245,7 +252,7 @@ func (s *server) handleChannelPost(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	var message canonical.Message
-	if err != nil || !canonical.Decode(raw, &body) || !canonical.ValidMessage(body.Message) || !canonical.Decode(body.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
+	if err != nil || !canonical.Decode(raw, &body) || !canonical.DecodeValidMessage(body.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
 		http.Error(w, "canonical user message required", http.StatusBadRequest)
 		return
 	}

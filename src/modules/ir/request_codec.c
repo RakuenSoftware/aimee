@@ -151,9 +151,13 @@ static int tool(const cJSON *json, aimee_tool_t *out, int depth)
       if (count && !(out->children = calloc((size_t)count, sizeof *out->children)))
          return -1;
       out->n_children = count;
-      for (int i = 0; i < out->n_children; i++)
-         if (tool(cJSON_GetArrayItem(children, i), &out->children[i], depth + 1))
+      const cJSON *child = NULL;
+      int ci = 0;
+      cJSON_ArrayForEach(child, children)
+      {
+         if (tool(child, &out->children[ci++], depth + 1))
             return -1;
+      }
    }
    else if (children)
       return -1;
@@ -277,20 +281,26 @@ int aimee_ir_request_parse(const cJSON *json, aimee_request_t *out)
        (result.n_stop &&
         !(result.stop_sequences = calloc((size_t)result.n_stop, sizeof *result.stop_sequences))))
       goto fail;
-   for (int i = 0; i < result.n_messages; i++)
+   int i = 0;
+   const cJSON *m = NULL;
+   cJSON_ArrayForEach(m, messages)
    {
-      const cJSON *m = cJSON_GetArrayItem(messages, i);
       if (FIELDS(m, "role", "blocks", "content_scalar", "_compaction_boundary") ||
-          blocks_shape(get(m, "blocks")) || aimee_ir_message_parse(m, &result.messages[i]))
+          blocks_shape(get(m, "blocks")) || aimee_ir_message_parse(m, &result.messages[i++]))
          goto fail;
    }
-   for (int i = 0; i < result.n_tools; i++)
-      if (tool(cJSON_GetArrayItem(tools, i), &result.tools[i], 0))
-         goto fail;
-   for (int i = 0; i < result.n_stop; i++)
+   i = 0;
+   const cJSON *t = NULL;
+   cJSON_ArrayForEach(t, tools)
    {
-      const cJSON *v = cJSON_GetArrayItem(stops, i);
-      if (!cJSON_IsString(v) || !(result.stop_sequences[i] = strdup(v->valuestring)))
+      if (tool(t, &result.tools[i++], 0))
+         goto fail;
+   }
+   i = 0;
+   const cJSON *v = NULL;
+   cJSON_ArrayForEach(v, stops)
+   {
+      if (!cJSON_IsString(v) || !(result.stop_sequences[i++] = strdup(v->valuestring)))
          goto fail;
    }
    static const char *const choices[] = {"unset", "auto", "none", "any", "tool"};
@@ -382,12 +392,16 @@ int aimee_ir_request_history_replace(aimee_request_t *request, const cJSON *hist
    if (count && !replacement.messages)
       return -1;
    replacement.n_messages = count;
-   for (int i = 0; i < count; i++)
-      if (aimee_ir_message_parse(cJSON_GetArrayItem(history, i), &replacement.messages[i]))
+   int i = 0;
+   const cJSON *item = NULL;
+   cJSON_ArrayForEach(item, history)
+   {
+      if (aimee_ir_message_parse(item, &replacement.messages[i++]))
       {
          aimee_request_free(&replacement);
          return -1;
       }
+   }
    for (int i = 0; i < request->n_messages; i++)
       aimee_message_free(&request->messages[i]);
    free(request->messages);

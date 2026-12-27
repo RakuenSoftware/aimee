@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 )
 
 const maxRosterBytes = 1 << 20
@@ -59,8 +61,11 @@ func rows(m object, key string) []object {
 }
 
 type Store struct {
-	home string
-	mu   sync.Mutex
+	home       string
+	mu         sync.RWMutex
+	cacheMu    sync.RWMutex
+	cachedSig  string
+	cachedRoot object
 }
 
 func NewStore(home string) (*Store, error) {
@@ -228,13 +233,81 @@ func normalizeRoot(root object) (object, error) {
 
 var connectionFields = []string{"provider", "endpoint", "auth_type", "auth_cmd", "backend", "cli_kind", "cli_cmd", "is_server_hosted", "session_reuse"}
 
+func (s *Store) fileSignature() (string, error) {
+	path, err := s.path()
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "missing", nil
+		}
+		return "", err
+	}
+	var ino uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		ino = st.Ino
+	}
+	return fmt.Sprintf("%d:%d:%d", info.ModTime().UnixNano(), info.Size(), ino), nil
+}
+
 // transaction serializes every roster mutation, including other processes using
 // the compatibility snapshot writer. The lock inode is stable across renames.
 func (s *Store) transaction(write bool, fn func(object) (object, error)) (object, error) {
 	return s.transactionBeforeCommit(write, fn, nil)
 }
 
+func (s *Store) loadCached(path string) (object, error) {
+	sig, sigErr := s.fileSignature()
+	if sigErr == nil {
+		s.cacheMu.RLock()
+		if s.cachedRoot != nil && s.cachedSig == sig {
+			root := copyObject(s.cachedRoot)
+			s.cacheMu.RUnlock()
+			return root, nil
+		}
+		s.cacheMu.RUnlock()
+	}
+	root, err := s.load(path)
+	if err != nil {
+		return nil, err
+	}
+	if sigErr == nil {
+		s.cacheMu.Lock()
+		s.cachedSig = sig
+		s.cachedRoot = copyObject(root)
+		s.cacheMu.Unlock()
+	}
+	return root, nil
+}
+
 func (s *Store) transactionBeforeCommit(write bool, fn func(object) (object, error), beforeCommit func() (func(), error)) (object, error) {
+	if !write {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := os.MkdirAll(s.home, 0700); err != nil {
+			return nil, err
+		}
+		lock, err := os.OpenFile(filepath.Join(s.home, ".providers.lock"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
+		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+			return nil, err
+		}
+		defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		path, err := s.path()
+		if err != nil {
+			return nil, err
+		}
+		root, err := s.loadCached(path)
+		if err != nil {
+			return nil, err
+		}
+		return fn(root)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.home, 0700); err != nil {
@@ -258,7 +331,7 @@ func (s *Store) transactionBeforeCommit(write bool, fn func(object) (object, err
 		return nil, err
 	}
 	reply, err := fn(root)
-	if err != nil || !write {
+	if err != nil {
 		return reply, err
 	}
 	for _, model := range rows(root, "models") {
@@ -321,12 +394,18 @@ func (s *Store) transactionBeforeCommit(write bool, fn func(object) (object, err
 		return nil, err
 	}
 	committed = true
-	dir, err := os.Open(s.home)
-	if err != nil {
-		return nil, err
+	if sig, sigErr := s.fileSignature(); sigErr == nil {
+		s.cacheMu.Lock()
+		s.cachedSig = sig
+		s.cachedRoot = copyObject(root)
+		s.cacheMu.Unlock()
+	} else {
+		s.cacheMu.Lock()
+		s.cachedSig = ""
+		s.cachedRoot = nil
+		s.cacheMu.Unlock()
 	}
-	defer dir.Close()
-	if err = dir.Sync(); err != nil {
+	if err = fsx.SyncDir(s.home); err != nil {
 		return nil, err
 	}
 	return reply, nil

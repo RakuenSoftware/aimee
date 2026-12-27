@@ -6,17 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 )
 
 type Metadata struct {
-	mu                       sync.Mutex
+	mu                       sync.RWMutex
 	home                     string
 	loaded                   bool
 	entries                  []object
+	byKey                    map[string]int
+	byModelLower             map[string]int
 	aliases, detect, windows [][]string
 }
 
@@ -139,208 +140,22 @@ func (m *Metadata) load() error {
 			}
 		}
 	}
-	m.entries, m.loaded = entries, true
+	byModelLower := make(map[string]int, len(entries))
+	for i, row := range entries {
+		if number(row, "context_window") > 0 {
+			low := strings.ToLower(str(row, "model"))
+			if _, exists := byModelLower[low]; !exists {
+				byModelLower[low] = i
+			}
+		}
+	}
+	m.entries, m.byKey, m.byModelLower, m.loaded = entries, byKey, byModelLower, true
 	return nil
 }
-func parseMetadata(data []byte) ([]object, error) {
-	if len(data) > 32<<20 {
-		return nil, errors.New("metadata exceeds 32 MiB")
-	}
-	var raw any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, err
-	}
-	out := []object{}
-	if root, ok := raw.(map[string]any); ok {
-		if flat, ok := root["models"].([]any); ok {
-			raw = flat
-		} else {
-			providers := make([]string, 0, len(root))
-			for key := range root {
-				providers = append(providers, key)
-			}
-			sort.Strings(providers)
-			for _, provider := range providers {
-				if vendor, id, ok := strings.Cut(provider, "/"); ok {
-					if entry, ok := root[provider].(map[string]any); ok {
-						v := object{"provider": vendor, "model": id}
-						usable := false
-						for input, output := range map[string]string{"contextWindow": "context_window", "maxTokens": "max_output", "inputCost": "cost_in_per_mtok", "outputCost": "cost_out_per_mtok", "cacheReadCost": "cost_cache_read_per_mtok"} {
-							if value, exists := entry[input]; exists && number(entry, input) >= 0 {
-								v[output] = value
-								usable = usable || number(entry, input) > 0
-							}
-						}
-						flags := 0
-						for field, bit := range map[string]int{"tools": 2, "vision": 4, "pdf": 8} {
-							if boolean(entry, field, false) {
-								flags |= bit
-							}
-						}
-						if usable || flags != 0 {
-							v["flags_mask"] = flags
-							v["deprecated"] = boolean(entry, "deprecated", false)
-							finishCapability(v)
-							out = append(out, v)
-						}
-					}
-					continue
-				}
-				vendor, ok := root[provider].(map[string]any)
-				if !ok {
-					continue
-				}
-				models, ok := vendor["models"].(map[string]any)
-				if !ok {
-					continue
-				}
-				ids := make([]string, 0, len(models))
-				for id := range models {
-					ids = append(ids, id)
-				}
-				sort.Strings(ids)
-				for _, id := range ids {
-					entry, ok := models[id].(map[string]any)
-					if !ok {
-						continue
-					}
-					v := object{"provider": provider, "model": id, "display_name": str(entry, "name"), "open_weights": boolean(entry, "open_weights", false), "deprecated": boolean(entry, "deprecated", false), "knowledge_cutoff": str(entry, "knowledge")}
-					if limits, ok := entry["limit"].(map[string]any); ok {
-						v["context_window"], v["max_output"] = number(limits, "context"), number(limits, "output")
-					}
-					if cost, ok := entry["cost"].(map[string]any); ok {
-						for input, output := range map[string]string{"input": "cost_in_per_mtok", "output": "cost_out_per_mtok", "cache_read": "cost_cache_read_per_mtok"} {
-							if n, exists := cost[input]; exists {
-								v[output] = n
-							}
-						}
-						bands := map[int]object{}
-						for _, tier := range rows(cost, "tiers") {
-							spec, _ := tier["tier"].(map[string]any)
-							size := int(number(spec, "size"))
-							if str(spec, "type") != "context" || size <= 0 || size >= 2147483647 {
-								continue
-							}
-							if _, ok := tier["input"]; !ok {
-								continue
-							}
-							if _, ok := tier["output"]; !ok {
-								continue
-							}
-							bands[size] = object{"above_tokens": size, "in_per_mtok": number(tier, "input"), "out_per_mtok": number(tier, "output"), "cache_read_per_mtok": number(tier, "cache_read")}
-						}
-						sizes := []int{}
-						for size := range bands {
-							sizes = append(sizes, size)
-						}
-						sort.Ints(sizes)
-						outBands := []object{}
-						for _, size := range sizes {
-							outBands = append(outBands, bands[size])
-						}
-						v["price_bands"] = outBands
-					}
-					flags := 32
-					if boolean(entry, "reasoning", false) {
-						flags |= 1
-					}
-					if boolean(entry, "tool_call", false) {
-						flags |= 2
-					}
-					if modalities, ok := entry["modalities"].(map[string]any); ok {
-						if input, ok := modalities["input"].([]any); ok {
-							for _, mod := range input {
-								switch mod {
-								case "image":
-									flags |= 4
-								case "pdf":
-									flags |= 8
-								case "audio":
-									flags |= 16
-								}
-							}
-						}
-					}
-					v["flags_mask"] = flags
-					finishCapability(v)
-					out = append(out, v)
-				}
-			}
-			return out, nil
-		}
-	}
-	flat, ok := raw.([]any)
-	if !ok {
-		return nil, errors.New("metadata must be a models array or provider catalog")
-	}
-	for _, item := range flat {
-		v, ok := item.(map[string]any)
-		if !ok {
-			return nil, errors.New("invalid metadata record")
-		}
-		if str(v, "model") == "" {
-			v["model"] = str(v, "model_id")
-		}
-		if str(v, "provider") == "" {
-			provider, id, ok := strings.Cut(str(v, "id"), "/")
-			if ok {
-				v["provider"], v["model"] = provider, id
-			}
-		}
-		if str(v, "provider") == "" || str(v, "model") == "" {
-			return nil, errors.New("metadata provider and model required")
-		}
-		if _, ok := v["flags_mask"]; !ok {
-			v["flags_mask"] = number(v, "flags")
-		}
-		for _, field := range []string{"open_weights", "deprecated"} {
-			if _, ok := v[field].(bool); !ok {
-				v[field] = number(v, field) != 0
-			}
-		}
-		finishCapability(v)
-		out = append(out, v)
-	}
-	return out, nil
-}
-func flag(name string) int {
-	switch strings.ToLower(name) {
-	case "reasoning":
-		return 1
-	case "tools", "tool":
-		return 2
-	case "vision", "image":
-		return 4
-	case "pdf":
-		return 8
-	case "audio":
-		return 16
-	case "streaming", "stream":
-		return 32
-	case "thinking_adaptive":
-		return 64
-	}
-	return 0
-}
-func finishCapability(v object) {
-	flags := int(number(v, "flags_mask"))
-	names := []string{}
-	for _, name := range []string{"reasoning", "tools", "vision", "pdf", "audio", "streaming", "thinking_adaptive"} {
-		if flags&flag(name) != 0 {
-			names = append(names, name)
-		}
-	}
-	v["flags"], v["capabilities"] = strings.Join(names, ","), strings.Join(names, ",")
-	modalities := "text"
-	if flags&4 != 0 {
-		modalities += ",image"
-	}
-	if flags&16 != 0 {
-		modalities += ",audio"
-	}
-	v["modalities"] = modalities
-}
 func (m *Metadata) contextWindow(id string) int {
+	if idx, ok := m.byModelLower[strings.ToLower(id)]; ok {
+		return int(number(m.entries[idx], "context_window"))
+	}
 	for _, entry := range m.entries {
 		if strings.EqualFold(str(entry, "model"), id) && number(entry, "context_window") > 0 {
 			return int(number(entry, "context_window"))
@@ -365,10 +180,8 @@ func (m *Metadata) lookup(provider, id string) object {
 			provider = m.detectProvider(id)
 		}
 	}
-	for _, entry := range m.entries {
-		if strings.EqualFold(str(entry, "provider"), provider) && strings.EqualFold(str(entry, "model"), id) {
-			return copyObject(entry)
-		}
+	if idx, ok := m.byKey[metadataKey(provider, id)]; ok {
+		return copyObject(m.entries[idx])
 	}
 	for _, entry := range fallbackCapabilities {
 		if metadataKey(str(entry, "provider"), str(entry, "model")) == metadataKey(provider, id) {
@@ -435,35 +248,46 @@ func (m *Metadata) lookup(provider, id string) object {
 	return v
 }
 func (m *Metadata) request(operation string, a object) (object, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if operation == "metadata.refresh" {
+		m.mu.Lock()
 		m.loaded = false
+		err := m.load()
+		count := len(m.entries)
+		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return object{"status": "ok", "count": count, "message": "model metadata refreshed"}, nil
 	}
-	if err := m.load(); err != nil {
-		return nil, err
+	m.mu.RLock()
+	if !m.loaded {
+		m.mu.RUnlock()
+		m.mu.Lock()
+		err := m.load()
+		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		m.mu.RLock()
 	}
+	defer m.mu.RUnlock()
 	switch operation {
 	case "metadata.published", "metadata.override":
 		key := metadataKey(str(a, "provider"), str(a, "model"))
 		var found object
-		for _, entry := range m.entries {
-			if metadataKey(str(entry, "provider"), str(entry, "model")) == key && (operation != "metadata.override" || str(entry, "metadata_source") == "override") {
+		if idx, ok := m.byKey[key]; ok {
+			entry := m.entries[idx]
+			if operation != "metadata.override" || str(entry, "metadata_source") == "override" {
 				found = copyObject(entry)
-				break
 			}
 		}
 		return object{"status": "ok", "model": found}, nil
 	case "metadata.context_window":
 		id := str(a, "model")
-		for _, row := range m.entries {
-			if strings.EqualFold(str(row, "model"), id) && number(row, "context_window") > 0 {
-				return object{"model": object{"context_window": row["context_window"]}}, nil
-			}
+		if idx, ok := m.byModelLower[strings.ToLower(id)]; ok {
+			return object{"model": object{"context_window": m.entries[idx]["context_window"]}}, nil
 		}
 		return object{"model": object{"context_window": m.contextWindow(id)}}, nil
-	case "metadata.refresh":
-		return object{"status": "ok", "count": len(m.entries), "message": "model metadata refreshed"}, nil
 	case "metadata.list":
 		required := flag(str(a, "capability"))
 		if str(a, "capability") != "" && required == 0 {

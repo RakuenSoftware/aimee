@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN = ("config_" + "t", "config_" + "load")
 EXTERNAL_MODULE = "github.com/RakuenSoftware/aimee-module-config"
 FROZEN_EVIDENCE = (
-    Path("benchmarks/fixtures/gemma4-unified/ab-v1"),
-    Path("benchmarks/results/gemma4-unified/ab-v1"),
     Path("benchmarks/hashline/corpus.generated.json"),
 )
 
@@ -58,8 +56,8 @@ def main() -> int:
         failures.append("local Go configuration implementation remains under server-go/modules/config")
 
     native_boundaries = {
-        ROOT / "src" / "cmd_profile.c": ("aimee.yaml", "fopen("),
-        ROOT / "src" / "toolset.c": ("yaml_parse(", '#include "yaml.h"'),
+        ROOT / "src" / "cli" / "cmd_profile.c": ("aimee.yaml", "fopen("),
+        ROOT / "src" / "runtime" / "toolset.c": ("yaml_parse(", '#include "yaml.h"'),
     }
     for path, tokens in native_boundaries.items():
         text = path.read_text(encoding="utf-8")

@@ -1,25 +1,14 @@
 package main
 
 import (
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
-	"errors"
 	"fmt"
 	"log"
-	"math/big"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +28,7 @@ type server struct {
 	accounts              setupAccountSystem
 	identity              webchatIdentityStore
 	authMode              *authModeResolver
+	trustedProxy          *trustedProxyAuth
 	spaCSP                string
 	loginCSP              string
 }
@@ -61,17 +51,34 @@ func run(cfg *config) error {
 		return fmt.Errorf("chat session migrations: %w", err)
 	}
 
+	trustedProxy, err := loadTrustedProxyAuth(cfg)
+	if err != nil {
+		return fmt.Errorf("trusted proxy auth: %w", err)
+	}
+
 	vault := &commandWebchatVault{}
-	// Dashboard logins are LOCAL PAM. The wizard's first login has to work before
-	// any kb exists to ask about OIDC, so PAM is the baseline rather than a
-	// separate credential store; a kb that advertises OIDC takes over afterwards.
+	// Dashboard logins are LOCAL PAM unless a host reverse proxy owns identity.
+	// The wizard's first login has to work before any kb exists to ask about
+	// OIDC, so PAM is the baseline rather than a separate credential store; a kb
+	// that advertises OIDC takes over afterwards.
 	//
 	// Startup no longer fails on an empty roster. First boot legitimately has no
 	// managed account until the entrypoint provisions one, and refusing to start
 	// turned that into a crash loop that took the C plane down with it.
-	identities, err := newPAMAccounts(cfg.pamService, webchatLoginGroup)
-	if err != nil {
-		return fmt.Errorf("webchat PAM identity: %w", err)
+	var (
+		accountSys setupAccountSystem
+		identStore webchatIdentityStore
+	)
+	if trustedProxy != nil {
+		accountSys = disabledIdentityStore{}
+		identStore = disabledIdentityStore{}
+	} else {
+		identities, err := newPAMAccounts(cfg.pamService, webchatLoginGroup)
+		if err != nil {
+			return fmt.Errorf("webchat PAM identity: %w", err)
+		}
+		accountSys = identities
+		identStore = identities
 	}
 	sessions, err := newSignedSessionStore(db, vault, 24*time.Hour)
 	if err != nil {
@@ -86,8 +93,9 @@ func run(cfg *config) error {
 		sessions:          sessions,
 		rl:                rl,
 		authMode:          newAuthModeResolver(),
-		accounts:          identities,
-		identity:          identities,
+		trustedProxy:      trustedProxy,
+		accounts:          accountSys,
+		identity:          identStore,
 		spaCSP:            contentSecurityPolicy(spaHTML),
 		loginCSP:          contentSecurityPolicy([]byte(loginHTML)),
 	}
@@ -98,9 +106,17 @@ func run(cfg *config) error {
 
 	addr := cfg.listenAddr()
 
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
+
 	if !cfg.tlsEnabled() {
 		log.Printf("aimee-runtime-web: http on %s", addr)
-		return http.ListenAndServe(addr, handler)
+		return srv.ListenAndServe()
 	}
 
 	tlsCert, err := ensureTLSCertificate(cfg, vault)
@@ -108,15 +124,9 @@ func run(cfg *config) error {
 		return fmt.Errorf("tls: %w", err)
 	}
 
-	tlsCfg := &tls.Config{
+	srv.TLSConfig = &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
 		MinVersion:   tls.VersionTLS12,
-	}
-
-	srv := &http.Server{
-		Addr:      addr,
-		Handler:   handler,
-		TLSConfig: tlsCfg,
 	}
 
 	log.Printf("aimee-runtime-web: https on %s", addr)
@@ -272,10 +282,6 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	// The wizard's embedder picker. Without this the topology step offers no bundled
 	// model and a new user cannot complete setup in the browser.
 	mux.HandleFunc("/api/embedders", s.requireAuth(s.handleEmbedders))
-	// The wizard's embedder picker. Without this the topology step offers no bundled
-	// model and a new user cannot complete setup in the browser.
-	// The wizard's embedder picker. Without this the topology step offers no bundled
-	// model and a new user cannot complete setup in the browser.
 	mux.HandleFunc("/api/auth/mode", s.handleAuthMode)
 	mux.HandleFunc("/api/setup/account", s.requireAuth(s.handleSetupAccount))
 
@@ -367,6 +373,8 @@ func (s *server) handleDeploymentProfile(w http.ResponseWriter, r *http.Request)
 		"disabled_features": disabled,
 		"upstream_mode":     upstreamMode,
 		"upstream_url":      s.cfg.upstreamURL,
+		"auth_mode":         s.effectiveAuthMode(r.Context()),
+		"trusted_proxy":     s.trustedProxy != nil,
 	})
 }
 
@@ -378,21 +386,6 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
 }
 
-func (s *server) handleStubArray(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, "[]")
-}
-
-func (s *server) handleStubObject(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, "{}")
-}
-
-func (s *server) handleLSPStub(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"errors":0,"warnings":0,"active_servers":0}`)
-}
-
 func openDB(dbPath string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, err
@@ -402,223 +395,14 @@ func openDB(dbPath string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 
 	for _, m := range auth.Migrations {
 		if _, err := db.Exec(m); err != nil {
+			_ = db.Close()
 			return nil, fmt.Errorf("migrate: %w", err)
 		}
 	}
 
 	return db, nil
-}
-
-func ensureTLSCertificate(cfg *config, vault webchatVaultStore) (tls.Certificate, error) {
-	if cfg.keyFile != "" {
-		return tls.Certificate{}, errors.New("TLS private-key files are unsupported; import the key into Vault")
-	}
-	certPath := cfg.certFile
-	if certPath == "" {
-		certPath = filepath.Join(filepath.Dir(cfg.dbPath), "webchat.crt")
-	}
-
-	snap, err := vault.Snapshot()
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	keyPEM := []byte(snap.TLSKey)
-	if len(keyPEM) == 0 {
-		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			return tls.Certificate{}, err
-		}
-		der, err := x509.MarshalECPrivateKey(priv)
-		if err != nil {
-			return tls.Certificate{}, err
-		}
-		keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
-		if err := vault.Seal("tls_key", keyPEM); err != nil {
-			wipeBytes(keyPEM)
-			return tls.Certificate{}, err
-		}
-	}
-	defer wipeBytes(keyPEM)
-	signer, err := parseTLSPrivateKey(keyPEM)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-
-	certPEM, readErr := os.ReadFile(certPath)
-	if readErr == nil {
-		if pair, err := tls.X509KeyPair(certPEM, keyPEM); err == nil && certificateCoversCurrentSANs(certPEM) {
-			return pair, nil
-		}
-	}
-	certPEM, err = generateSelfSignedCert(signer)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	if err := os.MkdirAll(filepath.Dir(certPath), 0o700); err != nil {
-		return tls.Certificate{}, err
-	}
-	if err := os.WriteFile(certPath, certPEM, 0o644); err != nil {
-		return tls.Certificate{}, err
-	}
-	return tls.X509KeyPair(certPEM, keyPEM)
-}
-
-// certificateCoversCurrentSANs detects certificates minted by older runtime-web
-// builds (typically DNS:localhost only). The private key remains sealed in Vault;
-// only the public self-signed certificate is regenerated when the address set no
-// longer covers how this instance can be reached.
-func certificateCoversCurrentSANs(certPEM []byte) bool {
-	block, _ := pem.Decode(certPEM)
-	if block == nil || block.Type != "CERTIFICATE" {
-		return false
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil || time.Now().Before(cert.NotBefore) || time.Now().After(cert.NotAfter) {
-		return false
-	}
-	dnsNames, ipAddrs := requiredCertSANs()
-	for _, name := range dnsNames {
-		if cert.VerifyHostname(name) != nil {
-			return false
-		}
-	}
-	for _, ip := range ipAddrs {
-		if cert.VerifyHostname(ip.String()) != nil {
-			return false
-		}
-	}
-	return true
-}
-
-func wipeBytes(value []byte) {
-	for i := range value {
-		value[i] = 0
-	}
-}
-
-func parseTLSPrivateKey(keyPEM []byte) (crypto.Signer, error) {
-	block, _ := pem.Decode(keyPEM)
-	if block == nil {
-		return nil, errors.New("invalid Vault TLS private key")
-	}
-	if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-		return key, nil
-	}
-	if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-		if signer, ok := key.(crypto.Signer); ok {
-			return signer, nil
-		}
-	}
-	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		return key, nil
-	}
-	return nil, errors.New("unsupported Vault TLS private key")
-}
-
-// certSANs builds the Subject Alternative Names for the auto-generated cert so
-// it can actually be trusted for how the browser reaches webchat. A cert with
-// only DNS:localhost cannot validate for https://<LAN-IP>:8443, which (besides
-// the usual warning) makes browsers refuse to register VSCode's service worker
-// ("An SSL certificate error occurred when fetching the script") so the editor's
-// webviews break. Newly issued certificates retain automatic hostname and
-// interface coverage alongside the declared deployment SANs. Certificate reuse
-// requires only stable declared identities when configured, so a changing
-// container address cannot invalidate an already trusted certificate.
-// AIMEE_TLS_EXTRA_SAN is the public deployment setting and
-// accepts the same comma/space-separated DNS:/IP: syntax as the native server.
-func certSANs() (dnsNames []string, ipAddrs []net.IP) {
-	return certSANsWithDiscovery(true)
-}
-
-func requiredCertSANs() (dnsNames []string, ipAddrs []net.IP) {
-	return certSANsWithDiscovery(false)
-}
-
-func certSANsWithDiscovery(includeDiscovered bool) (dnsNames []string, ipAddrs []net.IP) {
-	dnsSeen := map[string]bool{}
-	ipSeen := map[string]bool{}
-	addDNS := func(n string) {
-		n = strings.TrimSpace(n)
-		if n != "" && !dnsSeen[n] {
-			dnsSeen[n] = true
-			dnsNames = append(dnsNames, n)
-		}
-	}
-	addIP := func(ip net.IP) {
-		if ip != nil && !ipSeen[ip.String()] {
-			ipSeen[ip.String()] = true
-			ipAddrs = append(ipAddrs, ip)
-		}
-	}
-
-	addDNS("localhost")
-	addIP(net.ParseIP("127.0.0.1"))
-	addIP(net.ParseIP("::1"))
-	// Operator overrides for names/IPs not derivable here (e.g. a reverse-proxy
-	// hostname). Keep the webchat-specific variable for compatibility, but honor
-	// the shared deployment setting used by Compose and SmoothNAS first.
-	configured := false
-	for _, envName := range []string{"AIMEE_TLS_EXTRA_SAN", "AIMEE_WEBCHAT_TLS_SANS"} {
-		for _, s := range strings.FieldsFunc(os.Getenv(envName), func(r rune) bool {
-			return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
-		}) {
-			s = strings.TrimSpace(s)
-			if len(s) >= 4 && strings.EqualFold(s[:4], "DNS:") {
-				s = s[4:]
-			} else if len(s) >= 3 && strings.EqualFold(s[:3], "IP:") {
-				s = s[3:]
-			}
-			if s == "" {
-				continue
-			}
-			configured = true
-			if ip := net.ParseIP(s); ip != nil {
-				addIP(ip)
-			} else {
-				addDNS(s)
-			}
-		}
-	}
-	// Preserve automatic coverage when minting a cert. During reuse, declared
-	// stable identities suffice; without declarations retain legacy discovery.
-	if includeDiscovered || !configured {
-		if h, err := os.Hostname(); err == nil {
-			addDNS(h)
-		}
-		if addrs, err := net.InterfaceAddrs(); err == nil {
-			for _, a := range addrs {
-				if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-					addIP(ipnet.IP)
-				}
-			}
-		}
-	}
-	return dnsNames, ipAddrs
-}
-
-func generateSelfSignedCert(priv crypto.Signer) ([]byte, error) {
-	dnsNames, ipAddrs := certSANs()
-
-	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	tmpl := &x509.Certificate{
-		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "aimee-runtime-web"},
-		NotBefore:             time.Now().Add(-time.Minute),
-		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		DNSNames:              dnsNames,
-		IPAddresses:           ipAddrs,
-	}
-
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
-	if err != nil {
-		return nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}), nil
 }

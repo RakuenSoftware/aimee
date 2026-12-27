@@ -93,10 +93,9 @@ static int project_memory_refs(cJSON *p)
       cJSON_Delete(items);
       return 0;
    }
-   int n = cJSON_GetArraySize(refs);
-   for (int i = 0; i < n; i++)
+   const cJSON *r = NULL;
+   cJSON_ArrayForEach(r, refs)
    {
-      cJSON *r = cJSON_GetArrayItem(refs, i);
       cJSON *t = cJSON_GetObjectItemCaseSensitive(r, "type");
       cJSON *idj = cJSON_GetObjectItemCaseSensitive(r, "id");
       int64_t id;
@@ -179,46 +178,47 @@ static cJSON *ensure_surfaced_refs(cJSON *p)
       return NULL;
    cJSON *ids = cJSON_GetObjectItemCaseSensitive(p, "surfaced_ids");
    cJSON *items = cJSON_GetObjectItemCaseSensitive(p, "surfaced_items");
-   int n = cJSON_IsArray(ids) ? cJSON_GetArraySize(ids) : 0;
-   for (int i = 0; i < n; i++)
+   if (cJSON_IsArray(ids))
    {
-      cJSON *e = cJSON_GetArrayItem(ids, i);
-      int64_t id;
-      if (!jo_read_i64_exact(e, &id))
-         return NULL;
-      cJSON *r = cJSON_CreateObject();
-      if (!r)
-         continue;
-      cJSON_AddStringToObject(r, "type", "memory");
-      cJSON_AddItemToObject(r, "id", jo_i64_value_exact(id));
-      if (cJSON_IsArray(items)) /* preserve the legacy point-in-time v */
+      const cJSON *e = NULL;
+      cJSON_ArrayForEach(e, ids)
       {
-         int m = cJSON_GetArraySize(items);
-         for (int j = 0; j < m; j++)
+         int64_t id;
+         if (!jo_read_i64_exact(e, &id))
+            return NULL;
+         cJSON *r = cJSON_CreateObject();
+         if (!r)
+            continue;
+         cJSON_AddStringToObject(r, "type", "memory");
+         cJSON_AddItemToObject(r, "id", jo_i64_value_exact(id));
+         if (cJSON_IsArray(items)) /* preserve the legacy point-in-time v */
          {
-            cJSON *it = cJSON_GetArrayItem(items, j);
-            cJSON *iid = it ? cJSON_GetObjectItemCaseSensitive(it, "id") : NULL;
-            int64_t item_id;
-            if (jo_read_i64_exact(iid, &item_id) && item_id == id)
+            const cJSON *it = NULL;
+            cJSON_ArrayForEach(it, items)
             {
-               cJSON *v = cJSON_GetObjectItemCaseSensitive(it, "v");
-               if (cJSON_IsString(v) && v->valuestring)
-                  cJSON_AddStringToObject(r, "v", v->valuestring);
-               if (module_source_ref_copy(r, it, "source_ref", id) < 0 ||
-                   module_source_ref_copy(r, it, "state_ref", id) < 0)
+               cJSON *iid = cJSON_GetObjectItemCaseSensitive(it, "id");
+               int64_t item_id;
+               if (jo_read_i64_exact(iid, &item_id) && item_id == id)
                {
-                  cJSON_Delete(r);
-                  return NULL;
+                  cJSON *v = cJSON_GetObjectItemCaseSensitive(it, "v");
+                  if (cJSON_IsString(v) && v->valuestring)
+                     cJSON_AddStringToObject(r, "v", v->valuestring);
+                  if (module_source_ref_copy(r, it, "source_ref", id) < 0 ||
+                      module_source_ref_copy(r, it, "state_ref", id) < 0)
+                  {
+                     cJSON_Delete(r);
+                     return NULL;
+                  }
+                  const char *origin = cJSON_GetStringValue(
+                      cJSON_GetObjectItemCaseSensitive(it, "reference_origin"));
+                  if (origin)
+                     cJSON_AddStringToObject(r, "reference_origin", origin);
+                  break;
                }
-               const char *origin =
-                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "reference_origin"));
-               if (origin)
-                  cJSON_AddStringToObject(r, "reference_origin", origin);
-               break;
             }
          }
+         cJSON_AddItemToArray(refs, r);
       }
-      cJSON_AddItemToArray(refs, r);
    }
    return refs;
 }
@@ -498,12 +498,12 @@ int kb_store_demotion_retrieval_event_merge_turn(const char *turn_id, const char
             continue;
          /* dedup: skip memory refs already on the event (idempotency). Only memory-
           * typed entries are compared, so a code ref never falsely matches. */
-         int present = 0, m = cJSON_GetArraySize(refs);
-         for (int j = 0; j < m; j++)
+         int present = 0;
+         const cJSON *r_it = NULL;
+         cJSON_ArrayForEach(r_it, refs)
          {
-            cJSON *r = cJSON_GetArrayItem(refs, j);
-            cJSON *t = cJSON_GetObjectItemCaseSensitive(r, "type");
-            cJSON *idj = cJSON_GetObjectItemCaseSensitive(r, "id");
+            cJSON *t = cJSON_GetObjectItemCaseSensitive(r_it, "type");
+            cJSON *idj = cJSON_GetObjectItemCaseSensitive(r_it, "id");
             int64_t existing_id;
             if (cJSON_IsString(t) && strcmp(t->valuestring, "memory") == 0 &&
                 jo_read_i64_exact(idj, &existing_id) && existing_id == id)
@@ -667,12 +667,12 @@ int kb_store_demotion_retrieval_event_merge_refs_turn(const char *turn_id,
             continue;
          /* dedup by (type, ref) — a typed ref never collides with a memory entry
           * (which has no "ref" field). Idempotent. */
-         int present = 0, m = cJSON_GetArraySize(refs);
-         for (int j = 0; j < m; j++)
+         int present = 0;
+         const cJSON *r_it = NULL;
+         cJSON_ArrayForEach(r_it, refs)
          {
-            cJSON *r = cJSON_GetArrayItem(refs, j);
-            cJSON *t = cJSON_GetObjectItemCaseSensitive(r, "type");
-            cJSON *rf = cJSON_GetObjectItemCaseSensitive(r, "ref");
+            cJSON *t = cJSON_GetObjectItemCaseSensitive(r_it, "type");
+            cJSON *rf = cJSON_GetObjectItemCaseSensitive(r_it, "ref");
             if (cJSON_IsString(t) && strcmp(t->valuestring, type) == 0 && cJSON_IsString(rf) &&
                 strcmp(rf->valuestring, ref) == 0)
             {

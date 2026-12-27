@@ -30,7 +30,8 @@ W=${1:-/tmp/aimee-oidc-idp}
 rm -rf "$W"; mkdir -p "$W"; cd "$W"
 
 step() { printf '\n== %s\n' "$*" >&2; }
-K() { curl -sk --resolve "$IDP_HOST:443:127.0.0.1" "$@"; }
+IDP_IP=127.0.0.1
+K() { curl -sk --resolve "$IDP_HOST:443:$IDP_IP" "$@"; }
 
 step "A local CA and a server certificate for $IDP_HOST"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 2 \
@@ -49,14 +50,18 @@ for attempt in 1 2 3 4 5; do
   echo "docker pull $IMAGE failed (attempt $attempt/5); backing off" >&2
   sleep $((attempt * 10))
 done
-# Keycloak runs as uid 1000 and cannot bind 443 itself, so it listens on 8443 in its
-# own namespace and docker publishes host 443 -> 8443. What has to be true is that kb
-# reaches it on 443; who binds it inside the container is irrelevant.
-docker run -d --name aimee-oidc-idp -p 443:8443 \
+# Keycloak runs as uid 1000. Lowering ip_unprivileged_port_start inside the
+# container's own network namespace lets it bind 443 directly on its bridge IP
+# without competing for host port 443 on shared or pre-provisioned runners.
+docker run -d --name aimee-oidc-idp \
+  --sysctl net.ipv4.ip_unprivileged_port_start=443 \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
-  -e "KC_HOSTNAME=https://$IDP_HOST" -e KC_HTTPS_PORT=8443 \
+  -e "KC_HOSTNAME=https://$IDP_HOST" -e KC_HTTPS_PORT=443 \
   -e KC_HTTPS_CERTIFICATE_FILE=/tls/idp.crt -e KC_HTTPS_CERTIFICATE_KEY_FILE=/tls/idp.key \
   -v "$W:/tls:ro" "$IMAGE" start --optimized=false >/dev/null
+
+IDP_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' aimee-oidc-idp)
+[ -n "$IDP_IP" ] || { echo "oidc-live-idp-up: could not determine container IP" >&2; exit 3; }
 
 ready=0
 for _ in $(seq 1 120); do
@@ -106,3 +111,4 @@ pkce=$(K "${A[@]}" "https://$IDP_HOST/admin/realms/$REALM/clients/$CID" \
 echo "realm=$REALM client=$CLIENT user=$LOGIN_USER pkce=$pkce" >&2
 
 echo "CA_FILE=$W/ca.crt"
+echo "IDP_IP=$IDP_IP"

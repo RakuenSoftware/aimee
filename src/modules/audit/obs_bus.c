@@ -10,6 +10,7 @@
  */
 #define _GNU_SOURCE
 #include "obs_bus_call.h"
+#include "obs_bus_wire.h"
 #include <aimee/audit/obs_bus.h>
 
 #include <dirent.h>
@@ -36,26 +37,10 @@
 #include <errno.h>
 #include "config.h" /* config_default_dir */
 #include "log.h"
-#include "headers/aimee_sha256.h" /* aimee_sha256_raw — obs_bus_key_fingerprint */
 
 #define KIND_AUDIT_ACTION     OBS_BUS_KIND_ACTION
 #define KIND_GUARDRAIL_EVENT  OBS_BUS_KIND_GUARDRAIL
 #define KIND_DURABILITY_EVENT OBS_BUS_KIND_DURABILITY
-
-/* Per-field caps for the wire form. Generous vs the emitter's inputs (args_hash
- * 68, command preview 288, the rest short) so nothing a caller passes is clipped
- * before it reaches the writer, which re-escapes and bounds again. */
-#define AB_ACTOR   128
-#define AB_TOOL    256
-#define AB_HASH    96
-#define AB_COMMAND 512
-#define AB_MODE    64
-#define AB_REASON  128
-#define AB_VERDICT 32
-
-#define AB_DUR_ACTION  128
-#define AB_DUR_SUBJECT 192
-#define AB_DUR_DETAIL  768
 
 typedef enum
 {
@@ -77,11 +62,11 @@ typedef struct durable_pending
    struct durable_pending *next;
 } durable_pending_t;
 
-/* The host admits 64 module endpoints and each runtime permits 16 concurrent
+/* The host admits 128 module endpoints and each runtime permits 16 concurrent
  * calls.  Keep one tracker for every theoretically in-flight fragmented
  * request/reply so exhaustion cannot turn continuation fragments into duplicate
  * audit intents. */
-#define AB_MODULE_FRAGMENT_TRACKERS (64u * 16u)
+#define AB_MODULE_FRAGMENT_TRACKERS (128u * 16u)
 typedef struct
 {
    uint32_t principal_ref;
@@ -107,9 +92,14 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
  * a drop means the consumer is genuinely stuck, not merely busy. */
 #define AB_PUB_MAX 25000
 
-/* Concurrent C->module calls. Sized for the short fixed-contract stages the
- * gateway makes per request plus room for a few long-running ones. */
-#define OBS_BUS_MODULE_CLIENTS 8
+/* Concurrent C->module calls. General RPCs (auth/PKI, DB, memory, providers,
+ * egress, execution-policy) use the general pool; long-running workspace runner
+ * I/O calls (20s long-polls and up to 600s detached exec handoffs on kind 7171)
+ * use a separate pool so reverse-channel polling can never starve control-plane
+ * or data-plane RPCs into deadline_exceeded / HTTP 503 outages. */
+#define OBS_BUS_MODULE_CLIENTS           24
+#define OBS_BUS_RUNNER_IO_CLIENTS        16
+#define OBS_BUS_KIND_WORKSPACE_RUNNER_IO 7171u
 
 /* The guardrail writer's queue.
  *
@@ -123,6 +113,12 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
 #define AB_WRITER_QUEUE 4096
 /* One guardrail payload, as it arrives off the ring. */
 #define AB_GUARDRAIL_MAX 2048
+
+typedef struct
+{
+   uint8_t payload[AB_GUARDRAIL_MAX];
+   uint32_t len;
+} obs_bus_writer_slot_t;
 
 struct obs_bus_module_service
 {
@@ -152,6 +148,10 @@ static struct
    int module_rings_attached; /* how many of module_rings are attached */
    ouro_module_client_pool_t module_pool;
    int module_pool_ready;
+   ouro_client_t runner_io_rings[OBS_BUS_RUNNER_IO_CLIENTS];
+   int runner_io_rings_attached;
+   ouro_module_client_pool_t runner_io_pool;
+   int runner_io_pool_ready;
    pthread_t thread;
    pthread_mutex_t pub_lock;  /* serializes the single producer ring */
    pthread_mutex_t host_lock; /* serializes pump/reap with external admission */
@@ -159,6 +159,7 @@ static struct
    ouro_runtime_policy_t *runtime_policy;
    atomic_int emitting;        /* 1 while accepting emits */
    atomic_int stop;            /* 1 tells the consumer to final-drain */
+   int capture_amod;           /* cached AIMEE_CAPTURE_AMOD=1 opt-in */
    atomic_int consumer_exit;   /* 1 tells it to leave, once the writer is done */
    atomic_int drain_done;      /* set by the consumer when its final drain is complete */
    atomic_int publishers;      /* # producers inside the emit window (see enter_emit) */
@@ -197,12 +198,8 @@ static struct
    pthread_mutex_t writer_lock;
    pthread_cond_t writer_ready; /* work arrived, or finishing */
    pthread_cond_t writer_drained;
-   atomic_int writer_finish; /* 1 tells the writer to exit once the queue empties */
-   struct
-   {
-      uint8_t payload[AB_GUARDRAIL_MAX];
-      uint32_t len;
-   } writer_q[AB_WRITER_QUEUE];
+   atomic_int writer_finish;        /* 1 tells the writer to exit once the queue empties */
+   obs_bus_writer_slot_t *writer_q; /* lazily allocated (8 MB) on first guardrail enqueue */
    unsigned writer_head;
    unsigned writer_count;
    /* 1 between taking an event off the queue and finishing its write. The queue
@@ -236,155 +233,14 @@ static struct
    char capture_fault[24]; /* deterministic unit-test seam; empty in production */
 } sinks;
 
-/* ---------------------------------------------------------- wire form ---- */
-
-static uint32_t put_str(uint8_t *buf, uint32_t off, uint32_t cap, const char *s, uint32_t maxlen)
-{
-   uint32_t l = s ? (uint32_t)strnlen(s, maxlen) : 0;
-   if (off + 4 + l > cap)
-      return 0; /* would overflow the slot; caller treats 0 as "does not fit" */
-   memcpy(buf + off, &l, 4);
-   off += 4;
-   /* Sanitize control bytes as we copy. Some fields (a served MCP tool name, a
-    * caller-supplied session id) are attacker-influenceable identity; a raw
-    * newline or ANSI escape would let a hostile value forge an extra row in the
-    * capture stream or inject terminal escapes into an --audit-replay dump. Every
-    * legitimate field is printable, so mapping bytes < 0x20 and 0x7f to '?' is a
-    * no-op for real data and closes the injection at the one serializer feeding
-    * both the ledger and the capture tap. */
-   for (uint32_t i = 0; i < l; i++)
-   {
-      unsigned char c = (unsigned char)s[i];
-      buf[off + i] = (c < 0x20 || c == 0x7f) ? '?' : c;
-   }
-   return off + l;
-}
-
-/* Read a length-prefixed string into out (NUL-terminated, bounded by outcap).
- * Returns the new offset, or 0 on malformed input. */
-static uint32_t get_str(const uint8_t *buf, uint32_t off, uint32_t len, char *out, uint32_t outcap)
-{
-   uint32_t l;
-   if (off + 4 > len)
-      return 0;
-   memcpy(&l, buf + off, 4);
-   off += 4;
-   if (off + l > len || l >= outcap)
-      return 0;
-   memcpy(out, buf + off, l);
-   out[l] = '\0';
-   return off + l;
-}
-
-static uint32_t serialize_row(uint8_t *buf, uint32_t cap, const char *actor, const char *tool,
-                              const char *args_hash, const char *command, const char *mode,
-                              const char *reason_code, const char *verdict, long long task_id)
-{
-   uint32_t off = 0;
-   if (!(off = put_str(buf, off, cap, actor, AB_ACTOR)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, tool, AB_TOOL)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, args_hash, AB_HASH)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, command, AB_COMMAND)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, mode, AB_MODE)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, reason_code, AB_REASON)))
-      return 0;
-   if (!(off = put_str(buf, off, cap, verdict, AB_VERDICT)))
-      return 0;
-   if (off + 8 > cap)
-      return 0;
-   int64_t t = (int64_t)task_id;
-   memcpy(buf + off, &t, 8);
-   return off + 8;
-}
-
-/* Deserialize a row and write it to the ledger. Returns 1 if written, 0 if the
- * payload was malformed (dropped with a rate-limited warning, never crashes). */
-static int write_row(const uint8_t *buf, uint32_t len)
-{
-   char actor[AB_ACTOR], tool[AB_TOOL], hash[AB_HASH], command[AB_COMMAND];
-   char mode[AB_MODE], reason[AB_REASON], verdict[AB_VERDICT];
-   uint32_t off = 0;
-   if (!(off = get_str(buf, off, len, actor, sizeof actor)) ||
-       !(off = get_str(buf, off, len, tool, sizeof tool)) ||
-       !(off = get_str(buf, off, len, hash, sizeof hash)) ||
-       !(off = get_str(buf, off, len, command, sizeof command)) ||
-       !(off = get_str(buf, off, len, mode, sizeof mode)) ||
-       !(off = get_str(buf, off, len, reason, sizeof reason)) ||
-       !(off = get_str(buf, off, len, verdict, sizeof verdict)) || off + 8 > len)
-   {
-      aimee_log(LOG_WARN, "obs_bus", "dropping malformed audit row (len=%u)", len);
-      return 0;
-   }
-   int64_t task_id;
-   memcpy(&task_id, buf + off, 8);
-   audit_action_log(actor, tool, hash, command, mode, reason, verdict, (long long)task_id);
-   return 1;
-}
-
-/* ---- guardrail-semantic event: wire form of guardrail_event_t ---- */
-
-static uint32_t serialize_guardrail(uint8_t *buf, uint32_t cap, const guardrail_event_t *e)
-{
-   uint32_t off = 0;
-   if (!(off = put_str(buf, off, cap, e->session_id, sizeof e->session_id)) ||
-       !(off = put_str(buf, off, cap, e->tool_name, sizeof e->tool_name)))
-      return 0;
-   const double d[5] = {e->overall_risk, e->action_risk, e->diff_risk, e->drift_risk,
-                        e->antipattern_similarity};
-   if (off + sizeof d > cap)
-      return 0;
-   memcpy(buf + off, d, sizeof d);
-   off += sizeof d;
-   if (!(off = put_str(buf, off, cap, e->recommendation, sizeof e->recommendation)) ||
-       !(off = put_str(buf, off, cap, e->labels, sizeof e->labels)) ||
-       !(off = put_str(buf, off, cap, e->final_action, sizeof e->final_action)) ||
-       !(off = put_str(buf, off, cap, e->explanation, sizeof e->explanation)))
-      return 0;
-   if (off + 4 > cap)
-      return 0;
-   int32_t dry = e->dry_run;
-   memcpy(buf + off, &dry, 4);
-   return off + 4;
-}
-
 /* Deserialize a guardrail event and hand it to the daemon-owned sink. The
  * shared bus has no DB1 dependency: aimee-server installs that adapter, while
  * aimee-kb never subscribes to this kind. Returns 1 if written. */
 static int write_guardrail(const uint8_t *p, uint32_t len)
 {
    guardrail_event_t e;
-   memset(&e, 0, sizeof e);
-   uint32_t off = 0;
-   if (!(off = get_str(p, off, len, e.session_id, sizeof e.session_id)) ||
-       !(off = get_str(p, off, len, e.tool_name, sizeof e.tool_name)) || off + 5 * 8 > len)
-   {
-      aimee_log(LOG_WARN, "obs_bus", "dropping malformed guardrail event (len=%u)", len);
+   if (!obs_bus_wire_deserialize_guardrail(p, len, &e))
       return 0;
-   }
-   double d[5];
-   memcpy(d, p + off, sizeof d);
-   off += sizeof d;
-   e.overall_risk = d[0];
-   e.action_risk = d[1];
-   e.diff_risk = d[2];
-   e.drift_risk = d[3];
-   e.antipattern_similarity = d[4];
-   if (!(off = get_str(p, off, len, e.recommendation, sizeof e.recommendation)) ||
-       !(off = get_str(p, off, len, e.labels, sizeof e.labels)) ||
-       !(off = get_str(p, off, len, e.final_action, sizeof e.final_action)) ||
-       !(off = get_str(p, off, len, e.explanation, sizeof e.explanation)) || off + 4 > len)
-   {
-      aimee_log(LOG_WARN, "obs_bus", "dropping malformed guardrail event (len=%u)", len);
-      return 0;
-   }
-   int32_t dry;
-   memcpy(&dry, p + off, 4);
-   e.dry_run = dry;
    if (!sinks.guardrail || sinks.guardrail(&e, sinks.guardrail_ctx) != 0)
    {
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
@@ -394,18 +250,6 @@ static int write_guardrail(const uint8_t *p, uint32_t len)
 }
 
 /* ---- generic WORM durability event ------------------------------------- */
-
-static uint32_t serialize_durable(uint8_t *buf, uint32_t cap, const char *action,
-                                  const char *subject, const char *verdict, const char *detail)
-{
-   uint32_t off = 0;
-   if (!(off = put_str(buf, off, cap, action, AB_DUR_ACTION)) ||
-       !(off = put_str(buf, off, cap, subject, AB_DUR_SUBJECT)) ||
-       !(off = put_str(buf, off, cap, verdict, AB_VERDICT)) ||
-       !(off = put_str(buf, off, cap, detail, AB_DUR_DETAIL)))
-      return 0;
-   return off;
-}
 
 static int persist_durable(const char *action, const char *subject, const char *verdict,
                            const char *detail)
@@ -516,10 +360,10 @@ static int write_durable(const uint8_t *p, uint32_t len)
 {
    char action[AB_DUR_ACTION], subject[AB_DUR_SUBJECT], verdict[AB_VERDICT], detail[AB_DUR_DETAIL];
    uint32_t off = 0;
-   if (!(off = get_str(p, off, len, action, sizeof action)) ||
-       !(off = get_str(p, off, len, subject, sizeof subject)) ||
-       !(off = get_str(p, off, len, verdict, sizeof verdict)) ||
-       !(off = get_str(p, off, len, detail, sizeof detail)))
+   if (!(off = obs_bus_wire_get_str(p, off, len, action, sizeof action)) ||
+       !(off = obs_bus_wire_get_str(p, off, len, subject, sizeof subject)) ||
+       !(off = obs_bus_wire_get_str(p, off, len, verdict, sizeof verdict)) ||
+       !(off = obs_bus_wire_get_str(p, off, len, detail, sizeof detail)))
    {
       aimee_log(LOG_WARN, "obs_bus", "dropping malformed durability event (len=%u)", len);
       return 0;
@@ -547,6 +391,16 @@ static int guardrail_enqueue(const uint8_t *payload, uint32_t len)
       pthread_mutex_unlock(&g.writer_lock);
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
       return 0;
+   }
+   if (!g.writer_q)
+   {
+      g.writer_q = calloc(AB_WRITER_QUEUE, sizeof(*g.writer_q));
+      if (!g.writer_q)
+      {
+         pthread_mutex_unlock(&g.writer_lock);
+         atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
+         return 0;
+      }
    }
    unsigned slot = (g.writer_head + g.writer_count) % AB_WRITER_QUEUE;
    memcpy(g.writer_q[slot].payload, payload, len);
@@ -653,6 +507,8 @@ static void guardrail_writer_finish(void)
    pthread_cond_broadcast(&g.writer_ready);
    pthread_mutex_unlock(&g.writer_lock);
    pthread_join(g.writer, NULL);
+   free(g.writer_q);
+   g.writer_q = NULL;
 }
 
 /* ---------------------------------------------------------- consumer ----- */
@@ -679,7 +535,7 @@ static uint32_t drain(void)
       {
          /* The audit sink stays here: audit_action_log writes the WORM ledger,
           * a file, and makes no module call, so it cannot wait on this thread. */
-         wrote = write_row(ev.payload, ev.payload_len);
+         wrote = obs_bus_wire_write_row(ev.payload, ev.payload_len);
          if (wrote)
          {
             atomic_fetch_add_explicit(&g.written, 1, memory_order_relaxed);
@@ -968,6 +824,8 @@ static void *consumer_main(void *arg)
       ouro_client_heartbeat(&g.consumer, now);
       for (int i = 0; i < g.module_rings_attached; ++i)
          ouro_client_heartbeat(&g.module_rings[i], now);
+      for (int i = 0; i < g.runner_io_rings_attached; ++i)
+         ouro_client_heartbeat(&g.runner_io_rings[i], now);
       pthread_mutex_lock(&g.host_lock);
       if (g.runtime)
          (void)ouro_runtime_maintain(g.runtime, now);
@@ -1059,16 +917,25 @@ static void *consumer_main(void *arg)
 
 /* ------------------------------------------------------ attach helper ---- */
 
+static void destroy_client_pool(ouro_client_t *rings, int *attached,
+                                ouro_module_client_pool_t *pool, int *ready)
+{
+   if (*ready)
+   {
+      ouro_module_client_pool_destroy(pool);
+      *ready = 0;
+   }
+   for (int i = 0; i < *attached; ++i)
+      ouro_client_detach(&rings[i]);
+   *attached = 0;
+}
+
 static void module_clients_destroy(void)
 {
-   if (g.module_pool_ready)
-   {
-      ouro_module_client_pool_destroy(&g.module_pool);
-      g.module_pool_ready = 0;
-   }
-   for (int i = 0; i < g.module_rings_attached; ++i)
-      ouro_client_detach(&g.module_rings[i]);
-   g.module_rings_attached = 0;
+   destroy_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                       &g.runner_io_pool_ready);
+   destroy_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                       &g.module_pool_ready);
 }
 
 /* Attach one in-process client to this daemon's host. The ring does the
@@ -1082,6 +949,25 @@ static int attach_mode(ouro_client_t *c, int owned)
 static int attach(ouro_client_t *client)
 {
    return attach_mode(client, 0);
+}
+
+static int attach_client_pool(ouro_client_t *rings, int *attached, ouro_module_client_pool_t *pool,
+                              int *ready, int count)
+{
+   ouro_client_t *ptrs[64];
+   if (count <= 0 || count > 64)
+      return 0;
+   for (int i = 0; i < count; ++i)
+   {
+      if (attach(&rings[i]) != 0)
+         return 0;
+      ptrs[i] = &rings[i];
+      *attached = i + 1;
+   }
+   if (ouro_module_client_pool_init(pool, ptrs, (size_t)count) != 0)
+      return 0;
+   *ready = 1;
+   return 1;
 }
 
 static int service_stopped(void *context)
@@ -1202,10 +1088,10 @@ static int start_locked(void)
 
    ouro_host_config_t cfg;
    memset(&cfg, 0, sizeof cfg);
-   cfg.max_slots = 64;   /* three internal clients plus separately shipped modules */
+   cfg.max_slots = 128;  /* internal pools + producer/consumer + separately shipped modules */
    cfg.slot_size = 2048; /* an audit row (7 short strings + an int) fits inline */
    cfg.inline_budget = 1900;
-   cfg.queue_capacity = 1024; /* absorb bursts between drain ticks */
+   cfg.queue_capacity = 256; /* 1 MiB/qpair (down from 4 MiB); absorbs bursts cleanly */
    cfg.arena_size = 256 * 1024;
 
    if (ouro_host_create(&g.host, &cfg, NULL, NULL) != OURO_HOST_OK)
@@ -1229,25 +1115,11 @@ static int start_locked(void)
       return -1;
    }
    ouro_host_set_loss_sink(&g.host, obs_bus_record_loss, NULL);
-   /* The ring's module client pool checks a client out per call and bounds the
-    * wait for one by the call's own deadline. */
-   int module_clients_ready = 1;
-   ouro_client_t *module_rings[OBS_BUS_MODULE_CLIENTS];
-   for (int i = 0; i < OBS_BUS_MODULE_CLIENTS && module_clients_ready; ++i)
-   {
-      if (attach(&g.module_rings[i]) != 0)
-         module_clients_ready = 0;
-      else
-      {
-         module_rings[i] = &g.module_rings[i];
-         g.module_rings_attached = i + 1;
-      }
-   }
-   if (module_clients_ready &&
-       ouro_module_client_pool_init(&g.module_pool, module_rings, OBS_BUS_MODULE_CLIENTS) == 0)
-      g.module_pool_ready = 1;
-   else
-      module_clients_ready = 0;
+   int module_clients_ready =
+       attach_client_pool(g.module_rings, &g.module_rings_attached, &g.module_pool,
+                          &g.module_pool_ready, OBS_BUS_MODULE_CLIENTS) &&
+       attach_client_pool(g.runner_io_rings, &g.runner_io_rings_attached, &g.runner_io_pool,
+                          &g.runner_io_pool_ready, OBS_BUS_RUNNER_IO_CLIENTS);
    if (attach(&g.producer) != 0 || attach(&g.consumer) != 0 || !module_clients_ready)
    {
       aimee_log(LOG_ERROR, "obs_bus", "audit bus client attach failed");
@@ -1271,6 +1143,8 @@ static int start_locked(void)
    pthread_mutex_init(&g.writer_lock, NULL);
    pthread_cond_init(&g.writer_ready, NULL);
    pthread_cond_init(&g.writer_drained, NULL);
+   const char *amod_opt = getenv("AIMEE_CAPTURE_AMOD");
+   g.capture_amod = (amod_opt && strcmp(amod_opt, "1") == 0) ? 1 : 0;
    capture_open();
    ouro_host_set_tap(&g.host, governance_tap, NULL);
 
@@ -1549,13 +1423,34 @@ static int sampled_event_selected(uint32_t kind, uint32_t parts_per_million, uin
 
 static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
 {
-   for (size_t i = 0; i < sizeof LEDGER_EVENT_KINDS / sizeof LEDGER_EVENT_KINDS[0]; ++i)
-      if (LEDGER_EVENT_KINDS[i].kind == kind)
-         return LEDGER_EVENT_KINDS[i].name;
-   for (size_t i = 0; i < sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0]; ++i)
-      if (SAMPLED_EVENT_KINDS[i].kind == kind &&
-          sampled_event_selected(kind, SAMPLED_EVENT_KINDS[i].parts_per_million, call_seed))
-         return SAMPLED_EVENT_KINDS[i].name;
+   size_t lo = 0;
+   size_t hi = sizeof LEDGER_EVENT_KINDS / sizeof LEDGER_EVENT_KINDS[0];
+   while (lo < hi)
+   {
+      size_t mid = lo + (hi - lo) / 2;
+      if (LEDGER_EVENT_KINDS[mid].kind == kind)
+         return LEDGER_EVENT_KINDS[mid].name;
+      if (LEDGER_EVENT_KINDS[mid].kind < kind)
+         lo = mid + 1;
+      else
+         hi = mid;
+   }
+   lo = 0;
+   hi = sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0];
+   while (lo < hi)
+   {
+      size_t mid = lo + (hi - lo) / 2;
+      if (SAMPLED_EVENT_KINDS[mid].kind == kind)
+      {
+         if (sampled_event_selected(kind, SAMPLED_EVENT_KINDS[mid].parts_per_million, call_seed))
+            return SAMPLED_EVENT_KINDS[mid].name;
+         return NULL;
+      }
+      if (SAMPLED_EVENT_KINDS[mid].kind < kind)
+         lo = mid + 1;
+      else
+         hi = mid;
+   }
    return NULL;
 }
 
@@ -1565,14 +1460,22 @@ static int capture_skip_bulk_amod(uint32_t kind)
     * 256 MiB capture file within minutes while audit_replay only replays action
     * records. Keep LEDGER_EVENT_KINDS and audit/guardrail frames in capture by
     * default; operators can opt into bulk AMOD capture via AIMEE_CAPTURE_AMOD=1. */
-   const char *opt = getenv("AIMEE_CAPTURE_AMOD");
-   if (opt && strcmp(opt, "1") == 0)
+   if (g.capture_amod)
       return 0;
    if (kind == 50177u) /* aims-db storage module */
       return 1;
-   for (size_t i = 0; i < sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0]; ++i)
-      if (SAMPLED_EVENT_KINDS[i].kind == kind)
+   size_t lo = 0;
+   size_t hi = sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0];
+   while (lo < hi)
+   {
+      size_t mid = lo + (hi - lo) / 2;
+      if (SAMPLED_EVENT_KINDS[mid].kind == kind)
          return 1;
+      if (SAMPLED_EVENT_KINDS[mid].kind < kind)
+         lo = mid + 1;
+      else
+         hi = mid;
+   }
    return 0;
 }
 
@@ -1756,7 +1659,9 @@ module_call_logged(uint32_t event_kind, uint32_t stage_id, uint64_t trace_id, ui
    ouro_module_call_result_t result;
    pthread_cleanup_push(module_caller_cleanup, NULL);
    module_cancel_context_t state = {.external = cancelled, .context = cancel_context};
-   result = aimee_obs_module_pool_call(&g.module_pool, event_kind, stage_id, trace_id, deadline_ns,
+   ouro_module_client_pool_t *pool =
+       (event_kind == OBS_BUS_KIND_WORKSPACE_RUNNER_IO) ? &g.runner_io_pool : &g.module_pool;
+   result = aimee_obs_module_pool_call(pool, event_kind, stage_id, trace_id, deadline_ns,
                                        request_body, request_len, response_body, response_capacity,
                                        response_len, module_call_cancelled, &state);
    pthread_cleanup_pop(1);
@@ -2151,23 +2056,24 @@ static void leave_emit(void)
 static void publish(uint32_t kind, const uint8_t *buf, uint32_t len)
 {
    const struct timespec backoff = {.tv_sec = 0, .tv_nsec = 200 * 1000}; /* 200 us */
-   pthread_mutex_lock(&g.pub_lock);
    ouro_client_result_t rc = OURO_CLIENT_OK;
    int ok = 0;
    for (int attempt = 0; attempt < AB_PUB_MAX; attempt++)
    {
+      pthread_mutex_lock(&g.pub_lock);
       rc = ouro_client_publish(&g.producer, kind, buf, len);
       if (rc == OURO_CLIENT_OK)
       {
          ok = 1;
          atomic_fetch_add_explicit(&g.enqueued, 1, memory_order_relaxed);
+         pthread_mutex_unlock(&g.pub_lock);
          break;
       }
+      pthread_mutex_unlock(&g.pub_lock);
       if (rc != OURO_CLIENT_WOULD_BLOCK)
          break;
       nanosleep(&backoff, NULL);
    }
-   pthread_mutex_unlock(&g.pub_lock);
 
    if (!ok)
    {
@@ -2187,8 +2093,8 @@ void obs_bus_emit(const char *actor, const char *tool, const char *args_hash, co
    }
 
    uint8_t buf[2048];
-   uint32_t len = serialize_row(buf, sizeof buf, actor, tool, args_hash, command, mode, reason_code,
-                                verdict, task_id);
+   uint32_t len = obs_bus_wire_serialize_row(buf, sizeof buf, actor, tool, args_hash, command, mode,
+                                             reason_code, verdict, task_id);
    if (len == 0)
    {
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
@@ -2215,7 +2121,7 @@ void obs_bus_emit_guardrail(const guardrail_event_t *e)
    }
 
    uint8_t buf[2048];
-   uint32_t len = serialize_guardrail(buf, sizeof buf, e);
+   uint32_t len = obs_bus_wire_serialize_guardrail(buf, sizeof buf, e);
    if (len == 0)
    {
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
@@ -2241,7 +2147,7 @@ void obs_bus_emit_durable_event(const char *action, const char *subject, const c
       return;
    }
    uint8_t buf[2048];
-   uint32_t len = serialize_durable(buf, sizeof buf, action, subject, verdict, detail);
+   uint32_t len = obs_bus_wire_serialize_durable(buf, sizeof buf, action, subject, verdict, detail);
    if (len == 0)
    {
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
@@ -2349,6 +2255,8 @@ void obs_bus_stop(void)
     * each sit out its own deadline. */
    if (g.module_pool_ready)
       ouro_module_client_pool_stop(&g.module_pool);
+   if (g.runner_io_pool_ready)
+      ouro_module_client_pool_stop(&g.runner_io_pool);
    while (atomic_load(&g.module_callers) > 0)
       nanosleep(&nap, NULL);
 
@@ -2439,32 +2347,4 @@ uint64_t obs_bus_dropped(void)
 uint64_t obs_bus_written(void)
 {
    return atomic_load_explicit(&g.written, memory_order_relaxed);
-}
-
-void obs_bus_key_fingerprint(const char *kind, const char *key, char *out, size_t out_len)
-{
-   if (!out || out_len == 0)
-      return;
-   out[0] = '\0';
-   if (out_len < 16)
-      return;
-   char buf[1200];
-   int n = snprintf(buf, sizeof buf, "%s\x1f%s", kind ? kind : "", key ? key : "");
-   size_t len = (n < 0) ? 0 : ((size_t)n < sizeof buf ? (size_t)n : sizeof buf);
-   unsigned char dig[32];
-   if (aimee_sha256_raw(buf, len, dig) != 0)
-   {
-      snprintf(out, out_len, "mk:?");
-      return;
-   }
-   static const char hx[] = "0123456789abcdef";
-   out[0] = 'm';
-   out[1] = 'k';
-   out[2] = ':';
-   for (int i = 0; i < 6; i++)
-   {
-      out[3 + i * 2] = hx[(dig[i] >> 4) & 0xf];
-      out[3 + i * 2 + 1] = hx[dig[i] & 0xf];
-   }
-   out[15] = '\0';
 }

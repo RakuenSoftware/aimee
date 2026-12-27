@@ -176,40 +176,6 @@ SERVER_DASHBOARD_FALLBACK char *api_plans(void)
    return json ? json : strdup("[]");
 }
 
-SERVER_DASHBOARD_FALLBACK char *api_dashboard_maintenance(void)
-{
-   cJSON *args = cJSON_CreateObject(), *response = NULL;
-   cJSON_AddStringToObject(args, "operation", "maintenance-dashboard");
-   int rc = aimee_module_commands_dispatch_internal_caller("memory.runtime", args, &response);
-   cJSON_Delete(args);
-   if (rc <= 0 || !cJSON_IsObject(response))
-   {
-      cJSON_Delete(response);
-      return NULL;
-   }
-   char *json = cJSON_PrintUnformatted(response);
-   cJSON_Delete(response);
-   return json;
-}
-
-SERVER_DASHBOARD_FALLBACK char *api_dashboard_identity(void)
-{
-   cJSON *obj = cJSON_CreateObject();
-   if (!obj)
-      return strdup("{}");
-   cJSON_AddItemToObject(obj, "charter", identity_charter_json());
-   cJSON_AddItemToObject(obj, "local_operator", identity_local_operator_json());
-   cJSON_AddItemToObject(obj, "working_profile", identity_working_profile_json());
-   char *json = cJSON_PrintUnformatted(obj);
-   cJSON_Delete(obj);
-   return json ? json : strdup("{}");
-}
-
-SERVER_DASHBOARD_FALLBACK char *api_dashboard_onboard(void)
-{
-   return strdup("{\"error\":\"onboard report is not available from the server-hosted webchat\"}");
-}
-
 SERVER_DASHBOARD_FALLBACK char *api_doctor(void)
 {
    return strdup("{\"error\":\"doctor report is not available from the server-hosted webchat\"}");

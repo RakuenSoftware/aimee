@@ -1,4 +1,5 @@
 #include "management_status_provision.h"
+#include "lib/hex_codec.h"
 
 #include "db_postgres.h"
 
@@ -123,8 +124,7 @@ int kb_store_management_status_provision_bootstrap_id(const char *custody_key_id
       memset(digest, 0, sizeof(digest));
       return -1;
    }
-   for (size_t i = 0; i < sizeof(digest); ++i)
-      (void)snprintf(out + i * 2, 3, "%02x", digest[i]);
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    memset(digest, 0, sizeof(digest));
    return 0;
 }

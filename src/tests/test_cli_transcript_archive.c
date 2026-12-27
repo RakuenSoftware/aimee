@@ -1,5 +1,5 @@
 /* The actual hook exporter must not silently clip or repair external sources. */
-#include "../cli_session_start.c"
+#include "../cli/cli_session_start.c"
 #include <assert.h>
 #include <fcntl.h>
 #include "platform_test_util.h"

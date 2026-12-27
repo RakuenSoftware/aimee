@@ -19,6 +19,7 @@ typedef struct
    int guarded, refuse, acquired, release_count, write_status, delay_acquire;
    size_t received;
    int binary_response, chunked_response, binary_request;
+   int truncated_chunked, truncated_fixed;
    const char *nested_url;
    const char *expected_headers;
    const char *expected_content_type, *expected_auth;
@@ -82,7 +83,22 @@ static void *serve(void *opaque)
       assert(!p->guarded || atomic_load(&p->released));
       const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
       size_t response_length = strlen(response);
-      if (p->binary_response)
+      if (p->truncated_chunked)
+      {
+         static const char cut_chunked[] =
+             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+             "5\r\nhel";
+         response = cut_chunked;
+         response_length = sizeof(cut_chunked) - 1;
+      }
+      else if (p->truncated_fixed)
+      {
+         static const char cut_fixed[] =
+             "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhel";
+         response = cut_fixed;
+         response_length = sizeof(cut_fixed) - 1;
+      }
+      else if (p->binary_response)
       {
          static const char fixed[] =
              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n{}\0{}";
@@ -288,6 +304,17 @@ int main(void)
                           "User-Agent: first\nuser-agent: second") < 0);
    assert(!response);
    finish(&duplicate);
+   /* Truncated chunked or Content-Length streams must report -1, never 200. */
+   for (int kind = 0; kind < 2; kind++)
+   {
+      peer_t cut = {.truncated_chunked = kind == 0, .truncated_fixed = kind == 1};
+      start(&cut);
+      size_t received = 0;
+      int rc = agent_http_post_stream_bytes(cut.url, NULL, "{}", 2, consume, &received, 3000, NULL);
+      assert(rc == -1);
+      assert(received == 3);
+      finish(&cut);
+   }
    agent_http_cleanup();
    puts("http_send_guard: buffered/streaming refusal, release-before-response and nested calls "
         "pass");

@@ -17,6 +17,7 @@ Environment=AIMEE_HOME=/var/lib/aimee
 Environment=AIMEE_WEB_BIND=127.0.0.1:8444
 Environment=AIMEE_WEB_NO_TLS=1
 Environment=AIMEE_WEB_BASE_PATH=/aimee-app
+Environment=AIMEE_MEMORY_PROVISION=on
 Environment=MALLOC_ARENA_MAX=2
 EnvironmentFile=-/etc/default/aimee-embedded
 ExecStart=/usr/local/bin/aimee-embedded-entrypoint

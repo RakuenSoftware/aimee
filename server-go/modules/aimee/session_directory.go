@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peer"
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 )
 
 // SessionDirectory resolves ownership through the aimee session family on the

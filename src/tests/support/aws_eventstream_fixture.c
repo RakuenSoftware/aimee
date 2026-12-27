@@ -1,6 +1,6 @@
 #include "tests/support/aws_eventstream_fixture.h"
 
-#include "modules/aws/aws_eventstream.h"
+#include "modules/providers/aws/aws_eventstream.h"
 
 #include <stdlib.h>
 #include <string.h>

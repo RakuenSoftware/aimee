@@ -350,6 +350,22 @@ cJSON *config_client_value_copy(const char *key)
    return copy;
 }
 
+cJSON *config_client_indexed_value_copy(const char *key, int index)
+{
+   if (!key || index < 0)
+      return NULL;
+   pthread_mutex_lock(&g_config_client_lock);
+   cJSON *copy = NULL;
+   if (config_client_ensure_locked() == 0)
+   {
+      cJSON *value = config_client_indexed_locked(key, index, NULL);
+      if (value)
+         copy = cJSON_Duplicate(value, 1);
+   }
+   pthread_mutex_unlock(&g_config_client_lock);
+   return copy;
+}
+
 cJSON *config_client_snapshot_copy(void)
 {
    pthread_mutex_lock(&g_config_client_lock);

@@ -21,25 +21,38 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiGet<T = unknown>(path: string): Promise<T> {
-  const r = await fetch(`/api${path}`, { credentials: 'same-origin' });
+export { isAbortError, type ApiRequestOptions } from '../api/client';
+
+export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortSignal }): Promise<T> {
+  const init: RequestInit = { credentials: 'same-origin' };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(`/api${path}`, init);
   if (!r.ok) throw new ApiError(r.status);
   return r.json() as Promise<T>;
 }
 
-export async function apiGetText(path: string): Promise<string> {
-  const r = await fetch(`/api${path}`, { credentials: 'same-origin' });
+export async function apiGetText(path: string, opts?: { signal?: AbortSignal }): Promise<string> {
+  const init: RequestInit = { credentials: 'same-origin' };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(`/api${path}`, init);
   if (!r.ok) throw new ApiError(r.status);
   return r.text();
 }
 
-export async function apiSend<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`/api${path}`, {
+export async function apiSend<T = unknown>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts?: { signal?: AbortSignal },
+): Promise<T> {
+  const init: RequestInit = {
     method,
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  if (opts?.signal) init.signal = opts.signal;
+  const r = await fetch(`/api${path}`, init);
   if (!r.ok) throw new ApiError(r.status);
   return r.json() as Promise<T>;
 }

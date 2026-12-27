@@ -745,7 +745,6 @@ static const struct
     {"evidence.trace_retrieval_event", kb_handle_evidence_trace_retrieval_event},
     {"evidence.provenance_retrieval_event", kb_handle_evidence_provenance},
     {"evidence.fidelity_retrieval_event", kb_handle_evidence_fidelity},
-    {"css.signals", kb_handle_css_signals},
     {"artifacts.list_proposed", kb_handle_artifacts_list_proposed},
     {"artifacts.set_state", kb_handle_artifacts_set_state},
     {"roadmap.create_from_decomposition", kb_handle_roadmap_create_from_decomposition},

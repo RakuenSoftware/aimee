@@ -143,8 +143,9 @@ char *verify_resolve_conflicts(const char *project_root)
                   if (nl2)
                      *nl2 = '\0';
                   snprintf(head_ref, sizeof(head_ref), "%s", fline + 8);
-                  while (head_ref[0] && isspace((unsigned char)head_ref[strlen(head_ref) - 1]))
-                     head_ref[strlen(head_ref) - 1] = '\0';
+                  size_t hlen = strlen(head_ref);
+                  while (hlen > 0 && isspace((unsigned char)head_ref[hlen - 1]))
+                     head_ref[--hlen] = '\0';
                }
                else if (strncmp(fline, "=======", 7) == 0)
                {
@@ -158,8 +159,9 @@ char *verify_resolve_conflicts(const char *project_root)
                   if (nl2)
                      *nl2 = '\0';
                   snprintf(base_ref, sizeof(base_ref), "%s", fline + 8);
-                  while (base_ref[0] && isspace((unsigned char)base_ref[strlen(base_ref) - 1]))
-                     base_ref[strlen(base_ref) - 1] = '\0';
+                  size_t blen = strlen(base_ref);
+                  while (blen > 0 && isspace((unsigned char)base_ref[blen - 1]))
+                     base_ref[--blen] = '\0';
 
                   /* Context logs */
                   if (head_ref[0])

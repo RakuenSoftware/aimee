@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 )
 
 // Curated, safe-to-toggle aimee runtime settings exposed in the webchat Settings
@@ -67,15 +68,6 @@ func (s *server) personaNames(ctx context.Context) ([]string, bool) {
 	return names, true
 }
 
-func containsString(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 func settingAllowed(key string) bool {
 	for _, f := range settingsAllow {
 		if f.Key == key {
@@ -100,18 +92,22 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			settingField
 			Value interface{} `json:"value"`
 		}
+		// Fetch the full config snapshot in a single GET /v1/config instead of
+		// issuing an N+1 loop of sequential POST /v1/config/get calls.
+		var cfg map[string]interface{}
+		if st, data, err := s.v1Request(ctx, http.MethodGet, "/v1/config", nil); err == nil && st == http.StatusOK {
+			var d struct {
+				Config map[string]interface{} `json:"config"`
+			}
+			if json.Unmarshal(data, &d) == nil {
+				cfg = d.Config
+			}
+		}
 		out := make([]outField, 0, len(settingsAllow))
 		for _, f := range settingsAllow {
-			body, _ := json.Marshal(map[string]string{"key": f.Key})
-			st, data, err := s.v1Request(ctx, http.MethodPost, "/v1/config/get", body)
 			var val interface{}
-			if err == nil && st == http.StatusOK {
-				var d struct {
-					Value interface{} `json:"value"`
-				}
-				if json.Unmarshal(data, &d) == nil {
-					val = d.Value
-				}
+			if cfg != nil {
+				val = cfg[f.Key]
 			}
 			if f.Key == "default_persona" {
 				f.Options, _ = s.personaNames(ctx)
@@ -119,7 +115,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				// persona list is a fallback or has since dropped it — otherwise
 				// the dropdown would render an invalid selection or silently
 				// overwrite it on the next save.
-				if cur, ok := val.(string); ok && cur != "" && !containsString(f.Options, cur) {
+				if cur, ok := val.(string); ok && cur != "" && !slices.Contains(f.Options, cur) {
 					f.Options = append([]string{cur}, f.Options...)
 				}
 			}
@@ -132,7 +128,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			Key   string      `json:"key"`
 			Value interface{} `json:"value"`
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Key == "" {
+		if decodeBoundedJSON(r, &req) != nil || req.Key == "" {
 			writeJSONError(w, http.StatusBadRequest, "key required")
 			return
 		}
@@ -147,7 +143,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		// fallback, rather than blocking a legitimate change on a transient outage.
 		if req.Key == "default_persona" {
 			name, _ := req.Value.(string)
-			if names, ok := s.personaNames(ctx); ok && !containsString(names, name) {
+			if names, ok := s.personaNames(ctx); ok && !slices.Contains(names, name) {
 				writeJSONError(w, http.StatusBadRequest, "unknown persona")
 				return
 			}

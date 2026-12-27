@@ -24,7 +24,7 @@ class PanelContractBoundaryTests(unittest.TestCase):
     def fixture(self, root: Path) -> None:
         paths = set(checker.TEMPORARY_TYPE_CONSUMERS)
         paths |= set(checker.TEMPORARY_ENSEMBLE_CONSUMERS)
-        paths.add("src/server/server_pipeline.c")
+        paths.add("src/server/pipeline/server_pipeline.c")
         paths |= {
             "src/modules/roundtable/roundtable_types.h",
             "src/tests/test_delegate_ensemble.c",
@@ -64,7 +64,7 @@ class PanelContractBoundaryTests(unittest.TestCase):
 
     def test_ensemble_consumer_is_rejected(self) -> None:
         self.mutate_rejected(
-            "src/server/server_pipeline.c",
+            "src/server/pipeline/server_pipeline.c",
             "delegate_ensemble.h",
             "optional-ensemble-header-leak",
         )
@@ -79,7 +79,7 @@ class PanelContractBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.fixture(root)
-            path = root / "src/server/server_compute.c"
+            path = root / "src/server/compute/server_compute.c"
             path.write_text(path.read_text(encoding="utf-8").replace(
                 '#include "delegate_ensemble.h"',
                 '#include <aimee/core/types/panel_result.h>',

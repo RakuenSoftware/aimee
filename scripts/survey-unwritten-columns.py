@@ -30,7 +30,7 @@ import sys
 from collections import defaultdict
 
 SCHEMA = "server-go/modules/aimee/families/*.sql"
-FAMILIES = "server-go/modules/aimee/families/*.go"
+FAMILIES = "server-go/modules/aimee/families/**/*.go"
 
 # A default that produces a real value rather than a stand-in for "unset".
 COMPUTED = re.compile(r"now\(\)|nextval|gen_random_uuid|CURRENT_", re.I)
@@ -70,7 +70,7 @@ def schema_columns() -> dict[str, dict[str, str]]:
 def written_columns() -> dict[str, set[str]]:
     """table -> columns any family writes."""
     writes: dict[str, set[str]] = defaultdict(set)
-    body = "\n".join(open(p).read() for p in sorted(glob.glob(FAMILIES)))
+    body = "\n".join(open(p).read() for p in sorted(glob.glob(FAMILIES, recursive=True)))
 
     for table, cols in re.findall(r"INSERT\s+INTO\s+(\w+)\s*\(([^)]*)\)", body, re.I | re.S):
         for c in re.findall(r"\w+", cols):
@@ -113,7 +113,7 @@ def selected_columns() -> set[str]:
     SHRINK the suspect list, which is the safe direction for a survey whose
     output a human has to judge.
     """
-    body = "\n".join(open(p).read() for p in sorted(glob.glob(FAMILIES)))
+    body = "\n".join(open(p).read() for p in sorted(glob.glob(FAMILIES, recursive=True)))
     names: set[str] = set()
     for select in re.findall(r"SELECT\s+(.*?)\s+FROM", body, re.I | re.S):
         for c in re.findall(r"\b([a-z_][a-z0-9_]*)\b", select):

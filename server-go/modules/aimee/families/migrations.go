@@ -3,7 +3,7 @@ package families
 import (
 	"fmt"
 
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
 )
 
 // aimee's schema as a versioned history, not a pile of idempotent files.
@@ -130,6 +130,7 @@ var schemaHistory = []struct {
 	{56, "schema_session_cache.sql"},
 	{57, "schema_retire_subject_erasure.sql"},
 	{58, "schema_chatlog_turns.sql"},
+	{59, "schema_telemetry_grade_index.sql"},
 }
 
 // Migration is one versioned change to aimee's schema.
@@ -197,6 +198,9 @@ func checksum(statements []string) string { return store.StoreChecksum(statement
 // recorded for aimee. A store at 19 gets nothing and starts without touching the
 // schema, which is the ordinary case on every start after the first.
 func PendingMigrations(applied int64) ([]Migration, error) {
+	if applied == int64(len(schemaHistory)) {
+		return nil, nil
+	}
 	all, err := Migrations()
 	if err != nil {
 		return nil, err
@@ -204,7 +208,7 @@ func PendingMigrations(applied int64) ([]Migration, error) {
 	if applied < 0 || applied > int64(len(all)) {
 		return nil, fmt.Errorf("db1 schema: installed version %d is outside this binary's supported history 0..%d", applied, len(all))
 	}
-	out := make([]Migration, 0, len(all))
+	out := make([]Migration, 0, len(all)-int(applied))
 	for _, m := range all {
 		if m.Version > applied {
 			out = append(out, m)

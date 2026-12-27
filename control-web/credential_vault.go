@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
 
 const maxOIDCCredentials = 4096
@@ -30,16 +32,10 @@ func newCredentialVault(max int) *credentialVault {
 	return &credentialVault{max: max, entries: make(map[string]*oidcCredential)}
 }
 
-func cleanseBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
-
 func (v *credentialVault) purgeExpiredLocked(now time.Time) {
 	for id, e := range v.entries {
 		if !now.Before(e.expires) {
-			cleanseBytes(e.token)
+			webcommon.ZeroBytes(e.token)
 			delete(v.entries, id)
 		}
 	}
@@ -54,7 +50,7 @@ func (v *credentialVault) put(id, iss, sub string, expires time.Time, raw string
 	defer v.mu.Unlock()
 	v.purgeExpiredLocked(time.Now())
 	if _, exists := v.entries[id]; exists || len(v.entries) >= v.max {
-		cleanseBytes(copyToken)
+		webcommon.ZeroBytes(copyToken)
 		return errors.New("OIDC credential capacity reached")
 	}
 	v.entries[id] = &oidcCredential{token: copyToken, iss: iss, sub: sub, expires: expires}
@@ -65,11 +61,19 @@ func (v *credentialVault) get(sess *session) (string, bool) {
 	if v == nil || sess == nil || sess.id == "" || sess.oidcExpires.IsZero() {
 		return "", false
 	}
+	now := time.Now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.purgeExpiredLocked(time.Now())
 	e, ok := v.entries[sess.id]
-	if !ok || e.iss != sess.iss || e.sub != sess.sub ||
+	if !ok {
+		return "", false
+	}
+	if !e.expires.After(now) {
+		webcommon.ZeroBytes(e.token)
+		delete(v.entries, sess.id)
+		return "", false
+	}
+	if e.iss != sess.iss || e.sub != sess.sub ||
 		e.expires.Unix() != sess.oidcExpires.Unix() {
 		return "", false
 	}
@@ -83,7 +87,7 @@ func (v *credentialVault) del(id string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if e := v.entries[id]; e != nil {
-		cleanseBytes(e.token)
+		webcommon.ZeroBytes(e.token)
 		delete(v.entries, id)
 	}
 }
@@ -96,7 +100,7 @@ func (v *credentialVault) delPrincipal(iss, sub string) {
 	defer v.mu.Unlock()
 	for id, e := range v.entries {
 		if e.iss == iss && e.sub == sub {
-			cleanseBytes(e.token)
+			webcommon.ZeroBytes(e.token)
 			delete(v.entries, id)
 		}
 	}
@@ -109,7 +113,7 @@ func (v *credentialVault) clear() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for id, e := range v.entries {
-		cleanseBytes(e.token)
+		webcommon.ZeroBytes(e.token)
 		delete(v.entries, id)
 	}
 }

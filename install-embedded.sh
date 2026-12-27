@@ -47,18 +47,24 @@ NO_START=0
 NO_SYSTEMD=0
 NO_LDCONFIG=0
 SKIP_POSTGRES=0
-SETUP_LOCAL_POSTGRES=0
+SETUP_LOCAL_POSTGRES=1
+AUTO_CONFIGURE=1
+AUTO_ENROLL=1
+AUTO_PROBE=1
+CONFIGURE_NATIVE=1
 PURGE=0
 
-SOURCE_MODE="image" # image | tarball | source
+SOURCE_MODE="source" # source | tarball | image
 IMAGE_REF="${AIMEE_EMBEDDED_IMAGE:-ghcr.io/rakuensoftware/aimee:latest}"
 TARBALL_SRC=""
 TARBALL_SHA256=""
-SOURCE_DIR=""
+SOURCE_DIR="${REPO_DIR}"
 BUILD_DIR=""
 MODULE_BUNDLE_DIR=""
+MEMORY_BUNDLE_DIR=""
 SPA_PATH=""
 RUNTIME_WEB_BIN=""
+AIMEE_NATIVE_BIN=""
 STAGE_DIR=""
 
 PREFIX="/usr/local"
@@ -73,9 +79,31 @@ API_PORT=8743
 STORE_URL=""
 UPSTREAM_URL=""
 KB_URL=""
+TRUSTED_PROXY_SECRET_FILE=""
+TRUSTED_PROXY_USER_HEADER=""
+TRUSTED_PROXY_ADMIN_USER=""
+MEMORY_PROVISION="on"
+MEMORY_ACCOUNTS=""
+QDRANT_URL=""
+EMBEDDER_URL=""
+SYNTHESIS_ENDPOINT=""
+SYNTHESIS_MODEL=""
+LLM_URL=""
+LLM_MODEL=""
 HOOKUP_MODE="" # local | remote
 PROFILE_DIR=""
 PROFILE_OWNER=""
+OPERATOR_USER=""
+AIMEE_NATIVE_ROOT="/var/lib/aimee-native"
+NATIVE_ENV_FILE="/etc/default/aimee-native"
+NATIVE_SERVICE_NAME="aimee-native"
+NATIVE_ENGINE=""
+NATIVE_LISTEN="127.0.0.1:8001"
+NATIVE_MODEL=""
+NATIVE_STORE="all"
+NATIVE_LIMIT_TOKENS=2048
+NATIVE_BUDGET_TOKENS=16384
+NATIVE_TOOLS=1
 INVITATION_STDIN=0
 RELOAD_SERVICE=1
 
@@ -91,32 +119,43 @@ SET_API_PORT=0
 SET_PROFILE_DIR=0
 SET_PROFILE_OWNER=0
 SET_NO_LDCONFIG=0
+SET_AIMEE_NATIVE_ROOT=0
 
 usage() {
   cat <<'EOF'
 Usage:
-  install-embedded.sh [install|hookup|status|uninstall] [options]
+  install-embedded.sh [install|configure|hookup|status|uninstall] [options]
 
 Subcommands:
-  install     Install the aimee-embedded Linux runtime subset, systemd unit,
-              env config, and (when --upstream-url is given) hook up to full-fat Aimee.
-  hookup      Enroll/re-point the local thin-client mTLS profile and embedded
-              upstream metadata to a local or remote full-fat Aimee authority.
-  status      Inspect installed binaries, systemd state, embedded config, and
-              mTLS client profile security (supports --json).
-  uninstall   Stop/disable systemd service and remove installed embedded files
+  install     Install the native Linux aimee-embedded single binary (embedding
+              both aimee-server and the full thin client over direct local UDS),
+              libaimee-client.so SDK, aimee-proxy user unit, systemd units,
+              local LLM auto-configuration, and direct local aimee-native wiring.
+  configure   Idempotently auto-configure aimee.yaml, local LLM models.json,
+              Qdrant/embedder discovery, direct local UDS permissions, and
+              aimee-native wiring (zero HTTPS required on the same host).
+  hookup      Optionally enroll/re-point the local thin-client mTLS profile and
+              aimee-native to a remote full-fat Aimee authority (or switch back
+              to direct local embedded UDS).
+  status      Inspect installed aimee-embedded multicall binary, full thin
+              client SDK/proxy, systemd state, local LLM models, aimee-native
+              UDS/mTLS connection, and profile security.
+  uninstall   Stop/disable systemd services and remove installed embedded files
               (add --purge to also remove data/config directories).
 
-Installation source options:
-  --from-image <oci-ref>     Extract embedded subset from container image
-                             (default: ghcr.io/rakuensoftware/aimee:latest)
-  --from-tarball <path|url>  Install from a prebuilt aimee-embedded tarball
+Installation source options (native Linux install — no container required):
+  --from-source <dir>        Install from a local compiled Aimee source tree
+                             (default when run from a repo checkout)
+  --from-tarball <path|url>  Install from a prebuilt native Linux tarball
+                             (produced by scripts/package-embedded-tarball.sh)
   --sha256 <hex>             Optional SHA-256 verification for --from-tarball
-  --from-source <dir>        Stage from a local compiled Aimee source tree
+  --from-image <oci-ref>     Optional legacy fallback: extract from OCI image
   --build-dir <dir>          Optional CMake thin-client build dir (for --from-source)
   --module-bundle <dir>      Optional exported module bundle dir (for --from-source)
+  --memory-bundle <dir>      Optional unpacked aims-memory bundle dir (for --from-source)
   --runtime-web-bin <path>   Optional compiled aimee-runtime-web binary (for --from-source)
   --spa <path>               Optional built frontend index.html (for --from-source)
+  --aimee-native-bin <path>  Optional aimee-native binary to stage/configure
   --stage-dir <dir>          Stage into a package rootfs directory without mutating host
 
 Deployment & SmoothLLM options:
@@ -135,6 +174,39 @@ Deployment & SmoothLLM options:
   --store-url <dsn>          PostgreSQL DSN for AIMEE_STORE_URL (non-secret / local socket)
   --setup-local-postgres     Provision local PostgreSQL role/database when available
   --skip-postgres            Skip PostgreSQL provisioning checks
+
+Trusted reverse-proxy & aims-db memory options (non-secret):
+  --trusted-proxy-secret-file <path>
+                             0600/0640 shared secret file for loopback proxy SSO
+  --trusted-proxy-user-header <name>
+                             Header carrying host-authenticated user (default: X-Aimee-Forwarded-User)
+  --trusted-proxy-admin-user <user>
+                             Default admin account recorded on first boot (default: admin)
+  --memory-provision <on|off>
+                             Provision aims-db + Aimee native memory (default: on)
+  --memory-accounts <csv>    Accounts whose aims-db personal memory is served
+  --qdrant-url <url>         Optional Qdrant URL for dense vector projection
+  --embedder-url <url>       Optional embedder HTTP(S) URL for vector retrieval
+  --synthesis-endpoint <url> Optional synthesis LLM endpoint for typed facts
+  --synthesis-model <model>  Optional synthesis model identifier for typed facts
+
+Local LLM, full thin-client & aimee-native auto-configuration options:
+  --llm-url <url>            Local OpenAI-compatible LLM endpoint (auto-probes :8000 if unset)
+  --llm-model <model>        Override discovered local LLM model identifier
+  --operator-user <user>     Also auto-enroll <user>'s ~/.config/aimee thin-client profile
+  --aimee-native-root <dir>  aimee-native state directory (default: /var/lib/aimee-native)
+  --native-env-file <path>   Standalone aimee-native env file (default: /etc/default/aimee-native)
+  --native-engine <engine>   Engine subcommand (radiance|llamacpp|sglang|mlx|strata|basalt)
+  --native-listen <h:p>      aimee-native bridge listen address (default: 127.0.0.1:8001)
+  --native-model <model>     aimee-native served model alias (defaults to discovered LLM model)
+  --native-store <scope>     Memory store scope: all, user, or kb (default: all)
+  --native-limit-tokens <n>  Native memory token limit (default: 2048)
+  --native-budget-tokens <n> Combined native slot budget (default: 16384)
+  --no-native-tools          Disable --native-tools in standalone aimee-native config
+  --no-aimee-native          Skip automatic aimee-native configuration
+  --no-auto-configure        Skip automatic aimee.yaml / models.json / service discovery
+  --no-auto-enroll           Skip automatic local thin-client UDS mTLS enrollment
+  --no-probe                 Disable live loopback probing of LLM/Qdrant/embedder endpoints
 
 Hookup / enrollment options (zero secrets in argv or env files):
   --mode <local|remote>      Authority mode for hookup
@@ -231,7 +303,7 @@ validate_port() {
 # Parse optional subcommand
 if [[ $# -gt 0 ]]; then
   case "$1" in
-    install|hookup|status|uninstall)
+    install|configure|hookup|status|uninstall)
       ACTION="$1"
       shift
       ;;
@@ -281,6 +353,26 @@ while [[ $# -gt 0 ]]; do
       SETUP_LOCAL_POSTGRES=1
       shift
       ;;
+    --no-auto-configure)
+      AUTO_CONFIGURE=0
+      shift
+      ;;
+    --no-auto-enroll)
+      AUTO_ENROLL=0
+      shift
+      ;;
+    --no-probe)
+      AUTO_PROBE=0
+      shift
+      ;;
+    --no-aimee-native)
+      CONFIGURE_NATIVE=0
+      shift
+      ;;
+    --no-native-tools)
+      NATIVE_TOOLS=0
+      shift
+      ;;
     --purge)
       PURGE=1
       shift
@@ -312,12 +404,65 @@ while [[ $# -gt 0 ]]; do
       MODULE_BUNDLE_DIR="${2:?--module-bundle requires a directory path}"
       shift 2
       ;;
+    --memory-bundle)
+      MEMORY_BUNDLE_DIR="${2:?--memory-bundle requires a directory path}"
+      shift 2
+      ;;
     --runtime-web-bin)
       RUNTIME_WEB_BIN="${2:?--runtime-web-bin requires a file path}"
       shift 2
       ;;
     --spa)
       SPA_PATH="${2:?--spa requires a file path}"
+      shift 2
+      ;;
+    --aimee-native-bin)
+      AIMEE_NATIVE_BIN="${2:?--aimee-native-bin requires a file path}"
+      shift 2
+      ;;
+    --aimee-native-root)
+      AIMEE_NATIVE_ROOT="${2:?--aimee-native-root requires a directory path}"
+      SET_AIMEE_NATIVE_ROOT=1
+      shift 2
+      ;;
+    --native-env-file)
+      NATIVE_ENV_FILE="${2:?--native-env-file requires a file path}"
+      shift 2
+      ;;
+    --native-engine)
+      NATIVE_ENGINE="${2:?--native-engine requires an engine name}"
+      shift 2
+      ;;
+    --native-listen)
+      NATIVE_LISTEN="${2:?--native-listen requires host:port}"
+      shift 2
+      ;;
+    --native-model)
+      NATIVE_MODEL="${2:?--native-model requires a model name}"
+      shift 2
+      ;;
+    --native-store)
+      NATIVE_STORE="${2:?--native-store requires all, user, or kb}"
+      shift 2
+      ;;
+    --native-limit-tokens)
+      NATIVE_LIMIT_TOKENS="${2:?--native-limit-tokens requires an integer}"
+      shift 2
+      ;;
+    --native-budget-tokens)
+      NATIVE_BUDGET_TOKENS="${2:?--native-budget-tokens requires an integer}"
+      shift 2
+      ;;
+    --llm-url)
+      LLM_URL="${2:?--llm-url requires an http(s):// URL}"
+      shift 2
+      ;;
+    --llm-model)
+      LLM_MODEL="${2:?--llm-model requires a model name}"
+      shift 2
+      ;;
+    --operator-user)
+      OPERATOR_USER="${2:?--operator-user requires a username}"
       shift 2
       ;;
     --stage-dir)
@@ -373,6 +518,42 @@ while [[ $# -gt 0 ]]; do
       STORE_URL="${2:?--store-url requires a DSN}"
       shift 2
       ;;
+    --trusted-proxy-secret-file)
+      TRUSTED_PROXY_SECRET_FILE="${2:?--trusted-proxy-secret-file requires a path}"
+      shift 2
+      ;;
+    --trusted-proxy-user-header)
+      TRUSTED_PROXY_USER_HEADER="${2:?--trusted-proxy-user-header requires a header name}"
+      shift 2
+      ;;
+    --trusted-proxy-admin-user)
+      TRUSTED_PROXY_ADMIN_USER="${2:?--trusted-proxy-admin-user requires a username}"
+      shift 2
+      ;;
+    --memory-provision)
+      MEMORY_PROVISION="${2:?--memory-provision requires on or off}"
+      shift 2
+      ;;
+    --memory-accounts)
+      MEMORY_ACCOUNTS="${2:?--memory-accounts requires a comma-separated list}"
+      shift 2
+      ;;
+    --qdrant-url)
+      QDRANT_URL="${2:?--qdrant-url requires a URL}"
+      shift 2
+      ;;
+    --embedder-url)
+      EMBEDDER_URL="${2:?--embedder-url requires a URL}"
+      shift 2
+      ;;
+    --synthesis-endpoint)
+      SYNTHESIS_ENDPOINT="${2:?--synthesis-endpoint requires a URL}"
+      shift 2
+      ;;
+    --synthesis-model)
+      SYNTHESIS_MODEL="${2:?--synthesis-model requires a model name}"
+      shift 2
+      ;;
     --mode)
       HOOKUP_MODE="${2:?--mode requires local or remote}"
       shift 2
@@ -423,6 +604,7 @@ if [[ "${SMOOTHLLM_MODE}" == "1" ]]; then
   [[ "${SET_API_PORT}" == "0" ]] && API_PORT=8743
   [[ "${SET_PROFILE_DIR}" == "0" ]] && PROFILE_DIR="/var/lib/smoothllm/aimee-client"
   [[ "${SET_PROFILE_OWNER}" == "0" ]] && PROFILE_OWNER="smoothllm-aimee-native:smoothllm-aimee-native"
+  [[ "${SET_AIMEE_NATIVE_ROOT}" == "0" ]] && AIMEE_NATIVE_ROOT="/var/lib/smoothllm/aimee-native"
   [[ "${SET_NO_LDCONFIG}" == "0" ]] && NO_LDCONFIG=1
 fi
 
@@ -453,6 +635,70 @@ fi
 if [[ -n "${KB_URL}" ]]; then
   validate_http_or_https_url "${KB_URL}" "kb-url"
 fi
+if [[ -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_SECRET_FILE}" "trusted-proxy-secret-file"
+fi
+if [[ -n "${TRUSTED_PROXY_USER_HEADER}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_USER_HEADER}" "trusted-proxy-user-header"
+fi
+if [[ -n "${TRUSTED_PROXY_ADMIN_USER}" ]]; then
+  validate_no_shell_meta "${TRUSTED_PROXY_ADMIN_USER}" "trusted-proxy-admin-user"
+fi
+if [[ "${MEMORY_PROVISION}" != "on" && "${MEMORY_PROVISION}" != "off" ]]; then
+  log_err "--memory-provision must be 'on' or 'off'"
+  exit 2
+fi
+if [[ -n "${MEMORY_ACCOUNTS}" ]]; then
+  validate_no_shell_meta "${MEMORY_ACCOUNTS}" "memory-accounts"
+fi
+if [[ -n "${QDRANT_URL}" ]]; then
+  validate_http_or_https_url "${QDRANT_URL}" "qdrant-url"
+fi
+if [[ -n "${EMBEDDER_URL}" ]]; then
+  validate_http_or_https_url "${EMBEDDER_URL}" "embedder-url"
+fi
+if [[ -n "${SYNTHESIS_ENDPOINT}" ]]; then
+  validate_http_or_https_url "${SYNTHESIS_ENDPOINT}" "synthesis-endpoint"
+fi
+if [[ -n "${SYNTHESIS_MODEL}" ]]; then
+  validate_no_shell_meta "${SYNTHESIS_MODEL}" "synthesis-model"
+fi
+if [[ -n "${LLM_URL}" ]]; then
+  validate_http_or_https_url "${LLM_URL}" "llm-url"
+fi
+if [[ -n "${LLM_MODEL}" ]]; then
+  validate_no_shell_meta "${LLM_MODEL}" "llm-model"
+fi
+if [[ -n "${OPERATOR_USER}" ]]; then
+  validate_no_shell_meta "${OPERATOR_USER}" "operator-user"
+fi
+validate_no_shell_meta "${AIMEE_NATIVE_ROOT}" "aimee-native-root"
+validate_no_shell_meta "${NATIVE_ENV_FILE}" "native-env-file"
+validate_no_shell_meta "${NATIVE_LISTEN}" "native-listen"
+if [[ -n "${NATIVE_MODEL}" ]]; then
+  validate_no_shell_meta "${NATIVE_MODEL}" "native-model"
+fi
+if [[ -n "${NATIVE_ENGINE}" ]]; then
+  case "${NATIVE_ENGINE}" in
+    radiance|llamacpp|sglang|mlx|strata|basalt) ;;
+    *)
+      log_err "--native-engine must be one of radiance, llamacpp, sglang, mlx, strata, basalt"
+      exit 2
+      ;;
+  esac
+fi
+if [[ "${NATIVE_STORE}" != "all" && "${NATIVE_STORE}" != "user" && "${NATIVE_STORE}" != "kb" ]]; then
+  log_err "--native-store must be all, user, or kb"
+  exit 2
+fi
+if [[ ! "${NATIVE_LIMIT_TOKENS}" =~ ^[0-9]+$ ]] || (( NATIVE_LIMIT_TOKENS < 64 || NATIVE_LIMIT_TOKENS > 32768 )); then
+  log_err "--native-limit-tokens must be an integer between 64 and 32768"
+  exit 2
+fi
+if [[ ! "${NATIVE_BUDGET_TOKENS}" =~ ^[0-9]+$ ]] || (( NATIVE_BUDGET_TOKENS < 256 || NATIVE_BUDGET_TOKENS > 131072 )); then
+  log_err "--native-budget-tokens must be an integer between 256 and 131072"
+  exit 2
+fi
 if [[ -n "${HOOKUP_MODE}" && "${HOOKUP_MODE}" != "local" && "${HOOKUP_MODE}" != "remote" ]]; then
   log_err "--mode must be 'local' or 'remote'"
   exit 2
@@ -460,13 +706,18 @@ fi
 
 BIN_DIR="${PREFIX}/bin"
 LIB_DIR="${PREFIX}/lib"
+INCLUDE_CLIENT_DIR="${PREFIX}/include/aimee-client"
+PKGCONFIG_DIR="${PREFIX}/lib/pkgconfig"
+SYSTEMD_USER_DIR="${PREFIX}/lib/systemd/user"
 LIBEXEC_MODULES_DIR="${PREFIX}/libexec/aimee-modules"
 SHARE_WEB_DIR="${PREFIX}/share/aimee-runtime-web"
+SHARE_EMBEDDED_DIR="${PREFIX}/share/aimee-embedded"
 SYSTEMD_DIR="/usr/lib/systemd/system"
 if [[ "${PREFIX}" == "/usr/local" ]]; then
   SYSTEMD_DIR="/etc/systemd/system"
 fi
 UNIT_NAME="${SERVICE_NAME%.service}.service"
+NATIVE_UNIT_NAME="${NATIVE_SERVICE_NAME%.service}.service"
 
 is_excluded_module() {
   local mod="$1" item
@@ -553,18 +804,175 @@ prepare_embedded_module_grants() {
   fi
 }
 
+ensure_embedded_stage_dirs() {
+  local dst_root="$1"
+  mkdir -p \
+    "${dst_root}${BIN_DIR}" \
+    "${dst_root}${LIB_DIR}" \
+    "${dst_root}${INCLUDE_CLIENT_DIR}" \
+    "${dst_root}${PKGCONFIG_DIR}" \
+    "${dst_root}${SYSTEMD_USER_DIR}" \
+    "${dst_root}${LIBEXEC_MODULES_DIR}" \
+    "${dst_root}${SHARE_WEB_DIR}" \
+    "${dst_root}${SHARE_EMBEDDED_DIR}" \
+    "${dst_root}/opt/aimee/defaults" \
+    "${dst_root}/opt/aimee/module-grants" \
+    "${dst_root}/etc/pam.d"
+}
+
+write_thinclient_pkgconfig() {
+  local pc_path="$1"
+  mkdir -p "$(dirname "${pc_path}")"
+  cat > "${pc_path}" <<'EOF'
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include/aimee-client
+
+Name: aimee-client
+Description: Shared Aimee thinclient transport
+Version: 1.0.0
+Libs: -L${libdir} -laimee-client
+Cflags: -I${includedir}
+EOF
+  chmod 0644 "${pc_path}"
+}
+
+render_proxy_user_unit() {
+  local unit_path="$1"
+  mkdir -p "$(dirname "${unit_path}")"
+  cat > "${unit_path}" <<EOF
+[Unit]
+Description=Aimee Thin Client Local Model Proxy
+Documentation=https://github.com/RakuenSoftware/aimee
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${BIN_DIR}/aimee proxy
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+  chmod 0644 "${unit_path}"
+}
+
+render_native_systemd_unit() {
+  local unit_path="$1"
+  local native_exec="$2"
+  mkdir -p "$(dirname "${unit_path}")"
+  cat > "${unit_path}" <<EOF
+[Unit]
+Description=Aimee Native Memory & Tool Bank Bridge
+Documentation=https://github.com/RakuenSoftware/aimee
+After=network-online.target ${UNIT_NAME}
+Wants=${UNIT_NAME}
+
+[Service]
+Type=simple
+EnvironmentFile=-${NATIVE_ENV_FILE}
+ExecStart=${native_exec} \$AIMEE_NATIVE_ARGS
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "${unit_path}"
+}
+
+stage_full_thinclient_extras() {
+  local src_prefix="$1"
+  local src_repo="$2"
+  local dst_root="$3"
+
+  # Thin-client SDK header (cli_client.h) & relocatable pkg-config descriptor
+  if [[ -f "${src_prefix}/include/aimee-client/cli_client.h" ]]; then
+    install -m 0644 "${src_prefix}/include/aimee-client/cli_client.h" \
+      "${dst_root}${INCLUDE_CLIENT_DIR}/cli_client.h"
+  elif [[ -f "${src_repo}/src/headers/cli_client.h" ]]; then
+    install -m 0644 "${src_repo}/src/headers/cli_client.h" \
+      "${dst_root}${INCLUDE_CLIENT_DIR}/cli_client.h"
+  fi
+  if [[ -f "${src_prefix}/lib/pkgconfig/aimee-client.pc" ]]; then
+    install -m 0644 "${src_prefix}/lib/pkgconfig/aimee-client.pc" \
+      "${dst_root}${PKGCONFIG_DIR}/aimee-client.pc"
+  elif [[ -f "${dst_root}${LIB_DIR}/libaimee-client.so" || -f "${dst_root}${INCLUDE_CLIENT_DIR}/cli_client.h" ]]; then
+    write_thinclient_pkgconfig "${dst_root}${PKGCONFIG_DIR}/aimee-client.pc"
+  fi
+
+  # Thin-client authenticated local model proxy systemd user service
+  render_proxy_user_unit "${dst_root}${SYSTEMD_USER_DIR}/aimee-proxy.service"
+
+  # Embedded auto-configurator helper
+  if [[ -f "${src_repo}/deploy/embedded/aimee-embedded-configure.py" ]]; then
+    install -m 0755 "${src_repo}/deploy/embedded/aimee-embedded-configure.py" \
+      "${dst_root}${BIN_DIR}/aimee-embedded-configure"
+  elif [[ -f "${src_prefix}/bin/aimee-embedded-configure" ]]; then
+    install -m 0755 "${src_prefix}/bin/aimee-embedded-configure" \
+      "${dst_root}${BIN_DIR}/aimee-embedded-configure"
+  fi
+
+  # Optional aimee-native binary staging (from explicit flag or bundled source/tarball)
+  if [[ -n "${AIMEE_NATIVE_BIN}" ]]; then
+    if [[ ! -x "${AIMEE_NATIVE_BIN}" ]]; then
+      log_err "--aimee-native-bin is not executable: ${AIMEE_NATIVE_BIN}"
+      exit 1
+    fi
+    install -m 0755 "${AIMEE_NATIVE_BIN}" "${dst_root}${BIN_DIR}/aimee-native"
+  elif [[ -x "${src_prefix}/bin/aimee-native" ]]; then
+    install -m 0755 "${src_prefix}/bin/aimee-native" "${dst_root}${BIN_DIR}/aimee-native"
+  fi
+
+  # Standalone aimee-native systemd unit template
+  render_native_systemd_unit \
+    "${dst_root}${SHARE_EMBEDDED_DIR}/${NATIVE_UNIT_NAME}" \
+    "${BIN_DIR}/aimee-native"
+}
+
+stage_embedded_modules() {
+  local src_modules_dir="$1"
+  local dst_root="$2"
+  [[ -d "${src_modules_dir}" ]] || return 0
+  local mpath mbase mid
+  for mpath in "${src_modules_dir}"/aimee-module-*; do
+    [[ -f "${mpath}" ]] || continue
+    mbase="$(basename "${mpath}")"
+    mid="${mbase#aimee-module-}"
+    is_excluded_module "${mid}" && continue
+    install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
+  done
+}
+
+stage_embedded_payload_common() {
+  local src_prefix="$1"
+  local src_root="$2"
+  local dst_root="$3"
+  if [[ -f "${src_prefix}/share/aimee-runtime-web/index.html" ]]; then
+    install -m 0644 "${src_prefix}/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
+  fi
+  if [[ -f "${src_root}/opt/aimee/embedders.json" ]]; then
+    install -m 0644 "${src_root}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
+  fi
+  if [[ -d "${src_root}/opt/aimee/memory" ]] && [[ -n "$(ls -A "${src_root}/opt/aimee/memory" 2>/dev/null)" ]]; then
+    mkdir -p "${dst_root}/opt/aimee/memory"
+    cp -a "${src_root}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
+  fi
+  if [[ -f "${src_root}/etc/pam.d/aimee" ]]; then
+    install -m 0644 "${src_root}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
+  fi
+}
+
 install_common_support_files() {
   local src_repo="$1"
   local dst_root="$2"
 
-  mkdir -p \
-    "${dst_root}${BIN_DIR}" \
-    "${dst_root}${LIB_DIR}" \
-    "${dst_root}${LIBEXEC_MODULES_DIR}" \
-    "${dst_root}${SHARE_WEB_DIR}" \
-    "${dst_root}/opt/aimee/defaults" \
-    "${dst_root}/opt/aimee/module-grants" \
-    "${dst_root}/etc/pam.d"
+  ensure_embedded_stage_dirs "${dst_root}"
 
   # Entrypoints & POSIX helper libs
   local helper
@@ -573,8 +981,7 @@ install_common_support_files() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     if [[ -f "${src_repo}/deploy/container/${helper}" ]]; then
       install -m 0755 "${src_repo}/deploy/container/${helper}" "${dst_root}${BIN_DIR}/${helper}"
     fi
@@ -587,6 +994,9 @@ install_common_support_files() {
   fi
   if [[ -f "${src_repo}/deploy/embedded/aimee-embedded-entrypoint" ]]; then
     install -m 0755 "${src_repo}/deploy/embedded/aimee-embedded-entrypoint" "${dst_root}${BIN_DIR}/aimee-embedded-entrypoint"
+  fi
+  if [[ -f "${src_repo}/deploy/embedded/aimee-embedded-configure.py" ]]; then
+    install -m 0755 "${src_repo}/deploy/embedded/aimee-embedded-configure.py" "${dst_root}${BIN_DIR}/aimee-embedded-configure"
   fi
   if [[ -f "${src_repo}/deploy/container/memory-provision.py" ]]; then
     install -m 0755 "${src_repo}/deploy/container/memory-provision.py" "${dst_root}${BIN_DIR}/aimee-memory-provision"
@@ -658,7 +1068,8 @@ extract_from_oci_image() {
   cid="$("${engine}" create "${image}")"
   _CLEANUP_CID="${cid}"
 
-  mkdir -p "${tmp_extract}/usr/local/bin" "${tmp_extract}/usr/local/lib" \
+  mkdir -p "${tmp_extract}/usr/local/bin" "${tmp_extract}/usr/local/lib/pkgconfig" \
+    "${tmp_extract}/usr/local/lib/systemd/user" "${tmp_extract}/usr/local/include/aimee-client" \
     "${tmp_extract}/usr/local/libexec" "${tmp_extract}/usr/local/share" \
     "${tmp_extract}/opt/aimee" "${tmp_extract}/etc/pam.d"
 
@@ -669,6 +1080,9 @@ extract_from_oci_image() {
     /usr/local/bin/aimee-server \
     /usr/local/bin/aimee-runtime-web \
     /usr/local/bin/aimee-server-entrypoint \
+    /usr/local/bin/aimee-embedded-entrypoint \
+    /usr/local/bin/aimee-embedded-configure \
+    /usr/local/bin/aimee-native \
     /usr/local/bin/aimee-application-health \
     /usr/local/bin/aimee-memory-provision \
     /usr/local/bin/aimee-memory-activate-account \
@@ -677,10 +1091,13 @@ extract_from_oci_image() {
     /usr/local/bin/startup-failure-lib.sh \
     /usr/local/bin/plane-supervisor.sh \
     /usr/local/bin/module-supervisor.sh \
-    /usr/local/bin/core-storage.sh \
     /usr/local/lib/libaimee-client.so \
     /usr/local/lib/libsqlite3.so.0 \
+    /usr/local/lib/pkgconfig/aimee-client.pc \
+    /usr/local/lib/systemd/user/aimee-proxy.service \
+    /usr/local/include/aimee-client/cli_client.h \
     /usr/local/share/aimee-runtime-web \
+    /usr/local/share/aimee-embedded \
     /usr/local/libexec/aimee-modules \
     /opt/aimee/module-grants \
     /opt/aimee/defaults/aimee.yaml \
@@ -690,14 +1107,7 @@ extract_from_oci_image() {
     "${engine}" cp "${cid}:${item}" "${tmp_extract}${item}" >/dev/null 2>&1 || true
   done
 
-  mkdir -p \
-    "${dst_root}${BIN_DIR}" \
-    "${dst_root}${LIB_DIR}" \
-    "${dst_root}${LIBEXEC_MODULES_DIR}" \
-    "${dst_root}${SHARE_WEB_DIR}" \
-    "${dst_root}/opt/aimee/defaults" \
-    "${dst_root}/opt/aimee/module-grants" \
-    "${dst_root}/etc/pam.d"
+  ensure_embedded_stage_dirs "${dst_root}"
 
   # Core binaries
   local req_bin
@@ -719,8 +1129,7 @@ extract_from_oci_image() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     if [[ -f "${tmp_extract}/usr/local/bin/${item}" ]]; then
       install -m 0755 "${tmp_extract}/usr/local/bin/${item}" "${dst_root}${BIN_DIR}/${item}"
     fi
@@ -742,39 +1151,13 @@ extract_from_oci_image() {
     install -m 0755 "${tmp_extract}/usr/local/lib/libsqlite3.so.0" "${dst_root}${LIB_DIR}/aimee/libsqlite3.so.0"
   fi
 
-  # SPA
-  if [[ -f "${tmp_extract}/usr/local/share/aimee-runtime-web/index.html" ]]; then
-    install -m 0644 "${tmp_extract}/usr/local/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
-  fi
-
-  # Required Go modules (filtering out excluded full-fat modules)
-  if [[ -d "${tmp_extract}/usr/local/libexec/aimee-modules" ]]; then
-    local mpath mbase mid
-    for mpath in "${tmp_extract}/usr/local/libexec/aimee-modules"/aimee-module-*; do
-      [[ -f "${mpath}" ]] || continue
-      mbase="$(basename "${mpath}")"
-      mid="${mbase#aimee-module-}"
-      if is_excluded_module "${mid}"; then
-        continue
-      fi
-      install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
-    done
-  fi
-
-  # Optional memory bundle & defaults
+  # SPA, required Go modules, optional memory bundle, full thin-client SDK & defaults
+  stage_embedded_modules "${tmp_extract}/usr/local/libexec/aimee-modules" "${dst_root}"
   if [[ -f "${tmp_extract}/opt/aimee/defaults/aimee.yaml" ]]; then
     install -m 0644 "${tmp_extract}/opt/aimee/defaults/aimee.yaml" "${dst_root}/opt/aimee/defaults/aimee.yaml"
   fi
-  if [[ -f "${tmp_extract}/opt/aimee/embedders.json" ]]; then
-    install -m 0644 "${tmp_extract}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
-  fi
-  if [[ -d "${tmp_extract}/opt/aimee/memory" ]] && [[ -n "$(ls -A "${tmp_extract}/opt/aimee/memory" 2>/dev/null)" ]]; then
-    mkdir -p "${dst_root}/opt/aimee/memory"
-    cp -a "${tmp_extract}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
-  fi
-  if [[ -f "${tmp_extract}/etc/pam.d/aimee" ]]; then
-    install -m 0644 "${tmp_extract}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
-  fi
+  stage_embedded_payload_common "${tmp_extract}/usr/local" "${tmp_extract}" "${dst_root}"
+  stage_full_thinclient_extras "${tmp_extract}/usr/local" "${REPO_DIR}" "${dst_root}"
 
   prepare_embedded_module_grants \
     "${tmp_extract}/opt/aimee/module-grants/server" \
@@ -823,54 +1206,36 @@ extract_from_tarball() {
     exit 1
   fi
 
-  mkdir -p \
-    "${dst_root}${BIN_DIR}" \
-    "${dst_root}${LIB_DIR}" \
-    "${dst_root}${LIBEXEC_MODULES_DIR}" \
-    "${dst_root}${SHARE_WEB_DIR}" \
-    "${dst_root}/opt/aimee/defaults" \
-    "${dst_root}/opt/aimee/module-grants" \
-    "${dst_root}/etc/pam.d"
+  ensure_embedded_stage_dirs "${dst_root}"
 
-  local f base mid
+  local f base
   for f in "${src_prefix}/bin/"*; do
-    [[ -f "$f" ]] || continue
+    [[ -e "$f" || -L "$f" ]] || continue
     base="$(basename "$f")"
     local skip=0 ex
     for ex in "${EMBEDDED_EXCLUDED_BINS[@]}"; do
       [[ "$base" == "$ex" ]] && skip=1
     done
     [[ "$skip" == "1" ]] && continue
-    install -m 0755 "$f" "${dst_root}${BIN_DIR}/${base}"
+    if [[ -L "$f" ]]; then
+      cp -a "$f" "${dst_root}${BIN_DIR}/${base}"
+    elif [[ -f "$f" ]]; then
+      install -m 0755 "$f" "${dst_root}${BIN_DIR}/${base}"
+    fi
   done
+  if [[ -x "${dst_root}${BIN_DIR}/aimee-embedded" ]]; then
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee-server"
+  fi
   if [[ -d "${src_prefix}/lib" ]]; then
     cp -a "${src_prefix}/lib/." "${dst_root}${LIB_DIR}/"
   fi
-  if [[ -d "${src_prefix}/libexec/aimee-modules" ]]; then
-    for f in "${src_prefix}/libexec/aimee-modules"/aimee-module-*; do
-      [[ -f "$f" ]] || continue
-      base="$(basename "$f")"
-      mid="${base#aimee-module-}"
-      is_excluded_module "${mid}" && continue
-      install -m 0755 "$f" "${dst_root}${LIBEXEC_MODULES_DIR}/${base}"
-    done
-  fi
-  if [[ -f "${src_prefix}/share/aimee-runtime-web/index.html" ]]; then
-    install -m 0644 "${src_prefix}/share/aimee-runtime-web/index.html" "${dst_root}${SHARE_WEB_DIR}/index.html"
-  fi
+  stage_embedded_modules "${src_prefix}/libexec/aimee-modules" "${dst_root}"
   if [[ -d "${tmp_unpack}/opt/aimee/defaults" ]]; then
     cp -a "${tmp_unpack}/opt/aimee/defaults/." "${dst_root}/opt/aimee/defaults/"
   fi
-  if [[ -f "${tmp_unpack}/opt/aimee/embedders.json" ]]; then
-    install -m 0644 "${tmp_unpack}/opt/aimee/embedders.json" "${dst_root}/opt/aimee/embedders.json"
-  fi
-  if [[ -d "${tmp_unpack}/opt/aimee/memory" ]]; then
-    mkdir -p "${dst_root}/opt/aimee/memory"
-    cp -a "${tmp_unpack}/opt/aimee/memory/." "${dst_root}/opt/aimee/memory/"
-  fi
-  if [[ -f "${tmp_unpack}/etc/pam.d/aimee" ]]; then
-    install -m 0644 "${tmp_unpack}/etc/pam.d/aimee" "${dst_root}/etc/pam.d/aimee"
-  fi
+  stage_embedded_payload_common "${src_prefix}" "${tmp_unpack}" "${dst_root}"
+  stage_full_thinclient_extras "${src_prefix}" "${REPO_DIR}" "${dst_root}"
   if [[ ! -x "${dst_root}${BIN_DIR}/aimee-embedded-install" ]]; then
     install -m 0755 "${SCRIPT_PATH}" "${dst_root}${BIN_DIR}/aimee-embedded-install"
   fi
@@ -900,49 +1265,68 @@ install_from_source() {
 
   install_common_support_files "${src_dir}" "${dst_root}"
 
-  # Locate compiled thin CLI + libaimee-client.so
-  local cli_bin="" cli_lib=""
-  for cand in \
-    "${BUILD_DIR}/aimee" \
-    "${src_dir}/build/aimee" \
-    "${src_dir}/src/aimee"; do
-    if [[ -n "${cand}" && -x "${cand}" ]]; then
-      cli_bin="${cand}"
-      break
-    fi
-  done
+  # Locate compiled libaimee-client.so (full thin-client C SDK)
+  local cli_lib=""
   for cand in \
     "${BUILD_DIR}/libaimee-client.so" \
+    "${src_dir}/libaimee-client.so" \
     "${src_dir}/build/libaimee-client.so"; do
     if [[ -n "${cand}" && -f "${cand}" ]]; then
       cli_lib="${cand}"
       break
     fi
   done
-  if [[ -z "${cli_bin}" ]]; then
-    log_err "compiled thin client binary 'aimee' not found under ${BUILD_DIR:-${src_dir}/build}"
-    exit 1
-  fi
-  install -m 0755 "${cli_bin}" "${dst_root}${BIN_DIR}/aimee"
   if [[ -n "${cli_lib}" ]]; then
     install -m 0755 "${cli_lib}" "${dst_root}${LIB_DIR}/libaimee-client.so"
   fi
 
-  # Locate compiled aimee-server
-  local srv_bin=""
+  # Prefer the single combined native Linux `aimee-embedded` binary (which embeds
+  # both `aimee-server` and the full `aimee` thin client with direct local UDS
+  # transport) and wire `aimee` + `aimee-server` as multicall symlinks to it.
+  local emb_bin=""
   for cand in \
-    "${src_dir}/src/aimee-server" \
-    "${BUILD_DIR}/aimee-server"; do
+    "${src_dir}/aimee-embedded" \
+    "${BUILD_DIR}/aimee-embedded" \
+    "${src_dir}/src/aimee-embedded"; do
     if [[ -n "${cand}" && -x "${cand}" ]]; then
-      srv_bin="${cand}"
+      emb_bin="${cand}"
       break
     fi
   done
-  if [[ -z "${srv_bin}" ]]; then
-    log_err "compiled 'aimee-server' binary not found under ${src_dir}/src"
-    exit 1
+
+  if [[ -n "${emb_bin}" ]]; then
+    install -m 0755 "${emb_bin}" "${dst_root}${BIN_DIR}/aimee-embedded"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee-server"
+  else
+    # Fallback for older/custom source layouts that built separate binaries.
+    local cli_bin="" srv_bin=""
+    for cand in \
+      "${BUILD_DIR}/aimee" \
+      "${src_dir}/aimee" \
+      "${src_dir}/build/aimee" \
+      "${src_dir}/src/aimee"; do
+      if [[ -n "${cand}" && -x "${cand}" ]]; then
+        cli_bin="${cand}"
+        break
+      fi
+    done
+    for cand in \
+      "${src_dir}/aimee-server" \
+      "${src_dir}/src/aimee-server" \
+      "${BUILD_DIR}/aimee-server"; do
+      if [[ -n "${cand}" && -x "${cand}" ]]; then
+        srv_bin="${cand}"
+        break
+      fi
+    done
+    if [[ -z "${cli_bin}" || -z "${srv_bin}" ]]; then
+      log_err "compiled 'aimee-embedded' binary not found under ${src_dir} (run 'make -C src embedded')"
+      exit 1
+    fi
+    install -m 0755 "${cli_bin}" "${dst_root}${BIN_DIR}/aimee"
+    install -m 0755 "${srv_bin}" "${dst_root}${BIN_DIR}/aimee-server"
   fi
-  install -m 0755 "${srv_bin}" "${dst_root}${BIN_DIR}/aimee-server"
 
   # Locate compiled aimee-runtime-web + SPA
   local web_bin="${RUNTIME_WEB_BIN}"
@@ -983,14 +1367,7 @@ install_from_source() {
     mb="${src_dir}/build/module-runtime"
   fi
   if [[ -n "${mb}" && -d "${mb}/bin" ]]; then
-    local mpath mbase mid
-    for mpath in "${mb}/bin"/aimee-module-*; do
-      [[ -f "${mpath}" ]] || continue
-      mbase="$(basename "${mpath}")"
-      mid="${mbase#aimee-module-}"
-      is_excluded_module "${mid}" && continue
-      install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
-    done
+    stage_embedded_modules "${mb}/bin" "${dst_root}"
     prepare_embedded_module_grants \
       "${mb}/grants/server" \
       "${mb}/server.modules" \
@@ -998,6 +1375,54 @@ install_from_source() {
       "${LIBEXEC_MODULES_DIR}" \
       "${BIN_DIR}"
   fi
+
+  # Stage aims-db + Aimee native memory runtime bundle (/opt/aimee/memory) so
+  # embedded Aimee runs the full aims-db & native memory stack on Linux hosts.
+  local mem_src="${MEMORY_BUNDLE_DIR}"
+  local mem_tmp=""
+  if [[ -z "${mem_src}" && -f "${src_dir}/vendor/aims-memory/bundle.json" && -f "${src_dir}/scripts/check_memory_bundle.py" ]]; then
+    local arch_plat=""
+    case "$(uname -m)" in
+      x86_64) arch_plat="linux-amd64" ;;
+    esac
+    if [[ -n "${arch_plat}" ]] && command -v python3 >/dev/null 2>&1; then
+      mem_tmp="$(mktemp -d)"
+      if python3 -I "${src_dir}/scripts/check_memory_bundle.py" --root "${src_dir}" --platform "${arch_plat}" --unpack "${mem_tmp}/bundle" >/dev/null 2>&1; then
+        mem_src="${mem_tmp}/bundle"
+      else
+        log_info "warning: vendor/aims-memory bundle check skipped or failed for ${arch_plat}"
+        rm -rf "${mem_tmp}"
+        mem_tmp=""
+      fi
+    fi
+  fi
+  if [[ -n "${mem_src}" && -d "${mem_src}/bin" && -d "${mem_src}/provision" ]]; then
+    install -d \
+      "${dst_root}/opt/aimee/memory/source/src/modules" \
+      "${dst_root}/opt/aimee/memory/source/tests/baselines/modules"
+    cp -a "${mem_src}/bin" "${mem_src}/provision" "${dst_root}/opt/aimee/memory/"
+    if [[ -f "${mem_src}/MANIFEST.json" ]]; then
+      install -m 0644 "${mem_src}/MANIFEST.json" "${dst_root}/opt/aimee/memory/MANIFEST.json"
+    fi
+    if [[ -f "${src_dir}/src/modules/process-contracts.json" ]]; then
+      install -m 0644 "${src_dir}/src/modules/process-contracts.json" \
+        "${dst_root}/opt/aimee/memory/source/src/modules/process-contracts.json"
+    elif [[ -f "${mem_src}/source/src/modules/process-contracts.json" ]]; then
+      install -m 0644 "${mem_src}/source/src/modules/process-contracts.json" \
+        "${dst_root}/opt/aimee/memory/source/src/modules/process-contracts.json"
+    fi
+    if [[ -f "${src_dir}/tests/baselines/modules/canonical-inventory.yaml" ]]; then
+      install -m 0644 "${src_dir}/tests/baselines/modules/canonical-inventory.yaml" \
+        "${dst_root}/opt/aimee/memory/source/tests/baselines/modules/canonical-inventory.yaml"
+    elif [[ -f "${mem_src}/source/tests/baselines/modules/canonical-inventory.yaml" ]]; then
+      install -m 0644 "${mem_src}/source/tests/baselines/modules/canonical-inventory.yaml" \
+        "${dst_root}/opt/aimee/memory/source/tests/baselines/modules/canonical-inventory.yaml"
+    fi
+  fi
+  if [[ -n "${mem_tmp}" ]]; then
+    rm -rf "${mem_tmp}"
+  fi
+  stage_full_thinclient_extras "${src_dir}" "${src_dir}" "${dst_root}"
 }
 
 render_systemd_unit() {
@@ -1021,6 +1446,7 @@ Environment=AIMEE_MODULES_DIR=${LIBEXEC_MODULES_DIR}
 Environment=AIMEE_WEB_BIND=${WEB_BIND}
 Environment=AIMEE_WEB_NO_TLS=${WEB_NO_TLS}
 Environment=AIMEE_WEB_BASE_PATH=${WEB_BASE_PATH}
+Environment=AIMEE_MEMORY_PROVISION=${MEMORY_PROVISION}
 Environment=MALLOC_ARENA_MAX=2
 EnvironmentFile=-${ENV_FILE}
 ExecStart=${BIN_DIR}/aimee-embedded-entrypoint
@@ -1048,7 +1474,7 @@ write_embedded_env_file() {
 
   # Preserve unrelated non-secret lines if file already exists, replacing managed keys
   if [[ -f "${target_file}" ]]; then
-    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL)=' \
+    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
       "${target_file}" > "${tmp_file}" 2>/dev/null || true
   fi
 
@@ -1062,6 +1488,7 @@ write_embedded_env_file() {
     printf 'AIMEE_WEB_BIND=%s\n' "${WEB_BIND}"
     printf 'AIMEE_WEB_NO_TLS=%s\n' "${WEB_NO_TLS}"
     printf 'AIMEE_WEB_BASE_PATH=%s\n' "${WEB_BASE_PATH}"
+    printf 'AIMEE_MEMORY_PROVISION=%s\n' "${MEMORY_PROVISION}"
     if [[ -n "${UPSTREAM_URL}" ]]; then
       printf 'AIMEE_UPSTREAM_URL=%s\n' "${UPSTREAM_URL}"
     fi
@@ -1070,6 +1497,31 @@ write_embedded_env_file() {
     fi
     if [[ -n "${STORE_URL}" ]]; then
       printf 'AIMEE_STORE_URL=%s\n' "${STORE_URL}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=%s\n' "${TRUSTED_PROXY_SECRET_FILE}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_USER_HEADER}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_USER_HEADER=%s\n' "${TRUSTED_PROXY_USER_HEADER}"
+    fi
+    if [[ -n "${TRUSTED_PROXY_ADMIN_USER}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER=%s\n' "${TRUSTED_PROXY_ADMIN_USER}"
+    fi
+    if [[ -n "${MEMORY_ACCOUNTS}" ]]; then
+      printf 'AIMEE_MEMORY_ACCOUNTS=%s\n' "${MEMORY_ACCOUNTS}"
+    fi
+    if [[ -n "${QDRANT_URL}" ]]; then
+      printf 'AIMEE_QDRANT_URL=%s\n' "${QDRANT_URL}"
+    fi
+    if [[ -n "${EMBEDDER_URL}" ]]; then
+      printf 'EMBEDDER_URL=%s\n' "${EMBEDDER_URL}"
+    fi
+    if [[ -n "${SYNTHESIS_ENDPOINT}" ]]; then
+      printf 'SYNTHESIS_ENDPOINT=%s\n' "${SYNTHESIS_ENDPOINT}"
+    fi
+    if [[ -n "${SYNTHESIS_MODEL}" ]]; then
+      printf 'SYNTHESIS_MODEL=%s\n' "${SYNTHESIS_MODEL}"
+      printf 'AIMEE_MEMORY_TYPED_FACTS=on\n'
     fi
   } >> "${tmp_file}"
 
@@ -1082,13 +1534,24 @@ ensure_system_user_and_dirs() {
     useradd --system --user-group --home-dir "${AIMEE_HOME_DIR}" --create-home \
       --shell /usr/sbin/nologin "${AIMEE_USER}"
   fi
-  install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" "${AIMEE_HOME_DIR}"
+  # Traverse-only for group aimee (0710) so group-authorized local callers
+  # (embedded thin client / aimee-native) can connect directly to
+  # aimee-http.sock (0660) over UDS without reading private 0600/0700 files.
+  install -d -m 0710 -o "${AIMEE_USER}" -g "${AIMEE_USER}" "${AIMEE_HOME_DIR}"
+  install -d -m 0755 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /opt/aims-memory
   install -d -m 0750 -o "${AIMEE_USER}" -g "${AIMEE_USER}" /run/aimee
+  local local_u
+  for local_u in "${OPERATOR_USER}" "${PROFILE_OWNER%%:*}"; do
+    if [[ -n "${local_u}" && "${local_u}" != "root" && "${local_u}" != "${AIMEE_USER}" ]] && id -u "${local_u}" >/dev/null 2>&1; then
+      usermod -aG "${AIMEE_USER}" "${local_u}" 2>/dev/null || true
+    fi
+  done
 }
 
 setup_local_postgres_if_requested() {
   [[ "${SETUP_LOCAL_POSTGRES}" == "1" ]] || return 0
   [[ "${SKIP_POSTGRES}" == "1" ]] && return 0
+  [[ -n "${STORE_URL}" ]] && return 0
   if ! command -v psql >/dev/null 2>&1 || ! id -u postgres >/dev/null 2>&1; then
     log_info "local PostgreSQL not installed; skipping automatic DB provisioning (set AIMEE_STORE_URL manually)"
     return 0
@@ -1176,6 +1639,120 @@ resolve_aimee_cli() {
   fi
 }
 
+resolve_embedded_configure_bin() {
+  if [[ -x "${BIN_DIR}/aimee-embedded-configure" ]]; then
+    printf '%s' "${BIN_DIR}/aimee-embedded-configure"
+  elif [[ -f "${REPO_DIR}/deploy/embedded/aimee-embedded-configure.py" ]]; then
+    printf '%s' "${REPO_DIR}/deploy/embedded/aimee-embedded-configure.py"
+  elif command -v aimee-embedded-configure >/dev/null 2>&1; then
+    command -v aimee-embedded-configure
+  else
+    printf ''
+  fi
+}
+
+run_embedded_configure_helper() {
+  local helper
+  helper="$(resolve_embedded_configure_bin)"
+  if [[ -z "${helper}" ]] || ! command -v python3 >/dev/null 2>&1; then
+    return 127
+  fi
+  python3 "${helper}" "$@"
+}
+
+sync_aimee_native_after_profile_change() {
+  local prefer_mtls="${1:-0}"
+  [[ "${CONFIGURE_NATIVE}" == "1" ]] || return 0
+  local helper
+  helper="$(resolve_embedded_configure_bin)"
+  [[ -n "${helper}" ]] && command -v python3 >/dev/null 2>&1 || return 0
+
+  local cmd=(
+    configure-native
+    --prefix "${PREFIX}"
+    --home "${AIMEE_HOME_DIR}"
+    --server-user "${AIMEE_USER}"
+    --profile-dir "${PROFILE_DIR}"
+    --aimee-native-root "${AIMEE_NATIVE_ROOT}"
+    --native-env-file "${NATIVE_ENV_FILE}"
+    --native-listen "${NATIVE_LISTEN}"
+    --native-store "${NATIVE_STORE}"
+    --native-limit-tokens "${NATIVE_LIMIT_TOKENS}"
+    --native-budget-tokens "${NATIVE_BUDGET_TOKENS}"
+  )
+  [[ "${prefer_mtls}" == "1" ]] && cmd+=(--prefer-mtls)
+  [[ -n "${PROFILE_OWNER}" ]] && cmd+=(--profile-owner "${PROFILE_OWNER}")
+  [[ -n "${AIMEE_NATIVE_BIN}" ]] && cmd+=(--aimee-native-bin "${AIMEE_NATIVE_BIN}")
+  [[ -n "${NATIVE_ENGINE}" ]] && cmd+=(--native-engine "${NATIVE_ENGINE}")
+  [[ -n "${NATIVE_MODEL}" ]] && cmd+=(--native-model "${NATIVE_MODEL}")
+  [[ -n "${LLM_URL}" ]] && cmd+=(--llm-url "${LLM_URL}")
+  [[ -n "${LLM_MODEL}" ]] && cmd+=(--llm-model "${LLM_MODEL}")
+  [[ "${NATIVE_TOOLS}" == "0" ]] && cmd+=(--no-native-tools)
+  [[ "${SMOOTHLLM_MODE}" == "1" ]] && cmd+=(--smoothllm)
+  [[ "${AUTO_PROBE}" == "0" ]] && cmd+=(--no-probe)
+
+  run_embedded_configure_helper "${cmd[@]}" >/dev/null 2>&1 || true
+}
+
+do_configure() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    if [[ "${JSON_OUT}" == "1" ]]; then
+      printf '{"ok":true,"action":"configure","dry_run":true,"prefix":"%s","home":"%s","env_file":"%s","profile_dir":"%s","profile_owner":"%s","auto_enroll":%s,"configure_native":%s,"aimee_native_root":"%s","llm_url":"%s","smoothllm":%s}\n' \
+        "$(json_escape "${PREFIX}")" \
+        "$(json_escape "${AIMEE_HOME_DIR}")" \
+        "$(json_escape "${ENV_FILE}")" \
+        "$(json_escape "${PROFILE_DIR}")" \
+        "$(json_escape "${PROFILE_OWNER}")" \
+        "$([[ "${AUTO_ENROLL}" == "1" ]] && echo true || echo false)" \
+        "$([[ "${CONFIGURE_NATIVE}" == "1" ]] && echo true || echo false)" \
+        "$(json_escape "${AIMEE_NATIVE_ROOT}")" \
+        "$(json_escape "${LLM_URL}")" \
+        "$([[ "${SMOOTHLLM_MODE}" == "1" ]] && echo true || echo false)"
+    else
+      log_info "[dry-run] configure embedded host (home=${AIMEE_HOME_DIR}, profile=${PROFILE_DIR}, aimee_native_root=${AIMEE_NATIVE_ROOT})"
+    fi
+    return 0
+  fi
+
+  local cli_bin
+  cli_bin="$(resolve_aimee_cli)"
+  local cmd=(
+    configure
+    --prefix "${PREFIX}"
+    --home "${AIMEE_HOME_DIR}"
+    --server-user "${AIMEE_USER}"
+    --api-port "${API_PORT}"
+    --env-file "${ENV_FILE}"
+    --profile-dir "${PROFILE_DIR}"
+    --cli-bin "${cli_bin}"
+    --aimee-native-root "${AIMEE_NATIVE_ROOT}"
+    --native-env-file "${NATIVE_ENV_FILE}"
+    --native-listen "${NATIVE_LISTEN}"
+    --native-store "${NATIVE_STORE}"
+    --native-limit-tokens "${NATIVE_LIMIT_TOKENS}"
+    --native-budget-tokens "${NATIVE_BUDGET_TOKENS}"
+  )
+  [[ -n "${PROFILE_OWNER}" ]] && cmd+=(--profile-owner "${PROFILE_OWNER}")
+  [[ -n "${OPERATOR_USER}" ]] && cmd+=(--operator-user "${OPERATOR_USER}")
+  [[ -n "${AIMEE_NATIVE_BIN}" ]] && cmd+=(--aimee-native-bin "${AIMEE_NATIVE_BIN}")
+  [[ -n "${NATIVE_ENGINE}" ]] && cmd+=(--native-engine "${NATIVE_ENGINE}")
+  [[ -n "${NATIVE_MODEL}" ]] && cmd+=(--native-model "${NATIVE_MODEL}")
+  [[ -n "${LLM_URL}" ]] && cmd+=(--llm-url "${LLM_URL}")
+  [[ -n "${LLM_MODEL}" ]] && cmd+=(--llm-model "${LLM_MODEL}")
+  [[ -n "${QDRANT_URL}" ]] && cmd+=(--qdrant-url "${QDRANT_URL}")
+  [[ -n "${EMBEDDER_URL}" ]] && cmd+=(--embedder-url "${EMBEDDER_URL}")
+  [[ -n "${SYNTHESIS_ENDPOINT}" ]] && cmd+=(--synthesis-endpoint "${SYNTHESIS_ENDPOINT}")
+  [[ -n "${SYNTHESIS_MODEL}" ]] && cmd+=(--synthesis-model "${SYNTHESIS_MODEL}")
+  [[ "${AUTO_ENROLL}" == "1" ]] && cmd+=(--enroll-local)
+  [[ "${CONFIGURE_NATIVE}" == "0" ]] && cmd+=(--no-aimee-native)
+  [[ "${NATIVE_TOOLS}" == "0" ]] && cmd+=(--no-native-tools)
+  [[ "${SMOOTHLLM_MODE}" == "1" ]] && cmd+=(--smoothllm)
+  [[ "${AUTO_PROBE}" == "0" ]] && cmd+=(--no-probe)
+  [[ "${JSON_OUT}" == "1" ]] && cmd+=(--json)
+
+  run_embedded_configure_helper "${cmd[@]}"
+}
+
 do_hookup() {
   local mode="${HOOKUP_MODE}"
   local endpoint="${UPSTREAM_URL}"
@@ -1255,12 +1832,35 @@ do_hookup() {
       # Mint an individual bearer + client certificate without revoking other clients.
       AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote enroll >/dev/null 2>&1 || true
     fi
+  elif [[ "${mode}" == "local" && "${AUTO_ENROLL}" == "1" ]]; then
+    # Local mode without explicit token: mint an individual bearer over the kernel-attested
+    # local UDS (/v1/api/enroll_bearer) and pipe it solely through stdin to `aimee remote set`.
+    local enroll_cmd=(
+      enroll-local
+      --prefix "${PREFIX}"
+      --home "${AIMEE_HOME_DIR}"
+      --server-user "${AIMEE_USER}"
+      --api-port "${API_PORT}"
+      --profile-dir "${PROFILE_DIR}"
+      --cli-bin "${cli_bin}"
+    )
+    [[ -n "${PROFILE_OWNER}" ]] && enroll_cmd+=(--profile-owner "${PROFILE_OWNER}")
+    if ! run_embedded_configure_helper "${enroll_cmd[@]}" >/dev/null 2>&1; then
+      AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote set "${endpoint}" >/dev/null || rc=$?
+    fi
   else
-    # Local mode without explicit token: pin/verify TLS and enroll if already authorized
+    # Local mode without auto-enroll: pin/verify TLS and enroll if already authorized
     AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote set "${endpoint}" >/dev/null || rc=$?
   fi
 
   fix_profile_permissions "${PROFILE_DIR}"
+  if [[ "${rc}" -eq 0 ]]; then
+    if [[ "${mode}" == "remote" ]]; then
+      sync_aimee_native_after_profile_change 1
+    else
+      sync_aimee_native_after_profile_change 0
+    fi
+  fi
 
   # Update non-secret upstream metadata in ENV_FILE when writable or root
   if [[ -w "$(dirname "${ENV_FILE}")" || "$(id -u)" -eq 0 ]]; then
@@ -1300,14 +1900,16 @@ do_hookup() {
 }
 
 do_status() {
-  local cli_bin server_bin web_bin
+  local cli_bin server_bin embedded_bin web_bin
   cli_bin="$(resolve_aimee_cli)"
   server_bin="${BIN_DIR}/aimee-server"
+  embedded_bin="${BIN_DIR}/aimee-embedded"
   web_bin="${BIN_DIR}/aimee-runtime-web"
 
-  local cli_ok=false server_ok=false web_ok=false
+  local cli_ok=false server_ok=false embedded_ok=false web_ok=false
   [[ -x "${cli_bin}" ]] && cli_ok=true
   [[ -x "${server_bin}" ]] && server_ok=true
+  [[ -x "${embedded_bin}" ]] && embedded_ok=true
   [[ -x "${web_bin}" ]] && web_ok=true
 
   local svc_state="unknown"
@@ -1316,9 +1918,10 @@ do_status() {
     [[ -z "${svc_state}" ]] && svc_state="inactive"
   fi
 
-  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_profile="embedded"
+  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_profile="embedded" env_proxy_secret=""
   if [[ -r "${ENV_FILE}" ]]; then
     env_upstream="$(sed -n 's/^AIMEE_UPSTREAM_URL=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
+    env_proxy_secret="$(sed -n 's/^AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     local bp wb dp
     bp="$(sed -n 's/^AIMEE_WEB_BASE_PATH=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     wb="$(sed -n 's/^AIMEE_WEB_BIND=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
@@ -1328,8 +1931,31 @@ do_status() {
     [[ -n "${dp}" ]] && env_profile="${dp}"
   fi
 
+  local mem_bundle_ok=false mem_provisioned=false trusted_proxy_ok=false
+  [[ -f /opt/aimee/memory/provision/prepare.py ]] && mem_bundle_ok=true
+  [[ -f /opt/aims-memory/server/bin/launch-resource ]] && mem_provisioned=true
+  [[ -n "${env_proxy_secret}" && -f "${env_proxy_secret}" ]] && trusted_proxy_ok=true
+
   local mtls_json
   mtls_json="$(verify_mtls_profile_json "${PROFILE_DIR}")"
+
+  local extras_json=""
+  extras_json="$(run_embedded_configure_helper inspect \
+    --prefix "${PREFIX}" \
+    --home "${AIMEE_HOME_DIR}" \
+    --aimee-native-root "${AIMEE_NATIVE_ROOT}" \
+    --aimee-native-bin "${AIMEE_NATIVE_BIN}" \
+    --native-service "${NATIVE_UNIT_NAME}" 2>/dev/null || true)"
+  if [[ -z "${extras_json}" ]]; then
+    local sdk_hdr_ok=false pkg_ok=false proxy_ok=false lib_ok=false
+    [[ -f "${INCLUDE_CLIENT_DIR}/cli_client.h" ]] && sdk_hdr_ok=true
+    [[ -f "${PKGCONFIG_DIR}/aimee-client.pc" ]] && pkg_ok=true
+    [[ -f "${SYSTEMD_USER_DIR}/aimee-proxy.service" ]] && proxy_ok=true
+    [[ -f "${LIB_DIR}/libaimee-client.so" ]] && lib_ok=true
+    extras_json="$(printf '{"thin_client":{"cli_installed":%s,"cli_path":"%s","lib_installed":%s,"sdk_header_installed":%s,"pkgconfig_installed":%s,"proxy_unit_installed":%s},"local_llm":{"models_json_present":false,"default_agent":"","endpoint":"","model":""},"aimee_native":{"installed":false,"binary_path":"","version":"","root_dir":"%s","connected":false,"endpoint":"","thinclient_home":"","service":"%s","service_state":"unknown"}}' \
+      "${cli_ok}" "$(json_escape "${cli_bin}")" "${lib_ok}" "${sdk_hdr_ok}" "${pkg_ok}" "${proxy_ok}" \
+      "$(json_escape "${AIMEE_NATIVE_ROOT}")" "$(json_escape "${NATIVE_UNIT_NAME}")")"
+  fi
 
   local health_ok=false
   if [[ -x "${BIN_DIR}/aimee-application-health" ]]; then
@@ -1340,27 +1966,41 @@ do_status() {
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
-    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","upstream_url":"%s","upstream_mode":"%s","binaries":{"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s}\n' \
+    local extras_fields="${extras_json#\{}"
+    extras_fields="${extras_fields%\}}"
+    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee_embedded":%s,"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s,%s}\n' \
       "$(json_escape "${env_profile}")" \
       "$(json_escape "${UNIT_NAME}")" \
       "$(json_escape "${svc_state}")" \
       "${health_ok}" \
       "$(json_escape "${env_web_bind}")" \
       "$(json_escape "${env_base_path}")" \
+      "${trusted_proxy_ok}" \
       "$(json_escape "${env_upstream}")" \
       "$([[ -n "${env_upstream}" ]] && echo full_fat || echo standalone)" \
+      "${mem_bundle_ok}" \
+      "${mem_provisioned}" \
+      "${embedded_ok}" \
       "${cli_ok}" \
       "${server_ok}" \
       "${web_ok}" \
-      "${mtls_json}"
+      "${mtls_json}" \
+      "${extras_fields}"
   else
     printf 'Aimee Embedded Status\n'
     printf '  Profile:      %s (%s)\n' "${env_profile}" "$([[ -n "${env_upstream}" ]] && echo "hooked up -> ${env_upstream}" || echo "standalone")"
     printf '  Service:      %s (%s)\n' "${UNIT_NAME}" "${svc_state}"
     printf '  Health:       %s\n' "${health_ok}"
-    printf '  Web UI:       %s%s\n' "${env_web_bind}" "${env_base_path}/dashboard"
-    printf '  Binaries:     aimee=%s aimee-server=%s aimee-runtime-web=%s\n' "${cli_ok}" "${server_ok}" "${web_ok}"
+    printf '  Web UI:       %s%s (trusted_proxy=%s)\n' "${env_web_bind}" "${env_base_path}/dashboard" "${trusted_proxy_ok}"
+    printf '  aims-db:      bundle=%s provisioned=%s\n' "${mem_bundle_ok}" "${mem_provisioned}"
+    printf '  Binaries:     aimee-embedded=%s aimee=%s aimee-server=%s aimee-runtime-web=%s\n' "${embedded_ok}" "${cli_ok}" "${server_ok}" "${web_ok}"
+    printf '  Local UDS:    unix:%s/aimee-http.sock\n' "${AIMEE_HOME_DIR}"
+    printf '  Thin Client:  sdk_header=%s pkgconfig=%s proxy_unit=%s\n' \
+      "$([[ -f "${INCLUDE_CLIENT_DIR}/cli_client.h" ]] && echo true || echo false)" \
+      "$([[ -f "${PKGCONFIG_DIR}/aimee-client.pc" ]] && echo true || echo false)" \
+      "$([[ -f "${SYSTEMD_USER_DIR}/aimee-proxy.service" ]] && echo true || echo false)"
     printf '  mTLS Profile: %s\n' "${PROFILE_DIR}"
+    printf '  aimee-native: root=%s\n' "${AIMEE_NATIVE_ROOT}"
   fi
 }
 
@@ -1383,15 +2023,22 @@ do_uninstall() {
     systemctl stop "${UNIT_NAME}" 2>/dev/null || true
     systemctl disable "${UNIT_NAME}" 2>/dev/null || true
     rm -f "${SYSTEMD_DIR}/${UNIT_NAME}"
+    if [[ "${SMOOTHLLM_MODE}" == "0" ]]; then
+      systemctl stop "${NATIVE_UNIT_NAME}" 2>/dev/null || true
+      systemctl disable "${NATIVE_UNIT_NAME}" 2>/dev/null || true
+      rm -f "${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}"
+    fi
     systemctl daemon-reload 2>/dev/null || true
   fi
 
   local b
   for b in \
+    aimee-embedded \
     aimee \
     aimee-server \
     aimee-runtime-web \
     aimee-embedded-entrypoint \
+    aimee-embedded-configure \
     aimee-embedded-install \
     aimee-server-entrypoint \
     aimee-application-health \
@@ -1401,16 +2048,21 @@ do_uninstall() {
     optional-modules-lib.sh \
     startup-failure-lib.sh \
     plane-supervisor.sh \
-    module-supervisor.sh \
-    core-storage.sh; do
+    module-supervisor.sh; do
     rm -f "${BIN_DIR}/${b}"
   done
-  rm -rf "${LIBEXEC_MODULES_DIR}" "${SHARE_WEB_DIR}" "${LIB_DIR}/aimee" /opt/aimee/module-grants/embedded /opt/aimee/module-grants/embedded.modules
-  rm -f "${LIB_DIR}/libaimee-client.so" /etc/pam.d/aimee
+  rm -rf "${LIBEXEC_MODULES_DIR}" "${SHARE_WEB_DIR}" "${SHARE_EMBEDDED_DIR}" "${LIB_DIR}/aimee" \
+    "${INCLUDE_CLIENT_DIR}" /opt/aimee/module-grants/embedded /opt/aimee/module-grants/embedded.modules
+  rm -f "${LIB_DIR}/libaimee-client.so" "${PKGCONFIG_DIR}/aimee-client.pc" \
+    "${SYSTEMD_USER_DIR}/aimee-proxy.service" /etc/pam.d/aimee
 
   if [[ "${PURGE}" == "1" ]]; then
     rm -f "${ENV_FILE}"
     rm -rf "${AIMEE_HOME_DIR}" /opt/aimee
+    if [[ "${SMOOTHLLM_MODE}" == "0" ]]; then
+      rm -f "${NATIVE_ENV_FILE}"
+      rm -rf "${AIMEE_NATIVE_ROOT}"
+    fi
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
@@ -1429,7 +2081,7 @@ do_install() {
     [[ "${SOURCE_MODE}" == "tarball" ]] && src_desc="${TARBALL_SRC}"
     [[ "${SOURCE_MODE}" == "source" ]] && src_desc="${SOURCE_DIR}"
     if [[ "${JSON_OUT}" == "1" ]]; then
-      printf '{"ok":true,"action":"install","dry_run":true,"profile":"embedded","smoothllm":%s,"source_mode":"%s","source":"%s","prefix":"%s","stage_dir":"%s","service":"%s","env_file":"%s","home":"%s","web_bind":"%s","web_base_path":"%s","web_no_tls":%s,"api_port":%d,"upstream_url":"%s","kb_url":"%s","profile_dir":"%s","profile_owner":"%s","no_ldconfig":%s}\n' \
+      printf '{"ok":true,"action":"install","dry_run":true,"profile":"embedded","smoothllm":%s,"source_mode":"%s","source":"%s","prefix":"%s","stage_dir":"%s","service":"%s","env_file":"%s","home":"%s","web_bind":"%s","web_base_path":"%s","web_no_tls":%s,"api_port":%d,"upstream_url":"%s","kb_url":"%s","profile_dir":"%s","profile_owner":"%s","memory_provision":"%s","trusted_proxy_secret_file":"%s","no_ldconfig":%s,"full_thin_client":true,"auto_configure":%s,"auto_enroll":%s,"configure_native":%s,"aimee_native_root":"%s","llm_url":"%s"}\n' \
         "$([[ "${SMOOTHLLM_MODE}" == "1" ]] && echo true || echo false)" \
         "$(json_escape "${SOURCE_MODE}")" \
         "$(json_escape "${src_desc}")" \
@@ -1446,9 +2098,16 @@ do_install() {
         "$(json_escape "${KB_URL}")" \
         "$(json_escape "${PROFILE_DIR}")" \
         "$(json_escape "${PROFILE_OWNER}")" \
-        "$([[ "${NO_LDCONFIG}" == "1" ]] && echo true || echo false)"
+        "$(json_escape "${MEMORY_PROVISION}")" \
+        "$(json_escape "${TRUSTED_PROXY_SECRET_FILE}")" \
+        "$([[ "${NO_LDCONFIG}" == "1" ]] && echo true || echo false)" \
+        "$([[ "${AUTO_CONFIGURE}" == "1" ]] && echo true || echo false)" \
+        "$([[ "${AUTO_ENROLL}" == "1" ]] && echo true || echo false)" \
+        "$([[ "${CONFIGURE_NATIVE}" == "1" ]] && echo true || echo false)" \
+        "$(json_escape "${AIMEE_NATIVE_ROOT}")" \
+        "$(json_escape "${LLM_URL}")"
     else
-      log_info "[dry-run] install aimee-embedded (source=${SOURCE_MODE}:${src_desc} prefix=${PREFIX} service=${UNIT_NAME} web=${WEB_BIND}${WEB_BASE_PATH} smoothllm=${SMOOTHLLM_MODE})"
+      log_info "[dry-run] install aimee-embedded (source=${SOURCE_MODE}:${src_desc} prefix=${PREFIX} service=${UNIT_NAME} web=${WEB_BIND}${WEB_BASE_PATH} smoothllm=${SMOOTHLLM_MODE} full_thin_client=true auto_configure=${AUTO_CONFIGURE} auto_enroll=${AUTO_ENROLL} aimee_native=${CONFIGURE_NATIVE})"
     fi
     return 0
   fi
@@ -1481,9 +2140,12 @@ do_install() {
   if [[ -n "${STAGE_DIR}" ]]; then
     if [[ "${NO_SYSTEMD}" == "0" ]]; then
       render_systemd_unit "${dst_root}${SYSTEMD_DIR}/${UNIT_NAME}"
+      if [[ "${SMOOTHLLM_MODE}" == "0" && -x "${dst_root}${BIN_DIR}/aimee-native" ]]; then
+        render_native_systemd_unit "${dst_root}${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}" "${BIN_DIR}/aimee-native"
+      fi
     fi
     if [[ "${JSON_OUT}" == "1" ]]; then
-      printf '{"ok":true,"action":"install","staged":true,"stage_dir":"%s","prefix":"%s","service":"%s","smoothllm":%s}\n' \
+      printf '{"ok":true,"action":"install","staged":true,"stage_dir":"%s","prefix":"%s","service":"%s","smoothllm":%s,"full_thin_client":true}\n' \
         "$(json_escape "${dst_root}")" \
         "$(json_escape "${PREFIX}")" \
         "$(json_escape "${UNIT_NAME}")" \
@@ -1502,8 +2164,57 @@ do_install() {
   setup_local_postgres_if_requested
   write_embedded_env_file "${ENV_FILE}"
 
+  # Pre-start idempotent config sync: seed aimee.yaml + discover local LLM into models.json
+  if [[ "${AUTO_CONFIGURE}" == "1" ]]; then
+    local pre_cmd=(
+      configure
+      --boot-sync
+      --prefix "${PREFIX}"
+      --home "${AIMEE_HOME_DIR}"
+      --server-user "${AIMEE_USER}"
+      --api-port "${API_PORT}"
+    )
+    [[ -n "${LLM_URL}" ]] && pre_cmd+=(--llm-url "${LLM_URL}")
+    [[ -n "${LLM_MODEL}" ]] && pre_cmd+=(--llm-model "${LLM_MODEL}")
+    [[ "${AUTO_PROBE}" == "0" ]] && pre_cmd+=(--no-probe)
+    run_embedded_configure_helper "${pre_cmd[@]}" >/dev/null 2>&1 || true
+  fi
+
+  # Provision aims-db + Aimee native memory ahead of service startup when bundled.
+  if [[ "${MEMORY_PROVISION}" != "off" && -x "${BIN_DIR}/aimee-memory-provision" && -f /opt/aimee/memory/provision/prepare.py ]]; then
+    local prov_accounts="${MEMORY_ACCOUNTS}"
+    if [[ -z "${prov_accounts}" && -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
+      prov_accounts="aimee,${TRUSTED_PROXY_ADMIN_USER:-admin}"
+    fi
+    local prov_res_bin="${BIN_DIR}/aimee-embedded"
+    [[ -x "${prov_res_bin}" ]] || prov_res_bin="${BIN_DIR}/aimee-server"
+    AIMEE_HOME="${AIMEE_HOME_DIR}" \
+    AIMEE_RESOURCE_BINARY="${prov_res_bin}" \
+    AIMEE_MODULE_MANIFEST="/opt/aimee/module-grants/embedded.modules" \
+    AIMEE_MODULE_GRANT_SRC="/opt/aimee/module-grants/embedded" \
+    AIMEE_MEMORY_PROVISION="${MEMORY_PROVISION}" \
+    AIMEE_MEMORY_ACCOUNTS="${prov_accounts}" \
+    AIMEE_QDRANT_URL="${QDRANT_URL}" \
+    SYNTHESIS_ENDPOINT="${SYNTHESIS_ENDPOINT}" \
+    SYNTHESIS_MODEL="${SYNTHESIS_MODEL}" \
+      "${BIN_DIR}/aimee-memory-provision" </dev/null || log_info "warning: initial aims-db provisioning deferred to service startup"
+  fi
+
   if [[ "${NO_SYSTEMD}" == "0" ]]; then
     render_systemd_unit "${SYSTEMD_DIR}/${UNIT_NAME}"
+    local resolved_native=""
+    if [[ "${SMOOTHLLM_MODE}" == "0" && "${CONFIGURE_NATIVE}" == "1" ]]; then
+      if [[ -x "${BIN_DIR}/aimee-native" ]]; then
+        resolved_native="${BIN_DIR}/aimee-native"
+      elif [[ -x /usr/bin/aimee-native ]]; then
+        resolved_native="/usr/bin/aimee-native"
+      elif [[ -x /usr/local/bin/aimee-native ]]; then
+        resolved_native="/usr/local/bin/aimee-native"
+      fi
+      if [[ -n "${resolved_native}" ]]; then
+        render_native_systemd_unit "${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}" "${resolved_native}"
+      fi
+    fi
     if command -v systemctl >/dev/null 2>&1; then
       systemctl daemon-reload
       systemctl enable "${UNIT_NAME}" >/dev/null 2>&1 || true
@@ -1514,12 +2225,24 @@ do_install() {
   fi
 
   local hookup_rc=0
+  local auto_cfg_rc=0
   if [[ -n "${UPSTREAM_URL}" || "${INVITATION_STDIN}" == "1" ]]; then
     do_hookup || hookup_rc=$?
+  elif [[ "${AUTO_CONFIGURE}" == "1" && "${NO_START}" == "0" && "${NO_SYSTEMD}" == "0" ]]; then
+    # Auto-enroll local thin client against the newly started embedded server,
+    # probe local Qdrant/embedder, and auto-connect aimee-native when installed.
+    local saved_json="${JSON_OUT}"
+    JSON_OUT=0
+    do_configure >/dev/null 2>&1 || auto_cfg_rc=$?
+    JSON_OUT="${saved_json}"
+    if [[ "${SMOOTHLLM_MODE}" == "0" && "${CONFIGURE_NATIVE}" == "1" && -f "${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}" && -f "${NATIVE_ENV_FILE}" ]] && command -v systemctl >/dev/null 2>&1; then
+      systemctl enable "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
+      systemctl restart "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
+    fi
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
-    printf '{"ok":%s,"action":"install","staged":false,"profile":"embedded","smoothllm":%s,"prefix":"%s","service":"%s","env_file":"%s","web_bind":"%s","web_base_path":"%s","upstream_url":"%s","hookup_rc":%d}\n' \
+    printf '{"ok":%s,"action":"install","staged":false,"profile":"embedded","smoothllm":%s,"prefix":"%s","service":"%s","env_file":"%s","web_bind":"%s","web_base_path":"%s","upstream_url":"%s","hookup_rc":%d,"auto_configure_rc":%d,"full_thin_client":true}\n' \
       "$([[ "${hookup_rc}" -eq 0 ]] && echo true || echo false)" \
       "$([[ "${SMOOTHLLM_MODE}" == "1" ]] && echo true || echo false)" \
       "$(json_escape "${PREFIX}")" \
@@ -1528,7 +2251,8 @@ do_install() {
       "$(json_escape "${WEB_BIND}")" \
       "$(json_escape "${WEB_BASE_PATH}")" \
       "$(json_escape "${UPSTREAM_URL}")" \
-      "${hookup_rc}"
+      "${hookup_rc}" \
+      "${auto_cfg_rc}"
   else
     log_info "installed aimee-embedded (service=${UNIT_NAME}, web=${WEB_BIND}${WEB_BASE_PATH}/dashboard)"
   fi
@@ -1537,6 +2261,7 @@ do_install() {
 
 case "${ACTION}" in
   install)   do_install ;;
+  configure) do_configure ;;
   hookup)    do_hookup ;;
   status)    do_status ;;
   uninstall) do_uninstall ;;

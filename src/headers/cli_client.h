@@ -53,6 +53,7 @@ cJSON *cli_v1_dispatch_local(cJSON *req, int timeout_ms);
  * endpoint when one is set, else the co-located local server. Used by flows (e.g.
  * `agent setup`) that must run against the same server that stores the result. */
 cJSON *cli_v1_dispatch(cJSON *req, int timeout_ms);
+void cli_v1_set_cache_invalidator(void (*fn)(const char *method));
 
 /* ── /v1 HTTP transport (aimee.api.client_transport) ───────────────────────
  * First-party clients can reach aimee-server over its /v1 HTTP surface
@@ -127,21 +128,11 @@ typedef struct
    int connect_timeout_ms, io_timeout_ms;
    const char *tls_home;
 } cli_http_options_t;
-typedef struct
-{
-   char *endpoint, *bearer, *tls_home;
-} cli_http_profile_t;
-/* Read the normal enrolled client configuration without changing environment,
- * process remote state, credentials or enrollment. Explicit home wins; NULL
- * uses the existing AIMEE_HOME/HOME/profile resolver. Caller frees the result. */
-int cli_http_profile_resolve(const char *client_home, const char *profile, cli_http_profile_t *out);
-void cli_http_profile_free(cli_http_profile_t *profile);
 int cli_remote_read_at_home(const char *home, char *url, size_t url_size, char *token,
                             size_t token_size);
 char *cli_http_endpoint_normalize(const char *endpoint);
 cli_http_stream_t *cli_http_stream_new(void);
 int cli_http_stream_open(cli_http_stream_t *stream, const cli_http_options_t *options);
-int cli_http_stream_status(const cli_http_stream_t *stream);
 const char *cli_http_stream_headers(const cli_http_stream_t *stream);
 long cli_http_stream_read(cli_http_stream_t *stream, void *buffer, size_t length);
 /* Cancellation shuts down only this connection; it never cancels a host turn.
@@ -150,13 +141,6 @@ void cli_http_stream_cancel(cli_http_stream_t *stream);
 void cli_http_stream_free(cli_http_stream_t *stream);
 int cli_http_request_stream_ndjson_on(cli_http_stream_t *stream, const cli_http_options_t *options,
                                       int *http_status, cli_stream_cb cb, void *userdata);
-
-/* Canonical NDJSON delivery: 0 for EOF/subscriber stop, -1 on transport/framing
- * failure. Only a validated subscriber terminal authorizes successful output.
- * Every frame reaches the required callback; no flat final object bypasses it. */
-int cli_http_request_stream_ndjson(const char *endpoint, const char *method, const char *path,
-                                   const char *body_json, const char *bearer, int timeout_ms,
-                                   int *http_status, cli_stream_cb cb, void *userdata);
 
 /* Close connection. */
 void cli_close(cli_conn_t *conn);
@@ -356,22 +340,13 @@ int cli_index_scan_remote(int argc, char **argv);
  * when the remote index does not already contain this project/root pair. */
 int cli_index_ensure_remote(const char *root);
 
-/* Bind one session id and worktree, then exec the client in place. */
+/* Start any interactive client with one stable AIMEE_SESSION_ID (and optional
+ * --gateway proxy), exec'd in place in the caller's current working directory. */
 int client_launch_exec(int argc, char **argv);
 
-/* Start any interactive client inside an Aimee-owned session worktree. The
- * command after an optional `--` is exec'd in place, inheriting one stable
- * AIMEE_SESSION_ID. This is the client-neutral cwd boundary; SessionStart hooks
- * only rehydrate context and cannot mutate their parent process directory. */
-int client_launch_exec(int argc, char **argv);
-
-/* Client-local command handlers (run in the client so they see its working
- * tree). Defined in cmd_profile.c / cmd_manuscript.c. */
+/* Client-local command handler (runs in the client so it sees its working
+ * tree). Defined in cmd_profile.c. */
 int cmd_profile_run(int argc, char **argv, int json_output);
-int cmd_manuscript_run(int argc, char **argv, int json_output);
-/* `aimee optimize` — bandit optimization loop (points/baseline/replay).
- * Dispatches optimize.export to GET /v1/optimize/export. Defined in cmd_optimize.c. */
-int cmd_optimize_run(int argc, char **argv, int json_output);
 
 /* `aimee persona <list|show|edit|add|rm>` — manage personas over the server's
  * /v1 HTTP API. Defined in cli_persona.c. */

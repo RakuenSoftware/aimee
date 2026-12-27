@@ -3,10 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/thinclient"
+	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -24,13 +23,13 @@ import (
 func (s *server) handleChatAttach(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
 		Sid string `json:"sid"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" {
 		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
@@ -56,14 +55,14 @@ func (s *server) handleChatAttach(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleChatDetach(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
 		Sid      string `json:"sid"`
 		AttachID string `json:"attach_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" || req.AttachID == "" {
+	if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" || req.AttachID == "" {
 		writeJSONError(w, http.StatusBadRequest, "sid and attach_id required")
 		return
 	}
@@ -92,7 +91,7 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
-	sock := filepath.Join(filepath.Dir(s.cfg.socketPath), "aimee-http.sock")
+	sock := s.aimeeHTTPSockPath()
 	client := &http.Client{
 		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
 	}

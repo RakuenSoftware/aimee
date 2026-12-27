@@ -16,7 +16,6 @@
 #ifndef DEC_KB_STORE_CANONICAL_INDEX_H
 #define DEC_KB_STORE_CANONICAL_INDEX_H 1
 
-#include "css_analyze.h"
 #include "index.h"
 
 #ifdef __cplusplus
@@ -36,24 +35,6 @@ extern "C"
    typedef int (*canonical_index_exec_capture_fn)(const char *const argv[], char **out_buf,
                                                   size_t max_out);
    void canonical_index_set_exec_capture(canonical_index_exec_capture_fn capture);
-
-   typedef css_stylesheet_t *(*kb_store_css_analyze_fn)(const char *text, size_t len);
-   typedef void (*kb_store_css_stylesheet_free_fn)(css_stylesheet_t *stylesheet);
-   typedef int (*kb_store_css_extract_class_tokens_fn)(const char *text, size_t len,
-                                                       char (*out)[CSS_CLASS_TOKEN_MAX], int max);
-
-   /* Internal declaration of the CSS host contract exported publicly through
-    * <aimee/kb/host_contracts.h>. */
-   void aimee_kb_store_register_css_analysis_providers(
-       kb_store_css_analyze_fn analyze, kb_store_css_stylesheet_free_fn release,
-       kb_store_css_extract_class_tokens_fn extract_class_tokens);
-
-   /* Validate provider-owned output before the indexer uses it. Exposed for
-    * focused boundary tests; scan paths use these same helpers. */
-   css_stylesheet_t *canonical_index_css_analyze(const char *text, size_t len);
-   void canonical_index_css_stylesheet_free(css_stylesheet_t *stylesheet);
-   int canonical_index_css_extract_class_tokens(const char *text, size_t len,
-                                                char (*out)[CSS_CLASS_TOKEN_MAX], int max);
 
    /* Scan a project rooted at `root`, registering it as `name`. The complete
     * collected manifest is sealed atomically; content hashes avoid rebuilding

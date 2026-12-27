@@ -189,7 +189,7 @@ def go_module_main(module_id: str, principal_ref: int,
 \tif err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 """
     if module_id == "aimee":
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/aimee/process"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/aimee/process"\n'
         handler = "moduleHandler.Handle"
         process_setup = """\tannouncer := process.NewAnnouncer()
 \tmoduleHandler, err := process.New(ctx, os.Args[1], announcer)
@@ -200,7 +200,7 @@ def go_module_main(module_id: str, principal_ref: int,
 """
         process_options = "\t\tStarted: func(publisher ring.Publisher) { announcer.Start(ctx, publisher) },\n"
     if module_id == "postgres":
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/postgres/storage"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/postgres/storage"\n'
         handler = "moduleHandler"
         watchdog = """\tif len(os.Args) == 2 && os.Args[1] == "__aimee_postgres_local_session" {
 \t\tif err := handler.ServeLocalSession(context.Background(), os.Stdin, os.Stdout); err != nil {
@@ -221,7 +221,7 @@ def go_module_main(module_id: str, principal_ref: int,
 \t}
 """
     if module_id in {"server", "kb"}:
-        extra_imports = '\t"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"\n'
+        extra_imports = '\t"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"\n'
         handler = "moduleHandler"
         watchdog = """\tif handled, code := identity.Bootstrap(os.Args); handled { os.Exit(code) }
 \tif len(os.Args) > 1 && os.Args[1] == "__aimee_supervise_modules" {
@@ -242,7 +242,7 @@ def go_module_main(module_id: str, principal_ref: int,
         setup = """\tmoduleStore, err := handler.NewStore(os.Getenv("AIMEE_HOME"))
 \tif err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 """
-    handler_import = f'\thandler "github.com/JBailes/aimee/server-go/modules/{module_id}"\n' if module_id != "aimee" else ""
+    handler_import = f'\thandler "github.com/RakuenSoftware/aimee/server-go/modules/{module_id}"\n' if module_id != "aimee" else ""
     return f"""package main
 
 import (
@@ -283,18 +283,22 @@ func main() {{
 
 
 GO_SHARED_CONTRACTS = {
-    "server-go/ir": {"aimee", "memory", "economizer", "delegates", "governance", "roundtable", "providers"},
+    "server-go/ir": {"aimee", "memory", "economizer", "delegates", "git", "governance", "learning", "roundtable", "providers", "workflows"},
     "server-go/memory": {"memory"},
     "server-go/internal/retrievalmetrics": {"memory", "benchmarks"},
+    "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "egress", "git", "mcp", "providers", "roundtable", "workflows"},
+    "server-go/modules/module-runtime/fsx": {"economizer", "git", "kb", "postgres", "providers", "sandbox", "server", "workflows"},
     "server-go/modules/module-runtime/identity": {"server", "kb", "memory"},
+    "server-go/modules/module-runtime/jsonx": {"aimee", "delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "server", "tools", "workflows"},
     "server-go/modules/module-runtime/supervisor": {"server", "kb"},
-    "server-go/config": {"config", "providers", "memory"},
-    "server-go/modules/egress": {"providers", "memory", "git", "roundtable", "delegates"},
+    "server-go/modules/module-runtime/wire": {"benchmarks", "control-web", "kb-synthesis", "roundtable", "runtime-web", "workflows"},
+    "server-go/config": {"config", "providers", "memory", "workflows"},
+    "server-go/modules/egress": {"providers", "memory", "git", "mcp", "roundtable", "delegates"},
     "server-go/modules/audit": {"memory"},
     "server-go/modules/translation": {"providers"},
     "server-go/modules/execution-policy": {"aimee", "tools"},
     "server-go/delegate": {"delegates", "roundtable", "workflows"},
-    "server-go/aimee": {"aimee", "economizer"},
+    "server-go/aimee": {"aimee", "economizer", "workflows"},
     "server-go/db": {"aimee", "memory", "postgres"},
 }
 
@@ -462,7 +466,7 @@ serve={serve}
                 indirect_text = "\nrequire (\n" + "\n".join(indirect_requirements) + "\n)\n"
             write_text(
                 repository / "go.mod",
-                f"""module github.com/JBailes/aimee
+                f"""module github.com/RakuenSoftware/aimee
 
 go {go_language_version()}
 

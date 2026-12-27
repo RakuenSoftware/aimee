@@ -3,16 +3,16 @@ package roundtable
 import (
 	"context"
 	"encoding/json"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/delegate"
-	delegatemodule "github.com/JBailes/aimee/server-go/modules/delegates"
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/delegate"
+	delegatemodule "github.com/RakuenSoftware/aimee/server-go/modules/delegates"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

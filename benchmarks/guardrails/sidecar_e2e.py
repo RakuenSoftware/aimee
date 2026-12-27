@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end validation of the bundled semantic-guardrails sidecar.
 
-Unlike tools/guardrails_replay.py — which grades the fixtures' *pre-baked* `score`
+Unlike benchmarks/tools/guardrails_replay.py — which grades the fixtures' *pre-baked* `score`
 field (a spec the sidecar is supposed to reproduce) — this driver runs the ACTUAL
 sidecar (scripts/guardrails-semantic.py) over each fixture and applies the SAME
 decision rule production uses: gsem_policy() bands the sidecar's `overall` risk
@@ -10,7 +10,7 @@ score against the configured warn/prompt/block thresholds
 >= warn_t -> warn, else allow). It then compares the resulting band to each
 fixture's `expected_band`.
 
-Why this exists: tools/guardrails_replay.py reports precision/recall = 1.0 on the
+Why this exists: benchmarks/tools/guardrails_replay.py reports precision/recall = 1.0 on the
 spec scores, but that does NOT mean the deployed feature behaves that way. This
 harness closes the gap — it is the gate that must pass before
 `guardrails_semantic_enabled` is flipped on by default.

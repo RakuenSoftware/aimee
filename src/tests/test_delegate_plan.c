@@ -45,7 +45,7 @@ static void test_plan_from_changes_table(void)
        "\n"
        "| File | Change |\n"
        "|------|--------|\n"
-       "| `src/cli_v1_routes.c` | Add plan route. |\n"
+       "| `src/cli/cli_v1_routes.c` | Add plan route. |\n"
        "| `src/modules/delegates/delegate_plan.c` | Add planner helpers. |\n"
        "\n"
        "## Acceptance Criteria\n"
@@ -70,7 +70,7 @@ static void test_plan_from_changes_table(void)
    assert(strcmp(cJSON_GetObjectItem(first, "role")->valuestring, "code") == 0);
    assert(cJSON_GetArraySize(arr(first, "owned_files")) == 1);
    assert(cJSON_GetArraySize(arr(first, "acceptance_criteria")) == 2);
-   /* The first packet owns src/cli_v1_routes.c, which has no matching unit
+   /* The first packet owns src/cli/cli_v1_routes.c, which has no matching unit
     * test, so it verifies with lint only — and must NOT carry an unrelated
     * test target. */
    assert(str_arr_contains(arr(first, "verify_commands"), "make -C src lint"));
@@ -98,7 +98,7 @@ static void test_plan_from_changes_table(void)
    cJSON *review = cJSON_GetArrayItem(packets, 2);
    assert(strcmp(cJSON_GetObjectItem(review, "role")->valuestring, "review") == 0);
    assert(cJSON_GetArraySize(arr(review, "owned_files")) == 0);
-   assert(str_arr_contains(arr(review, "expected_files"), "src/cli_v1_routes.c"));
+   assert(str_arr_contains(arr(review, "expected_files"), "src/cli/cli_v1_routes.c"));
    assert(str_arr_contains(arr(review, "expected_files"), "src/modules/delegates/delegate_plan.c"));
    assert(strcmp(cJSON_GetObjectItem(review, "handoff_schema")->valuestring,
                  "delegate_review_v1") == 0);
@@ -324,7 +324,7 @@ static void test_changes_table_ignores_route_mentions(void)
                           "### Changes\n"
                           "| File | Change |\n"
                           "|------|--------|\n"
-                          "| `src/server/server_trigger.c` | Handle `/v1/trigger`. |\n"
+                          "| `src/server/scheduling/server_trigger.c` | Handle `/v1/trigger`. |\n"
                           "| `scripts/relay.py` (new) | Relay webhooks to `POST /v1/trigger`. |\n"
                           "\n"
                           "## Acceptance Criteria\n"
@@ -339,7 +339,7 @@ static void test_changes_table_ignores_route_mentions(void)
    cJSON *packets = arr(plan, "packets");
    cJSON *first = cJSON_GetArrayItem(packets, 0);
    cJSON *second = cJSON_GetArrayItem(packets, 1);
-   assert(str_arr_contains(arr(first, "owned_files"), "src/server/server_trigger.c"));
+   assert(str_arr_contains(arr(first, "owned_files"), "src/server/scheduling/server_trigger.c"));
    assert(str_arr_contains(arr(second, "owned_files"), "scripts/relay.py"));
    cJSON_Delete(plan);
    printf("  PASS: test_changes_table_ignores_route_mentions\n");
@@ -347,17 +347,18 @@ static void test_changes_table_ignores_route_mentions(void)
 
 static void test_backtick_fallback_rejects_route_literals(void)
 {
-   const char *proposal = "# Proposal: Routes Only\n"
-                          "\n"
-                          "Wire `src/server/server_trigger.c` for `POST /v1/trigger` and "
-                          "`/v1/trigger`.\n";
+   const char *proposal =
+       "# Proposal: Routes Only\n"
+       "\n"
+       "Wire `src/server/scheduling/server_trigger.c` for `POST /v1/trigger` and "
+       "`/v1/trigger`.\n";
 
    char err[256] = "";
    cJSON *plan = delegate_plan_build_from_text("docs/p.md", proposal, err, sizeof(err));
    assert(plan != NULL);
    assert(num(plan, "implementation_packet_count") == 1);
    cJSON *packet = cJSON_GetArrayItem(arr(plan, "packets"), 0);
-   assert(str_arr_contains(arr(packet, "owned_files"), "src/server/server_trigger.c"));
+   assert(str_arr_contains(arr(packet, "owned_files"), "src/server/scheduling/server_trigger.c"));
    cJSON_Delete(plan);
    printf("  PASS: test_backtick_fallback_rejects_route_literals\n");
 }

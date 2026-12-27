@@ -145,6 +145,8 @@ func UnlockOnce(ctx context.Context, socket, home string) error {
 // WaitForUnlock is bounded so a missing Vault/storage service prevents startup.
 func WaitForUnlock(ctx context.Context, socket, home string) error {
 	var last error
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	for {
 		if last = UnlockOnce(ctx, socket, home); last == nil {
 			return nil
@@ -152,7 +154,7 @@ func WaitForUnlock(ctx context.Context, socket, home string) error {
 		select {
 		case <-ctx.Done():
 			return last
-		case <-time.After(time.Second):
+		case <-ticker.C:
 		}
 	}
 }
@@ -160,6 +162,8 @@ func WaitForUnlock(ctx context.Context, socket, home string) error {
 // MaintainUnlock retries after an independently restarted database container.
 // Errors never cause creation of another key or a plaintext database fallback.
 func MaintainUnlock(ctx context.Context, socket, home string) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
 	for {
 		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
 		_ = UnlockOnce(attempt, socket, home)
@@ -167,7 +171,7 @@ func MaintainUnlock(ctx context.Context, socket, home string) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-ticker.C:
 		}
 	}
 }

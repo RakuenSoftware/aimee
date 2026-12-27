@@ -1,5 +1,6 @@
 /* tool_egress.c: see tool_egress.h. Pure declaration table -- no engine/DB deps. */
 #include "tool_egress.h"
+#include "wfe_str_util.h"
 
 #include <ctype.h>
 #include <stddef.h>
@@ -86,16 +87,6 @@ static const egress_entry_t TOOLS[] = {
 
 #define TOOLS_N ((int)(sizeof(TOOLS) / sizeof(TOOLS[0])))
 
-static int eq_ci(const char *a, const char *b)
-{
-   if (!a || !b)
-      return 0;
-   for (; *a && *b; a++, b++)
-      if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-         return 0;
-   return *a == *b;
-}
-
 tool_egress_t tool_egress_for(const char *tool_name)
 {
    if (!tool_name || !tool_name[0])
@@ -128,13 +119,6 @@ tool_egress_t tool_egress_class_at(int index)
    if (index < 0 || index >= TOOLS_N)
       return TOOL_EGRESS_UNSET;
    return TOOLS[index].cls;
-}
-
-int tool_egress_is_alias_at(int index)
-{
-   if (index < 0 || index >= TOOLS_N)
-      return 0;
-   return TOOLS[index].canonical != NULL;
 }
 
 const char *tool_egress_canonical_at(int index)

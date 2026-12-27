@@ -4,7 +4,7 @@
 - **Updated for current system:** 2026-12-11
 - **Completed integration:** [external-memory-conversation-support.md](../done/external-memory-conversation-support.md).
 - **Archived foundations:** [replaceable memory](../done/unified-aimee-nodes-and-replaceable-memory.md) and [independent durable backends](../done/independent-durable-memory-backends.md).
-- **Contract:** [reusable external memory contract](../../../integrations/memory/CONTRACT.md). Native PostgreSQL memory is exempt from the external adapter contract.
+- **Contract:** [reusable external memory contract](../../architecture/external-memory-contract.md). Native PostgreSQL memory is exempt from the external adapter contract.
 
 ## Completed baseline (PR #3005, PR #3020, PR #3024, v1.0.2)
 

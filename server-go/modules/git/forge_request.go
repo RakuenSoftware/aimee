@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/egress"
-	"github.com/JBailes/aimee/server-go/modules/git/attribution"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/git/attribution"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -409,6 +410,12 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 				link    string
 				err     error
 			)
+			var timer *time.Timer
+			defer func() {
+				if timer != nil {
+					timer.Stop()
+				}
+			}()
 			for attempt := 0; attempt < 3; attempt++ {
 				status, payload, link, err = forgeCallLink(ctx, traceID, executor, methodGet,
 					repo+"/"+path, request.Op, resource, request.Credential, nil)
@@ -418,10 +425,15 @@ func PerformForge(ctx context.Context, traceID uint64, executor egress.Executor,
 				if err != nil || (status != 502 && status != 503 && status != 504) || attempt == 2 {
 					break
 				}
+				if timer == nil {
+					timer = time.NewTimer(500 * time.Millisecond)
+				} else {
+					timer.Reset(500 * time.Millisecond)
+				}
 				select {
 				case <-ctx.Done():
 					return nil, "", &attribution.ExecutionError{Code: "api_read", Message: ctx.Err().Error()}
-				case <-time.After(500 * time.Millisecond):
+				case <-timer.C:
 				}
 			}
 			if err != nil {
@@ -514,8 +526,8 @@ func handleForgeRequest(executor egress.Executor, invocation ring.ModuleInvocati
 	if decoded.Op == OpPRMerge {
 		limit = 55 * time.Second // leave time to return before the 60s C RPC/envelope expiry
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), invocation.Remaining(limit))
-	defer cancel()
+	ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(limit), 25*time.Millisecond, invocation.Cancelled)
+	defer release()
 	encoded, err := json.Marshal(PerformForge(ctx, invocation.TraceID, forgeInvocationExecutor{executor, invocation}, decoded))
 	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
 		return nil, ring.ModuleStatusInternal

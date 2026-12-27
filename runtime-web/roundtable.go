@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 )
 
 // Roundtable preset proxies. The engine owns named roundtable presets as JSON
@@ -40,8 +38,8 @@ func (s *server) handleRoundtables(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusForbidden, "administrator access required")
 			return
 		}
-		body := readLimitedBody(w, r)
-		if body == nil {
+		body, ok := readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 		st, data, err := s.v1RequestWebuser(ctx, currentUser(r), http.MethodPost, "/v1/roundtables", body)
@@ -52,16 +50,14 @@ func (s *server) handleRoundtables(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(st)
 		w.Write(data)
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
 // handleRoundtableItem serves the per-name routes plus the /active selector.
 func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
-	seg := strings.TrimPrefix(r.URL.Path, "/api/roundtables/")
-	// One safe segment only: no separators, traversal, or percent-encoding. The
-	// server's roundtable_preset_name_valid is the authoritative guard.
-	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+	seg, ok := safeSingleSegment(r.URL.Path, "/api/roundtables/")
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "bad preset name")
 		return
 	}
@@ -73,15 +69,15 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 	// The active-preset selector: POST /api/roundtables/active {name}.
 	if seg == "active" {
 		if r.Method != http.MethodPost {
-			http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
 		if !s.isAdmin(r) {
 			writeJSONError(w, http.StatusForbidden, "administrator access required")
 			return
 		}
-		body := readLimitedBody(w, r)
-		if body == nil {
+		body, ok := readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 		st, data, err := s.v1RequestWebuser(ctx, currentUser(r), http.MethodPost, "/v1/roundtables/active", body)
@@ -106,8 +102,8 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		method = http.MethodPut
-		body = readLimitedBody(w, r)
-		if body == nil {
+		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 	case http.MethodDelete:
@@ -117,7 +113,7 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 		}
 		method = http.MethodDelete
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -135,16 +131,4 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(st)
 	w.Write(data)
-}
-
-// readLimitedBody reads the request body up to a 1 MiB cap, writing an error
-// response and returning nil if it is too large.
-func readLimitedBody(w http.ResponseWriter, r *http.Request) []byte {
-	const maxBody = 1 << 20
-	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if len(body) > maxBody {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
-		return nil
-	}
-	return body
 }

@@ -15,23 +15,39 @@ mkdir -p "$AIMEE_HOME/modules.d/kb/.seeded"
 # Match its entire policy, and never treat a changed recorded grant as a default.
 kb_historical_grant() {
     [ ! -e "$3" ] || return 1
-    case "$(basename "$1"):$(grep '^serve=' "$1" || true)" in
+    case "${1##*/}:$(grep '^serve=' "$1" || true)" in
         memory.grant:serve=5889,5890,5891,5892,5893,5894|postgres.grant:serve=11265,11266) ;;
         *) return 1 ;;
     esac
     [ "$(sed '/^serve=/d' "$1")" = "$(sed '/^serve=/d' "$2")" ]
 }
+kb_grant_matches_record() {
+    [ -r "$2" ] || return 1
+    _rec=""
+    IFS= read -r _rec < "$2" 2>/dev/null || return 1
+    set -- $(sha256sum "$1")
+    [ "${1:-}" = "$_rec" ]
+}
 for source in "$AIMEE_MODULE_GRANT_SRC"/*.grant; do
     [ -f "$source" ] || continue
-    name=$(basename "$source")
+    name=${source##*/}
     dest="$AIMEE_HOME/modules.d/kb/$name"
     record="$AIMEE_HOME/modules.d/kb/.seeded/$name.sha256"
-    if [ ! -e "$dest" ] || cmp -s "$source" "$dest" ||
-       { [ -r "$record" ] && [ "$(sha256sum "$dest" | cut -d' ' -f1)" = "$(cat "$record")" ]; } ||
+    if [ -e "$dest" ] && cmp -s "$source" "$dest"; then
+        if [ ! -r "$record" ]; then
+            set -- $(sha256sum "$dest")
+            printf '%s\n' "$1" > "$record"
+            chmod 0600 "$record"
+        fi
+        continue
+    fi
+    if [ ! -e "$dest" ] ||
+       kb_grant_matches_record "$dest" "$record" ||
        kb_historical_grant "$dest" "$source" "$record"; then
         cp "$source" "$dest"
         chmod 0600 "$dest"
-        sha256sum "$dest" | cut -d' ' -f1 > "$record"
+        set -- $(sha256sum "$dest")
+        printf '%s\n' "$1" > "$record"
         chmod 0600 "$record"
     else
         printf '[kb-entrypoint] preserving operator policy in %s; it differs from the shipped grant\n' "$dest" >&2
@@ -43,13 +59,21 @@ done
 # edits; never transfer any of its capabilities to PostgreSQL.
 for obsolete in "$AIMEE_HOME"/modules.d/kb/*.grant; do
     [ -f "$obsolete" ] || continue
-    [ "$(grep '^principal_class=' "$obsolete" || true)" = 'principal_class=1' ] || continue
-    [ "$(grep '^principal_ref=' "$obsolete" || true)" = 'principal_ref=29' ] || continue
+    _pclass=""
+    _pref=""
+    while IFS= read -r _gline; do
+        case "$_gline" in
+            principal_class=*) _pclass=${_gline#principal_class=} ;;
+            principal_ref=*) _pref=${_gline#principal_ref=} ;;
+        esac
+    done < "$obsolete"
+    [ "$_pclass" = 1 ] && [ "$_pref" = 29 ] || continue
     retired="$AIMEE_HOME/modules.d/kb/.retired"
     mkdir -p "$retired"
     chmod 0700 "$retired"
-    digest=$(sha256sum "$obsolete" | cut -d' ' -f1)
-    mv "$obsolete" "$retired/$(basename "$obsolete").$digest.retired"
+    set -- $(sha256sum "$obsolete")
+    digest=$1
+    mv "$obsolete" "$retired/${obsolete##*/}.$digest.retired"
     printf '[kb-entrypoint] archived grant for retired database principal 29\n' >&2
 done
 # <<< kb-module-grant-seeding

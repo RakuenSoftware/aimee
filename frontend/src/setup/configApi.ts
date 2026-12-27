@@ -3,18 +3,11 @@
  * tested with a stubbed fetch — vitest runs in node, so there is no real network
  * or DOM. `fetchImpl` is injectable for exactly that reason. */
 
+import { getCsrf as csrf } from '../api/client';
+
 export type ConfigMap = Record<string, unknown>;
 
 type FetchLike = typeof fetch;
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
 
 /** Load the current config map (GET /api/config → { config }). Returns {} on any
  * failure so callers degrade rather than throw. */

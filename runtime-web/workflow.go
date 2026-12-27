@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 )
@@ -17,17 +16,14 @@ import (
 // is appended to v1path; it must be one safe segment (no '/' and no "..").
 func (s *server) proxyWorkflow(w http.ResponseWriter, r *http.Request, method, v1path, stripPrefix string) {
 	if r.Method != method {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	path := v1path
 	if stripPrefix != "" {
-		seg := strings.TrimPrefix(r.URL.Path, stripPrefix)
-		// one safe segment only: no separators, no traversal, no percent-encoding
-		// (which could smuggle a '/' past this check). The server's safe_name is
-		// the authoritative guard; this fails fast and clearly.
-		if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
-			http.Error(w, `{"error":"bad path"}`, http.StatusBadRequest)
+		seg, ok := safeSingleSegment(r.URL.Path, stripPrefix)
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "bad path")
 			return
 		}
 		path = v1path + seg
@@ -49,8 +45,7 @@ func (s *server) proxyWorkflow(w http.ResponseWriter, r *http.Request, method, v
 	st, data, err := s.v1Request(ctx, method, path, body)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprintf(w, `{"error":"workflow service unreachable"}`)
+		writeJSONError(w, http.StatusBadGateway, "workflow service unreachable")
 		return
 	}
 	w.WriteHeader(st)
@@ -60,7 +55,7 @@ func (s *server) proxyWorkflow(w http.ResponseWriter, r *http.Request, method, v
 // GET /api/workflow/blocks — the block palette catalog.
 func (s *server) handleWorkflowBlocks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.webuserPassAuthorized(w, r, s.isAdmin(r), http.MethodGet, "/v1/workflow/blocks", nil)
@@ -75,8 +70,8 @@ func (s *server) handleWorkflowBlockItem(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusForbidden, "administrator access required")
 		return
 	}
-	seg := strings.TrimPrefix(r.URL.Path, "/api/workflow/blocks/")
-	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+	seg, ok := safeSingleSegment(r.URL.Path, "/api/workflow/blocks/")
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "bad block name")
 		return
 	}
@@ -93,7 +88,7 @@ func (s *server) handleWorkflowBlockItem(w http.ResponseWriter, r *http.Request)
 	case http.MethodDelete:
 		method = http.MethodDelete
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.webuserPassAuthorized(w, r, true, method, "/v1/workflow/blocks/"+seg, body)
@@ -268,8 +263,7 @@ func (s *server) webuserPassAuthorized(w http.ResponseWriter, r *http.Request, o
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = fmt.Fprintf(w, `{"error":"workflow service unreachable"}`)
+		writeJSONError(w, http.StatusBadGateway, "workflow service unreachable")
 		return
 	}
 	w.WriteHeader(st)

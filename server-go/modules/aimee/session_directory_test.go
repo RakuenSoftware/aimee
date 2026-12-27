@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peer"
-	"github.com/JBailes/aimee/server-go/modules/aimee/peerwire"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peerwire"
 )
 
 // fakeDirectoryCaller answers one canned reply, and records what it was asked.

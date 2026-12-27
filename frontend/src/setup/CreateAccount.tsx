@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
-
-function csrf(): string {
-  try {
-    return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    return '';
-  }
-}
+import { getCsrf as csrf } from '../api/client';
+import { fieldInputMonoFull as inputStyle } from '../shared/formStyles';
 
 /** Mirror of setupAccountMinPassword (runtime-web/setup_account.go). */
 const MIN_PASSWORD = 6;
@@ -177,9 +171,4 @@ export default function CreateAccount({ onCreated }: { onCreated: (username: str
 
 const labelStyle: React.CSSProperties = {
   fontSize: 12.5, fontWeight: 600, marginBottom: 3,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-  border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
 };

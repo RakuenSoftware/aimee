@@ -13,7 +13,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/agent_bridge.c",
+          "path": "src/server/agent/posix_agent_bridge.c",
           "count": 12
         }
       ]
@@ -30,17 +30,17 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/forge_app_token.c",
+          "path": "src/clients/forge_app_token.c",
           "count": 3
         },
         {
           "primitive": "http",
-          "path": "src/provider_client.c",
+          "path": "src/clients/provider_client.c",
           "count": 2
         },
         {
           "primitive": "http",
-          "path": "src/server/anthropic_http.c",
+          "path": "src/server/providers/anthropic_http.c",
           "count": 1
         },
         {
@@ -77,7 +77,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/kb/kb_ocr_sidecar.c",
+          "path": "src/kb/ingest/kb_ocr_sidecar.c",
           "count": 1
         },
         {
@@ -141,7 +141,7 @@
       "matches": [
         {
           "primitive": "http",
-          "path": "src/posix/web_egress.c",
+          "path": "src/server/web_search/web_egress.c",
           "count": 1
         }
       ]
@@ -158,12 +158,17 @@
       "matches": [
         {
           "primitive": "inet_socket",
+          "path": "src/core/connection/ouroboros_connection_compat.c",
+          "count": 1
+        },
+        {
+          "primitive": "inet_socket",
           "path": "src/modules/webuser/webuser_editor.c",
           "count": 2
         },
         {
           "primitive": "inet_socket",
-          "path": "src/server/server_http.c",
+          "path": "src/server/http/server_http.c",
           "count": 2
         }
       ]
@@ -185,12 +190,12 @@
         },
         {
           "primitive": "dns",
-          "path": "src/kb/kb_mgmt_endpoint.c",
+          "path": "src/kb/management/kb_mgmt_endpoint.c",
           "count": 1
         },
         {
           "primitive": "dns",
-          "path": "src/kb/kb_mgmt_status_listener.c",
+          "path": "src/kb/management/kb_mgmt_status_listener.c",
           "count": 1
         }
       ]
@@ -254,7 +259,7 @@
       "matches": [
         {
           "primitive": "inet_socket",
-          "path": "src/server/gemini_host_bridge.c",
+          "path": "src/cli_runners/gemini_host_bridge.c",
           "count": 1
         }
       ]

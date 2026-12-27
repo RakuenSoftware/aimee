@@ -356,7 +356,7 @@ const char *guardrails_canonical_tool_name(const char *n)
    return n ? n : "";
 }
 
-#include "../server/anthropic_http.c"
+#include "../server/providers/anthropic_http.c"
 
 static cJSON *parse(const char *json)
 {

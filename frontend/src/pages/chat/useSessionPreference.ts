@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiFetch } from '../../api/client';
 
 type Preference = { loaded: boolean; value: string; confirmed: string; revision: number; pending: number; error: string; writes: Promise<void> };
 
@@ -66,8 +67,8 @@ export function useSessionPreference(session: string, endpoint: string, field: s
     redraw();
     value.writes = value.writes.then(async () => {
       try {
-        const response = await fetch(endpoint, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
+        const response = await apiFetch(endpoint, {
+          method: 'POST',
           body: JSON.stringify({ sid: session, [field]: name }),
         });
         if (!response.ok) throw new Error('Could not save selection');

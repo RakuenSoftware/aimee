@@ -4,6 +4,7 @@
 #include "db1_client/remote_client_grant.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -19,13 +20,6 @@
 
 
 static db1_family_t family = {"db1.identity", "identity", AIMEE_DB1_EVENT_IDENTITY, AIMEE_DB1_STAGE_IDENTITY, 2000, 0};
-
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 
 int db1_remote_client_claim_row(const char *principal, const char *new_bearer_sha256, int64_t now, db1_remote_client_claim_row_t *out)

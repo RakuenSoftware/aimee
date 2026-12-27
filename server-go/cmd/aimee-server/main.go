@@ -14,16 +14,17 @@ import (
 	"syscall"
 	"time"
 
-	aimeecontract "github.com/JBailes/aimee/server-go/aimee"
-	appconfig "github.com/JBailes/aimee/server-go/config"
-	delegatecontract "github.com/JBailes/aimee/server-go/delegate"
-	"github.com/JBailes/aimee/server-go/internal/api"
-	"github.com/JBailes/aimee/server-go/internal/engine"
-	"github.com/JBailes/aimee/server-go/internal/wfe"
-	"github.com/JBailes/aimee/server-go/internal/workflowstore"
-	"github.com/JBailes/aimee/server-go/modules/observability"
-	roundtablemod "github.com/JBailes/aimee/server-go/modules/roundtable"
-	"github.com/JBailes/aimee/server-go/modules/workflows"
+	aimeecontract "github.com/RakuenSoftware/aimee/server-go/aimee"
+	appconfig "github.com/RakuenSoftware/aimee/server-go/config"
+	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/api"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/engine"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/observability"
+	roundtablemod "github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
+	"github.com/RakuenSoftware/aimee/server-go/modules/workflows"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -117,21 +118,19 @@ func main() {
 	// the DB1 module attaches to it on its own schedule, so a WFE that started
 	// first would otherwise exit on a boot ordering it cannot control -- and a
 	// crash-looping engine is a worse failure than a slow one.
-	attached, err := attachWithRetry(rootCtx, *moduleBusSocket, 60*time.Second)
+	caller, closeBus, err := busclient.ConnectWithRetry(rootCtx, *moduleBusSocket,
+		engine.BusPrincipalClass, engine.WFEBusPrincipalRef, 60*time.Second, 250*time.Millisecond)
 	if err != nil {
 		log.Fatalf("attach to the module bus: %v", err)
 	}
-	caller, err := ring.NewConcurrentModuleCaller(rootCtx, attached)
-	if err != nil {
-		log.Fatalf("module bus caller: %v", err)
-	}
-	// Shutdown must cancel and drain callers before unmapping their shared bus
-	// region. Detaching first races scheduler/config calls already inside emit
-	// and can turn an ordinary SIGTERM into a use-after-unmap SIGSEGV.
+	// Shutdown must cancel and drain background callers before unmapping their
+	// shared bus region. Detaching first races scheduler/config calls already
+	// inside emit and can turn an ordinary SIGTERM into a use-after-unmap SIGSEGV.
+	var bgWG sync.WaitGroup
 	defer func() {
 		rootCancel()
-		caller.CloseAndWait()
-		attached.Detach()
+		bgWG.Wait()
+		closeBus()
 	}()
 	storeClient, err := aimeecontract.NewClient(caller, 0)
 	if err != nil {
@@ -294,7 +293,11 @@ func main() {
 		if worktreeManager != nil {
 			handler.SetWorktreeCleanup(worktreeManager.Cleanup)
 		}
-		go scheduler.Run(rootCtx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			scheduler.Run(rootCtx)
+		}()
 		// Trigger definitions are live UI/config state, so a saved workflow or a
 		// config change rescans at once. A defined trigger watches a git ref,
 		// which nothing announces, so only then is the scan also periodic; with
@@ -308,12 +311,16 @@ func main() {
 		}
 		configClient.OnChange(retrigger)
 		handler.SetTriggersChanged(retrigger)
+		bgWG.Add(1)
 		go func() {
+			defer bgWG.Done()
 			if err := wfe.WatchDefinitions(rootCtx, *workflowDir, retrigger); err != nil && rootCtx.Err() == nil {
 				log.Printf("workflow files edited on disk will apply on the next trigger scan: %v", err)
 			}
 		}()
+		bgWG.Add(1)
 		go func() {
+			defer bgWG.Done()
 			for {
 				handler.ScanTriggers(rootCtx)
 				var due <-chan time.Time
@@ -390,26 +397,28 @@ func envInt(name string, fallback int) int {
 	return parsed
 }
 
-// attachWithRetry dials the module bus until it answers or the deadline passes.
-// The socket is created by the daemon and the engine may be started beside it,
-// so "not there yet" is an ordinary boot state rather than a misconfiguration.
-func attachWithRetry(ctx context.Context, socket string, within time.Duration) (*ring.Client, error) {
+func waitForReady(ctx context.Context, within time.Duration, name, target string, probe func() error) error {
 	deadline := time.Now().Add(within)
-	var last error
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	announced := false
 	for {
-		attached, err := ring.ConnectClient(ctx, socket, engine.BusPrincipalClass,
-			engine.WFEBusPrincipalRef)
-		if err == nil {
-			return attached, nil
+		if err := probe(); err == nil {
+			if announced {
+				log.Printf("%s is serving; workflow engine starting", name)
+			}
+			return nil
+		} else if !announced {
+			log.Printf("waiting for the %s to serve %s: %v", name, target, err)
+			announced = true
 		}
-		last = err
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("after %s: %w", within, last)
+			return fmt.Errorf("no answer within %s", within)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(250 * time.Millisecond):
+			return ctx.Err()
+		case <-ticker.C:
 		}
 	}
 }
@@ -418,49 +427,15 @@ func attachWithRetry(ctx context.Context, socket string, within time.Duration) (
 // when it has to wait, because a slow start and a store that never arrives look
 // identical from outside until something asks.
 func waitForStore(ctx context.Context, store *workflowstore.Store, within time.Duration) error {
-	deadline := time.Now().Add(within)
-	announced := false
-	for {
-		if _, err := store.ActiveRootCount(ctx); err == nil {
-			if announced {
-				log.Printf("DB1 module is serving; workflow engine starting")
-			}
-			return nil
-		} else if !announced {
-			log.Printf("waiting for the DB1 module to serve the store: %v", err)
-			announced = true
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("no answer within %s", within)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
+	return waitForReady(ctx, within, "DB1 module", "the store", func() error {
+		_, err := store.ActiveRootCount(ctx)
+		return err
+	})
 }
 
 func waitForConfig(ctx context.Context, client *appconfig.Client, within time.Duration) error {
-	deadline := time.Now().Add(within)
-	announced := false
-	for {
-		if _, err := client.Values(); err == nil {
-			if announced {
-				log.Printf("config module is serving; workflow engine starting")
-			}
-			return nil
-		} else if !announced {
-			log.Printf("waiting for the config module to serve configuration: %v", err)
-			announced = true
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("no answer within %s", within)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
+	return waitForReady(ctx, within, "config module", "configuration", func() error {
+		_, err := client.Values()
+		return err
+	})
 }

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Button, useToast } from '@rakuensoftware/smoothgui';
 import { loadConfig, saveConfigValue, type ConfigMap } from '../setup/configApi';
+import { saveConfigBatch } from '../setup/saveConfigBatch';
 import { visibleSteps, isRestartKey, helpFor, ownsPrimaryAction, APPLIANCE_HIDDEN_STEPS, type WizardKbMode } from '../setup/wizardSteps';
+import { fieldInputMonoFull as input } from '../shared/formStyles';
 import { completedSteps, computeReadiness, type StepId } from '../setup/readiness';
-import { fetchAppliance, fetchGitIdentityReady, fetchHostCount, fetchProjectCount, fetchSetupAccountStatus } from '../setup/setupSignals';
+import { fetchAppliance, fetchHostCount, fetchProjectCount } from '../setup/setupSignals';
+import { fetchSetupReadinessSignals } from '../setup/readinessSignals';
 import { setDismissed, rememberSetupDismissal, notifySetupUpdated } from '../setup/setupState';
 import CreateAccount from '../setup/CreateAccount';
 import PrimaryChooser from '../setup/PrimaryChooser';
@@ -12,6 +15,7 @@ import DeployPanel from '../setup/DeployPanel';
 import ConnectHosts from '../setup/ConnectHosts';
 import ConnectWorkspace from '../setup/ConnectWorkspace';
 import GitIdentity from '../setup/GitIdentity';
+import { humanize } from '../shared/format';
 import MemoryBackend from '../setup/MemoryBackend';
 
 /* First-run setup wizard. A modal over the app that walks the operator through the
@@ -26,11 +30,6 @@ import MemoryBackend from '../setup/MemoryBackend';
  *   and keeps the operator on the step with their input intact.
  * - Keys carrying RESTART_KEYS are tracked into `pendingRestart` and listed on the
  *   summary, since they only take effect after a server restart. */
-
-function humanize(key: string): string {
-  const s = key.replace(/_/g, ' ').trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 // Coerce a text input back to the field's type before saving: numeric fields
 // (existing number value, or *_dim / *_port keys) go as numbers, everything else
@@ -88,10 +87,10 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
     setBooted(false);
     setDismissalScope(undefined);
     setDoneAtOpen(new Set());
-    Promise.all([
-      loadConfig(), fetchHostCount(), fetchProjectCount(), fetchSetupAccountStatus(), fetchAppliance(),
-      fetchGitIdentityReady(),
-    ]).then(([c, hosts, projects, account, appl, identity]) => {
+    let cancelled = false;
+    Promise.all([fetchSetupReadinessSignals(), fetchAppliance()]).then(([signals, appl]) => {
+      if (cancelled) return;
+      const { config: c, hostCount: hosts, projectCount: projects, account, gitIdentityReady: identity } = signals;
       setCfg(c);
       setHostsConnected(hosts);
       setProjectCount(projects);
@@ -110,7 +109,10 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
       const done = completedSteps(c, { accountReady: account.complete, projectCount: projects, hostsConnected: hosts, gitIdentityReady: identity });
       setDoneAtOpen(done);
       setBooted(true);
+    }).catch(() => {
+      if (!cancelled) setBooted(true);
     });
+    return () => { cancelled = true; };
   }, [open]);
 
   const close = useCallback(() => {
@@ -184,28 +186,24 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
   async function saveStep() {
     if (!step) return; // unreachable: the save button only renders with a step
     setSaving(true);
-    const savedCfg: ConfigMap = { ...cfg };
-    const restart = new Set(pendingRestart);
     try {
-      for (const key of step.keys) {
-        const raw = draft[key] ?? '';
-        // Skip keys the operator left exactly as they already were.
-        const originalStr = cfg[key] == null ? '' : String(cfg[key]);
-        if (raw === originalStr) continue;
-        const value = coerce(key, raw, cfg[key]);
-        const res = await saveConfigValue(key, value);
-        if (!res.ok) {
-          toast.error(`Couldn’t save ${humanize(key)}: ${res.error ?? 'unknown error'}`);
-          setSaving(false);
-          setCfg(savedCfg); // keep whatever succeeded so far
-          setPendingRestart(Array.from(restart));
-          return; // stay on the step, input preserved
-        }
-        savedCfg[key] = res.value ?? value;
-        if (isRestartKey(key)) restart.add(key);
+      const batch = await saveConfigBatch(
+        cfg,
+        step.keys.map((key) => {
+          const raw = draft[key] ?? '';
+          return { key, comparable: raw, value: coerce(key, raw, cfg[key]) };
+        }),
+        { initialRestart: pendingRestart },
+      );
+      if (!batch.ok) {
+        toast.error(`Couldn’t save ${humanize(batch.failedKey ?? '')}: ${batch.error}`);
+        setSaving(false);
+        setCfg(batch.savedCfg); // keep whatever succeeded so far
+        setPendingRestart(batch.restartKeys);
+        return; // stay on the step, input preserved
       }
-      setCfg(savedCfg);
-      setPendingRestart(Array.from(restart));
+      setCfg(batch.savedCfg);
+      setPendingRestart(batch.restartKeys);
       notifySetupUpdated();
       setSaving(false);
       toast.success(`${step.title} saved`);
@@ -224,10 +222,6 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
     width: 'min(560px, 100%)', maxHeight: '86vh', overflow: 'auto', background: 'var(--sg-surface)',
     borderRadius: 12, border: '1px solid var(--sg-border-medium)', boxShadow: '0 12px 40px rgba(0,0,0,0.3)',
     padding: '20px 22px', fontFamily: 'system-ui', color: 'var(--sg-text)',
-  };
-  const input: React.CSSProperties = {
-    width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-    border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
   };
 
   const stepNum = safeIdx + 1;

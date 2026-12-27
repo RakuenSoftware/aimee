@@ -21,7 +21,7 @@ static int fixture_stat(const char *path, struct stat *out)
    return stat(path, out);
 }
 #define stat(...) fixture_stat(__VA_ARGS__)
-#include "../server/server_verification.c"
+#include "../server/policy/server_verification.c"
 #undef stat
 
 static request_context_t context;

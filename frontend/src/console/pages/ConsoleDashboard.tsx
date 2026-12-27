@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet } from '../api';
+import { isAbortError } from '../../api/client';
+import { useVisibilityInterval } from '../../hooks/useVisibilityInterval';
 
 interface Component {
   name: string;
@@ -22,21 +24,28 @@ interface Overview {
 export default function ConsoleDashboard() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [err, setErr] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      setOv(await apiGet<Overview>('/v1/console/overview'));
+      const next = await apiGet<Overview>('/v1/console/overview', { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setOv(next);
       setErr('');
     } catch (e) {
+      if (controller.signal.aborted || isAbortError(e)) return;
       setErr(String(e));
     }
-  }
-
-  useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, 15000);
-    return () => clearInterval(t);
   }, []);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  useVisibilityInterval(() => {
+    void refresh();
+  }, 15000, { immediate: true });
 
   return (
     <section>

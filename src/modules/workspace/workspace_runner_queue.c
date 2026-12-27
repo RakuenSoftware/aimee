@@ -43,9 +43,10 @@ int ws_runner_queue_transport(void *ctx, cJSON *request, cJSON **response)
    char *body = NULL;
    size_t body_len = 0;
    int more = 0;
-   if (queue_send((ws_runner_queue_t *)ctx, AIMEE_WS_IO_OP_SUBMIT, request, &body, &body_len,
-                  &more) != 0)
-      return -1;
+   int rc = queue_send((ws_runner_queue_t *)ctx, AIMEE_WS_IO_OP_SUBMIT, request, &body, &body_len,
+                       &more);
+   if (rc != 0)
+      return rc;
    cJSON *parsed = body_len ? cJSON_Parse(body) : NULL;
    free(body);
    if (!parsed)

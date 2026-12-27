@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -76,7 +77,7 @@ typedef struct
    uint64_t ev_base;  /* seq of the oldest retained event          */
 } presence_t;
 
-static presence_t g_pres[PRESENCE_MAX];
+static presence_t *g_pres[PRESENCE_MAX];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static uint64_t g_id_counter = 0;
@@ -91,7 +92,7 @@ static int find_locked(const char *session_id)
    if (!session_id || !session_id[0])
       return -1;
    for (int i = 0; i < PRESENCE_MAX; i++)
-      if (g_pres[i].in_use && strcmp(g_pres[i].session_id, session_id) == 0)
+      if (g_pres[i] && g_pres[i]->in_use && strcmp(g_pres[i]->session_id, session_id) == 0)
          return i;
    return -1;
 }
@@ -100,12 +101,23 @@ static int alloc_locked(const char *session_id, const char *owner)
 {
    for (int i = 0; i < PRESENCE_MAX; i++)
    {
-      if (g_pres[i].in_use)
+      if (g_pres[i] && g_pres[i]->in_use)
          continue;
-      memset(&g_pres[i], 0, sizeof(g_pres[i]));
-      g_pres[i].in_use = 1;
-      snprintf(g_pres[i].session_id, sizeof(g_pres[i].session_id), "%s", session_id);
-      snprintf(g_pres[i].owner, sizeof(g_pres[i].owner), "%s", owner ? owner : "");
+      presence_t *p = g_pres[i];
+      if (!p)
+      {
+         p = calloc(1, sizeof(*p));
+         if (!p)
+            return -1;
+         g_pres[i] = p;
+      }
+      else
+      {
+         memset(p, 0, sizeof(*p));
+      }
+      p->in_use = 1;
+      snprintf(p->session_id, sizeof(p->session_id), "%s", session_id);
+      snprintf(p->owner, sizeof(p->owner), "%s", owner ? owner : "");
       return i;
    }
    return -1;
@@ -166,9 +178,13 @@ static int has_any_attachment_locked(const presence_t *p)
    return 0;
 }
 
-static void teardown_locked(presence_t *p)
+static void teardown_locked(int idx)
 {
-   p->in_use = 0;
+   if (idx >= 0 && idx < PRESENCE_MAX && g_pres[idx])
+   {
+      free(g_pres[idx]);
+      g_pres[idx] = NULL;
+   }
    pthread_cond_broadcast(&g_cond); /* wake its event waiters with GONE */
 }
 
@@ -211,7 +227,11 @@ static void json_append_escaped(char *buf, size_t n, size_t *off, const char *s)
 void presence_init(void)
 {
    pthread_mutex_lock(&g_lock);
-   memset(g_pres, 0, sizeof(g_pres));
+   for (int i = 0; i < PRESENCE_MAX; i++)
+   {
+      free(g_pres[i]);
+      g_pres[i] = NULL;
+   }
    g_id_counter = 0;
    pthread_cond_broadcast(&g_cond);
    pthread_mutex_unlock(&g_lock);
@@ -221,7 +241,10 @@ void presence_shutdown(void)
 {
    pthread_mutex_lock(&g_lock);
    for (int i = 0; i < PRESENCE_MAX; i++)
-      g_pres[i].in_use = 0;
+   {
+      free(g_pres[i]);
+      g_pres[i] = NULL;
+   }
    pthread_cond_broadcast(&g_cond);
    pthread_mutex_unlock(&g_lock);
 }
@@ -248,7 +271,7 @@ int presence_attach(const char *session_id, const char *owner, const char *surfa
          return 0; /* registry full */
       }
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
 
    /* Owner reconciliation: the first non-empty owner fixes the presence; a
     * later attach with a conflicting non-empty owner is refused. */
@@ -273,7 +296,7 @@ int presence_attach(const char *session_id, const char *owner, const char *surfa
    if (!slot)
    {
       if (!has_any_attachment_locked(p))
-         teardown_locked(p); /* just-allocated but unusable */
+         teardown_locked(idx); /* just-allocated but unusable */
       pthread_mutex_unlock(&g_lock);
       return 0; /* attachment table full */
    }
@@ -308,7 +331,7 @@ int presence_detach(const char *session_id, const char *attach_id)
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    pres_attach_t *slot = attach_find_locked(p, attach_id);
    if (!slot)
    {
@@ -342,7 +365,7 @@ int presence_detach(const char *session_id, const char *attach_id)
       slot->active = 0;
 
    if (!has_any_attachment_locked(p) && !p->turn_in_flight)
-      teardown_locked(p);
+      teardown_locked(idx);
    else
       pthread_cond_broadcast(&g_cond);
 
@@ -357,7 +380,7 @@ int presence_attachment_count(const char *session_id)
    int n = 0;
    if (idx >= 0)
    {
-      presence_t *p = &g_pres[idx];
+      presence_t *p = g_pres[idx];
       for (int i = 0; i < PRESENCE_ATTACH_MAX; i++)
          if (p->attach[i].active && p->attach[i].live)
             n++;
@@ -378,7 +401,7 @@ int presence_session_close(const char *session_id)
    /* teardown_locked clears in_use and broadcasts; waiters in presence_wait
     * re-check find_locked, miss, and return PRESENCE_WAIT_GONE. Zeroing on the
     * next alloc handles the rest of the slot state. */
-   teardown_locked(&g_pres[idx]);
+   teardown_locked(idx);
    pthread_mutex_unlock(&g_lock);
    return 1;
 }
@@ -391,8 +414,8 @@ int presence_list_json(const char *owner, char *out, size_t out_n)
    J_PUT("[");
    for (int i = 0; i < PRESENCE_MAX; i++)
    {
-      presence_t *p = &g_pres[i];
-      if (!p->in_use)
+      presence_t *p = g_pres[i];
+      if (!p || !p->in_use)
          continue;
       if (owner && owner[0] && strcmp(p->owner, owner) != 0)
          continue;
@@ -426,7 +449,7 @@ int presence_session_json(const char *session_id, char *out, size_t out_n)
       J_PUT("{\"error\":\"no such session\"}");
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    J_PUT("{\"session_id\":\"");
    json_append_escaped(out, out_n, &off, p->session_id);
    J_PUT("\",\"owner\":\"");
@@ -464,13 +487,13 @@ int presence_session_owner(const char *session_id, char *out, size_t out_n)
       out[0] = '\0';
    pthread_mutex_lock(&g_lock);
    int idx = find_locked(session_id);
-   if (idx < 0 || !g_pres[idx].owner[0])
+   if (idx < 0 || !g_pres[idx]->owner[0])
    {
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
    if (out && out_n)
-      snprintf(out, out_n, "%s", g_pres[idx].owner);
+      snprintf(out, out_n, "%s", g_pres[idx]->owner);
    pthread_mutex_unlock(&g_lock);
    return 1;
 }
@@ -494,7 +517,7 @@ presence_turn_result_t presence_turn_acquire(const char *session_id, const char 
       pthread_mutex_unlock(&g_lock);
       return PRESENCE_TURN_ERR;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    if (!attach_find_locked(p, attach_id))
    {
       pthread_mutex_unlock(&g_lock);
@@ -591,7 +614,7 @@ presence_turn_result_t presence_turn_acquire_wait(const char *session_id, const 
          pthread_mutex_unlock(&g_lock);
          return PRESENCE_TURN_ERR;
       }
-      presence_t *p = &g_pres[idx];
+      presence_t *p = g_pres[idx];
       if (!attach_find_locked(p, attach_id))
       {
          pthread_mutex_unlock(&g_lock);
@@ -662,9 +685,9 @@ presence_turn_result_t presence_turn_acquire_wait(const char *session_id, const 
          int j = find_locked(session_id);
          if (j >= 0)
          {
-            queue_remove_locked(&g_pres[j], attach_id);
+            queue_remove_locked(g_pres[j], attach_id);
             if (out_inflight_turn_id && infl_n)
-               snprintf(out_inflight_turn_id, infl_n, "%s", g_pres[j].turn_id);
+               snprintf(out_inflight_turn_id, infl_n, "%s", g_pres[j]->turn_id);
          }
          pthread_mutex_unlock(&g_lock);
          return PRESENCE_TURN_BUSY;
@@ -702,9 +725,9 @@ int presence_turn_host_own(const char *session_id, const char *turn_id)
    pthread_mutex_lock(&g_lock);
    int idx = find_locked(session_id);
    int ok =
-       idx >= 0 && g_pres[idx].turn_in_flight && turn_id && !strcmp(g_pres[idx].turn_id, turn_id);
+       idx >= 0 && g_pres[idx]->turn_in_flight && turn_id && !strcmp(g_pres[idx]->turn_id, turn_id);
    if (ok)
-      g_pres[idx].turn_host_owned = 1;
+      g_pres[idx]->turn_host_owned = 1;
    pthread_mutex_unlock(&g_lock);
    return ok;
 }
@@ -718,7 +741,7 @@ int presence_turn_release(const char *session_id, const char *turn_id)
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    if (!p->turn_in_flight || !turn_id || strcmp(p->turn_id, turn_id) != 0)
    {
       pthread_mutex_unlock(&g_lock);
@@ -734,7 +757,7 @@ int presence_turn_release(const char *session_id, const char *turn_id)
    p->turn_id[0] = '\0';
    p->turn_holder[0] = '\0';
    if (!has_any_attachment_locked(p))
-      teardown_locked(p);
+      teardown_locked(idx);
    pthread_cond_broadcast(&g_cond); /* wake the queue head so it can acquire */
    pthread_mutex_unlock(&g_lock);
    return 1;
@@ -745,8 +768,8 @@ int presence_turn_is_live(const char *session_id, const char *turn_id)
    pthread_mutex_lock(&g_lock);
    int idx = find_locked(session_id);
    int live = 0;
-   if (idx >= 0 && g_pres[idx].turn_in_flight && turn_id && turn_id[0] &&
-       strcmp(g_pres[idx].turn_id, turn_id) == 0)
+   if (idx >= 0 && g_pres[idx]->turn_in_flight && turn_id && turn_id[0] &&
+       strcmp(g_pres[idx]->turn_id, turn_id) == 0)
       live = 1;
    pthread_mutex_unlock(&g_lock);
    return live;
@@ -758,12 +781,12 @@ long presence_turn_inflight_age(const char *session_id, char *out_turn_id, size_
       out_turn_id[0] = '\0';
    pthread_mutex_lock(&g_lock);
    int idx = find_locked(session_id);
-   if (idx < 0 || !g_pres[idx].turn_in_flight)
+   if (idx < 0 || !g_pres[idx]->turn_in_flight)
    {
       pthread_mutex_unlock(&g_lock);
       return -1;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    if (out_turn_id && id_n)
       snprintf(out_turn_id, id_n, "%s", p->turn_id);
    /* A clock that went backwards must not report a turn as younger than it is;
@@ -783,7 +806,7 @@ int presence_turn_reclaim(const char *session_id, const char *turn_id)
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    /* Still matched against the live turn id: the caller decided some SPECIFIC
     * turn was abandoned, and between that decision and this call the real
     * holder may have finished and a new turn begun. Reclaiming by session
@@ -827,7 +850,7 @@ int presence_workspace_lease_acquire(const char *session_id, const char *workspa
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
    int freeslot = -1;
    for (int i = 0; i < PRESENCE_LEASE_MAX; i++)
    {
@@ -861,7 +884,7 @@ int presence_workspace_lease_release(const char *session_id, const char *workspa
    int released = 0;
    if (idx >= 0)
    {
-      presence_t *p = &g_pres[idx];
+      presence_t *p = g_pres[idx];
       for (int i = 0; i < PRESENCE_LEASE_MAX; i++)
          if (p->lease[i].active && strcmp(p->lease[i].workspace_id, workspace_id) == 0 &&
              strcmp(p->lease[i].holder, attach_id ? attach_id : "") == 0)
@@ -885,7 +908,7 @@ int presence_workspace_lease_holder(const char *session_id, const char *workspac
    int held = 0;
    if (idx >= 0)
    {
-      presence_t *p = &g_pres[idx];
+      presence_t *p = g_pres[idx];
       for (int i = 0; i < PRESENCE_LEASE_MAX; i++)
          if (p->lease[i].active && strcmp(p->lease[i].workspace_id, workspace_id) == 0)
          {
@@ -909,7 +932,7 @@ void presence_publish(const char *session_id, presence_event_class_t cls, const 
    pthread_mutex_lock(&g_lock);
    int idx = find_locked(session_id);
    if (idx >= 0)
-      publish_locked(&g_pres[idx], (unsigned)cls, event_name, data_json);
+      publish_locked(g_pres[idx], (unsigned)cls, event_name, data_json);
    pthread_mutex_unlock(&g_lock);
 }
 
@@ -941,7 +964,7 @@ presence_wait_t presence_wait(const char *session_id, uint64_t *cursor, int time
          pthread_mutex_unlock(&g_lock);
          return PRESENCE_WAIT_GONE;
       }
-      presence_t *p = &g_pres[idx];
+      presence_t *p = g_pres[idx];
       if (*cursor < p->ev_base)
          *cursor = p->ev_base; /* skip events already evicted from the ring */
       if (*cursor < p->ev_total)
@@ -1019,7 +1042,7 @@ int presence_route_event(const char *session_id, presence_event_class_t cls, con
       pthread_mutex_unlock(&g_lock);
       return 0;
    }
-   presence_t *p = &g_pres[idx];
+   presence_t *p = g_pres[idx];
 
    /* Publish to the live ring so any open SSE stream sees the routed event. */
    {

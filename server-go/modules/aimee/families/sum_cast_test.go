@@ -1,6 +1,7 @@
 package families
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,16 +21,21 @@ import (
 // consumer reads as a float.
 func TestEverySumReturnsAWireType(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
+	var files []string
+	if err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".go") && !strings.HasSuffix(d.Name(), "_test.go") {
+			files = append(files, path)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	sum := regexp.MustCompile(`SUM\(`)
 	checked := 0
 	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
 		raw, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

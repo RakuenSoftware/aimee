@@ -90,34 +90,6 @@ extern "C"
        aimee_kb_store_mgmt_token_record_valid_fn management,
        aimee_kb_store_identity_token_record_valid_fn identity);
 
-   /* Compare retained computed-style JSON through the CSS owner's canonical
-    * parser and oracle. A successful provider returns 0 and writes binary
-    * validity/verdict flags plus a nonnegative diff count. */
-   typedef int (*aimee_kb_store_css_render_compare_fn)(const char *before_json,
-                                                       const char *after_json, int *before_valid,
-                                                       int *after_valid, int *available,
-                                                       int *equivalent, int *diff_count);
-
-   /* Install the CSS render-oracle adapter during process startup. NULL removes
-    * it; KB_STORE then fails evaluation closed without changing a stored verdict. */
-   void aimee_kb_store_register_css_render_compare_provider(
-       aimee_kb_store_css_render_compare_fn provider);
-
-   struct css_stylesheet;
-#define AIMEE_KB_STORE_CSS_CLASS_TOKEN_MAX 128
-
-   typedef struct css_stylesheet *(*aimee_kb_store_css_analyze_fn)(const char *text, size_t len);
-   typedef void (*aimee_kb_store_css_stylesheet_free_fn)(struct css_stylesheet *stylesheet);
-   typedef int (*aimee_kb_store_css_extract_class_tokens_fn)(
-       const char *text, size_t len, char (*out)[AIMEE_KB_STORE_CSS_CLASS_TOKEN_MAX], int max);
-
-   /* Install the CSS owner's parser, matching release function, and bounded
-    * static-class extractor as one startup contract. NULL removes a provider;
-    * KB_STORE then skips that derived write rather than accepting unvalidated data. */
-   void aimee_kb_store_register_css_analysis_providers(
-       aimee_kb_store_css_analyze_fn analyze, aimee_kb_store_css_stylesheet_free_fn release,
-       aimee_kb_store_css_extract_class_tokens_fn extract_class_tokens);
-
 #define AIMEE_KB_STORE_VAULT_KEK_LEN         32
 #define AIMEE_KB_STORE_VAULT_DEK_LEN         32
 #define AIMEE_KB_STORE_VAULT_NONCE_LEN       12

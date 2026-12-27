@@ -101,7 +101,7 @@ static ssize_t test_send(int fd, const void *data, size_t length, int flags)
 #define socket     test_socket
 #define connect    test_connect
 #define getsockopt test_getsockopt
-#include "../kb/kb_mgmt_token_authority_ipc.c"
+#include "../kb/management/kb_mgmt_token_authority_ipc.c"
 #undef connect
 #undef geteuid
 #undef getsockopt

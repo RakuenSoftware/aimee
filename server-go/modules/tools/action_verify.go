@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	executionpolicy "github.com/JBailes/aimee/server-go/modules/execution-policy"
+	executionpolicy "github.com/RakuenSoftware/aimee/server-go/modules/execution-policy"
 	"io"
 	"os"
 	"strings"

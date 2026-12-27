@@ -1,4 +1,0 @@
-#ifndef DEC_CONFIG_SECTIONS_H
-#define DEC_CONFIG_SECTIONS_H
-
-#endif

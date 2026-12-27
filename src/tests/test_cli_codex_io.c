@@ -1,5 +1,5 @@
 /* Actual worker transport with real pipes/backpressure; no SDK/model fixture. */
-#include "../server/cli_codex.c"
+#include "../cli_runners/cli_codex.c"
 #include <assert.h>
 #include <sys/wait.h>
 #include <sys/resource.h>

@@ -399,7 +399,7 @@ func (s *server) handleChatSessionUpsert(w http.ResponseWriter, r *http.Request)
 		LegacyAliasID  string         `json:"legacy_provider_alias_id"`
 		Messages       *[]chatMessage `json:"messages"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "bad request")
 		return
 	}

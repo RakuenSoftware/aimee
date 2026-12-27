@@ -30,8 +30,10 @@
 #define CHATLOG_SYNTH_MAX_TRANSCRIPT_BYTES (700 * 1024)
 /* Live sessions are synthesized only after 30 minutes of inactivity (completed). */
 #define CHATLOG_SYNTH_IDLE_SECS 1800
-/* Worker poll cadence when idle (seconds). */
-#define CHATLOG_SYNTH_POLL_SECS 15
+/* Worker poll cadence when idle (seconds): starts at 15s and backs off
+ * exponentially up to 120s while idle, resetting when work runs or is queued. */
+#define CHATLOG_SYNTH_POLL_SECS     15
+#define CHATLOG_SYNTH_POLL_MAX_SECS 120
 /* Per-turn generous timeout for a full 256k whole-session synthesis call. */
 #define CHATLOG_SYNTH_HTTP_TIMEOUT_MS (10 * 60 * 1000)
 /* Cap extracted memories per session so output stays crisp and high-signal. */
@@ -66,6 +68,7 @@ static pthread_cond_t g_synth_cv = PTHREAD_COND_INITIALIZER;
 static pthread_t g_synth_thread;
 static int g_synth_started = 0;
 static int g_synth_stop = 0;
+static int g_synth_wake = 0;
 static int g_synth_running_job = 0;
 static long g_synth_completed_jobs = 0;
 static long g_synth_stored_memories = 0;
@@ -1264,6 +1267,7 @@ static int process_one_idle_db1_session(void)
 static void *synth_worker_main(void *arg)
 {
    (void)arg;
+   int idle_poll_secs = CHATLOG_SYNTH_POLL_SECS;
    for (;;)
    {
       pthread_mutex_lock(&g_synth_mu);
@@ -1271,6 +1275,11 @@ static void *synth_worker_main(void *arg)
       {
          pthread_mutex_unlock(&g_synth_mu);
          break;
+      }
+      if (g_synth_wake)
+      {
+         g_synth_wake = 0;
+         idle_poll_secs = CHATLOG_SYNTH_POLL_SECS;
       }
       pthread_mutex_unlock(&g_synth_mu);
 
@@ -1290,12 +1299,34 @@ static void *synth_worker_main(void *arg)
             did_work = process_one_idle_live_session(dir);
       }
 
+      int wait_secs;
+      if (did_work < 0)
+      {
+         wait_secs = 60;
+         idle_poll_secs = CHATLOG_SYNTH_POLL_SECS;
+      }
+      else if (did_work > 0)
+      {
+         wait_secs = 2;
+         idle_poll_secs = CHATLOG_SYNTH_POLL_SECS;
+      }
+      else
+      {
+         wait_secs = idle_poll_secs;
+         if (idle_poll_secs < CHATLOG_SYNTH_POLL_MAX_SECS)
+         {
+            idle_poll_secs *= 2;
+            if (idle_poll_secs > CHATLOG_SYNTH_POLL_MAX_SECS)
+               idle_poll_secs = CHATLOG_SYNTH_POLL_MAX_SECS;
+         }
+      }
+
       pthread_mutex_lock(&g_synth_mu);
-      if (!g_synth_stop)
+      if (!g_synth_stop && !g_synth_wake)
       {
          struct timespec ts;
          clock_gettime(CLOCK_REALTIME, &ts);
-         ts.tv_sec += (did_work < 0) ? 60 : (did_work > 0 ? 2 : CHATLOG_SYNTH_POLL_SECS);
+         ts.tv_sec += wait_secs;
          pthread_cond_timedwait(&g_synth_cv, &g_synth_mu, &ts);
       }
       pthread_mutex_unlock(&g_synth_mu);
@@ -1312,6 +1343,7 @@ void server_chatlog_synth_init(void)
       return;
    }
    g_synth_stop = 0;
+   g_synth_wake = 0;
    if (pthread_create(&g_synth_thread, NULL, synth_worker_main, NULL) == 0)
       g_synth_started = 1;
    pthread_mutex_unlock(&g_synth_mu);
@@ -1653,6 +1685,7 @@ int server_chatlog_synth_handle_http(const char *body, char *resp, int cap)
    free(jwire);
 
    pthread_mutex_lock(&g_synth_mu);
+   g_synth_wake = 1;
    pthread_cond_signal(&g_synth_cv);
    pthread_mutex_unlock(&g_synth_mu);
 

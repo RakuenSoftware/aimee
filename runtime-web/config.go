@@ -12,15 +12,16 @@ type config struct {
 	port                 int
 	bindAddr             string
 	noTLS                bool
-	profile              string
-	basePath             string
-	upstreamURL          string
-	certFile             string
+	profile                string
+	basePath               string
+	upstreamURL            string
+	trustedProxySecretFile string
+	trustedProxyUserHeader string
+	trustedProxyAdminUser  string
+	certFile               string
 	keyFile              string
-	socketPath           string
-	wfeEngine            string
-	wfeSocket            string
-	dbPath               string
+	socketPath             string
+	dbPath                 string
 	spaPath              string
 	// PAM service backing dashboard logins (/etc/pam.d/<name>). Overridable so a
 	// deployment can point at its own stack rather than the shipped default.
@@ -108,19 +109,31 @@ func newConfig(port int, certFile, keyFile, socketPath, dbPath, spaPath string) 
 	noTLS := strings.TrimSpace(os.Getenv("AIMEE_WEB_NO_TLS")) == "1" ||
 		strings.EqualFold(strings.TrimSpace(os.Getenv("AIMEE_WEB_NO_TLS")), "true")
 
+	trustedProxyUserHeader := strings.TrimSpace(os.Getenv("AIMEE_WEB_TRUSTED_PROXY_USER_HEADER"))
+	if trustedProxyUserHeader == "" {
+		trustedProxyUserHeader = defaultTrustedProxyUserHeader
+	}
+	trustedProxyAdminUser := strings.TrimSpace(os.Getenv("AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER"))
+	if trustedProxyAdminUser == "" {
+		trustedProxyAdminUser = "admin"
+	}
+
 	return &config{
-		port:        port,
-		bindAddr:    strings.TrimSpace(os.Getenv("AIMEE_WEB_BIND")),
-		noTLS:       noTLS,
-		profile:     normalizeDeploymentProfile(os.Getenv("AIMEE_DEPLOYMENT_PROFILE")),
-		basePath:    normalizeBasePath(os.Getenv("AIMEE_WEB_BASE_PATH")),
-		upstreamURL: strings.TrimSpace(os.Getenv("AIMEE_UPSTREAM_URL")),
-		certFile:    certFile,
-		keyFile:     keyFile,
-		socketPath:  socketPath,
-		dbPath:      dbPath,
-		spaPath:     spaPath,
-		pamService:  pamServiceFromEnv(),
+		port:                   port,
+		bindAddr:               strings.TrimSpace(os.Getenv("AIMEE_WEB_BIND")),
+		noTLS:                  noTLS,
+		profile:                normalizeDeploymentProfile(os.Getenv("AIMEE_DEPLOYMENT_PROFILE")),
+		basePath:               normalizeBasePath(os.Getenv("AIMEE_WEB_BASE_PATH")),
+		upstreamURL:            strings.TrimSpace(os.Getenv("AIMEE_UPSTREAM_URL")),
+		trustedProxySecretFile: strings.TrimSpace(os.Getenv("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE")),
+		trustedProxyUserHeader: trustedProxyUserHeader,
+		trustedProxyAdminUser:  trustedProxyAdminUser,
+		certFile:               certFile,
+		keyFile:                keyFile,
+		socketPath:             socketPath,
+		dbPath:                 dbPath,
+		spaPath:                spaPath,
+		pamService:             pamServiceFromEnv(),
 	}, nil
 }
 

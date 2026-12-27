@@ -7,10 +7,11 @@ without a KB. See [Server and KB](SERVER_AND_KB.md) for deployment and request s
 | Data domain | Behavior owner | Store | Contents |
 | --- | --- | --- | --- |
 | Server runtime, historically DB1 | `aimee`; `aimee-wfe` owns workflow lifecycle | Server PostgreSQL | Sessions, working memory, jobs, workflows, policy, caches |
-| Private code | Server | Server PostgreSQL + pgvector | Private code index and vectors |
-| Personal memory | Memory implementation, Server placement | Its own database under `private-memory/server` in the home volume | Personal records, revisions and vectors. The 1.0.x `user_memories` tables are retained in Server PostgreSQL after an upgrade but are no longer read; see [Upgrading](UPGRADING.md#upgrade-from-102) |
+| Private code | Server and memory implementation | Default branches in aims-db memory (with vectors projected into `aimee-vectors` Qdrant); active working trees indexed locally by the thin client under `~/.cache/aimee/code-index/` | Default-branch source, symbols, callers, and retained revision history; local client index for uncommitted work |
+| Personal memory | Memory implementation, Server placement | Its own database under `private-memory/server` in the home volume, plus `aimee-vectors` Qdrant | Personal records, typed facts, revisions, and vectors. The 1.0.x `user_memories` tables are retained in Server PostgreSQL after an upgrade and are no longer read; see [Upgrading](UPGRADING.md#upgrade-from-102) |
 | Shared knowledge | KB knowledge domains | KB PostgreSQL + pgvector | Facts, documents, shared code, evidence, curation queues |
-| Shared memory | Memory implementation, KB placement | Its own database under `private-memory/kb` in the home volume | Shared records in global, workspace and project scopes. The 1.0.x `memories` table is retained in KB PostgreSQL after an upgrade but is no longer read |
+| Shared memory | Memory implementation, KB placement | Its own database under `private-memory/kb` in the home volume, plus `aimee-vectors` Qdrant | Shared records in global, workspace and project scopes. The 1.0.x `memories` table is retained in KB PostgreSQL after an upgrade and is no longer read |
+| Vector projection | `aimee-vectors` (Qdrant) | `aimee-vectors` volume on the private store network | Projected dense vectors for memory records and default-branch code; retired collections are cleaned up automatically |
 | Server WORM | Server audit owner | Separate SQLite ledger | Append-only evidence chain and checkpoints |
 | KB WORM | `aimee-kb-worm` | Separate SQLite ledger | Append-only KB evidence chain and checkpoints |
 
@@ -71,3 +72,16 @@ The memory implementation keeps its records, configuration and owner key under `
 in the instance's home volume, so the home backup covers them; restore it together with the Vault
 and PostgreSQL store. The `aimee-memory` volume holds prepared artifacts only and is regenerated at
 the next start. See [Deployment](DEPLOYMENT.md#memory).
+
+## Storage bounds and hygiene
+
+1.3.0 bounds unattended disk and RSS growth across both stacks:
+
+- **Online WORM rotation:** active audit ledgers rotate online into a sealed archive prefix so a
+  single SQLite ledger does not grow without bound.
+- **Workspaces and mirrors:** Server clones use partial clones (`blob:none` where supported) and
+  reclaim idle workspaces and mirrors automatically.
+- **Retired Qdrant collections:** superseded vector collections in `aimee-vectors` are cleaned up.
+- **Container logs and heap arenas:** Compose caps `json-file` logs at **50m** x **3** files per
+  service and sets `MALLOC_ARENA_MAX=2` on the application container. Disk alerts warn before
+  volumes fill.

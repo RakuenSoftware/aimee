@@ -5,13 +5,13 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +32,7 @@ const (
 	MinAutonomyMaxWallSecs     = 360
 	DefaultDeadline            = 5 * time.Second
 	defaultMaxResponseBodySize = 16 * 1024 * 1024
+	maxReplyCacheEntries       = 1024
 )
 
 type TriggerRule struct {
@@ -181,6 +182,9 @@ func (r *replyCache) store(key string, reply []byte, gen uint64) {
 		if r.replies == nil {
 			r.replies = map[string][]byte{}
 		}
+		if _, exists := r.replies[key]; !exists && len(r.replies) >= maxReplyCacheEntries {
+			return
+		}
 		r.replies[key] = reply
 	}
 }
@@ -255,12 +259,14 @@ func (c *Client) request(request Request) (Response, error) {
 		return Response{}, ErrConfig
 	}
 	key := cacheKey(request)
+	var gen uint64
 	if cacheable[request.Operation] {
-		if reply, _, ok := c.cache.lookup(key); ok {
+		reply, cacheGen, ok := c.cache.lookup(key)
+		if ok {
 			return decodeReply(reply)
 		}
+		gen = cacheGen
 	}
-	_, gen, _ := c.cache.lookup(key)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return Response{}, err
@@ -290,7 +296,7 @@ func decodeReply(reply []byte) (Response, error) {
 		return Response{}, ErrMalformed
 	}
 	var response Response
-	decoder := json.NewDecoder(strings.NewReader(string(reply)))
+	decoder := json.NewDecoder(bytes.NewReader(reply))
 	decoder.UseNumber()
 	if err := decoder.Decode(&response); err != nil {
 		return Response{}, ErrMalformed
@@ -341,6 +347,8 @@ func (c *Client) Snapshot() (map[string]any, error) {
 func (c *Client) SnapshotWhenServed(ctx context.Context, within time.Duration) (map[string]any, error) {
 	const interval = 100 * time.Millisecond
 	deadline := time.Now().Add(within)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
 		values, err := c.Snapshot()
 		if err == nil || !errors.Is(err, ring.ErrModuleCallCapabilityAbsent) || !time.Now().Before(deadline) {
@@ -349,7 +357,7 @@ func (c *Client) SnapshotWhenServed(ctx context.Context, within time.Duration) (
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
-		case <-time.After(interval):
+		case <-ticker.C:
 		}
 	}
 }

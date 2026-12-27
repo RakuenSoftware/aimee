@@ -1,5 +1,5 @@
 /* test_kb_ingest_format.c — unit tests for kb_ingest_detect_format
- * (src/kb/kb_ingest_normalize.c).
+ * (src/kb/ingest/kb_ingest_normalize.c).
  *
  * Supports the proposal AC: "POST /v1/docs with .md, .txt, .pdf, .docx,
  * .pptx, .epub, .html succeeds; each produces a SQL docs row including

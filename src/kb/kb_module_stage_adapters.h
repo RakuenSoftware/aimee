@@ -1,15 +1,8 @@
 #ifndef AIMEE_KB_MODULE_STAGE_ADAPTERS_H
 #define AIMEE_KB_MODULE_STAGE_ADAPTERS_H 1
 
-typedef struct cJSON cJSON;
-
 /* Install aimee-kb's production seams for separately supervised process
  * modules. Call once after configuring the daemon module runtime. */
 void kb_module_stage_adapters_configure(void);
-
-/* Invoke the shared Go memory module's JSON data stage in KB placement.  This
- * is a connection adapter only: policy and persistence live in the module.
- * Returns a newly allocated response object, or NULL on transport/refusal. */
-cJSON *kb_module_memory_data(const cJSON *request);
 
 #endif

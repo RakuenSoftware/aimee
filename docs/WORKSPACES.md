@@ -104,7 +104,11 @@ ordinary Git status stays clean.
 `aimee launch -- <client>` allocates the session before `exec`, changes into the worktree, and then
 starts any local executable. Client hooks are the compatibility path for clients launched directly:
 they provision the same tree and route every supported file/shell tool into it while rejecting a
-different session's tree. `aimee launch --gateway -- <client>` additionally routes provider traffic
+different session's tree. For OpenCode, Aimee generates the async v2 worktree plugin
+(`~/.config/opencode/plugins/aimee-worktrees.js`) using non-blocking `Bun.spawn`, injecting
+`<aimee-session-id>` into session context, and notifying the server on `message.updated` so
+mid-turn user messages interrupt active Gemini headless (`agy`) turns cleanly.
+`aimee launch --gateway -- <client>` additionally routes provider traffic
 through Aimee; workspace isolation itself does not require changing the client's model endpoint.
 
 A delegate gets a sibling worktree containing its parent's branch and current working-tree state, so
@@ -133,8 +137,10 @@ aimee worktree gc --dry-run
 aimee worktree gc --days 14
 ```
 
-Garbage collection skips active ownership. Use `--force` only after verifying the target is
-abandoned.
+Server workspace clones use partial clones (`blob:none` where supported), prevent nested server
+worktrees, and run automatic garbage collection on idle workspaces and mirrors to bound disk
+growth. Manual garbage collection skips active ownership. Use `--force` only after verifying the
+target is abandoned.
 
 ## Remove
 

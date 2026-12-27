@@ -1,0 +1,432 @@
+package session
+
+import (
+	"context"
+
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+)
+
+// The sessions family: the server's sessions, per-agent transcripts, the
+// write-path log, legacy import source, and live display state.
+const (
+	EventSessions uint32 = 11782
+	StageSessions uint32 = 6
+
+	opServerSessionCreate         uint32 = 1
+	opServerSessionGet            uint32 = 2
+	opServerSessionSetOutcome     uint32 = 3
+	opServerSessionDelete         uint32 = 4
+	opServerSessionListRecent     uint32 = 5
+	opServerSessionSearchByTitle  uint32 = 6
+	opServerSessionCount          uint32 = 7
+	opServerSessionListExpired    uint32 = 8
+	opServerSessionDeleteExpired  uint32 = 9
+	opPrimarySessionGetLatest     uint32 = 15
+	opSessionWritePathRecord      uint32 = 16
+	opSessionStaleReads           uint32 = 17
+	opWebchatLiveSet              uint32 = 21
+	opWebchatLiveGet              uint32 = 22
+	opPersonaDeliveryClaim        uint32 = 23
+	opPersonaDeliveryFinish       uint32 = 24
+	opSessionIRAppend             uint32 = 28
+	opSessionIRPage               uint32 = 29
+	opSessionHarnessGet           uint32 = 30
+	opSessionHarnessBind          uint32 = 31
+	opSessionIRHistorySave        uint32 = 32
+	opSessionIRHistoryLoad        uint32 = 33
+	opSessionHarnessCompareSwap   uint32 = 34
+	opSessionIRRunningHistoryLoad uint32 = 35
+	opSessionIRAppendVerified     uint32 = 36
+)
+
+// Persona delivery states. The claim is an UPDATE guarded on unclaimed, so of
+// two concurrent first requests exactly one sees a row change.
+//
+// The statements above spell these as literals because they are const strings;
+// the names are here so the guards read as states rather than as numbers.
+const (
+	personaUnclaimed = 0
+	personaDelivered = 1
+	personaInFlight  = 2
+)
+
+// serverSessionColumns is the ten-cell row every server-session read answers
+// with.
+//
+// The C's list and search queries selected only EIGHT of these and emitted ten
+// cells, so `source` and `chat_key` were structurally always blank on a list --
+// the query had simply not been updated when the columns were added. Selecting
+// them is the fix; the wire already had the room.
+//
+// EXCEPT IT IS NOT THE FIX, and the paragraph above is left standing because
+// what it got wrong is worth more than a tidy correction.
+//
+// Selecting a column changes what a reader receives only if something writes
+// it. Of these ten, FOUR have no writer anywhere in the module: title, source,
+// chat_key and claude_session_id on this table are never in an INSERT column
+// list and never on the left of an UPDATE ... SET. So they were blank before
+// the change, and they are blank after it, and the only thing that moved is
+// that the query now says so explicitly.
+//
+// The diagnosis was right about the symptom and looked one layer too high for
+// the cause: the read side was genuinely wrong AND the write side was wrong,
+// and repairing the visible half made the remaining half harder to see, because
+// the column now appears in the query where a reader would go looking.
+//
+// (claude_session_id is written -- on webchat_claude_sessions, a different table
+// that happens to share the name. Same column name, different row: exactly the
+// coincidence that makes this class hard to grep for.)
+//
+// Left as it stands rather than repaired here, because giving four columns
+// writers means deciding what each should contain, which is not a decision this
+// file gets to make quietly. scripts/survey-unwritten-columns.py finds the
+// whole set; there are 27 across the schema.
+const serverSessionColumns = `id, client_type, principal, title,
+	    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+	    to_char(last_activity_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+	    claude_session_id, outcome, source, chat_key`
+
+// TITLE HAS FOUR READERS AND NO WRITER, and has had none since before this port.
+//
+// server_session_get, _list_recent, _search_by_title and insights_top_sessions
+// all return it. No operation accepts it: it is not a request field anywhere in
+// the catalog, and no statement here inserts or updates it. The C did the same
+// -- its INSERT wrote an empty string into the column -- so this is inherited
+// rather than dropped in translation, and faithfully so.
+//
+// The consequence is a user-facing command that cannot work.
+// src/cmd_session_history.c:175 calls db1_server_session_search_by_title from a
+// session search, and the column it searches can only ever hold the empty
+// default, so that leg returns nothing for every pattern.
+//
+// AND IT IS TESTED. src/tests/test_cmd_session.c inserts sessions with titles
+// by writing SQLite directly, then asserts the search finds them. That proves
+// the SELECT is correct and nothing about the feature, because it constructs
+// state no production path can produce. A test that builds its own fixtures
+// around a missing writer will pass forever.
+//
+// NOT FIXED HERE because the fix is a decision rather than a repair: either
+// something starts setting a title -- which is a new operation and a question
+// about what a session's title should say -- or the search and the column go,
+// which removes a command's capability. Both are the owner's call. Writing it
+// down where the create statement is, so the next person to add a column notices
+// the pattern.
+const (
+	serverSessionCreateSQL = `INSERT INTO server_sessions (id, client_type, principal)
+	                          VALUES ($1, $2, $3)`
+
+	// A browser tab created before sessions carried an owner was stored with an
+	// empty principal (client_type 'chat', or 'webchat'). The attached browser
+	// actor is the only party that can ever own it again, and without an owner
+	// every later owner check refuses it: attach, preference reads and turns all
+	// failed for every pre-upgrade tab. Only an ownerless browser row is claimed;
+	// an owned row, or any other client's row, is never rewritten.
+	serverSessionClaimLegacyBrowserSQL = `UPDATE server_sessions SET principal = $2
+	                                       WHERE id = $1 AND principal = ''
+	                                         AND client_type IN ('chat', 'webchat')`
+
+	serverSessionGetSQL = `SELECT ` + serverSessionColumns +
+		` FROM server_sessions WHERE id = $1`
+
+	serverSessionSetOutcomeSQL = `UPDATE server_sessions SET outcome = $2 WHERE id = $1`
+
+	serverSessionDeleteSQL = `DELETE FROM server_sessions WHERE id = $1`
+
+	serverSessionListSQL = `SELECT ` + serverSessionColumns + `
+	                          FROM server_sessions
+	                         ORDER BY last_activity_at DESC, id
+	                         LIMIT $1`
+
+	// ILIKE, not LIKE. The pattern comes from a person typing into a search
+	// box, and SQLite's LIKE was case-insensitive, so a case-sensitive LIKE
+	// here would quietly stop finding sessions that used to match.
+	serverSessionSearchSQL = `SELECT ` + serverSessionColumns + `
+	                            FROM server_sessions
+	                           WHERE title ILIKE $1
+	                           ORDER BY last_activity_at DESC, id
+	                           LIMIT $2`
+
+	serverSessionCountAllSQL   = `SELECT count(*) FROM server_sessions`
+	serverSessionCountSinceSQL = `SELECT count(*) FROM server_sessions WHERE created_at >= $1`
+
+	// The threshold is a PARAMETER. The C built these two statements with
+	// snprintf, splicing the number into the SQL text, because a TEXT timestamp
+	// column left it no interval arithmetic to do.
+	serverSessionListExpiredSQL = `SELECT id FROM server_sessions
+	                                WHERE created_at <= now() - make_interval(secs => $1)
+	                                ORDER BY created_at, id
+	                                LIMIT $2`
+
+	// One transaction-owned statement reaps the content graph before its session
+	// authority row. WORM/audit tables are deliberately absent: retention never
+	// rewrites evidence. Data-modifying CTEs make a crash all-or-nothing.
+	serverSessionDeleteExpiredSQL = `WITH expired AS MATERIALIZED (
+	                                    SELECT s.id FROM server_sessions s
+                                      WHERE s.created_at <= now() - make_interval(secs => $1)
+                                        AND NOT EXISTS (SELECT 1 FROM session_input_plans p WHERE p.session_id=s.id AND p.state='reserved')
+                                        AND NOT EXISTS (SELECT 1 FROM session_input_deliveries d
+                                                        WHERE d.session_id=s.id AND d.outcome='pending')
+                                      FOR UPDATE OF s SKIP LOCKED
+	                                  ), expired_delegations AS MATERIALIZED (
+	                                    SELECT delegation_id FROM delegation_spawns
+	                                     WHERE session_id IN (SELECT id FROM expired)
+	                                  ),
+	                                  d_delegation_messages AS (DELETE FROM delegation_messages
+	                                    WHERE delegation_id IN (SELECT delegation_id FROM expired_delegations)),
+	                                  d_delegation_checkpoint AS (DELETE FROM delegation_checkpoint
+	                                    WHERE delegation_id IN (SELECT delegation_id FROM expired_delegations)),
+	                                  d_delegation_spawns AS (DELETE FROM delegation_spawns
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_delegate_learning AS (DELETE FROM delegate_learnings
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_working_profile AS (DELETE FROM working_profile_observations_local
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_context_cache AS (DELETE FROM context_cache
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_context_snapshots AS (DELETE FROM context_snapshots
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_context_events AS (DELETE FROM context_activation_events
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_context_turns AS (DELETE FROM context_activation_turns
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_file_snapshots AS (DELETE FROM file_snapshots
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_execution_trace AS (DELETE FROM execution_trace
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_workflow_bind AS (DELETE FROM workflow_binding
+	                                    WHERE aimee_session_id IN (SELECT id FROM expired)),
+	                                  d_branch_owner AS (DELETE FROM branch_ownership
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_feature_branch AS (DELETE FROM session_feature_branch
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_economizer AS (DELETE FROM economizer_state
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_checkpoints AS (DELETE FROM checkpoints
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_agent_log AS (DELETE FROM agent_log
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_guardrail AS (DELETE FROM session_state
+	                                    WHERE session_id IN (SELECT id FROM expired)
+	                                  ),
+	                                  d_working AS (DELETE FROM working_memory
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_rewrite AS (DELETE FROM payload_rewrite_state
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_events AS (DELETE FROM conv_tool_events
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_chains AS (DELETE FROM conv_tool_chains
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_context AS (DELETE FROM conv_context_state
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_windows AS (DELETE FROM windows
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_primary AS (DELETE FROM primary_sessions
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_webchat_bind AS (DELETE FROM webchat_claude_sessions
+	                                    WHERE aimee_session_id IN (SELECT id FROM expired)),
+	                                  d_webchat_live AS (DELETE FROM webchat_live
+	                                    WHERE session_id IN (SELECT id FROM expired)),
+	                                  d_write_paths AS (DELETE FROM session_state_write_paths
+	                                    WHERE session_id IN (SELECT id FROM expired))
+	                                  DELETE FROM server_sessions s USING expired e WHERE s.id=e.id`
+)
+
+// serverSessionRow reads the ten cells of a server-session row.
+func serverSessionRow(scan func(...any) error) ([]string, error) {
+	cells := make([]string, 10)
+	dest := make([]any, 10)
+	for i := range cells {
+		dest[i] = &cells[i]
+	}
+	if err := scan(dest...); err != nil {
+		return nil, err
+	}
+	return cells, nil
+}
+
+
+// --- server sessions ----------------------------------------------------------
+
+func serverSessionCreate(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	if f[0] == "" {
+		return store.StatusInvalid, nil, nil
+	}
+	if f[1] == "webchat" && f[2] != "" {
+		tag, err := q.Exec(ctx, serverSessionClaimLegacyBrowserSQL, f[0], f[2])
+		if err != nil {
+			return 0, nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			return store.StatusOK, nil, nil
+		}
+	}
+	if _, err := q.Exec(ctx, serverSessionCreateSQL, f[0], f[1], f[2]); err != nil {
+		return 0, nil, err
+	}
+	return store.StatusOK, nil, nil
+}
+
+func serverSessionGet(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	if f[0] == "" {
+		return store.StatusInvalid, nil, nil
+	}
+	cells, err := serverSessionRow(q.QueryRow(ctx, serverSessionGetSQL, f[0]).Scan)
+	switch {
+	case store.IsNoRows(err):
+		return store.StatusMissing, nil, nil
+	case err != nil:
+		return 0, nil, err
+	}
+	return store.StatusOK, cells, nil
+}
+
+func serverSessionSetOutcome(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	if f[0] == "" {
+		return store.StatusInvalid, nil, nil
+	}
+	if _, err := q.Exec(ctx, serverSessionSetOutcomeSQL, f[0], f[1]); err != nil {
+		return 0, nil, err
+	}
+	return store.StatusOK, nil, nil
+}
+
+func serverSessionDelete(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	if f[0] == "" {
+		return store.StatusInvalid, nil, nil
+	}
+	if _, err := q.Exec(ctx, serverSessionDeleteSQL, f[0]); err != nil {
+		if originalInputDeliveryConflict(err) {
+			return store.StatusConflict, nil, nil
+		}
+		return 0, nil, err
+	}
+	return store.StatusOK, nil, nil
+}
+
+func serverSessionListRecent(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	max, ok := boundedMax(f[0])
+	if !ok {
+		return store.StatusInvalid, nil, nil
+	}
+	return collect(ctx, q, serverSessionListSQL, 10, serverSessionRow, max)
+}
+
+func serverSessionSearchByTitle(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	max, ok := boundedMax(f[1])
+	if !ok {
+		return store.StatusInvalid, nil, nil
+	}
+	// The pattern is the caller's, wildcards and all. Unlike the transcript
+	// search below, this operation's wire carries a PATTERN rather than a raw
+	// query -- the C bound it unwrapped -- so composing it is the caller's job.
+	return collect(ctx, q, serverSessionSearchSQL, 10, serverSessionRow, f[0], max)
+}
+
+// serverSessionCount is op 7. An empty `since` means "all time" rather than
+// "since the epoch", which is why it is two statements and not a coalesce.
+func serverSessionCount(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	var n int64
+	var err error
+	if f[0] == "" {
+		err = q.QueryRow(ctx, serverSessionCountAllSQL).Scan(&n)
+	} else {
+		err = q.QueryRow(ctx, serverSessionCountSinceSQL, f[0]).Scan(&n)
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return store.StatusOK, []string{store.I64toa(n)}, nil
+}
+
+func serverSessionListExpired(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	threshold, okThreshold := store.Atoi(f[0])
+	max, okMax := boundedMax(f[1])
+	if !okThreshold || threshold < 0 || !okMax {
+		return store.StatusInvalid, nil, nil
+	}
+	return collect(ctx, q, serverSessionListExpiredSQL, 1,
+		func(scan func(...any) error) ([]string, error) {
+			var id string
+			if err := scan(&id); err != nil {
+				return nil, err
+			}
+			return []string{id}, nil
+		}, threshold, max)
+}
+
+// serverSessionDeleteExpired is op 9 and answers with how many it removed.
+func serverSessionDeleteExpired(ctx context.Context, q store.Queryer, f []string) (uint32, []string, error) {
+	threshold, ok := store.Atoi(f[0])
+	if !ok || threshold < 0 {
+		return store.StatusInvalid, nil, nil
+	}
+	tag, err := q.Exec(ctx, serverSessionDeleteExpiredSQL, threshold)
+	if err != nil {
+		return 0, nil, err
+	}
+	return store.StatusOK, []string{store.I64toa(tag.RowsAffected())}, nil
+}
+
+// Sessions is the family, ready to be bound to kind 11782.
+var Sessions = store.Family{
+	Name:  "sessions",
+	Event: EventSessions,
+	Stage: StageSessions,
+	Ops: map[uint32]store.Op{
+		opServerSessionCreate:               {Name: "server_session_create", Args: 3, Tx: true, Run: serverSessionCreate},
+		opServerSessionGet:                  {Name: "server_session_get", Cells: 10, Args: 1, Run: serverSessionGet},
+		opServerSessionSetOutcome:           {Name: "server_session_set_outcome", Args: 2, Tx: true, Run: serverSessionSetOutcome},
+		opServerSessionDelete:               {Name: "server_session_delete", Args: 1, Tx: true, Run: serverSessionDelete},
+		opServerSessionListRecent:           {Name: "server_session_list_recent", Cells: 10, Args: 1, Run: serverSessionListRecent},
+		opServerSessionSearchByTitle:        {Name: "server_session_search_by_title", Cells: 10, Args: 2, Run: serverSessionSearchByTitle},
+		opServerSessionCount:                {Name: "server_session_count", Args: 1, Run: serverSessionCount},
+		opServerSessionListExpired:          {Name: "server_session_list_expired", Cells: 1, Args: 2, Run: serverSessionListExpired},
+		opServerSessionDeleteExpired:        {Name: "server_session_delete_expired", Args: 1, Tx: true, Run: serverSessionDeleteExpired},
+		opPrimarySessionGetLatest:           {Name: "primary_session_get_latest", Timeout: store.CanonicalHistoryTimeout, Cells: 6, Args: 1, Tx: true, Run: primarySessionGetLatest},
+		opSessionWritePathRecord:            {Name: "session_write_path_record", Args: 2, Tx: true, Run: sessionWritePathRecord},
+		opSessionStaleReads:                 {Name: "session_stale_reads", Cells: 1, Args: 3, Run: sessionStaleReads},
+		opWebchatLiveSet:                    {Name: "webchat_live_set", Args: 4, Tx: true, Run: webchatLiveSet},
+		opWebchatLiveGet:                    {Name: "webchat_live_get", Cells: 4, Args: 2, Run: webchatLiveGet},
+		opPersonaDeliveryClaim:              {Name: "server_session_persona_delivery_claim", Args: 1, Tx: true, Run: personaDeliveryClaim},
+		opPersonaDeliveryFinish:             {Name: "server_session_persona_delivery_finish", Args: 2, Tx: true, Run: personaDeliveryFinish},
+		opSessionToolSourceHistorySave:      {Name: "session_tool_source_history_save", Timeout: store.CanonicalHistoryTimeout, Args: 6, Tx: true, HostOnly: true, Run: sessionToolSourceHistorySave},
+		opSessionInputAttachmentAppend:      {Name: "session_original_input_begin", Timeout: store.CanonicalHistoryTimeout, Args: 5, Cells: 5, Tx: true, HostOnly: true, Run: sessionInputAttachmentAppend},
+		opSessionInputDeliveryBegin:         {Name: "session_original_input_begin_delivery", Timeout: store.CanonicalHistoryTimeout, Args: 6, Cells: 6, Tx: true, HostOnly: true, Run: sessionInputDeliveryBegin},
+		opSessionInputDeliveryGet:           {Name: "session_original_input_delivery_get", Timeout: store.CanonicalHistoryTimeout, Args: 4, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputDeliveryGet},
+		opSessionInputDeliveryPage:          {Name: "session_original_input_delivery_page", Timeout: store.CanonicalHistoryTimeout, Args: 5, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputDeliveryPage},
+		opSessionInputDeliveryAck:           {Name: "session_original_input_delivery_ack", Timeout: store.CanonicalHistoryTimeout, Args: 6, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputDeliveryAck},
+		opSessionInputProbe:                 {Name: "session_original_input_probe", Timeout: store.CanonicalHistoryTimeout, Args: 3, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputProbe},
+		opSessionInputPlanReserve:           {Name: "session_original_input_plan_reserve", Timeout: store.CanonicalHistoryTimeout, Args: 7, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputPlanReserve},
+		opSessionInputPlannedBegin:          {Name: "session_original_input_begin_planned_delivery", Timeout: store.CanonicalHistoryTimeout, Args: 8, Cells: 6, Tx: true, HostOnly: true, Run: sessionInputPlannedBegin},
+		opSessionInputPlanTerminal:          {Name: "session_original_input_plan_terminal", Timeout: store.CanonicalHistoryTimeout, Args: 7, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputPlanTerminal},
+		opChatlogTurnAppend:                 {Name: "chatlog_turn_append", Args: 6, Cells: 0, Run: chatlogTurnAppend},
+		opChatlogSessionPickIdle:            {Name: "chatlog_session_pick_idle", Args: 1, Cells: 2, Run: chatlogSessionPickIdle},
+		opChatlogSessionDelete:              {Name: "chatlog_session_delete", Args: 1, Cells: 0, Run: chatlogSessionDelete},
+		opSessionInputAttachmentHistorySave: {Name: "session_input_attachment_history_save", Timeout: store.CanonicalHistoryTimeout, Args: 6, Cells: 1, Tx: true, HostOnly: true, Run: sessionInputAttachmentHistorySave},
+		opSessionToolSourceAppend:           {Name: "session_tool_source_append", Timeout: store.CanonicalHistoryTimeout, Args: 5, Cells: 1, Tx: true, HostOnly: true, Run: sessionToolSourceAppend},
+		opSessionIRAppend:                   {Name: "session_ir_append", Args: 5, Tx: true, Run: sessionIRAppend},
+		opSessionIRAppendVerified:           {Name: "session_ir_append_verified", Args: 5, Tx: true, HostOnly: true, Run: sessionIRAppendVerified},
+		opSessionIRCancel:                   {Name: "session_ir_cancel", Timeout: store.CanonicalHistoryTimeout, Args: 3, Cells: 1, Tx: true, HostOnly: true, Run: sessionIRCancel},
+		opSessionIRSearch:                   {Name: "session_ir_search", Timeout: store.CanonicalHistoryTimeout, Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionIRSearch},
+		opSessionNativeSourceAppend:         {Name: "session_native_source_append", Args: 5, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeSourceAppend},
+		opSessionNativeActiveOwned:          {Name: "session_native_active_owned", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeActiveOwned},
+		opSessionNativeHistory:              {Name: "session_native_history", Timeout: store.CanonicalHistoryTimeout, Args: 4, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeHistory},
+		opSessionNativeReservationFinish:    {Name: "session_native_reservation_finish", Timeout: store.CanonicalHistoryTimeout, Args: 2, Cells: 3, Tx: true, HostOnly: true, Run: sessionNativeReservationFinish},
+		opSessionNativeReserve:              {Name: "session_native_reserve", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeReserve},
+		opSessionNativeReservationReconcile: {Name: "session_native_reservation_reconcile", Timeout: store.CanonicalHistoryTimeout, Args: 2, Cells: 2, Tx: true, HostOnly: true, Run: sessionNativeReservationReconcile},
+		opSessionNativeEpoch:                {Name: "session_native_epoch", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeEpoch},
+		opSessionNativeReservationLookup:    {Name: "session_native_reservation_lookup", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeReservationLookup},
+		opSessionNativeOwnerClaim:           {Name: "session_native_owner_claim", Args: 2, Tx: true, HostOnly: true, Run: sessionNativeOwnerClaim},
+		opSessionNativeReconcile:            {Name: "session_native_reconcile", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionNativeReconcile},
+		opSessionIRHistoryImport:            {Name: "session_ir_history_import", Timeout: store.CanonicalHistoryTimeout, Cells: 1, Args: 9, Tx: true, HostOnly: true, Run: sessionIRHistoryImport},
+		opServerSessionPrimaryGet:           {Name: "server_session_primary_get", Args: 2, Cells: 1, Tx: true, HostOnly: true, Run: sessionPrimaryGet},
+		opServerSessionPrimarySet:           {Name: "server_session_primary_set", Args: 3, Tx: true, HostOnly: true, Run: sessionPrimarySet},
+		opSessionIRPage:                     {Name: "session_ir_page", Args: 4, Run: sessionIRPage},
+		opSessionIRHistorySave:              {Name: "session_ir_history_save", Timeout: store.CanonicalHistoryTimeout, Args: 5, Tx: true, Run: sessionIRHistorySave},
+		opSessionIRHistoryLoad:              {Name: "session_ir_history_load", Timeout: store.CanonicalHistoryTimeout, Tx: true, Args: 4, Run: sessionIRHistoryLoad},
+		opSessionIRRunningHistoryLoad:       {Name: "session_ir_running_history_load", Timeout: store.CanonicalHistoryTimeout, Tx: true, Args: 3, Run: sessionIRRunningHistoryLoad},
+		opSessionHarnessGet:                 {Name: "session_harness_get", Args: 3, Cells: 1, Run: sessionHarnessGet},
+		opSessionHarnessBind:                {Name: "session_harness_bind", Args: 4, Tx: true, Run: sessionHarnessBind},
+		opSessionHarnessCompareSwap:         {Name: "session_harness_compare_swap", Args: 5, Tx: true, Run: sessionHarnessCompareSwap},
+	},
+}

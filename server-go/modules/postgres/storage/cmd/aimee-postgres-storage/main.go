@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/JBailes/aimee/server-go/modules/postgres/storage"
+	"github.com/RakuenSoftware/aimee/server-go/modules/postgres/storage"
 	"golang.org/x/sys/unix"
 )
 

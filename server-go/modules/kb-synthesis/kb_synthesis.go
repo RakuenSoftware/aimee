@@ -3,7 +3,7 @@ package kbsynthesis
 
 import (
 	"encoding/binary"
-	modulewire "github.com/JBailes/aimee/server-go/modules/module-runtime/wire"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -79,17 +79,16 @@ func decodeTextArray(request []byte, count, maximum, lengthsOff, valuesOff int) 
 	values := make([]string, count)
 	for index := range maximum {
 		wireLen := binary.LittleEndian.Uint32(request[lengthsOff+index*4 : lengthsOff+index*4+4])
-		if wireLen > textMax {
+		if index >= count && wireLen != 0 {
 			return nil, false
 		}
-		textLen := int(wireLen)
 		slot := request[valuesOff+index*textSlot : valuesOff+(index+1)*textSlot]
-		if (index >= count && textLen != 0) ||
-			!modulewire.NonzeroText(slot[:textLen]) || !modulewire.ZeroPadding(slot[textLen:]) {
+		text, valid := modulewire.DecodeFixedText(slot, wireLen, textMax)
+		if !valid {
 			return nil, false
 		}
 		if index < count {
-			values[index] = string(slot[:textLen])
+			values[index] = text
 		}
 	}
 	return values, true

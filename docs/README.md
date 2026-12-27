@@ -18,7 +18,7 @@ Start here:
 | understand how memory is shipped and provisioned | [Memory boundary](MEMORY.md), [Deployment](DEPLOYMENT.md#memory) and [memory module](modules/memory.md) |
 | upgrade an existing deployment | [Upgrading](UPGRADING.md) |
 | deliver memory to a supported local model | [Native memory plugin](NATIVE_MEMORY_PLUGIN.md) |
-| prepare a Discord chatbot with Gemma4 E2B | [Discord bridge](../integrations/discord/README.md) |
+| prepare a Discord chatbot with Gemma4 E2B | [Discord bridge](../modules/discord/README.md) |
 | understand KB scaling and model placement | [KB fleet and model placement](KB_FLEET.md) |
 | check support or feature state | [Compatibility](COMPATIBILITY.md) and [status](STATUS.md) |
 | diagnose a failure | [Troubleshooting](TROUBLESHOOTING.md) |
@@ -32,9 +32,10 @@ Start here:
 ## Current baseline
 
 The latest published application release is
-[1.2.2](https://github.com/RakuenSoftware/aimee/releases/tag/v1.2.2). The current tree prepares
-**1.3.0** ([release notes](releases/v1.3.0/RELEASE_NOTES.md)), which upgrades 1.2.x deployments in
-place ([Upgrading](UPGRADING.md#upgrade-from-12x)). Earlier 1.0.2 deployments moving across the
+[1.3.0](https://github.com/RakuenSoftware/aimee/releases/tag/v1.3.0)
+([release notes](releases/v1.3.0/RELEASE_NOTES.md)). Existing 1.2.x deployments upgrade in place
+([Upgrading](UPGRADING.md#upgrade-from-12x)). Earlier 1.1.x deployments require a clean install
+([1.2.0 notes](releases/v1.2.0/RELEASE_NOTES.md)), and 1.0.2 deployments moving across the
 memory-boundary split follow [Upgrade from 1.0.2](UPGRADING.md#upgrade-from-102). The 1.0.1
 release prepared [five signed native-memory model bundles](releases/v1.0.1/README.md) and their
 installation documentation. The intended 0.3.0 release shipped on 2026-08-04.
@@ -58,7 +59,6 @@ Architecture figures live in `docs/images/architecture/`. Regenerate their SVGs 
 - [Choosing a synthesis model](SYNTHESIS_MODELS.md): which model to run, measured
 - [KB inference](KB_LLM_BACKENDS.md), [local inference](LOCAL_INFERENCE.md) and [synthesis tiers](AIMEE_KB_SYNTH_TIERS.md)
 - [Embedder selection](embedder-sweep.md)
-- [CSS render sidecar](../deploy/css-render/README.md)
 - [Browser workspace](DASHBOARD.md), [VS Code](VSCODE.md), and [KB console](KB_CONSOLE.md)
 - [Context economizer](features/economizer.md), [tool-output condensation](features/tool-output-condensation.md),
   and [canonical response parsing](features/ir-only-response-parsing.md)

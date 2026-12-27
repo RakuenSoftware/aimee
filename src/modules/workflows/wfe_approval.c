@@ -11,6 +11,8 @@
 #include "aimee_home.h"
 #include "cJSON.h"
 #include "db1_client/wfe_store.h"
+#include "lib/ct_equal.h"
+#include "lib/hex_codec.h"
 #include "wfe_def.h"
 #include "wfe_engine.h"
 #include "wfe_iface.h"
@@ -99,13 +101,7 @@ int wfe_approval_sign(const char *wi, const char *gate, const char *content_hash
    approval_msg(msg, sizeof msg, wi, gate, content_hash, actor, ts);
    unsigned char mac[32];
    hmac_sha256(key, WFE_KEY_LEN, msg, mac);
-   static const char hx[] = "0123456789abcdef";
-   for (int i = 0; i < 32; i++)
-   {
-      out_hex[i * 2] = hx[mac[i] >> 4];
-      out_hex[i * 2 + 1] = hx[mac[i] & 0xf];
-   }
-   out_hex[64] = '\0';
+   aimee_hex_encode_lower(mac, sizeof(mac), out_hex);
    return 0;
 }
 
@@ -115,13 +111,7 @@ int wfe_approval_verify(const char *wi, const char *gate, const char *content_ha
    char expect[65];
    if (!sig_hex || wfe_approval_sign(wi, gate, content_hash, actor, ts, expect) != 0)
       return 0;
-   if (strlen(sig_hex) != 64)
-      return 0;
-   /* constant-time compare */
-   unsigned char diff = 0;
-   for (int i = 0; i < 64; i++)
-      diff |= (unsigned char)(expect[i] ^ sig_hex[i]);
-   return diff == 0 ? 1 : 0;
+   return aimee_ct_equal(expect, sig_hex);
 }
 
 /* approval detail is JSON {"ts":..., "sig":...}; content_hash is the event's

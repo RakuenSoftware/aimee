@@ -144,18 +144,12 @@ struct wfe_node; /* a graph node; defined in wfe_def.h */
 
 typedef wfe_step_result_t (*wfe_block_exec_fn)(struct wfe_ctx *ctx, const struct wfe_node *node);
 
-/* Register / look up the executor for a block type. W2 registers stubs; later
- * slices register real executors WITHOUT editing the engine. */
-void wfe_register_block_executor(wfe_block_type_t type, wfe_block_exec_fn fn);
+/* Look up the executor for a block type. */
 wfe_block_exec_fn wfe_lookup_block_executor(wfe_block_type_t type);
 void wfe_reset_block_executors(void); /* test helper */
 
 /* Convenience for building results. */
-wfe_step_result_t wfe_step_advanced(const char *artifact_handle, const char *content_hash,
-                                    double cost_usd);
-wfe_step_result_t wfe_step_pending(wfe_pause_reason_t reason);
 wfe_step_result_t wfe_step_failed(void);
-wfe_step_result_t wfe_step_looped(void);
 
 /* A classified failure (Phase-C Q4). has_new_input is honored only for
  * WFE_FAIL_TRANSIENT (retry vs park-stuck); ignored for the other classes. */
@@ -171,42 +165,5 @@ typedef enum
    WFE_FDISP_PARK_STUCK    /* transient without new input -> park stuck (no spin) */
 } wfe_failure_disposition_t;
 wfe_failure_disposition_t wfe_failure_disposition(wfe_failure_class_t cls, int has_new_input);
-
-/* Resolve the local working repo for a work item from its stored `repo` column:
- * the repo itself when it names a local directory (a trigger rule's
- * pipeline.workspace binds the run to that repository), else the process-wide
- * $AIMEE_WORKFLOW_REPO, else cwd. Every per-work-item repo consumer (block
- * executors, roundtable workdir, worktree cleanup) resolves through this so a
- * run filed against a specific workspace executes there, not wherever the
- * server process happens to sit. */
-const char *wfe_repo_local(const char *wi_repo);
-
-/* ---- Autonomous merge-target rail (WP-5 safety) ----
- * The single source of truth for the branch an autonomous run may target for a
- * PR/merge. Autonomous merges only ever go to this branch (default "testing");
- * promotion to a protected branch (main/master/release*) stays a human action.
- * Overridable via AIMEE_AUTONOMY_BASE, but NEVER to a protected branch — the guard
- * refuses and pr.open/merge fail closed, so a misconfiguration can't reach main.
- * F4's live forge resolves its PR base + merge target through these. */
-const char *wfe_autonomous_base(void);
-int wfe_base_is_protected(const char *branch); /* 1 if main/master/release* (refused) */
-int wfe_autonomous_target_ok(void);            /* 1 if the configured base is mergeable */
-/* 1 iff a pr.open with no explicit base should prefer this run's feature branch over
- * the autonomous base. Reads AIMEE_PR_BASE_MODE ("default_branch" opts out); the server
- * exports the configured pr_base_mode into it at startup. Default: prefer the feature
- * branch, so a feature's slices accumulate on one branch. */
-int wfe_pr_base_prefers_feature(void);
-
-/* 1 iff `base` is an aimee-managed feature branch (an "aimee/feat/" prefix) — the
- * ONLY base an autonomous merge may land a PR into. The merge seam refuses every
- * other base (integration/protected branches) so a misconfigured pr.open base
- * cannot merge work into a non-feature branch. */
-int wfe_base_is_feature(const char *base);
-
-/* Authoritative server-side USD cost for a delegate turn of `elapsed_secs`
- * wall-clock (rate AIMEE_AUTONOMY_USD_PER_SEC, default 0.0005). Provider-agnostic,
- * so the per-run budget cap is enforced on a figure the provider can't understate.
- * Negative elapsed -> 0. */
-double wfe_autonomy_cost_estimate(double elapsed_secs);
 
 #endif /* DEC_WFE_IFACE_H */

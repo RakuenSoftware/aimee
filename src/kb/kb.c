@@ -2073,36 +2073,22 @@ char *kb_search(const char *project, const char *query, const char *embedding_cm
    return result;
 }
 
-char *kb_search_json(const char *project, const char *query, const char *embedding_cmd,
-                     int max_results)
+static char *kb_format_search_error_json(char *err)
 {
-   if (!kb_store_is_initialized())
-      return safe_strdup("{\"error\":\"kb_store not initialized\"}");
-   max_results = kb_search_resolve_cap(max_results);
+   dstr_t out;
+   dstr_init(&out);
+   dstr_append_str(&out, "{\"error\":\"");
+   kb_json_append_escaped(&out, err);
+   dstr_append_str(&out, "\"}");
+   free(err);
+   if (out.data)
+      return out.data;
+   return safe_strdup("{\"error\":\"unknown\"}");
+}
 
-   kb_result_t *merged = malloc((MAX_LEXICAL_RESULTS + MAX_VEC_RESULTS) * sizeof(kb_result_t));
-   if (!merged)
-      return safe_strdup("{\"error\":\"out of memory\"}");
-
-   int n_results = 0;
-   char fusion_mode[32];
-   double fusion_alpha = 0.0;
-   char *err = kb_search_gather(project, NULL, query, embedding_cmd, NULL, 0, max_results, merged,
-                                &n_results, NULL, fusion_mode, &fusion_alpha);
-   if (err)
-   {
-      free(merged);
-      dstr_t out;
-      dstr_init(&out);
-      dstr_append_str(&out, "{\"error\":\"");
-      kb_json_append_escaped(&out, err);
-      dstr_append_str(&out, "\"}");
-      free(err);
-      char *result = safe_strdup(out.data ? out.data : "{\"error\":\"unknown\"}");
-      dstr_free(&out);
-      return result;
-   }
-
+static char *kb_format_search_results_json(const kb_result_t *merged, int n_results,
+                                           const char *fusion_mode, double fusion_alpha)
+{
    dstr_t out;
    dstr_init(&out);
    char num[32];
@@ -2145,14 +2131,12 @@ char *kb_search_json(const char *project, const char *query, const char *embeddi
       dstr_append_str(&out, "}");
    }
    dstr_append_str(&out, "]}");
-
-   free(merged);
-   char *result = safe_strdup(out.data ? out.data : "{\"results\":[]}");
-   dstr_free(&out);
-   return result;
+   if (out.data)
+      return out.data;
+   return safe_strdup("{\"results\":[]}");
 }
 
-/* Variant of kb_search_json with an explicit fusion_mode override.
+/* Search with an explicit fusion_mode override.
  * fusion_mode_override: "rrf" | "static_alpha" | "dynamic_alpha"; NULL = use config. */
 char *kb_search_json_ex(const char *project, const char *query, const char *embedding_cmd,
                         int max_results, const char *fusion_mode_override)
@@ -2173,63 +2157,11 @@ char *kb_search_json_ex(const char *project, const char *query, const char *embe
    if (err)
    {
       free(merged);
-      dstr_t out;
-      dstr_init(&out);
-      dstr_append_str(&out, "{\"error\":\"");
-      kb_json_append_escaped(&out, err);
-      dstr_append_str(&out, "\"}");
-      free(err);
-      char *result = safe_strdup(out.data ? out.data : "{\"error\":\"unknown\"}");
-      dstr_free(&out);
-      return result;
+      return kb_format_search_error_json(err);
    }
 
-   dstr_t out;
-   dstr_init(&out);
-   char num[32];
-   dstr_append_str(&out, "{\"fusion_mode\":\"");
-   dstr_append_str(&out, fusion_mode);
-   dstr_append_str(&out, "\"");
-   if (strcmp(fusion_mode, "rrf") != 0)
-   {
-      dstr_append_str(&out, ",\"fusion_alpha\":");
-      snprintf(num, sizeof(num), "%.4f", fusion_alpha);
-      dstr_append_str(&out, num);
-   }
-   dstr_append_str(&out, ",\"results\":[");
-   for (int i = 0; i < n_results; i++)
-   {
-      if (i > 0)
-         dstr_append_str(&out, ",");
-      dstr_append_str(&out, "{\"project\":\"");
-      kb_json_append_escaped(&out, merged[i].project);
-      dstr_append_str(&out, "\",\"file_path\":\"");
-      kb_json_append_escaped(&out, merged[i].file_path);
-      dstr_append_str(&out, "\",\"line_start\":");
-      snprintf(num, sizeof(num), "%d", merged[i].line_start);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, ",\"line_end\":");
-      snprintf(num, sizeof(num), "%d", merged[i].line_end);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, ",\"heading_path\":\"");
-      kb_json_append_escaped(&out, merged[i].heading_path);
-      dstr_append_str(&out, "\",\"content\":\"");
-      kb_json_append_escaped(&out, merged[i].content);
-      dstr_append_str(&out, "\",\"score\":");
-      snprintf(num, sizeof(num), "%.6f", merged[i].score);
-      dstr_append_str(&out, num);
-      /* doc_id keys the row to its feature_rows — needed by the learning-to-rank
-       * outcome capture (the file_path-keyed http `hits` shape lacks it). */
-      dstr_append_str(&out, ",\"doc_id\":");
-      snprintf(num, sizeof(num), "%lld", (long long)merged[i].doc_id);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, "}");
-   }
-   dstr_append_str(&out, "]}");
-
+   char *result = kb_format_search_results_json(merged, n_results, fusion_mode, fusion_alpha);
    free(merged);
-   char *result = safe_strdup(out.data ? out.data : "{\"results\":[]}");
-   dstr_free(&out);
    return result;
 }
 
@@ -2292,18 +2224,10 @@ char *kb_search_json_scoped_ex(const char *preferred_project, int all_projects, 
                              tail, &n_tail, local_mode, tail_mode, &tail_alpha);
    if (err)
    {
-      dstr_t failure;
-      dstr_init(&failure);
-      dstr_append_str(&failure, "{\"error\":\"");
-      kb_json_append_escaped(&failure, err);
-      dstr_append_str(&failure, "\"}");
-      free(err);
       free(local);
       free(tail);
       free(merged);
-      char *result = safe_strdup(failure.data ? failure.data : "{\"error\":\"unknown\"}");
-      dstr_free(&failure);
-      return result;
+      return kb_format_search_error_json(err);
    }
 
    int n_results = 0;
@@ -2316,50 +2240,8 @@ char *kb_search_json_scoped_ex(const char *preferred_project, int all_projects, 
 
    const char *fusion_mode = n_local > 0 ? local_mode : tail_mode;
    double fusion_alpha = n_local > 0 ? local_alpha : tail_alpha;
-   dstr_t out;
-   dstr_init(&out);
-   char num[32];
-   dstr_append_str(&out, "{\"fusion_mode\":\"");
-   dstr_append_str(&out, fusion_mode);
-   dstr_append_str(&out, "\"");
-   if (strcmp(fusion_mode, "rrf") != 0)
-   {
-      dstr_append_str(&out, ",\"fusion_alpha\":");
-      snprintf(num, sizeof(num), "%.4f", fusion_alpha);
-      dstr_append_str(&out, num);
-   }
-   dstr_append_str(&out, ",\"results\":[");
-   for (int i = 0; i < n_results; i++)
-   {
-      if (i > 0)
-         dstr_append_str(&out, ",");
-      dstr_append_str(&out, "{\"project\":\"");
-      kb_json_append_escaped(&out, merged[i].project);
-      dstr_append_str(&out, "\",\"file_path\":\"");
-      kb_json_append_escaped(&out, merged[i].file_path);
-      dstr_append_str(&out, "\",\"line_start\":");
-      snprintf(num, sizeof(num), "%d", merged[i].line_start);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, ",\"line_end\":");
-      snprintf(num, sizeof(num), "%d", merged[i].line_end);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, ",\"heading_path\":\"");
-      kb_json_append_escaped(&out, merged[i].heading_path);
-      dstr_append_str(&out, "\",\"content\":\"");
-      kb_json_append_escaped(&out, merged[i].content);
-      dstr_append_str(&out, "\",\"score\":");
-      snprintf(num, sizeof(num), "%.6f", merged[i].score);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, ",\"doc_id\":");
-      snprintf(num, sizeof(num), "%lld", (long long)merged[i].doc_id);
-      dstr_append_str(&out, num);
-      dstr_append_str(&out, "}");
-   }
-   dstr_append_str(&out, "]}");
-
+   char *result = kb_format_search_results_json(merged, n_results, fusion_mode, fusion_alpha);
    free(merged);
-   char *result = safe_strdup(out.data ? out.data : "{\"results\":[]}");
-   dstr_free(&out);
    return result;
 }
 

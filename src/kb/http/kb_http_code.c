@@ -2117,9 +2117,10 @@ int handle_post_code_scan(const char *body, char *out_buf, int out_cap)
          snprintf(out_buf, (size_t)out_cap, "{\"error\":\"out of memory\"}");
          return 503;
       }
-      for (int i = 0; i < n; i++)
+      int i = 0;
+      cJSON *entry = NULL;
+      cJSON_ArrayForEach(entry, files_j)
       {
-         cJSON *entry = cJSON_GetArrayItem(files_j, i);
          cJSON *rel_path_j = cJSON_GetObjectItemCaseSensitive(entry, "rel_path");
          cJSON *content_j = cJSON_GetObjectItemCaseSensitive(entry, "content");
          if (!cJSON_IsString(rel_path_j) || !rel_path_j->valuestring[0] ||
@@ -2131,6 +2132,7 @@ int handle_post_code_scan(const char *body, char *out_buf, int out_cap)
          }
          inputs[i].rel_path = rel_path_j->valuestring;
          inputs[i].content = content_j->valuestring;
+         i++;
       }
       files = canonical_index_scan_files(project, root_path && root_path[0] ? root_path : "remote",
                                          inputs, n, force, &inspected);

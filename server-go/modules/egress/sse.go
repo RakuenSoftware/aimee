@@ -1,21 +1,16 @@
 package egress
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -53,6 +48,11 @@ type Streamer interface {
 	OpenSSE(context.Context, uint64, SSERequest) (SSEStream, error)
 }
 
+const (
+	maxSSEStreams     = 256
+	sseExitGraceDelay = 30 * time.Second
+)
+
 type streamKey struct {
 	principal uint32
 	handle    uint64
@@ -68,6 +68,18 @@ type streamService struct {
 
 func newStreamService(policy policy, credentials credentialResolver) *streamService {
 	return &streamService{policy: policy, credentials: credentials, streams: make(map[streamKey]*networkSSE)}
+}
+
+func (s *streamService) reapExpiredLocked(now time.Time) []*networkSSE {
+	var expired []*networkSSE
+	for k, st := range s.streams {
+		exitedAt := st.exitedAt.Load()
+		if exitedAt != 0 && now.Sub(time.Unix(0, exitedAt)) >= sseExitGraceDelay {
+			delete(s.streams, k)
+			expired = append(expired, st)
+		}
+	}
+	return expired
 }
 
 type streamOpenReply struct {
@@ -92,6 +104,17 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 		if json.Unmarshal(body, &request) != nil || !validSSERequest(request) {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
+		s.mu.Lock()
+		expired := s.reapExpiredLocked(time.Now())
+		full := len(s.streams) >= maxSSEStreams
+		s.mu.Unlock()
+		for _, st := range expired {
+			_ = st.Close()
+		}
+		if full {
+			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
+			return encoded, ring.ModuleStatusOK
+		}
 		stream, err := s.open(invocation, request)
 		if err != nil {
 			encoded, _ := json.Marshal(streamRecvReply{Error: err.Error()})
@@ -101,9 +124,23 @@ func (s *streamService) handle(invocation ring.ModuleInvocation, body []byte) ([
 		if handle == 0 {
 			handle = s.next.Add(1)
 		}
+		key := streamKey{invocation.PrincipalRef, handle}
 		s.mu.Lock()
-		s.streams[streamKey{invocation.PrincipalRef, handle}] = stream
+		expired = s.reapExpiredLocked(time.Now())
+		if len(s.streams) >= maxSSEStreams {
+			s.mu.Unlock()
+			for _, st := range expired {
+				_ = st.Close()
+			}
+			_ = stream.Close()
+			encoded, _ := json.Marshal(streamRecvReply{Error: "egress: SSE stream limit reached"})
+			return encoded, ring.ModuleStatusOK
+		}
+		s.streams[key] = stream
 		s.mu.Unlock()
+		for _, st := range expired {
+			_ = st.Close()
+		}
 		encoded, _ := json.Marshal(streamOpenReply{Handle: handle})
 		return encoded, ring.ModuleStatusOK
 	}
@@ -184,8 +221,8 @@ func (s *streamService) open(invocation ring.ModuleInvocation, request SSEReques
 			return nil, errors.New("egress: credential handle is unavailable")
 		}
 		var err error
-		ctx, cancel := context.WithTimeout(context.Background(), invocation.Remaining(10*time.Second))
-		defer cancel()
+		ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(10*time.Second), 25*time.Millisecond, invocation.Cancelled)
+		defer release()
 		bearer, err = s.credentials.Resolve(ctx, invocation.PrincipalRef, request.CredentialHandle)
 		if err != nil {
 			return nil, errors.New("egress: credential handle is unavailable")
@@ -200,223 +237,6 @@ func (s *streamService) open(invocation ring.ModuleInvocation, request SSEReques
 	stream, err := newNetworkSSE(request, bearer, decision)
 	clear(bearer)
 	return stream, err
-}
-
-type networkSSE struct {
-	streamClient *http.Client
-	postClient   *http.Client
-	baseURL      string
-	bearer       []byte
-	limits       SSELimits
-	body         io.ReadCloser
-	endpoint     string
-	endpointMu   sync.RWMutex
-	frames       chan []byte
-	errCh        chan error
-	closed       chan struct{}
-	closeOnce    sync.Once
-}
-
-func pinnedTransport(target string, ips []string, timeout time.Duration) (*http.Transport, error) {
-	parsed, err := url.Parse(target)
-	if err != nil || parsed.Hostname() == "" || len(ips) == 0 {
-		return nil, errors.New("egress: invalid pinned target")
-	}
-	port := parsed.Port()
-	if port == "" {
-		if parsed.Scheme == "https" {
-			port = "443"
-		} else {
-			port = "80"
-		}
-	}
-	dialer := &net.Dialer{Timeout: timeout}
-	transport := &http.Transport{Proxy: nil, ResponseHeaderTimeout: timeout,
-		MaxResponseHeaderBytes: maxHTTPHeaders,
-		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname()}}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil || !strings.EqualFold(host, parsed.Hostname()) {
-			return nil, errors.New("egress: stream escaped the authorized host")
-		}
-		var last error
-		for _, ip := range ips {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			last = dialErr
-		}
-		return nil, last
-	}
-	return transport, nil
-}
-
-func newNetworkSSE(request SSERequest, bearer []byte, decision Decision) (*networkSSE, error) {
-	timeout := time.Duration(request.TimeoutMS) * time.Millisecond
-	transport, err := pinnedTransport(decision.Target, decision.ResolvedIPs, timeout)
-	if err != nil {
-		return nil, err
-	}
-	postTransport := transport.Clone()
-	t := &networkSSE{streamClient: &http.Client{Transport: transport},
-		postClient: &http.Client{Transport: postTransport, Timeout: time.Duration(request.Limits.PostTimeoutMS) * time.Millisecond},
-		baseURL:    decision.Target, bearer: append([]byte(nil), bearer...), limits: request.Limits,
-		frames: make(chan []byte, 16), errCh: make(chan error, 1), closed: make(chan struct{})}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(request.Limits.ConnectionLifetimeMS)*time.Millisecond)
-	req, err := http.NewRequestWithContext(ctx, "GET", decision.Target, nil)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	t.auth(req)
-	resp, err := t.streamClient.Do(req)
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("SSE connect: %w", err)
-	}
-	if resp.StatusCode/100 != 2 {
-		cancel()
-		resp.Body.Close()
-		return nil, fmt.Errorf("SSE connect: HTTP %d", resp.StatusCode)
-	}
-	t.body = resp.Body
-	endpointCh := make(chan string, 1)
-	go t.readLoop(cancel, endpointCh)
-	select {
-	case endpoint := <-endpointCh:
-		t.endpointMu.Lock()
-		t.endpoint = endpoint
-		t.endpointMu.Unlock()
-		return t, nil
-	case err := <-t.errCh:
-		_ = t.Close()
-		return nil, err
-	case <-time.After(timeout):
-		_ = t.Close()
-		return nil, errors.New("no endpoint event before timeout")
-	}
-}
-
-func (t *networkSSE) auth(req *http.Request) {
-	if len(t.bearer) != 0 {
-		req.Header.Set("Authorization", "Bearer "+string(t.bearer))
-	}
-}
-
-func (t *networkSSE) resolveEndpoint(value string) string {
-	return sameOriginResolve(t.baseURL, value)
-}
-
-func (t *networkSSE) readLoop(cancel context.CancelFunc, endpointCh chan<- string) {
-	defer cancel()
-	defer close(t.frames)
-	idle := time.AfterFunc(time.Duration(t.limits.IdleTimeoutMS)*time.Millisecond, func() { _ = t.body.Close() })
-	defer idle.Stop()
-	report := func(err error) {
-		select {
-		case t.errCh <- fmt.Errorf("SSE stream: %w", err):
-		default:
-		}
-	}
-	reader := newSSEReader(t.body, sseFrameLimits{
-		MaxLineBytes:       t.limits.MaxLineBytes,
-		MaxEventBytes:      t.limits.MaxEventBytes,
-		MaxConnectionBytes: t.limits.MaxConnectionBytes,
-	}, func(int) {
-		idle.Reset(time.Duration(t.limits.IdleTimeoutMS) * time.Millisecond)
-	})
-	for {
-		ev, err := reader.Next()
-		if err != nil {
-			report(err)
-			return
-		}
-		if ev.Name == "endpoint" {
-			resolved := t.resolveEndpoint(strings.TrimSpace(ev.Data))
-			if resolved == "" {
-				report(errors.New("endpoint must retain the SSE origin"))
-				return
-			}
-			select {
-			case endpointCh <- resolved:
-			default:
-			}
-			continue
-		}
-		select {
-		case t.frames <- []byte(ev.Data):
-		case <-t.closed:
-		}
-	}
-}
-
-func (t *networkSSE) Send(frame []byte) error {
-	t.endpointMu.RLock()
-	endpoint := t.endpoint
-	t.endpointMu.RUnlock()
-	if endpoint == "" {
-		return errors.New("no SSE endpoint announced")
-	}
-	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(frame))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	t.auth(req)
-	resp, err := t.postClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("SSE POST: %w", err)
-	}
-	drained, drainErr := io.CopyN(io.Discard, resp.Body, t.limits.MaxPostResponseBytes+1)
-	closeErr := resp.Body.Close()
-	if drained > t.limits.MaxPostResponseBytes {
-		return errors.New("SSE POST response byte limit exceeded")
-	}
-	if drainErr != nil && !errors.Is(drainErr, io.EOF) {
-		return drainErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("SSE POST returned HTTP %d", resp.StatusCode)
-	}
-	return nil
-}
-
-func (t *networkSSE) Recv(timeout time.Duration) ([]byte, error) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case frame, ok := <-t.frames:
-		if !ok {
-			select {
-			case err := <-t.errCh:
-				return nil, err
-			default:
-				return nil, errors.New("SSE stream closed")
-			}
-		}
-		return frame, nil
-	case <-timer.C:
-		return nil, errors.New("SSE receive timeout")
-	}
-}
-
-func (t *networkSSE) Close() error {
-	t.closeOnce.Do(func() {
-		close(t.closed)
-		if t.body != nil {
-			_ = t.body.Close()
-		}
-		t.streamClient.CloseIdleConnections()
-		t.postClient.CloseIdleConnections()
-		clear(t.bearer)
-		t.bearer = nil
-	})
-	return nil
 }
 
 type busSSE struct {

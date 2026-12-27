@@ -11,14 +11,16 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib.make_isolation import make_vars
+
 
 ALLOWED_TRANSPORT_SHIMS = {
-    "posix/agent_bridge.o",
+    "server/agent/posix_agent_bridge.o",
 }
 
 ALLOWED_AGENT_NAMED_SOURCES = {
@@ -30,13 +32,13 @@ ALLOWED_AGENT_NAMED_SOURCES = {
 }
 
 STATUS_AUTHORITY_ONLINE_PRIVATE_SOURCES = {
-    "kb/kb_mgmt_status_custody.c",
+    "kb/management/kb_mgmt_status_custody.c",
     "modules/kb/c/management_status_key.c",
     "modules/kb/c/management_status_runtime.c",
 }
 
 STATUS_PROVISIONER_PRIVATE_SOURCES = {
-    "kb/kb_mgmt_status_provision.c",
+    "kb/management/kb_mgmt_status_provision.c",
     "modules/kb/c/management_status_provision.c",
 }
 
@@ -56,47 +58,6 @@ FORBIDDEN_SOURCE_PREFIXES = (
 )
 
 CMAKE_SRC_RE = re.compile(r"\$\{AIMEE_SRC_DIR\}/([A-Za-z0-9_./-]+\.c)")
-MAKE_VAR_START = "__AIMEE_VAR_START__"
-MAKE_VAR_END = "__AIMEE_VAR_END__"
-
-
-def make_var(makefile: Path, name: str) -> str:
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as tmp:
-        tmp.write(
-            f"print-var:\n\t@printf '{MAKE_VAR_START}%s{MAKE_VAR_END}\\n' '$($(VAR))'\n"
-        )
-        tmp_path = tmp.name
-    try:
-        cmd = [
-            "make",
-            "-f",
-            str(makefile),
-            "-f",
-            tmp_path,
-            "--no-print-directory",
-            "print-var",
-            f"VAR={name}",
-        ]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(makefile.parent),
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-    finally:
-        os.unlink(tmp_path)
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or f"make print-var {name} failed with {proc.returncode}")
-    start = proc.stdout.rfind(MAKE_VAR_START)
-    if start < 0:
-        return proc.stdout.strip()
-    start += len(MAKE_VAR_START)
-    end = proc.stdout.find(MAKE_VAR_END, start)
-    if end < 0:
-        return proc.stdout[start:].strip()
-    return proc.stdout[start:end].strip()
 
 
 def words(value: str) -> list[str]:
@@ -140,8 +101,21 @@ def check_makefile(makefile: Path) -> list[str]:
         "KB_SRCS", "KB_DATA_SRCS", "KB_CORE_SRCS", "KB_STORE_SRCS", "KB_STORE_PG_SRCS",
         "KB_STORE_HOST_ADAPTER_SRCS",
     )
+    all_vars = make_vars(
+        makefile,
+        source_vars + (
+            "STATUS_AUTHORITY_SRCS",
+            "STATUS_PROVISIONER_OBJS",
+            "STATUS_AUTHORITY_OBJS",
+            "ALL_OBJS",
+            "KB_OBJS",
+            "KB_KB_STORE_OBJS",
+            "KB_PLATFORM_OBJS",
+            "L_KB",
+        ),
+    )
     for var in source_vars:
-        for src in words(make_var(makefile, var)):
+        for src in words(all_vars[var]):
             if is_forbidden_source(src):
                 violations.append(f"{var} includes forbidden source {src}")
             if not (makefile.parent / src).exists():
@@ -149,7 +123,7 @@ def check_makefile(makefile: Path) -> list[str]:
             if src in STATUS_AUTHORITY_PRIVATE_SOURCES:
                 violations.append(f"{var} includes status-authority-private source {src}")
 
-    authority_sources = set(words(make_var(makefile, "STATUS_AUTHORITY_SRCS")))
+    authority_sources = set(words(all_vars["STATUS_AUTHORITY_SRCS"]))
     if not authority_sources:
         violations.append("STATUS_AUTHORITY_SRCS group is missing or empty")
     else:
@@ -164,7 +138,7 @@ def check_makefile(makefile: Path) -> list[str]:
 
     provisioner_objects = {
         normalize_dependency_object(obj)
-        for obj in words(make_var(makefile, "STATUS_PROVISIONER_OBJS"))
+        for obj in words(all_vars["STATUS_PROVISIONER_OBJS"])
     }
     expected_provisioner_objects = {
         src.removesuffix(".c") + ".o" for src in STATUS_PROVISIONER_PRIVATE_SOURCES
@@ -174,7 +148,7 @@ def check_makefile(makefile: Path) -> list[str]:
 
     authority_objects = {
         normalize_dependency_object(obj)
-        for obj in words(make_var(makefile, "STATUS_AUTHORITY_OBJS"))
+        for obj in words(all_vars["STATUS_AUTHORITY_OBJS"])
     }
     if not authority_objects:
         violations.append("STATUS_AUTHORITY_OBJS group is missing or empty")
@@ -183,7 +157,7 @@ def check_makefile(makefile: Path) -> list[str]:
         for obj in sorted(expected_objects - authority_objects):
             violations.append(f"STATUS_AUTHORITY_OBJS omits authority object {obj}")
         all_objects = {
-            normalize_dependency_object(obj) for obj in words(make_var(makefile, "ALL_OBJS"))
+            normalize_dependency_object(obj) for obj in words(all_vars["ALL_OBJS"])
         }
         for obj in sorted(authority_objects - all_objects):
             violations.append(f"ALL_OBJS omits status authority dependency {obj}")
@@ -191,14 +165,14 @@ def check_makefile(makefile: Path) -> list[str]:
     ordinary_objects = {
         normalize_object(obj)
         for var in ("KB_OBJS", "KB_KB_STORE_OBJS")
-        for obj in words(make_var(makefile, var))
+        for obj in words(all_vars[var])
     }
     for src in sorted(STATUS_AUTHORITY_PRIVATE_SOURCES):
         private_obj = src.removesuffix(".c") + ".o"
         if private_obj in ordinary_objects or os.path.basename(private_obj) in ordinary_objects:
             violations.append(f"ordinary KB object inventory includes status symbol owner {private_obj}")
 
-    for obj in words(make_var(makefile, "KB_PLATFORM_OBJS")):
+    for obj in words(all_vars["KB_PLATFORM_OBJS"]):
         norm = normalize_object(obj)
         if norm in ALLOWED_TRANSPORT_SHIMS:
             continue
@@ -206,7 +180,7 @@ def check_makefile(makefile: Path) -> list[str]:
         if is_forbidden_source(src):
             violations.append(f"KB_PLATFORM_OBJS includes forbidden object {obj}")
 
-    l_kb = make_var(makefile, "L_KB")
+    l_kb = all_vars["L_KB"]
     if "-lsqlite3" in l_kb:
         violations.append("L_KB links sqlite3; aimee-kb must not link DB1/sqlite")
     if "-lpq" in l_kb or "libpq" in l_kb or "PQ_LIB" in l_kb:
@@ -270,12 +244,12 @@ def plant_test() -> int:
         root = Path(tmp)
         mk = root / "Makefile"
         mk.write_text(
-            "KB_SRCS = kb_main.c agent_loop.c db1/db.c kb_client.c kb/kb_mgmt_status_custody.c\n"
+            "KB_SRCS = kb_main.c agent_loop.c db1/db.c kb_client.c kb/management/kb_mgmt_status_custody.c\n"
             "KB_DATA_SRCS = kb.c missing_kb.c\n"
             "KB_CORE_SRCS = util.c\n"
             "KB_STORE_SRCS = kb_store/kb_store_init.c\n"
             "KB_STORE_PG_SRCS = kb_store/db_postgres.c\n"
-            "KB_PLATFORM_OBJS = build/obj/posix/agent_bridge.o build/obj/delegate_driver.o\n"
+            "KB_PLATFORM_OBJS = build/obj/server/agent/posix_agent_bridge.o build/obj/delegate_driver.o\n"
             "L_KB = -lsqlite3 -lpq -lm\n",
             encoding="utf-8",
         )
@@ -288,7 +262,7 @@ def plant_test() -> int:
             "util.c",
             "kb_store/kb_store_init.c",
             "kb_store/db_postgres.c",
-            "kb/kb_mgmt_status_custody.c",
+            "kb/management/kb_mgmt_status_custody.c",
         ):
             path = root / src
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -315,7 +289,7 @@ def plant_test() -> int:
             "KB_SRCS includes forbidden source agent_loop.c",
             "KB_SRCS includes forbidden source db1/db.c",
             "KB_SRCS includes forbidden source kb_client.c",
-            "KB_SRCS includes status-authority-private source kb/kb_mgmt_status_custody.c",
+            "KB_SRCS includes status-authority-private source kb/management/kb_mgmt_status_custody.c",
             "STATUS_AUTHORITY_SRCS group is missing or empty",
             "STATUS_AUTHORITY_OBJS group is missing or empty",
             "KB_DATA_SRCS references missing source missing_kb.c",

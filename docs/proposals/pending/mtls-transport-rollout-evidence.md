@@ -8,7 +8,7 @@
 
 ## Delivered foundation
 
-All transport engineering packets from [`mtls-transport-performance.md`](../done/mtls-transport-performance.md) are merged in the C transport layer (`src/server/server_tls.c`, `src/kb/http/`, thin-client HTTP/TLS transport):
+All transport engineering packets from [`mtls-transport-performance.md`](../done/mtls-transport-performance.md) are merged in the C transport layer (`src/server/auth/server_tls.c`, `src/kb/http/`, thin-client HTTP/TLS transport):
 
 - **P0:** Reproducible transport benchmark harness, impairment profiles, and `latency_slo.v1` evaluation contract.
 - **P1/P2/P4:** Fail-closed certificate issuer/serial authority checks, bounded concurrent KB mTLS serving, strict reusable HTTP/1.1 framing, bounded Server→KB and per-thread thin-client TLS connection pooling, and long-lived TLS contexts/session reuse (streaming stays one-shot; TLS 0-RTT remains disabled).

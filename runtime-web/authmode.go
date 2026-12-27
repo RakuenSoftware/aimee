@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -11,8 +12,9 @@ import (
 )
 
 const (
-	authModePAM  = "pam"
-	authModeOIDC = "oidc"
+	authModePAM          = "pam"
+	authModeOIDC         = "oidc"
+	authModeTrustedProxy = "trusted_proxy"
 )
 
 // authModeTTL keeps the wizard responsive without re-asking the kb on every
@@ -86,6 +88,13 @@ func kbBaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(os.Getenv("AIMEE_KB_API_URL")), "/")
 }
 
+var authModeHTTPClient = &http.Client{
+	Timeout: 3 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 func fetchKBAuthMode(ctx context.Context) (string, error) {
 	base := kbBaseURL()
 	if base == "" {
@@ -98,18 +107,21 @@ func fetchKBAuthMode(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := authModeHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return authModePAM, nil
 	}
 	var payload struct {
 		Mode string `json:"mode"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload); err != nil {
 		return "", err
 	}
 	if payload.Mode == authModeOIDC {
@@ -118,20 +130,35 @@ func fetchKBAuthMode(ctx context.Context) (string, error) {
 	return authModePAM, nil
 }
 
-// handleAuthMode lets the wizard ask which flow it is in, so it can hide the
-// "create your account" step under OIDC rather than offering an action the
-// server will refuse.
-func (s *server) handleAuthMode(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"mode": s.authMode.Mode(r.Context())})
+func (s *server) effectiveAuthMode(ctx context.Context) string {
+	if s != nil && s.trustedProxy != nil {
+		return authModeTrustedProxy
+	}
+	if s == nil {
+		return authModePAM
+	}
+	return s.authMode.Mode(ctx)
 }
 
-// requireLocalAccounts refuses local account management when the kb owns
-// identity. Under OIDC the IdP is the only place an account can be created, and
-// a local one would be a parallel way in that bypasses the IdP's policy — the
-// same reasoning that makes the kb refuse password login when OIDC is set.
+// handleAuthMode lets the wizard ask which flow it is in, so it can hide the
+// "create your account" step under OIDC or trusted proxy auth rather than
+// offering an action the server will refuse.
+func (s *server) handleAuthMode(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"mode": s.effectiveAuthMode(r.Context())})
+}
+
+// requireLocalAccounts refuses local account management when the host proxy or
+// connected kb owns identity. Under OIDC or trusted proxy auth, the upstream
+// identity provider is the only place accounts are created, so a local one
+// would be a parallel way in that bypasses upstream policy.
 // Returns true when the request was refused.
 func (s *server) requireLocalAccounts(w http.ResponseWriter, r *http.Request) bool {
+	if s != nil && s.trustedProxy != nil {
+		writeJSONError(w, http.StatusConflict,
+			"this instance uses trusted proxy authentication; accounts are managed by the host")
+		return true
+	}
 	if !s.authMode.oidc(r.Context()) {
 		return false
 	}

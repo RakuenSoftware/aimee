@@ -5,7 +5,7 @@ package delegates
 import (
 	"context"
 	"errors"
-	"github.com/JBailes/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
 )
 
 // PrivateWorkerLease is unavailable without Linux's held resource custody.

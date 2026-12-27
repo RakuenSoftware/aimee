@@ -536,7 +536,7 @@ def render_config(fields, sections, flat):
            "> Auto-generated from the canonical source tables by "
            "`scripts/gen-reference-docs.py`: config keys from the pinned pure-Go config "
            "module, env vars scanned from native and Go runtime sources, and the "
-           "workflow catalog from `server-go/internal/wfe/catalog.go`. Do not edit by hand; run "
+           "workflow catalog from `server-go/modules/workflows/wfe/catalog.go`. Do not edit by hand; run "
            "`make -C src docs-gen` to regenerate.",
            "",
            "This reference covers every configurable surface:",
@@ -705,6 +705,7 @@ ENV_DESC = {
     "AIMEE_TRANSPORT_THINCLIENT_GZIP_ENABLED": ("Client & session", "Negotiated gzip for eligible buffered thin-client routes. Defaults off; set to 1 only for a measured remote link profile."),
     "AIMEE_API_ENDPOINT": ("Client & session", "Override the `/v1` API endpoint used by the client RPC layer."),
     "AIMEE_API_BEARER": ("Client & session", "Bearer token for the `/v1` API endpoint."),
+    "AIMEE_EMBEDDED_SOCKET": ("Client & session", "Override the co-located Unix domain socket path used by aimee-embedded thin-client calls on the same host (default `$AIMEE_HOME/aimee-http.sock` or `/var/lib/aimee/aimee-http.sock`)."),
     "AIMEE_SESSION_ID": ("Client & session", "Pre-set the session id (enables non-blocking session attach)."),
     "AIMEE_TUI_SESSION": ("Client & session", "Identifies the TUI session."),
     "AIMEE_ATTACH_ID": ("Client & session", "Presence attach id used when joining an existing session."),
@@ -1194,7 +1195,7 @@ EXT_OS_IGNORE = {
     "HOME", "PATH", "PWD", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA",
     "USER", "USERNAME", "USERPROFILE", "SHELL", "PYTHONPATH", "LANG",
     "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR",
-    "LISTEN_FDS", "LISTEN_PID",
+    "LISTEN_FDS", "LISTEN_PID", "GIT_DIR",
 }
 # provider keys resolved via per-agent api_key_env (not getenv literals): added so
 # the reference lists them even though the static scan can't see them
@@ -1296,7 +1297,7 @@ def render_external_env(found):
 # ─── Workflow engine config (src/modules/workflows/) ───────────────────────────────────
 
 def parse_block_catalog():
-    text = (ROOT / "server-go" / "internal" / "wfe" / "catalog.go").read_text(
+    text = (ROOT / "server-go" / "modules" / "workflows" / "wfe" / "catalog.go").read_text(
         encoding="utf-8")
     start = text.index("var BuiltinBlocks = []BlockDefinition{")
     body = text[start:text.index("\n}", start)]
@@ -1327,7 +1328,7 @@ def parse_block_catalog():
 
 
 def parse_engine_default_rounds():
-    engine = (ROOT / "server-go" / "internal" / "engine" / "engine.go").read_text(
+    engine = (ROOT / "server-go" / "modules" / "workflows" / "engine" / "engine.go").read_text(
         encoding="utf-8")
     rounds = re.search(r'const\s+defaultMax\s*=\s*(\d+)', engine)
     return rounds.group(1) if rounds else "?"

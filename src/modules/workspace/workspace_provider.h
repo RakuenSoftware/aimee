@@ -169,6 +169,12 @@ void workspace_provider_clear_active(void);
 /* Free a list() result (frees each entry, then the array). NULL-safe. */
 void ws_provider_free_list(char **entries, int count);
 
+/* Portable stdio file primitives shared by POSIX and Windows providers. */
+int ws_stdio_read_all(const workspace_provider_t *p, const char *path, char **out, size_t *len);
+int ws_stdio_write_all(const workspace_provider_t *p, const char *path, const char *data,
+                       size_t len);
+int ws_stdio_append(const workspace_provider_t *p, const char *path, const char *data, size_t len);
+
 /* Map a provider name to its kind / back. NULL or unknown name -> shared. */
 ws_provider_kind_t ws_provider_kind_from_string(const char *name);
 const char *ws_provider_kind_to_string(ws_provider_kind_t kind);

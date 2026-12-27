@@ -2,8 +2,10 @@ package workspace
 
 import (
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -38,6 +40,7 @@ func reset() {
 	defer runnersMu.Unlock()
 	runners = map[string]*rendezvous{}
 	channels = map[string]*rendezvous{}
+	closedChannels = map[string]time.Time{}
 }
 
 // A client serving a tree is what makes that tree reachable, so resolving must
@@ -113,12 +116,21 @@ func TestRunnerRegistrationIsIdempotentAndBounded(t *testing.T) {
 
 	reset()
 	for index := 0; index < runnerMax; index++ {
-		call(t, RunnerOpRegister, "/srv/"+strings.Repeat("a", index+1))
+		call(t, RunnerOpRegister, fmt.Sprintf("/srv/repo-%04d", index))
 	}
 	_, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
 		runnerRequest(RunnerOpRegister, "/srv/one-too-many"))
 	if status != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("registering past the ceiling status = %d", status)
+	}
+
+	// An idle runner past runnerIdleTTL is evicted to make room for a new tree.
+	runnersMu.Lock()
+	runners["/srv/repo-0000"].created = time.Now().Add(-(runnerIdleTTL + time.Minute))
+	runnersMu.Unlock()
+	call(t, RunnerOpRegister, "/srv/reclaimed")
+	if got := call(t, RunnerOpResolve, "/srv/reclaimed/file.go"); got != "/srv/reclaimed" {
+		t.Fatalf("resolved after idle eviction = %q, want /srv/reclaimed", got)
 	}
 }
 
@@ -149,5 +161,17 @@ func TestRunnerRejectsInvalidEnvelopeAndHonorsCancellationPrecedence(t *testing.
 	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner, DeadlineNS: 1},
 		runnerRequest(RunnerOpResolve, "/srv/repo")); status != ring.ModuleStatusCancelled {
 		t.Fatalf("expired status = %d", status)
+	}
+}
+
+func TestRunnerRegisterClosedChannelReturnsCapabilityAbsent(t *testing.T) {
+	reset()
+	const ch = "runner:0123456789abcdef0123456789abcdef"
+	call(t, RunnerOpRegister, ch)
+	call(t, RunnerOpUnregister, ch)
+
+	if _, status := Handle(ring.ModuleInvocation{StageID: StageRunner},
+		runnerRequest(RunnerOpRegister, ch)); status != ring.ModuleStatusCapabilityAbsent {
+		t.Fatalf("closed-channel register status = %d, want %d", status, ring.ModuleStatusCapabilityAbsent)
 	}
 }

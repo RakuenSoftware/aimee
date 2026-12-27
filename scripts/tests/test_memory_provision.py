@@ -420,6 +420,35 @@ class RetiredQdrantPruning(unittest.TestCase):
             self.assertIsNone(module.saved_embedding_health(prev, 'sha256:different'))
             self.assertIsNone(module.saved_embedding_health(None, 'sha256:abc'))
 
+    def test_resource_binary_and_manifest_respect_prefix_and_embedded_overrides(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            custom_bin = root / 'aimee-server'
+            custom_bin.write_text('#!/bin/sh\n')
+            custom_manifest = root / 'embedded.modules'
+            custom_manifest.write_text('server\t/usr/libexec/aimee-modules/aimee-module-server\n')
+            custom_grants = root / 'embedded'
+            custom_grants.mkdir()
+            with patch.dict(os.environ, {
+                'AIMEE_RESOURCE_BINARY': str(custom_bin),
+                'AIMEE_MODULE_MANIFEST': str(custom_manifest),
+                'AIMEE_MODULE_GRANT_SRC': str(custom_grants),
+            }, clear=False):
+                self.assertEqual(module.resource_binary('server'), custom_bin)
+                self.assertEqual(module.module_manifest_path('server'), custom_manifest)
+                self.assertEqual(module.module_grant_dir('server'), custom_grants)
+
+    def test_browser_logins_preserves_activated_trusted_proxy_accounts(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            (home / 'private-memory').mkdir()
+            (home / 'private-memory' / 'pam-accounts.json').write_text(json.dumps({
+                'schema_version': 1,
+                'node': '11111111-2222-3333-4444-555555555555',
+                'accounts': ['admin', 'virant'],
+            }))
+            self.assertEqual(module.browser_logins(home), ['admin', 'virant'])
+
 
 if __name__ == '__main__':
     unittest.main()

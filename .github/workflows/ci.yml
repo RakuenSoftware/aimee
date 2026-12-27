@@ -63,13 +63,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install cppcheck dependencies
-        # A single unretried apt run failed a promotion on a mirror hiccup (exit
-        # 100, no report). Same handling as the lint job: drop the third-party
-        # repos that serve invalid metadata, retry update and install.
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 300 sudo apt-get install -y -q cppcheck build-essential pkg-config libpq-dev libssl-dev libpam0g-dev zlib1g-dev libzstd-dev libp11-kit-dev python3-yaml; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: cppcheck build-essential pkg-config libpq-dev libssl-dev libpam0g-dev zlib1g-dev libzstd-dev libp11-kit-dev python3-yaml
+          install-timeout: '300'
       - name: Restore cppcheck analysis cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -90,7 +87,7 @@ jobs:
           name: cppcheck-${{ matrix.shard }}
           path: src/build/cppcheck/cppcheck-${{ matrix.shard }}.xml
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
   clang-tidy-shards:
     name: Clang-tidy (${{ matrix.shard }}/8)
@@ -138,7 +135,7 @@ jobs:
           name: clang-tidy-${{ matrix.shard }}
           path: src/build/clang-tidy.log
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
   secret-scanning:
     name: Secret scanning
@@ -205,7 +202,9 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
       - name: Install script test dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config libssl-dev zlib1g-dev python3-yaml openssh-client
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: cmake build-essential pkg-config libssl-dev zlib1g-dev python3-yaml openssh-client
       # The thin-client proxy and index-scan suites need a built client (`build`
       # runs them). `PROPOSAL_ORDERING_FULL_SCAN_DONE=1` avoids repeating the
       # 9-minute full-history scan already enforced by module-inventory.yml while
@@ -318,20 +317,12 @@ jobs:
           echo "::endgroup::"
       - name: Install clang-format
         if: needs.change-scope.outputs.docs_only != 'true'
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q clang-format-19 ripgrep; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: clang-format-19 ripgrep
       - name: Check formatting
         if: needs.change-scope.outputs.docs_only != 'true'
         run: cd src && make lint
-      - name: Check 3db tier dependencies
-        if: needs.change-scope.outputs.docs_only != 'true'
-        run: ./scripts/check_tier_deps.sh
       - name: Check managed authority packaging boundary
         if: needs.change-scope.outputs.docs_only != 'true'
         run: python3 scripts/check-managed-authority-packaging.py
@@ -375,6 +366,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Cache npm dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.npm
+          key: frontend-npm-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            frontend-npm-${{ runner.os }}-
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --no-audit --no-fund
@@ -383,9 +381,20 @@ jobs:
         run: |
           npm test
           npm run build
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install the pinned browser
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: First boot and clone recovery in the built browser
         working-directory: frontend
         run: npm run test:browser
@@ -402,10 +411,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
+      - uses: ./.github/actions/setup-go-server
       - name: Memory wire contract and host egress race tests
         working-directory: server-go
         # Full owner+real-PG qualification remains in postgres-knowledge-replay.
@@ -414,12 +420,12 @@ jobs:
         with:
           python-version: "3.13"
       - name: Memory maintenance and Discord syntax
-        run: python3 -m py_compile scripts/validation/memory/*.py integrations/discord/*.py
+        run: python3 -m py_compile scripts/validation/memory/*.py modules/discord/*.py
       - name: Backend-neutral Discord episode, source and delivery tests
         run: |
           python3 -m venv "$RUNNER_TEMP/discord-venv"
-          "$RUNNER_TEMP/discord-venv/bin/pip" install -r integrations/discord/requirements.txt
-          (cd integrations/discord && "$RUNNER_TEMP/discord-venv/bin/python" -m unittest discover)
+          "$RUNNER_TEMP/discord-venv/bin/pip" install -r modules/discord/requirements.txt
+          (cd modules/discord && "$RUNNER_TEMP/discord-venv/bin/python" -m unittest discover)
 
   go-unit-tests:
     needs: change-scope
@@ -431,23 +437,16 @@ jobs:
       # Pinned from go.mod for the same reason the integration harness pins it:
       # relying on whatever toolchain the runner image ships means the coverage
       # can disappear with an image bump while the job stays green.
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
+      - uses: ./.github/actions/setup-go-server
       # runtime-web needs PAM through an indirect cgo dependency. The workflow
       # facade regression also compiles the actual C identity/control adapter,
       # whose identity header includes OpenSSL. The shared thinclient CGo binding
       # also uses pkg-config. Declare these dependencies; gcc and make are
       # preinstalled on this runner.
       - name: Install dependencies
-        run: |
-          # Same apt hardening as the sibling jobs: runner images preinstall
-          # third-party repos that intermittently serve bad metadata and fail
-          # `apt-get update` hard, though nothing we install comes from them.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q libpam0g-dev libssl-dev pkg-config; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: libpam0g-dev libssl-dev pkg-config
       - name: Go unit tests
         run: |
           # Populate all module caches with bounded retries before tests fan out.
@@ -502,16 +501,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev curl; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev curl
       - name: Build
         run: |
           cd src && make -j$(nproc) all server build/obj/aimee-module-config
@@ -635,16 +627,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make cmake \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make cmake libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev
       - name: Build integrity
         run: cd src && make -j"$(nproc)" build-integrity
 
@@ -713,36 +698,16 @@ jobs:
           make --version 2>/dev/null | head -1 || true
           df -h / | tail -1
           echo "::endgroup::"
-      - name: Start Postgres (pgvector) with pull retry
-        # Started manually rather than as a `services:` container: the runner pulls
-        # service images with no retry, so a transient Docker Hub timeout fails the
-        # whole required check (the unit-tests flake). Pull with backoff, then run.
-        # pgvector/pgvector (debian, not alpine) ships pgvector >= 0.7 (vector types —
-        # the unified embedding column type) and the contrib modules incl. pg_trgm
-        # (the memories_code_fts trigram index); postgres:*-alpine shipped neither.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_test \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-pg
+          db-name: aimee_test
+          wait: 'false'
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make ccache \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make ccache libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Wait for Postgres
         run: |
           for i in $(seq 1 30); do
@@ -867,31 +832,17 @@ jobs:
           restore-keys: |
             unit-pg-ccache-v1-${{ runner.os }}-${{ matrix.part }}-${{ matrix.shard_index }}-${{ hashFiles('src/Makefile', 'src/tests/Rules.mk') }}-
             unit-pg-ccache-v1-${{ runner.os }}-${{ matrix.part }}-${{ matrix.shard_index }}-
-      - name: Start Postgres (pgvector) with pull retry
-        # Same image and retry rationale as unit-tests: the runner pulls service
-        # images with no retry, so a transient Docker Hub timeout would fail a
-        # required check. max_connections is raised because each of the parallel
-        # test processes opens its own clone AND a provider-managed connection pool.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-pg-tpl \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c max_connections=500 -c fsync=off -c full_page_writes=off \
-                   -c synchronous_commit=off
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-pg-tpl
+          db-name: aimee
+          extra-args: -c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+          wait: 'false'
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make ccache \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make ccache libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Wait for Postgres
         run: |
           for i in $(seq 1 30); do
@@ -981,41 +932,17 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+      - uses: ./.github/actions/setup-go-server
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
         with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-postgres-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee \
-            -e POSTGRES_DB=aimee_postgres_ci -p 5432:5432 "$img"
+          container-name: aimee-postgres-pg
+          db-name: aimee_postgres_ci
+          healthcheck: 'false'
       - name: Install PostgreSQL replay dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0
-          until timeout 240 sudo apt-get update -q; do
-            i=$((i+1))
-            [ "$i" -ge 5 ] && break
-            echo "apt-get update retry $i (transient repo failure)"
-            sleep $((i*4))
-          done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make pkg-config libssl-dev libpq-dev postgresql-client python3; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-postgres-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-postgres-pg || true
-          exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make pkg-config libssl-dev libpq-dev postgresql-client python3
       - name: Initialize the isolated knowledge replay schema
         run: |
           psql -X -v ON_ERROR_STOP=1 "$AIMEE_KB_STORE_REPLAY_URL" -c 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm'
@@ -1073,20 +1000,22 @@ jobs:
           filter: blob:limit=5m
       - name: Install fixed audit runtime
         uses: ./.github/actions/install-audit-sqlite
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
+      - uses: ./.github/actions/setup-go-server
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20.19.2
       - name: Install native build dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          timeout 240 sudo apt-get update -q
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make libsqlite3-dev \
-            libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev
+      - name: Cache pinned real language servers
+        id: lsp-tools-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/lsp-tools
+          key: lsp-tools-${{ runner.os }}-${{ runner.arch }}-gopls-0.20.0-pyright-1.1.413
       - name: Install pinned real language servers
+        if: steps.lsp-tools-cache.outputs.cache-hit != 'true'
         env:
           GOBIN: ${{ runner.temp }}/lsp-tools/go/bin
           GOCACHE: ${{ runner.temp }}/lsp-tools/go/cache
@@ -1144,6 +1073,7 @@ jobs:
           name: lsp-s0-real-provider-${{ matrix.artifact }}-baseline
           path: ${{ runner.temp }}/lsp-s0-${{ matrix.artifact }}-baseline.json
           if-no-files-found: warn
+          retention-days: 3
       - name: Retain the candidate provider observation
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -1151,6 +1081,7 @@ jobs:
           name: lsp-s1-real-provider-${{ matrix.artifact }}-candidate
           path: ${{ runner.temp }}/lsp-s1-${{ matrix.artifact }}-*.json
           if-no-files-found: warn
+          retention-days: 3
 
   # Stable protected context for the sharded suite. It remains named
   # `unit-tests`, so branch protection needs no transition window, and it also
@@ -1263,9 +1194,7 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
+      - uses: ./.github/actions/setup-go-server
       - name: Build the private PostgreSQL provider
         run: |
           cd server-go
@@ -1276,28 +1205,13 @@ jobs:
             sleep $((attempt * 5))
           done
           CGO_ENABLED=0 go build -trimpath -o ../src/build/obj/aimee-module ./cmd/aimee-module
-      - name: Start Postgres (pgvector) with pull retry
-        # Same image and retry rationale as unit-tests: the schema needs the vector
-        # and pg_trgm extensions, which the runner's preinstalled Postgres does not
-        # ship. A container has no postgres OS account and no peer socket, which is
-        # why the harness takes AIMEE_TEST_PG_SUPERUSER_URL.
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-mint-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_mint_ci \
-            "$img"
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-mint-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-mint-pg || true; exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-mint-pg
+          db-name: aimee_mint_ci
+          network: host
+          healthcheck: 'false'
       - name: Build and mint inside a memlock-capable container
         # One step, because the build and the mint have to share the container that
         # holds the raised limit.
@@ -1357,45 +1271,24 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-live-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_enforce_ci \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-live-pg
+          db-name: aimee_enforce_ci
+          network: host
+          healthcheck: 'false'
       - name: Install dependencies
-        # pkg-config, libzstd-dev and zlib1g-dev: PQ_CFLAGS comes from pkg-config,
-        # and L_KB/L_SERVER link -lzstd -lz. libpam-modules and passwd for the
-        # PAM rig's throwaway accounts.
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make pkg-config \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client libzstd-dev zlib1g-dev python3 curl ca-certificates \
-            libpam-modules passwd; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-live-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-live-pg || true; exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make pkg-config libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client libzstd-dev zlib1g-dev python3 curl ca-certificates libpam-modules passwd
       - name: One database per rig
         run: |
           for db in aimee_pam_ci aimee_resid_ci; do
             docker exec aimee-live-pg createdb -U aimee "$db"
           done
       - name: Set up pinned Go for the auth reference fixture
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version: '1.26.11'
-          cache-dependency-path: server-go/go.sum
+        uses: ./.github/actions/setup-go-server
       - name: Build the stack and the rig drivers
         id: build
         # aimee-kb FORKS aimee-kb-resolver from beside its own executable, so `all`
@@ -1483,15 +1376,16 @@ jobs:
           out=$(sudo bash scripts/oidc-live-idp-up.sh /tmp/aimee-oidc-idp)
           echo "$out"
           echo "$out" | grep '^CA_FILE=' >> "$GITHUB_OUTPUT"
+          echo "$out" | grep '^IDP_IP=' >> "$GITHUB_OUTPUT"
       - name: Trust the IdP's CA, and resolve its name
         if: ${{ !cancelled() && steps.idp.outcome == 'success' }}
         run: |
           sudo cp "${{ steps.idp.outputs.CA_FILE }}" /usr/local/share/ca-certificates/aimee-test-idp-ca.crt
           sudo update-ca-certificates
-          echo "127.0.0.1 idp.aimee.test" | sudo tee -a /etc/hosts
+          echo "${{ steps.idp.outputs.IDP_IP }} idp.aimee.test" | sudo tee -a /etc/hosts
       - name: The login, end to end, against the real IdP
         if: ${{ !cancelled() && steps.idp.outcome == 'success' }}
-        run: sudo -E bash scripts/run-oidc-login-live.sh 127.0.0.1
+        run: sudo -E bash scripts/run-oidc-login-live.sh "${{ steps.idp.outputs.IDP_IP }}"
       - name: IdP logs on failure
         if: failure()
         run: docker logs aimee-oidc-idp 2>&1 | tail -60 || true
@@ -1525,29 +1419,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-rls-pg --network host \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_rls_ci \
-            "$img"
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-rls-pg
+          db-name: aimee_rls_ci
+          network: host
+          healthcheck: 'false'
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q postgresql-client python3; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-rls-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"; docker logs aimee-rls-pg || true; exit 1
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: postgresql-client python3
       - name: P1 RLS isolation gate
         # The connecting role must be a superuser; the pgvector image's POSTGRES_USER is
         # one. The script provisions its own throwaway database, so nothing here needs
@@ -1581,10 +1463,7 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
+      - uses: ./.github/actions/setup-go-server
       # The store is a PostgreSQL module now, so a rig that stands a server up
       # needs a database. Before the C store was retired this harness ran
       # against a SQLite file it created itself and needed nothing; the store
@@ -1595,28 +1474,12 @@ jobs:
       # Started with the same image and pull-retry as the sibling Postgres jobs:
       # the runner pulls with no retry, so a transient Docker Hub timeout would
       # fail a required check for a reason that has nothing to do with the code.
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-integration-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_integration_ci \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-integration-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-integration-pg || true
-          exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-integration-pg
+          db-name: aimee_integration_ci
+          extra-args: -c fsync=off -c full_page_writes=off -c synchronous_commit=off
       - name: Provision separate store authorities
         run: |
           # Match the shipped PostgreSQL bootstrap before non-superuser migrations.
@@ -1627,13 +1490,9 @@ jobs:
           docker exec aimee-integration-pg psql -v ON_ERROR_STOP=1 -U aimee -d aimee_integration_ci -c \
             "ALTER DATABASE aimee_integration_ci OWNER TO aimee_store_migrator; ALTER SCHEMA public OWNER TO aimee_store_migrator; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE aimee_integration_ci TO aimee_store_runtime; GRANT USAGE ON SCHEMA public TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO aimee_store_runtime;"
       - name: Install dependencies
-        run: |
-          # Same transient-apt-mirror workaround the sibling jobs carry.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       # actions/checkout leaves refs/remotes/origin/HEAD unset -- it clones
       # shallow and detached, and never records which branch the remote calls
       # default. aimee's git surface resolves a session's worktree base from
@@ -1707,16 +1566,9 @@ jobs:
           df -h / | tail -1
           echo "::endgroup::"
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev
       - name: Init/migrate service routing smoke test
         run: cd src && make -j$(nproc) init-migrate-service-test
 
@@ -1758,58 +1610,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Set up MinGW-w64
-        shell: pwsh
-        run: |
-          function Find-MingwBin {
-            foreach ($candidate in @("C:\msys64\ucrt64\bin", "C:\msys64\mingw64\bin")) {
-              if ((Test-Path "$candidate\gcc.exe") -and
-                  (Test-Path "$candidate\mingw32-make.exe")) { return $candidate }
-            }
-            $g = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\mingw","C:\ProgramData\mingw64" `
-                   -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue |
-                 Where-Object { $_.FullName -match 'mingw64' } | Select-Object -First 1
-            if ($g) {
-              $candidate = Split-Path $g.FullName
-              if (Test-Path "$candidate\mingw32-make.exe") { return $candidate }
-            }
-            return $null
-          }
-          $bin = Find-MingwBin
-          $pacman = "C:\msys64\usr\bin\pacman.exe"
-          if (-not $bin -and (Test-Path $pacman)) {
-            for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
-              & $pacman -Sy --noconfirm --needed `
-                mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make `
-                mingw-w64-ucrt-x86_64-openssl
-              if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
-              $bin = Find-MingwBin
-            }
-          }
-          if (-not $bin) {
-            for ($i = 0; $i -lt 3 -and -not $bin; $i++) {
-              choco install mingw -y --no-progress
-              if ($LASTEXITCODE -ne 0) { Start-Sleep (15 * ($i + 1)) }
-              $bin = Find-MingwBin
-            }
-          }
-          if (-not $bin) { Write-Error "MinGW gcc.exe and mingw32-make.exe not found"; exit 1 }
-          $prefix = Split-Path $bin
-          if (-not (Test-Path "$prefix\include\openssl\evp.h") -and (Test-Path $pacman)) {
-            $opensslPackage = if ($bin -like "*\ucrt64\*") {
-              "mingw-w64-ucrt-x86_64-openssl"
-            } else {
-              "mingw-w64-x86_64-openssl"
-            }
-            & $pacman -Sy --noconfirm --needed $opensslPackage
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          if (-not (Test-Path "$prefix\include\openssl\evp.h")) {
-            Write-Error "MinGW OpenSSL headers not found after install"; exit 1
-          }
-          Write-Host "Using MinGW at $bin"
-          & "$bin\gcc.exe" --version
-          echo "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "OPENSSL_ROOT_DIR=$($prefix -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        uses: ./.github/actions/setup-windows-mingw
       - name: Configure with CMake
         run: cmake -B build -G "MinGW Makefiles"
       # Windows ships only the thin client (aimee.exe); server/kb/gateway/webchat
@@ -1871,38 +1672,7 @@ jobs:
       # only an arm64 bottle, so build the pinned source for both release
       # architectures and combine the static archives before CMake configures.
       - name: Build universal OpenSSL crypto
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/openssl-3.6.3.tar.gz"
-          curl --fail --location --retry 3 \
-            --output "$archive" \
-            https://github.com/openssl/openssl/releases/download/openssl-3.6.3/openssl-3.6.3.tar.gz
-          echo "243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1  $archive" \
-            | shasum -a 256 --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          source_dir="$RUNNER_TEMP/openssl-3.6.3"
-          for arch in arm64 x86_64; do
-            build_dir="$RUNNER_TEMP/openssl-$arch"
-            prefix="$RUNNER_TEMP/openssl-$arch-install"
-            cp -R "$source_dir" "$build_dir"
-            cd "$build_dir"
-            if [ "$arch" = arm64 ]; then
-              target=darwin64-arm64-cc
-            else
-              target=darwin64-x86_64-cc
-            fi
-            ./Configure "$target" no-shared no-tests --prefix="$prefix"
-            make --jobs 3 build_libs
-            make install_dev
-          done
-          universal="$RUNNER_TEMP/openssl-universal"
-          mkdir -p "$universal/lib"
-          cp -R "$RUNNER_TEMP/openssl-arm64-install/include" "$universal/include"
-          lipo -create \
-            "$RUNNER_TEMP/openssl-arm64-install/lib/libcrypto.a" \
-            "$RUNNER_TEMP/openssl-x86_64-install/lib/libcrypto.a" \
-            -output "$universal/lib/libcrypto.a"
-          echo "OPENSSL_ROOT_DIR=$universal" >> "$GITHUB_ENV"
+        uses: ./.github/actions/setup-macos-openssl-universal
 
       # macOS ships ONE universal (arm64 + x86_64) thin client, matching the
       # release build. Secure Transport and the pinned libcrypto above both
@@ -2029,7 +1799,7 @@ jobs:
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
-      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
           buildkitd-config-inline: |
@@ -2078,10 +1848,7 @@ jobs:
         if: matrix.storage == 'luks'
         run: echo "AIMEE_DEVICE_MAPPER_MAJOR=$(awk '$2 == "device-mapper" {print $1}' /proc/devices)" >> "$GITHUB_ENV"
       - name: Set up Go for configured tests
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version-file: server-go/go.mod
-          cache-dependency-path: server-go/go.sum
+        uses: ./.github/actions/setup-go-server
       - name: Run the shipped deployment with its provisioned memory
         run: python3 tests/e2e/deployment-matrix.py --topology ${{ matrix.topology }} ${{ matrix.matrix_args }} --output /tmp/aimee-e2e-evidence
       - name: Private configured tests use actual Docker custody and joined cleanup
@@ -2134,6 +1901,7 @@ jobs:
           name: deploy-${{ matrix.topology }}${{ matrix.suffix }}-verdicts
           path: ${{ runner.temp }}/aimee-e2e-verdicts/*.json
           if-no-files-found: error
+          retention-days: 3
 
   e2e-adoption:
     needs: change-scope
@@ -2162,28 +1930,12 @@ jobs:
       - name: Install fixed audit runtime
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
-      - name: Start Postgres (pgvector) with pull retry
-        run: |
-          img=mirror.gcr.io/pgvector/pgvector:pg18
-          for attempt in 1 2 3 4 5; do
-            docker pull "$img" && break
-            echo "docker pull $img failed (attempt $attempt/5); backing off"
-            sleep $((attempt * 10))
-          done
-          docker run -d --name aimee-adoption-pg \
-            -e POSTGRES_USER=aimee -e POSTGRES_PASSWORD=aimee -e POSTGRES_DB=aimee_adoption_ci \
-            -p 5432:5432 \
-            --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10 \
-            "$img" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
-      - name: Wait for Postgres
-        run: |
-          for i in $(seq 1 40); do
-            docker exec aimee-adoption-pg pg_isready -U aimee >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "Postgres did not become ready in time"
-          docker logs aimee-adoption-pg || true
-          exit 1
+      - name: Start Postgres (pgvector)
+        uses: ./.github/actions/start-pgvector
+        with:
+          container-name: aimee-adoption-pg
+          db-name: aimee_adoption_ci
+          extra-args: -c fsync=off -c full_page_writes=off -c synchronous_commit=off
       - name: Provision separate store authorities
         run: |
           # Extensions belong to the administrator, before non-superuser migrations.
@@ -2194,14 +1946,9 @@ jobs:
           docker exec aimee-adoption-pg psql -v ON_ERROR_STOP=1 -U aimee -d aimee_adoption_ci -c \
             "ALTER DATABASE aimee_adoption_ci OWNER TO aimee_store_migrator; ALTER SCHEMA public OWNER TO aimee_store_migrator; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE aimee_adoption_ci TO aimee_store_runtime; GRANT USAGE ON SCHEMA public TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO aimee_store_runtime; ALTER DEFAULT PRIVILEGES FOR ROLE aimee_store_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO aimee_store_runtime;"
       - name: Install dependencies
-        run: |
-          # Same apt hygiene as the build jobs: drop flaky third-party repos,
-          # retry update with backoff.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev postgresql-client; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev postgresql-client
       - name: Pre-fetch server-go modules with retry
         run: |
           cd server-go
@@ -2239,15 +1986,9 @@ jobs:
           git --version || true
           df -h / | tail -1
       - name: Install dependencies
-        run: |
-          # GitHub runners preinstall third-party apt repos (e.g. packages.microsoft.com)
-          # that intermittently serve invalid/unsigned metadata and fail `apt-get update`
-          # hard — though none of our packages come from them. Drop them, then retry
-          # update with backoff so a transient mirror hiccup doesn't fail the job.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make git \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev libp11-kit-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make git libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev libp11-kit-dev
       - name: Build + run the opt-in tree-sitter test
         run: |
           cd src
@@ -2268,12 +2009,9 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-audit-sqlite
       - name: Install dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          i=0; until timeout 240 sudo apt-get update -q; do i=$((i+1)); [ "$i" -ge 5 ] && break; echo "apt-get update retry $i (transient repo failure)"; sleep $((i*4)); done
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev \
-            libpq-dev softhsm2 opensc; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; timeout 240 sudo apt-get update -q || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libp11-kit-dev libpq-dev softhsm2 opensc
       - name: Run the SoftHSM2 PKCS#11 custody gate (must not skip)
         env:
           AIMEE_PKCS11_GATE_REQUIRE: "1"

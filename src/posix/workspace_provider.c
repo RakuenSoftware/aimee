@@ -6,6 +6,7 @@
  * Every primitive here is a thin wrapper over a single libc call, so a
  * co-located deployment pays nothing for going through the interface. */
 #include "modules/workspace/workspace_provider.h"
+#include "mono_time.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -17,92 +18,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
-
-static int shared_read_all(const workspace_provider_t *p, const char *path, char **out, size_t *len)
-{
-   (void)p;
-   if (out)
-      *out = NULL;
-   if (len)
-      *len = 0;
-   if (!path || !out)
-      return -1;
-
-   FILE *f = fopen(path, "rb");
-   if (!f)
-      return -1;
-   if (fseek(f, 0, SEEK_END) != 0)
-   {
-      fclose(f);
-      return -1;
-   }
-   long sz = ftell(f);
-   if (sz < 0 || fseek(f, 0, SEEK_SET) != 0)
-   {
-      fclose(f);
-      return -1;
-   }
-   char *buf = malloc((size_t)sz + 1);
-   if (!buf)
-   {
-      fclose(f);
-      return -1;
-   }
-   size_t rd = fread(buf, 1, (size_t)sz, f);
-   if (ferror(f))
-   {
-      free(buf);
-      fclose(f);
-      return -1;
-   }
-   fclose(f);
-   buf[rd] = '\0';
-   *out = buf;
-   if (len)
-      *len = rd;
-   return 0;
-}
-
-static int shared_write_all(const workspace_provider_t *p, const char *path, const char *data,
-                            size_t len)
-{
-   (void)p;
-   if (!path)
-      return -1;
-
-   FILE *f = fopen(path, "wb");
-   if (!f)
-      return -1;
-   if (len > 0 && data && fwrite(data, 1, len, f) != len)
-   {
-      fclose(f);
-      return -1;
-   }
-   if (fclose(f) != 0)
-      return -1;
-   return 0;
-}
-
-static int shared_append(const workspace_provider_t *p, const char *path, const char *data,
-                         size_t len)
-{
-   (void)p;
-   if (!path)
-      return -1;
-
-   FILE *f = fopen(path, "ab");
-   if (!f)
-      return -1;
-   if (len > 0 && data && fwrite(data, 1, len, f) != len)
-   {
-      fclose(f);
-      return -1;
-   }
-   if (fclose(f) != 0)
-      return -1;
-   return 0;
-}
 
 static int shared_stat(const workspace_provider_t *p, const char *path, ws_stat_t *st)
 {
@@ -179,9 +96,6 @@ static int shared_list(const workspace_provider_t *p, const char *dir, const cha
 /* safe_exec_capture (posix/util.c): fork/exec argv, capture combined output.
  * Forward-declared to keep this TU free of the heavyweight aimee.h include. */
 extern int safe_exec_capture(const char *const argv[], char **out_buf, size_t max_out);
-extern int safe_exec_capture_cwd_env_timeout(const char *const argv[], const char *cwd,
-                                             char *const envp[], char **out_buf, size_t max_out,
-                                             int timeout_ms);
 
 /* run_cmd (posix/util.c): run a shell command string, capturing output.
  * Forward-declared so exec_shell can delegate to it. */
@@ -201,6 +115,26 @@ static char *shared_exec_shell(const workspace_provider_t *p, const char *cmd, i
    return run_cmd(cmd, exit_code);
 }
 
+static int set_nonblock(int fd);
+
+static int64_t ws_mono_ms(void)
+{
+   return (int64_t)aimee_monotonic_ms();
+}
+
+static void ws_reap_pgrp(pid_t pid, int force_kill)
+{
+   if (pid <= 1)
+      return;
+   (void)kill(-pid, SIGTERM);
+   if (force_kill)
+   {
+      struct timespec grace = {0, 100 * 1000 * 1000};
+      nanosleep(&grace, NULL);
+      (void)kill(-pid, SIGKILL);
+   }
+}
+
 static char *shared_exec_shell_timeout(const workspace_provider_t *p, const char *cmd,
                                        int timeout_ms, int *exit_code)
 {
@@ -209,13 +143,155 @@ static char *shared_exec_shell_timeout(const workspace_provider_t *p, const char
       *exit_code = -1;
    if (!cmd)
       return NULL;
-   const char *const argv[] = {"/bin/sh", "-c", cmd, NULL};
-   char *out = NULL;
-   int rc =
-       safe_exec_capture_cwd_env_timeout(argv, run_cmd_get_cwd(), NULL, &out, 65536, timeout_ms);
+
+   const char *cwd = run_cmd_get_cwd();
+   int pipefd[2];
+   if (pipe(pipefd) != 0)
+      return NULL;
+
+   pid_t pid = fork();
+   if (pid < 0)
+   {
+      close(pipefd[0]);
+      close(pipefd[1]);
+      return NULL;
+   }
+   if (pid == 0)
+   {
+      sigset_t empty;
+      sigemptyset(&empty);
+      sigprocmask(SIG_SETMASK, &empty, NULL);
+      (void)setpgid(0, 0);
+      dup2(pipefd[1], STDOUT_FILENO);
+      dup2(pipefd[1], STDERR_FILENO);
+      close(pipefd[0]);
+      close(pipefd[1]);
+      if (cwd && cwd[0] && chdir(cwd) != 0)
+         _exit(127);
+      /* Prevent dotnet/MSBuild from spawning persistent background node-reuse
+       * workers that outlive host_exec and pin memory in the runner cgroup. */
+      (void)setenv("MSBUILDDISABLENODEREUSE", "1", 0);
+      execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+      _exit(127);
+   }
+   (void)setpgid(pid, pid);
+   close(pipefd[1]);
+   set_nonblock(pipefd[0]);
+
+   const size_t max_out = 65536;
+   size_t cap = 4096;
+   size_t len = 0;
+   char *buf = malloc(cap);
+   if (!buf)
+   {
+      close(pipefd[0]);
+      ws_reap_pgrp(pid, 1);
+      int st = 0;
+      while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
+         ;
+      return NULL;
+   }
+   buf[0] = '\0';
+
+   int timed_out = 0;
+   int64_t deadline = timeout_ms > 0 ? ws_mono_ms() + (int64_t)timeout_ms : 0;
+
+   for (;;)
+   {
+      int wait_ms = -1;
+      if (deadline > 0)
+      {
+         int64_t rem = deadline - ws_mono_ms();
+         if (rem <= 0)
+         {
+            timed_out = 1;
+            break;
+         }
+         wait_ms = rem > 60000 ? 60000 : (int)rem;
+      }
+      struct pollfd pfd = {.fd = pipefd[0], .events = POLLIN};
+      int pr = poll(&pfd, 1, wait_ms);
+      if (pr < 0)
+      {
+         if (errno == EINTR)
+            continue;
+         break;
+      }
+      if (pr == 0)
+      {
+         if (deadline > 0 && ws_mono_ms() >= deadline)
+         {
+            timed_out = 1;
+            break;
+         }
+         continue;
+      }
+      char tmp[4096];
+      ssize_t r = read(pipefd[0], tmp, sizeof(tmp));
+      if (r > 0)
+      {
+         if (len < max_out)
+         {
+            size_t take = (size_t)r;
+            if (len + take > max_out)
+               take = max_out - len;
+            if (len + take + 1 > cap)
+            {
+               size_t new_cap = cap;
+               while (new_cap < len + take + 1)
+                  new_cap *= 2;
+               if (new_cap > max_out + 1)
+                  new_cap = max_out + 1;
+               char *nb = realloc(buf, new_cap);
+               if (nb)
+               {
+                  buf = nb;
+                  cap = new_cap;
+               }
+               else
+               {
+                  take = cap > len + 1 ? cap - len - 1 : 0;
+               }
+            }
+            if (take > 0)
+            {
+               memcpy(buf + len, tmp, take);
+               len += take;
+               buf[len] = '\0';
+            }
+         }
+         continue;
+      }
+      if (r == 0)
+         break;
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+         continue;
+      break;
+   }
+   close(pipefd[0]);
+
+   if (timed_out)
+      ws_reap_pgrp(pid, 1);
+
+   int status = 0;
+   while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+      ;
+   /* Reap any lingering grandchildren in the child's isolated process group. */
+   if (!timed_out)
+      ws_reap_pgrp(pid, 0);
+
    if (exit_code)
-      *exit_code = rc;
-   return out;
+   {
+      if (timed_out)
+         *exit_code = -2; /* SAFE_EXEC_TIMEOUT */
+      else if (WIFEXITED(status))
+         *exit_code = WEXITSTATUS(status);
+      else if (WIFSIGNALED(status))
+         *exit_code = 128 + WTERMSIG(status);
+      else
+         *exit_code = -1;
+   }
+   return buf;
 }
 
 static int set_nonblock(int fd)
@@ -259,6 +335,7 @@ static int shared_exec_stream(const workspace_provider_t *p, const char *const a
    if (pid == 0)
    {
       /* child */
+      (void)setpgid(0, 0);
       dup2(in_pipe[0], STDIN_FILENO);
       dup2(out_pipe[1], STDOUT_FILENO);
       close(in_pipe[0]);
@@ -267,11 +344,13 @@ static int shared_exec_stream(const workspace_provider_t *p, const char *const a
       close(out_pipe[1]);
       if (cwd && cwd[0] && chdir(cwd) != 0)
          _exit(127);
+      (void)setenv("MSBUILDDISABLENODEREUSE", "1", 0);
       execvp(argv[0], (char *const *)argv);
       _exit(127);
    }
 
    /* parent */
+   (void)setpgid(pid, pid);
    close(in_pipe[0]);
    close(out_pipe[1]);
    int in_fd = in_pipe[1];
@@ -365,13 +444,15 @@ static int shared_exec_stream(const workspace_provider_t *p, const char *const a
    if (out_fd >= 0)
       close(out_fd);
    if (aborted)
-      kill(pid, SIGKILL);
+      ws_reap_pgrp(pid, 1);
    if (restore_pipe)
       sigaction(SIGPIPE, &old_pipe, NULL);
 
    int status = 0;
    while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
       ;
+   if (!aborted)
+      ws_reap_pgrp(pid, 0);
    if (aborted)
       return -1;
    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -379,9 +460,9 @@ static int shared_exec_stream(const workspace_provider_t *p, const char *const a
 
 static const workspace_provider_t g_shared_provider = {
     .kind = WS_PROVIDER_SHARED,
-    .read_all = shared_read_all,
-    .write_all = shared_write_all,
-    .append = shared_append,
+    .read_all = ws_stdio_read_all,
+    .write_all = ws_stdio_write_all,
+    .append = ws_stdio_append,
     .stat = shared_stat,
     .list = shared_list,
     .exec = shared_exec,
@@ -420,15 +501,6 @@ void workspace_provider_set_active(const workspace_provider_t *p)
 void workspace_provider_clear_active(void)
 {
    t_active_provider = NULL;
-}
-
-void ws_provider_free_list(char **entries, int count)
-{
-   if (!entries)
-      return;
-   for (int i = 0; i < count; i++)
-      free(entries[i]);
-   free(entries);
 }
 
 /* "container" is deliberately absent: a container provider needs a live container

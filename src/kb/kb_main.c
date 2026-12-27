@@ -8,7 +8,6 @@
 #include "config.h"
 #include "config_client.h"
 #include "config_database.h"
-#include "css_render_cmd.h"
 #include "modules/kb/c/code_index.h"
 #include "modules/kb/c/kb_store.h"
 #include "kb_witness_cadence.h"
@@ -1949,11 +1948,6 @@ int main(int argc, char **argv)
       return 1;
    }
    g_ctx.worker_count = config_kb_connection_workers();
-
-   /* #4-full render backend: register the command-driven computed-style render
-    * adapter when css_render_command is configured (no-op otherwise — the oracle
-    * then reports UNAVAILABLE rather than guessing). */
-   css_render_cmd_register();
 
    int http_port = http_port_override >= 0 ? http_port_override : config_kb_api_http_port();
    if (http_port <= 0)

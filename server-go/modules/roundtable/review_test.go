@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

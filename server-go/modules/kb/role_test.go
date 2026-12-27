@@ -2,7 +2,7 @@ package kb
 
 import (
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"testing"
 )

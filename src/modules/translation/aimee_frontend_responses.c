@@ -20,28 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *dupstr(const char *s)
-{
-   return s ? strdup(s) : NULL;
-}
-
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
-
-static void *grow1(void **arr, int *n, size_t esz)
-{
-   void *p = realloc(*arr, (size_t)(*n + 1) * esz);
-   if (!p)
-      return NULL;
-   *arr = p;
-   void *slot = (char *)p + (size_t)(*n) * esz;
-   memset(slot, 0, esz);
-   (*n)++;
-   return slot;
-}
+#include "translation_util.h"
 
 /* append a fresh message (by role) and return its index, or -1 on OOM */
 static int new_message(aimee_request_t *out, const char *role)

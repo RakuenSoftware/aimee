@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"golang.org/x/sys/unix"
 )
 
@@ -187,42 +188,13 @@ func tcSpillEvict(dir string, budget int64) {
 // body without a recoverable backstop would be lossy.
 func tcSpillWrite(dir, ref, content string) error {
 	path := filepath.Join(dir, ref+".out")
-	tmp := filepath.Join(dir, fmt.Sprintf("%s.%d.tmp", ref, os.Getpid()))
-
-	fd, err := unix.Open(tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return err
-	}
-	f := os.NewFile(uintptr(fd), "economizer-spill-temp")
-	if f == nil {
-		_ = unix.Close(fd)
-		return errors.New("spill temp unavailable")
-	}
-	if _, err := f.WriteString(content); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+	if err := fsx.WriteFileAtomic(path, []byte(content), 0o600, ref+".*.tmp", false); err != nil {
 		return err
 	}
 	// Best-effort directory fsync for crash-durability of the dir entry; it does
 	// not gate success, because the rename already made the content readable for
 	// the recall that matters this run.
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
+	_ = fsx.SyncDir(dir)
 	return nil
 }
 

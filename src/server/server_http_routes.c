@@ -8,6 +8,7 @@
 #include <aimee/ir/session_event.h>
 #include <aimee/translation/hook_ir.h>
 #include "server_http_routes_workspace.h"
+#include "server_http_routes_mgmt.h"
 #include "server_http.h"
 #include "shadow_mirror.h"
 #include "server.h"         /* CAP_* / CAPS_* capability bits, server_capability_for_method */
@@ -65,14 +66,6 @@
 #include <unistd.h>
 #include <stdatomic.h>
 
-/* Narrow-link route tests intentionally omit server_agent.c.  The shipped
- * server provides the strong, commit-aware implementation. */
-__attribute__((weak)) int server_agent_management_set_enabled(const char *name, int enabled)
-{
-   (void)name;
-   (void)enabled;
-   return -1;
-}
 /* Route-handler deps used below but not needed by server_http.c's own body
  * (kept here, not in server_http.c, to respect its 2000-line limit). */
 #include "modules/git/git_forge_vault.h" /* GIT_FORGE_VAULT_AGENT/SSHKEY_CRED — per-webuser ssh-key vault */
@@ -107,8 +100,6 @@ __attribute__((weak)) int server_agent_management_set_enabled(const char *name, 
 /* route_req_t + route_handler_fn now live in server_http_internal.h (shared so
  * server_ci_route.c can define its own handler). */
 
-static int mgmt_hex_key(const char *hex, unsigned char key[32]);
-
 /* ── route handler adapters ───────────────────────────────────────────────
  * Thin uniform-signature wrappers over the existing route_* helpers so a single
  * function-pointer table can dispatch them all. */
@@ -125,343 +116,6 @@ static int rh_ready(const route_req_t *rq, char *resp, int cap)
    return route_ready(resp, cap);
 }
 
-static int management_token_verify(void *ctx, const server_mgmt_endpoint_request_t *rq,
-                                   const char *digest, server_mgmt_token_claims_t *claims)
-{
-   (void)ctx;
-   const char *path = getenv("AIMEE_SERVER_MGMT_JWKS_TRUST_BUNDLE");
-   char trust[SERVER_MGMT_JWKS_BUNDLE_MAX];
-   size_t trust_len = 0;
-   if (!path || server_mgmt_jwks_trust_bundle_load(path, trust, sizeof(trust), &trust_len) != 0)
-      return -1;
-   return server_mgmt_token_verify_cached(
-              rq->jwt, rq->jwt_len, trust, trust_len, rq->expected_issuer, rq->server_id,
-              rq->peer->issuer, rq->peer->serial_norm, rq->peer->fingerprint, digest, rq->now,
-              kb_client_mtls_management_jwks_fetch, NULL, claims) == SERVER_MGMT_TOKEN_OK
-              ? 0
-              : -1;
-}
-
-static int management_staple_verify(void *ctx, const server_mgmt_endpoint_request_t *rq,
-                                    uint64_t *generation, char staple_digest[65])
-{
-   (void)ctx;
-   const char *key_id = getenv("AIMEE_MGMT_STATUS_KEY_ID");
-   const char *key_hex = getenv("AIMEE_MGMT_STATUS_PUBLIC_KEY");
-   unsigned char pub[32], digest[SHA256_DIGEST_LENGTH];
-   kb_mgmt_status_t st;
-   if (!key_id || !rq->staple || rq->staple_len > KB_MGMT_STATUS_JSON_MAX ||
-       mgmt_hex_key(key_hex, pub) != 0)
-      return -1;
-   if (kb_mgmt_status_from_json(rq->staple, &st) != 0)
-   {
-      memset(&st, 0, sizeof(st));
-      if (kb_mgmt_status_nonce_from_json(rq->staple, st.nonce) == 0)
-         (void)server_mgmt_nonce_consume_purpose(&st, rq->peer, rq->server_id,
-                                                 "management.action.v1", (uint64_t)rq->now, 0);
-      return -1;
-   }
-   uint64_t hwm = 0;
-   int shape = server_mgmt_status_hwm(&hwm) == 0 &&
-               kb_mgmt_status_validate(&st, (uint64_t)rq->now, hwm) == 0 &&
-               kb_mgmt_status_verify_signature(&st, pub) == 0 && !strcmp(st.key_id, key_id) &&
-               !strcmp(st.caller_issuer, rq->peer->issuer) &&
-               !strcmp(st.caller_serial_norm, rq->peer->serial_norm) &&
-               !strcmp(st.caller_fingerprint, rq->peer->fingerprint) &&
-               !strcmp(st.target_server_id, rq->server_id) &&
-               !strcmp(st.target_mgmt_fingerprint, rq->local_fingerprint) &&
-               !strcmp(st.purpose, "management.action.v1");
-   server_mgmt_nonce_result_t rc = server_mgmt_nonce_consume_purpose(
-       &st, rq->peer, rq->server_id, "management.action.v1", (uint64_t)rq->now, shape);
-   if (rc != SERVER_MGMT_NONCE_OK ||
-       !SHA256((const unsigned char *)rq->staple, rq->staple_len, digest))
-      return -1;
-   for (size_t i = 0; i < sizeof(digest); i++)
-      snprintf(staple_digest + i * 2, 3, "%02x", digest[i]);
-   *generation = st.revocation_generation;
-   return 0;
-}
-
-static server_mgmt_checkpoint_result_t
-management_checkpoint(void *ctx, const server_mgmt_endpoint_request_t *rq,
-                      const server_mgmt_token_claims_t *claims, uint64_t generation,
-                      const char *digest)
-{
-   (void)ctx;
-   return server_mgmt_checkpoint_client_verify(rq, claims, generation, digest);
-}
-
-static server_mgmt_endpoint_jti_result_t management_jti(void *ctx,
-                                                        const server_mgmt_endpoint_request_t *rq,
-                                                        const server_mgmt_token_claims_t *c)
-{
-   (void)ctx;
-   server_management_jti_t token = {
-       c->jti,
-       c->issuer,
-       c->kid,
-       c->audience,
-       c->subject,
-       c->team_id,
-       c->capability,
-       c->peer_issuer,
-       c->peer_serial,
-       c->peer_fingerprint,
-       c->request_sha256,
-       c->correlation_id,
-       c->issued_at,
-       c->expires_at,
-   };
-   server_management_jti_result_t rc = db1_management_jti_consume(&token, rq->now);
-   return rc == SERVER_MANAGEMENT_JTI_OK       ? SERVER_MGMT_JTI_OK
-          : rc == SERVER_MANAGEMENT_JTI_REPLAY ? SERVER_MGMT_JTI_REPLAY
-                                               : SERVER_MGMT_JTI_FAILED;
-}
-
-static int management_remote_writes(void *ctx)
-{
-   (void)ctx;
-   return server_http_management_action_allowed() ? server_http_remote_writes() : 0;
-}
-
-static int management_audit(void *ctx, const server_mgmt_token_claims_t *c,
-                            const server_mgmt_action_t *a, int outcome, int status)
-{
-   (void)ctx;
-   return outcome
-              ? server_mgmt_audit_outcome(c->subject, a->agent, c->capability, c->jti, a->digest,
-                                          status)
-              : server_mgmt_audit_intent(c->subject, a->agent, c->capability, c->jti, a->digest);
-}
-
-static int management_apply(void *ctx, const server_mgmt_action_t *a)
-{
-   (void)ctx;
-   uint32_t required = server_capability_for_method(a->action);
-   if (!required)
-      return 1;
-   return server_agent_management_set_enabled(a->agent, !strcmp(a->action, "model.enable")) == 0
-              ? 0
-              : 1;
-}
-
-static const char *management_server_id(char out[128])
-{
-   return server_runtime_server_id_load(out, 128) ? out : NULL;
-}
-
-static int rh_management_action(const route_req_t *rq, char *resp, int cap)
-{
-   if (server_http_management_action_begin() != 0)
-   {
-      snprintf(resp, (size_t)cap, "{\"result\":\"failed\",\"effect\":\"none\"}");
-      return 500;
-   }
-   const server_tls_peer_cert_t *peer = server_http_identity_peer_cert();
-   char target_buf[128];
-   const char *target = management_server_id(target_buf);
-   const char *issuer = getenv("AIMEE_SERVER_MGMT_ISSUER");
-   const char *local_fp = server_http_identity_local_fingerprint();
-   const char *jwt = server_http_identity_bearer();
-   const char *staple = server_http_identity_status_staple();
-   server_mgmt_endpoint_request_t request = {
-       rq->body,
-       (size_t)rq->body_len,
-       jwt,
-       strlen(jwt),
-       staple,
-       strlen(staple),
-       issuer,
-       target,
-       peer,
-       local_fp,
-       (int64_t)time(NULL),
-   };
-   server_mgmt_endpoint_deps_t deps = {
-       management_token_verify,  management_staple_verify, management_checkpoint, management_jti,
-       management_remote_writes, management_audit,         management_apply,      NULL,
-   };
-   server_mgmt_endpoint_result_t result;
-   int status = server_mgmt_endpoint_dispatch(&request, &deps, &result);
-   if (server_mgmt_endpoint_render(&result, resp, (size_t)cap) < 0)
-   {
-      server_http_management_action_end();
-      return err_json(resp, cap, 500, "management response unavailable");
-   }
-   server_http_management_action_end();
-   return status;
-}
-
-static int mgmt_b64url(const unsigned char *in, size_t n, char *out, size_t cap)
-{
-   unsigned char encoded[65];
-   size_t padded = 4 * ((n + 2) / 3);
-   size_t padding = n % 3 ? 3 - (n % 3) : 0;
-   size_t need = padded - padding;
-   if (!in || !out || padded + 1 > sizeof(encoded) || cap <= need)
-      return -1;
-   int got = EVP_EncodeBlock(encoded, in, (int)n);
-   if (got <= 0)
-      return -1;
-   while (got > 0 && encoded[got - 1] == '=')
-      got--;
-   if ((size_t)got != need)
-      return -1;
-   for (int i = 0; i < got; i++)
-      out[i] = encoded[i] == '+' ? '-' : (encoded[i] == '/' ? '_' : (char)encoded[i]);
-   out[got] = '\0';
-   OPENSSL_cleanse(encoded, sizeof(encoded));
-   return 0;
-}
-
-static int mgmt_hex_key(const char *hex, unsigned char key[32])
-{
-   if (!hex || strlen(hex) != 64)
-      return -1;
-   for (int i = 0; i < 32; i++)
-   {
-      unsigned a = (unsigned char)hex[i * 2], b = (unsigned char)hex[i * 2 + 1];
-      a = a >= '0' && a <= '9' ? a - '0' : (a >= 'a' && a <= 'f' ? a - 'a' + 10 : 99);
-      b = b >= '0' && b <= '9' ? b - '0' : (b >= 'a' && b <= 'f' ? b - 'a' + 10 : 99);
-      if (a > 15 || b > 15)
-         return -1;
-      key[i] = (unsigned char)((a << 4) | b);
-   }
-   return 0;
-}
-
-static int rh_management_read_agents(const route_req_t *rq, char *resp, int cap)
-{
-   (void)rq;
-   return server_http_mgmt_read_agents(resp, cap);
-}
-
-static int rh_management_read_config(const route_req_t *rq, char *resp, int cap)
-{
-   (void)rq;
-   return server_http_mgmt_read_config(resp, cap);
-}
-
-static int rh_management_challenge_purpose(const route_req_t *rq, char *resp, int cap,
-                                           const char *purpose)
-{
-   (void)rq;
-   const server_tls_peer_cert_t *peer = server_http_identity_peer_cert();
-   char target_buf[128];
-   const char *target = management_server_id(target_buf);
-   if (!peer || !peer->management_profile || strcmp(peer->cn, "p5-kb-management") != 0)
-      return err_json(resp, cap, 401, "management client certificate required");
-   if (!target || !target[0])
-      return err_json(resp, cap, 503, "management status is not configured");
-   unsigned char nonce[32];
-   uint64_t expiry = 0, now = (uint64_t)time(NULL);
-   int rc = server_mgmt_nonce_issue_purpose(peer, target, purpose, now, nonce, &expiry);
-   if (rc != SERVER_MGMT_NONCE_OK)
-      return err_json(resp, cap, rc == SERVER_MGMT_NONCE_SATURATED ? 429 : 503,
-                      rc == SERVER_MGMT_NONCE_SATURATED ? "management challenge capacity reached"
-                                                        : "management challenge unavailable");
-   char enc[48];
-   if (mgmt_b64url(nonce, sizeof(nonce), enc, sizeof(enc)) != 0)
-      return err_json(resp, cap, 503, "management challenge unavailable");
-   if (!strcmp(purpose, "management.read.v1") || !strcmp(purpose, "management.read.config.v1"))
-      snprintf(resp, (size_t)cap, "{\"nonce\":\"%s\",\"purpose\":\"%s\",\"expires_at\":%llu}", enc,
-               purpose, (unsigned long long)expiry);
-   else
-      snprintf(resp, (size_t)cap, "{\"nonce\":\"%s\",\"expires_at\":\"%llu\"}", enc,
-               (unsigned long long)expiry);
-   if (!strcmp(purpose, "management.health.v1"))
-      server_http_keepalive_set(1);
-   return 200;
-}
-
-static int rh_management_challenge(const route_req_t *rq, char *resp, int cap)
-{
-   return rh_management_challenge_purpose(rq, resp, cap, "management.health.v1");
-}
-
-static int rh_management_action_challenge(const route_req_t *rq, char *resp, int cap)
-{
-   int status = rh_management_challenge_purpose(rq, resp, cap, "management.action.v1");
-   if (status == 200)
-      server_http_keepalive_set(1);
-   return status;
-}
-
-static int rh_management_read_challenge(const route_req_t *rq, char *resp, int cap)
-{
-   int status = rh_management_challenge_purpose(rq, resp, cap, "management.read.v1");
-   if (status == 200)
-      server_http_keepalive_set(1);
-   else
-      status = server_http_mgmt_read_error(
-          status == 401 ? SERVER_MGMT_READ_FORBIDDEN : SERVER_MGMT_READ_UNAVAILABLE, resp, cap);
-   return status;
-}
-
-static int rh_management_read_config_challenge(const route_req_t *rq, char *resp, int cap)
-{
-   int status = rh_management_challenge_purpose(rq, resp, cap, "management.read.config.v1");
-   if (status == 200)
-      server_http_keepalive_set(1);
-   else
-      status = server_http_mgmt_read_error(
-          status == 401 ? SERVER_MGMT_READ_FORBIDDEN : SERVER_MGMT_READ_UNAVAILABLE, resp, cap);
-   return status;
-}
-
-static int rh_management_health(const route_req_t *rq, char *resp, int cap)
-{
-   (void)rq;
-   const server_tls_peer_cert_t *peer = server_http_identity_peer_cert();
-   char target_buf[128];
-   const char *target = management_server_id(target_buf);
-   const char *key_id = getenv("AIMEE_MGMT_STATUS_KEY_ID");
-   const char *key_hex = getenv("AIMEE_MGMT_STATUS_PUBLIC_KEY");
-   const char *local_fp = server_http_identity_local_fingerprint();
-   const char *wire = server_http_identity_status_staple();
-   unsigned char pub[32];
-   kb_mgmt_status_t st;
-   if (!peer || !peer->management_profile || strcmp(peer->cn, "p5-kb-management") != 0)
-      return err_json(resp, cap, 401, "management client certificate required");
-   if (!target || !target[0] || !key_id || !key_id[0] || mgmt_hex_key(key_hex, pub) != 0 ||
-       !local_fp[0])
-      return err_json(resp, cap, 503, "management status is not configured");
-   if (!wire[0] || kb_mgmt_status_from_json(wire, &st) != 0)
-   {
-      memset(&st, 0, sizeof(st));
-      if (wire[0] && kb_mgmt_status_nonce_from_json(wire, st.nonce) == 0)
-      {
-         server_mgmt_nonce_result_t consumed =
-             server_mgmt_nonce_consume(&st, peer, target, (uint64_t)time(NULL), 0);
-         if (consumed == SERVER_MGMT_NONCE_STORAGE)
-            return err_json(resp, cap, 503, "management status unavailable");
-      }
-      return err_json(resp, cap, 401, "invalid management status staple");
-   }
-   uint64_t hwm = 0, now = (uint64_t)time(NULL);
-   int shape =
-       server_mgmt_status_hwm(&hwm) == 0 && kb_mgmt_status_validate(&st, now, hwm) == 0 &&
-       kb_mgmt_status_verify_signature(&st, pub) == 0 && strcmp(st.key_id, key_id) == 0 &&
-       memcmp(st.caller_issuer, peer->issuer, sizeof(st.caller_issuer)) == 0 &&
-       memcmp(st.caller_serial_norm, peer->serial_norm, sizeof(st.caller_serial_norm)) == 0 &&
-       memcmp(st.caller_fingerprint, peer->fingerprint, sizeof(st.caller_fingerprint)) == 0 &&
-       strcmp(st.target_server_id, target) == 0 &&
-       strcmp(st.target_mgmt_fingerprint, local_fp) == 0 &&
-       strcmp(st.purpose, "management.health.v1") == 0;
-   server_mgmt_nonce_result_t rc = server_mgmt_nonce_consume(&st, peer, target, now, shape);
-   if (rc != SERVER_MGMT_NONCE_OK)
-   {
-      int status = rc == SERVER_MGMT_NONCE_STORAGE    ? 503
-                   : rc == SERVER_MGMT_NONCE_MISMATCH ? 403
-                   : rc == SERVER_MGMT_NONCE_NOT_FOUND || rc == SERVER_MGMT_NONCE_EXPIRED ||
-                           rc == SERVER_MGMT_NONCE_ROLLBACK
-                       ? 409
-                       : 401;
-      return err_json(resp, cap, status, "management status denied");
-   }
-   snprintf(resp, (size_t)cap, "{\"status\":\"ok\",\"server_id\":\"%s\"}", target);
-   return 200;
-}
 static int rh_version(const route_req_t *rq, char *resp, int cap)
 {
    (void)rq;
@@ -1404,9 +1058,8 @@ static int rh_protected_intake(const route_req_t *rq, char *resp, int cap)
  * An agent's own MCP/ingress bearer cannot approve its pending tool request. */
 static int rh_chat_control_reply(const route_req_t *rq, char *resp, int cap)
 {
-   server_conn_t identity = {0};
-   server_http_identity_apply(&identity);
-   if (!server_http_identity_browser_operator() || !identity.vault_principal[0])
+   const char *principal = server_http_identity_principal();
+   if (!server_http_identity_browser_operator() || !principal[0])
       return err_json(resp, cap, 403, "control replies require an authenticated browser user");
    cJSON *body = rq->body && rq->body_len > 0
                      ? aimee_ir_json_parse_frame(rq->body, (size_t)rq->body_len)
@@ -1419,7 +1072,7 @@ static int rh_chat_control_reply(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 400, "session_id, request_id and reply are required");
    }
-   int rc = server_control_reply(session, request, identity.vault_principal, reply);
+   int rc = server_control_reply(session, request, principal, reply);
    cJSON_Delete(body);
    if (rc != 0)
       return err_json(resp, cap, rc == 1 ? 409 : 403,
@@ -1446,9 +1099,8 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return rh_dispatch_op(rq, resp, cap);
    }
-   server_conn_t identity = {0};
-   server_http_identity_apply(&identity);
-   if (!server_http_identity_browser_operator() || !identity.vault_principal[0])
+   const char *principal = server_http_identity_principal();
+   if (!server_http_identity_browser_operator() || !principal[0])
    {
       cJSON_Delete(body);
       return err_json(resp, cap, 403, "cancellation requires an authenticated browser user");
@@ -1467,7 +1119,7 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
       cJSON_Delete(body);
       return err_json(resp, cap, 503, "session ownership unavailable");
    }
-   if (strcmp(owner.principal, identity.vault_principal))
+   if (strcmp(owner.principal, principal))
    {
       cJSON_Delete(body);
       return err_json(resp, cap, 403, "session ownership mismatched");
@@ -1475,8 +1127,8 @@ static int rh_chat_graceful_cancel(const route_req_t *rq, char *resp, int cap)
    int local = turn_registry_match_exact(session, turn);
    char sequence[32] = "";
    int rc = local < 0 ? 1
-                      : server_session_capture_cancel_owned(identity.vault_principal, session, turn,
-                                                            sequence, db1_session_ir_cancel);
+                      : server_session_capture_cancel_owned(principal, session, turn, sequence,
+                                                            db1_session_ir_cancel);
    /* Only the durable owner's exact native-active refusal authorizes a local
     * native stop without an operator terminal. Generic refusals never do. */
    if (rc == 2 && local != 1)
@@ -1563,10 +1215,11 @@ static int rh_chat_live(const route_req_t *rq, char *resp, int cap)
  * and posts the result back. These are the TCP-reachable twins of the
  * local-socket `runner.poll` / `runner.respond` RPCs — gated by tool:execute
  * (the caller IS the fs/exec authority), so a remote serving client can drive
- * them over the authenticated /v1 listener. The HTTP poll uses a SHORT bounded
- * wait (the single-threaded listener must not block on the 25s socket poll);
- * the client simply re-polls, exactly as its serve loop already does. */
-#define V1_RUNNER_POLL_MS 2000
+ * them over the authenticated /v1 listener. Each accepted /v1 connection runs
+ * in its own worker thread (conn_offload) and clients use a 30s HTTP timeout,
+ * so a 20s bounded long-poll avoids 10x redundant mTLS + DB auth churn while
+ * staying safely inside the client timeout and 60s runner liveness window. */
+#define V1_RUNNER_POLL_MS 20000
 
 static const char *rq_body_str(const cJSON *body, const char *key)
 {
@@ -1574,7 +1227,7 @@ static const char *rq_body_str(const cJSON *body, const char *key)
    return (cJSON_IsString(v) && v->valuestring) ? v->valuestring : NULL;
 }
 
-/* POST /v1/runner/poll {workspace_id} → {ok, have_op, op?} */
+/* POST /v1/runner/poll {workspace_id, register?, close?} → {ok, have_op, op?} */
 static int rh_runner_poll(const route_req_t *rq, char *resp, int cap)
 {
    cJSON *body = (rq->body && rq->body[0]) ? cJSON_Parse(rq->body) : NULL;
@@ -1594,9 +1247,23 @@ static int rh_runner_poll(const route_req_t *rq, char *resp, int cap)
       snprintf(resp, (size_t)cap, "{\"ok\":true,\"closed\":true}");
       return 200;
    }
+   /* Registration handshake: open/verify the runner channel immediately without
+    * blocking for V1_RUNNER_POLL_MS. The caller has not dispatched its command
+    * yet, so waiting 20s for an op only stalls every CLI/MCP git call before it
+    * even begins. */
+   int register_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(body, "register"));
    int unserved = 0; /* poll paces an unserved tree itself; see its header */
-   (void)ws_runner_registry_register_configured(wsid);
-   cJSON *op = ws_runner_registry_poll(wsid, V1_RUNNER_POLL_MS, &unserved);
+   cJSON *op = NULL;
+   if (register_only && ws_runner_registry_is_channel(wsid))
+   {
+      if (ws_runner_registry_announce(wsid) != 0)
+         unserved = 1;
+   }
+   else
+   {
+      (void)ws_runner_registry_register_configured(wsid);
+      op = ws_runner_registry_poll(wsid, register_only ? 1 : V1_RUNNER_POLL_MS, &unserved);
+   }
    cJSON_Delete(body);
 
    cJSON *out = cJSON_CreateObject();
@@ -2006,7 +1673,6 @@ const http_route_t g_v1_routes[] = {
      rh_dispatch_op},
     {"POST", "/v1/audit/fidelity", NULL, RM_EXACT, "evidence.fidelity_retrieval_event", 0,
      rh_dispatch_op},
-    {"POST", "/v1/css/signals", NULL, RM_EXACT, "css.signals", 0, rh_dispatch_op},
     {"POST", "/v1/trajectory/batch", NULL, RM_EXACT, "trajectory.batch", 0, rh_dispatch_op},
 
     /* work.* / wm.* / skill.* / session.* / toolset.* / mcp.* / trigger.* and

@@ -1,5 +1,5 @@
 /* Thin compatibility adapter forwarding aimee_sha256.h to ouroboros-codec. */
-#include "headers/aimee_sha256.h"
+#include "aimee_sha256.h"
 
 #include <ouroboros/codec/sha256.h>
 

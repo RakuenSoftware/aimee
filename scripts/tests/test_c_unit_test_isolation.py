@@ -45,5 +45,14 @@ else:
         p = subprocess.run([str(WRAPPER), sys.executable, '-c', 'raise SystemExit(23)'])
         self.assertEqual(p.returncode, 23)
 
+    def test_hung_binary_times_out_with_diagnostic(self):
+        env = dict(os.environ, AIMEE_UNIT_TEST_TIMEOUT_SECS='1')
+        p = subprocess.run(
+            [str(WRAPPER), sys.executable, '-c', 'import time; print("before-hang", flush=True); time.sleep(30)'],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
+        self.assertIn(p.returncode, (124, 137))
+        self.assertIn('before-hang', p.stdout)
+        self.assertIn('timed out after 1s', p.stderr)
+
 if __name__ == '__main__':
     unittest.main()

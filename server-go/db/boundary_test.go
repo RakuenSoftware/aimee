@@ -22,8 +22,8 @@ func TestSharedDatabaseContractHasNoProviderOrDomainDependency(t *testing.T) {
 func TestMemorySDKDoesNotImportServerDomainStorage(t *testing.T) {
 	t.Parallel()
 	checkImports(t, "../memory", func(path string) bool {
-		return path == "github.com/JBailes/aimee/server-go/modules/aimee" ||
-			strings.HasPrefix(path, "github.com/JBailes/aimee/server-go/modules/aimee/")
+		return path == "github.com/RakuenSoftware/aimee/server-go/modules/aimee" ||
+			strings.HasPrefix(path, "github.com/RakuenSoftware/aimee/server-go/modules/aimee/")
 	})
 }
 
@@ -45,7 +45,7 @@ func TestRuntimeCallersDoNotReintroduceNumberedDatabasePackages(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for _, retired := range []string{"github.com/JBailes/aimee/server-go/db1", "github.com/JBailes/aimee/server-go/internal/db1"} {
+			for _, retired := range []string{"github.com/RakuenSoftware/aimee/server-go/db1", "github.com/RakuenSoftware/aimee/server-go/internal/db1"} {
 				if name == retired || strings.HasPrefix(name, retired+"/") {
 					t.Errorf("%s imports retired runtime package %s", path, name)
 				}

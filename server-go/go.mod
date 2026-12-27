@@ -1,4 +1,4 @@
-module github.com/JBailes/aimee/server-go
+module github.com/RakuenSoftware/aimee/server-go
 
 go 1.26.12
 

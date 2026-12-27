@@ -22,8 +22,8 @@ SOURCES = [
     'src/modules/kb/c/kb_store_init.c', 'src/modules/kb/c/db_schema.c',
     'src/modules/kb/c/cross_repo_resolver.c', 'src/modules/kb/c/entity_edges.c',
     'src/modules/kb/c/kb_runtime_state.c', 'src/modules/kb/c/kb_audit_worm.c',
-    'src/modules/kb/c/css_graph.c', 'src/extractors.c', 'src/extractors_extra.c',
-    'src/extractors_new_langs.c', 'src/code_treesitter.c', 'src/util.c',
+    'src/code_index/extractors.c', 'src/code_index/extractors_extra.c',
+    'src/code_index/extractors_new_langs.c', 'src/code_index/code_treesitter.c', 'src/util.c',
     'src/text.c', 'src/index.c', 'src/log.c', 'src/modules/kb/c/kb_store_hardening.c',
 ]
 

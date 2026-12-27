@@ -14,6 +14,8 @@
 /* POSIX process helpers (run_cmd*) live below; their headers and the `environ`
  * declaration are unavailable on Windows (MinGW has no <sys/wait.h>). The thin
  * Windows client does not use run_cmd, so the whole block is POSIX-only. */
+#include <errno.h>
+#include <signal.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -569,29 +571,66 @@ const char *run_cmd_get_cwd(void)
 }
 
 #ifndef _WIN32
-static char *run_cmd_impl(const char *cmd, int *exit_code)
+/* Reap any stray descendants left in the child's process group (for example
+ * MSBuild node-reuse daemons or orphaned test helpers that stayed in the
+ * shell's pgrp after the shell exited). Commands intentionally daemonized via
+ * setsid() live in a separate pgrp and are unaffected. */
+static void reap_cmd_pgrp(pid_t pid)
 {
-   FILE *fp = popen(cmd, "r");
-   if (!fp)
-   {
+   if (pid > 1)
+      (void)kill(-pid, SIGTERM);
+}
+
+static char *run_cmd_impl(const char *cmd, const char *cwd, int *exit_code)
+{
+   if (exit_code)
       *exit_code = -1;
+   if (!cmd)
+      return NULL;
+
+   int pipefd[2];
+   if (pipe(pipefd) != 0)
+      return NULL;
+   pid_t pid = fork();
+   if (pid < 0)
+   {
+      close(pipefd[0]);
+      close(pipefd[1]);
       return NULL;
    }
+   if (pid == 0)
+   {
+      (void)setpgid(0, 0);
+      dup2(pipefd[1], STDOUT_FILENO);
+      close(pipefd[0]);
+      close(pipefd[1]);
+      if (cwd && cwd[0] && chdir(cwd) != 0)
+         _exit(127);
+      /* Prevent dotnet/MSBuild from spawning persistent background node-reuse
+       * workers that outlive host_exec and pin memory in the runner cgroup. */
+      (void)setenv("MSBUILDDISABLENODEREUSE", "1", 0);
+      execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+      _exit(127);
+   }
+   (void)setpgid(pid, pid);
+   close(pipefd[1]);
 
    size_t cap = RUN_CMD_INIT_SIZE;
    char *buf = malloc(cap);
    if (!buf)
    {
-      pclose(fp);
-      *exit_code = -1;
+      close(pipefd[0]);
+      reap_cmd_pgrp(pid);
+      int status = 0;
+      (void)waitpid(pid, &status, 0);
       return NULL;
    }
 
    size_t total = 0;
-   size_t n;
-   while ((n = fread(buf + total, 1, cap - total - 1, fp)) > 0)
+   ssize_t n;
+   while ((n = read(pipefd[0], buf + total, cap - total - 1)) > 0)
    {
-      total += n;
+      total += (size_t)n;
       /* Grow buffer before it fills: realloc when less than 1KB of headroom remains */
       if (cap - total < 1024)
       {
@@ -601,7 +640,7 @@ static char *run_cmd_impl(const char *cmd, int *exit_code)
          {
             /* Out of memory: drain the pipe so the child can exit, then bail */
             char drain[4096];
-            while (fread(drain, 1, sizeof(drain), fp) > 0)
+            while (read(pipefd[0], drain, sizeof(drain)) > 0)
                ;
             break;
          }
@@ -610,9 +649,14 @@ static char *run_cmd_impl(const char *cmd, int *exit_code)
       }
    }
    buf[total] = '\0';
+   close(pipefd[0]);
 
-   int status = pclose(fp);
-   *exit_code = platform_pclose_status(status);
+   int status = 0;
+   while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+      ;
+   reap_cmd_pgrp(pid);
+   if (exit_code)
+      *exit_code = platform_pclose_status(status);
    return buf;
 }
 
@@ -620,24 +664,7 @@ char *run_cmd(const char *cmd, int *exit_code)
 {
    if (tl_run_executor.exec)
       return tl_run_executor.exec(tl_run_executor.ctx, cmd, exit_code);
-   if (!tl_run_cwd[0])
-      return run_cmd_impl(cmd, exit_code);
-
-   /* Prepend "cd <quoted-dir> && " so the shell child starts in the thread's
-    * designated directory without mutating the process-global CWD. */
-   char *esc = shell_quote(tl_run_cwd);
-   size_t len = strlen(esc) + strlen(cmd) + 16;
-   char *full = malloc(len);
-   if (!full)
-   {
-      free(esc);
-      return run_cmd_impl(cmd, exit_code);
-   }
-   snprintf(full, len, "cd %s && %s", esc, cmd);
-   free(esc);
-   char *result = run_cmd_impl(full, exit_code);
-   free(full);
-   return result;
+   return run_cmd_impl(cmd, tl_run_cwd[0] ? tl_run_cwd : NULL, exit_code);
 }
 
 char *run_cmd_env(const char *cmd, char *const envp[], int *exit_code)
@@ -653,45 +680,30 @@ char *run_cmd_env_fd(const char *cmd, char *const envp[], int *exit_code, int pa
    if (!cmd)
       return NULL;
 
-   /* Compose the cwd-prefixed shell line, mirroring run_cmd(). */
-   char *line = NULL;
-   if (tl_run_cwd[0])
-   {
-      char *esc = shell_quote(tl_run_cwd);
-      if (esc)
-      {
-         size_t len = strlen(esc) + strlen(cmd) + 16;
-         line = malloc(len);
-         if (line)
-            snprintf(line, len, "cd %s && %s", esc, cmd);
-         free(esc);
-      }
-   }
-   const char *shcmd = line ? line : cmd;
+   const char *cwd = tl_run_cwd[0] ? tl_run_cwd : NULL;
 
    int pipefd[2];
    if (pipe(pipefd) != 0)
-   {
-      free(line);
       return NULL;
-   }
    pid_t pid = fork();
    if (pid < 0)
    {
       close(pipefd[0]);
       close(pipefd[1]);
-      free(line);
       return NULL;
    }
    if (pid == 0)
    {
-      /* child: combined stdout+stderr -> pipe; exec sh -c under the given env.
-       * The env (incl. any secret like GH_TOKEN) crosses ONLY here — never the
-       * process environment, never the command line. */
+      /* child: isolated process group + combined stdout+stderr -> pipe; exec sh -c
+       * under the given env. The env (incl. any secret like GH_TOKEN) crosses ONLY
+       * here — never the process environment, never the command line. */
+      (void)setpgid(0, 0);
       dup2(pipefd[1], STDOUT_FILENO);
       dup2(pipefd[1], STDERR_FILENO);
       close(pipefd[0]);
       close(pipefd[1]);
+      if (cwd && chdir(cwd) != 0)
+         _exit(127);
       /* Hand the child one inherited fd at a fixed number (the credential memfd
        * the askpass reads). dup2 clears CLOEXEC on the copy, so it survives the
        * exec; fail closed rather than run without it. */
@@ -702,10 +714,11 @@ char *run_cmd_env_fd(const char *cmd, char *const envp[], int *exit_code, int pa
          if (pass_fd != target_fd)
             close(pass_fd);
       }
-      char *const argv[] = {(char *)"sh", (char *)"-c", (char *)shcmd, NULL};
+      char *const argv[] = {(char *)"sh", (char *)"-c", (char *)cmd, NULL};
       execve("/bin/sh", argv, envp ? envp : environ);
       _exit(127);
    }
+   (void)setpgid(pid, pid);
    close(pipefd[1]);
 
    size_t cap = RUN_CMD_INIT_SIZE, total = 0;
@@ -735,9 +748,11 @@ char *run_cmd_env_fd(const char *cmd, char *const envp[], int *exit_code, int pa
    close(pipefd[0]);
 
    int status = 0;
-   waitpid(pid, &status, 0);
-   *exit_code = platform_pclose_status(status);
-   free(line);
+   while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+      ;
+   reap_cmd_pgrp(pid);
+   if (exit_code)
+      *exit_code = platform_pclose_status(status);
    return buf;
 }
 

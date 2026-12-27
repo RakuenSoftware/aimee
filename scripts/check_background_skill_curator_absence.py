@@ -79,7 +79,7 @@ def validate(root: Path) -> None:
     # until the store became a Go module; the anchor is the ops themselves, so
     # this keeps checking that retiring the skill curator did not take
     # maintenance state with it.
-    store_state = read(root / "server-go/modules/aimee/families/runtime_state.go")
+    store_state = read(root / "server-go/modules/aimee/families/runtime/runtime_state.go")
     require("maintenanceStateLoad" in store_state, "maintenance-state-preserved", "store load implementation")
     require("maintenanceStateSave" in store_state, "maintenance-state-preserved", "store save implementation")
 

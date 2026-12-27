@@ -7,34 +7,7 @@
 #include <string.h>
 
 #include "wfe_externalization.h" /* wfe_is_deliver_primitive */
-
-static int eq_ci(const char *a, const char *b)
-{
-   if (!a || !b)
-      return 0;
-   for (; *a && *b; a++, b++)
-      if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-         return 0;
-   return *a == *b;
-}
-
-static int has_ci(const char *hay, const char *needle) /* needle lowercase */
-{
-   if (!hay || !needle)
-      return 0;
-   size_t nl = strlen(needle);
-   if (!nl)
-      return 0;
-   for (const char *p = hay; *p; p++)
-   {
-      size_t i = 0;
-      while (i < nl && p[i] && (char)tolower((unsigned char)p[i]) == needle[i])
-         i++;
-      if (i == nl)
-         return 1;
-   }
-   return 0;
-}
+#include "wfe_str_util.h"
 
 wfe_tool_surface_t wfe_block_default_surface(wfe_block_type_t t)
 {

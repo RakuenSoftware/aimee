@@ -3,6 +3,7 @@
 
 #include <aimee/egress/module_api.h>
 
+#include "lib/endian_codec.h"
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -19,7 +20,7 @@
 #define CREDENTIAL_TAG_LEN       16u
 #define CREDENTIAL_TOKEN_MAX     4096u
 #define CREDENTIAL_LIFETIME_SECS 30
-#define MERGE_CREDENTIAL_SECS    60
+#define MERGE_CREDENTIAL_SECS    180
 
 static const unsigned char kdf_domain[] = "aimee.egress.x25519.v1";
 static const unsigned char aad_domain[] = "aimee.egress.credential.v1";
@@ -105,16 +106,12 @@ static char *b64_encode(const unsigned char *input, size_t len)
 
 static void put_u32be(unsigned char *out, uint32_t value)
 {
-   out[0] = (unsigned char)(value >> 24);
-   out[1] = (unsigned char)(value >> 16);
-   out[2] = (unsigned char)(value >> 8);
-   out[3] = (unsigned char)value;
+   aimee_put_be32(out, value);
 }
 
 static void put_u64be(unsigned char *out, uint64_t value)
 {
-   for (unsigned i = 0; i < 8; i++)
-      out[i] = (unsigned char)(value >> (56 - 8 * i));
+   aimee_put_be64(out, value);
 }
 
 static int aad_build(const char *operation, const char *resource, int64_t expires_at,
@@ -248,9 +245,10 @@ cJSON *aimee_egress_wrap_forge_credential(const char *token, const char *operati
    cJSON *envelope = NULL;
    size_t aad_len = 0;
    time_t now = time(NULL);
-   /* Full attribution provenance needs several paginated reads. Keep this
-    * operation within egress's existing 60-second maximum; all other envelopes
-    * retain their shorter lifetime. Repository/operation binding is unchanged. */
+   /* Full attribution provenance on a large repository walks dozens of
+    * cursor-paginated pages on a cold cache. Give pr_merge egress's 180-second
+    * merge allowance (matching GIT_TIMEOUT_MS); all other envelopes retain
+    * their 30-second lifetime. Repository/operation binding is unchanged. */
    int lifetime =
        strcmp(operation, "pr_merge") == 0 ? MERGE_CREDENTIAL_SECS : CREDENTIAL_LIFETIME_SECS;
    int64_t expires_at = now < 0 ? 0 : (int64_t)now + lifetime;

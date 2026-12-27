@@ -10,7 +10,7 @@ This proposal covers only the remaining model-plugin work for delivering runtime
 
 Aimee's Go server/memory runtime owns operator-authorized persona and goal state, scope authorization, lifecycle transitions, and the versioned `aimee.behavior.v1` handoff manifest. Native model-plugin source and release live in the Qwen/model-plugin repository (`aimee-qwen`), communicating with Aimee over the declared provider/egress boundary. Existing native record ingestion does not yet expose a qualified request-scoped persona/goal bank selector.
 
-Native memory is not required to conform to the external backend contract (`integrations/memory/CONTRACT.md`); this manifest defines the application-to-model-plugin handoff, not a requirement on Cognee or Hillock.
+Native memory is not required to conform to the external backend contract (`docs/architecture/external-memory-contract.md`); this manifest defines the application-to-model-plugin handoff, not a requirement on Cognee or Hillock.
 
 ## Required deliverables (model-plugin integration)
 

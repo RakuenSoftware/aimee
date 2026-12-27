@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ROOT / "server-go" / "modules"
-PREFIX = "github.com/JBailes/aimee/server-go/modules/"
+PREFIX = "github.com/RakuenSoftware/aimee/server-go/modules/"
 # Closed by design. Peer modules communicate over the event bus.
 ALLOWLIST: set[tuple[str, str]] = set()
 IMPORT = re.compile(r'["`](' + re.escape(PREFIX) + r'[^"`]+)["`]')

@@ -429,7 +429,7 @@ func (r *frameReader) str() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if int(n) > MaxCellBytes || r.at+int(n) > len(r.buf) {
+	if uint64(n) > uint64(MaxCellBytes) || uint64(n) > uint64(len(r.buf)-r.at) {
 		return "", errShortFrame
 	}
 	s := string(r.buf[r.at : r.at+int(n)])
@@ -445,7 +445,7 @@ func (r *frameReader) blob() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if int(n) > MaxCellBytes || r.at+int(n) > len(r.buf) {
+	if uint64(n) > uint64(MaxCellBytes) || uint64(n) > uint64(len(r.buf)-r.at) {
 		return nil, errShortFrame
 	}
 	b := make([]byte, n)

@@ -11,7 +11,6 @@ vi.mock('../setup/configApi', () => ({
 }));
 
 vi.mock('../setup/setupSignals', () => ({
-  fetchSetupAccountReady: async () => mocks.accountReady,
   fetchSetupAccountStatus: async () => ({ complete: mocks.accountReady, dismissal_scope: mocks.scope }),
   fetchProjectCount: async () => 1,
   fetchHostCount: async () => 0,

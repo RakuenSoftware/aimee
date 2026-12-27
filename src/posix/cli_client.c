@@ -96,6 +96,8 @@ static const char *cli_http_sock_path(void)
 }
 
 #ifdef AIMEE_POSIX
+extern char *cli_v1_client_endpoint(void) __attribute__((weak));
+extern char *cli_v1_client_bearer(void) __attribute__((weak));
 /* True iff THE CONFIGURED aimee-server answers GET /v1/health within
  * timeout_ms. A 2xx means the server this client actually talks to is up and
  * serving /v1. Health-only by design (the first-class /v1 surface makes
@@ -111,6 +113,8 @@ static const char *cli_http_sock_path(void)
  * fall back to, by design. */
 static int cli_http_health_ok(int timeout_ms)
 {
+   if (!cli_v1_client_endpoint || !cli_v1_client_bearer)
+      return 0;
    char *endpoint = cli_v1_client_endpoint();
    if (!endpoint)
       return 0;

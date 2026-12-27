@@ -6,6 +6,7 @@
 #include "aimee.h"
 #include "cJSON.h"
 #include "json_int64.h"
+#include "lib/hash_fnv1a.h"
 #include "modules/kb/c/code_projection.h"
 #include "modules/kb/c/lessons.h"
 #include "modules/kb/c/lifecycle.h"
@@ -76,13 +77,7 @@ void code_blast_radius_json_fields(cJSON *response, const blast_radius_t *blast)
  * §1↔§3 finding-outcome loop (a finding's id must not drift run-to-run). */
 static void audit_finding_id(const char *prefix, const char *key, char *out, size_t out_len)
 {
-   unsigned int h = 2166136261u;
-   for (const unsigned char *p = (const unsigned char *)key; p && *p; p++)
-   {
-      h ^= *p;
-      h *= 16777619u;
-   }
-   snprintf(out, out_len, "%s:%08x", prefix, h);
+   snprintf(out, out_len, "%s:%08x", prefix, aimee_fnv1a_32_str(key));
 }
 
 /* Sanitize a corpus-derived label into buf (returned). On SANITIZE_REJECTED — a
@@ -932,12 +927,16 @@ int handle_post_code_lessons_observe(const char *body, char *out_buf, int out_ca
    const char **nodes = calloc((size_t)(n > 0 ? n : 1), sizeof(*nodes));
    int cnt = 0;
    if (nodes)
-      for (int i = 0; i < n; i++)
+   {
+      cJSON *e = NULL;
+      cJSON_ArrayForEach(e, jn)
       {
-         cJSON *e = cJSON_GetArrayItem(jn, i);
+         if (cnt >= n)
+            break;
          if (cJSON_IsString(e) && e->valuestring[0])
             nodes[cnt++] = e->valuestring;
       }
+   }
    int64_t gen = kb_store_code_projection_visible_id(jp->valuestring);
    int recorded =
        lessons_session_observe(jp->valuestring, gen > 0 ? gen : 0, js->valuestring, nodes, cnt);

@@ -4,6 +4,7 @@
 #include "mgmt_nonce.h"
 
 #include "db1_module_api.h"
+#include "result_helpers.h"
 #include "transport.h"
 
 #include <aimee/audit/obs_bus.h>
@@ -19,13 +20,6 @@
 
 
 static db1_family_t family = {"db1.mgmt_nonce", "mgmt nonce", AIMEE_DB1_EVENT_MGMT_NONCE, AIMEE_DB1_STAGE_MGMT_NONCE, 2000, 0};
-
-
-/* A write answers 0 or -1; the store either took it or it did not. */
-static int write_result(int status)
-{
-   return status == (int)AIMEE_DB1_STATUS_OK ? 0 : -1;
-}
 
 
 int db1_mgmt_nonce_clear()

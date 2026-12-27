@@ -28,8 +28,6 @@ int kb_store_sketch_minhash_signature_get(const char *project, const char *file_
                                           kb_store_sketch_minhash_row_t *out);
 int kb_store_sketch_minhash_signature_delete(const char *project, const char *file_path);
 int kb_store_sketch_minhash_signature_delete_project(const char *project);
-int kb_store_sketch_minhash_signature_list(const char *project, kb_store_sketch_minhash_row_t *out,
-                                           int max_rows);
 int kb_store_sketch_minhash_candidate_list(const char *project, const sketch_minhash_t *sig,
                                            kb_store_sketch_minhash_row_t *out, int max_rows);
 

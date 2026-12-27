@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiGet, apiSend } from '../api';
+import { isAbortError } from '../../api/client';
+import { usePendingKeys } from '../../hooks/usePendingKeys';
 
 interface MemoryRow {
   id: number;
@@ -24,20 +27,31 @@ interface MemoryReviewResponse {
 export default function Memories() {
   const [rows, setRows] = useState<MemoryRow[]>([]);
   const [filter, setFilter] = useState('review');
-  const [busy, setBusy] = useState<number | null>(null);
+  const pending = usePendingKeys<number>();
   const [error, setError] = useState('');
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
     try {
-      const result = await apiGet<MemoryReviewResponse>('/v1/console/memories');
+      const result = await apiGet<MemoryReviewResponse>('/v1/console/memories', { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setRows(result.memories ?? []);
       setError('');
     } catch (e) {
+      if (controller.signal.aborted || isAbortError(e)) return;
       setError(String(e));
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, [load]);
 
   const visible = useMemo(() => rows.filter((row) => {
     if (filter === 'all') return true;
@@ -50,19 +64,18 @@ export default function Memories() {
       ? window.prompt('Why is this memory wrong? This reason is retained with its tombstone.', row.review_reason || '')
       : '';
     if (action === 'reject' && reason === null) return;
-    setBusy(row.id);
-    try {
-      await apiSend('POST', '/v1/console/memories/review', {
-        memory_id: row.id,
-        action,
-        reason: reason || undefined,
-      });
-      await load();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
+    await pending.run(row.id, async () => {
+      try {
+        await apiSend('POST', '/v1/console/memories/review', {
+          memory_id: row.id,
+          action,
+          reason: reason || undefined,
+        });
+        await load();
+      } catch (e) {
+        setError(String(e));
+      }
+    });
   }
 
   return (
@@ -72,7 +85,7 @@ export default function Memories() {
         This page requires the legacy memory review owner and its row IDs. Native memory uses the separate administration page. Rejecting creates durable negative
         memory, keeps the row out of recall, and refuses automatic re-extraction until a human restores it.
       </p>
-      <p><a href="/memory">Open native memory administration</a></p>
+      <p><Link to="/memory">Open native memory administration</Link></p>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14 }}>
         <label>Show{' '}
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -106,9 +119,9 @@ export default function Memories() {
               <td>{row.confidence.toFixed(2)}</td>
               <td>
                 {row.lifecycle === 'rejected' ? (
-                  <button disabled={busy === row.id} onClick={() => void decide(row, 'restore')}>Restore</button>
+                  <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'restore')}>Restore</button>
                 ) : row.lifecycle === 'active' || row.lifecycle === 'pending' ? (
-                  <button disabled={busy === row.id} onClick={() => void decide(row, 'reject')}>Reject</button>
+                  <button disabled={pending.isPending(row.id)} onClick={() => void decide(row, 'reject')}>Reject</button>
                 ) : null}
               </td>
             </tr>

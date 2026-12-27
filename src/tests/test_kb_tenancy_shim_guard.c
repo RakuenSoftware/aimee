@@ -8,7 +8,6 @@
 #include "team.h"
 #include "project.h"
 #include "membership.h"
-#include "admin_grant.h"
 #include "write_tier_grant.h"
 #include "oidc_jwks.h"
 #include "db_postgres.h"

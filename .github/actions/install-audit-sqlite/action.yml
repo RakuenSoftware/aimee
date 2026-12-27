@@ -3,9 +3,19 @@ description: Use the same verified SQLite runtime in native CI and application i
 runs:
   using: composite
   steps:
-    - shell: bash
+    - name: Cache built audit SQLite
+      id: sqlite-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ${{ runner.temp }}/audit-sqlite
+        key: audit-sqlite-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-audit-sqlite.sh') }}
+    - name: Build audit SQLite on cache miss
+      if: steps.sqlite-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: sh "$GITHUB_WORKSPACE/scripts/build-audit-sqlite.sh" "$RUNNER_TEMP/audit-sqlite"
+    - name: Install and verify audit SQLite
+      shell: bash
       run: |
-        sh "$GITHUB_WORKSPACE/scripts/build-audit-sqlite.sh" "$RUNNER_TEMP/audit-sqlite"
         sudo install -m 0755 "$RUNNER_TEMP/audit-sqlite/libsqlite3.so.0" /usr/local/lib/libsqlite3.so.0
         sudo ldconfig
         python3 -c 'import sqlite3; assert sqlite3.sqlite_version_info >= (3,51,3)'

@@ -16,10 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *dupstr(const char *s)
-{
-   return s ? strdup(s) : NULL;
-}
+#include "translation_util.h"
 
 static void add_cache_control(cJSON *el, const char *cc, const char *ttl)
 {
@@ -1115,12 +1112,6 @@ void aimee_anthropic_projection_report(const aimee_request_t *request,
 }
 
 /* --- parse: Anthropic response -> IR --- */
-static const char *ostr(const cJSON *o, const char *k)
-{
-   const cJSON *it = cJSON_GetObjectItemCaseSensitive((cJSON *)o, k);
-   return (it && cJSON_IsString(it)) ? it->valuestring : NULL;
-}
-
 int anthropic_backend_parse(const cJSON *resp, aimee_response_t *out, char *err, size_t errn)
 {
    if (out)

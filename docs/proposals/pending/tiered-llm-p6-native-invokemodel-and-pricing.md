@@ -8,7 +8,7 @@
 ## Current codebase state
 
 - **Bedrock Converse/ConverseStream is shipped:** `src/modules/translation/aimee_backend_bedrock.c` and `src/modules/translation/aimee_ir_stream.c` implement canonical IR ↔ Bedrock Converse request/response and ConverseStream delta translation (`src/tests/test_aimee_backend_bedrock.c`, `src/tests/test_aimee_converse_stream.c`).
-- **IAM policy generation exists:** `src/modules/aws/bedrock_policy.c` emits least-privilege `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` IAM actions (`src/tests/test_aws_auth.c`).
+- **IAM policy generation exists:** `src/modules/providers/aws/bedrock_policy.c` emits least-privilege `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` IAM actions (`src/tests/test_aws_auth.c`).
 - **Provider catalog & cost-based routing exist in Go:** `server-go/modules/providers/` (`catalog.go`, `metadata.go`, `metadata_download.go`, `metadata_seed.go`) owns provider/model metadata and operator pricing overrides, and `server-go/modules/routing/` (`docs/modules/routing.md`, policy v2) already treats unknown/incomplete catalog prices as unknown rather than free.
 - **Remaining gaps:**
   1. No native `InvokeModel` / `InvokeModelWithResponseStream` wire adapters exist in `src/modules/translation/` for Bedrock model families that require native `InvokeModel` payloads rather than Converse.

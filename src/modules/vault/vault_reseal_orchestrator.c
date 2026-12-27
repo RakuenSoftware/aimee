@@ -1,5 +1,6 @@
 #include "vault_reseal_orchestrator.h"
 
+#include "lib/protected_arena.h"
 #include "vault_crypto.h"
 #include "vault_kek_check.h"
 
@@ -8,10 +9,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__linux__)
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
 
 typedef struct
 {
@@ -47,46 +44,22 @@ static int budget_advance(vault_mutation_budget_t *budget, uint64_t *progress)
 
 static int arena_new(size_t need, protected_arena_t *a)
 {
-#if defined(__linux__) && defined(MADV_DONTDUMP) && defined(MADV_WIPEONFORK)
-   long ps = sysconf(_SC_PAGESIZE);
-   if (!a || ps <= 0 || need > SIZE_MAX - (size_t)ps)
+   if (!a)
       return -1;
-   a->n = (need + (size_t)ps - 1) / (size_t)ps * (size_t)ps;
-   a->p = mmap(NULL, a->n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if (a->p == MAP_FAILED)
+   a->p = aimee_protected_arena_alloc(need, &a->n);
+   if (!a->p)
    {
-      a->p = NULL;
-      a->n = 0;
-      return -1;
-   }
-   if (mlock(a->p, a->n) != 0 || madvise(a->p, a->n, MADV_DONTDUMP) != 0 ||
-       madvise(a->p, a->n, MADV_WIPEONFORK) != 0)
-   {
-      OPENSSL_cleanse(a->p, a->n);
-      (void)munlock(a->p, a->n);
-      (void)munmap(a->p, a->n);
-      a->p = NULL;
       a->n = 0;
       return -1;
    }
    return 0;
-#else
-   (void)need;
-   if (a)
-      memset(a, 0, sizeof(*a));
-   return -1;
-#endif
 }
 
 static void arena_free(protected_arena_t *a)
 {
    if (!a || !a->p)
       return;
-   OPENSSL_cleanse(a->p, a->n);
-#if defined(__linux__) && defined(MADV_DONTDUMP) && defined(MADV_WIPEONFORK)
-   (void)munlock(a->p, a->n);
-   (void)munmap(a->p, a->n);
-#endif
+   aimee_protected_arena_free(a->p, a->n);
    a->p = NULL;
    a->n = 0;
 }

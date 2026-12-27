@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"encoding/json"
-	"github.com/JBailes/aimee/server-go/modules/delegates"
-	"github.com/JBailes/aimee/server-go/modules/egress"
-	"github.com/JBailes/aimee/server-go/modules/sandbox"
+	"github.com/RakuenSoftware/aimee/server-go/modules/delegates"
+	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/sandbox"
 )
 
 func commandRunner(ctx context.Context, name string, args ...string) (string, error) {

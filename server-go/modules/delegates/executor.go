@@ -14,7 +14,8 @@ import (
 	"sync"
 	"time"
 
-	delegatecontract "github.com/JBailes/aimee/server-go/delegate"
+	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 )
 
 var errNoConfiguredAgents = errors.New("agent registry has no agents")
@@ -138,9 +139,13 @@ func (r *RegistryExecutor) load() (agentRegistry, error) {
 	if err != nil {
 		return agentRegistry{}, fmt.Errorf("stat agent registry: %w", err)
 	}
-	body, err := io.ReadAll(file)
+	const maxAgentRegistryBytes = 16 << 20
+	body, err := io.ReadAll(io.LimitReader(file, maxAgentRegistryBytes+1))
 	if err != nil {
 		return agentRegistry{}, fmt.Errorf("read agent registry: %w", err)
+	}
+	if len(body) > maxAgentRegistryBytes {
+		return agentRegistry{}, fmt.Errorf("agent registry exceeds %d bytes", maxAgentRegistryBytes)
 	}
 	// Bind the cache to the selected owner and actual file bytes. Atomic owner
 	// writes and in-place rewrites can preserve timestamps and file sizes.
@@ -460,21 +465,5 @@ func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract
 
 // cancelledContext bridges the bus runtime cancellation bit into host calls.
 func cancelledContext(invocationCancelled func() bool) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		ticker := time.NewTicker(50 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if invocationCancelled() {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	return ctx, cancel
+	return busclient.InvocationContext(context.Background(), 0, 50*time.Millisecond, invocationCancelled)
 }

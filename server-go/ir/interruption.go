@@ -38,9 +38,48 @@ type ToolInterruption struct {
 const ToolInterruptionDomain = "native-interruption"
 const ToolInterruptionText = "The host lost this tool's completion result. Its effects are unknown; interruption does not prove that it failed or was cancelled. Do not repeat an effect without explicit user authorization."
 
+func isLowerHex(v string, n int) bool {
+	if len(v) != n {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func ValidToolInterruption(raw []byte) bool {
-	var r ToolInterruption
-	if len(raw) > 8192 || !Decode(raw, &r) || r.Version != 1 || r.Outcome != "unknown" || r.Retry != "explicit_permission_required" {
+	if len(raw) > 8192 {
+		return false
+	}
+	var wire struct {
+		Version  int `json:"version"`
+		Source   struct {
+			Session    string `json:"session_id"`
+			Turn       string `json:"turn_id"`
+			Sequence   string `json:"sequence"`
+			EventID    string `json:"event_id"`
+			Actor      string `json:"actor"`
+			MessageID  string `json:"message_id"`
+			BlockIndex *int   `json:"block_index"`
+			ToolID     string `json:"tool_id"`
+			Name       string `json:"name"`
+		} `json:"source"`
+		Owner struct {
+			OperatorCancel *string `json:"operator_cancel_event_id"`
+			Owner          *string `json:"owner_id"`
+			Binding        *string `json:"binding_sha256"`
+			Epoch          *string `json:"epoch"`
+			Containment    *string `json:"containment_sha256"`
+		} `json:"owner"`
+		Terminal string `json:"terminal_sequence"`
+		Outcome  string `json:"outcome"`
+		Retry    string `json:"retry"`
+	}
+	if !Decode(raw, &wire) || wire.Version != 1 || wire.Outcome != "unknown" || wire.Retry != "explicit_permission_required" || wire.Source.BlockIndex == nil {
 		return false
 	}
 	positive := func(v string) bool {
@@ -48,23 +87,17 @@ func ValidToolInterruption(raw []byte) bool {
 		return e == nil && n > 0 && strconv.FormatUint(n, 10) == v
 	}
 	text := func(v string, max int) bool { return v != "" && len(v) <= max && !strings.ContainsRune(v, 0) }
-	hex := func(v string, n int) bool { return len(v) == n && strings.Trim(v, "0123456789abcdef") == "" }
-	var fields struct {
-		Source map[string]json.RawMessage `json:"source"`
-		Owner  map[string]json.RawMessage `json:"owner"`
-	}
-	var index *int
-	if json.Unmarshal(raw, &fields) != nil || !Decode(fields.Source["block_index"], &index) || index == nil {
-		return false
-	}
-	s := r.Source
+	s := wire.Source
+	o := wire.Owner
 	actorLimit := 128
-	ownerValid := len(fields.Owner) == 4 && r.Owner.OperatorCancel == "" && hex(r.Owner.Owner, 32) && hex(r.Owner.Binding, 64) && hex(r.Owner.Containment, 64) && (r.Owner.Epoch == "0" || hex(r.Owner.Epoch, 32))
-	if len(fields.Owner) == 1 && r.Owner.OperatorCancel == "operator-cancel:"+s.Turn {
+	ownerValid := false
+	if o.OperatorCancel == nil && o.Owner != nil && o.Binding != nil && o.Epoch != nil && o.Containment != nil {
+		ownerValid = isLowerHex(*o.Owner, 32) && isLowerHex(*o.Binding, 64) && isLowerHex(*o.Containment, 64) && (*o.Epoch == "0" || isLowerHex(*o.Epoch, 32))
+	} else if o.OperatorCancel != nil && o.Owner == nil && o.Binding == nil && o.Epoch == nil && o.Containment == nil && *o.OperatorCancel == "operator-cancel:"+s.Turn {
 		ownerValid = true
 		actorLimit = 159
 	}
-	return positive(s.Sequence) && positive(r.Terminal) && text(s.Session, 128) && text(s.Turn, 128) && text(s.EventID, 1024) && text(s.Actor, actorLimit) && text(s.MessageID, 1024) && s.BlockIndex >= 0 && s.BlockIndex < 4096 && text(s.ToolID, 1024) && text(s.Name, 1024) && ownerValid
+	return positive(s.Sequence) && positive(wire.Terminal) && text(s.Session, 128) && text(s.Turn, 128) && text(s.EventID, 1024) && text(s.Actor, actorLimit) && text(s.MessageID, 1024) && *s.BlockIndex >= 0 && *s.BlockIndex < 4096 && text(s.ToolID, 1024) && text(s.Name, 1024) && ownerValid
 }
 
 // InterruptionMessage is a model-facing report that a result is unavailable,
@@ -93,11 +126,22 @@ type NativeExecutionOwner struct {
 }
 
 func ValidNativeExecutionOwner(raw []byte) bool {
-	var owner NativeExecutionOwner
-	var fields map[string]json.RawMessage
-	if len(raw) > 2048 || !Decode(raw, &owner) || !Decode(raw, &fields) || len(fields) != 6 || owner.OperatorCancel != "" || owner.Version != 1 || (owner.Harness != "codex" && owner.Harness != "claude") {
+	if len(raw) > 2048 {
 		return false
 	}
-	hex := func(v string, n int) bool { return len(v) == n && strings.Trim(v, "0123456789abcdef") == "" }
-	return hex(owner.Owner, 32) && hex(owner.Binding, 64) && hex(owner.Containment, 64) && (owner.Epoch == "0" || hex(owner.Epoch, 32))
+	var wire struct {
+		Version        *int    `json:"version"`
+		Harness        *string `json:"harness"`
+		OperatorCancel *string `json:"operator_cancel_event_id"`
+		Owner          *string `json:"owner_id"`
+		Binding        *string `json:"binding_sha256"`
+		Epoch          *string `json:"epoch"`
+		Containment    *string `json:"containment_sha256"`
+	}
+	if !Decode(raw, &wire) || wire.OperatorCancel != nil || wire.Version == nil || *wire.Version != 1 ||
+		wire.Harness == nil || (*wire.Harness != "codex" && *wire.Harness != "claude") ||
+		wire.Owner == nil || wire.Binding == nil || wire.Epoch == nil || wire.Containment == nil {
+		return false
+	}
+	return isLowerHex(*wire.Owner, 32) && isLowerHex(*wire.Binding, 64) && isLowerHex(*wire.Containment, 64) && (*wire.Epoch == "0" || isLowerHex(*wire.Epoch, 32))
 }

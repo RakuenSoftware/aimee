@@ -1,8 +1,10 @@
 # Event bus
 
-> The transport described here is the **ouroboros ring**, which now has its own repository and
-> contract ([RakuenSoftware/ouroboros-ring](https://github.com/RakuenSoftware/ouroboros-ring)). This
-> page describes what aimee carries on it and how aimee hosts it.
+> The transport described here is the **ouroboros ring** (`v0.16.1` in Aimee 1.3.0, pinned in
+> `dependencies/ouroboros-ring.json`), which lives in its own repository
+> ([RakuenSoftware/ouroboros-ring](https://github.com/RakuenSoftware/ouroboros-ring)). Platform,
+> codec, connection, and Go network guards consume that package directly. This page describes what
+> aimee carries on it and how aimee hosts it.
 
 The event bus is the new spine inside `aimee-server` and `aimee-kb`. It replaces scattered
 in-process side channels with one typed, ordered, bounded transport.
@@ -216,12 +218,14 @@ without being delivered to a handler.
 The host tap writes capture files in the ring's frozen capture format (D10), CRC-checked and
 length-framed, under `AIMEE_CAPTURE_DIR` when set, or
 the aimee config directory otherwise. A record contains the original frame and materialized payload.
-Retention keeps the newest 16 capture sessions and prunes older files when a new capture starts.
+Retention keeps the newest 16 capture sessions, bounds capture file size with
+`AIMEE_CAPTURE_MAX_BYTES`, and prunes older files when a new capture starts.
 
 Replay is observational: it presents the exact accepted stream to an inspector. It does not execute
 tools or drive a module again.
 
-The durable WORM audit ledger remains the security record. Capture is the ordered diagnostic and
+The durable WORM audit ledger remains the security record and rotates online into a sealed archive
+prefix so the live ledger stays bounded. Capture is the ordered diagnostic and
 replay layer above it; it may be disabled, abandoned after an I/O or allocation failure, or pruned.
 Each transition to `no_home`, `open_failed`, `write_failed`, or `sink_broken` writes a durable
 `bus.capture.gap` row naming the capture session and last flushed sequence. Each pruned session writes

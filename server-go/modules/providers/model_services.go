@@ -16,7 +16,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/providers/vaultresource"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
+	"github.com/RakuenSoftware/aimee/server-go/modules/providers/vaultresource"
 )
 
 // A model service belongs to its local composition, whether Server or KB. Its
@@ -120,23 +121,7 @@ func ensureModelIdentity(ctx context.Context, store modelVault, root, profile, h
 		if err = os.MkdirAll(leafDir, 0700); err != nil {
 			return err
 		}
-		file, err := os.CreateTemp(leafDir, ".identity-")
-		if err != nil {
-			return err
-		}
-		_, err = file.WriteString(data)
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err == nil {
-			err = os.Rename(file.Name(), filepath.Join(dir, name))
-		}
-		os.Remove(file.Name())
-		if err != nil {
+		if err = fsx.WriteFileAtomic(filepath.Join(dir, name), []byte(data), 0, ".identity-*", false); err != nil {
 			return err
 		}
 	}

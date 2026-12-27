@@ -51,16 +51,26 @@ func newJWKSCache(url string) *jwksCache {
 // JWKS endpoint is unreachable; past maxStale it hard-fails.
 func (j *jwksCache) key(kid string) (*rsa.PublicKey, error) {
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	if k, ok := j.keys[kid]; ok && time.Since(j.fetched) < j.ttl {
+		j.mu.Unlock()
 		return k, nil
 	}
-	if err := j.refresh(); err != nil {
+	client := j.client
+	rawURL := j.url
+	j.mu.Unlock()
+
+	next, err := fetchJWKSKeys(rawURL, client)
+
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if err != nil {
 		if k, ok := j.keys[kid]; ok && time.Since(j.fetched) < j.maxStale {
 			return k, nil
 		}
 		return nil, err
 	}
+	j.keys = next
+	j.fetched = time.Now()
 	k, ok := j.keys[kid]
 	if !ok {
 		return nil, fmt.Errorf("no JWKS key for kid %q", kid)
@@ -68,25 +78,27 @@ func (j *jwksCache) key(kid string) (*rsa.PublicKey, error) {
 	return k, nil
 }
 
-func (j *jwksCache) refresh() error {
-	u, err := url.Parse(j.url)
+func fetchJWKSKeys(rawURL string, client *http.Client) (map[string]*rsa.PublicKey, error) {
+	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Hostname() == "" {
-		return errors.New("jwks url must be an absolute https URL")
+		return nil, errors.New("jwks url must be an absolute https URL")
 	}
-	client := j.client
 	if client == nil {
 		client, err = hardenedJWKSClient(u)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if tr, ok := client.Transport.(*http.Transport); ok {
+			defer tr.CloseIdleConnections()
 		}
 	}
-	resp, err := client.Get(j.url)
+	resp, err := client.Get(rawURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("jwks fetch: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("jwks fetch: status %d", resp.StatusCode)
 	}
 	var doc struct {
 		Keys []struct {
@@ -97,7 +109,7 @@ func (j *jwksCache) refresh() error {
 		} `json:"keys"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
-		return err
+		return nil, err
 	}
 	next := map[string]*rsa.PublicKey{}
 	for _, k := range doc.Keys {
@@ -111,11 +123,9 @@ func (j *jwksCache) refresh() error {
 		next[k.Kid] = pk
 	}
 	if len(next) == 0 {
-		return errors.New("jwks: no usable RSA keys")
+		return nil, errors.New("jwks: no usable RSA keys")
 	}
-	j.keys = next
-	j.fetched = time.Now()
-	return nil
+	return next, nil
 }
 
 func jwksAddressAllowed(ip netip.Addr) bool {

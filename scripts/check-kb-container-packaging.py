@@ -369,10 +369,10 @@ def check(root: Path) -> list[str]:
         failures += ['.dockerignore missing ' + e for e in sorted(REQUIRED_DOCKERIGNORE_ENTRIES - entries)]
         hidden = {e.lstrip('/') for e in entries if not e.startswith('!')}
         failures += ['.dockerignore hides required build input ' + e for e in sorted(FORBIDDEN_DOCKERIGNORE_ENTRIES & hidden)]
-        defaults = parse(read(root / 'deploy/container/aimee-server-remote-writes.yaml'))
+        defaults = parse(read(root / 'deploy/container/aimee-server.yaml'))
         if defaults.get('aimee', {}).get('api', {}).get('remote_writes') != 'off':
             failures.append('Server default remote_writes must remain off')
-        tls = read(root / 'src/server/server_tls.c')
+        tls = read(root / 'src/server/auth/server_tls.c')
         if not all(marker in tls for marker in ('"%s/tls/server.crt"', 'config_default_dir()', 'pki_ensure_self_signed_server_cert')):
             failures.append('Server TLS identity must remain rooted in its own home')
     except (OSError, ValueError, yaml.YAMLError, TypeError, KeyError) as exc:

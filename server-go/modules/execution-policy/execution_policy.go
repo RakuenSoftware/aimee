@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -351,9 +352,7 @@ func newHandler(load policyLoader) ring.ModuleHandler {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		var req request
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.DisallowUnknownFields()
-		if err := decodeSingle(decoder, &req); err != nil || req.Tool == "" || len(req.Arguments) == 0 {
+		if err := jsonx.DecodeStrict(body, &req); err != nil || req.Tool == "" || len(req.Arguments) == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		policy, err := load()

@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,38 +73,24 @@ func keyCommand(ctx context.Context, key *secret, args ...string) error {
 	}
 	return nil
 }
-func syncDirectory(path string) error {
+func readManifestFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer f.Close()
-	return f.Sync()
+	data, err := io.ReadAll(io.LimitReader(f, 1025))
+	if err != nil || len(data) > 1024 {
+		return nil, errors.New("postgres storage: manifest exceeds maximum size")
+	}
+	return data, nil
 }
 func (v *Volume) save() error {
 	data, err := json.Marshal(v.state)
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(v.Root, ".manifest-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err = os.Rename(f.Name(), filepath.Join(v.Root, "volume.json")); err != nil {
-		return err
-	}
-	return syncDirectory(v.Root)
+	return fsx.WriteFileAtomic(filepath.Join(v.Root, "volume.json"), data, 0o600, ".manifest-*", true)
 }
 func regularPrivate(path string) error {
 	st, err := os.Lstat(path)
@@ -165,13 +153,11 @@ func (v *Volume) Prepare() error {
 	} else if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) > 1024 {
+	data, err := readManifestFile(path)
+	if err != nil {
 		return errors.New("postgres storage: invalid volume manifest")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&v.state) != nil || decoder.Decode(new(any)) != io.EOF || v.state.Version != 1 || !validVolumeID(v.state.UUID) ||
+	if jsonx.DecodeStrict(data, &v.state) != nil || v.state.Version != 1 || !validVolumeID(v.state.UUID) ||
 		(v.state.Phase != "allocated" && v.state.Phase != "filesystem") || v.state.Bytes < 256<<20 || v.state.Bytes > 16<<40 {
 		return errors.New("postgres storage: invalid volume manifest")
 	}
@@ -204,7 +190,7 @@ func (v *Volume) unlock(ctx context.Context, key *secret) error {
 		if closeErr != nil {
 			return closeErr
 		}
-		if err = syncDirectory(v.Root); err != nil {
+		if err = fsx.SyncDir(v.Root); err != nil {
 			return err
 		}
 		if err := keyCommand(ctx, key, "luksFormat", "--batch-mode", "--type", "luks2", "--uuid", v.state.UUID,
@@ -444,10 +430,12 @@ func runDatabase(ctx context.Context, command []string, started func()) error {
 		return err
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		stopTimer := time.NewTimer(45 * time.Second)
+		defer stopTimer.Stop()
 		select {
 		case <-done:
 			return nil
-		case <-time.After(45 * time.Second):
+		case <-stopTimer.C:
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			<-done
 			return errors.New("postgres storage: database forced to stop")

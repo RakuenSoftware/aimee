@@ -1,6 +1,5 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './app.css';
-import type { ErrorInfo, ReactNode } from 'react';
 import { Routes, Route, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Toast, ThemeToggle } from '@rakuensoftware/smoothgui';
 import Chat from './pages/Chat';
@@ -23,6 +22,7 @@ import TabTutorial from './components/TabTutorial';
 import SetupChip from './components/SetupChip';
 import HealthBanner from './components/HealthBanner';
 import SetupWizard from './components/SetupWizard';
+import ErrorBoundary from './components/PageErrorBoundary';
 // Silent-by-default error boundary for optional chrome (setup chip, tab
 // tutorial, setup wizard): renders NOTHING on error so a broken overlay is
 // dropped instead of unmounting the shell. Shared smoothgui ErrorBoundary,
@@ -30,6 +30,7 @@ import SetupWizard from './components/SetupWizard';
 import { ErrorBoundary as SilentBoundary } from '@rakuensoftware/smoothgui';
 import { OPEN_WIZARD_EVENT } from './setup/setupState';
 import { NAV_ITEMS, embeddedNavItems } from './nav';
+import { getCsrf } from './api/client';
 
 interface DeploymentProfile {
   profile: 'full' | 'embedded';
@@ -39,54 +40,11 @@ interface DeploymentProfile {
   disabled_features: string[];
   upstream_mode: 'standalone' | 'full_fat';
   upstream_url: string;
+  auth_mode?: 'pam' | 'oidc' | 'trusted_proxy';
+  trusted_proxy?: boolean;
 }
 
-// A render error in any page used to throw past the root and unmount the whole
-// app, leaving a blank screen (the AppShell, nav, and other pages vanished too).
-// This boundary contains the failure to the page being rendered so the shell and
-// other routes keep working, and surfaces the error instead of a blank page.
-class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null };
-
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-
-  componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Page render error', error, info);
-  }
-
-  render() {
-    if (this.state.error) {
-      return (
-        <div style={{ padding: '24px', fontFamily: 'var(--sg-font-sans)', color: 'var(--sg-text-muted)' }}>
-          <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--sg-danger-dark)', marginBottom: '8px' }}>
-            This page hit an error and couldn’t render.
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--sg-text-faint)', marginBottom: '12px' }}>
-            Other pages still work — use the navigation to switch. Details below.
-          </div>
-          <pre style={{
-            fontSize: '12px', color: 'var(--sg-danger)', background: 'var(--sg-danger-bg)', border: '1px solid var(--sg-danger-bg)',
-            borderRadius: '6px', padding: '10px', overflow: 'auto', whiteSpace: 'pre-wrap',
-          }}>
-            {this.state.error.message}
-          </pre>
-          <button
-            onClick={() => this.setState({ error: null })}
-            style={{
-              marginTop: '12px', padding: '6px 14px', background: 'var(--sg-surface)', color: 'var(--sg-text-secondary)',
-              border: '1px solid var(--sg-border-medium)', borderRadius: '4px', cursor: 'pointer', fontSize: '13px',
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
+// Page-level ErrorBoundary lives in ./components/PageErrorBoundary.tsx.
 
 /* Top bar: one tab per session. A session bundles a chat + the project it runs
  * in; every tool operates on the active session's project. */
@@ -99,13 +57,17 @@ function SessionTabBar() {
   useEffect(() => { if (editing) editRef.current?.focus(); }, [editing]);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, overflowX: 'auto' }}>
+    <div role="tablist" aria-label="Chat sessions" style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, overflowX: 'auto' }}>
       {sessions.map(s => {
         const isActive = s.id === activeId;
         return (
           <div
             key={s.id}
+            role="tab"
+            aria-selected={isActive}
+            tabIndex={0}
             onClick={() => { selectSession(s.id); navigate('/chat'); }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectSession(s.id); navigate('/chat'); } }}
             onDoubleClick={() => setEditing(s.id)}
             title={s.projectName ? `${s.name} · ${s.projectName}` : s.name}
             style={{
@@ -132,17 +94,21 @@ function SessionTabBar() {
                 {s.name}{s.projectName ? <span style={{ color: 'var(--sg-text-secondary)', marginLeft: 5 }}>· {s.projectName}</span> : null}
               </span>
             )}
-            <span
+            <button
+              type="button"
+              aria-label={`Close ${s.name}`}
               onClick={e => { e.stopPropagation(); closeSession(s.id); }}
               title="Close session"
-              style={{ color: 'var(--sg-text-secondary)', fontSize: 14, lineHeight: 1, padding: '0 2px' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--sg-text-secondary)', fontSize: 14, lineHeight: 1, padding: '0 2px' }}
               onMouseOver={e => (e.currentTarget.style.color = 'var(--sg-danger)')}
               onMouseOut={e => (e.currentTarget.style.color = 'var(--sg-text-secondary)')}
-            >×</span>
+            >×</button>
           </div>
         );
       })}
       <button
+        type="button"
+        aria-label="New session"
         onClick={() => { addSession(); navigate('/chat'); }}
         title="New session"
         style={{ background: 'transparent', color: 'var(--sg-primary)', border: '1px dashed var(--sg-dark-surface-alt)', borderRadius: 6, cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '3px 9px' }}
@@ -164,7 +130,7 @@ function LogoutButton({ basePath = '' }: { basePath?: string }) {
     localStorage.removeItem('aimee_proposal_draft');
     fetch('/logout', {
       method: 'POST',
-      headers: { 'X-CSRF-Token': window._csrf || '' },
+      headers: { 'X-CSRF-Token': getCsrf() },
     }).finally(() => {
       window.location.href = `${basePath}/login`;
     });
@@ -186,6 +152,7 @@ function LogoutButton({ basePath = '' }: { basePath?: string }) {
 export default function App({ basePath = '' }: { basePath?: string }) {
   const [ready, setReady] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<string>('');
   const [deployment, setDeployment] = useState<DeploymentProfile>({
     profile: 'full',
     embedded: false,
@@ -194,6 +161,8 @@ export default function App({ basePath = '' }: { basePath?: string }) {
     disabled_features: [],
     upstream_mode: 'standalone',
     upstream_url: '',
+    auth_mode: 'pam',
+    trusted_proxy: false,
   });
   const location = useLocation();
   const inHostFrame = (() => {
@@ -225,11 +194,17 @@ export default function App({ basePath = '' }: { basePath?: string }) {
       fetch('/api/deployment/profile')
         .then(r => (r.ok ? r.json() : null))
         .catch(() => null),
+      fetch('/api/auth/me')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([sessionData, profileData]: [{ csrf?: string } | null, DeploymentProfile | null]) => {
+      .then(([sessionData, profileData, meData]: [{ csrf?: string } | null, DeploymentProfile | null, { username?: string } | null]) => {
         if (sessionData?.csrf) window._csrf = sessionData.csrf;
         if (profileData && (profileData.profile === 'embedded' || profileData.profile === 'full')) {
           setDeployment(profileData);
+        }
+        if (meData?.username) {
+          setCurrentUser(meData.username);
         }
         setReady(true);
       })
@@ -239,6 +214,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }, [basePath]);
 
   const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
+  const isTrustedProxy = deployment.trusted_proxy === true || deployment.auth_mode === 'trusted_proxy';
   const navItems = isEmbedded ? embeddedNavItems() : NAV_ITEMS;
   const hideOuterHeader = isEmbedded && inHostFrame;
 
@@ -251,7 +227,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }
 
   return (
-    <SessionProvider>
+    <SessionProvider initialUsername={currentUser || undefined}>
       <div className="aimee-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
         {/* Top bar: brand + session tabs + logout. Runtime options live on the
             Settings page and the tabs that own them — there is no gear menu. */}
@@ -272,7 +248,15 @@ export default function App({ basePath = '' }: { basePath?: string }) {
                 choice and persists it (smoothgui owns that logic and the storage
                 key the pre-paint script in index.html reads). */}
             <SilentBoundary><ThemeToggle /></SilentBoundary>
-            <LogoutButton basePath={basePath} />
+            {isTrustedProxy ? (
+              currentUser ? (
+                <span style={{ color: 'var(--sg-text-secondary)', fontSize: '12px' }} title="Authenticated via host reverse proxy">
+                  {currentUser}
+                </span>
+              ) : null
+            ) : (
+              <LogoutButton basePath={basePath} />
+            )}
           </header>
         )}
         <SilentBoundary><HealthBanner /></SilentBoundary>
@@ -348,7 +332,9 @@ export default function App({ basePath = '' }: { basePath?: string }) {
           </main>
         </div>
       </div>
-      <SilentBoundary><SetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} /></SilentBoundary>
+      {wizardOpen && (
+        <SilentBoundary><SetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} /></SilentBoundary>
+      )}
       <Toast />
     </SessionProvider>
   );

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
 
@@ -171,28 +172,7 @@ func writeMarkerFile(path string, data []byte) error {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".setup-account-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return fsx.WriteFileAtomic(path, data, 0o644, ".setup-account-*", false)
 }
 
 // writeReplacementMarker commits only non-secret account state. The password is
@@ -305,20 +285,7 @@ func (s *server) setupDismissalScope(bootstrapUsername string) string {
 	if err := os.MkdirAll(s.setupAccountDir(), 0o755); err != nil {
 		return ""
 	}
-	tmp, err := os.CreateTemp(s.setupAccountDir(), ".setup-dismissal-*")
-	if err != nil {
-		return ""
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write([]byte(hex.EncodeToString(nonce[:])))
-	if writeErr == nil {
-		writeErr = tmp.Sync()
-	}
-	closeErr := tmp.Close()
-	if writeErr != nil || closeErr != nil {
-		return ""
-	}
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+	if _, err := fsx.WriteFileExclusive(path, []byte(hex.EncodeToString(nonce[:])), 0o600, ".setup-dismissal-*", false); err != nil {
 		return ""
 	}
 	return read()
@@ -330,8 +297,15 @@ func (s *server) setupDismissalScope(bootstrapUsername string) string {
 func (s *server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == http.MethodGet {
-		// Under OIDC there is no local account to replace, so the wizard must not
-		// show the step at all rather than offering an action POST would refuse.
+		// Under trusted proxy or OIDC auth there is no local account to replace,
+		// so the wizard must not show the step at all rather than offering an
+		// action POST would refuse.
+		if s.trustedProxy != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"complete": true, "required": false, "managed_by": authModeTrustedProxy,
+			})
+			return
+		}
 		if s.authMode.oidc(r.Context()) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"complete": true, "required": false, "managed_by": authModeOIDC,
@@ -381,7 +355,7 @@ func (s *server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 		Password             string `json:"password"`
 		PasswordConfirmation string `json:"password_confirmation"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -494,7 +468,7 @@ func (s *server) retireBootstrapLogin(w http.ResponseWriter, r *http.Request, bo
 		// side effect of some other intent.
 		RetireBootstrap bool `json:"retire_bootstrap"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeBoundedJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

@@ -1,28 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { Button, InlineStatus } from "@rakuensoftware/smoothgui";
-import { providerRequest } from "./api";
+import { useOAuthFlow, type OAuthVendor } from "./useOAuthFlow";
 
-export type OAuthVendor = "claude" | "codex" | "gemini";
-
-interface OAuthStartResponse {
-  url: string;
-  code?: string;
-  session: string;
-  needs_code_back?: boolean;
-}
-
-interface OAuthPollResponse {
-  state?: string;
-  agent?: string;
-  error?: string;
-}
-
-interface OAuthSessionState {
-  session: string;
-  url: string;
-  code: string;
-  needsCodeBack: boolean;
-}
+export type { OAuthVendor };
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -49,124 +29,29 @@ export default function OAuthFlow({
   onAuthenticated,
   onBusyChange,
 }: OAuthFlowProps) {
-  const [oauth, setOauth] = useState<OAuthSessionState | null>(null);
-  const [codeBack, setCodeBack] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [polling, setPolling] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
-  const [error, setError] = useState("");
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const {
+    oauth,
+    codeBack,
+    setCodeBack,
+    busy,
+    polling,
+    signedIn,
+    error,
+    start,
+    submitCode,
+    reset,
+  } = useOAuthFlow({
+    onAuthenticated: (agent) => onAuthenticated(agent),
+  });
 
   // Reset transient OAuth session if the operator switches to another vendor.
   useEffect(() => {
-    setOauth(null);
-    setCodeBack("");
-    setBusy(false);
-    setPolling(false);
-    setSignedIn(false);
-    setError("");
-  }, [vendor]);
+    reset();
+  }, [vendor, reset]);
 
   useEffect(() => {
     onBusyChange?.(busy || polling);
   }, [busy, polling, onBusyChange]);
-
-  const pollOnce = useCallback(
-    async (session: string): Promise<"pending" | "authenticated" | "failed"> => {
-      try {
-        const r = await providerRequest<OAuthPollResponse>("/api/models/oauth/poll", {
-          vendor,
-          session,
-        });
-        if (r.state === "authenticated") {
-          setSignedIn(true);
-          await onAuthenticated(r.agent || vendor);
-          return "authenticated";
-        }
-        if (r.state === "failed") {
-          setError(r.error || "Sign-in failed or timed out.");
-          return "failed";
-        }
-        return "pending";
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not check sign-in status.");
-        return "failed";
-      }
-    },
-    [vendor, onAuthenticated],
-  );
-
-  const runPoll = useCallback(
-    async (session: string) => {
-      setPolling(true);
-      for (let i = 0; i < 120 && alive.current; i++) {
-        const state = await pollOnce(session);
-        if (!alive.current) return;
-        if (state === "authenticated" || state === "failed") {
-          setPolling(false);
-          return;
-        }
-        await new Promise((res) => setTimeout(res, 3000));
-      }
-      if (alive.current) {
-        setPolling(false);
-        setError("Timed out waiting for sign-in.");
-      }
-    },
-    [pollOnce],
-  );
-
-  const start = async () => {
-    setBusy(true);
-    setError("");
-    setSignedIn(false);
-    try {
-      const r = await providerRequest<OAuthStartResponse>("/api/models/oauth/start", { vendor });
-      const st: OAuthSessionState = {
-        session: r.session,
-        url: r.url,
-        code: r.code || "",
-        needsCodeBack: !!r.needs_code_back,
-      };
-      setOauth(st);
-      setBusy(false);
-      if (!st.needsCodeBack) {
-        void runPoll(st.session);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start sign-in.");
-      setBusy(false);
-    }
-  };
-
-  const submitCode = async () => {
-    if (!oauth) return;
-    if (!codeBack.trim()) {
-      setError("Paste the authorization code shown after signing in.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      await providerRequest("/api/models/oauth/code", {
-        vendor,
-        session: oauth.session,
-        code: codeBack.trim(),
-      });
-      setBusy(false);
-      void runPoll(oauth.session);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit authorization code.");
-      setBusy(false);
-    }
-  };
 
   if (signedIn) {
     return (
@@ -189,7 +74,7 @@ export default function OAuthFlow({
               type="button"
               variant="primary"
               disabled={disabled || busy || polling}
-              onClick={() => void start()}
+              onClick={() => void start(vendor)}
             >
               {busy
                 ? "Starting sign-in…"
@@ -242,7 +127,7 @@ export default function OAuthFlow({
                   type="button"
                   variant="primary"
                   disabled={disabled || busy || !codeBack.trim()}
-                  onClick={() => void submitCode()}
+                  onClick={() => void submitCode(vendor)}
                 >
                   {busy ? "Submitting…" : "Submit code"}
                 </Button>

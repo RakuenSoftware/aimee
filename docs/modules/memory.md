@@ -52,8 +52,11 @@ The one-shot `aimee-memory-init` service in `compose.yaml` runs `aimee-memory-pr
   installation under `/opt/aims-memory/<role>` in the `aimee-memory` volume, and creates the
   writable subtree `private-memory/<role>` in the home volume;
 - later boots: it verifies the installation and changes nothing;
-- after an image update, or when the requested accounts or embedding provider change: it prepares
-  the installation again under the same identity and keeps the owner key and the stored memory.
+- after an image update, or when the requested accounts, embedding provider, or synthesis model
+  (`AIMEE_MEMORY_TYPED_FACTS`, `SYNTHESIS_MODEL`, `SYNTHESIS_ENDPOINT`) change: it prepares the
+  installation again under the same identity and keeps the owner key and the stored memory.
+  Swapping synthesis models works on a plain `docker compose up -d` restart without triggering
+  cascade retraction of historical extracted facts.
   Adding a browser login also keeps the runtime account's existing typed-fact processing identity.
   An image update is refused while the application is running; a changed account list, shared
   scope or embedder found while it runs keeps the current installation until the next start.
@@ -152,11 +155,18 @@ profile of `tests/e2e/memory-placement-e2e.py`, and a failed request never switc
 ## Operational diagnostics
 
 `GET /v1/ready` names the failed boundary: `missing_module: memory` means no implementation is
-attached. Provisioning prints `[memory-provision]` lines saying whether the installation was
-created, verified or updated, and a refusal says what to do. The supervisor log shows
-`memory capability unavailable` each time it restarts the unavailable adapter.
-`server-go/cmd/aimee-memory-bus-probe` exercises the generic bus contract against an attached
-implementation.
+attached. When the memory module is offline at runtime, requests degrade cleanly and the browser
+dashboard surfaces a memory-offline alert. Provisioning prints `[memory-provision]` lines saying
+whether the installation was created, verified or updated, and a refusal says what to do. The
+supervisor log shows `memory capability unavailable` each time it restarts the unavailable
+adapter. `server-go/cmd/aimee-memory-bus-probe` exercises the generic bus contract against an
+attached implementation.
+
+In 1.3.0 (`aims-db@879e90c`), the vendored `linux-amd64` bundle provides TB-scale storage, compact
+v2 posting lists, concurrent read locks, typed-fact projection, WAND top-K scoring, whole-session
+chatlog synthesis (raw per-turn episode dumping off by default), project-scoped recall isolation
+on `/v1/memory/recall` and `/v1/native/primitive`, a **16 KiB** default ingress budget with a
+**5000 ms** non-receipt deadline, and unbounded fixpoint drain with 8 MiB system-commit splitting.
 
 ## Compatibility
 

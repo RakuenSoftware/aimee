@@ -1,24 +1,11 @@
 /* vault_crypto.c: vault AAD builders + envelope primitives forwarded to ouroboros-connection. */
 #include "vault_crypto.h"
+#include "wire_endian.h"
 
 #include <ouroboros/connection/envelope.h>
 
 #include <stdio.h>
 #include <string.h>
-
-static void put_u32be(uint8_t *out, uint32_t value)
-{
-   out[0] = (uint8_t)(value >> 24);
-   out[1] = (uint8_t)(value >> 16);
-   out[2] = (uint8_t)(value >> 8);
-   out[3] = (uint8_t)value;
-}
-
-static void put_u64be(uint8_t *out, uint64_t value)
-{
-   for (unsigned i = 0; i < 8; i++)
-      out[i] = (uint8_t)(value >> (56 - 8 * i));
-}
 
 int vault_aad_build_v2(const char *principal, const char *agent, const char *cred, int64_t version,
                        uint8_t *out, size_t cap, size_t *out_len)
@@ -36,19 +23,19 @@ int vault_aad_build_v2(const char *principal, const char *agent, const char *cre
    memcpy(out + off, domain, sizeof(domain));
    off += sizeof(domain);
    out[off++] = 2;
-   put_u32be(out + off, (uint32_t)pn);
+   aimee_put_u32be(out + off, (uint32_t)pn);
    off += 4;
    memcpy(out + off, principal, pn);
    off += pn;
-   put_u32be(out + off, (uint32_t)an);
+   aimee_put_u32be(out + off, (uint32_t)an);
    off += 4;
    memcpy(out + off, agent, an);
    off += an;
-   put_u32be(out + off, (uint32_t)cn);
+   aimee_put_u32be(out + off, (uint32_t)cn);
    off += 4;
    memcpy(out + off, cred, cn);
    off += cn;
-   put_u64be(out + off, (uint64_t)version);
+   aimee_put_u64be(out + off, (uint64_t)version);
    off += 8;
    *out_len = off;
    return 0;

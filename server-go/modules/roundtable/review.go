@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/roundtable/panel"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -79,9 +81,11 @@ func NewReviewHandler(reviewer Reviewer) ring.ModuleHandler {
 		if invocation.Cancelled() {
 			return nil, ring.ModuleStatusCancelled
 		}
-		// The runtime re-checks cancellation and the deadline before publishing,
-		// so a review that overruns is reported as such rather than replied to.
-		result, err := reviewer.Review(context.Background(), decoded)
+		// Propagate bus cancellation and remaining deadline into the panel so
+		// timed-out or cancelled reviews stop launching seats promptly.
+		ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(0), 25*time.Millisecond, invocation.Cancelled)
+		defer release()
+		result, err := reviewer.Review(ctx, decoded)
 		if err != nil {
 			// A request this panel will never accept is reported as invalid, not
 			// internal. The distinction is the caller's only way to tell "try

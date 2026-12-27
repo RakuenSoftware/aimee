@@ -88,10 +88,9 @@ static int dfs_cycle(cJSON *const *units, int n, int i, int *color)
    const cJSON *deps = cJSON_GetObjectItem(units[i], "depends_on");
    if (deps && cJSON_IsArray(deps))
    {
-      int m = cJSON_GetArraySize(deps);
-      for (int k = 0; k < m; k++)
+      const cJSON *d = NULL;
+      cJSON_ArrayForEach(d, deps)
       {
-         const cJSON *d = cJSON_GetArrayItem(deps, k);
          if (!d || !cJSON_IsString(d))
             continue;
          int j = find_local(units, n, d->valuestring);
@@ -155,8 +154,15 @@ int roadmap_validate_decomposition(const char *decomposition_json, char *err, si
    arr = calloc((size_t)n, sizeof(*arr));
    if (!arr)
       goto done;
-   for (int i = 0; i < n; i++)
-      arr[i] = cJSON_GetArrayItem(units, i);
+   {
+      int idx = 0;
+      cJSON *u_item = NULL;
+      cJSON_ArrayForEach(u_item, units)
+      {
+         if (idx < n)
+            arr[idx++] = u_item;
+      }
+   }
 
    /* Pass 1: per-unit shape + unique local_id + valid level/policy. */
    for (int i = 0; i < n; i++)
@@ -237,10 +243,9 @@ int roadmap_validate_decomposition(const char *decomposition_json, char *err, si
             set_err(err, err_len, "depends_on must be an array");
             goto done;
          }
-         int m = cJSON_GetArraySize(deps);
-         for (int k = 0; k < m; k++)
+         const cJSON *d = NULL;
+         cJSON_ArrayForEach(d, deps)
          {
-            const cJSON *d = cJSON_GetArrayItem(deps, k);
             if (!d || !cJSON_IsString(d))
             {
                set_err(err, err_len, "depends_on entry must be a string");
@@ -336,10 +341,18 @@ int roadmap_create_from_decomposition(const char *decomposition_json, char *out_
       cJSON_Delete(root);
       return -1;
    }
-   for (int i = 0; i < n; i++)
    {
-      arr[i] = cJSON_GetArrayItem(units, i);
-      kb_store_artifact_gen_id(art_ids[i], sizeof(art_ids[i]));
+      int idx = 0;
+      cJSON *u_item = NULL;
+      cJSON_ArrayForEach(u_item, units)
+      {
+         if (idx < n)
+         {
+            arr[idx] = u_item;
+            kb_store_artifact_gen_id(art_ids[idx], sizeof(art_ids[idx]));
+            idx++;
+         }
+      }
    }
 
    int rc = 0;
@@ -370,10 +383,9 @@ int roadmap_create_from_decomposition(const char *decomposition_json, char *out_
       const cJSON *deps = cJSON_GetObjectItem(u, "depends_on");
       if (deps && cJSON_IsArray(deps))
       {
-         int m = cJSON_GetArraySize(deps);
-         for (int k = 0; k < m; k++)
+         const cJSON *d = NULL;
+         cJSON_ArrayForEach(d, deps)
          {
-            const cJSON *d = cJSON_GetArrayItem(deps, k);
             if (d && cJSON_IsString(d))
             {
                int dj = find_local(arr, n, d->valuestring);
@@ -547,14 +559,14 @@ static void render_unit(dstr_t *s, const loaded_unit_t *u, int idx, int depth)
    {
       const char **ids = calloc((size_t)m, sizeof(*ids));
       int c = 0;
-      for (int k = 0; k < m; k++)
+      const cJSON *d = NULL;
+      cJSON_ArrayForEach(d, deps)
       {
-         const cJSON *d = cJSON_GetArrayItem(deps, k);
-         if (d && cJSON_IsString(d))
+         if (c < m && d && cJSON_IsString(d))
             ids[c++] = d->valuestring;
       }
       qsort(ids, (size_t)c, sizeof(*ids), cmp_str);
-      for (int d = 0; d <= depth; d++)
+      for (int d_idx = 0; d_idx <= depth; d_idx++)
          dstr_append_str(s, "  ");
       dstr_append_str(s, "deps=[");
       for (int k = 0; k < c; k++)
@@ -564,15 +576,17 @@ static void render_unit(dstr_t *s, const loaded_unit_t *u, int idx, int depth)
    }
 
    const cJSON *ac = cJSON_GetObjectItem(p, "acceptance_criteria");
-   int an = (ac && cJSON_IsArray(ac)) ? cJSON_GetArraySize(ac) : 0;
-   for (int k = 0; k < an; k++)
+   if (ac && cJSON_IsArray(ac))
    {
-      const cJSON *a = cJSON_GetArrayItem(ac, k);
-      if (a && cJSON_IsString(a))
+      const cJSON *a = NULL;
+      cJSON_ArrayForEach(a, ac)
       {
-         for (int d = 0; d <= depth; d++)
-            dstr_append_str(s, "  ");
-         dstr_appendf(s, "* %s\n", a->valuestring);
+         if (a && cJSON_IsString(a))
+         {
+            for (int d_idx = 0; d_idx <= depth; d_idx++)
+               dstr_append_str(s, "  ");
+            dstr_appendf(s, "* %s\n", a->valuestring);
+         }
       }
    }
 }
@@ -583,10 +597,11 @@ static void render_tree(dstr_t *s, const cJSON *rp, const loaded_unit_t *u, int 
 {
    int kids[ROADMAP_MAX_UNITS];
    const cJSON *uid = cJSON_GetObjectItem(rp, "unit_ids");
-   int mn = (uid && cJSON_IsArray(uid)) ? cJSON_GetArraySize(uid) : 0;
-   for (int mi = 0; mi < mn; mi++)
+   if (!uid || !cJSON_IsArray(uid))
+      return;
+   const cJSON *mid = NULL;
+   cJSON_ArrayForEach(mid, uid)
    {
-      const cJSON *mid = cJSON_GetArrayItem(uid, mi);
       if (!mid || !cJSON_IsString(mid))
          continue;
       int m = find_by_id(u, n, mid->valuestring);

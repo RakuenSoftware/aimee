@@ -1,1005 +1,45 @@
-import { parseJSON, stringifyJSON } from '../ir/json';
 import './chat.css';
-import { mergeChannelMessages, type ChannelMessage } from './chat/channelMessages';
-import { useSessionPreference } from './chat/useSessionPreference';
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { AutoGrowTextarea, Button, Drawer, Tabs, TypingIndicator, tokens } from '@rakuensoftware/smoothgui';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { Button, Tabs, TypingIndicator, tokens } from '@rakuensoftware/smoothgui';
+import { apiFetch } from '../api/client';
 import { BootstrapBanner } from './chat/ChatPrimitives';
-import { renderWithMentions } from './chat/markdown';
-import ProjectPicker from '../components/ProjectPicker';
+import ChatComposer, { type ChatComposerHandle } from './chat/ChatComposer';
+import { useSessionPreference } from './chat/useSessionPreference';
+import { usePresenceAttachment } from './chat/usePresenceAttachment';
+import { useIRSessionStream } from './chat/useIRSessionStream';
+import { useChatSendQueue } from './chat/useChatSendQueue';
+import { useChannels } from './chat/useChannels';
+import { useWorkflowStatus } from './chat/useWorkflowStatus';
+import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
 import IRTranscript from '../ir/Transcript';
-import { emptySession, reduceSession } from '../ir/session';
-import { operatorCancelError } from '../ir/interruption';
-import type { Envelope, Message, SessionState } from '../ir/session';
-import type { ControlReply } from '../ir/ControlCard';
-
-/* ---- Types ---- */
-
-interface BootstrapStack {
-  name: string;
-}
-
-interface PersonaInfo {
-  name: string;
-  description?: string;
-}
-
-
-interface WorkflowSessionInfo {
-  id: number;
-  template: string;
-  channel: string;
-  status: string;
-  current_phase: number;
-  current_turn: number;
-  phase_count: number;
-  turns_in_phase: number;
-  phase_name: string;
-  expected_agent: string;
-  expected_role: string;
-  paused_reason: string;
-  created_at: string;
-  updated_at: string;
-  next_prompt?: string;
-  recent_context?: string;
-}
-
-interface ChannelInfo {
-  name: string;
-  created_at?: string;
-}
-
-interface PluginInfo {
-  name: string;
-  version: string;
-  kind: string;
-  enabled: boolean;
-  hook_count: number;
-  tool_count: number;
-  source_path: string;
-}
-
-interface MetricRow {
-  role: string;
-  total: number;
-  tokens: number;
-  cache_write_tokens: number;
-  cache_read_tokens: number;
-  estimated_cost_usd: number;
-}
-
-interface ModelInfo {
-  name: string;
-  family: string;
-  slot: number;
-  state: string;
-  role: string;
-  registered_at: number;
-  last_heartbeat: number;
-}
-
-interface MentionQuery {
-  start: number;
-  end: number;
-  query: string;
-}
-
-/* ---- Persistence ---- */
-
-const CHANNEL_KEY = 'aimee_active_channel';
-const RULES_BANNER_DISMISSED_KEY = 'aimee_rules_banner_dismissed';
-// How many of a tab's most-recent messages the transcript renders by default.
-// Full canonical history remains in its durable projection; only this window is mounted
-// to the DOM, so render cost is bounded by the
-// window, not the whole conversation. Scrolling/"show earlier" reveals the rest.
-const TRANSCRIPT_WINDOW = 150;
-const TRANSCRIPT_WINDOW_STEP = 150;
-
-function loadActiveChannel(): string | null {
-  try { return localStorage.getItem(CHANNEL_KEY); } catch { return null; }
-}
-
-function saveActiveChannel(name: string | null): void {
-  try {
-    if (name) localStorage.setItem(CHANNEL_KEY, name);
-    else localStorage.removeItem(CHANNEL_KEY);
-  } catch { /* ignore */ }
-}
-
-function newAimeeSessionId(): string {
-  try {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi?.randomUUID) return `web-${cryptoApi.randomUUID()}`;
-  } catch { /* ignore */ }
-  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-// Send identity belongs to the queued action, independently of its text or SID.
-function newOriginalInputOperationUUID(): string {
-  const api = globalThis.crypto;
-  try { if (api?.randomUUID) return api.randomUUID(); } catch { /* try CSPRNG bytes */ }
-  if (!api?.getRandomValues) throw new Error('Could not create a send identifier. Your message is retained.');
-  const bytes = api.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-function rulesBannerDismissedKey(root: string): string {
-  return root ? `${RULES_BANNER_DISMISSED_KEY}:${root}` : RULES_BANNER_DISMISSED_KEY;
-}
-
-function loadRulesBannerDismissed(root = ''): boolean {
-  try { return localStorage.getItem(rulesBannerDismissedKey(root)) === '1'; } catch { return false; }
-}
-
-function saveRulesBannerDismissed(dismissed: boolean, root = ''): void {
-  try {
-    const key = rulesBannerDismissedKey(root);
-    if (dismissed) localStorage.setItem(key, '1');
-    else localStorage.removeItem(key);
-  } catch { /* ignore */ }
-}
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
-}
-
-/* ---- Markdown renderer ---- */
-
-interface BootstrapStatus {
-  has_rules: boolean;
-  stacks?: BootstrapStack[];
-}
-
-interface QueuedChatSend {
-  operationUUID?: string;
-  sessionId: string;
-  historyVersion: number;
-  projectRoot: string;
-  message: Message;
-  version: number;
-  /* aimeeSid of the tab this send was enqueued from. Captured at enqueue time so
-   * the turn — and its busy indicator — stays bound to the originating tab even
-   * if the user switches tabs before the queue drains. */
-  originSid: string;
-}
-
-/* Per-session work state. The chat renders only the active tab's conversation, so
- * a single component-wide "working" flag lit up the indicator on whatever tab the
- * user viewed, not the one actually running a turn. Keying work by aimeeSid lets
- * the render derive busy/iteration state for the active tab alone. */
-interface SidWork {
-  pending: number;  // in-flight send controllers for this sid
-  queued: number;   // queued (not yet dispatched) sends for this sid
-  iterCur: number;  // current agent iteration (0 = none)
-  iterMax: number;
-}
-
-/* ---- Collaborative Rules Panel ---- */
-
-interface CollabRule {
-  id: number;
-  text: string;
-  reason: string;
-  proposed_by: string;
-  status: string;
-  created_at: string;
-  decided_at: string;
-}
-
-function RulesPanel({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const [rules, setRules] = useState<CollabRule[]>([]);
-  const [epoch, setEpoch] = useState(0);
-
-  const fetchRules = useCallback(() => {
-    fetch('/api/rules')
-      .then(r => r.json())
-      .then((data: CollabRule[]) => {
-        if (Array.isArray(data)) setRules(data);
-      })
-      .catch(() => {});
-    fetch('/api/rules/active')
-      .then(r => r.json())
-      .then((data: { epoch?: number }) => {
-        if (typeof data.epoch === 'number') setEpoch(data.epoch);
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (open) fetchRules();
-  }, [open, fetchRules]);
-
-  async function doAction(id: number, action: string) {
-    await fetch(`/api/rules/${id}/${action}`, {
-      method: 'POST',
-      headers: { 'X-CSRF-Token': window._csrf || '' },
-    });
-    fetchRules();
-  }
-
-  const proposed = rules.filter(r => r.status === 'proposed');
-  const active = rules.filter(r => r.status === 'active');
-  const inactive = rules.filter(r => r.status === 'rejected' || r.status === 'retired');
-
-  return (
-    <Drawer
-      open={open}
-      onToggle={onToggle}
-      title="Rules"
-      subtitle={`epoch ${epoch}`}
-      badge={active.length || undefined}
-      alert={proposed.length > 0 ? <span style={{ color: tokens.warning, fontWeight: 'bold' }}>{proposed.length} pending</span> : undefined}
-      side="right"
-      width={280}
-    >
-        {proposed.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ color: tokens.warning, fontWeight: 'bold', fontSize: '11px', marginBottom: 4, textTransform: 'uppercase' }}>
-              Pending Approval
-            </div>
-            {proposed.map(r => (
-              <div key={r.id} style={{
-                padding: '8px', marginBottom: 6, background: tokens.surface,
-                border: `1px solid ${tokens.borderMedium}`, borderRadius: '4px',
-              }}>
-                <div style={{ color: tokens.text, marginBottom: 4 }}>{r.text}</div>
-                {r.reason && (
-                  <div style={{ color: tokens.textFaint, fontSize: '11px', marginBottom: 6 }}>
-                    {r.reason}
-                  </div>
-                )}
-                <div style={{ color: tokens.textHint, fontSize: '10px', marginBottom: 6 }}>
-                  by {r.proposed_by || 'unknown'}
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => doAction(r.id, 'approve')}
-                  >
-                    Approve
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => doAction(r.id, 'reject')}
-                  >
-                    Reject
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {active.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ color: tokens.primary, fontWeight: 'bold', fontSize: '11px', marginBottom: 4, textTransform: 'uppercase' }}>
-              Active ({active.length}/{COLLAB_MAX_ACTIVE})
-            </div>
-            {active.map(r => (
-              <div key={r.id} style={{
-                padding: '8px', marginBottom: 6, background: tokens.surface,
-                border: `1px solid ${tokens.borderMedium}`, borderRadius: '4px',
-              }}>
-                <div style={{ color: tokens.text, marginBottom: 4 }}>{r.text}</div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={() => doAction(r.id, 'retire')}
-                  >
-                    Retire
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {inactive.length > 0 && (
-          <details style={{ marginBottom: 12 }}>
-            <summary style={{ color: tokens.textFaint, fontSize: '11px', cursor: 'pointer', textTransform: 'uppercase' }}>
-              History ({inactive.length})
-            </summary>
-            <div style={{ marginTop: 4 }}>
-              {inactive.map(r => (
-                <div key={r.id} style={{
-                  padding: '6px', marginBottom: 4, fontSize: '12px',
-                  color: tokens.textFaint, borderLeft: `2px solid ${tokens.borderLight}`, paddingLeft: 8,
-                }}>
-                  <span style={{ textDecoration: 'line-through' }}>{r.text}</span>
-                  <span style={{ marginLeft: 6, fontSize: '10px', color: tokens.textHint }}>
-                    ({r.status})
-                  </span>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-        {rules.length === 0 && (
-          <div style={{ color: tokens.textFaint, textAlign: 'center', padding: '20px 0' }}>
-            No collaborative rules yet. Agents can propose rules via the rules_propose tool.
-          </div>
-        )}
-    </Drawer>
-  );
-}
-
-const COLLAB_MAX_ACTIVE = 10;
-
-function ContextPanel({ open, onToggle, sessionUsage, sessionId, msgCount, metrics }: {
-  open: boolean;
-  onToggle: () => void;
-  sessionUsage: { in: number; out: number; cost: number; kind: string };
-  sessionId: string;
-  msgCount: number;
-  metrics: MetricRow[];
-}) {
-  // metrics rows are realized spend (the server reader filters out
-  // estimated/avoided/partial), so this total is realized billable spend.
-  const totalCost = metrics.reduce((s, m) => s + m.estimated_cost_usd, 0);
-  const totalTokens = metrics.reduce((s, m) => s + m.tokens + m.cache_write_tokens + m.cache_read_tokens, 0);
-  const sessionTokens = sessionUsage.in + sessionUsage.out;
-  const usagePct = totalCost > 0 ? (sessionUsage.cost / totalCost * 100) : 0;
-
-  return (
-    <Drawer
-      open={open}
-      onToggle={onToggle}
-      title="Context"
-      side="right"
-      width={260}
-    >
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ color: tokens.textSecondary, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', marginBottom: 6 }}>Session</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>ID</span>
-            <span style={{ color: tokens.textPale, fontSize: '12px', fontFamily: 'monospace' }}>
-              {sessionId ? sessionId.slice(0, 8) + '…' : '—'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>Messages</span>
-            <span style={{ color: tokens.textPale, fontSize: '12px' }}>{msgCount}</span>
-          </div>
-        </div>
-
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ color: tokens.textSecondary, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', marginBottom: 6 }}>Tokens Used</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>Input</span>
-            <span style={{ color: tokens.textPale, fontSize: '12px' }}>{sessionUsage.in.toLocaleString()}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>Output</span>
-            <span style={{ color: tokens.textPale, fontSize: '12px' }}>{sessionUsage.out.toLocaleString()}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>Total</span>
-            <span style={{ color: tokens.text, fontSize: '12px', fontWeight: 600 }}>{sessionTokens.toLocaleString()}</span>
-          </div>
-        </div>
-
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ color: tokens.textSecondary, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', marginBottom: 6 }}>Spend (realized)</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-            <span style={{ color: tokens.textFaint, fontSize: '12px' }}>
-              Session{sessionUsage.kind && sessionUsage.kind !== 'realized' ? ` (${sessionUsage.kind})` : ''}
-            </span>
-            <span style={{ color: sessionUsage.cost > 0 ? tokens.text : tokens.textPale, fontSize: '12px' }}>
-              {sessionUsage.cost > 0 ? `~$${sessionUsage.cost.toFixed(4)}` : '—'}
-            </span>
-          </div>
-          {totalCost > 0 && (
-            <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <span style={{ color: tokens.textFaint, fontSize: '12px' }}>All-time realized</span>
-                <span style={{ color: tokens.textPale, fontSize: '12px' }}>${totalCost.toFixed(4)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <span style={{ color: tokens.textFaint, fontSize: '12px' }}>Usage %</span>
-                <span style={{ color: tokens.textPale, fontSize: '12px' }}>
-                  {usagePct > 0 ? `${usagePct.toFixed(1)}%` : '—'}
-                </span>
-              </div>
-            </>
-          )}
-        </div>
-
-        {totalTokens > 0 && metrics.length > 0 && (
-          <div>
-            <div style={{ color: tokens.textSecondary, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', marginBottom: 6 }}>Provider Breakdown</div>
-            {metrics.map(m => {
-              const mTokens = m.tokens + m.cache_write_tokens + m.cache_read_tokens;
-              const pct = totalCost > 0 ? m.estimated_cost_usd / totalCost * 100 : 0;
-              return (
-                <div key={m.role} style={{
-                  padding: '6px 8px', marginBottom: 4, background: tokens.surface,
-                  border: `1px solid ${tokens.borderLight}`, borderRadius: '4px',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                    <span style={{ color: tokens.text, fontSize: '12px', fontWeight: 600 }}>{m.role}</span>
-                    <span style={{ color: tokens.textSecondary, fontSize: '11px' }}>
-                      {pct > 0.05 ? `${pct.toFixed(0)}%` : '<1%'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: tokens.textFaint, fontSize: '11px' }}>{mTokens.toLocaleString()} tok</span>
-                    <span style={{ color: tokens.textFaint, fontSize: '11px' }}>${m.estimated_cost_usd.toFixed(4)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-    </Drawer>
-  );
-}
-
-function PluginsPanel({ open, plugins, loading, error, onToggle, onRefresh, onPluginToggle }: {
-  open: boolean;
-  plugins: PluginInfo[];
-  loading: boolean;
-  error: string | null;
-  onToggle: () => void;
-  onRefresh: () => void;
-  onPluginToggle: (name: string) => void;
-}) {
-  return (
-    <Drawer
-      open={open}
-      onToggle={onToggle}
-      title="Plugins"
-      badge={plugins.length || undefined}
-      side="right"
-      width={300}
-    >
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-          <Button variant="ghost" size="sm" onClick={onRefresh}>Refresh</Button>
-        </div>
-        {loading && <div style={{ color: tokens.textFaint }}>Loading plugins…</div>}
-        {!loading && error && <div style={{ color: tokens.danger }}>{error}</div>}
-        {!loading && !error && plugins.length === 0 && (
-          <div style={{ color: tokens.textFaint, lineHeight: 1.5 }}>
-            No plugins installed. Use <code>aimee plugin install &lt;path&gt;</code> to add one.
-          </div>
-        )}
-        {!loading && !error && plugins.map(plugin => (
-          <div key={plugin.name} style={{
-            padding: '10px', marginBottom: 8, background: tokens.surface,
-            border: `1px solid ${tokens.borderMedium}`, borderRadius: '6px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: tokens.text, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{plugin.name}</div>
-                <div style={{ color: tokens.textHint, fontSize: '11px' }}>{plugin.version || 'unversioned'} · {plugin.kind || 'local'}</div>
-              </div>
-              <button
-                onClick={() => onPluginToggle(plugin.name)}
-                style={{
-                  padding: '4px 10px', fontSize: '11px', borderRadius: '999px',
-                  cursor: 'pointer', border: `1px solid ${plugin.enabled ? 'var(--sg-success-dark)' : tokens.borderMedium}`,
-                  background: plugin.enabled ? 'var(--sg-success-bg)' : 'transparent',
-                  color: plugin.enabled ? 'var(--sg-success)' : tokens.textSecondary,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {plugin.enabled ? 'Enabled' : 'Disabled'}
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: 12, color: tokens.textSecondary, fontSize: '11px', marginBottom: 6 }}>
-              <span>{plugin.hook_count} hook{plugin.hook_count === 1 ? '' : 's'}</span>
-              <span>{plugin.tool_count} tool{plugin.tool_count === 1 ? '' : 's'}</span>
-            </div>
-            <div style={{ color: tokens.textHint, fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={plugin.source_path}>
-              {plugin.source_path}
-            </div>
-          </div>
-        ))}
-    </Drawer>
-  );
-}
-
-
-function WorkflowStatusCard({
-  channel,
-  session,
-  loading,
-  error,
-  changed,
-  onChannelChange,
-  onRefresh,
-  onPause,
-}: {
-  channel: string;
-  session: WorkflowSessionInfo | null;
-  loading: boolean;
-  error: string | null;
-  changed: boolean;
-  onChannelChange: (value: string) => void;
-  onRefresh: () => void;
-  onPause: () => void;
-}) {
-  return (
-    <div style={{
-      margin: '8px 16px 0',
-      padding: '10px 12px',
-      background: tokens.surfaceAlt,
-      border: `1px solid ${tokens.borderLight}`,
-      borderRadius: '8px',
-      flexShrink: 0,
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '12px', fontWeight: 600, color: tokens.text }}>Workflow</span>
-        {changed && (
-          <span style={{
-            padding: '2px 8px',
-            borderRadius: '999px',
-            fontSize: '10px',
-            background: 'var(--sg-success-bg)',
-            color: 'var(--sg-success)',
-            border: '1px solid var(--sg-success-dark)',
-          }}>
-            Updated
-          </span>
-        )}
-        <input
-          value={channel}
-          onChange={e => onChannelChange(e.target.value)}
-          placeholder="Channel"
-          style={{
-            minWidth: '180px',
-            flex: '0 1 240px',
-            padding: '5px 8px',
-            fontSize: '12px',
-            background: tokens.surface,
-            color: tokens.text,
-            border: `1px solid ${tokens.borderMedium}`,
-            borderRadius: '6px',
-            outline: 'none',
-          }}
-        />
-        <Button
-          variant="default"
-          size="sm"
-          onClick={onRefresh}
-        >
-          Refresh
-        </Button>
-        {session && session.status !== 'complete' && (
-          <Button
-            variant="default"
-            size="sm"
-            onClick={onPause}
-            style={{ color: tokens.warning }}
-          >
-            Pause
-          </Button>
-        )}
-      </div>
-
-      {loading && (
-        <div style={{ fontSize: '12px', color: tokens.textHint }}>Loading workflow state…</div>
-      )}
-      {!loading && error && (
-        <div style={{ fontSize: '12px', color: tokens.danger }}>{error}</div>
-      )}
-      {!loading && !error && !session && (
-        <div style={{ fontSize: '12px', color: tokens.textFaint }}>
-          No workflow session is currently bound to this channel.
-        </div>
-      )}
-      {!loading && !error && session && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: '12px', color: tokens.text }}>
-              <strong>{session.template}</strong> in <code>{session.channel}</code>
-            </span>
-            <span style={{
-              padding: '2px 8px',
-              borderRadius: '999px',
-              fontSize: '10px',
-              background: session.status === 'active' ? 'var(--sg-success-bg)' : session.status === 'paused' ? 'var(--sg-warning-bg)' : 'var(--sg-info-bg)',
-              color: session.status === 'active' ? 'var(--sg-success)' : session.status === 'paused' ? 'var(--sg-warning)' : 'var(--sg-info-border)',
-              border: `1px solid ${tokens.borderMedium}`,
-              textTransform: 'uppercase',
-            }}>
-              {session.status}
-            </span>
-            <span style={{ fontSize: '11px', color: tokens.textSecondary }}>
-              Phase {session.current_phase + 1}/{session.phase_count}: {session.phase_name}
-            </span>
-            <span style={{ fontSize: '11px', color: tokens.textSecondary }}>
-              Turn {session.current_turn + 1}/{session.turns_in_phase}
-            </span>
-          </div>
-          <div style={{ fontSize: '12px', color: tokens.textSecondary }}>
-            Expected next: <strong>{session.expected_agent || 'none'}</strong>
-            {session.expected_role ? ` (${session.expected_role})` : ''}
-          </div>
-          {session.paused_reason && (
-            <div style={{ fontSize: '12px', color: tokens.warning }}>
-              Pause reason: {session.paused_reason}
-            </div>
-          )}
-          {session.next_prompt && (
-            <details>
-              <summary style={{ cursor: 'pointer', fontSize: '11px', color: tokens.textHint }}>
-                Next prompt
-              </summary>
-              <pre style={{
-                margin: '6px 0 0',
-                padding: '8px',
-                background: tokens.surface,
-                border: `1px solid ${tokens.borderLight}`,
-                borderRadius: '6px',
-                fontSize: '11px',
-                color: tokens.textPale,
-                whiteSpace: 'pre-wrap',
-                maxHeight: '140px',
-                overflowY: 'auto',
-              }}>
-                {session.next_prompt}
-              </pre>
-            </details>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---- @mention highlight ---- */
-
-/* ---- ChannelSidebar ---- */
-
-interface ChannelSidebarProps {
-  channels: ChannelInfo[];
-  activeChannel: string | null;
-  unreadCounts: Record<string, number>;
-  onSelect: (name: string) => void;
-  onDeselect: () => void;
-  onCreateChannel: (name: string) => void;
-}
-
-function ChannelSidebar({
-  channels, activeChannel, unreadCounts, onSelect, onDeselect, onCreateChannel,
-}: ChannelSidebarProps) {
-  const [newName, setNewName] = useState('');
-
-  function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    const n = newName.trim();
-    if (!n) return;
-    onCreateChannel(n);
-    setNewName('');
-  }
-
-  return (
-    <div style={{
-      width: '180px', flexShrink: 0,
-      borderRight: `1px solid ${tokens.border}`,
-      background: tokens.surfaceAlt,
-      display: 'flex', flexDirection: 'column',
-      overflow: 'hidden',
-    }}>
-      <div style={{
-        padding: '10px 12px', borderBottom: `1px solid ${tokens.borderLight}`,
-        fontSize: '11px', fontWeight: 700, color: tokens.textSecondary,
-        textTransform: 'uppercase', letterSpacing: '0.06em',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      }}>
-        <span>Channels</span>
-        {activeChannel && (
-          <button
-            onClick={onDeselect}
-            title="Back to chat"
-            style={{
-              background: 'none', border: 'none', cursor: 'pointer',
-              color: tokens.textPale, fontSize: '14px', padding: '0 2px',
-            }}
-          >✕</button>
-        )}
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {channels.length === 0 && (
-          <div style={{ padding: '12px', fontSize: '12px', color: tokens.textPale }}>
-            No channels yet
-          </div>
-        )}
-        {channels.map(ch => {
-          const unread = unreadCounts[ch.name] ?? 0;
-          const isActive = activeChannel === ch.name;
-          return (
-            <button
-              key={ch.name}
-              onClick={() => onSelect(ch.name)}
-              style={{
-                width: '100%', textAlign: 'left',
-                padding: '8px 12px',
-                background: isActive ? tokens.primary + '22' : 'none',
-                border: 'none', cursor: 'pointer',
-                color: isActive ? tokens.primary : tokens.text,
-                fontSize: '13px',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                borderLeft: isActive ? `3px solid ${tokens.primary}` : '3px solid transparent',
-              }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                # {ch.name}
-              </span>
-              {unread > 0 && (
-                <span style={{
-                  background: tokens.primary, color: 'var(--sg-surface)',
-                  borderRadius: '10px', fontSize: '10px', fontWeight: 700,
-                  padding: '1px 6px', minWidth: '18px', textAlign: 'center',
-                }}>
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Create channel form */}
-      <form onSubmit={handleCreate} style={{
-        padding: '8px 10px', borderTop: `1px solid ${tokens.borderLight}`,
-        display: 'flex', gap: '4px',
-      }}>
-        <input
-          value={newName}
-          onChange={e => setNewName(e.target.value)}
-          placeholder="new channel…"
-          style={{
-            flex: 1, fontSize: '12px', padding: '4px 6px',
-            background: tokens.surface, color: tokens.text,
-            border: `1px solid ${tokens.borderMedium}`, borderRadius: '4px',
-            outline: 'none',
-          }}
-        />
-        <button type="submit" style={{
-          fontSize: '14px', background: 'none', border: 'none',
-          cursor: 'pointer', color: tokens.primary, padding: '0 4px',
-        }}>+</button>
-      </form>
-    </div>
-  );
-}
-
-/* ---- ChannelView: per-channel message timeline ---- */
-
-interface ChannelViewProps {
-  channelName: string;
-  messages: ChannelMessage[];
-  agents: ModelInfo[];
-  onSend: (text: string) => void;
-}
-
-function mentionStateColor(state: string): string {
-  if (state === 'active') return 'var(--sg-success)';
-  if (state === 'idle') return 'var(--sg-warning)';
-  return tokens.textPale;
-}
-
-function findMentionQuery(text: string, cursor: number): MentionQuery | null {
-  const safeCursor = Math.max(0, Math.min(cursor, text.length));
-  let start = safeCursor - 1;
-  while (start >= 0) {
-    const ch = text[start];
-    if (ch === '@') break;
-    if (!/[A-Za-z0-9._-]/.test(ch)) return null;
-    start--;
-  }
-  if (start < 0 || text[start] !== '@') return null;
-  if (start > 0 && /[A-Za-z0-9._-]/.test(text[start - 1])) return null;
-  const query = text.slice(start + 1, safeCursor);
-  if (!/^[A-Za-z0-9._-]*$/.test(query)) return null;
-  return { start, end: safeCursor, query };
-}
-
-function applyMention(text: string, mention: MentionQuery, name: string): { nextText: string; nextCursor: number } {
-  const replacement = `@${name}`;
-  const suffix = text.slice(mention.end);
-  const needsSpace = suffix.length === 0 || /\s/.test(suffix[0]) ? '' : ' ';
-  const nextText = `${text.slice(0, mention.start)}${replacement}${needsSpace}${suffix}`;
-  const nextCursor = mention.start + replacement.length + needsSpace.length;
-  return { nextText, nextCursor };
-}
-
-
-function ChannelView({ channelName, messages, agents, onSend }: ChannelViewProps) {
-  const [text, setText] = useState('');
-  const [selectionStart, setSelectionStart] = useState(0);
-  const [mentionIndex, setMentionIndex] = useState(0);
-  const endRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  const mention = findMentionQuery(text, selectionStart);
-  const mentionCandidates = mention
-    ? agents
-      .filter(agent => {
-        if (agent.state === 'offline') return false;
-        if (!mention.query) return true;
-        return agent.name.toLowerCase().startsWith(mention.query.toLowerCase());
-      })
-      .sort((a, b) => {
-        const stateRank = (value: string) => value === 'active' ? 0 : value === 'idle' ? 1 : 2;
-        return stateRank(a.state) - stateRank(b.state) || a.name.localeCompare(b.name);
-      })
-      .slice(0, 6)
-    : [];
-
-  useEffect(() => {
-    setMentionIndex(0);
-  }, [mention?.query, mentionCandidates.length]);
-
-  function selectMention(name: string) {
-    if (!mention) return;
-    const { nextText, nextCursor } = applyMention(text, mention, name);
-    setText(nextText);
-    setSelectionStart(nextCursor);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(nextCursor, nextCursor);
-    });
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (mentionCandidates.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setMentionIndex(prev => (prev + 1) % mentionCandidates.length);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setMentionIndex(prev => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
-        return;
-      }
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        selectMention(mentionCandidates[mentionIndex]?.name ?? mentionCandidates[0].name);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSelectionStart(text.length);
-        return;
-      }
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        selectMention(mentionCandidates[mentionIndex]?.name ?? mentionCandidates[0].name);
-        return;
-      }
-    }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      const t = text.trim();
-      if (t) { onSend(t); setText(''); }
-    }
-  }
-
-  return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div style={{
-        padding: '8px 14px', background: tokens.surfaceAlt,
-        borderBottom: `1px solid ${tokens.border}`,
-        fontSize: '13px', fontWeight: 600, color: tokens.text,
-      }}>
-        # {channelName}
-      </div>
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {messages.length === 0 && (
-          <div style={{ color: tokens.textPale, fontSize: '13px' }}>No messages yet.</div>
-        )}
-        {messages.map((m, i) => (
-          <div key={m.id ?? i} style={{ fontSize: '13px' }}>
-            <span style={{ fontWeight: 600, color: tokens.primary, marginRight: '6px' }}>
-              {m.sender}
-            </span>
-            {m.created_at && (
-              <span style={{ fontSize: '11px', color: tokens.textPale, marginRight: '8px' }}>
-                {new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(m.created_at) ? m.created_at : m.created_at + 'Z').toLocaleTimeString()}
-              </span>
-            )}
-            <span
-              dangerouslySetInnerHTML={{ __html: renderWithMentions(m.message.blocks.map(block => block.text ?? '').join('\n')) }}
-            />
-          </div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      <div style={{
-        padding: '10px 14px', background: tokens.surfaceAlt,
-        borderTop: `1px solid ${tokens.border}`,
-        display: 'flex', gap: '8px', position: 'relative',
-      }}>
-        {mentionCandidates.length > 0 && (
-          <div style={{
-            position: 'absolute',
-            left: 14,
-            right: 98,
-            bottom: 62,
-            background: tokens.surface,
-            border: `1px solid ${tokens.borderMedium}`,
-            borderRadius: '8px',
-            boxShadow: '0 12px 28px rgba(0,0,0,0.18)',
-            overflow: 'hidden',
-            zIndex: 5,
-          }}>
-            {mentionCandidates.map((agent, index) => (
-              <button
-                key={agent.name}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  selectMention(agent.name);
-                }}
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  border: 'none',
-                  borderTop: index === 0 ? 'none' : `1px solid ${tokens.borderLight}`,
-                  background: index === mentionIndex ? `${tokens.primary}22` : tokens.surface,
-                  color: tokens.text,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  textAlign: 'left',
-                  gap: '8px',
-                }}
-              >
-                <span style={{ minWidth: 0 }}>
-                  <span style={{ fontWeight: 600, marginRight: '8px' }}>@{agent.name}</span>
-                  {agent.role && (
-                    <span style={{ color: tokens.textHint, fontSize: '11px' }}>{agent.role}</span>
-                  )}
-                </span>
-                <span style={{ color: mentionStateColor(agent.state), fontSize: '11px', textTransform: 'capitalize' }}>
-                  {agent.state}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={e => {
-            setText(e.target.value);
-            setSelectionStart(e.target.selectionStart ?? e.target.value.length);
-          }}
-          onSelect={e => setSelectionStart(e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
-          onKeyDown={handleKeyDown}
-          placeholder={`Message #${channelName}… (Enter to send, @mention to tag)`}
-          rows={1}
-          style={{
-            flex: 1, padding: '8px 10px', background: tokens.surface,
-            color: tokens.text, border: `1px solid ${tokens.borderMedium}`,
-            borderRadius: '6px', fontSize: '13px', resize: 'none',
-            fontFamily: 'system-ui', outline: 'none', maxHeight: '120px',
-          }}
-        />
-        <Button
-          variant="primary"
-          size="md"
-          onClick={() => { const t = text.trim(); if (t) { onSend(t); setText(''); } }}
-        >Send</Button>
-      </div>
-    </div>
-  );
-}
+import type { SessionState } from '../ir/session';
+import {
+  ChannelSidebar,
+  ChannelView,
+  ContextPanel,
+  PluginsPanel,
+  RulesPanel,
+  TRANSCRIPT_WINDOW,
+  TRANSCRIPT_WINDOW_STEP,
+  WorkflowStatusCard,
+  loadRulesBannerDismissed,
+  newAimeeSessionId,
+  saveRulesBannerDismissed,
+  type BootstrapStack,
+  type BootstrapStatus,
+  type MetricRow,
+  type ModelInfo,
+  type PersonaInfo,
+  type PluginInfo,
+} from './chat/ChatSidePanels';
 
 /* ---- Main Chat component ---- */
+
+const PROMPT_TIER_OPTIONS = (['MINIMAL', 'STANDARD', 'EXTENDED'] as const).map(tier => ({
+  value: tier,
+  label: tier.charAt(0) + tier.slice(1).toLowerCase(),
+}));
 
 export default function Chat() {
   const { sessions, active: activeSession, patchSession } = useSessions();
@@ -1007,232 +47,141 @@ export default function Chat() {
   activeContextSid.current = activeSession?.aimeeSid ?? '';
   const sessionOwners = useRef(sessions);
   sessionOwners.current = sessions;
-  const ownsQueuedOrigin = (item: QueuedChatSend) => sessionOwners.current.some(session =>
-    session.id === item.sessionId && session.aimeeSid === item.originSid && session.projectRoot === item.projectRoot);
-  const [rulesStatus, setRulesStatus] = useState('');
-  const irSessions = useRef<Record<string, SessionState>>({});
-  const pendingTitles = useRef(new Map<string, { version: number; sessionId?: string; title: string; operationUUID: string }>());
-  function titleFromCommittedUser(owner: string, state: SessionState) {
-    const pending = pendingTitles.current.get(owner);
-    if (!pending) return;
-    const message = state.messages.find(message => message.role === 'user' && message.complete &&
-      message.blocks.every(block => {
-        const attachment = (block as typeof block & { input_attachment?: { operation_uuid?: unknown } }).input_attachment;
-        return !attachment || attachment.operation_uuid === pending.operationUUID;
-      }));
-    if (!message) return;
-    pendingTitles.current.delete(owner);
-    const session = sessionOwners.current.find(session => session.aimeeSid === owner);
-    if (pending.version !== sendQueueVersionRef.current || !session ||
-        session.id !== pending.sessionId || session.name !== pending.title) return;
-    const text = message.blocks.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n');
-    if (!text) return;
-    const title = text.substring(0, 30) + (text.length > 30 ? '…' : '');
-    patchSession(session.id, { name: title });
-  }
-  const irPending = useRef<Record<string, Map<string, Envelope>>>({});
-  const irFlush = useRef<number | null>(null);
-  const [, setIRRevision] = useState(0);
-  const [irTransportErrors, setIRTransportErrors] = useState<Record<string, string>>({});
-  const failedHistory = useRef(new Set<string>());
-  const historyGeneration = useRef(new Map<string, number>());
-  const [retainedSendDrafts, setRetainedSendDrafts] = useState<Record<string, string>>({});
-  const [sendErrors, setSendErrors] = useState<Record<string, string>>({});
-  const [irReady, setIRReady] = useState<Record<string, boolean>>({});
-  const irReadyRef = useRef<Record<string, boolean>>({});
-  const updateIRReady = useCallback((sid: string, ready: boolean) => {
-    irReadyRef.current[sid] = ready;
-    setIRReady(prev => prev[sid] === ready ? prev : { ...prev, [sid]: ready });
-  }, []);
-  const [irReconnect, setIRReconnect] = useState(0);
-  function ingestIR(owner: string, raw: Record<string, unknown>) {
-    if (raw.status === 'error') throw new Error(String(raw.message || 'Session capture failed'));
-    const envelope = raw as unknown as Envelope;
-    if (envelope.version !== 1 || envelope.session_id !== owner || typeof envelope.sequence !== 'string' || !/^[1-9][0-9]*$/.test(envelope.sequence))
-      throw new Error('Invalid canonical session envelope');
-    let state = irSessions.current[owner] ?? emptySession(owner);
-    if (BigInt(envelope.sequence) <= BigInt(state.sequence)) return;
-    const pending = irPending.current[owner] ?? new Map<string, Envelope>();
-    const previous = pending.get(envelope.sequence);
-    if (previous && previous.event_id !== envelope.event_id) throw new Error('Conflicting session sequence');
-    pending.set(envelope.sequence, envelope);
-    if (pending.size > 4096) throw new Error('Session replay gap exceeds buffer limit');
-    for (;;) {
-      const next = String(BigInt(state.sequence) + 1n);
-      const event = pending.get(next);
-      if (!event) break;
-      state = reduceSession(state, event); pending.delete(next);
-    }
-    irPending.current[owner] = pending;
-    irSessions.current[owner] = state;
-    titleFromCommittedUser(owner, state);
-    if (irFlush.current === null) irFlush.current = window.setTimeout(() => {
-      irFlush.current = null; setIRRevision(n => n + 1);
-    }, 50);
-  }
-  useEffect(() => () => { if (irFlush.current !== null) window.clearTimeout(irFlush.current); }, []);
 
-  // Work (in-flight/queued sends + iteration progress) keyed by the owning tab's
-  // aimeeSid, so the busy indicator reflects the ACTIVE tab alone — sending on one
-  // tab no longer shows "working" on every other tab. Derived values below.
-  const [workBySid, setWorkBySid] = useState<Record<string, SidWork>>({});
-  const activeWork = workBySid[activeSession?.aimeeSid ?? ''];
-  const working = !!activeWork && (activeWork.pending > 0 || activeWork.queued > 0);
-  const iterCur = activeWork?.iterCur ?? 0;
-  const iterMax = activeWork?.iterMax ?? 0;
-  const [inputText, setInputText] = useState('');
-  const stoppingSessions = useRef(new Set<string>());
+  const activePersonaSid = activeSession?.aimeeSid ?? '';
+  const activeAimeeSid = activePersonaSid;
+  const activeSessionMatched = !!activeSession;
+  const projectRoot = activeSession?.projectRoot ?? '';
+
+  const [irReconnect, setIRReconnect] = useState(0);
+  const [rulesStatus, setRulesStatus] = useState('');
   const [banner, setBanner] = useState<{ stacks: BootstrapStack[] } | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  const [sessionUsage, setSessionUsage] = useState<{ in: number; out: number; cost: number; kind: string }>({ in: 0, out: 0, cost: 0, kind: 'realized' });
   const [allTimeMetrics, setAllTimeMetrics] = useState<MetricRow[]>([]);
   const [promptTier, setPromptTier] = useState<'MINIMAL' | 'STANDARD' | 'EXTENDED'>('STANDARD');
-  // Driven solely by the active session's project (the single ProjectPicker);
-  // never seeded from a stale global value, so we can't send an out-of-workspace cwd.
-  const projectRoot = activeSession?.projectRoot ?? '';
   const [availableSkills, setAvailableSkills] = useState<string[]>([]);
   const [activeSkill, setActiveSkill] = useState<string>('');
   const [availablePersonas, setAvailablePersonas] = useState<PersonaInfo[]>([]);
-  /* The agent serving this tab's turns. `activeAgent` is the SESSION PIN (empty
-   * = not pinned); `defaultAgent` is what an unpinned turn actually lands on,
-   * reported by /api/models (server-side agent_default_primary). The selector
-   * shows the pin when there is one, else the default, so it always names the
-   * agent you are really talking to. */
   const [defaultAgent, setDefaultAgent] = useState<string>('');
   const [lspDiag, setLspDiag] = useState<{ errors: number; warnings: number; active_servers: number } | null>(null);
-  const [workflowInfo, setWorkflowInfo] = useState<WorkflowSessionInfo | null>(null);
-  const [workflowLoading, setWorkflowLoading] = useState(false);
-  const [workflowError, setWorkflowError] = useState<string | null>(null);
-  const [workflowChanged, setWorkflowChanged] = useState(false);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [pluginLoaderAvailable, setPluginLoaderAvailable] = useState(false);
   const [pluginsLoading, setPluginsLoading] = useState(false);
   const [pluginsError, setPluginsError] = useState<string | null>(null);
   const [agents, setAgents] = useState<ModelInfo[]>([]);
 
-  /* Channel state */
-  const [channels, setChannels] = useState<ChannelInfo[]>([]);
-  const [activeChannel, setActiveChannel] = useState<string | null>(loadActiveChannel);
-  const [channelsOpen, setChannelsOpen] = useState(() => !!loadActiveChannel());
-  const [channelMsgs, setChannelMsgs] = useState<Record<string, ChannelMessage[]>>({});
-  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
-  const channelSseRef = useRef<EventSource | null>(null);
-  const presenceSseRef = useRef<EventSource | null>(null);
-
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const workflowUpdatedAtRef = useRef<string | null>(null);
-  // Controller → originSid, so a finishing send can decrement work for the tab it
-  // belonged to (not whatever tab is active when it lands).
-  const activeSendAbortRefs = useRef<Map<AbortController, string>>(new Map());
-  /* Per-tab send queues + drainers, keyed by aimeeSid. Each session drains
-   * independently and concurrently, so a turn on one tab never blocks another
-   * tab's turn (the server already multiplexes sessions: per-session pools and
-   * presence locks). Sends stay serial WITHIN a session — a
-   * single conversation pane can only run one turn at a time. */
-  const sendQueuesRef = useRef<Map<string, QueuedChatSend[]>>(new Map());
-  const sendDrainingRef = useRef<Set<string>>(new Set());
-  const sendQueueVersionRef = useRef(0);
-  /* Append to a session's queue, creating it on first use. */
-  function pushToSendQueue(sid: string, item: QueuedChatSend): void {
-    let q = sendQueuesRef.current.get(sid);
-    if (!q) {
-      q = [];
-      sendQueuesRef.current.set(sid, q);
-    }
-    q.push(item);
-  }
-  const queueActive = working;
-  const activePersonaSid = activeSession?.aimeeSid ?? '';
-  const activeSessionMatched = !!activeSession;
-  const attached = useRef(new Map<string, string>());
-  const attaching = useRef(new Map<string, Promise<string>>());
-  const attachmentMounted = useRef(false);
-  const [attachmentReady, setAttachmentReady] = useState<Record<string, boolean>>({});
-  const detachAttachment = useCallback((sid: string, attachId: string) => {
-    void fetch('/api/chat/detach', {
-      method: 'POST', keepalive: true,
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-      body: JSON.stringify({ sid, attach_id: attachId }),
-    }).catch(() => {});
+  const composerRef = useRef<ChatComposerHandle>(null);
+  const atBottomRef = useRef(true);
+  const onAttachErrorRef = useRef<(sid: string, message: string) => void>(() => {});
+  const onCommittedStateRef = useRef<(owner: string, state: SessionState) => void>(() => {});
+  const handleAttachError = useCallback((sid: string, message: string) => {
+    onAttachErrorRef.current(sid, message);
   }, []);
-  useEffect(() => {
-    attachmentMounted.current = true;
-    return () => {
-      attachmentMounted.current = false;
-      // React's development StrictMode immediately remounts effects. Keep its
-      // one in-flight admission; a genuine navigation releases the surface.
-      queueMicrotask(() => {
-        if (attachmentMounted.current) return;
-        for (const [sid, id] of attached.current) detachAttachment(sid, id);
-        attached.current.clear();
-      });
-    };
-  }, [detachAttachment]);
-  const ensureAttachment = useCallback((sid: string): Promise<string> => {
-    if (!sid) return Promise.reject(new Error('Conversation has no session identity'));
-    const existing = attached.current.get(sid);
-    if (existing) return Promise.resolve(existing);
-    const pending = attaching.current.get(sid);
-    if (pending) return pending;
-    const request = fetch('/api/chat/attach', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-      body: JSON.stringify({ sid }),
-    }).then(async response => {
-      if (!response.ok) throw new Error('Could not attach conversation. Please reconnect.');
-      const body = await response.json() as { session_id?: unknown; attach_id?: unknown };
-      if (body.session_id !== sid || typeof body.attach_id !== 'string' || !body.attach_id ||
-          body.attach_id.length > 128 || /[\u0000-\u0020\u007f]/.test(body.attach_id))
-        throw new Error('Invalid conversation attachment');
-      const id = body.attach_id;
-      if (!attachmentMounted.current || !sessionOwners.current.some(session => session.aimeeSid === sid)) {
-        detachAttachment(sid, id);
-        throw new Error('Conversation was closed before attachment completed');
-      }
-      attached.current.set(sid, id);
-      setAttachmentReady(prev => ({ ...prev, [sid]: true }));
-      return id;
-    }).finally(() => { attaching.current.delete(sid); });
-    attaching.current.set(sid, request);
-    return request;
-  }, [detachAttachment]);
-  const invalidateAttachment = useCallback((sid: string) => {
-    const old = attached.current.get(sid);
-    attached.current.delete(sid);
-    if (old) detachAttachment(sid, old);
-    setAttachmentReady(prev => ({ ...prev, [sid]: false }));
-  }, [detachAttachment]);
-  useEffect(() => {
-    let disposed = false;
-    if (activeSessionMatched && activePersonaSid) void ensureAttachment(activePersonaSid).catch(error => {
-      if (!disposed) setIRTransportErrors(prev => ({ ...prev, [activePersonaSid]: error instanceof Error ? error.message : 'Could not attach conversation' }));
-    });
-    return () => { disposed = true; };
-  }, [activePersonaSid, activeSessionMatched, ensureAttachment, irReconnect]);
-  useEffect(() => {
-    for (const [sid, id] of attached.current) {
-      if (sessions.some(session => session.aimeeSid === sid)) continue;
-      detachAttachment(sid, id);
-      attached.current.delete(sid);
-      setAttachmentReady(prev => ({ ...prev, [sid]: false }));
-    }
-  }, [sessions, detachAttachment]);
-  const activeAttached = !!attachmentReady[activePersonaSid];
+
+  const { activeAttached, ensureAttachment, invalidateAttachment } = usePresenceAttachment({
+    activePersonaSid,
+    activeSessionMatched,
+    sessions,
+    sessionOwners,
+    irReconnect,
+    onAttachError: handleAttachError,
+  });
+
   const persona = useSessionPreference(activePersonaSid, '/api/chat/persona', 'name', activeAttached);
   const primary = useSessionPreference(activePersonaSid, '/api/chat/primary', 'agent', activeAttached);
   const activePersona = persona.value;
   const activeAgent = primary.value;
 
-  /* Auto-scroll. Instant, not smooth: this runs ~10×/s during a stream, and a
-   * smooth scrollIntoView restarts an animated scroll on every call — the
-   * animation never settles, so it pins the main thread/compositor for the
-   * whole turn (a sustained CPU burn the re-render throttle can't touch).
-   * Instant scroll is effectively free. We also skip if the user has scrolled
-   * up to read back, so a live stream doesn't yank them to the bottom. */
-  const atBottomRef = useRef(true);
+  const {
+    irSessions,
+    irPending,
+    irReady,
+    irReadyRef,
+    irTransportErrors,
+    setIRTransportErrors,
+    failedHistory,
+    historyGeneration,
+    updateIRReady,
+    ingestIR,
+    canonicalState,
+    fallbackSession,
+    remoteTurnActive,
+    pendingReplies,
+    replyControl,
+  } = useIRSessionStream({
+    activeAimeeSid,
+    activeAttached,
+    activeContextSid,
+    irReconnect,
+    onCommittedState: onCommittedStateRef,
+  });
+
+  onAttachErrorRef.current = (sid, message) => {
+    setIRTransportErrors(prev => ({ ...prev, [sid]: message }));
+  };
+
+  const {
+    working,
+    retainedSendDrafts,
+    setRetainedSendDrafts,
+    sendErrors,
+    setSendErrors,
+    titleFromCommittedUser,
+    abortActiveSends,
+    sendMessage,
+  } = useChatSendQueue({
+    activeSession,
+    activeSessionMatched,
+    activeContextSid,
+    sessionOwners,
+    patchSession,
+    irSessions,
+    irReady,
+    irReadyRef,
+    failedHistory,
+    historyGeneration,
+    ensureAttachment,
+    ingestIR,
+    composerRef,
+    atBottomRef,
+    onLspDiagnostics: setLspDiag,
+    primaryPending: primary.pending,
+    personaPending: persona.pending,
+  });
+
+  onCommittedStateRef.current = titleFromCommittedUser;
+
+  const {
+    channels,
+    activeChannel,
+    setActiveChannel,
+    channelsOpen,
+    setChannelsOpen,
+    channelMsgs,
+    selectChannel,
+    createChannel,
+    sendChannelMessage,
+  } = useChannels(abortActiveSends);
+
+  const {
+    workflowChannel,
+    workflowInfo,
+    workflowLoading,
+    workflowError,
+    workflowChanged,
+    refreshWorkflow,
+    pauseWorkflow,
+    setCurrentWorkflowChannel,
+  } = useWorkflowStatus({
+    activeSession,
+    patchSession,
+    enabled: !activeChannel,
+  });
+
+  /* Auto-scroll. Instant, not smooth: avoids compositor churn during live streams. */
   const handleMessagesScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1242,187 +191,49 @@ export default function Chat() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, []);
 
-  // How many trailing messages the transcript currently renders. Full history
-  // stays in the canonical session projection; only the visible window is mounted.
-  // "Show earlier" grows the window; switching conversations resets it so a fresh
-  // tab opens windowed, not expanded from a previous one.
   const [visibleCount, setVisibleCount] = useState(TRANSCRIPT_WINDOW);
   useEffect(() => { setVisibleCount(TRANSCRIPT_WINDOW); }, [activePersonaSid]);
-  /* Detach every attached presence surface when the page unloads, so a closed
-   * browser doesn't leak attachments until the session is closed. keepalive
-   * lets the POSTs survive the unload; best-effort. */
-  useEffect(() => {
-    const onPageHide = (event: PageTransitionEvent) => {
-      // A bfcache page remains attached; only release a discarded document.
-      if (!event.persisted) for (const [sid, id] of attached.current) detachAttachment(sid, id);
-    };
-    window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
-  }, [detachAttachment]);
 
-  /* Subscribe to the active session's unified-presence event stream so the UI
-   * can show when aimee is responding on another surface (CLI/TUI, another
-   * tab). Only meaningful once the tab has attached (presence exists). */
-  const activeAimeeSid = activeSession?.aimeeSid ?? '';
-  useEffect(() => {
-    if (!activeAimeeSid || !activeAttached) return;
-    let disposed = false;
-    updateIRReady(activeAimeeSid, false);
-    const state = irSessions.current[activeAimeeSid] ?? emptySession(activeAimeeSid);
-    const es = new EventSource(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(activeAimeeSid)}&cursor=${state.sequence}`);
-    presenceSseRef.current = es;
-    es.addEventListener('error', () => {
-      if (disposed) return;
-      failedHistory.current.add(activeAimeeSid);
-      historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-      disposed = true;
-      updateIRReady(activeAimeeSid, false);
-      // EventSource hides HTTP refusal details. Keep history and drafts, but
-      // withdraw controls until an explicit reconnect completes canonical replay.
-      setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: 'Conversation connection failed. Reconnect to load the latest history.' }));
-      es.close();
-    });
-    es.addEventListener('replay_complete', (event: MessageEvent<string>) => {
-      if (disposed) return;
-      try {
-        const ready = parseJSON(event.data) as { session_id?: string; cursor?: string };
-        const cursor = irSessions.current[activeAimeeSid]?.sequence ?? '0';
-        if (ready.session_id !== activeAimeeSid || typeof ready.cursor !== 'string' ||
-            !/^(0|[1-9][0-9]*)$/.test(ready.cursor) || BigInt(ready.cursor) > BigInt(cursor))
-          throw new Error('Invalid conversation replay boundary');
-        failedHistory.current.delete(activeAimeeSid);
-        updateIRReady(activeAimeeSid, true);
-        setIRTransportErrors(prev => prev[activeAimeeSid] ? { ...prev, [activeAimeeSid]: '' } : prev);
-      } catch (error) {
-        failedHistory.current.add(activeAimeeSid);
-        historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-        disposed = true;
-        updateIRReady(activeAimeeSid, false);
-        setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: error instanceof Error ? error.message : 'Session replay failed' }));
-        es.close();
-      }
-    });
-    es.addEventListener('ir', (event: MessageEvent<string>) => {
-      if (disposed) return;
-      try {
-        ingestIR(activeAimeeSid, parseJSON(event.data) as Record<string, unknown>);
-        setIRTransportErrors(prev => prev[activeAimeeSid] ? { ...prev, [activeAimeeSid]: '' } : prev);
-      } catch (error) {
-        failedHistory.current.add(activeAimeeSid);
-        historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-        disposed = true;
-        updateIRReady(activeAimeeSid, false);
-        setIRTransportErrors(prev => ({ ...prev, [activeAimeeSid]: error instanceof Error ? error.message : 'Session replay failed' }));
-        es.close();
-      }
-    });
-    return () => {
-      disposed = true;
-      updateIRReady(activeAimeeSid, false);
-      historyGeneration.current.set(activeAimeeSid, (historyGeneration.current.get(activeAimeeSid) ?? 0) + 1);
-      es.close();
-      if (presenceSseRef.current === es) presenceSseRef.current = null;
-    };
-  }, [activeAimeeSid, activeAttached, irReconnect, updateIRReady]);
-  const canonicalState = irSessions.current[activeAimeeSid];
-  // Execution activity is a canonical projection, not separately copied UI state.
-  // Keeping a second state/effect pair can lag a replayed running turn.
-  const remoteTurnActive = !!irReady[activeAimeeSid] && !!canonicalState?.activeTurns.length;
   const hiddenCount = Math.max(0, (canonicalState?.messages.length ?? 0) - visibleCount);
-  const submittedControls = useRef(new Set<string>());
-  const [pendingReplies, setPendingReplies] = useState<Record<string, ReadonlySet<string>>>({});
-  const replyControl = useCallback(async (requestId: string, reply: ControlReply, sessionId = activeAimeeSid) => {
-    if (activeContextSid.current !== activeAimeeSid || !irReadyRef.current[activeAimeeSid] || failedHistory.current.has(activeAimeeSid))
-      throw new Error('Reconnect this conversation before replying.');
-    // Child views guard their own live canonical owner before forwarding here.
-    if (sessionId === activeAimeeSid) {
-      const control = irSessions.current[sessionId]?.controls[requestId];
-      if (!control || control.closed || control.response) throw new Error('This request is no longer awaiting a reply.');
-    }
-    const key = `${sessionId}\0${requestId}`;
-    if (submittedControls.current.has(key)) return;
-    submittedControls.current.add(key);
-    setPendingReplies(prev => ({ ...prev, [sessionId]: new Set([...(prev[sessionId] ?? []), requestId]) }));
-    try {
-      const response = await fetch('/api/chat/control-reply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: stringifyJSON({ session_id: sessionId, request_id: requestId, reply }),
-      });
-      const body = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) throw new Error(body.error || 'Could not send the reply');
-    } catch (error) {
-      submittedControls.current.delete(key);
-      setPendingReplies(prev => {
-        const remaining = new Set(prev[sessionId]); remaining.delete(requestId);
-        return { ...prev, [sessionId]: remaining };
-      });
-      throw error;
-    }
-  }, [activeAimeeSid]);
 
-  const usage = canonicalState?.messages.slice().reverse().find(m => m.role === 'assistant')?.usage;
-  const lastUsage = usage ? { in: usage.input, out: usage.output, cost: 0 } : null;
+  const { lastUsage, sessionUsage, userMsgCount } = useMemo(() => {
+    const msgs = canonicalState?.messages ?? [];
+    let last: { in: number; out: number; cost: number } | null = null;
+    let totalIn = 0;
+    let totalOut = 0;
+    let userCount = 0;
+    for (const m of msgs) {
+      if (m.role === 'user') {
+        userCount++;
+      } else if (m.role === 'assistant') {
+        if (m.usage) {
+          totalIn += m.usage.input;
+          totalOut += m.usage.output;
+          last = { in: m.usage.input, out: m.usage.output, cost: 0 };
+        } else {
+          last = null;
+        }
+      }
+    }
+    return {
+      lastUsage: last,
+      sessionUsage: { in: totalIn, out: totalOut, cost: 0, kind: 'realized' },
+      userMsgCount: userCount,
+    };
+  }, [canonicalState]);
+
   useEffect(() => {
     scrollToBottom();
   }, [canonicalState, irReady, activeAimeeSid, scrollToBottom]);
 
-  /* Rebuild per-sid pending/queued counts from the live send refs. Iteration
-   * progress is cleared for any sid that has no more in-flight or queued work, and
-   * sids with no work at all are dropped so the map only holds active sessions. */
-  function recomputeWorkCounts(): void {
-    const pending = new Map<string, number>();
-    activeSendAbortRefs.current.forEach(sid => pending.set(sid, (pending.get(sid) ?? 0) + 1));
-    const queued = new Map<string, number>();
-    for (const q of sendQueuesRef.current.values())
-      for (const it of q) queued.set(it.originSid, (queued.get(it.originSid) ?? 0) + 1);
-    setWorkBySid(prev => {
-      const next: Record<string, SidWork> = {};
-      const sids = new Set<string>([...Object.keys(prev), ...pending.keys(), ...queued.keys()]);
-      for (const sid of sids) {
-        const p = pending.get(sid) ?? 0;
-        const q = queued.get(sid) ?? 0;
-        const active = p > 0 || q > 0;
-        const iterCur = active ? (prev[sid]?.iterCur ?? 0) : 0;
-        const iterMax = active ? (prev[sid]?.iterMax ?? 0) : 0;
-        if (!active && iterCur === 0 && iterMax === 0) continue;
-        next[sid] = { pending: p, queued: q, iterCur, iterMax };
-      }
-      // Bail if nothing changed: this runs on every drained item, and returning a
-      // fresh object each time forces a needless whole-Chat re-render.
-      const pk = Object.keys(prev);
-      const nk = Object.keys(next);
-      if (pk.length === nk.length && pk.every(k => {
-        const a = prev[k], b = next[k];
-        return b && a.pending === b.pending && a.queued === b.queued &&
-          a.iterCur === b.iterCur && a.iterMax === b.iterMax;
-      })) return prev;
-      return next;
-    });
-  }
-
-  function abortActiveSends(): void {
-    sendQueueVersionRef.current++;
-    pendingTitles.current.clear();
-    sendQueuesRef.current.clear();
-    /* Do NOT clear sendDrainingRef here: a drainer mid-`await sendQueuedMessage`
-     * still owns its sid and will self-remove in its own finally. Clearing it
-     * would let a re-enqueue (same sid, post-abort) start a SECOND drainer while
-     * the first is still unwinding — two concurrent turns on one pane, which the
-     * server rejects with presence_busy. The version bump above + the cleared
-     * queues make the in-flight drainer a no-op as it unwinds. */
-    activeSendAbortRefs.current.forEach((_sid, controller) => controller.abort());
-    activeSendAbortRefs.current.clear();
-    setWorkBySid({});
-  }
-
-  useEffect(() => () => { abortActiveSends(); }, []);
-
   /* Bootstrap banner */
   useEffect(() => {
+    const controller = new AbortController();
     const qs = projectRoot ? `?cwd=${encodeURIComponent(projectRoot)}` : '';
-    fetch(`/api/chat/bootstrap-status${qs}`)
+    fetch(`/api/chat/bootstrap-status${qs}`, { signal: controller.signal })
       .then(r => r.json())
       .then((bs: BootstrapStatus) => {
+        if (controller.signal.aborted) return;
         if (!bs.has_rules && !loadRulesBannerDismissed(projectRoot)) {
           setBanner({ stacks: bs.stacks ?? [] });
         } else {
@@ -1431,48 +242,61 @@ export default function Chat() {
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [projectRoot]);
 
-  /* The chat cwd is driven SOLELY by the active session's project (set via the
-   * single ProjectPicker). It is never defaulted to the server's own cwd — that
-   * is outside the webuser's workspace and the server rejects it ("project must
-   * be within your workspace"). An unset project sends an empty cwd, which the
-   * webchat resolves to the user's workspace root. */
-
-  /* Load initial prompt tier from server */
+  /* Initial sidebar/toolbar metadata loads */
   useEffect(() => {
-    fetch('/api/chat/prompt-tier')
+    const controller = new AbortController();
+    const opts = { signal: controller.signal };
+    fetch('/api/chat/prompt-tier', opts)
       .then(r => r.json())
       .then((d: { prompt_tier?: string }) => {
+        if (controller.signal.aborted) return;
         const t = d.prompt_tier;
         if (t === 'MINIMAL' || t === 'STANDARD' || t === 'EXTENDED') setPromptTier(t);
       })
       .catch(() => {});
-  }, []);
-
-  /* Load available skills from server */
-  useEffect(() => {
-    fetch('/api/chat/skills')
+    fetch('/api/chat/skills', opts)
       .then(r => r.json())
       .then((d: { skills?: string[]; active?: string }) => {
+        if (controller.signal.aborted) return;
         setAvailableSkills(d.skills ?? []);
         setActiveSkill(d.active ?? '');
       })
       .catch(() => {});
-  }, []);
-
-  /* Load the persona list once (for the selector) */
-  useEffect(() => {
-    fetch('/api/chat/personas')
+    fetch('/api/chat/personas', opts)
       .then(r => r.json())
-      .then((d: { personas?: PersonaInfo[] }) => setAvailablePersonas(d.personas ?? []))
+      .then((d: { personas?: PersonaInfo[] }) => {
+        if (!controller.signal.aborted) setAvailablePersonas(d.personas ?? []);
+      })
       .catch(() => {});
+    fetch('/api/models', opts)
+      .then(r => r.json())
+      .then((d: { models?: ModelInfo[]; agents?: ModelInfo[]; default_agent?: string }) => {
+        if (controller.signal.aborted) return;
+        setAgents(d.models ?? d.agents ?? []);
+        setDefaultAgent(d.default_agent ?? '');
+      })
+      .catch(() => {});
+    fetch('/api/metrics', opts)
+      .then(r => r.json())
+      .then((d: MetricRow[]) => {
+        if (!controller.signal.aborted && Array.isArray(d)) setAllTimeMetrics(d);
+      })
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
+  const pluginsAbortRef = useRef<AbortController | null>(null);
   const refreshPlugins = useCallback(async () => {
+    pluginsAbortRef.current?.abort();
+    const controller = new AbortController();
+    pluginsAbortRef.current = controller;
     setPluginsLoading(true);
     try {
-      const resp = await fetch('/api/plugins');
+      const resp = await fetch('/api/plugins', { signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (!resp.ok) {
         setPluginLoaderAvailable(false);
         setPlugins([]);
@@ -1480,151 +304,44 @@ export default function Chat() {
         return;
       }
       const data = await resp.json() as PluginInfo[];
+      if (controller.signal.aborted) return;
       setPluginLoaderAvailable(true);
       setPlugins(Array.isArray(data) ? data : []);
       setPluginsError(null);
     } catch {
+      if (controller.signal.aborted) return;
       setPluginLoaderAvailable(false);
       setPlugins([]);
       setPluginsError('Failed to load plugins');
     } finally {
-      setPluginsLoading(false);
+      if (!controller.signal.aborted) setPluginsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void refreshPlugins();
+    return () => { pluginsAbortRef.current?.abort(); };
   }, [refreshPlugins]);
-
-  useEffect(() => {
-    if (pluginsOpen) void refreshPlugins();
-  }, [pluginsOpen, refreshPlugins]);
-
-  /* Fetch channel list on mount */
-  useEffect(() => {
-    fetch('/api/channels')
-      .then(r => r.json())
-      .then((d: { channels?: ChannelInfo[] }) => setChannels(d.channels ?? []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetch('/api/models')
-      .then(r => r.json())
-      .then((d: { models?: ModelInfo[]; agents?: ModelInfo[]; default_agent?: string }) => {
-        setAgents(d.models ?? d.agents ?? []);
-        setDefaultAgent(d.default_agent ?? '');
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetch('/api/metrics')
-      .then(r => r.json())
-      .then((d: MetricRow[]) => { if (Array.isArray(d)) setAllTimeMetrics(d); })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    setSessionUsage({ in: 0, out: 0, cost: 0, kind: 'realized' });
-  }, [activeAimeeSid]);
-
-  /* Persist active channel to localStorage */
-  useEffect(() => { saveActiveChannel(activeChannel); }, [activeChannel]);
-
-  /* SSE subscription for active channel */
-  useEffect(() => {
-    if (channelSseRef.current) { channelSseRef.current.close(); channelSseRef.current = null; }
-    if (!activeChannel) return;
-
-    let disposed = false;
-    const abort = new AbortController();
-    const refresh = () => {
-      void fetch(`/api/channels/${encodeURIComponent(activeChannel)}/messages`, { signal: abort.signal })
-        .then(r => { if (!r.ok) throw new Error('Channel history unavailable'); return r.json(); })
-        .then((d: { messages?: ChannelMessage[] }) => {
-          if (disposed) return;
-          setChannelMsgs(prev => ({ ...prev, [activeChannel]: mergeChannelMessages(d.messages ?? [], prev[activeChannel] ?? []) }));
-          setUnreadCounts(prev => ({ ...prev, [activeChannel]: 0 }));
-        }).catch(() => {});
-    };
-    const es = new EventSource(`/api/channels/${encodeURIComponent(activeChannel)}/events`);
-    channelSseRef.current = es;
-    // Refresh after every successful connection, including reconnects. Merge
-    // the snapshot with live arrivals instead of replacing the live timeline.
-    es.addEventListener('open', refresh);
-    refresh();
-    es.addEventListener('message', (ev: MessageEvent<string>) => {
-      if (disposed) return;
-      try {
-        const msg = JSON.parse(ev.data) as ChannelMessage;
-        if (typeof msg.sender !== 'string') return;
-        setChannelMsgs(prev => ({ ...prev, [activeChannel]: mergeChannelMessages(prev[activeChannel] ?? [], [msg]) }));
-      } catch { /* ignore malformed frames */ }
-    });
-    return () => { disposed = true; abort.abort(); es.close(); channelSseRef.current = null; };
-  }, [activeChannel]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function selectChannel(name: string): void {
-    abortActiveSends();
-    setActiveChannel(name);
-    setChannelsOpen(false);
-    setUnreadCounts(prev => ({ ...prev, [name]: 0 }));
-    /* Ensure channel exists in message map */
-    setChannelMsgs(prev => prev[name] ? prev : { ...prev, [name]: [] });
-  }
-
-  async function createChannel(name: string): Promise<void> {
-    try {
-      await fetch('/api/channels', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-        body: JSON.stringify({ name }),
-      });
-      const d = await fetch('/api/channels').then(r => r.json()) as { channels?: ChannelInfo[] };
-      setChannels(d.channels ?? []);
-      selectChannel(name);
-    } catch { /* ignore */ }
-  }
-
-  async function sendChannelMessage(text: string): Promise<void> {
-    if (!activeChannel) return;
-    try {
-      await fetch(`/api/channels/${encodeURIComponent(activeChannel)}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-        body: JSON.stringify({ message: { role: 'user', blocks: [{ type: 'text', text }] } satisfies Message }),
-      });
-    } catch { /* ignore */ }
-  }
+  useEffect(() => { if (pluginsOpen) void refreshPlugins(); }, [pluginsOpen, refreshPlugins]);
 
   async function changePromptTier(tier: 'MINIMAL' | 'STANDARD' | 'EXTENDED') {
     try {
-      await fetch('/api/chat/prompt-tier', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-        body: JSON.stringify({ tier }),
-      });
+      await apiFetch('/api/chat/prompt-tier', { method: 'POST', body: JSON.stringify({ tier }) });
       setPromptTier(tier);
     } catch { /* ignore */ }
   }
 
   async function changeSkill(skill: string) {
     try {
-      await fetch('/api/chat/skill', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-        body: JSON.stringify({ skill }),
-      });
+      await apiFetch('/api/chat/skill', { method: 'POST', body: JSON.stringify({ skill }) });
       setActiveSkill(skill);
     } catch { /* ignore */ }
   }
 
-  async function togglePlugin(name: string) {
+  const togglePlugin = useCallback(async (name: string) => {
     try {
-      const resp = await fetch(`/api/plugins/${encodeURIComponent(name)}/toggle`, {
+      const resp = await apiFetch(`/api/plugins/${encodeURIComponent(name)}/toggle`, {
         method: 'POST',
-        headers: { 'X-CSRF-Token': window._csrf || '' },
       });
       const data = await resp.json() as PluginInfo & { error?: string };
       if (!resp.ok || data.error) {
@@ -1636,100 +353,62 @@ export default function Chat() {
     } catch {
       setPluginsError('Failed to toggle plugin');
     }
-  }
+  }, []);
 
-  const workflowChannel = ((activeSession?.workflowChannel ?? '').trim()
-    || (activeSession?.name ?? '').trim()
-    || 'general');
+  const handleToggleContext = useCallback(() => {
+    setContextOpen(o => !o);
+    setPluginsOpen(false);
+    setRulesOpen(false);
+  }, []);
 
-  const refreshWorkflow = useCallback(async () => {
-    const channel = workflowChannel.trim();
-    if (!channel) {
-      setWorkflowInfo(null);
-      setWorkflowError(null);
-      setWorkflowLoading(false);
-      workflowUpdatedAtRef.current = null;
-      return;
-    }
+  const handleTogglePlugins = useCallback(() => {
+    setPluginsOpen(o => !o);
+    setRulesOpen(false);
+    setContextOpen(false);
+  }, []);
 
-    setWorkflowLoading(true);
-    try {
-      const resp = await fetch(`/api/sessions/workflows/channel/${encodeURIComponent(channel)}`);
-      if (resp.status === 404) {
-        setWorkflowInfo(null);
-        setWorkflowError(null);
-        workflowUpdatedAtRef.current = null;
-        return;
-      }
-      if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
-        setWorkflowInfo(null);
-        setWorkflowError(null);
-        workflowUpdatedAtRef.current = null;
-        return;
-      }
-      if (!resp.ok) {
-        const text = await resp.text();
-        let msg = `Workflow state unavailable (${resp.status})`;
-        try {
-          const parsed = JSON.parse(text) as { error?: string };
-          if (parsed.error) msg = parsed.error;
-        } catch { /* ignore */ }
-        setWorkflowInfo(null);
-        setWorkflowError(msg);
-        return;
-      }
-      const data = await resp.json() as WorkflowSessionInfo & { error?: string };
-      if (data.error) {
-        if (data.error.includes('not found')) {
-          setWorkflowInfo(null);
-          setWorkflowError(null);
-          workflowUpdatedAtRef.current = null;
-        } else {
-          setWorkflowInfo(null);
-          setWorkflowError(data.error);
-        }
-        return;
-      }
+  const handleToggleRules = useCallback(() => {
+    setRulesOpen(o => !o);
+    setPluginsOpen(false);
+    setContextOpen(false);
+  }, []);
 
-      if (workflowUpdatedAtRef.current && workflowUpdatedAtRef.current !== data.updated_at) {
-        setWorkflowChanged(true);
-      }
-      workflowUpdatedAtRef.current = data.updated_at;
-      setWorkflowInfo(data);
-      setWorkflowError(null);
-    } catch {
-      setWorkflowInfo(null);
-      setWorkflowError(null);
-      workflowUpdatedAtRef.current = null;
-    } finally {
-      setWorkflowLoading(false);
-    }
-  }, [workflowChannel]);
+  const handleRefreshPlugins = useCallback(() => {
+    void refreshPlugins();
+  }, [refreshPlugins]);
 
-  useEffect(() => {
+  const handleTogglePlugin = useCallback((name: string) => {
+    void togglePlugin(name);
+  }, [togglePlugin]);
+
+  const handleDeselectChannel = useCallback(() => {
+    setActiveChannel(null);
+  }, [setActiveChannel]);
+
+  const handleCreateChannel = useCallback((name: string) => {
+    void createChannel(name);
+  }, [createChannel]);
+
+  const handleSendChannelMessage = useCallback((text: string) => {
+    void sendChannelMessage(text);
+  }, [sendChannelMessage]);
+
+  const handleRefreshWorkflow = useCallback(() => {
     void refreshWorkflow();
   }, [refreshWorkflow]);
 
-  useEffect(() => {
-    if (!workflowChanged) return;
-    const timer = window.setTimeout(() => setWorkflowChanged(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [workflowChanged]);
+  const handlePauseWorkflow = useCallback(() => {
+    void pauseWorkflow();
+  }, [pauseWorkflow]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      void refreshWorkflow();
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, [refreshWorkflow]);
+  const handleDismissRetainedDraft = useCallback(() => {
+    setRetainedSendDrafts(prev => {
+      const next = { ...prev };
+      delete next[activeAimeeSid];
+      return next;
+    });
+  }, [activeAimeeSid, setRetainedSendDrafts]);
 
-  function setCurrentWorkflowChannel(value: string) {
-    if (activeSession) patchSession(activeSession.id, { workflowChannel: value });
-  }
-
-
-  /* Explicitly clear this conversation by minting a new canonical session.
-   * Provider cache adoption remains owned by the server, never the browser. */
   function clearChat() {
     const nextAimeeSid = newAimeeSessionId();
     if (activeSession) patchSession(activeSession.id, {
@@ -1737,27 +416,10 @@ export default function Chat() {
     });
   }
 
-  async function pauseWorkflow() {
-    if (!workflowInfo) return;
-    try {
-      await fetch(`/api/sessions/workflows/${workflowInfo.id}/pause`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': window._csrf || '',
-        },
-        body: JSON.stringify({ reason: `Paused from webchat channel ${workflowChannel}` }),
-      });
-      await refreshWorkflow();
-    } catch { /* ignore */ }
-  }
-
-  /* Generate .aimee-rules */
   async function generateRules() {
     try {
-      const r = await fetch('/api/chat/init-rules', {
+      const r = await apiFetch('/api/chat/init-rules', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
         body: JSON.stringify({ cwd: projectRoot }),
       });
       const d = await r.json() as { ok?: boolean; status?: string; created?: boolean };
@@ -1778,282 +440,15 @@ export default function Chat() {
     setBanner(null);
   }
 
-  /* Send message */
-  async function sendMessage() {
-    const text = inputText.trim();
-    if (!text || primary.pending || persona.pending) return;
-
-    // A new message during a turn explicitly stops that exact canonical turn.
-    // The browser submits the new text only after its terminal is replayed.
-    const owner = activeSession;
-    const sid = owner?.aimeeSid ?? '';
-    if (!owner || !activeSessionMatched || !sid || activeContextSid.current !== sid || !irReadyRef.current[sid] || failedHistory.current.has(sid)) return;
-    const origin: QueuedChatSend = { message: { role: 'user', blocks: [{ type: 'text', text }] }, sessionId: owner.id, originSid: sid, projectRoot: owner.projectRoot,
-      version: sendQueueVersionRef.current, historyVersion: historyGeneration.current.get(sid) ?? 0 };
-    if (retainedSendDrafts[sid] === text) setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[sid]; return next; });
-    let clientInflight = false;
-    activeSendAbortRefs.current.forEach(s => { if (s === sid) clientInflight = true; });
-    if (sid && (clientInflight || (!!irReady[sid] && !!irSessions.current[sid]?.activeTurns.length))) {
-      atBottomRef.current = true;
-      // The eventual admitted user message comes from the canonical session log.
-      void steerInterrupt(origin);
-      return;
-    }
-
-    setInputText('');
-    enqueueChatMessage(origin);
-  }
-
-  // Explicitly stop the exact canonical turn, then send this new text once.
-  // Cancellation acknowledgement alone is not a claim that effects have stopped.
-  async function steerInterrupt(origin: QueuedChatSend) {
-    const { originSid: sid, version, historyVersion } = origin;
-    const text = origin.message.blocks.map(block => block.text ?? '').join('');
-    if (stoppingSessions.current.has(sid)) return;
-    const turnIds = irSessions.current[sid]?.activeTurns ?? [];
-    if (!ownsQueuedOrigin(origin) || !irReadyRef.current[sid] || turnIds.length !== 1) {
-      setSendErrors(prev => ({ ...prev, [sid]: 'Wait for the running turn to appear in conversation history before stopping it. Your message is retained.' }));
-      return;
-    }
-    const turnId = turnIds[0];
-    stoppingSessions.current.add(sid);
-    setSendErrors(prev => ({ ...prev, [sid]: '' }));
-    try {
-      const resp = await fetch('/api/chat/cancel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '' },
-        body: JSON.stringify({ session_id: sid, turn_id: turnId }),
-      });
-      if (resp.status === 401) { window.location.href = '/login'; return; }
-      if (!resp.ok) throw new Error('Could not stop the selected turn. Your message is retained.');
-      const reply = await resp.json() as { status?: string; session_id?: string; turn_id?: string; disposition?: string; terminal_sequence?: string };
-      if (reply.status !== 'ok' || reply.session_id !== sid || reply.turn_id !== turnId ||
-          !['stopping', 'cancelled'].includes(reply.disposition ?? '') ||
-          (reply.disposition === 'cancelled' && (typeof reply.terminal_sequence !== 'string' || !/^[1-9][0-9]*$/.test(reply.terminal_sequence))))
-        throw new Error('Cancellation was not confirmed for this turn. Your message is retained.');
-      const deadline = Date.now() + 30000;
-      while (!irSessions.current[sid]?.terminalSources[turnId]) {
-        if (Date.now() >= deadline) throw new Error('The turn is still stopping. Your message is retained; wait for its terminal status before continuing.');
-        await new Promise(resolve => window.setTimeout(resolve, 100));
-      }
-      const terminal = irSessions.current[sid].terminalSources[turnId];
-      if (reply.disposition === 'cancelled' && (terminal.sequence !== reply.terminal_sequence ||
-          terminal.event_id !== `operator-cancel:${turnId}` || terminal.status !== 'cancelled' || terminal.error !== operatorCancelError))
-        throw new Error('The exact operator cancellation is not present in history. Your message is retained.');
-      if (version !== sendQueueVersionRef.current || activeContextSid.current !== sid ||
-          (irSessions.current[sid]?.activeTurns.length ?? 0) !== 0)
-        throw new Error('Conversation changed while stopping. Your message is retained; select the conversation before continuing.');
-      if (activeContextSid.current !== sid || !ownsQueuedOrigin(origin) || !irReadyRef.current[sid] || failedHistory.current.has(sid) || historyVersion !== (historyGeneration.current.get(sid) ?? 0))
-        throw new Error('Conversation connection changed while stopping. Your message is retained; review it before sending.');
-      setInputText(current => current.trim() === text ? '' : current);
-      pushToSendQueue(sid, origin);
-      recomputeWorkCounts();
-      void drainSendQueue(sid);
-    } catch (error) {
-      setRetainedSendDrafts(prev => ({ ...prev, [sid]: prev[sid] && prev[sid] !== text ? `${prev[sid]}\n\n${text}` : text }));
-      setSendErrors(prev => ({ ...prev, [sid]: error instanceof Error ? error.message : 'Could not stop this turn. Your message is retained.' }));
-    } finally { stoppingSessions.current.delete(sid); }
-  }
-
-  function enqueueChatMessage(origin: QueuedChatSend) {
-    const { originSid } = origin;
-    atBottomRef.current = true;
-    pushToSendQueue(originSid, origin);
-    recomputeWorkCounts();
-    void drainSendQueue(originSid);
-  }
-
-  /* Drain one session's queue. A drainer runs per aimeeSid: at most one per
-   * session (so a session's turns stay ordered), but different sessions drain
-   * concurrently — sending on one tab never waits on another tab's turn. */
-  async function drainSendQueue(sid: string) {
-    /* No `!sid` early-return: an empty key is a valid (degenerate) bucket, and
-     * bailing here would strand a queued item forever (work spinner stuck on).
-     * `aimeeSid` is always assigned (normalizeTab), so '' is not expected — but
-     * if it ever occurs the message still drains rather than wedging. */
-    if (sendDrainingRef.current.has(sid)) return;
-    sendDrainingRef.current.add(sid);
-    try {
-      for (;;) {
-        const q = sendQueuesRef.current.get(sid);
-        if (!q || q.length === 0) break;
-        const item = q.shift()!;
-        recomputeWorkCounts();
-        if (item.version !== sendQueueVersionRef.current) continue;
-        await sendQueuedMessage(item);
-      }
-    } finally {
-      sendDrainingRef.current.delete(sid);
-      const q = sendQueuesRef.current.get(sid);
-      if (q && q.length > 0) {
-        void drainSendQueue(sid);
-      } else {
-        /* Prune the now-empty queue so the map doesn't accumulate one empty
-         * array per ever-used session across long-lived tab churn. */
-        sendQueuesRef.current.delete(sid);
-      }
-    }
-  }
-
-  async function sendQueuedMessage(item: QueuedChatSend) {
-    const text = item.message.blocks.map(block => block.text ?? '').join('');
-    if (item.version !== sendQueueVersionRef.current) return;
-
-    // Bind this turn to the tab it was ENQUEUED from (captured at enqueue), not
-    // whatever tab is active now — the user may have switched tabs while the queue
-    // drained. This keeps the stream, the busy indicator and out-of-band SSE events
-    // (the provider `session` id in particular) on the originating tab.
-    const aimeeSid = item.originSid;
-    const controller = new AbortController();
-    activeSendAbortRefs.current.set(controller, aimeeSid);
-    recomputeWorkCounts();
-
-    let dispatchStarted = false;
-    try {
-      setSendErrors(prev => prev[aimeeSid] ? { ...prev, [aimeeSid]: '' } : prev);
-      // The same admitted surface owns preferences, replay and sends. Never
-      // reuse a persisted/dead attachment or dispatch after admission failed.
-      const attachId = await ensureAttachment(aimeeSid);
-      if (item.version !== sendQueueVersionRef.current) return;
-      if (activeContextSid.current !== aimeeSid || !ownsQueuedOrigin(item) || !irReadyRef.current[aimeeSid] || failedHistory.current.has(aimeeSid) || item.historyVersion !== (historyGeneration.current.get(aimeeSid) ?? 0)) {
-        throw new Error('Conversation connection changed before sending. Your unsent message is retained.');
-      }
-      item.operationUUID ??= newOriginalInputOperationUUID();
-      const owner = sessionOwners.current.find(session => session.id === item.sessionId);
-      if (owner && !(irSessions.current[aimeeSid]?.messages.length)) {
-        // Only the committed canonical User row may provide a persisted title.
-        pendingTitles.current.set(aimeeSid, { version: item.version, sessionId: item.sessionId,
-          title: owner.name, operationUUID: item.operationUUID });
-      }
-      dispatchStarted = true;
-      const resp = await fetch('/api/chat/send', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': window._csrf || '',
-        },
-        body: JSON.stringify({
-          message: item.message,
-          aimee_session_id: aimeeSid,
-          original_input_operation_uuid: item.operationUUID,
-          attach_id: attachId,
-          cwd: item.projectRoot,
-        }),
-      });
-
-      if (resp.status === 401) {
-        window.location.href = '/login';
-        return;
-      }
-      if (!resp.ok || !resp.body) {
-        const text = await resp.text();
-        let msg = text || `HTTP ${resp.status}`;
-        try {
-          const parsed = JSON.parse(text) as { error?: string; message?: string };
-          msg = parsed.error ?? parsed.message ?? msg;
-        } catch { /* ignore */ }
-        throw new Error(msg);
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      let evtType: string | null = null;
-
-      const processSseBuffer = (flush: boolean): boolean => {
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        if (flush && buf.length > 0) {
-          lines.push(buf);
-          buf = '';
-        }
-
-        for (const rawLine of lines) {
-          const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-          if (line.startsWith('event: ')) {
-            evtType = line.slice(7).trim();
-          } else if (line.startsWith('data: ') && evtType) {
-            try {
-              const data = parseJSON(line.slice(6)) as Record<string, unknown>;
-              if (evtType === 'ir') {
-                ingestIR(aimeeSid, data);
-                evtType = null;
-                continue;
-              }
-
-              if (controller.signal.aborted || !activeSendAbortRefs.current.has(controller)) {
-                return false;
-              }
-              throw new Error(evtType === 'error' ? String(data.message || 'Chat transport failed') : `Unsupported chat event: ${evtType}`);
-            } catch (error) {
-              throw error instanceof Error ? error : new Error('Invalid session event');
-            }
-            evtType = null;
-          }
-        }
-        return true;
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          buf += decoder.decode();
-          if (!processSseBuffer(true)) return;
-          break;
-        }
-        if (controller.signal.aborted || !activeSendAbortRefs.current.has(controller)) return;
-        buf += decoder.decode(value, { stream: true });
-        if (!processSseBuffer(false)) return;
-      }
-    } catch (e) {
-      // A rejected admission is definitely unsent; once fetch starts its outcome
-      // may be ambiguous, so never restore or automatically retry that request.
-      if (!dispatchStarted && item.version === sendQueueVersionRef.current) {
-        setRetainedSendDrafts(prev => ({ ...prev, [aimeeSid]: prev[aimeeSid] && prev[aimeeSid] !== text ? `${prev[aimeeSid]}\n\n${text}` : text }));
-        if (activeContextSid.current === aimeeSid) setInputText(current => current || text);
-      }
-      if (isAbortError(e)) return;
-      const errMsg = e instanceof Error ? e.message : 'Unknown error';
-      setSendErrors(prev => ({ ...prev, [aimeeSid]: errMsg }));
-    } finally {
-      // The durable IR log owns the transcript; keep local tab metadata current.
-      fetch('/api/lsp/diagnostics/summary').then(r => r.json()).then((d: { errors: number; warnings: number; active_servers: number }) => {
-        setLspDiag(d.active_servers > 0 ? d : null);
-      }).catch(() => {});
-      activeSendAbortRefs.current.delete(controller);
-      recomputeWorkCounts(); // clears this sid's busy/iteration once it has no work left
-      textareaRef.current?.focus();
-    }
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  }
-
   return (
     <div className="chat-shell" style={{
       display: 'flex', flexDirection: 'column', height: '100%',
       overflow: 'hidden', background: tokens.surface,
     }}>
-      {/* The project belongs to the active SESSION (top tab); picking one here
-          binds it to this session, and the agent runs with it as cwd. A Clear
-          button resets this conversation (fresh provider session). */}
-      {/* Reserve the tutorial launcher's top-right corner. Without this padding,
-          its absolute "?" button sits directly over Clear and steals clicks. */}
+      {/* Reserve the tutorial launcher's top-right corner so "?" does not overlap Clear. */}
       <div className="chat-session-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 48, boxSizing: 'border-box' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <ProjectPicker
-            key={activeSession?.id}
-            value={activeSession?.projectRoot ?? ''}
-            onChange={sel => {
-              const r = sel ? `${sel.root}/${sel.project}` : '';
-              if (activeSession) patchSession(activeSession.id, { projectRoot: r, projectName: sel?.project ?? '' });
-            }}
-          />
+          <SessionProjectPicker />
         </div>
         <Button size="md" aria-expanded={channelsOpen} aria-controls="chat-channels"
           onClick={() => setChannelsOpen(open => !open)}>Channels{channels.length ? ` (${channels.length})` : ''}</Button>
@@ -2068,28 +463,25 @@ export default function Chat() {
         </Button>
       </div>
 
-      {/* Main content area: channel sidebar + chat + optional rules panel */}
+      {/* Main content area: channel sidebar + chat + optional side drawers */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
-        {/* Channel sidebar */}
         {channelsOpen && <aside id="chat-channels" className="chat-channels" aria-label="Channels">
-        <ChannelSidebar
-          channels={channels}
-          activeChannel={activeChannel}
-          unreadCounts={unreadCounts}
-          onSelect={selectChannel}
-          onDeselect={() => setActiveChannel(null)}
-          onCreateChannel={name => { void createChannel(name); }}
-        /></aside>}
+          <ChannelSidebar
+            channels={channels}
+            activeChannel={activeChannel}
+            onSelect={selectChannel}
+            onDeselect={handleDeselectChannel}
+            onCreateChannel={handleCreateChannel}
+          />
+        </aside>}
 
-        {/* Chat column — shows channel view when a channel is active */}
         <div className="chat-column" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-
         {activeChannel ? (
           <ChannelView
             channelName={activeChannel}
             messages={channelMsgs[activeChannel] ?? []}
             agents={agents}
-            onSend={text => { void sendChannelMessage(text); }}
+            onSend={handleSendChannelMessage}
           />
         ) : (<>
 
@@ -2102,11 +494,10 @@ export default function Chat() {
         error={workflowError}
         changed={workflowChanged}
         onChannelChange={setCurrentWorkflowChannel}
-        onRefresh={() => { void refreshWorkflow(); }}
-        onPause={() => { void pauseWorkflow(); }}
+        onRefresh={handleRefreshWorkflow}
+        onPause={handlePauseWorkflow}
       /></details>
 
-      {/* Bootstrap banner */}
       {banner && (
         <BootstrapBanner
           stacks={banner.stacks}
@@ -2143,7 +534,7 @@ export default function Chat() {
             Show earlier messages ({hiddenCount})
           </Button>
         )}
-        <IRTranscript state={canonicalState ?? emptySession(activeAimeeSid)} onReply={replyControl}
+        <IRTranscript state={canonicalState ?? fallbackSession} onReply={replyControl}
           controlsReady={!!irReady[activeAimeeSid]} messageLimit={visibleCount}
           pendingReplies={pendingReplies[activeAimeeSid]} pendingRepliesBySession={pendingReplies} />
         {(sendErrors[activeAimeeSid] || irTransportErrors[activeAimeeSid]) ? <div role="alert">
@@ -2165,16 +556,6 @@ export default function Chat() {
             borderRadius: '10px', color: tokens.textFaint, fontSize: '11px', fontFamily: 'system-ui',
           }}>
             <div>● aimee is active on another surface…</div>
-
-          </div>
-        )}
-        {iterCur > 0 && (
-          <div style={{
-            alignSelf: 'flex-start', padding: '2px 8px', background: tokens.borderLight,
-            border: `1px solid ${tokens.borderMedium}`, borderRadius: '10px', color: tokens.textFaint,
-            fontSize: '11px', fontFamily: 'system-ui',
-          }}>
-            Turn {iterCur}/{iterMax}
           </div>
         )}
         <div ref={messagesEndRef} />
@@ -2218,25 +599,20 @@ export default function Chat() {
         </div>
       )}
 
-      {activeSessionMatched && retainedSendDrafts[activeAimeeSid] && retainedSendDrafts[activeAimeeSid] !== inputText && <aside role="status" style={{ padding: '8px 16px', flexShrink: 0, minWidth: 0, maxHeight: 160, overflowY: 'auto', borderTop: `1px solid ${tokens.borderLight}` }}>
-        <span>Unsent message retained for this conversation.</span>
-        <details><summary>View unsent message</summary><pre style={{ maxHeight: 96, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{retainedSendDrafts[activeAimeeSid]}</pre></details>
-        <button type="button" onClick={() => {
-          const text = retainedSendDrafts[activeAimeeSid];
-          setInputText(current => current ? `${text}\n\n${current}` : text);
-          setRetainedSendDrafts(prev => { const next = { ...prev }; delete next[activeAimeeSid]; return next; });
-        }}>Restore unsent message</button>
-      </aside>}
-
-      {/* Prompt tier selector */}
+      <ChatComposer
+        ref={composerRef}
+        retainedDraft={activeSessionMatched ? retainedSendDrafts[activeAimeeSid] : undefined}
+        onDismissRetainedDraft={handleDismissRetainedDraft}
+        onSend={sendMessage}
+        steering={working || remoteTurnActive}
+        busy={working || remoteTurnActive}
+        disabled={primary.pending || persona.pending || !activeSessionMatched || !irReady[activeAimeeSid] || failedHistory.current.has(activeAimeeSid)}
+      >
       <div role="group" aria-label="Session preferences" style={{
         padding: '4px 16px', background: tokens.surfaceAlt,
         borderTop: `1px solid ${tokens.borderLight}`,
         display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', flexShrink: 0,
       }}>
-        {/* The project is set in ONE place — the session ProjectPicker at the top
-            of the chat (bound to the active session). No per-prompt project
-            selector here. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           <span
             style={{ fontSize: '11px', color: tokens.textFaint, fontFamily: 'system-ui' }}
@@ -2249,10 +625,7 @@ export default function Chat() {
             ariaLabel="Prompt tier"
             value={promptTier}
             onChange={(v) => changePromptTier(v as 'MINIMAL' | 'STANDARD' | 'EXTENDED')}
-            options={(['MINIMAL', 'STANDARD', 'EXTENDED'] as const).map(tier => ({
-              value: tier,
-              label: tier.charAt(0) + tier.slice(1).toLowerCase(),
-            }))}
+            options={PROMPT_TIER_OPTIONS}
           />
         </div>
         {availableSkills.length > 0 && (
@@ -2295,8 +668,6 @@ export default function Chat() {
                 : `Following the configured primary${defaultAgent ? ` (${defaultAgent})` : ''} — pick one to pin it for this session`}
               style={{
                 fontSize: '11px', fontFamily: 'system-ui', minWidth: 0, maxWidth: '100%',
-                // Unpinned (following the default) reads as the muted state, the
-                // same way an unset persona does.
                 background: activeAgent ? tokens.primary : tokens.surface,
                 color: activeAgent ? tokens.surface : tokens.textFaint,
                 border: `1px solid ${activeAgent ? tokens.primary : tokens.borderLight}`,
@@ -2346,67 +717,17 @@ export default function Chat() {
       </div>
       {(primary.error || persona.error) && <p role="alert">{primary.error || persona.error}</p>}
       {(primary.pending || persona.pending) && <p role="status">Saving session selection…</p>}
-
-      {/* Input area */}
-      <div style={{
-        padding: '12px 16px', background: tokens.surfaceAlt, borderTop: `1px solid ${tokens.border}`,
-        display: 'flex', gap: '8px', flexShrink: 0,
-      }}>
-        <AutoGrowTextarea
-          ref={textareaRef}
-          value={inputText}
-          onChange={setInputText}
-          onKeyDown={handleKeyDown}
-          maxHeight={200}
-          placeholder={(working || remoteTurnActive)
-            ? 'Steer the running turn…'
-            : 'Type a message…'}
-          title="Shift+Enter for newline"
-          style={{ flex: 1, minHeight: '44px' }}
-          onFocus={e => (e.target.style.borderColor = tokens.primary)}
-          onBlur={e => (e.target.style.borderColor = tokens.borderMedium)}
-          autoFocus
-        />
-        {/* A turn in flight for the active tab (local or a server/foreign turn)
-            means sending will interrupt-and-steer; show the spinner + "Steer" and
-            keep aria-busy aligned so the announced and visible state agree. */}
-        {(() => {
-          const steering = working || remoteTurnActive;
-          const busy = queueActive || steering;
-          const label = steering ? 'Steer' : 'Send';
-          return (
-            <Button
-              variant="primary"
-              busy={busy}
-              disabled={primary.pending || persona.pending || !activeSessionMatched || !irReady[activeAimeeSid] || failedHistory.current.has(activeAimeeSid)}
-              onClick={sendMessage}
-              title={steering ? 'Interrupt the running turn and continue with this message' : 'Send'}
-              style={{
-                padding: '10px 12px', minHeight: 44, alignSelf: 'flex-end', flexShrink: 0, background: tokens.primary,
-                color: tokens.surface, border: 'none', borderRadius: '6px',
-                cursor: 'pointer', fontSize: '14px', whiteSpace: 'nowrap',
-              }}
-            >
-              {busy ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="chat-send-spinner" aria-hidden="true" />
-                  {label}
-                </span>
-              ) : label}
-            </Button>
-          );
-        })()}
-      </div>
+      </ChatComposer>
 
         </>)}{/* end chat/channel conditional */}
         </div>{/* end chat column */}
 
         <ContextPanel
           open={contextOpen}
-          onToggle={() => { setContextOpen(o => !o); setPluginsOpen(false); setRulesOpen(false); }}
+          onToggle={handleToggleContext}
           sessionUsage={sessionUsage}
           sessionId={activeAimeeSid}
-          msgCount={canonicalState?.messages.filter(m => m.role === 'user').length ?? 0}
+          msgCount={userMsgCount}
           metrics={allTimeMetrics}
         />
 
@@ -2415,14 +736,13 @@ export default function Chat() {
           plugins={plugins}
           loading={pluginsLoading}
           error={pluginsError}
-          onToggle={() => { setPluginsOpen(o => !o); setRulesOpen(false); setContextOpen(false); }}
-          onRefresh={() => { void refreshPlugins(); }}
-          onPluginToggle={name => { void togglePlugin(name); }}
+          onToggle={handleTogglePlugins}
+          onRefresh={handleRefreshPlugins}
+          onPluginToggle={handleTogglePlugin}
         />}
 
-        {/* Rules sidebar */}
-        <RulesPanel open={rulesOpen} onToggle={() => { setRulesOpen(o => !o); setPluginsOpen(false); setContextOpen(false); }} />
-      </div>{/* end main content row */}
+        <RulesPanel open={rulesOpen} onToggle={handleToggleRules} />
+      </div>
     </div>
   );
 }

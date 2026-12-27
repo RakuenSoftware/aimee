@@ -41,19 +41,8 @@ int aimee_fetch_server_version(char *out, size_t cap);
 int aimee_self_update_notice_for(const char *server_ver, long server_time, const char *client_ver,
                                  long client_time, char *out, size_t cap);
 
-/* If a remote (thin-client) server is configured AND reports a build newer
- * than this client, write a one-line human notice to `out` and return 1.
- * Returns 0 (and leaves `out` empty) when up to date, not a thin client, or the
- * check could not be completed. Never blocks longer than a few seconds. */
-int aimee_self_update_notice(char *out, size_t cap);
-
 /* `aimee self-update [--check] [--version vX.Y.Z] [--yes] [--require-verify]`.
  * Returns a process exit code. --check reports drift without downloading. */
 int cmd_self_update(int argc, char **argv);
-
-/* When aimee.yaml sets `update_mode: apply` and the server is a strictly newer
- * semver, spawn a detached, SHA-256-verified self-update (rate-limited to once
- * per hour). No-op otherwise. Non-blocking; safe to call from SessionStart. */
-void aimee_self_update_apply_async(void);
 
 #endif /* DEC_CMD_SELF_UPDATE_H */

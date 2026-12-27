@@ -1,12 +1,12 @@
 package executionpolicy
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"log"
 	"reflect"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 )
 
 // Experiments collect calibration; they are not evidence of calibration. A
@@ -30,9 +30,7 @@ type explorationExperiment struct {
 
 func parseExplorationExperiment(raw []byte, c explorationContract, now time.Time, manifest string) (string, error) {
 	var a explorationExperiment
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if !sha256Text(manifest) || len(raw) == 0 || len(raw) > 65536 || decodeSingle(d, &a) != nil ||
+	if !sha256Text(manifest) || len(raw) == 0 || len(raw) > 65536 || jsonx.DecodeStrict(raw, &a) != nil ||
 		a.Version != 1 || a.Kind != "experiment" || a.AuthorizedBy == "" || len(a.AuthorizedBy) > 128 ||
 		a.ManifestSHA256 != manifest || a.Created.IsZero() || a.Created.After(now) ||
 		!a.Expires.After(now) || !a.Expires.After(a.Created) || a.Expires.Sub(a.Created) > 6*time.Hour ||

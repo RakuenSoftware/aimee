@@ -5,6 +5,7 @@
 #include "lifecycle.h" /* kb_store_embedding_dim */
 #include "cJSON.h"
 #include "log.h"
+#include "mono_time.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -35,9 +36,7 @@ int kb_store_embedding_dim_last_offered(void)
 
 static int64_t monotonic_us(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+   return (int64_t)aimee_monotonic_us();
 }
 
 static void record_latency(int64_t us)

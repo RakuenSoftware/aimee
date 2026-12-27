@@ -60,17 +60,7 @@ static int verify_execute_owned(verify_execution_t *execution, const verify_conf
    return handled;
 }
 
-/* --- Helpers --- */
-
-static cJSON *mcp_text(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
+#include "mcp_reply.h"
 
 /* Full repository verification is not safe to overlap yet: some native tests
  * still bind process-global resources even when their worktrees, HOME, and
@@ -471,43 +461,6 @@ int project_yaml_path(const char *project_root, char *out, size_t out_len)
 
    snprintf(out, out_len, "%s/projects/%s/project.yaml", base, dirname);
    return 0;
-}
-
-/* Read the primary_branch field from the project's project.yaml.
- * Writes the branch name into out (up to out_len bytes).
- * Returns 0 if found and non-empty, -1 otherwise. */
-int project_primary_branch(const char *project_root, char *out, size_t out_len)
-{
-   char path[MAX_PATH_LEN];
-   if (project_yaml_path(project_root, path, sizeof(path)) != 0)
-      return -1;
-
-   FILE *f = fopen(path, "r");
-   if (!f)
-      return -1;
-
-   int found = 0;
-   char line[512];
-   while (fgets(line, sizeof(line), f))
-   {
-      if (strncmp(line, "primary_branch:", 15) == 0)
-      {
-         const char *val = line + 15;
-         while (*val == ' ' || *val == '\t')
-            val++;
-         size_t len = strlen(val);
-         while (len > 0 && (val[len - 1] == '\n' || val[len - 1] == '\r' || val[len - 1] == ' '))
-            len--;
-         if (len > 0)
-         {
-            snprintf(out, out_len, "%.*s", (int)len, val);
-            found = 1;
-         }
-         break;
-      }
-   }
-   fclose(f);
-   return found ? 0 : -1;
 }
 
 /* Say WHY there is no verify config, on the error path only.

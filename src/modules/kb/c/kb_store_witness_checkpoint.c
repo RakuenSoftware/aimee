@@ -5,6 +5,7 @@
 #include <openssl/sha.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "lib/endian_codec.h"
 #include <string.h>
 
 #include "kb_store_internal.h" /* kb_store_conn */
@@ -211,23 +212,9 @@ int kb_store_vault_witness_verify_checkpoint_run(const vault_witness_checkpoint_
 /* Leaf snapshot wire format (canonical, so a consumer can rebuild the tree):
  *   u32 count, then per leaf: u16 tlen, tenant, u16 plen, provider, u64 seq, head[32].
  * leaf_snapshot_digest = SHA-256 over these bytes. */
-static void put_u16(uint8_t *p, uint16_t v)
-{
-   p[0] = (uint8_t)(v >> 8);
-   p[1] = (uint8_t)v;
-}
-static void put_u32(uint8_t *p, uint32_t v)
-{
-   p[0] = (uint8_t)(v >> 24);
-   p[1] = (uint8_t)(v >> 16);
-   p[2] = (uint8_t)(v >> 8);
-   p[3] = (uint8_t)v;
-}
-static void put_u64(uint8_t *p, uint64_t v)
-{
-   for (unsigned i = 0; i < 8; i++)
-      p[i] = (uint8_t)(v >> (56U - 8U * i));
-}
+#define put_u16 aimee_put_be16
+#define put_u32 aimee_put_be32
+#define put_u64 aimee_put_be64
 
 /* A growable byte buffer for the leaf snapshot. */
 typedef struct

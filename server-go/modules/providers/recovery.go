@@ -25,6 +25,49 @@ func queueCleanup(root object, name string) {
 	}
 	root["credential_cleanup"] = pending
 }
+func (m *Manager) ensureRecovered(ctx context.Context) error {
+	m.recoveryMu.Lock()
+	defer m.recoveryMu.Unlock()
+	if sig, err := m.store.fileSignature(); err == nil && sig != "" && sig == m.recoveredSig {
+		return nil
+	}
+	needConfig := false
+	needCreds := false
+	_, err := m.store.transaction(false, func(root object) (object, error) {
+		if m.config != nil {
+			needConfig = len(rows(root, "concurrency_pending")) > 0
+		}
+		needCreds = len(rows(root, "credential_cleanup")) > 0
+		if !needCreds {
+			for _, model := range rows(root, "models") {
+				key := str(model, "api_key")
+				if key != "" && !strings.HasPrefix(key, "$") {
+					needCreds = true
+					break
+				}
+			}
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return err
+	}
+	if needConfig {
+		if err := m.recoverConfig(); err != nil {
+			return err
+		}
+	}
+	if needCreds {
+		if err := m.recoverCredentials(ctx); err != nil {
+			return err
+		}
+	}
+	if sig, err := m.store.fileSignature(); err == nil && sig != "" {
+		m.recoveredSig = sig
+	}
+	return nil
+}
+
 func (m *Manager) recoverCredentials(ctx context.Context) error {
 	dirty := false
 	_, err := m.store.transaction(false, func(root object) (object, error) {

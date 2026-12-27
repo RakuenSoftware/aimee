@@ -21,12 +21,6 @@ type explorationLimits struct {
 	Tokens          *int64 `json:"returned_tokens,omitempty"`
 }
 
-func legacyRawScanLimit(n int64) *int64 {
-	if n <= 0 {
-		return nil
-	}
-	return &n
-}
 func (l explorationLimits) valid() bool {
 	if l.StarvationTurns > 64 {
 		return false

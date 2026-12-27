@@ -6,7 +6,7 @@
 #include <unistd.h>
 #include "aimee.h"
 #include "model_registry.h"
-#include "models_dev.h"
+#include "model_registry.h"
 #include "providers_client.h"
 #include "cJSON.h"
 #include "platform_test_util.h" /* platform_tmpdir: honour TMPDIR, do not leak into /tmp */

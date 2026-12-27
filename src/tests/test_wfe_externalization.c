@@ -15,7 +15,7 @@ int main(void)
    assert(wfe_is_externalization_tool("merge"));
    assert(wfe_is_externalization_tool("git_push"));
    assert(wfe_is_externalization_tool("WebFetch")); /* case-insensitive */
-   /* web_read performs real server-side egress (posix/web_read.c) and is a
+   /* web_read performs real server-side egress (server/web_search/web_read.c) and is a
     * registered tool (server/agent_tools.c). It must be gated like any other
     * egress primitive; it was previously absent from the deny-list. */
    assert(wfe_is_externalization_tool("web_read"));

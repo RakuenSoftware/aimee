@@ -18,7 +18,7 @@
 #include "events.h"
 #include "log.h"
 #include "platform_test_util.h"
-#include "../server_cron.h"
+#include "server_cron.h"
 
 static char g_prior_output[65536];
 static char g_prior_ir[65536];

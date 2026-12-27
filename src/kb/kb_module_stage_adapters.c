@@ -8,9 +8,8 @@
 #include "kb_route_acl.h"
 #include "aimee.h"
 #include "cJSON.h"
-#include "css_analyze.h"
-#include "css_render_oracle.h"
 #include "log.h"
+#include "mono_time.h"
 #include "memory.h"
 #include "vault_crypto.h"
 #include "vault_kek_check.h"
@@ -41,9 +40,8 @@
 #include <string.h>
 #include <time.h>
 
-#define KB_MODULE_STAGE_DEADLINE_NS       (500ULL * 1000000ULL)
-#define KB_MODULE_EMBED_DEADLINE_NS       (25ULL * 1000000000ULL)
-#define KB_MODULE_MEMORY_DATA_DEADLINE_NS (5ULL * 1000000000ULL)
+#define KB_MODULE_STAGE_DEADLINE_NS (500ULL * 1000000ULL)
+#define KB_MODULE_EMBED_DEADLINE_NS (25ULL * 1000000000ULL)
 
 static atomic_uint_fast64_t next_trace = 1;
 
@@ -117,31 +115,6 @@ static const aimee_kb_store_vault_witness_provider_t vault_witness_provider = {
     .verify_checkpoint_run = vault_witness_verify_checkpoint_run_contract,
 };
 
-static int css_render_compare(const char *before_json, const char *after_json, int *before_valid,
-                              int *after_valid, int *available, int *equivalent, int *diff_count)
-{
-   if (!before_valid || !after_valid || !available || !equivalent || !diff_count)
-      return -1;
-   css_render_snapshot_t *before = before_json ? css_render_snapshot_parse(before_json) : NULL;
-   css_render_snapshot_t *after = after_json ? css_render_snapshot_parse(after_json) : NULL;
-   css_render_result_t *result = css_render_oracle_compare(before, after);
-   if (!result)
-   {
-      css_render_snapshot_free(before);
-      css_render_snapshot_free(after);
-      return -1;
-   }
-   *before_valid = before != NULL;
-   *after_valid = after != NULL;
-   *available = result->available;
-   *equivalent = result->equivalent;
-   *diff_count = result->diff_count;
-   css_render_result_free(result);
-   css_render_snapshot_free(before);
-   css_render_snapshot_free(after);
-   return 0;
-}
-
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_NONE == (int)KB_PRIN_NONE,
                "KB_STORE principal NONE ABI drift");
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_OIDC == (int)KB_PRIN_OIDC,
@@ -152,8 +125,6 @@ _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_OWNER == (int)KB_PRIN_OWNER,
                "KB_STORE principal OWNER ABI drift");
 _Static_assert((int)AIMEE_KB_STORE_PRINCIPAL_HOST == (int)KB_PRIN_HOST,
                "KB_STORE principal HOST ABI drift");
-_Static_assert(AIMEE_KB_STORE_CSS_CLASS_TOKEN_MAX == CSS_CLASS_TOKEN_MAX,
-               "KB_STORE CSS class-token ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_KEK_LEN == VAULT_KEK_LEN, "KB_STORE vault KEK ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_DEK_LEN == VAULT_DEK_LEN, "KB_STORE vault DEK ABI drift");
 _Static_assert(AIMEE_KB_STORE_VAULT_NONCE_LEN == VAULT_GCM_NONCE_LEN,
@@ -168,19 +139,11 @@ _Static_assert(AIMEE_KB_STORE_VAULT_RESEAL_OPERATION_LEN == VAULT_RESEAL_OPERATI
 _Static_assert(AIMEE_KB_STORE_VAULT_RESEAL_OPERATION_HEX == VAULT_RESEAL_OPERATION_HEX_LEN,
                "KB_STORE vault reseal-operation hex ABI drift");
 
-static uint64_t monotonic_ns(void)
-{
-   struct timespec now;
-   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-      return 0;
-   return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
-}
-
 static int call_module_with_budget(uint32_t event_kind, uint32_t stage_id, const void *request,
                                    uint32_t request_len, void *response, uint32_t response_capacity,
                                    uint32_t *response_len, uint64_t budget_ns)
 {
-   uint64_t now = monotonic_ns();
+   uint64_t now = aimee_monotonic_ns();
    if (!now || budget_ns > UINT64_MAX - now)
       return -1;
    uint64_t trace = atomic_fetch_add_explicit(&next_trace, 1, memory_order_relaxed);
@@ -245,35 +208,6 @@ static int score_mdl(const char *candidate, const char *evidence, double *l_cand
    return 0;
 }
 
-cJSON *kb_module_memory_data(const cJSON *request_json)
-{
-   if (!request_json)
-      return NULL;
-   char *request = cJSON_PrintUnformatted(request_json);
-   size_t request_len = request ? strlen(request) : 0;
-   uint8_t *response = calloc(OURO_MODULE_MESSAGE_MAX_BODY + 1u, 1u);
-   uint32_t response_len = 0;
-   cJSON *root = NULL;
-   const cJSON *operation = cJSON_GetObjectItemCaseSensitive(request_json, "operation");
-   uint64_t budget =
-       cJSON_IsString(operation) && strcmp(operation->valuestring, "reset-derived") == 0
-           ? 120ULL * 1000000000ULL
-           : KB_MODULE_MEMORY_DATA_DEADLINE_NS;
-   const char *backend = config_memory_backend_current();
-   if (backend && backend[0] && strcmp(backend, "native") != 0 &&
-       strcmp(backend, "aimee-native") != 0)
-      budget = 120ULL * 1000000000ULL;
-   if (request && request_len > 0 && request_len <= OURO_MODULE_MESSAGE_MAX_BODY &&
-       request_len <= UINT32_MAX && response &&
-       call_module_with_budget(AIMEE_MEMORY_EVENT_DATA, AIMEE_MEMORY_STAGE_DATA, request,
-                               (uint32_t)request_len, response, OURO_MODULE_MESSAGE_MAX_BODY,
-                               &response_len, budget) == 0)
-      root = cJSON_ParseWithLength((const char *)response, response_len);
-   free(request);
-   free(response);
-   return root;
-}
-
 static int json_optional_flag(const cJSON *root, const char *name, int *value)
 {
    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, name);
@@ -325,7 +259,6 @@ static int embed_over_module(const char *text, const char *command, int input_ty
    if (!cJSON_IsObject(root) || !cJSON_IsNumber(json_dim) ||
        json_dim->valuedouble != (double)json_dim->valueint || json_dim->valueint <= 0 ||
        json_dim->valueint > max_dim || !cJSON_IsArray(vector) ||
-       cJSON_GetArraySize(vector) != json_dim->valueint ||
        (error && (!cJSON_IsString(error) || (error->valuestring && error->valuestring[0]))) ||
        json_optional_flag(root, "unavailable", &unavailable) != 0 || unavailable ||
        json_optional_flag(root, "unauthorized", &unauthorized) != 0 || unauthorized ||
@@ -334,10 +267,12 @@ static int embed_over_module(const char *text, const char *command, int input_ty
       cJSON_Delete(root);
       goto done;
    }
-   for (int i = 0; i < json_dim->valueint; ++i)
+   int i = 0;
+   const cJSON *component = NULL;
+   cJSON_ArrayForEach(component, vector)
    {
-      const cJSON *component = cJSON_GetArrayItem(vector, i);
-      if (!cJSON_IsNumber(component) || !isfinite(component->valuedouble))
+      if (i >= json_dim->valueint || !cJSON_IsNumber(component) ||
+          !isfinite(component->valuedouble))
       {
          cJSON_Delete(root);
          goto done;
@@ -348,6 +283,12 @@ static int embed_over_module(const char *text, const char *command, int input_ty
          cJSON_Delete(root);
          goto done;
       }
+      ++i;
+   }
+   if (i != json_dim->valueint)
+   {
+      cJSON_Delete(root);
+      goto done;
    }
    dim = json_dim->valueint;
    if (truncated)
@@ -395,9 +336,6 @@ void kb_module_stage_adapters_configure(void)
    aimee_kb_store_register_mdl_score_provider(score_mdl);
    aimee_kb_store_register_embed_provider(embed_text);
    aimee_kb_store_register_identity_key_provider(kb_identity_key_from_fields);
-   aimee_kb_store_register_css_render_compare_provider(css_render_compare);
-   aimee_kb_store_register_css_analysis_providers(css_analyze, css_stylesheet_free,
-                                                  css_extract_class_tokens);
    aimee_kb_store_register_vault_crypto_provider(&vault_crypto_provider);
    aimee_kb_store_register_vault_reseal_provider(&vault_reseal_provider);
    aimee_kb_store_register_vault_witness_provider(&vault_witness_provider);
@@ -405,5 +343,3 @@ void kb_module_stage_adapters_configure(void)
    kb_route_acl_register_authorization_provider(control_web_authorize);
    learning_router_register_signal_classifier(learning_classify);
 }
-
-/* Called only by the existing authenticated erasure coordinator. */

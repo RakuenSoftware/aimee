@@ -10,28 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* --- Helpers --- */
-
-static cJSON *mcp_text(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
-
-static cJSON *mcp_error(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static cJSON *mcp_error(const char *fmt, ...)
-{
-   char buf[1024];
-   va_list ap;
-   va_start(ap, fmt);
-   vsnprintf(buf, sizeof(buf), fmt, ap);
-   va_end(ap);
-   return mcp_text(buf);
-}
+#include "mcp_reply.h"
 
 /* --- git_branch --- */
 

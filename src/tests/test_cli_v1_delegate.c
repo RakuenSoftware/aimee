@@ -17,12 +17,12 @@
 
 /* Include the route implementation directly so static marshal helpers are
  * testable. It was one .inc; it is now four sibling TUs, pulled in together. */
-#include "../cli_v1_routes.c"
-#include "../cli_v1_routes_b.c"
-#include "../cli_v1_routes_c.c"
-#include "../cli_v1_routes_d.c"
-#include "../cli_v1_routes_e.c"
-#include "../cli_v1_routes_f.c"
+#include "../cli/cli_v1_routes.c"
+#include "../cli/cli_v1_routes_b.c"
+#include "../cli/cli_v1_routes_c.c"
+#include "../cli/cli_v1_routes_d.c"
+#include "../cli/cli_v1_routes_e.c"
+#include "../cli/cli_v1_routes_f.c"
 #include "platform_test_util.h" /* platform_tmpdir: honour TMPDIR, do not leak into /tmp */
 
 static const cJSON *test_ir_text(const cJSON *envelope, int authority)

@@ -137,6 +137,7 @@ services:
     healthcheck:
       test: [CMD, /usr/local/bin/aimee-application-health]
       interval: 10s
+      start_interval: 2s
       timeout: 7s
       start_period: 120s
       retries: 10
@@ -164,6 +165,7 @@ services:
     healthcheck:
       test: [CMD, docker, --host=unix:///run/aimee-delegate-runtime/docker.sock, version]
       interval: 5s
+      start_interval: 1s
       timeout: 5s
       start_period: 30s
       retries: 12

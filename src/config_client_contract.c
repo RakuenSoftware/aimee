@@ -468,11 +468,10 @@ int config_cron_job_at(int index, cron_job_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("cron_jobs");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("cron_jobs", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
 #define COPY_CRON_STRING(field) copy_json_string(row, #field, out->field, sizeof(out->field))
@@ -500,7 +499,7 @@ int config_cron_job_at(int index, cron_job_t *out)
          snprintf(out->skills[out->skill_count++], CRON_JOB_MAX_SKILL_NAME, "%s",
                   skill->valuestring);
    }
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 
@@ -509,11 +508,10 @@ int config_trigger_rule_at(int index, trigger_rule_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("trigger_rules");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("trigger_rules", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
    (void)copy_json_string(row, "source", out->source, sizeof(out->source));
@@ -530,7 +528,7 @@ int config_trigger_rule_at(int index, trigger_rule_t *out)
       if (cJSON_IsNumber(cost))
          out->max_spend_usd = cost->valuedouble;
    }
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 
@@ -539,11 +537,10 @@ int config_lsp_server_at(int index, config_lsp_server_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("lsp_servers");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("lsp_servers", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
    (void)copy_json_string(row, "name", out->name, sizeof(out->name));
@@ -567,7 +564,7 @@ int config_lsp_server_at(int index, config_lsp_server_t *out)
          snprintf(out->extensions[out->extension_count++], sizeof(out->extensions[0]), "%s",
                   extension->valuestring);
    }
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 
@@ -576,16 +573,15 @@ int config_concurrency_per_model_at(int index, config_concurrency_entry_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("concurrency_per_model");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("concurrency_per_model", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
    (void)copy_json_string(row, "key", out->key, sizeof(out->key));
    out->limit = copy_json_int(row, "limit");
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 
@@ -594,18 +590,17 @@ int config_aux_task_at(int index, config_aux_task_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("aux_tasks");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("aux_tasks", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
    (void)copy_json_string(row, "task", out->task, sizeof(out->task));
    (void)copy_json_string(row, "provider", out->provider, sizeof(out->provider));
    (void)copy_json_string(row, "model", out->model, sizeof(out->model));
    out->max_tokens = copy_json_int(row, "max_tokens");
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 
@@ -614,11 +609,10 @@ int config_mcp_client_at(int index, config_mcp_client_t *out)
    if (!out)
       return -1;
    memset(out, 0, sizeof(*out));
-   cJSON *all = config_client_value_copy("mcp_clients");
-   cJSON *row = cJSON_IsArray(all) ? cJSON_GetArrayItem(all, index) : NULL;
+   cJSON *row = config_client_indexed_value_copy("mcp_clients", index);
    if (!cJSON_IsObject(row))
    {
-      cJSON_Delete(all);
+      cJSON_Delete(row);
       return -1;
    }
    (void)copy_json_string(row, "name", out->name, sizeof(out->name));
@@ -647,7 +641,7 @@ int config_mcp_client_at(int index, config_mcp_client_t *out)
          snprintf(out->command[out->command_count++], sizeof(out->command[0]), "%s",
                   command->valuestring);
    }
-   cJSON_Delete(all);
+   cJSON_Delete(row);
    return 0;
 }
 

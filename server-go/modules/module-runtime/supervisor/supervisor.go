@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/JBailes/aimee/server-go/modules/module-runtime/identity"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/identity"
 )
 
 var moduleID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)

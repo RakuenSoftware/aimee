@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/JBailes/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/ir"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

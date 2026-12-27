@@ -94,7 +94,6 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/postgres/include"
     "${AIMEE_SRC_DIR}/modules/providers/include"
     "${AIMEE_SRC_DIR}/modules/sandbox/include"
-    "${AIMEE_SRC_DIR}/core/types/include"
     "${AIMEE_SRC_DIR}/core/turn_integrity/include"
     # MODULES THAT KEEP THEIR HEADERS FLAT, beside their sources, rather than
     # under an include/ subdir. src/Makefile has carried -I for every one of
@@ -113,7 +112,6 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/economizer"
     "${AIMEE_SRC_DIR}/modules/sandbox"
     "${AIMEE_SRC_DIR}/modules/lsp"
-    "${AIMEE_SRC_DIR}/modules/css"
     "${AIMEE_SRC_DIR}/modules/webuser"
     "${AIMEE_SRC_DIR}/modules/governance"
     "${AIMEE_SRC_DIR}/modules/vault"
@@ -121,7 +119,7 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/kb_client"
     "${AIMEE_SRC_DIR}/modules/kb-synthesis"
     "${AIMEE_SRC_DIR}/modules/benchmarks"
-    "${AIMEE_SRC_DIR}/modules/aws"
+    "${AIMEE_SRC_DIR}/modules/providers/aws"
     "${AIMEE_SRC_DIR}/pipeline")
 
 # LTO / IPO: must be set BEFORE any target is declared so the setting takes
@@ -133,34 +131,23 @@ if(LTO_SUPPORTED AND NOT WIN32)
 endif()
 
 if(AIMEE_LEAN)
-    set(AIMEE_COMMON_WARNINGS
-        -Os
-        -g0
-        -Wall
-        -Wextra
-        -Werror
-        -Wno-unused-parameter
-        -Wformat=2
-        -Wformat-security
-        -Wno-unused-result
-        -ffunction-sections
-        -fdata-sections
-    )
+    set(AIMEE_OPT_FLAGS -Os -g0)
 else()
-    set(AIMEE_COMMON_WARNINGS
-        -O2
-        -g
-        -Wall
-        -Wextra
-        -Werror
-        -Wno-unused-parameter
-        -Wformat=2
-        -Wformat-security
-        -Wno-unused-result
-        -ffunction-sections
-        -fdata-sections
-    )
+    set(AIMEE_OPT_FLAGS -O2 -g)
 endif()
+
+set(AIMEE_COMMON_WARNINGS
+    ${AIMEE_OPT_FLAGS}
+    -Wall
+    -Wextra
+    -Werror
+    -Wno-unused-parameter
+    -Wformat=2
+    -Wformat-security
+    -Wno-unused-result
+    -ffunction-sections
+    -fdata-sections
+)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_options(-D_FORTIFY_SOURCE=3 -fstack-protector-strong
@@ -177,54 +164,40 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_link_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-pie>)
 endif()
 
+set(CLIENT_SUPPORT_COMMON_SRCS
+    ${AIMEE_SRC_DIR}/util.c
+    ${AIMEE_SRC_DIR}/shared/workspace_provider_stdio.c
+    ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
+    ${AIMEE_SRC_DIR}/cli/aimee_client.c
+    # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
+    # it provides http_uds_request so the shared CLI (cli_persona/cli_roles)
+    # links. The Windows client uses the TCP/HTTP transport at runtime.
+    ${AIMEE_SRC_DIR}/cli/http_uds_client.c
+)
+
 if(WIN32)
     set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
         ${AIMEE_SRC_DIR}/windows/cli_client.c
         ${AIMEE_SRC_DIR}/windows/cli_main.c
         ${AIMEE_SRC_DIR}/windows/util.c
-        ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/windows/workspace_provider.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
-        # http_uds_client.c compiles to a stub on Windows (no AF_UNIX transport);
-        # it provides http_uds_request so the shared CLI (cli_persona/cli_roles)
-        # links. The Windows client uses the TCP/HTTP transport at runtime.
-        ${AIMEE_SRC_DIR}/http_uds_client.c
-    )
-elseif(APPLE)
-    set(CLIENT_SUPPORT_SRCS
-        ${AIMEE_SRC_DIR}/posix/platform_path.c
-        ${AIMEE_SRC_DIR}/posix/platform_process.c
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
-        # cli_mcp_serve mints the session id when none is published yet.
-        ${AIMEE_SRC_DIR}/posix/platform_random.c
-        ${AIMEE_SRC_DIR}/posix/cli_client.c
-        ${AIMEE_SRC_DIR}/posix/cli_main.c
-        ${AIMEE_SRC_DIR}/posix/util.c
-        ${AIMEE_SRC_DIR}/util.c
-        ${AIMEE_SRC_DIR}/posix/workspace_provider.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
-        ${AIMEE_SRC_DIR}/http_uds_client.c
+        ${CLIENT_SUPPORT_COMMON_SRCS}
     )
 else()
     set(CLIENT_SUPPORT_SRCS
         ${AIMEE_SRC_DIR}/posix/platform_path.c
         ${AIMEE_SRC_DIR}/posix/platform_process.c
-        ${AIMEE_SRC_DIR}/shared/platform_net.c
-        ${AIMEE_SRC_DIR}/linux/platform_process.c
         # cli_mcp_serve mints the session id when none is published yet.
         ${AIMEE_SRC_DIR}/posix/platform_random.c
         ${AIMEE_SRC_DIR}/posix/cli_client.c
         ${AIMEE_SRC_DIR}/posix/cli_main.c
         ${AIMEE_SRC_DIR}/posix/util.c
-        ${AIMEE_SRC_DIR}/util.c
         ${AIMEE_SRC_DIR}/posix/workspace_provider.c
-        ${AIMEE_SRC_DIR}/modules/workspace/workspace_provider_detached.c
-        ${AIMEE_SRC_DIR}/aimee_client.c
-        ${AIMEE_SRC_DIR}/http_uds_client.c
+        ${CLIENT_SUPPORT_COMMON_SRCS}
     )
+    if(NOT APPLE)
+        list(APPEND CLIENT_SUPPORT_SRCS ${AIMEE_SRC_DIR}/linux/platform_process.c)
+    endif()
 endif()
 
 set(IR_BASE_SRCS
@@ -236,85 +209,77 @@ set(IR_BASE_SRCS
 set(HOOK_IR_SRCS
     ${AIMEE_SRC_DIR}/modules/translation/hook_ir.c
 )
-set(CLIENT_TRANSPORT_SRCS ${AIMEE_SRC_DIR}/cli_client.c)
+set(CLIENT_TRANSPORT_SRCS ${AIMEE_SRC_DIR}/cli/cli_client.c)
 set(CLI_SRCS
     ${HOOK_IR_SRCS}
     ${IR_BASE_SRCS}
-    ${AIMEE_SRC_DIR}/cli_main.c
-    ${AIMEE_SRC_DIR}/cli_agent_setup.c
-    ${AIMEE_SRC_DIR}/cli_session_start.c
+    ${AIMEE_SRC_DIR}/cli/cli_main.c
+    ${AIMEE_SRC_DIR}/cli/cli_agent_setup.c
+    ${AIMEE_SRC_DIR}/cli/cli_session_start.c
     # hook_session_token_mint uses the portable hex wrapper; the platform
     # backend in CLIENT_SUPPORT_SRCS supplies platform_random_bytes only.
     ${AIMEE_SRC_DIR}/platform_random.c
     # cli_session_start renders the degraded-dependency notice from here; the
     # CLI links it directly, so it must be listed in BOTH build systems.
-    ${AIMEE_SRC_DIR}/session_degraded_notice.c
+    ${AIMEE_SRC_DIR}/cli/session_degraded_notice.c
     # Thin-client self-update (cli_main dispatch + cli_session_start drift notice
     # both call these; the CLI links these directly, so they build in here).
-    ${AIMEE_SRC_DIR}/cmd_self_update.c
-    ${AIMEE_SRC_DIR}/self_update_util.c
+    ${AIMEE_SRC_DIR}/cli/cmd_self_update.c
+    ${AIMEE_SRC_DIR}/cli/self_update_util.c
     # Hook project resolution is still performed client-side so a remote server
     # receives the real workspace identity.
-    ${AIMEE_SRC_DIR}/harness_memory_common.c
-    ${AIMEE_SRC_DIR}/harness_memory_scope.c
-    ${AIMEE_SRC_DIR}/harness_memory_audit.c
-    ${AIMEE_SRC_DIR}/harness_memory_spill.c
-    ${AIMEE_SRC_DIR}/cli_attention_guard.c
-    # Per-session branch+worktree bootstrap, shared by the SessionStart hook
-    # (cli_session_start.c) and the MCP proxy (cli_mcp_serve.c). The client links
-    # no workspace.o, so this is its own git-subprocess implementation.
-    ${AIMEE_SRC_DIR}/client_session_worktree.c
-    # THE session worktree/branch key. Shared with aimee-core so the client and
-    # the server agree on where a session's worktree is.
-    ${AIMEE_SRC_DIR}/session_worktree_key.c
-    ${AIMEE_SRC_DIR}/cli_code_audit.c
-    ${AIMEE_SRC_DIR}/cli_css.c
-    ${AIMEE_SRC_DIR}/cli_chat_stream.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_common.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_scope.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_audit.c
+    ${AIMEE_SRC_DIR}/shared/harness_memory/harness_memory_spill.c
+    ${AIMEE_SRC_DIR}/cli/cli_attention_guard.c
+    # Thin-client session-id rendezvous (session-ppid-<pid>) shared by hooks
+    # and the MCP proxy.
+    ${AIMEE_SRC_DIR}/cli/client_session_worktree.c
+    ${AIMEE_SRC_DIR}/cli/cli_code_audit.c
+    ${AIMEE_SRC_DIR}/cli/cli_chat_stream.c
     ${CLIENT_TRANSPORT_SRCS}
-    ${AIMEE_SRC_DIR}/cli_kb_smoke.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_d.c
-    ${AIMEE_SRC_DIR}/cli_native_bridge.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_e.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_c.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_b.c
-    ${AIMEE_SRC_DIR}/cli_v1_routes_f.c
-    ${AIMEE_SRC_DIR}/cli_argspec.c
-    ${AIMEE_SRC_DIR}/cli_index_bootstrap.c
-    ${AIMEE_SRC_DIR}/cli_local_index.c
-    ${AIMEE_SRC_DIR}/code_local_index.c
-    ${AIMEE_SRC_DIR}/code_local_tools.c
-    ${AIMEE_SRC_DIR}/extractors.c
-    ${AIMEE_SRC_DIR}/extractors_extra.c
-    ${AIMEE_SRC_DIR}/extractors_new_langs.c
-    ${AIMEE_SRC_DIR}/code_treesitter.c
-    ${AIMEE_SRC_DIR}/cli_launch.c
-    ${AIMEE_SRC_DIR}/cli_proxy.c
-    ${AIMEE_SRC_DIR}/cli_proxy_cmd.c
-    ${AIMEE_SRC_DIR}/cli_mcp_serve.c
+    ${AIMEE_SRC_DIR}/cli/cli_kb_smoke.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_d.c
+    ${AIMEE_SRC_DIR}/cli/cli_native_bridge.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_e.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_c.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_b.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_routes_f.c
+    ${AIMEE_SRC_DIR}/cli/cli_argspec.c
+    ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c
+    ${AIMEE_SRC_DIR}/cli/cli_local_index.c
+    ${AIMEE_SRC_DIR}/code_index/code_local_index.c
+    ${AIMEE_SRC_DIR}/code_index/code_local_tools.c
+    ${AIMEE_SRC_DIR}/code_index/extractors.c
+    ${AIMEE_SRC_DIR}/code_index/extractors_extra.c
+    ${AIMEE_SRC_DIR}/code_index/extractors_new_langs.c
+    ${AIMEE_SRC_DIR}/code_index/code_treesitter.c
+    ${AIMEE_SRC_DIR}/cli/cli_launch.c
+    ${AIMEE_SRC_DIR}/clients/cli_proxy.c
+    ${AIMEE_SRC_DIR}/cli/cli_proxy_cmd.c
+    ${AIMEE_SRC_DIR}/cli/cli_mcp_serve.c
     # handle_tools_list calls mcp_tool_prose_lean/mcp_compact_tool_prose to build
     # the lean catalog. The client does not
     # link aimee-core, so the definer must build in directly (make links it via
     # CLIENT_SUPPORT_OBJS). Without it the CLI link fails undefined on Windows.
     ${AIMEE_SRC_DIR}/modules/protocols/mcp/mcp_tool_profile.c
-    ${AIMEE_SRC_DIR}/cli_profile.c
-    ${AIMEE_SRC_DIR}/client_integrations.c
+    ${AIMEE_SRC_DIR}/cli/cli_profile.c
+    ${AIMEE_SRC_DIR}/cli/client_integrations.c
     # Thin-client config reads and structured profile mutations route through
     # the server; this is the caller-only dispatcher, not a config engine.
-    ${AIMEE_SRC_DIR}/client_config.c
-    ${AIMEE_SRC_DIR}/cmd_profile.c
-    ${AIMEE_SRC_DIR}/cmd_manuscript.c
-    ${AIMEE_SRC_DIR}/cmd_optimize.c
-    ${AIMEE_SRC_DIR}/manuscript.c
-    ${AIMEE_SRC_DIR}/cli_persona.c
-    ${AIMEE_SRC_DIR}/cli_roles.c
+    ${AIMEE_SRC_DIR}/cli/client_config.c
+    ${AIMEE_SRC_DIR}/cli/cmd_profile.c
+    ${AIMEE_SRC_DIR}/cli/cli_persona.c
+    ${AIMEE_SRC_DIR}/cli/cli_roles.c
     ${AIMEE_SRC_DIR}/modules/workspace/cli_workspace_serve.c
     ${AIMEE_SRC_DIR}/modules/workspace/workspace_client_diff.c
-    ${AIMEE_SRC_DIR}/cli_agent_keys.c
-    ${AIMEE_SRC_DIR}/cli_remote.c
+    ${AIMEE_SRC_DIR}/cli/cli_agent_keys.c
+    ${AIMEE_SRC_DIR}/cli/cli_remote.c
     ${AIMEE_SRC_DIR}/modules/delegates/delegate_plan.c
     ${AIMEE_SRC_DIR}/modules/protocols/acp/acp_server.c
-    ${AIMEE_SRC_DIR}/cmd_workflow.c
+    ${AIMEE_SRC_DIR}/cli/cmd_workflow.c
 )
 # `workspace serve` + the reverse-channel host the detached-workspace runner so
 # the client serves its working tree to a remote aimee-server. It now builds on
@@ -362,9 +327,8 @@ endif()
 # Dead-code elimination linker flags (LTO itself is set up at the top of this
 # file so it applies uniformly to every target — see comment there).  The lean profile additionally strips symbols (-s).
 # Linux and MinGW/Windows use GNU ld's --gc-sections; macOS uses -dead_strip.
-# Windows MUST be included: without it, dead client code (e.g. the unused
-# is_noise_utterance in util.c) is retained and drags in undefined references
-# (tokenize_for_search) that the thin client never actually calls.
+# Windows MUST be included: without it, unused shared helpers in util.c
+# are retained and drag in undefined references that the thin client never calls.
 if(APPLE)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-dead_strip")
 else()
@@ -405,9 +369,9 @@ add_executable(aimee
     ${CLI_SRCS}
     ${CLIENT_SUPPORT_SRCS}
     ${AIMEE_SRC_DIR}/aimee_home.c
-    ${AIMEE_SRC_DIR}/code_collect.c
-    ${AIMEE_SRC_DIR}/codex_auth.c
-    ${AIMEE_SRC_DIR}/artifact_trust.c
+    ${AIMEE_SRC_DIR}/code_index/code_collect.c
+    ${AIMEE_SRC_DIR}/clients/codex_auth.c
+    ${AIMEE_SRC_DIR}/lib/artifact_trust.c
     ${AIMEE_SRC_DIR}/dstr.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c
     ${AIMEE_SRC_DIR}/yaml.c
@@ -428,7 +392,7 @@ if(NOT WIN32)
     target_sources(aimee PRIVATE
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_identity.c
         ${AIMEE_SRC_DIR}/modules/workspace/workspace_manifest.c
-        ${AIMEE_SRC_DIR}/report_enrichment.c)
+        ${AIMEE_SRC_DIR}/render/report_enrichment.c)
 endif()
 target_include_directories(aimee PRIVATE
     ${AIMEE_SRC_DIR}
@@ -523,7 +487,7 @@ if(AIMEE_TREESITTER)
     else()
         target_compile_options(aimee-treesitter PRIVATE -w -Os)
     endif()
-    set_source_files_properties(${AIMEE_SRC_DIR}/code_treesitter.c PROPERTIES
+    set_source_files_properties(${AIMEE_SRC_DIR}/code_index/code_treesitter.c PROPERTIES
         COMPILE_DEFINITIONS AIMEE_TREESITTER
         INCLUDE_DIRECTORIES "${AIMEE_TS_VENDOR}/tree-sitter/lib/include")
     target_link_libraries(aimee PRIVATE aimee-treesitter)
@@ -545,11 +509,6 @@ endif()
 if(WIN32)
     target_compile_definitions(aimee PRIVATE AIMEE_WINDOWS _WIN32_WINNT=0x0A00)
     target_link_libraries(aimee PRIVATE ws2_32 bcrypt)
-    # LTO + --gc-sections on MinGW fails to drop the dead is_noise_utterance
-    # (util.c, pulled in for opt_parse etc.) which references tokenize_for_search
-    # (text.c — not part of the thin client). Disabling IPO for this target lets
-    # --gc-sections strip the unreachable function, matching the make build.
-    set_target_properties(aimee PROPERTIES INTERPROCEDURAL_OPTIMIZATION FALSE)
 endif()
 if(WITH_TLS)
     target_compile_definitions(aimee PRIVATE WITH_TLS)
@@ -558,21 +517,11 @@ endif()
 
 # Generate embedded help data from docs/agent.md
 set(AGENT_HELP_HEADER "${AIMEE_SRC_DIR}/agent_help_data.h")
-set(AGENT_HELP_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/gen_help_data.py")
-file(WRITE "${AGENT_HELP_SCRIPT}"
-"import sys\n\
-data = open(sys.argv[1], 'rb').read()\n\
-with open(sys.argv[2], 'w') as f:\n\
-    f.write('/* Auto-generated from docs/agent.md -- do not edit */\\n')\n\
-    f.write('static const unsigned char agent_help_data[] = {')\n\
-    f.write(', '.join('0x{:02x}'.format(b) for b in data))\n\
-    f.write('};\\n')\n\
-    f.write('static const unsigned int agent_help_data_len = {};\\n'.format(len(data)))\n\
-")
+set(AGENT_HELP_SCRIPT "${AIMEE_SRC_DIR}/gen_help_data.py")
 add_custom_command(
     OUTPUT "${AGENT_HELP_HEADER}"
     COMMAND "${Python3_EXECUTABLE}" "${AGENT_HELP_SCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md" "${AGENT_HELP_HEADER}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/agent.md" "${AGENT_HELP_SCRIPT}"
     COMMENT "Generating agent_help_data.h from docs/agent.md"
 )
 add_custom_target(agent_help_header DEPENDS "${AGENT_HELP_HEADER}")
@@ -589,7 +538,7 @@ if(NOT AIMEE_USE_INSTALLED_CORE)
 endif()
 add_library(aimee-client SHARED
     ${CLIENT_TRANSPORT_SRCS}
-    ${AIMEE_SRC_DIR}/cli_chat_stream.c
+    ${AIMEE_SRC_DIR}/cli/cli_chat_stream.c
     ${AIMEE_SRC_DIR}/aimee_home.c
     ${AIMEE_SRC_DIR}/aimee_sha256.c
     ${AIMEE_SRC_DIR}/vendor/cJSON.c

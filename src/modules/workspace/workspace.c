@@ -10,6 +10,7 @@
 #include "config.h"
 #include "headers/platform_path.h"
 #include "headers/util.h"
+#include "lib/hash_fnv1a.h"
 #include "workspace_identity.h"
 #include <dirent.h>
 #include <ctype.h>
@@ -663,13 +664,7 @@ int worktree_delegate_work_name(const char *sid, char *out, size_t cap)
    char short_id[WORKTREE_SID_KEY_LEN + 1];
    session_worktree_key(sid, short_id, sizeof(short_id));
    /* FNV-1a (32-bit) over the session key — stable across processes and builds. */
-   uint32_t h = 2166136261u;
-   for (const char *p = short_id; *p; p++)
-   {
-      h ^= (unsigned char)*p;
-      h *= 16777619u;
-   }
-   snprintf(out, cap, "%08x", h);
+   snprintf(out, cap, "%08x", aimee_fnv1a_32_str(short_id));
    return 0;
 }
 

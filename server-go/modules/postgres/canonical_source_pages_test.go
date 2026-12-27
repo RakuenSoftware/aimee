@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	wirefields "github.com/JBailes/aimee/server-go/aimee"
-	"github.com/JBailes/aimee/server-go/db"
-	store "github.com/JBailes/aimee/server-go/modules/aimee"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
+	wirefields "github.com/RakuenSoftware/aimee/server-go/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/db"
+	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

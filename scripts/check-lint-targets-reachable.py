@@ -125,7 +125,7 @@ def documented_manual() -> set[str]:
 #        rather than something that regressed.
 #   coverage-check
 #     -- enforces coverage floors on high-risk files, including
-#        server/server_auth.c at 90%. Depends on `coverage`; named by no
+#        server/auth/server_auth.c at 90%. Depends on `coverage`; named by no
 #        workflow, no document, and not in LINT_CHECKS.
 #
 # Shrinking this list is the fix. An entry that becomes reachable must be

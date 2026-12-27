@@ -1443,156 +1443,118 @@ static char *td_web_read(cJSON *args, const char *name, const char *dispatch_cwd
                         (mode && cJSON_IsString(mode)) ? mode->valuestring : NULL);
 }
 
-static char *td_create_note(cJSON *args, const char *name, const char *dispatch_cwd,
+/* The retrieval-outcome bridge lives in the server layer; declare it weak so the
+ * agent-runtime object links cleanly into binaries that do not include it (a
+ * delegate/lean build simply skips capture). See retrieval_outcome_bridge.h. */
+extern void retrieval_outcome_bridge_note(const char *surface, const char *event_id,
+                                          const int64_t *ids, const char *const *snippets, int n)
+    __attribute__((weak));
+
+static const char *td_search_project(cJSON *args, const char *dispatch_cwd, char *resolved,
+                                     size_t resolved_cap)
+{
+   cJSON *project = cJSON_GetObjectItemCaseSensitive(args, "project");
+   if (cJSON_IsString(project) && project->valuestring[0])
+      return project->valuestring;
+   if (!dispatch_cwd || !dispatch_cwd[0])
+      return NULL;
+   return workspace_repo_identity(dispatch_cwd, resolved, resolved_cap, NULL, 0) == 0 && resolved[0]
+              ? resolved
+              : NULL;
+}
+
+static char *td_search_docs(cJSON *args, const char *name, const char *dispatch_cwd,
                             const char *dispatch_sid, int timeout_ms)
 {
    char *result = NULL;
-   cJSON *t = cJSON_GetObjectItem(args, "title");
-   cJSON *c = cJSON_GetObjectItem(args, "content");
-   cJSON *tg = cJSON_GetObjectItem(args, "tags");
-   if (!t || !cJSON_IsString(t) || !c || !cJSON_IsString(c))
-      result = safe_strdup("error: missing 'title' or 'content' parameter");
-   else
-      result = tool_create_note(t->valuestring, c->valuestring,
-                                (tg && cJSON_IsString(tg)) ? tg->valuestring : NULL);
-
-   return result;
-}
-
-static char *td_list_notes(cJSON *args, const char *name, const char *dispatch_cwd,
-                           const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *tg = cJSON_GetObjectItem(args, "tag");
-   cJSON *lm = cJSON_GetObjectItem(args, "limit");
-   result = tool_list_notes((tg && cJSON_IsString(tg)) ? tg->valuestring : NULL,
-                            (lm && cJSON_IsNumber(lm)) ? lm->valueint : 20);
-
-   return result;
-}
-
-static char *td_search_notes(cJSON *args, const char *name, const char *dispatch_cwd,
-                             const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
    cJSON *q = cJSON_GetObjectItem(args, "query");
-   if (!q || !cJSON_IsString(q))
+   cJSON *mx = cJSON_GetObjectItem(args, "max_results");
+   if (!q || !cJSON_IsString(q) || !q->valuestring[0])
+   {
       result = safe_strdup("error: missing 'query' parameter");
+   }
    else
-      result = tool_search_notes(q->valuestring);
+   {
+      int max = (mx && cJSON_IsNumber(mx)) ? mx->valueint : 3;
+      cJSON *jscope = cJSON_GetObjectItemCaseSensitive(args, "scope");
+      if (jscope && (!cJSON_IsString(jscope) || (strcmp(jscope->valuestring, "current") != 0 &&
+                                                 strcmp(jscope->valuestring, "all") != 0)))
+         return safe_strdup("error: scope must be 'current' or 'all'");
+      int all_projects = cJSON_IsString(jscope) && strcmp(jscope->valuestring, "all") == 0;
+      char resolved_project[MAX_PATH_LEN] = "";
+      const char *project =
+          td_search_project(args, dispatch_cwd, resolved_project, sizeof(resolved_project));
+      if (!all_projects && !project)
+         return safe_strdup(
+             "error: no active project determined from cwd; pass project or scope='all'");
+      /* Search with the kb's own embedder unless this server has an explicit
+       * override.  A resolved builtin here is 384-dimensional and can never
+       * query a remote kb corpus built with a production embedder. */
+      const char *ec = config_embedder_command_current(NULL);
+      const char *embedding_command = (ec && ec[0]) ? ec : NULL;
+      char *envelope = kb_client_search_json_scoped_ex(project, all_projects, q->valuestring,
+                                                       embedding_command, max, NULL, NULL);
+      cJSON *resp = envelope ? cJSON_Parse(envelope) : NULL;
+      free(envelope);
+
+      /* Text result: legacy {result} for back-compat, else the rendered {hits},
+       * else an error line. Extracted into td_search_result_from_response so the
+       * exact result-vs-hits selection that once silently broke the tool is unit
+       * tested (see td_search_render). */
+      result = td_search_result_from_response(resp, q->valuestring);
+      cJSON *hits = resp ? cJSON_GetObjectItemCaseSensitive(resp, "hits") : NULL;
+
+      /* Learning-to-rank outcome capture (default-off): from the SAME hits — no
+       * second search. Records the surfaced doc_ids + snippets so the next turn's
+       * continuation/repair autolabel attributes a per-doc ranker outcome. The
+       * bridge symbol is weak, so a delegate/lean binary simply skips this. */
+      if (config_learning_implicit_retrieval_outcome() && retrieval_outcome_bridge_note &&
+          cJSON_IsArray(hits))
+      {
+         int64_t ids[8];
+         const char *snips[8]; /* point into resp; copied by _note before free */
+         int cn = td_extract_hit_docs(hits, ids, snips, (int)(sizeof(ids) / sizeof(ids[0])));
+         if (cn > 0)
+         {
+            char ev[64] = "";
+            if (kb_client_ranker_emit_event(ids, cn, NULL, ev, sizeof(ev)) == 0 && ev[0])
+               retrieval_outcome_bridge_note("ranker", ev, ids, snips, cn);
+         }
+      }
+
+      cJSON_Delete(resp);
+   }
 
    return result;
 }
 
-static char *td_run_background_process(cJSON *args, const char *name, const char *dispatch_cwd,
-                                       const char *dispatch_sid, int timeout_ms)
+extern int agent_tools_module_native_has(const char *) __attribute__((weak));
+extern char *agent_tools_module_native_call(const char *, const char *, int, int *)
+    __attribute__((weak));
+struct td_module_scope
 {
-   char *result = NULL;
-   cJSON *cmd = cJSON_GetObjectItem(args, "command");
-   cJSON *cwd = cJSON_GetObjectItem(args, "cwd");
-   if (!cmd || !cJSON_IsString(cmd))
-   {
-      result = safe_strdup("error: missing 'command' parameter");
-   }
-   else if (agent_tools_parent_write_guard_root())
-   {
-      result = safe_strdup(
-          "error: background processes are blocked while the parent worktree is read-only");
-   }
-   else
-   {
-      char errbuf[256] = "";
-      int id = proc_start(cmd->valuestring, (cwd && cJSON_IsString(cwd)) ? cwd->valuestring : NULL,
-                          errbuf, sizeof(errbuf));
-      if (id < 0)
-      {
-         result = safe_strdup(errbuf[0] ? errbuf : "error: proc_start failed");
-      }
-      else
-      {
-         char buf[64];
-         snprintf(buf, sizeof(buf), "{\"id\":%d,\"status\":\"started\"}", id);
-         result = safe_strdup(buf);
-      }
-   }
-
-   return result;
-}
-
-static char *td_get_background_output(cJSON *args, const char *name, const char *dispatch_cwd,
-                                      const char *dispatch_sid, int timeout_ms)
+   char *bytes;
+   cJSON *arguments;
+};
+static void td_module_cleanup(void *opaque)
 {
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "id");
-   cJSON *jtail = cJSON_GetObjectItem(args, "tail_lines");
-   if (!jid || !cJSON_IsNumber(jid))
-   {
-      result = safe_strdup("error: missing 'id' parameter");
-   }
-   else
-   {
-      int id = jid->valueint;
-      int tail = (jtail && cJSON_IsNumber(jtail)) ? jtail->valueint : 50;
-      char *out = malloc(131072);
-      if (!out)
-      {
-         result = safe_strdup("error: out of memory");
-      }
-      else
-      {
-         proc_get_output(id, tail, out, 131072);
-         result = out;
-      }
-   }
-
-   return result;
+   struct td_module_scope *scope = opaque;
+   free(scope->bytes);
+   cJSON_Delete(scope->arguments);
 }
-
-static char *td_kill_background_process(cJSON *args, const char *name, const char *dispatch_cwd,
-                                        const char *dispatch_sid, int timeout_ms)
+static char *td_module_call(const char *volatile name, cJSON *args, volatile int timeout,
+                            int *error)
 {
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "id");
-   if (!jid || !cJSON_IsNumber(jid))
-   {
-      result = safe_strdup("error: missing 'id' parameter");
-   }
-   else
-   {
-      int id = jid->valueint;
-      if (proc_kill(id) == 0)
-      {
-         char buf[64];
-         snprintf(buf, sizeof(buf), "{\"id\":%d,\"status\":\"killed\"}", id);
-         result = safe_strdup(buf);
-      }
-      else
-      {
-         char buf[64];
-         snprintf(buf, sizeof(buf), "error: process id %d not found or already exited", id);
-         result = safe_strdup(buf);
-      }
-   }
-
-   return result;
+   struct td_module_scope scope = {.arguments = args};
+   char *volatile reply = NULL;
+   pthread_cleanup_push(td_module_cleanup, &scope);
+   scope.bytes = cJSON_PrintUnformatted(args);
+   if (scope.bytes && agent_tools_module_native_call)
+      reply = agent_tools_module_native_call(name, scope.bytes, timeout, error);
+   scope.arguments = NULL; /* the ordinary dispatch return path still owns args */
+   pthread_cleanup_pop(1);
+   return reply;
 }
-
-static char *td_list_background_processes(cJSON *args, const char *name, const char *dispatch_cwd,
-                                          const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   char *out = malloc(32768);
-   if (!out)
-      result = safe_strdup("[]");
-   else
-   {
-      proc_list(out, 32768);
-      result = out;
-   }
-
-   return result;
-}
-
 static char *td_rules_propose(cJSON *args, const char *name, const char *dispatch_cwd,
                               const char *dispatch_sid, int timeout_ms)
 {
@@ -1717,344 +1679,6 @@ static char *td_learning_review(cJSON *args, const char *name, const char *dispa
    return result;
 }
 
-static char *td_clarify_start(cJSON *args, const char *name, const char *dispatch_cwd,
-                              const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jdesc = cJSON_GetObjectItem(args, "description");
-   if (!jdesc || !cJSON_IsString(jdesc) || !jdesc->valuestring[0])
-   {
-      result = safe_strdup("error: missing or empty 'description' parameter");
-   }
-   else
-   {
-      if (!config_present() || !db1_store_ready())
-         result = safe_strdup("error: server storage unavailable");
-      else
-      {
-         clarify_session_t s;
-         int id = db1_clarify_start(jdesc->valuestring, &s);
-         if (id < 0)
-            result = safe_strdup("error: could not start clarification session");
-         else
-         {
-            char *json = db1_clarify_to_json(&s);
-            result = json ? json : safe_strdup("{\"error\":\"serialisation failed\"}");
-         }
-      }
-   }
-
-   return result;
-}
-
-static char *td_clarify_answer(cJSON *args, const char *name, const char *dispatch_cwd,
-                               const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "session_id");
-   cJSON *jans = cJSON_GetObjectItem(args, "answer");
-   int sid = (jid && cJSON_IsNumber(jid)) ? jid->valueint : -1;
-   if (sid < 1 || !jans || !cJSON_IsString(jans) || !jans->valuestring[0])
-   {
-      result = safe_strdup("error: require positive 'session_id' and non-empty 'answer'");
-   }
-   else
-   {
-      if (!config_present() || !db1_store_ready())
-         result = safe_strdup("error: server storage unavailable");
-      else
-      {
-         clarify_session_t s;
-         int rc = db1_clarify_answer(sid, jans->valuestring, &s);
-         if (rc != 0)
-            result = safe_strdup("error: could not record answer — session not found or not open");
-         else
-         {
-            char *json = db1_clarify_to_json(&s);
-            result = json ? json : safe_strdup("{\"error\":\"serialisation failed\"}");
-         }
-      }
-   }
-
-   return result;
-}
-
-static char *td_diagnose_start(cJSON *args, const char *name, const char *dispatch_cwd,
-                               const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jsym = cJSON_GetObjectItem(args, "symptom");
-   if (!jsym || !cJSON_IsString(jsym) || !jsym->valuestring[0])
-   {
-      result = safe_strdup("error: missing or empty 'symptom' parameter");
-   }
-   else
-   {
-      if (!config_present() || !db1_store_ready())
-         result = safe_strdup("error: server storage unavailable");
-      else
-      {
-         int id = db1_diagnose_start(jsym->valuestring);
-         if (id < 0)
-            result = safe_strdup("error: could not start diagnosis");
-         else
-         {
-            char buf[96];
-            snprintf(buf, sizeof(buf), "{\"diagnosis_id\":%d,\"status\":\"active\"}", id);
-            result = safe_strdup(buf);
-         }
-      }
-   }
-
-   return result;
-}
-
-static char *td_diagnose_observe(cJSON *args, const char *name, const char *dispatch_cwd,
-                                 const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "diagnosis_id");
-   cJSON *jcontent = cJSON_GetObjectItem(args, "content");
-   cJSON *jsource = cJSON_GetObjectItem(args, "source");
-   int diag_id = (jid && cJSON_IsNumber(jid)) ? jid->valueint : -1;
-   if (diag_id < 1 || !jcontent || !cJSON_IsString(jcontent) || !jcontent->valuestring[0])
-   {
-      result = safe_strdup("error: require positive 'diagnosis_id' and non-empty 'content'");
-   }
-   else
-   {
-      if (!config_present() || !db1_store_ready())
-         result = safe_strdup("error: server storage unavailable");
-      else
-      {
-         int id;
-         if (strcmp(name, "diagnose_observe") == 0)
-         {
-            const char *src = (jsource && cJSON_IsString(jsource)) ? jsource->valuestring : "";
-            id = db1_diagnose_add_observation(diag_id, jcontent->valuestring, src);
-         }
-         else
-         {
-            id = db1_diagnose_add_hypothesis(diag_id, jcontent->valuestring);
-         }
-         if (id < 0)
-            result = safe_strdup("error: could not record item");
-         else
-         {
-            char buf[96];
-            snprintf(buf, sizeof(buf), "{\"item_id\":%d}", id);
-            result = safe_strdup(buf);
-         }
-      }
-   }
-
-   return result;
-}
-
-static char *td_diagnose_evidence(cJSON *args, const char *name, const char *dispatch_cwd,
-                                  const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "diagnosis_id");
-   cJSON *jhid = cJSON_GetObjectItem(args, "hypothesis_id");
-   cJSON *jstance = cJSON_GetObjectItem(args, "stance");
-   cJSON *jcontent = cJSON_GetObjectItem(args, "content");
-   cJSON *jrank = cJSON_GetObjectItem(args, "rank");
-   cJSON *jsource = cJSON_GetObjectItem(args, "source");
-   int diag_id = (jid && cJSON_IsNumber(jid)) ? jid->valueint : -1;
-   int hyp_id = (jhid && cJSON_IsNumber(jhid)) ? jhid->valueint : -1;
-   const char *stance = (jstance && cJSON_IsString(jstance)) ? jstance->valuestring : "";
-   if (diag_id < 1 || hyp_id < 1 || !jcontent || !cJSON_IsString(jcontent) ||
-       !jcontent->valuestring[0] || !stance[0])
-   {
-      result = safe_strdup(
-          "error: require positive ids, non-empty content, and stance ('for'|'against')");
-   }
-   else
-   {
-      const char *kind = (strcmp(stance, "for") == 0)       ? "evidence_for"
-                         : (strcmp(stance, "against") == 0) ? "evidence_against"
-                                                            : NULL;
-      if (!kind)
-      {
-         result = safe_strdup("error: stance must be 'for' or 'against'");
-      }
-      else
-      {
-         int rank = DIAG_RANK_CODE;
-         if (jrank && cJSON_IsString(jrank))
-         {
-            const char *r = jrank->valuestring;
-            if (strcmp(r, "direct") == 0)
-               rank = DIAG_RANK_DIRECT;
-            else if (strcmp(r, "log") == 0 || strcmp(r, "metric") == 0)
-               rank = DIAG_RANK_LOG;
-            else if (strcmp(r, "code") == 0)
-               rank = DIAG_RANK_CODE;
-            else if (strcmp(r, "speculation") == 0)
-               rank = DIAG_RANK_SPECULATION;
-         }
-         const char *src = (jsource && cJSON_IsString(jsource)) ? jsource->valuestring : "";
-         if (!config_present() || !db1_store_ready())
-            result = safe_strdup("error: server storage unavailable");
-         else
-         {
-            int id =
-                db1_diagnose_add_evidence(diag_id, hyp_id, kind, jcontent->valuestring, src, rank);
-            if (id < 0)
-               result = safe_strdup("error: could not record evidence");
-            else
-            {
-               char buf[96];
-               snprintf(buf, sizeof(buf), "{\"item_id\":%d}", id);
-               result = safe_strdup(buf);
-            }
-         }
-      }
-   }
-
-   return result;
-}
-
-static char *td_diagnose_status(cJSON *args, const char *name, const char *dispatch_cwd,
-                                const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *jid = cJSON_GetObjectItem(args, "diagnosis_id");
-   int diag_id = (jid && cJSON_IsNumber(jid)) ? jid->valueint : -1;
-   if (diag_id < 1)
-   {
-      result = safe_strdup("error: require positive 'diagnosis_id'");
-   }
-   else
-   {
-      if (!config_present() || !db1_store_ready())
-         result = safe_strdup("error: server storage unavailable");
-      else
-      {
-         char *json = db1_diagnose_json_full(diag_id);
-         if (!json)
-            result = safe_strdup("error: diagnosis not found");
-         else
-            result = json;
-      }
-   }
-
-   return result;
-}
-
-/* The retrieval-outcome bridge lives in the server layer; declare it weak so the
- * agent-runtime object links cleanly into binaries that do not include it (a
- * delegate/lean build simply skips capture). See retrieval_outcome_bridge.h. */
-extern void retrieval_outcome_bridge_note(const char *surface, const char *event_id,
-                                          const int64_t *ids, const char *const *snippets, int n)
-    __attribute__((weak));
-
-static const char *td_search_project(cJSON *args, const char *dispatch_cwd, char *resolved,
-                                     size_t resolved_cap)
-{
-   cJSON *project = cJSON_GetObjectItemCaseSensitive(args, "project");
-   if (cJSON_IsString(project) && project->valuestring[0])
-      return project->valuestring;
-   if (!dispatch_cwd || !dispatch_cwd[0])
-      return NULL;
-   return workspace_repo_identity(dispatch_cwd, resolved, resolved_cap, NULL, 0) == 0 && resolved[0]
-              ? resolved
-              : NULL;
-}
-
-static char *td_search_docs(cJSON *args, const char *name, const char *dispatch_cwd,
-                            const char *dispatch_sid, int timeout_ms)
-{
-   char *result = NULL;
-   cJSON *q = cJSON_GetObjectItem(args, "query");
-   cJSON *mx = cJSON_GetObjectItem(args, "max_results");
-   if (!q || !cJSON_IsString(q) || !q->valuestring[0])
-   {
-      result = safe_strdup("error: missing 'query' parameter");
-   }
-   else
-   {
-      int max = (mx && cJSON_IsNumber(mx)) ? mx->valueint : 3;
-      cJSON *jscope = cJSON_GetObjectItemCaseSensitive(args, "scope");
-      if (jscope && (!cJSON_IsString(jscope) || (strcmp(jscope->valuestring, "current") != 0 &&
-                                                 strcmp(jscope->valuestring, "all") != 0)))
-         return safe_strdup("error: scope must be 'current' or 'all'");
-      int all_projects = cJSON_IsString(jscope) && strcmp(jscope->valuestring, "all") == 0;
-      char resolved_project[MAX_PATH_LEN] = "";
-      const char *project =
-          td_search_project(args, dispatch_cwd, resolved_project, sizeof(resolved_project));
-      if (!all_projects && !project)
-         return safe_strdup(
-             "error: no active project determined from cwd; pass project or scope='all'");
-      /* Search with the kb's own embedder unless this server has an explicit
-       * override.  A resolved builtin here is 384-dimensional and can never
-       * query a remote kb corpus built with a production embedder. */
-      const char *ec = config_embedder_command_current(NULL);
-      const char *embedding_command = (ec && ec[0]) ? ec : NULL;
-      char *envelope = kb_client_search_json_scoped_ex(project, all_projects, q->valuestring,
-                                                       embedding_command, max, NULL, NULL);
-      cJSON *resp = envelope ? cJSON_Parse(envelope) : NULL;
-      free(envelope);
-
-      /* Text result: legacy {result} for back-compat, else the rendered {hits},
-       * else an error line. Extracted into td_search_result_from_response so the
-       * exact result-vs-hits selection that once silently broke the tool is unit
-       * tested (see td_search_render). */
-      result = td_search_result_from_response(resp, q->valuestring);
-      cJSON *hits = resp ? cJSON_GetObjectItemCaseSensitive(resp, "hits") : NULL;
-
-      /* Learning-to-rank outcome capture (default-off): from the SAME hits — no
-       * second search. Records the surfaced doc_ids + snippets so the next turn's
-       * continuation/repair autolabel attributes a per-doc ranker outcome. The
-       * bridge symbol is weak, so a delegate/lean binary simply skips this. */
-      if (config_learning_implicit_retrieval_outcome() && retrieval_outcome_bridge_note &&
-          cJSON_IsArray(hits))
-      {
-         int64_t ids[8];
-         const char *snips[8]; /* point into resp; copied by _note before free */
-         int cn = td_extract_hit_docs(hits, ids, snips, (int)(sizeof(ids) / sizeof(ids[0])));
-         if (cn > 0)
-         {
-            char ev[64] = "";
-            if (kb_client_ranker_emit_event(ids, cn, NULL, ev, sizeof(ev)) == 0 && ev[0])
-               retrieval_outcome_bridge_note("ranker", ev, ids, snips, cn);
-         }
-      }
-
-      cJSON_Delete(resp);
-   }
-
-   return result;
-}
-
-extern int agent_tools_module_native_has(const char *) __attribute__((weak));
-extern char *agent_tools_module_native_call(const char *, const char *, int, int *)
-    __attribute__((weak));
-struct td_module_scope
-{
-   char *bytes;
-   cJSON *arguments;
-};
-static void td_module_cleanup(void *opaque)
-{
-   struct td_module_scope *scope = opaque;
-   free(scope->bytes);
-   cJSON_Delete(scope->arguments);
-}
-static char *td_module_call(const char *volatile name, cJSON *args, volatile int timeout,
-                            int *error)
-{
-   struct td_module_scope scope = {.arguments = args};
-   char *volatile reply = NULL;
-   pthread_cleanup_push(td_module_cleanup, &scope);
-   scope.bytes = cJSON_PrintUnformatted(args);
-   if (scope.bytes && agent_tools_module_native_call)
-      reply = agent_tools_module_native_call(name, scope.bytes, timeout, error);
-   scope.arguments = NULL; /* the ordinary dispatch return path still owns args */
-   pthread_cleanup_pop(1);
-   return reply;
-}
 static char *dispatch_admitted_tool(const char *name, int timeout_ms, cJSON *args)
 {
    if (!args)

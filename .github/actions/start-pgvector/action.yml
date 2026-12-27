@@ -1,0 +1,86 @@
+name: Start pgvector Postgres
+description: Pull mirror.gcr.io/pgvector/pgvector:pg18 with retries, start container, and optionally wait until ready.
+inputs:
+  container-name:
+    description: Docker container name
+    required: true
+  db-name:
+    description: Initial POSTGRES_DB name
+    required: true
+  user:
+    description: POSTGRES_USER
+    required: false
+    default: aimee
+  password:
+    description: POSTGRES_PASSWORD
+    required: false
+    default: aimee
+  network:
+    description: Docker network mode (empty for -p 5432:5432, or "host" for --network host)
+    required: false
+    default: ''
+  healthcheck:
+    description: Add docker --health-cmd pg_isready flags ("true" or "false")
+    required: false
+    default: 'true'
+  extra-args:
+    description: Extra postgres server arguments passed after the image name
+    required: false
+    default: ''
+  wait:
+    description: Wait until pg_isready succeeds inside the container ("true" or "false")
+    required: false
+    default: 'true'
+  wait-attempts:
+    description: Number of 2-second pg_isready wait attempts
+    required: false
+    default: '40'
+runs:
+  using: composite
+  steps:
+    - name: Start Postgres (pgvector) with pull retry
+      shell: bash
+      env:
+        PG_CONTAINER: ${{ inputs.container-name }}
+        PG_DB: ${{ inputs.db-name }}
+        PG_USER: ${{ inputs.user }}
+        PG_PASS: ${{ inputs.password }}
+        PG_NET: ${{ inputs.network }}
+        PG_HEALTH: ${{ inputs.healthcheck }}
+        PG_EXTRA: ${{ inputs.extra-args }}
+        PG_WAIT: ${{ inputs.wait }}
+        PG_WAIT_ATTEMPTS: ${{ inputs.wait-attempts }}
+      run: |
+        set -euo pipefail
+        img=mirror.gcr.io/pgvector/pgvector:pg18
+        for attempt in 1 2 3 4 5; do
+          docker pull "$img" && break
+          echo "docker pull $img failed (attempt $attempt/5); backing off"
+          sleep $((attempt * 10))
+        done
+        args=(
+          -d --name "$PG_CONTAINER"
+          -e "POSTGRES_USER=$PG_USER"
+          -e "POSTGRES_PASSWORD=$PG_PASS"
+          -e "POSTGRES_DB=$PG_DB"
+        )
+        if [ "$PG_NET" = "host" ]; then
+          args+=(--network host)
+        else
+          args+=(-p 5432:5432)
+        fi
+        if [ "$PG_HEALTH" = "true" ]; then
+          args+=(--health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10)
+        fi
+        # shellcheck disable=SC2206
+        extra=($PG_EXTRA)
+        docker run "${args[@]}" "$img" "${extra[@]}"
+        if [ "$PG_WAIT" = "true" ]; then
+          for _ in $(seq 1 "$PG_WAIT_ATTEMPTS"); do
+            docker exec "$PG_CONTAINER" pg_isready -U "$PG_USER" >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          echo "Postgres did not become ready in time"
+          docker logs "$PG_CONTAINER" || true
+          exit 1
+        fi

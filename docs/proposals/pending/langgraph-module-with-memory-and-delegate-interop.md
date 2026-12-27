@@ -27,7 +27,7 @@ Under the Module Doctrine ([`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md)):
   - agent execution via `delegates` (`delegate-invocation` v2);
   - any direct outbound HTTP/LLM call (if a graph node invokes a model rather than a delegate) **must** traverse Go `egress` (principal `32`, event kinds `12289`–`12295`, `docs/modules/egress.md`), never Python `httpx`/`requests` to the open network.
 - **Process containment for Python dependencies:** LangGraph/LangChain's transitive dependency tree is large and fast-moving. Placing it in a supervised optional module process (`AIMEE_MODULE_LANGGRAPH=0|1`, default off) means it holds no Vault material, resolves no host workspace, opens no database, and has blast radius strictly bounded by its principal ref's event-kind grants.
-- **Single canonical tool-argument shape:** `tool_args_canonicalize` (`src/headers/tool_args_coerce.h`) is already the single canonicalizer used in `src/posix/agent_runtime.c` and `src/server/agent_runtime.c`. If a graph node runs a direct tool loop instead of calling `delegates`, it must canonicalize arguments identically before `execution-policy` authorization so policy and execution never see divergent shapes.
+- **Single canonical tool-argument shape:** `tool_args_canonicalize` (`src/headers/tool_args_coerce.h`) is already the single canonicalizer used in `src/server/agent/posix_agent_runtime.c` and `src/server/agent_runtime.c`. If a graph node runs a direct tool loop instead of calling `delegates`, it must canonicalize arguments identically before `execution-policy` authorization so policy and execution never see divergent shapes.
 
 ## What the module owns
 

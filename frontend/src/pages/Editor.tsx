@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import ProjectPicker from '../components/ProjectPicker';
+import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
+import { apiFetch as api } from '../api/client';
 
 /* In-app VSCode, bound to the active SESSION's project. The per-user code-server
  * (served by aimee-server, reverse-proxied at /vscode/) is rooted at the user's
@@ -10,15 +11,8 @@ import { useSessions } from '../SessionContext';
  * (/api/git/session-dir). Before the session has an aimee id (no turn yet) it
  * falls back to the project checkout. The browser never sees the editor's
  * loopback port or any git credential — creds stay server-side in the vault. */
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window._csrf || '', ...(init?.headers || {}) },
-  });
-}
-
 export default function Editor() {
-  const { active, patchSession } = useSessions();
+  const { active } = useSessions();
   const projectRoot = active?.projectRoot || '';
   const aimeeSid = active?.aimeeSid || '';
   const binding = JSON.stringify([projectRoot, aimeeSid]);
@@ -66,14 +60,7 @@ export default function Editor() {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <ProjectPicker
-        key={active?.id}
-        value={active?.projectRoot ?? ''}
-        onChange={sel => {
-          const r = sel ? `${sel.root}/${sel.project}` : '';
-          if (active) patchSession(active.id, { projectRoot: r, projectName: sel?.project ?? '' });
-        }}
-      />
+      <SessionProjectPicker />
       {error ? <div role="alert" style={{ padding: 16 }}>{error}</div> : folder ? (
         <iframe
           key={folder}

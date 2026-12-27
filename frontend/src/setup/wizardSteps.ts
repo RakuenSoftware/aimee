@@ -1,6 +1,6 @@
 /* Single-user setup. Model services belong to Server; KB connection is optional settings. */
 
-import { FIELD_HELP, RESTART_KEYS } from '../pages/settingsHelp';
+import { FIELD_HELP, RESTART_KEYS } from '../shared/configHelp';
 import type { StepId } from './readiness';
 
 /** The knowledge-base mode that drives conditional step visibility. */

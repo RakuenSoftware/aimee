@@ -123,6 +123,7 @@ function sequence(value: string): bigint {
   return BigInt(value);
 }
 const kinds = new Set(['text', 'thinking', 'tool_use', 'tool_result', 'image', 'document']);
+const textEncoder = new TextEncoder();
 function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
@@ -133,14 +134,14 @@ function validInputAttachment(value: unknown): value is NonNullable<Block['input
     typeof a.operation_uuid === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(a.operation_uuid) &&
     a.operation_uuid !== '00000000-0000-0000-0000-000000000000' &&
     typeof a.text_sha256 === 'string' && /^[0-9a-f]{64}$/.test(a.text_sha256) &&
-    nonempty(a.opaque) && new TextEncoder().encode(a.opaque).length <= 262144;
+    nonempty(a.opaque) && textEncoder.encode(a.opaque).length <= 262144;
 }
 function validRefusalDetails(value: unknown): value is RefusalDetails {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const details = value as Record<string, unknown>;
   if (Object.keys(details).length !== 2 || !Object.prototype.hasOwnProperty.call(details, 'category') || !Object.prototype.hasOwnProperty.call(details, 'explanation')) return false;
   if (!([['category', 64], ['explanation', 4096]] as const).every(([key, limit]) =>
-    details[key] === null || (typeof details[key] === 'string' && !details[key].includes('\0') && new TextEncoder().encode(details[key]).length <= limit))) return false;
+    details[key] === null || (typeof details[key] === 'string' && !details[key].includes('\0') && textEncoder.encode(details[key]).length <= limit))) return false;
   try { stringifyJSON(details); return true; } catch { return false; }
 }
 
@@ -154,7 +155,7 @@ function validDelegateLearningBinding(value: unknown): value is DelegateLearning
   return (['scope_id', 'agent', 'provider', 'model'] as const).every((key, index) => {
     const field = binding[key];
     return typeof field === 'string' && field.length > 0 && !field.includes('\0') &&
-      new TextEncoder().encode(field).length <= [256, 63, 127, 255][index];
+      textEncoder.encode(field).length <= [256, 63, 127, 255][index];
   });
 }
 /** Compare canonical JSON values without rounding opaque decimals or treating
@@ -273,7 +274,7 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
       if (!Object.keys(checkpoint).every(key => ['scope', 'context_digest', 'prefix_digest', 'harness', 'native_id', 'claim', 'message_count'].includes(key)) ||
           ![checkpoint.scope, checkpoint.context_digest, checkpoint.prefix_digest].every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)) ||
           typeof checkpoint.claim !== 'string' || !/^[0-9a-f]{32}$/.test(checkpoint.claim) ||
-          !['codex', 'claude'].includes(checkpoint.harness) || !nonempty(checkpoint.native_id) || new TextEncoder().encode(checkpoint.native_id).length > 1024 ||
+          !['codex', 'claude'].includes(checkpoint.harness) || !nonempty(checkpoint.native_id) || textEncoder.encode(checkpoint.native_id).length > 1024 ||
           !Number.isInteger(checkpoint.message_count) || checkpoint.message_count < 1 || checkpoint.message_count > 4096)
         throw new Error('Invalid native cache checkpoint');
       return next; // host cache metadata advances the cursor, never model content
@@ -293,7 +294,7 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
       const child = event.payload;
       if (!Object.keys(child).every(key => ['session_id', 'turn_id', 'role', 'status', 'learning_binding'].includes(key)) ||
           (Object.prototype.hasOwnProperty.call(child, 'learning_binding') && !validDelegateLearningBinding(child.learning_binding)) ||
-          ![child.session_id, child.turn_id, child.role].every(value => nonempty(value) && new TextEncoder().encode(value).length <= 127) ||
+          ![child.session_id, child.turn_id, child.role].every(value => nonempty(value) && textEncoder.encode(value).length <= 127) ||
           child.session_id === state.session || !['running', 'completed', 'failed', 'cancelled'].includes(child.status))
         throw new Error('Invalid child execution reference');
       const key = `${child.session_id}:${child.turn_id}`;
@@ -338,12 +339,12 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
             throw new Error('Imported fragment order mismatch');
           const entry = { parts: [...(partial ? last.parts : []), fragment.text], sha256: fragment.message_sha256, count: fragment.part_count };
           if (partial) entries[entries.length - 1] = entry; else entries.push(entry);
-          bytes += new TextEncoder().encode(fragment.text).length;
+          bytes += textEncoder.encode(fragment.text).length;
         } else if (history.phase === 'message') {
           if (partial || (history.index ?? 0) !== entries.length || !history.message) throw new Error('Imported message order mismatch');
           validateHistoryMessage(history.message);
           entries.push({ message: history.message });
-          bytes += new TextEncoder().encode(stringifyJSON(history.message)).length;
+          bytes += textEncoder.encode(stringifyJSON(history.message)).length;
         } else if (partial || history.count !== entries.length || history.count !== imported.report.imported_messages)
           throw new Error('Imported checkpoint count mismatch');
         if (bytes > 16777216 || entries.length > imported.report.imported_messages) throw new Error('Imported checkpoint budget exceeded');
@@ -651,32 +652,160 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
     default: throw new Error('Unsupported canonical event');
   }
 }
+/** Apply a contiguous burst of canonical envelopes while coalescing repeated
+ * BLOCK_DELTA array/message clones into a single copy-on-write draft. */
+export function reduceSessionBatch(state: SessionState, envelopes: readonly Envelope[]): SessionState {
+  if (envelopes.length === 0) return state;
+  if (envelopes.length === 1) return reduceSession(state, envelopes[0]);
+  let current = state;
+  let draftState: SessionState | null = null;
+  let msgIndex: Map<string, number> | null = null;
+  const clonedMsgs = new Set<number>();
+  const clonedBlocks = new Map<number, Set<number>>();
+  const flushDraft = () => {
+    if (!draftState) return;
+    current = draftState;
+    draftState = null;
+    msgIndex = null;
+    clonedMsgs.clear();
+    clonedBlocks.clear();
+  };
+  for (const envelope of envelopes) {
+    const event = envelope.event;
+    if (event.kind === 'delta' && event.payload.type === 'BLOCK_DELTA') {
+      const base = draftState ?? current;
+      if (envelope.version !== 1 || envelope.session_id !== base.session || !nonempty(envelope.event_id) ||
+          !nonempty(envelope.turn_id) || !nonempty(envelope.actor)) throw new Error('Invalid session envelope');
+      const nextSeq = sequence(envelope.sequence);
+      const prevSeq = sequence(base.sequence);
+      if (nextSeq <= prevSeq) continue;
+      if (nextSeq !== prevSeq + 1n) throw new Error('Session replay gap');
+      const execution = base.executions[envelope.turn_id];
+      if (execution && execution !== 'running') throw new Error('Content follows execution completion');
+      if (event.message_id === 'user' && base.messages.some(m => m.originalInput))
+        throw new Error('Message identity changed');
+      if (!nonempty(event.message_id) || !nonempty(event.role)) throw new Error('Delta requires message identity');
+      const d = event.payload;
+      if (d.refusal !== undefined) throw new Error('Invalid provider refusal metadata');
+      if (d.message_group !== undefined) throw new Error('Invalid authored message group');
+      for (const key of ['thinking_id', 'encrypted_content'] as const) {
+        if (d[key] !== undefined && (typeof d[key] !== 'string' || d.kind !== 'thinking'))
+          throw new Error('Invalid opaque thinking metadata');
+      }
+      if (!msgIndex) {
+        msgIndex = new Map<string, number>();
+        for (let i = 0; i < base.messages.length; i++) msgIndex.set(base.messages[i].id, i);
+      }
+      const index = msgIndex.get(event.message_id) ?? -1;
+      if (index < 0) throw new Error('Delta precedes message start');
+      const previous = base.messages[index];
+      if (previous.role !== event.role || previous.turn !== envelope.turn_id)
+        throw new Error('Delta changed message identity');
+      if (previous.complete) throw new Error('Delta follows message completion');
+      const blockID = d.block_id;
+      if (blockID === undefined || !Number.isSafeInteger(blockID) || blockID < 0 || blockID > 4095)
+        throw new Error('Invalid block identity');
+      const prevBlock = previous.blocks[blockID];
+      if (!prevBlock || previous.stoppedBlocks.includes(blockID)) throw new Error('Block is not open');
+      if (d.kind && d.kind !== prevBlock.type) throw new Error('Block kind changed');
+      if (d.text_delta !== undefined) {
+        if (typeof d.text_delta !== 'string') throw new Error('Invalid text delta');
+        if (prevBlock.type !== 'text' && prevBlock.type !== 'thinking') throw new Error('Text in non-text block');
+      }
+      for (const key of ['thinking_id', 'encrypted_content'] as const) {
+        if (d[key] !== undefined && prevBlock[key] !== undefined && prevBlock[key] !== d[key])
+          throw new Error('Opaque thinking metadata changed');
+      }
+      if (d.signature_delta !== undefined && (typeof d.signature_delta !== 'string' || prevBlock.type !== 'thinking'))
+        throw new Error('Invalid thinking signature delta');
+      if (d.tool_args_delta !== undefined) {
+        if (typeof d.tool_args_delta !== 'string') throw new Error('Invalid argument delta');
+        if (prevBlock.type !== 'tool_use') throw new Error('Arguments in non-tool block');
+        if (d.tool_args_delta && prevBlock.input && Object.keys(prevBlock.input).length > 0)
+          throw new Error('Arguments after complete initial input');
+      }
+      if (!draftState) {
+        draftState = { ...current, sequence: envelope.sequence, messages: [...current.messages] };
+      } else {
+        draftState.sequence = envelope.sequence;
+      }
+      let message = draftState.messages[index];
+      if (!clonedMsgs.has(index)) {
+        message = {
+          ...message,
+          blocks: [...message.blocks],
+          argumentFragments: { ...message.argumentFragments },
+          stoppedBlocks: [...message.stoppedBlocks],
+        };
+        draftState.messages[index] = message;
+        clonedMsgs.add(index);
+      }
+      let touched = clonedBlocks.get(index);
+      if (!touched) {
+        touched = new Set<number>();
+        clonedBlocks.set(index, touched);
+      }
+      let updated = message.blocks[blockID];
+      if (!touched.has(blockID)) {
+        updated = { ...updated };
+        message.blocks[blockID] = updated;
+        touched.add(blockID);
+      }
+      if (d.text_delta !== undefined) updated.text = (updated.text || '') + d.text_delta;
+      for (const key of ['thinking_id', 'encrypted_content'] as const) {
+        if (d[key] !== undefined) updated[key] = d[key];
+      }
+      if (d.signature_delta !== undefined) updated.signature = (updated.signature || '') + d.signature_delta;
+      if (d.tool_args_delta !== undefined) {
+        message.argumentFragments[blockID] = (message.argumentFragments[blockID] || '') + d.tool_args_delta;
+        if (d.tool_args_delta) delete updated.input;
+      }
+      continue;
+    }
+    flushDraft();
+    current = reduceSession(current, envelope);
+  }
+  flushDraft();
+  return current;
+}
 /** UI identity belongs to the projection, never to a canonical tool_id. */
 export const toolBlockKey = (message: Pick<ProjectedMessage, 'id'>, index: number): string =>
   JSON.stringify([message.id, index]);
+const toolBlocksByArray = new WeakMap<Block[], Array<{ index: number; block: Block }>>();
+function extractToolBlocks(blocks: Block[]): Array<{ index: number; block: Block }> {
+  let cached = toolBlocksByArray.get(blocks);
+  if (cached) return cached;
+  cached = [];
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (block.tool_id && (block.type === 'tool_use' || block.type === 'tool_result')) {
+      cached.push({ index, block });
+    }
+  }
+  toolBlocksByArray.set(blocks, cached);
+  return cached;
+}
 export function toolResults(state: SessionState): { byCall: Map<string, Block[]>; matched: Set<string> } {
   type Call = { key: string; turn: string; message: string; resolved: boolean };
   const byCall = new Map<string, Block[]>();
   const matched = new Set<string>();
   const pending = new Map<string, Call[]>();
   const bindings = new Map<string, Call>();
-  for (const message of state.messages) for (const [index, block] of message.blocks.entries()) {
-    if (!block.tool_id) continue;
+  for (const message of state.messages) for (const { index, block } of extractToolBlocks(message.blocks)) {
     const scope = JSON.stringify([message.turn, block.tool_id]);
     if (block.type === 'tool_use') {
       // A later model response starts a new cycle. Duplicate IDs inside one
       // response stay ambiguous; interleaved execution turns remain separate.
-      const previous = (pending.get(block.tool_id) ?? []).filter(call =>
+      const previous = (pending.get(block.tool_id!) ?? []).filter(call =>
         call.message === message.id || (!call.resolved && call.turn !== message.turn));
       previous.push({ key: toolBlockKey(message, index), turn: message.turn, message: message.id, resolved: false });
-      pending.set(block.tool_id, previous);
+      pending.set(block.tool_id!, previous);
       bindings.delete(scope);
       continue;
     }
-    if (block.type !== 'tool_result') continue;
     let call = bindings.get(scope);
     if (!call) {
-      const candidates = pending.get(block.tool_id) ?? [];
+      const candidates = pending.get(block.tool_id!) ?? [];
       const sameTurn = candidates.filter(candidate => candidate.turn === message.turn);
       const eligible = sameTurn.length ? sameTurn : candidates.filter(candidate =>
         !candidate.resolved);

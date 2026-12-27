@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	canonical "github.com/JBailes/aimee/server-go/ir"
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	delegatecontract "github.com/JBailes/aimee/server-go/delegate"
+	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 

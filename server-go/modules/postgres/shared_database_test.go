@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/db"
-	"github.com/JBailes/aimee/server-go/modules/aimee/families"
+	"github.com/RakuenSoftware/aimee/server-go/db"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/families"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -1,5 +1,6 @@
 /* P2b-a buffered certificate-authorized Bedrock egress route. */
 #include "kb_http_egress.h"
+#include "lib/hex_codec.h"
 
 #include <aimee/translation/aimee_frontend.h>
 #include "cJSON.h"
@@ -116,16 +117,10 @@ static int text_only_ir(const aimee_request_t *ir)
 
 static int hex_random(char out[33])
 {
-   static const char h[] = "0123456789abcdef";
    unsigned char raw[16];
    if (RAND_bytes(raw, sizeof(raw)) != 1)
       return -1;
-   for (size_t i = 0; i < sizeof(raw); i++)
-   {
-      out[2 * i] = h[raw[i] >> 4];
-      out[2 * i + 1] = h[raw[i] & 15];
-   }
-   out[32] = '\0';
+   aimee_hex_encode_lower(raw, sizeof(raw), out);
    OPENSSL_cleanse(raw, sizeof(raw));
    return 0;
 }
@@ -168,16 +163,8 @@ static int request_digest(const char *authority, const char *request_id, int64_t
                 : 0;
    if (ctx)
       EVP_MD_CTX_free(ctx);
-   static const char hex[] = "0123456789abcdef";
    if (!rc)
-   {
-      for (unsigned i = 0; i < n; i++)
-      {
-         out[2 * i] = hex[md[i] >> 4];
-         out[2 * i + 1] = hex[md[i] & 15];
-      }
-      out[64] = '\0';
-   }
+      aimee_hex_encode_lower(md, n, out);
    OPENSSL_cleanse(md, sizeof(md));
    return rc;
 }

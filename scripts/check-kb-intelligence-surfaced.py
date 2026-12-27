@@ -60,7 +60,7 @@ def wrapper_for_path(path):
 
 def wrapper_is_called(fn):
     """True if `fn` is referenced in any src/server/*.c other than kb_client.c."""
-    for c in SERVER_DIR.glob("*.c"):
+    for c in SERVER_DIR.rglob("*.c"):
         if c.name == "kb_client.c":
             continue
         if fn in c.read_text(encoding="utf-8"):

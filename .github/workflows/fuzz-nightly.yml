@@ -17,17 +17,15 @@ concurrency:
 
 jobs:
   fuzz:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update -q
-          i=0; until timeout 240 sudo apt-get install -y -q gcc make \
-            libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev \
-            libpq-dev; do i=$((i+1)); [ "$i" -ge 3 ] && { echo "apt-get install failed after $i attempts"; exit 1; }; echo "apt-get install retry $i (mirror hung or failed)"; sleep $((i*5)); sudo dpkg --configure -a || true; done
+        uses: ./.github/actions/setup-linux-deps
+        with:
+          packages: gcc make libsqlite3-dev libcurl4-openssl-dev libpam0g-dev libssl-dev libpq-dev
 
       - name: Build all fuzz targets
         run: |
@@ -95,4 +93,4 @@ jobs:
           name: fuzz-evidence-${{ github.sha }}
           path: fuzz-artifacts/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

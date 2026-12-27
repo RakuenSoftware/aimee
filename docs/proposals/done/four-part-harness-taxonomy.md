@@ -95,7 +95,7 @@ should be re-tested, and likely trimmed, as models improve).
 | Knowledge base + curator | [`src/kb/`](../../../src/kb), `kb_curator_*` | context | **durable** |
 | Context assembly / briefing | [`memory_assemble.c`](../../../src/modules/memory/memory_assemble.c), [`session_briefing.c`](../../../src/session_briefing.c) | context | durable mechanism, **delete-pressure** on its hand-tuned heuristics |
 | Compaction | [`compact.c`](../../../src/compact.c) | context | durable (fights context rot) |
-| Sensitive-file blocking | [`file_safety.c`](../../../src/file_safety.c), [`guardrails.c`](../../../src/modules/guardrails/guardrails.c) | control | **durable (authority, not capability)** |
+| Sensitive-file blocking | [`file_safety.c`](../../../src/lib/file_safety.c), [`guardrails.c`](../../../src/modules/guardrails/guardrails.c) | control | **durable (authority, not capability)** |
 | Git verify / branch ownership | [`git_verify.c`](../../../src/modules/git/git_verify.c), [`branch_ownership.c`](../../../src/branch_ownership.c) | control | durable |
 | Worktree isolation | [`workspace.c`](../../../src/modules/workspace/workspace.c), [`worktree_gc.c`](../../../src/worktree_gc.c) | control | durable (blast radius) |
 | Budgets / cost + success tracking | delegate status, `learning_router.c` | control | durable |

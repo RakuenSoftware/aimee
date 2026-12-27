@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/fsx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -205,15 +206,7 @@ func writeState(projectRoot string, entry StateEntry) error {
 		kept++
 	}
 
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, []byte(builder.String()), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		os.Remove(temporary)
-		return err
-	}
-	return nil
+	return fsx.WriteFileAtomic(path, []byte(builder.String()), 0o644, ".last-verify.*.tmp", false)
 }
 
 // sameTree compares on the first 40 hex characters, matching the C ledger:

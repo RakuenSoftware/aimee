@@ -1,0 +1,86 @@
+/* Launch an external client with an Aimee session id and optional gateway proxy. */
+#include "cli_client.h"
+#include "cli_proxy.h"
+#include "aimee_client.h"
+#include "platform_process.h"
+#include "platform_path.h"
+#include "platform_random.h"
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#if defined(_WIN32) || defined(_WIN64)
+#include <process.h>
+/* _execvp takes a const-qualified vector where POSIX execvp does not, so the
+ * one call site cannot spell both. Cast here rather than at the call, which
+ * keeps that line one shape on both platforms -- and keeps the POSIX spelling
+ * exactly `execvp`, which is what the unit test interposes on. */
+static int launch_execvp(const char *file, char *const argv[])
+{
+   return (int)_execvp(file, (const char *const *)argv);
+}
+#else
+#include <unistd.h>
+#define launch_execvp execvp
+#endif
+
+static int launch_session_id(char out[33])
+{
+   unsigned char rnd[16];
+   if (platform_random_bytes(rnd, sizeof(rnd)) != 0)
+   {
+      out[0] = '\0';
+      return -1;
+   }
+   for (size_t i = 0; i < sizeof(rnd); i++)
+      snprintf(out + (i * 2), 3, "%02x", rnd[i]);
+   return 0;
+}
+
+int client_launch_exec(int argc, char **argv)
+{
+   int route_gateway = 0;
+   if (argc > 0 && strcmp(argv[0], "--gateway") == 0)
+   {
+      route_gateway = 1;
+      argc--;
+      argv++;
+   }
+   if (argc > 0 && strcmp(argv[0], "--") == 0)
+   {
+      argc--;
+      argv++;
+   }
+   if (argc <= 0 || !argv || !argv[0] || !argv[0][0])
+   {
+      fprintf(stderr, "usage: aimee launch [--gateway] -- <client> [args...]\n");
+      return 2;
+   }
+
+   char sid[33];
+   if (launch_session_id(sid) != 0)
+   {
+      fprintf(stderr,
+              "aimee: secure entropy is unavailable; refusing to launch a shared session\n");
+      return 1;
+   }
+   if (platform_setenv("AIMEE_SESSION_ID", sid) != 0)
+   {
+      fprintf(stderr, "aimee: could not establish the launch session id\n");
+      return 1;
+   }
+
+   if (route_gateway && !aimee_client_has_remote())
+   {
+      fprintf(stderr, "aimee: gateway launch requires a configured Aimee remote\n");
+      return 1;
+   }
+
+   if (route_gateway)
+      return cli_proxy_launch(argv, sid);
+   launch_execvp(argv[0], argv);
+   fprintf(stderr, "aimee: could not launch %s: %s\n", argv[0], strerror(errno));
+   return 127;
+}

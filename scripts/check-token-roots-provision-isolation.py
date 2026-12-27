@@ -4,54 +4,42 @@
 from pathlib import Path
 import argparse
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib.make_isolation import make_vars_objects
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "src" / "Makefile"
-MAIN = ROOT / "src" / "kb" / "kb_mgmt_token_roots_provision_main.c"
+MAIN = ROOT / "src" / "kb" / "management" / "kb_mgmt_token_roots_provision_main.c"
 PRIVATE = {
-    "kb/kb_mgmt_offline_hardening.o",
-    "kb/kb_mgmt_token_roots_provision_main.o",
-    "kb/kb_mgmt_token_roots_provision.o",
+    "kb/management/kb_mgmt_offline_hardening.o",
+    "kb/management/kb_mgmt_token_roots_provision_main.o",
+    "kb/management/kb_mgmt_token_roots_provision.o",
     "modules/kb/c/management_token_roots.o",
 }
 
 
-def make_var(name: str, extra: str = "") -> set[str]:
-    program = f"include {MAKEFILE}\n{extra}\nprint:\n\t@printf '%s\\n' '$({name})'\n"
-    proc = subprocess.run(
-        ["make", "--no-print-directory", "-f", "-", "print"],
-        cwd=MAKEFILE.parent,
-        input=program,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
-    if proc.returncode:
-        raise RuntimeError(proc.stderr.strip() or f"cannot expand {name}")
-    return {
-        word.removeprefix("build/obj/")
-        for word in proc.stdout.split()
-        if word.endswith(".o")
-    }
-
-
 def check(extra: str = "") -> list[str]:
     failures: list[str] = []
-    closure = make_var("TOKEN_ROOTS_PROVISIONER_OBJS", extra)
-    for obj in sorted(PRIVATE - closure):
-        failures.append(f"provisioner closure omits {obj}")
-    for variable in (
+    forbidden_vars = (
         "KB_OBJS",
         "KB_KB_STORE_OBJS",
         "SERVER_OBJS",
         "STATUS_PROVISIONER_OBJS",
         "STATUS_AUTHORITY_OBJS",
-    ):
-        leaked = PRIVATE & make_var(variable, extra)
+    )
+    objs = make_vars_objects(
+        MAKEFILE,
+        ("TOKEN_ROOTS_PROVISIONER_OBJS", *forbidden_vars),
+        extra=extra,
+    )
+    closure = objs["TOKEN_ROOTS_PROVISIONER_OBJS"]
+    for obj in sorted(PRIVATE - closure):
+        failures.append(f"provisioner closure omits {obj}")
+    for variable in forbidden_vars:
+        leaked = PRIVATE & objs[variable]
         for obj in sorted(leaked):
             failures.append(f"{variable} includes private object {obj}")
 
@@ -87,8 +75,8 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.plant_test:
-        failures = check("KB_SRCS += kb/kb_mgmt_token_roots_provision.c")
-        expected = "KB_OBJS includes private object kb/kb_mgmt_token_roots_provision.o"
+        failures = check("KB_SRCS += kb/management/kb_mgmt_token_roots_provision.c")
+        expected = "KB_OBJS includes private object kb/management/kb_mgmt_token_roots_provision.o"
         if expected not in failures:
             print("token-roots provisioner isolation plant test: failed", file=sys.stderr)
             return 1

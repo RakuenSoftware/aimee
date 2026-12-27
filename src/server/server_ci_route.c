@@ -2,6 +2,7 @@
  * extracted from server_http_routes.c to keep that file under the line-count limit.
  * See server_http_internal.h for route_req_t / rh_dev_ci_event. */
 #include "server_http_internal.h"
+#include "lib/hex_codec.h"
 #include "server.h"               /* server_ct_equal */
 #include "wfe_scheduler.h"        /* wfe_scheduler_notify */
 #include "db1_client/wfe_store.h" /* db1_work_item_* / db1_lifecycle_event_* / by_pr_ref */
@@ -24,13 +25,7 @@ static void ci_hmac_sha256_hex(const char *secret, const char *msg, char out_hex
              (const unsigned char *)(msg ? msg : ""), msg ? strlen(msg) : 0, mac, &maclen) ||
        maclen != 32)
       return;
-   static const char hx[] = "0123456789abcdef";
-   for (int i = 0; i < 32; i++)
-   {
-      out_hex[i * 2] = hx[mac[i] >> 4];
-      out_hex[i * 2 + 1] = hx[mac[i] & 0xf];
-   }
-   out_hex[64] = '\0';
+   aimee_hex_encode_lower(mac, 32, out_hex);
 }
 
 /* POST /v1/dev/ci-event {pr_ref, head_sha, status, log_url?, signature} — a

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -12,7 +11,7 @@ import (
 // empty object so the page renders when aimee-server is unreachable.
 func (s *server) handleConfigAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
@@ -34,13 +33,11 @@ func (s *server) handleConfigAll(w http.ResponseWriter, r *http.Request) {
 // account it sees an anonymous local caller and refuses them.
 func (s *server) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	const maxBody = 1 << 16
-	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if len(body) > maxBody {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+	body, ok := readBoundedBody(w, r, 1<<16)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)

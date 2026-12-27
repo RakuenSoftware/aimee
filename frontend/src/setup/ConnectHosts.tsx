@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@rakuensoftware/smoothgui';
+import { apiFetch as api } from '../api/client';
+import GitOAuthTab from './connect-hosts/GitOAuthTab';
+import GitTokenTab from './connect-hosts/GitTokenTab';
+import GitSshKeyTab from './connect-hosts/GitSshKeyTab';
+import { METHODS, type AuthMethod } from './connect-hosts/types';
 
 /* Wizard — Connection (git hosts). Authenticate aimee-server to the git hosts it
  * will clone from, so the next step (Workspaces & projects) can enumerate + clone
@@ -18,84 +23,6 @@ import { Button } from '@rakuensoftware/smoothgui';
  * /api/git/oauth/github/* routes; GitLab/Gitea use the generic
  * /api/git/oauth/device/* routes with a {provider, host} selector. */
 
-type OAuthProvider = 'github' | 'gitlab' | 'gitea';
-
-// Which credential the user is setting up. They pick one; only its fields show.
-type AuthMethod = 'oauth' | 'token' | 'ssh';
-
-const METHODS: { id: AuthMethod; label: string; hint: string }[] = [
-  { id: 'oauth', label: 'OAuth sign-in', hint: 'Sign in to GitHub, GitLab, or Gitea/Forgejo.' },
-  { id: 'token', label: 'Access token', hint: 'An HTTPS access token for any host (incl. Bitbucket).' },
-  { id: 'ssh', label: 'SSH key', hint: 'A private key for git over SSH (git@host:owner/repo.git).' },
-];
-
-interface ProviderMeta {
-  label: string;
-  needsHost: boolean;
-  defaultHost: string;
-  appHelp: React.ReactNode;
-}
-
-const PROVIDERS: Record<OAuthProvider, ProviderMeta> = {
-  github: {
-    label: 'GitHub',
-    needsHost: false,
-    defaultHost: 'github.com',
-    appHelp: (
-      <>
-        Create a GitHub OAuth App (
-        <a href="https://github.com/settings/developers" target="_blank" rel="noreferrer">github.com/settings/developers</a>
-        {' '}→ New OAuth App). Set the <b>Authorization callback URL</b> to this server’s{' '}
-        <code>/api/git/oauth/github/callback</code>, then paste the <b>Client ID</b> and a{' '}
-        <b>Client secret</b> for one-click sign-in. (Secret omitted → device-code sign-in instead.)
-      </>
-    ),
-  },
-  gitlab: {
-    label: 'GitLab',
-    needsHost: true,
-    defaultHost: 'gitlab.com',
-    appHelp: (
-      <>
-        Create a GitLab application (User Settings → Applications, or Admin → Applications) with the{' '}
-        <b>read_api</b> + <b>read_repository</b> scopes and no redirect URI, then paste its{' '}
-        <b>Application ID</b>.
-      </>
-    ),
-  },
-  gitea: {
-    label: 'Gitea / Forgejo',
-    needsHost: true,
-    defaultHost: '',
-    appHelp: (
-      <>
-        Create an OAuth2 application (Settings → Applications) on your Gitea/Forgejo instance, then
-        paste its <b>Client ID</b>. Requires Gitea ≥ 1.19 (device flow support).
-      </>
-    ),
-  },
-};
-
-function csrf(): string {
-  try {
-    if (typeof window !== 'undefined') return (window as { _csrf?: string })._csrf || '';
-  } catch {
-    /* ignore */
-  }
-  return '';
-}
-
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-Token': csrf(),
-      ...(init?.headers || {}),
-    },
-  });
-}
-
 export interface ConnectHostsProps {
   /** Continue to the next wizard step (or close the modal when reused stand-alone). */
   onDone: () => void;
@@ -107,13 +34,6 @@ export interface ConnectHostsProps {
   doneLabel?: string;
 }
 
-interface Pending {
-  code: string;
-  uri: string;
-  provider: OAuthProvider;
-  host: string;
-}
-
 export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: ConnectHostsProps) {
   const [hosts, setHosts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -121,32 +41,22 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   const [msg, setMsg] = useState('');
 
   // The auth method the user has chosen; only this method's fields are shown.
+  // Switching tabs unmounts the previous tab so sensitive material never lingers in state.
   const [authMethod, setAuthMethod] = useState<AuthMethod>('oauth');
+  const mountedRef = useRef(true);
 
-  const [credHost, setCredHost] = useState('');
-  const [credToken, setCredToken] = useState('');
-  const [sshKey, setSshKey] = useState('');
-
-  // OAuth (device flow) — provider-generic.
-  const [provider, setProvider] = useState<OAuthProvider>('github');
-  const [oauthHost, setOauthHost] = useState('');
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [configured, setConfigured] = useState(false);
-  // GitHub only: a client secret is set, so the seamless web (redirect) flow is
-  // available — "Sign in with GitHub" goes straight to GitHub, no device code.
-  const [webAvailable, setWebAvailable] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
-
-  const meta = PROVIDERS[provider];
-  // The host this provider's flow targets (github ignores host; gitlab defaults).
-  const effHost = provider === 'github' ? '' : oauthHost.trim() || meta.defaultHost;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadHosts = useCallback(async () => {
     try {
       const r = await api('/api/git/credentials', { method: 'GET' });
       const d = await r.json();
-      if (r.ok) {
+      if (mountedRef.current && r.ok) {
         const hs: string[] = d.hosts || [];
         setHosts(hs);
         onHostsChanged?.(hs.length);
@@ -156,35 +66,9 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
     }
   }, [onHostsChanged]);
 
-  // Config (client ID) for the current provider/host. GitHub has its own route;
-  // GitLab/Gitea share the device route with a provider+host query.
-  const loadConfig = useCallback(async () => {
-    setConfigured(false);
-    setClientId('');
-    setWebAvailable(false);
-    try {
-      const path =
-        provider === 'github'
-          ? '/api/git/oauth/github/config'
-          : `/api/git/oauth/device/config?provider=${provider}&host=${encodeURIComponent(effHost)}`;
-      const r = await api(path, { method: 'GET' });
-      const d = await r.json();
-      if (r.ok) {
-        setConfigured(!!d.configured);
-        setClientId(d.client_id || '');
-        setWebAvailable(provider === 'github' && !!d.web);
-      }
-    } catch {
-      /* leave unconfigured */
-    }
-  }, [provider, effHost]);
-
   useEffect(() => {
-    loadHosts();
+    void loadHosts();
   }, [loadHosts]);
-  useEffect(() => {
-    loadConfig();
-  }, [loadConfig]);
 
   // Consume the web-flow callback result (?git=github / ?git_error=…) once, then
   // strip it from the URL so a reload doesn't re-show it.
@@ -194,7 +78,7 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
     if (!q.has('git') && !q.has('git_error')) return;
     if (q.get('git') === 'github') {
       setMsg('GitHub connected.');
-      loadHosts();
+      void loadHosts();
     }
     const e = q.get('git_error');
     if (e) setErr(`GitHub sign-in failed: ${e}`);
@@ -203,226 +87,6 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
     const qs = q.toString();
     window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
   }, [loadHosts]);
-
-  // Device-flow poll: once a user code is shown, poll the right endpoint until the
-  // user authorizes (or it errors).
-  useEffect(() => {
-    if (!pending) return;
-    let alive = true;
-    // Only a 2xx {status:"pending"} keeps us waiting. Everything else stops the
-    // poll and SAYS something.
-    //
-    // This used to branch on d.status alone and ignore the HTTP status entirely.
-    // Server refusals (writeJSONError) have the shape {error:"..."} with no
-    // `status` field, so a 403/500/503 parsed cleanly, matched neither "done"
-    // nor "error", and fell through to "keep polling" — leaving the user on
-    // "waiting…" forever with the real reason ("GitHub sign-in is not
-    // configured", "git sign-in requires a webchat user") sitting unread in the
-    // response body. A sign-in that cannot possibly complete must not look
-    // identical to one that is about to.
-    let consecutiveNetworkErrors = 0;
-    const id = setInterval(async () => {
-      try {
-        const r =
-          pending.provider === 'github'
-            ? await api('/api/git/oauth/github/poll', { method: 'POST' })
-            : await api('/api/git/oauth/device/poll', {
-                method: 'POST',
-                body: JSON.stringify({ provider: pending.provider, host: pending.host }),
-              });
-        const d = await r.json().catch(() => ({}) as Record<string, unknown>);
-        if (!alive) return;
-        if (!r.ok) {
-          setPending(null);
-          setErr(String(d.error || `sign-in failed (${r.status})`));
-          return;
-        }
-        consecutiveNetworkErrors = 0;
-        if (d.status === 'done') {
-          setPending(null);
-          setMsg(`${PROVIDERS[pending.provider].label} connected.`);
-          await loadHosts();
-        } else if (d.status === 'error') {
-          setPending(null);
-          setErr(String(d.error || 'sign-in failed'));
-        } else if (d.status !== 'pending') {
-          // An unrecognised body is a contract break, not progress.
-          setPending(null);
-          setErr('unexpected response from the sign-in poll');
-        }
-      } catch {
-        // Genuinely transient (server restart, dropped connection): retry, but
-        // do not retry forever in silence.
-        if (!alive) return;
-        if (++consecutiveNetworkErrors >= 12) {
-          setPending(null);
-          setErr('lost contact with the server while waiting for sign-in');
-        }
-      }
-    }, 5000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [pending, loadHosts]);
-
-  async function saveConfig() {
-    if (!clientId.trim()) return;
-    setBusy(true);
-    setErr('');
-    try {
-      const r =
-        provider === 'github'
-          ? await api('/api/git/oauth/github/config', {
-              method: 'POST',
-              body: JSON.stringify(
-                clientSecret.trim()
-                  ? { client_id: clientId.trim(), client_secret: clientSecret.trim() }
-                  : { client_id: clientId.trim() },
-              ),
-            })
-          : await api('/api/git/oauth/device/config', {
-              method: 'POST',
-              body: JSON.stringify({ provider, host: effHost, client_id: clientId.trim() }),
-            });
-      const d = await r.json();
-      if (!r.ok) setErr(d.error || 'could not save client ID');
-      else {
-        setClientSecret(''); // never keep the secret in component state after save
-        await loadConfig();
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // GitHub web (redirect) flow: hand the browser off to GitHub's authorize page.
-  // GitHub sends it back to /api/git/oauth/github/callback, which stores the token
-  // and redirects here with ?git=github.
-  async function startWebSignIn() {
-    setErr('');
-    setMsg('');
-    try {
-      const r = await api('/api/git/oauth/github/web/start', { method: 'POST' });
-      const d = await r.json();
-      if (!r.ok || !d.authorize_url) {
-        setErr(d.error || 'GitHub sign-in unavailable');
-        return;
-      }
-      window.location.href = d.authorize_url;
-    } catch {
-      setErr('aimee-server unavailable');
-    }
-  }
-
-  async function startSignIn() {
-    setErr('');
-    setMsg('');
-    if (meta.needsHost && !effHost) {
-      setErr('Enter the host for this provider.');
-      return;
-    }
-    try {
-      const r =
-        provider === 'github'
-          ? await api('/api/git/oauth/github/start', { method: 'POST' })
-          : await api('/api/git/oauth/device/start', {
-              method: 'POST',
-              body: JSON.stringify({ provider, host: effHost }),
-            });
-      const d = await r.json();
-      if (!r.ok) {
-        setErr(d.error || 'sign-in unavailable');
-        return;
-      }
-      setPending({
-        code: d.user_code || '',
-        uri: d.verification_uri || '',
-        provider,
-        host: effHost,
-      });
-    } catch {
-      setErr('aimee-server unavailable');
-    }
-  }
-
-  async function addCred() {
-    if (!credHost.trim() || !credToken.trim()) return;
-    setBusy(true);
-    setErr('');
-    setMsg('');
-    try {
-      const r = await api('/api/git/credentials', {
-        method: 'POST',
-        body: JSON.stringify({ host: credHost.trim(), token: credToken.trim() }),
-      });
-      const d = await r.json();
-      if (!r.ok) setErr(d.error || 'could not save credential');
-      else {
-        setCredHost('');
-        setCredToken('');
-        setMsg('Token saved.');
-        await loadHosts();
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeCred(host: string) {
-    setBusy(true);
-    setErr('');
-    try {
-      const r = await api('/api/git/credentials', {
-        method: 'DELETE',
-        body: JSON.stringify({ host }),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        setErr(d.error || 'could not remove credential');
-      } else {
-        await loadHosts();
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function addSSHKey() {
-    if (!sshKey.trim()) return;
-    setBusy(true);
-    setErr('');
-    setMsg('');
-    try {
-      const r = await api('/api/git/sshkey', {
-        method: 'POST',
-        body: JSON.stringify({ ssh_key: sshKey }),
-      });
-      const d = await r.json().catch(() => ({}));
-      // Always drop the key from component state once it has left the browser —
-      // never leave private-key material sitting in React state / the textarea.
-      setSshKey('');
-      if (!r.ok) setErr(d.error || 'could not save SSH key');
-      else setMsg('SSH key saved.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeSSHKey() {
-    setBusy(true);
-    setErr('');
-    setMsg('');
-    try {
-      const r = await api('/api/git/sshkey', { method: 'DELETE' });
-      const d = await r.json().catch(() => ({}));
-      setSshKey('');
-      if (!r.ok) setErr(d.error || 'could not clear SSH key');
-      else setMsg('SSH key cleared.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div style={{ display: 'grid', gap: 14, marginBottom: 8 }}>
@@ -439,10 +103,9 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
             <button key={m.id} role="tab" aria-selected={authMethod === m.id}
               style={authMethod === m.id ? methodTabActive : methodTab}
               onClick={() => {
-                // Drop any sensitive material typed into the method we're leaving —
-                // don't keep a private key / token sitting in state behind a hidden tab.
-                setAuthMethod(m.id); setErr(''); setMsg(''); setPending(null);
-                setSshKey(''); setCredToken('');
+                setAuthMethod(m.id);
+                setErr('');
+                setMsg('');
               }}>
               {m.label}
             </button>
@@ -453,113 +116,14 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
         </div>
       </div>
 
-      {/* OAuth device flow */}
       {authMethod === 'oauth' && (
-      <section style={{ display: 'grid', gap: 8 }}>
-        <div style={sectionTitle}>Sign in with OAuth</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <select style={{ ...input, width: 150 }} value={provider}
-            onChange={(e) => { setProvider(e.target.value as OAuthProvider); setPending(null); setErr(''); setMsg(''); }}>
-            {(Object.keys(PROVIDERS) as OAuthProvider[]).map((p) => (
-              <option key={p} value={p}>{PROVIDERS[p].label}</option>
-            ))}
-          </select>
-          {meta.needsHost && (
-            <input style={{ ...input, flex: 1, minWidth: 160 }}
-              placeholder={`host (e.g. ${meta.defaultHost || 'gitea.example.com'})`}
-              value={oauthHost} onChange={(e) => setOauthHost(e.target.value)} />
-          )}
-          <Button
-            variant="primary"
-            style={configured ? undefined : { background: 'var(--sg-text-faint)', borderColor: 'var(--sg-text-faint)' }}
-            disabled={busy || !!pending || !configured}
-            onClick={provider === 'github' && webAvailable ? startWebSignIn : startSignIn}
-          >
-            {provider === 'github' && webAvailable ? 'Sign in with GitHub' : 'Sign in'}
-          </Button>
-        </div>
-        {!configured && !pending && (
-          <div style={{ fontSize: 11.5, color: 'var(--sg-warning-dark)' }}>
-            No {meta.label} sign-in is configured on this server yet — set an OAuth App Client ID
-            below to enable it.
-          </div>
-        )}
-        {pending && (
-          <div style={{ fontSize: 12.5, color: 'var(--sg-text-muted)' }}>
-            Go to <a href={pending.uri} target="_blank" rel="noreferrer">{pending.uri}</a> and enter{' '}
-            <code style={{ background: 'var(--sg-border-light)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>{pending.code}</code>
-            <span style={{ color: 'var(--sg-text-faint)' }}> — waiting…</span>
-          </div>
-        )}
-        <details style={{ fontSize: 12, color: 'var(--sg-text-secondary)' }} open={!configured}>
-          <summary style={{ cursor: 'pointer' }}>
-            {meta.label} OAuth App {configured ? '(configured ✓ — click to change)' : '— set this to enable sign-in'}
-          </summary>
-          <div style={{ marginTop: 6 }}>
-            <div style={{ marginBottom: 4 }}>{meta.appHelp}</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input style={{ ...input, flex: 1, minWidth: 200 }} placeholder={`${meta.label} OAuth App Client ID`}
-                value={clientId} onChange={(e) => setClientId(e.target.value)} />
-              {provider === 'github' && (
-                <input style={{ ...input, flex: 1, minWidth: 200 }} type="password" autoComplete="off"
-                  placeholder="Client secret (optional — enables one-click)"
-                  value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />
-              )}
-              <Button variant="default" disabled={busy || !clientId.trim() || (meta.needsHost && !effHost)}
-                onClick={saveConfig}>Save</Button>
-            </div>
-          </div>
-        </details>
-      </section>
+        <GitOAuthTab busy={busy} setBusy={setBusy} setErr={setErr} setMsg={setMsg} loadHosts={loadHosts} />
       )}
-
-      {/* Per-host access token */}
       {authMethod === 'token' && (
-      <section style={{ display: 'grid', gap: 8 }}>
-        <div style={sectionTitle}>Access token</div>
-        <div style={{ fontSize: 11.5, color: 'var(--sg-text-faint)' }}>
-          An HTTPS access token for any host/provider (GitHub, GitLab, Gitea, Bitbucket…). One per host.
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input style={{ ...input, flex: 1, minWidth: 160 }} placeholder="host (e.g. github.com, gitlab.com)"
-            value={credHost} onChange={(e) => setCredHost(e.target.value)} />
-          <input style={{ ...input, flex: 2, minWidth: 200 }} type="password" autoComplete="off"
-            placeholder="access token" value={credToken} onChange={(e) => setCredToken(e.target.value)} />
-          <Button variant="default" disabled={busy || !credHost.trim() || !credToken.trim()} onClick={addCred}>Save</Button>
-        </div>
-        {hosts.length > 0 && (
-          <div style={{ display: 'grid', gap: 4 }}>
-            {hosts.map((h) => (
-              <div key={h} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 13, fontFamily: 'monospace', flex: 1 }}>{h}</span>
-                <span style={{ fontSize: 11, color: 'var(--sg-success-dark)' }}>● token set</span>
-                <Button variant="danger" disabled={busy}
-                  onClick={() => removeCred(h)}>remove</Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+        <GitTokenTab hosts={hosts} busy={busy} setBusy={setBusy} setErr={setErr} setMsg={setMsg} loadHosts={loadHosts} />
       )}
-
-      {/* SSH key */}
       {authMethod === 'ssh' && (
-      <section style={{ display: 'grid', gap: 8 }}>
-        <div style={sectionTitle}>SSH private key</div>
-        <div style={{ fontSize: 11.5, color: 'var(--sg-text-faint)' }}>
-          Paste an <b>unencrypted</b> OpenSSH/PEM private key (no passphrase). It is sealed
-          server-side in your encrypted vault and never shown again. Add the repo by its{' '}
-          <b>SSH URL</b> (<code>git@host:owner/repo.git</code>) so this key is used.
-        </div>
-        <textarea style={{ ...input, width: '100%', minHeight: 100, fontFamily: 'monospace' }}
-          placeholder={'-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----'}
-          value={sshKey} onChange={(e) => setSshKey(e.target.value)} />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Button variant="default" disabled={busy || !sshKey.trim()} onClick={addSSHKey}>Save SSH key</Button>
-          <Button variant="danger" disabled={busy}
-            onClick={removeSSHKey}>Clear SSH key</Button>
-        </div>
-      </section>
+        <GitSshKeyTab busy={busy} setBusy={setBusy} setErr={setErr} setMsg={setMsg} />
       )}
 
       {err && <div style={{ fontSize: 12.5, color: 'var(--sg-danger-dark)' }}>{err}</div>}
@@ -574,11 +138,6 @@ export default function ConnectHosts({ onDone, onHostsChanged, doneLabel }: Conn
   );
 }
 
-const sectionTitle: React.CSSProperties = { fontSize: 14, fontWeight: 700, color: 'var(--sg-text)' };
-const input: React.CSSProperties = {
-  boxSizing: 'border-box', padding: '7px 9px', borderRadius: 6,
-  border: '1px solid var(--sg-border-medium)', fontSize: 13, fontFamily: 'ui-monospace, monospace',
-};
 const methodTab: React.CSSProperties = {
   padding: '6px 14px', borderRadius: 7, border: '1px solid var(--sg-border-medium)', background: 'var(--sg-surface-alt)',
   color: 'var(--sg-text-muted)', cursor: 'pointer', fontSize: 13, fontWeight: 600,

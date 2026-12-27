@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
+import { apiGetJson as getJSON, apiSendJson as sendJSON } from "../api/client";
+import { isValidIdentifier } from "../shared/format";
+import { fieldLabel as lbl, fieldTextarea as ta } from "../shared/formStyles";
 
 /* Roles page: edit the shared ROLE vocabulary — each role's name, what it does
  * (the delegate system-prompt template), and its per-role turn cap (max_turns,
@@ -7,40 +10,7 @@ import { Button, Panel, InlineStatus } from "@rakuensoftware/smoothgui";
  * matched on. Split out of the Personas tab so the turn cap reads as a role
  * setting, never a persona one — personas never carry a turn limit. */
 
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { headers: { "X-CSRF-Token": window._csrf || "" } });
-  return (await r.json()) as T;
-}
-async function sendJSON<T>(
-  method: "PUT" | "DELETE" | "POST",
-  url: string,
-  body?: unknown,
-): Promise<{ status: number; data: T }> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": window._csrf || "" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = {} as T;
-  try {
-    data = (await r.json()) as T;
-  } catch {
-    /* empty bodies are fine */
-  }
-  return { status: r.status, data };
-}
-
-const lbl: React.CSSProperties = { fontSize: 12, color: "var(--sg-text-secondary)", display: "block", marginBottom: 2 };
-const ta: React.CSSProperties = {
-  width: "100%",
-  fontFamily: "ui-monospace, monospace",
-  fontSize: 12,
-  padding: 6,
-  borderRadius: 6,
-  border: "1px solid var(--sg-border-medium)",
-  boxSizing: "border-box",
-};
-const nameOk = (s: string) => /^[a-z0-9][a-z0-9_-]*$/i.test(s);
+const nameOk = (s: string) => isValidIdentifier(s);
 
 /* Upsert `max_turns` into a role template's YAML frontmatter so the dedicated
  * field and the raw body stay consistent on save. -1 = infinite. */
@@ -65,34 +35,52 @@ export default function Roles() {
   const [roleSel, setRoleSel] = useState<string | null>(null);
   const [roleBody, setRoleBody] = useState("");
   const [roleMaxTurns, setRoleMaxTurns] = useState<number>(-1); // -1 = infinite
+  const mountedRef = useRef(true);
+  const openReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      ++openReqRef.current;
+    };
+  }, []);
 
   const refreshRoles = useCallback(() => {
     getJSON<{ role_templates?: string[] }>("/api/roles")
-      .then((d) => setRoles((d.role_templates || []).slice().sort()))
-      .catch(() => setRoles([]));
+      .then((d) => { if (mountedRef.current) setRoles((d.role_templates || []).slice().sort()); })
+      .catch(() => { if (mountedRef.current) setRoles([]); });
   }, []);
 
   const openRole = useCallback((name: string) => {
+    const reqId = ++openReqRef.current;
     setRoleSel(name);
     setRoleBody("");
     setRoleMaxTurns(-1);
     getJSON<{ content?: string; max_turns?: number }>(`/api/roles/${encodeURIComponent(name)}`)
       .then((d) => {
+        if (!mountedRef.current || reqId !== openReqRef.current) return;
         setRoleBody(d.content || "");
         setRoleMaxTurns(typeof d.max_turns === "number" ? d.max_turns : -1);
       })
-      .catch(() => setRoleBody(""));
+      .catch(() => {
+        if (mountedRef.current && reqId === openReqRef.current) setRoleBody("");
+      });
   }, []);
 
   const saveRole = async () => {
     if (!roleSel) return;
-    const { status: st } = await sendJSON("PUT", `/api/roles/${encodeURIComponent(roleSel)}`, {
-      content: withMaxTurns(roleBody, roleMaxTurns),
-    });
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `role “${roleSel}” saved` });
-      refreshRoles();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/roles/${encodeURIComponent(roleSel)}`, {
+        content: withMaxTurns(roleBody, roleMaxTurns),
+      });
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `role “${roleSel}” saved` });
+        refreshRoles();
+      } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "save failed" });
+    }
   };
 
   const newRole = () => {
@@ -110,13 +98,17 @@ export default function Roles() {
   const deleteRole = async () => {
     if (!roleSel) return;
     if (!window.confirm(`Delete role “${roleSel}”? (built-ins reset to default)`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/roles/${encodeURIComponent(roleSel)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `role “${roleSel}” deleted` });
-      setRoleSel(null);
-      setRoleBody("");
-      refreshRoles();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/roles/${encodeURIComponent(roleSel)}`);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `role “${roleSel}” deleted` });
+        setRoleSel(null);
+        setRoleBody("");
+        refreshRoles();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   useEffect(() => {

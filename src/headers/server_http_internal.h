@@ -52,6 +52,8 @@ int route_roundtable_set_active(const char *body, char *resp, int cap);
 void send_rate_limited(int fd, int retry_after, const char *request_id);
 void send_response(int fd, int status, const char *body, const char *request_id);
 void handle_session_events(int fd, const char *id_in, const char *request_id);
+#define SHTTP_MAX_MODEL_BODY (32 * 1024 * 1024)
+int server_http_route_body_limit(const char *path);
 void server_http_sse_live_run(int fd, const char *body, server_http_responses_stream_fn handler);
 void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_fn handler);
 
@@ -76,12 +78,26 @@ void server_http_owned_user_source(int fd, const char *headers, const char *body
 
 /* promoted cross-TU (former .inc statics) */
 int emit(char *resp, int cap, cJSON *obj);
+int emit_status(char *resp, int cap, cJSON *obj, int status);
+int emit_cjson(char *resp, int cap, cJSON *obj, int ok_status, const char *too_large_msg);
 int err_json(char *resp, int cap, int status, const char *msg);
 int server_http_declared_status(const char *json);
 int write_all_fd(int fd, const char *buf, int len);
 void write_sse_headers(int fd, const char *request_id);
+void handle_stream(int fd, const char *body, server_http_stream_fn fn, const char *request_id);
+void handle_native_chat_stream_mode(int fd, const char *headers, const char *body,
+                                    size_t body_length, uint32_t conn_caps, const char *request_id,
+                                    int source_only);
+void handle_native_chat_stream(int fd, const char *headers, const char *body, size_t body_length,
+                               uint32_t conn_caps, const char *request_id);
+void handle_typed_stream(int fd, const char *body, server_http_responses_stream_fn handler,
+                         const char *request_id);
+void handle_cli_session_stream(int fd, const char *id, const char *request_id);
+void handle_run_events(int fd, const char *id, const char *request_id);
 
 /* promoted cross-TU (former .inc statics) */
+struct server_conn;
+void server_conn_zero_fields(struct server_conn *c);
 int loopback_rpc(const char *body, int body_len, char *resp, int resp_cap, uint32_t conn_caps);
 int route_capabilities(char *resp, int cap);
 int route_completion(server_http_completion_fn fn, const char *body, char *resp, int cap);

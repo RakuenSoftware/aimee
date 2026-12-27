@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JBailes/aimee/server-go/thinclient"
+	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -26,6 +26,16 @@ func (s *server) aimeeHTTPSockPathFor(_ string) string {
 	return s.aimeeHTTPSockPath()
 }
 
+// safeSingleSegment extracts a single path segment after prefix, rejecting
+// empty values, path separators, traversal sequences, and percent escapes.
+func safeSingleSegment(path, prefix string) (string, bool) {
+	seg := strings.TrimPrefix(path, prefix)
+	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+		return "", false
+	}
+	return seg, true
+}
+
 // readBoundedBody applies an explicit memory bound before proxying a request to
 // either local control plane. Every state-changing proxy must opt into a finite
 // route-specific limit; socket timeouts do not protect against a streaming body.
@@ -43,11 +53,51 @@ func readBoundedBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byt
 	return body, true
 }
 
+// maxV1ResponseBytes bounds /v1 UDS replies buffered into memory.
+const maxV1ResponseBytes = 64 << 20
+
+// v1RequestDo performs an HTTP request against aimee-server's /v1 API over its
+// Unix socket with optional extra headers and a bounded response body read.
+func (s *server) v1RequestDo(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string) (int, []byte, http.Header, error) {
+	sock := s.aimeeHTTPSockPathFor(path)
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
+	}
+	defer client.CloseIdleConnections()
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxV1ResponseBytes+1))
+	if err != nil {
+		return resp.StatusCode, nil, resp.Header.Clone(), err
+	}
+	if len(data) > maxV1ResponseBytes {
+		return resp.StatusCode, nil, resp.Header.Clone(), fmt.Errorf("aimee /v1 response exceeded %d bytes", maxV1ResponseBytes)
+	}
+	return resp.StatusCode, data, resp.Header.Clone(), nil
+}
+
 // v1Request performs an HTTP request against aimee-server's /v1 API over its
 // Unix socket. Personas (like all new client↔server features) are reached over
 // /v1, never the legacy RPC socket. Returns status, body, and a transport error.
 func (s *server) v1Request(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
-	sock := s.aimeeHTTPSockPathFor(path)
 	// Bound the call at socketCallTimeout by default, but let a caller that passed
 	// a longer ctx deadline (e.g. the subscription-OAuth `start` proxy, whose first
 	// call installs the vendor CLI server-side) extend it. Never shorten below the
@@ -58,28 +108,8 @@ func (s *server) v1Request(ctx context.Context, method, path string, body []byte
 			timeout = d
 		}
 	}
-	client := &http.Client{
-		Timeout:   timeout,
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
-	}
-	var rdr io.Reader
-	if body != nil {
-		rdr = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
-	if err != nil {
-		return 0, nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, data, err
+	status, data, _, err := s.v1RequestDo(ctx, method, path, body, timeout, nil)
+	return status, data, err
 }
 
 // handleChatPersonas proxies GET /v1/personas — the list the UI selector renders.
@@ -111,11 +141,8 @@ func (s *server) handleChatPersonas(w http.ResponseWriter, r *http.Request) {
 //	PUT    /api/chat/personas/<name>  -> create or edit (upsert from JSON body)
 //	DELETE /api/chat/personas/<name>  -> remove (built-ins reset to the default)
 func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
-	seg := strings.TrimPrefix(r.URL.Path, "/api/chat/personas/")
-	// one safe segment only: no separators, traversal, or percent-encoding (which
-	// could smuggle a '/'). The server's persona_name_valid is the authoritative
-	// guard; this fails fast and clearly.
-	if seg == "" || strings.Contains(seg, "/") || strings.Contains(seg, "..") || strings.Contains(seg, "%") {
+	seg, ok := safeSingleSegment(r.URL.Path, "/api/chat/personas/")
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "bad persona name")
 		return
 	}
@@ -128,16 +155,15 @@ func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	case http.MethodPut:
 		method = http.MethodPut
-		const maxBody = 1 << 20
-		body, _ = io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-		if len(body) > maxBody {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var ok bool
+		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
 			return
 		}
 	case http.MethodDelete:
 		method = http.MethodDelete
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -146,8 +172,7 @@ func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
 	st, data, err := s.v1Request(ctx, method, v1path, body)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprintf(w, `{"error":"persona service unreachable"}`)
+		writeJSONError(w, http.StatusBadGateway, "persona service unreachable")
 		return
 	}
 	w.WriteHeader(st)
@@ -189,7 +214,7 @@ func (s *server) handleChatPersona(w http.ResponseWriter, r *http.Request) {
 			Sid  string `json:"sid"`
 			Name string `json:"name"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" || req.Name == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" || req.Name == "" {
 			writeJSONError(w, http.StatusBadRequest, "sid and name required")
 			return
 		}
@@ -253,7 +278,7 @@ func (s *server) handleChatPrimary(w http.ResponseWriter, r *http.Request) {
 			Sid   string `json:"sid"`
 			Agent string `json:"agent"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Sid == "" || req.Agent == "" {
+		if err := decodeBoundedJSON(r, &req); err != nil || req.Sid == "" || req.Agent == "" {
 			writeJSONError(w, http.StatusBadRequest, "sid and agent required")
 			return
 		}

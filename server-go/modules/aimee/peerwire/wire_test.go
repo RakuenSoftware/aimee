@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JBailes/aimee/server-go/modules/aimee/peer"
+	"github.com/RakuenSoftware/aimee/server-go/modules/aimee/peer"
 )
 
 // Event kinds must satisfy the bus formula for this module's principal ref.

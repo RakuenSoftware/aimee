@@ -43,13 +43,23 @@ Database readiness uses the server's cached database probe; an empty memory
 store is healthy. An instance with no delegation history shows `idle`, with an
 explanation, rather than a warning. The Memory panel counts local personal
 memories. Repository source belongs to the code index and is not counted as
-personal facts. A real database failure or stale readiness sample still makes
-the readiness report fail.
+personal facts. When the memory module is offline, requests degrade cleanly and
+the dashboard surfaces a memory-offline alert banner. A real database failure or
+stale readiness sample still makes the readiness report fail.
 
 ## Settings
 
-The Settings page edits the same field descriptors as `aimee config`. It cannot expose secrets or a
-raw YAML editor. See [Settings](SETTINGS.md).
+The Settings page edits the same field descriptors as `aimee config`, including
+per-model `reasoning_effort`. It cannot expose secrets or a raw YAML editor. See
+[Settings](SETTINGS.md).
+
+## Embedded mode
+
+When `aimee-runtime-web` runs with `AIMEE_DEPLOYMENT_PROFILE=embedded`, the UI
+omits appliance-management chrome, mounts its SPA and redirects under
+`AIMEE_WEB_BASE_PATH`, and serves behind a local reverse proxy (`AIMEE_WEB_NO_TLS=1`
+is accepted only on loopback bind addresses). See
+[Embedded Linux runtime](DEPLOYMENT.md#embedded-linux-runtime).
 
 ## Managed deploy
 

@@ -48,7 +48,7 @@ static char *catalog_federated_adverts(void)
 }
 #define mcp_client_registry_build_namespaced_tools catalog_local_adverts
 #define kb_client_tool_registry_snapshot_json      catalog_federated_adverts
-#include "../server/agent_tools.c"
+#include "../server/agent/agent_tools.c"
 #undef mcp_client_registry_build_namespaced_tools
 #undef kb_client_tool_registry_snapshot_json
 
