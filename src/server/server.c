@@ -2006,7 +2006,17 @@ static int server_project_workspace_open(const char *cwd)
 
 int server_init(server_ctx_t *ctx, const char *socket_path)
 {
-   memset(ctx, 0, sizeof(*ctx));
+   /* Zero server_ctx_t without touching conns[i].write_buf[262144], keeping ~64 MB
+    * of unused connection write buffers as demand-zero virtual pages. */
+   memset(ctx, 0, offsetof(server_ctx_t, conns));
+   for (int i = 0; i < SERVER_MAX_CONNECTIONS; i++)
+   {
+      memset(&ctx->conns[i], 0, offsetof(server_conn_t, write_buf));
+      memset((char *)&ctx->conns[i] + offsetof(server_conn_t, write_len), 0,
+             sizeof(server_conn_t) - offsetof(server_conn_t, write_len));
+   }
+   memset((char *)ctx + offsetof(server_ctx_t, conn_count), 0,
+          sizeof(*ctx) - offsetof(server_ctx_t, conn_count));
    ctx->listen_fd = -1;
    ctx->start_time = time(NULL);
    snprintf(ctx->socket_path, sizeof(ctx->socket_path), "%s", socket_path);

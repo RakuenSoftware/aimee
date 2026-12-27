@@ -84,6 +84,16 @@ int err_json(char *resp, int cap, int status, const char *msg);
 int server_http_declared_status(const char *json);
 int write_all_fd(int fd, const char *buf, int len);
 void write_sse_headers(int fd, const char *request_id);
+void handle_stream(int fd, const char *body, server_http_stream_fn fn, const char *request_id);
+void handle_native_chat_stream_mode(int fd, const char *headers, const char *body,
+                                    size_t body_length, uint32_t conn_caps, const char *request_id,
+                                    int source_only);
+void handle_native_chat_stream(int fd, const char *headers, const char *body, size_t body_length,
+                               uint32_t conn_caps, const char *request_id);
+void handle_typed_stream(int fd, const char *body, server_http_responses_stream_fn handler,
+                         const char *request_id);
+void handle_cli_session_stream(int fd, const char *id, const char *request_id);
+void handle_run_events(int fd, const char *id, const char *request_id);
 
 /* promoted cross-TU (former .inc statics) */
 int loopback_rpc(const char *body, int body_len, char *resp, int resp_cap, uint32_t conn_caps);

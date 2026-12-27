@@ -836,19 +836,30 @@ static int agent_run_with_tools_internal(agent_config_t *cfg, const char *role,
     * A run with no role is not a delegate and is not confined. Resolving an
     * empty role would return an empty set and silently strip an operator's own
     * session of tools it has always had. */
+   delegate_permissions_t *perms = NULL;
+   const char **denied = NULL;
    if (role && role[0])
    {
-      /* Thread-local because the denied-tool list is BORROWED for the length of
-         the run: the tool filter and dispatch both read it, and a copy would be
-         a second answer to keep in step. One run per thread, so one set. */
-      static _Thread_local delegate_permissions_t perms;
-      static _Thread_local const char *denied[DELEGATE_PERM_TOOL_MAX];
+      /* Heap-allocated per delegated run instead of 70 KB _Thread_local .tbss
+       * on every server thread; cleared and freed before returning. */
+      perms = malloc(sizeof(*perms));
+      denied = malloc(DELEGATE_PERM_TOOL_MAX * sizeof(*denied));
+      if (!perms || !denied)
+      {
+         free(perms);
+         free(denied);
+         snprintf(out->error, sizeof(out->error),
+                  "refusing to run: out of memory resolving permissions for role '%s'.", role);
+         return -1;
+      }
 
       char *definition = role_template_frontmatter(NULL, role);
-      int perms_rc = delegate_permissions_for_role(role, definition, &perms);
+      int perms_rc = delegate_permissions_for_role(role, definition, perms);
       free(definition);
       if (perms_rc != 0)
       {
+         free(perms);
+         free(denied);
          /* Holding nothing is not the same as being confined. The carriers below
             would withhold shell and knowledge writes, but the denied-tool list
             arrives EMPTY on failure, so the tool filter would go on offering
@@ -862,14 +873,14 @@ static int agent_run_with_tools_internal(agent_config_t *cfg, const char *role,
          return -1;
       }
       agent_tools_knowledge_write_set(
-          delegate_permissions_has(&perms, AIMEE_DELEGATES_PERM_KNOWLEDGE_WRITE));
-      agent_tools_shell_set(delegate_permissions_has(&perms, AIMEE_DELEGATES_PERM_SHELL));
-      for (int i = 0; i < perms.denied_tool_count; i++)
-         denied[i] = perms.denied_tools[i];
-      agent_tools_denied_set(denied, perms.denied_tool_count);
+          delegate_permissions_has(perms, AIMEE_DELEGATES_PERM_KNOWLEDGE_WRITE));
+      agent_tools_shell_set(delegate_permissions_has(perms, AIMEE_DELEGATES_PERM_SHELL));
+      for (int i = 0; i < perms->denied_tool_count; i++)
+         denied[i] = perms->denied_tools[i];
+      agent_tools_denied_set(denied, perms->denied_tool_count);
       ag->write_capable =
-          enforce_writes && delegate_permissions_has(&perms, AIMEE_DELEGATES_PERM_REPO_WRITE) ? 1
-                                                                                              : 0;
+          enforce_writes && delegate_permissions_has(perms, AIMEE_DELEGATES_PERM_REPO_WRITE) ? 1
+                                                                                             : 0;
    }
    else
    {
@@ -890,7 +901,12 @@ static int agent_run_with_tools_internal(agent_config_t *cfg, const char *role,
    int prepared = !hint || !host_request_with_hint(request, hint, &enhanced);
    free(hint);
    if (!prepared)
+   {
+      agent_tools_denied_set(NULL, 0);
+      free(perms);
+      free(denied);
       return AGENT_RC_CONTEXT_REFUSED;
+   }
    const aimee_request_t *original = request;
    int rc = agent_dispatch_one_internal(ag, &cfg->network, role,
                                         enhanced.n_messages ? &enhanced : request, 1, out, response,
@@ -933,6 +949,9 @@ static int agent_run_with_tools_internal(agent_config_t *cfg, const char *role,
    /* health is recorded per-turn inside agent_dispatch_one (main + fallbacks +
     * same-tier), so no final record_success here. */
    agent_log_call(out, role);
+   agent_tools_denied_set(NULL, 0);
+   free(perms);
+   free(denied);
 
    return rc;
 }

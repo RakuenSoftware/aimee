@@ -2397,7 +2397,7 @@
       "symbols": [
         "kb_client_memory_scope_context_apply"
       ],
-      "sha256": "647e98848880704a9f83f5abd6472f1a144c3887065d4ba5ee61e7a8f90bcbee",
+      "sha256": "1ad21ea4104643734ab1aaec37376b9e2c56aee5e5ca3c4a2d8464f9e193883f",
       "boundary_change": "The dispatcher now returns its existing execution/receipt owner failure classification alongside the owned text result. Canonical consumers use this flag for is_error, evidence and liveness instead of guessing from text. Receipt completion can mark an unconfirmed outcome as failed before effect completion/audit. The kb_client_memory_scope_context_apply host-context seam and its arguments are unchanged; no memory eligibility, recall or scope policy moves into tools. This records the source change, not independent reviewer approval. Native exec-envelope outcome classification is relocated into the existing tools effect-contract source to keep the dispatcher below the file limit; its signals and policy ownership are unchanged. Role/toolset/deny-list, shell and knowledge command admission are extracted into a typed tools API shared with isolated served MCP callbacks. Existing memory scope application and policy ownership are unchanged. This records boundary analysis, not independent approval. Canonical callers now transfer their exact admitted argument object through the same dispatcher; only legacy ingress uses cached-schema coercion. Classifier registration moves to the existing effect-contract owner. The memory scope application seam, its arguments, host identity and Go-owned memory policy are unchanged. This is source boundary analysis, not independent reviewer approval.",
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "source_revisions": [
@@ -2430,7 +2430,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "8aa4834f6fc106b92118a19b9aeb27c36f76a96d7ad34601cf7771b8201b1762",
+      "sha256": "0020036807f55f80ef73f60e25908a5e38429ed2ea69f79b0234d4927f6f3730",
       "boundary_review": "Routes provider-cli agents through agent_execute_with_tools_for_role/agent_execute_request_with_tools even when use_tools is 0, and allows gemini cli_kind in agent_run_native_request_for_role. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
       "source_revisions": [
         {
@@ -2579,7 +2579,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "d054167601415ca2e1ff259645961aa94bd670bcbbd300a9f6c08c0e3fe8856c",
+      "sha256": "55ea9075f849d3aacb2b23878376138adb10ac992fb6c3e4038426f433bcc86b",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
@@ -2697,7 +2697,7 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "93cafc36c4fdb8c36b559a50a1978024cfebfc99297fe65350679e971ab77c2b",
+      "sha256": "4c1576ee54e226857ffdb010289a415dcc6886b7dab7b8ca58ad496b1f555077",
       "boundary_review": "2026-12-25: removed client worktree provisioning and worktree_cwd from handle_launch_run() (launch.run RPC) and removed unused hooks_ensure_cwd_worktree extern. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
         {
@@ -3979,7 +3979,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "8dde30840762c83d8e3355bbae7de49632158c535d71bd76f2ea05e3747f937e",
+      "sha256": "bc76c4202b6b39ae1b7a00005590f2ab45a6398b38183fef757d66fe1ac840b6",
       "boundary_review": "fix/code-index-frame-budget: lowers CODE_FRAME_FILES (64->16) and CODE_FRAME_BYTES (4 MiB->384 KiB) so serialized /v1/code/scan stage frames stay under aimee-memory's 1 MiB frontend request_bytes cap. Memory routing and authority are unchanged.",
       "source_revisions": [
         {
@@ -4005,7 +4005,7 @@
         "server_module_memory_data",
         "server_module_memory_ready"
       ],
-      "sha256": "be0126d71a935c0c89a788fad0ca684e1b5c9dc2a212a941cab715e3af069923",
+      "sha256": "4e8e71a93ddd7b5f795dd9f49745ecb09bf167ccc9c249d748c7719d7621d0cd",
       "boundary_review": "fix/code-index-frame-budget: updates frame-count assertions for CODE_FRAME_FILES=16 and CODE_FRAME_BYTES=384 KiB; test-only.",
       "source_revisions": [
         {

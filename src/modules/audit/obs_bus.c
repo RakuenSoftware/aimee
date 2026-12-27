@@ -114,6 +114,12 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
 /* One guardrail payload, as it arrives off the ring. */
 #define AB_GUARDRAIL_MAX 2048
 
+typedef struct
+{
+   uint8_t payload[AB_GUARDRAIL_MAX];
+   uint32_t len;
+} obs_bus_writer_slot_t;
+
 struct obs_bus_module_service
 {
    ouro_client_t bus;
@@ -192,12 +198,8 @@ static struct
    pthread_mutex_t writer_lock;
    pthread_cond_t writer_ready; /* work arrived, or finishing */
    pthread_cond_t writer_drained;
-   atomic_int writer_finish; /* 1 tells the writer to exit once the queue empties */
-   struct
-   {
-      uint8_t payload[AB_GUARDRAIL_MAX];
-      uint32_t len;
-   } writer_q[AB_WRITER_QUEUE];
+   atomic_int writer_finish;        /* 1 tells the writer to exit once the queue empties */
+   obs_bus_writer_slot_t *writer_q; /* lazily allocated (8 MB) on first guardrail enqueue */
    unsigned writer_head;
    unsigned writer_count;
    /* 1 between taking an event off the queue and finishing its write. The queue
@@ -390,6 +392,16 @@ static int guardrail_enqueue(const uint8_t *payload, uint32_t len)
       atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
       return 0;
    }
+   if (!g.writer_q)
+   {
+      g.writer_q = calloc(AB_WRITER_QUEUE, sizeof(*g.writer_q));
+      if (!g.writer_q)
+      {
+         pthread_mutex_unlock(&g.writer_lock);
+         atomic_fetch_add_explicit(&g.dropped, 1, memory_order_relaxed);
+         return 0;
+      }
+   }
    unsigned slot = (g.writer_head + g.writer_count) % AB_WRITER_QUEUE;
    memcpy(g.writer_q[slot].payload, payload, len);
    g.writer_q[slot].len = len;
@@ -495,6 +507,8 @@ static void guardrail_writer_finish(void)
    pthread_cond_broadcast(&g.writer_ready);
    pthread_mutex_unlock(&g.writer_lock);
    pthread_join(g.writer, NULL);
+   free(g.writer_q);
+   g.writer_q = NULL;
 }
 
 /* ---------------------------------------------------------- consumer ----- */

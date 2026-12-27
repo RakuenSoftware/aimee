@@ -259,7 +259,7 @@ PLATFORM_EXTRA_SRCS = \
     posix/events.c \
     cli/cmd_hooks.c server/compute/server_compute_stream.c
 PLATFORM_AGENT_SRCS = \
-    server/agent/posix_agent_runtime.c server/agent/agent_ir_parse.c server/agent/agent_max_turns.c server/agent/agent_runtime_messages.c server/agent/agent_runtime_support.c server/agent/posix_agent_bridge.c server/agent/posix_agent_tunnel.c modules/tools/agent_tools.c posix/workspace_provider.c shared/workspace_provider_stdio.c server/agent/agent_source_authority.c modules/tools/agent_tools_dispatch.c modules/tools/agent_tools_effect_contract.c modules/tools/agent_tools_tool_source.c modules/tools/agent_tools_completion.c modules/tools/agent_tools_anchored.c server/web_search/web_egress.c server/web_search/web_read.c server/web_search/td_search_render.c posix/sandbox.c
+    server/agent/posix_agent_runtime.c server/agent/agent_ir_parse.c server/agent/agent_max_turns.c server/agent/agent_runtime_messages.c server/agent/agent_runtime_support.c server/agent/posix_agent_bridge.c server/agent/posix_agent_tunnel.c modules/tools/agent_tools.c posix/workspace_provider.c shared/workspace_provider_stdio.c server/agent/agent_source_authority.c modules/tools/agent_tools_dispatch.c modules/tools/agent_tools_workflow_handlers.c modules/tools/agent_tools_effect_contract.c modules/tools/agent_tools_tool_source.c modules/tools/agent_tools_completion.c modules/tools/agent_tools_anchored.c server/web_search/web_egress.c server/web_search/web_read.c server/web_search/td_search_render.c posix/sandbox.c
 
 PLATFORM_SRCS       = $(PLATFORM_BASIC_SRCS) $(PLATFORM_EXTRA_SRCS) $(PLATFORM_AGENT_SRCS)
 PLATFORM_BASIC_OBJS = $(PLATFORM_BASIC_SRCS:%.c=$(OBJDIR)/%.o)
@@ -615,6 +615,7 @@ KB_SRCS = kb/kb_main.c kb/kb_module_stage_adapters.c kb/vault/kb_vault_policy.c 
 KB_SRCS += kb/kb_obs_bus_adapter.c
 KB_SRCS += kb/http/kb_metrics_listener.c
 KB_SRCS += kb/http/kb_http_code_scan_phase.c
+KB_SRCS += kb/http/kb_http_maintenance.c
 $(OBJDIR)/kb/kb_module_stage_adapters.o: C_FLAGS += \
     -Imodules/kb/include
 # The optional observer is a module ABI, not a global include-root escape.
