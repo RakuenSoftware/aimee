@@ -215,23 +215,27 @@ export default function EditWorkflows() {
       setBlockStatus("a persona and a prompt are required");
       return;
     }
-    const { status: st } = await sendJSON(
-      "PUT",
-      `/api/workflow/blocks/${encodeURIComponent(name)}`,
-      {
-        consumes: editBlock.consumes,
-        produces: editBlock.produces,
-        persona: editBlock.persona,
-        prompt: editBlock.prompt,
-      },
-    );
-    if (st >= 200 && st < 300) {
-      setBlockStatus("");
-      setEditBlock(null);
-      refreshBlocks();
-      refreshLists();
-    } else {
-      setBlockStatus(`save failed (${st})`);
+    try {
+      const { status: st } = await sendJSON(
+        "PUT",
+        `/api/workflow/blocks/${encodeURIComponent(name)}`,
+        {
+          consumes: editBlock.consumes,
+          produces: editBlock.produces,
+          persona: editBlock.persona,
+          prompt: editBlock.prompt,
+        },
+      );
+      if (st >= 200 && st < 300) {
+        setBlockStatus("");
+        setEditBlock(null);
+        refreshBlocks();
+        refreshLists();
+      } else {
+        setBlockStatus(`save failed (${st})`);
+      }
+    } catch {
+      setBlockStatus("save failed");
     }
   }, [editBlock, editable, refreshBlocks, refreshLists]);
 
@@ -245,16 +249,20 @@ export default function EditWorkflows() {
       return;
     }
     if (!window.confirm(`Delete custom block “${editBlock.name}”?`)) return;
-    const { status: st } = await sendJSON(
-      "DELETE",
-      `/api/workflow/blocks/${encodeURIComponent(editBlock.name)}`,
-    );
-    if (st >= 200 && st < 300) {
-      setEditBlock(null);
-      refreshBlocks();
-      refreshLists();
-    } else {
-      setBlockStatus(`delete failed (${st})`);
+    try {
+      const { status: st } = await sendJSON(
+        "DELETE",
+        `/api/workflow/blocks/${encodeURIComponent(editBlock.name)}`,
+      );
+      if (st >= 200 && st < 300) {
+        setEditBlock(null);
+        refreshBlocks();
+        refreshLists();
+      } else {
+        setBlockStatus(`delete failed (${st})`);
+      }
+    } catch {
+      setBlockStatus("delete failed");
     }
   }, [editBlock, editable, refreshBlocks, refreshLists]);
 
@@ -278,15 +286,19 @@ export default function EditWorkflows() {
 
   const validate = useCallback(async () => {
     if (!graph) return;
-    const res = await postJSON<DefResponse>("/api/workflow/validate", {
-      yaml: emitWorkflowYaml(graph),
-    });
-    if (res.data.valid)
-      setStatus({
-        kind: "ok",
-        msg: `valid · version ${res.data.version.slice(0, 12)}`,
+    try {
+      const res = await postJSON<DefResponse>("/api/workflow/validate", {
+        yaml: emitWorkflowYaml(graph),
       });
-    else setStatus({ kind: "err", msg: res.data.error || "invalid" });
+      if (res.data.valid)
+        setStatus({
+          kind: "ok",
+          msg: `valid · version ${res.data.version.slice(0, 12)}`,
+        });
+      else setStatus({ kind: "err", msg: res.data.error || "invalid" });
+    } catch {
+      setStatus({ kind: "err", msg: "validation failed" });
+    }
   }, [graph]);
 
   const save = useCallback(async () => {
@@ -295,33 +307,37 @@ export default function EditWorkflows() {
       setStatus({ kind: "err", msg: "administrator access is required to save workflows" });
       return;
     }
-    const res = await postJSON<{
-      name?: string;
-      version?: string;
-      error?: string;
-      current_version?: string;
-    }>("/api/workflow/save", {
-      name: graph.name,
-      yaml: emitWorkflowYaml(graph),
-      prev_version: version,
-    });
-    if (res.status === 200 && res.data.version) {
-      setVersion(res.data.version);
-      setStatus({
-        kind: "ok",
-        msg: `saved · version ${res.data.version.slice(0, 12)}`,
+    try {
+      const res = await postJSON<{
+        name?: string;
+        version?: string;
+        error?: string;
+        current_version?: string;
+      }>("/api/workflow/save", {
+        name: graph.name,
+        yaml: emitWorkflowYaml(graph),
+        prev_version: version,
       });
-      refreshLists();
-    } else if (res.status === 409) {
-      setStatus({
-        kind: "err",
-        msg: `conflict: on-disk version ${(res.data.current_version || "").slice(0, 12) || "differs"} — reload first`,
-      });
-    } else {
-      setStatus({
-        kind: "err",
-        msg: res.data.error || `save failed (${res.status})`,
-      });
+      if (res.status === 200 && res.data.version) {
+        setVersion(res.data.version);
+        setStatus({
+          kind: "ok",
+          msg: `saved · version ${res.data.version.slice(0, 12)}`,
+        });
+        refreshLists();
+      } else if (res.status === 409) {
+        setStatus({
+          kind: "err",
+          msg: `conflict: on-disk version ${(res.data.current_version || "").slice(0, 12) || "differs"} — reload first`,
+        });
+      } else {
+        setStatus({
+          kind: "err",
+          msg: res.data.error || `save failed (${res.status})`,
+        });
+      }
+    } catch {
+      setStatus({ kind: "err", msg: "save failed" });
     }
   }, [editable, graph, version, refreshLists]);
 
@@ -745,6 +761,7 @@ export default function EditWorkflows() {
           )}
           {sel && graph && (
             <NodeInspector
+              key={`${graph.name}:${sel.id}`}
               node={sel}
               graph={graph}
               mutate={mutate}

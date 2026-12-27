@@ -151,6 +151,7 @@ export default function Models() {
 
       {editing && (
         <ModelEditModal
+          key={`${editing.name}:${editing.provider}:${editing.model}:${editing.endpoint}:${editing.enabled}:${editing.cost_tier}:${editing.reasoning_effort}`}
           cfg={editing}
           knownRoles={knownRoles}
           knownPersonas={knownPersonas}

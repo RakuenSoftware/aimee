@@ -60,6 +60,8 @@ export default function ProjectPicker({ value, onChange }: {
       const rootPath = await load();
       if (d.name && rootPath) select(d.name, rootPath);
       notifySetupUpdated();
+    } catch {
+      setErr('clone failed');
     } finally { setBusy(false); }
   }
 

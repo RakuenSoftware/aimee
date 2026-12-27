@@ -96,10 +96,15 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
   const save = async (key: string, value: unknown) => {
     setSaving(key);
     setErr(null);
-    const r = await saveWorkflowConfig(key, value);
-    setSaving(null);
-    if (r.ok) setCfg((c) => ({ ...(c || {}), [key]: r.value }));
-    else setErr(`${key}: ${r.error}`);
+    try {
+      const r = await saveWorkflowConfig(key, value);
+      if (r.ok) setCfg((c) => ({ ...(c || {}), [key]: r.value }));
+      else setErr(`${key}: ${r.error}`);
+    } catch (error) {
+      setErr(`${key}: ${error instanceof Error ? error.message : "save failed"}`);
+    } finally {
+      setSaving(null);
+    }
   };
   return (
     <div style={{ marginTop: 10, borderTop: "1px solid var(--sg-border-light)", paddingTop: 8 }}>

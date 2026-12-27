@@ -54,8 +54,10 @@ export const RulesPanel = memo(function RulesPanel({ open, onToggle }: { open: b
   }, [open, fetchRules]);
 
   async function doAction(id: number, action: string) {
-    await apiFetch(`/api/rules/${id}/${action}`, { method: 'POST' });
-    fetchRules();
+    try {
+      const r = await apiFetch(`/api/rules/${id}/${action}`, { method: 'POST' });
+      if (r.ok) fetchRules();
+    } catch { /* ignore transient rule mutation error */ }
   }
 
   const proposed = rules.filter(r => r.status === 'proposed');
@@ -276,7 +278,7 @@ export const ContextPanel = memo(function ContextPanel({ open, onToggle, session
   );
 });
 
-export function PluginsPanel({ open, plugins, loading, error, onToggle, onRefresh, onPluginToggle }: {
+export const PluginsPanel = memo(function PluginsPanel({ open, plugins, loading, error, onToggle, onRefresh, onPluginToggle }: {
   open: boolean;
   plugins: PluginInfo[];
   loading: boolean;
@@ -338,10 +340,10 @@ export function PluginsPanel({ open, plugins, loading, error, onToggle, onRefres
         ))}
     </Drawer>
   );
-}
+});
 
 
-export function WorkflowStatusCard({
+export const WorkflowStatusCard = memo(function WorkflowStatusCard({
   channel,
   session,
   loading,
@@ -487,5 +489,5 @@ export function WorkflowStatusCard({
       )}
     </div>
   );
-}
+});
 

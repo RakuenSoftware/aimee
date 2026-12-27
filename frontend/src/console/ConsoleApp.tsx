@@ -25,10 +25,15 @@ export default function ConsoleApp() {
   const [fleetMutationBlocked, setFleetMutationBlocked] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     loadSession().then((loaded) => {
+      if (!alive) return;
       setSession(loaded);
       setFleetMutationBlocked(loaded?.fleet_indeterminate ?? false);
-    }).catch(() => setSession(null));
+    }).catch(() => {
+      if (alive) setSession(null);
+    });
+    return () => { alive = false; };
   }, []);
 
   if (session === undefined) return <div className="kbc-loading">Loading…</div>;

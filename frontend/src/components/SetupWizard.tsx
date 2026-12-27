@@ -85,7 +85,9 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
     setBooted(false);
     setDismissalScope(undefined);
     setDoneAtOpen(new Set());
+    let cancelled = false;
     Promise.all([fetchSetupReadinessSignals(), fetchAppliance()]).then(([signals, appl]) => {
+      if (cancelled) return;
       const { config: c, hostCount: hosts, projectCount: projects, account, gitIdentityReady: identity } = signals;
       setCfg(c);
       setHostsConnected(hosts);
@@ -105,7 +107,10 @@ export default function SetupWizard({ open, onClose }: { open: boolean; onClose:
       const done = completedSteps(c, { accountReady: account.complete, projectCount: projects, hostsConnected: hosts, gitIdentityReady: identity });
       setDoneAtOpen(done);
       setBooted(true);
+    }).catch(() => {
+      if (!cancelled) setBooted(true);
     });
+    return () => { cancelled = true; };
   }, [open]);
 
   const close = useCallback(() => {

@@ -1,0 +1,281 @@
+/* Styles for the aimee-kb standalone web console SPA, built on SmoothGUI tokens. */
+
+.kbc-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--sg-bg, #f8fafc);
+  color: var(--sg-text, #0f172a);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.kbc-nav {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 12px;
+  background: var(--sg-surface-alt, #f1f5f9);
+  border-right: 1px solid var(--sg-border, #e2e8f0);
+}
+
+.kbc-brand {
+  font-size: 15px;
+  font-weight: 700;
+  padding: 4px 8px 10px;
+  color: var(--sg-text, #0f172a);
+}
+
+.kbc-breakglass {
+  display: inline-block;
+  margin: 0 8px 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--sg-warning-bg, #fef3c7);
+  color: var(--sg-warning-dark, #92400e);
+  border: 1px solid var(--sg-warning-border, #f59e0b);
+}
+
+.kbc-nav a {
+  padding: 7px 10px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--sg-text-secondary, #475569);
+}
+
+.kbc-nav a:hover {
+  background: var(--sg-surface-hover, #e2e8f0);
+  color: var(--sg-text, #0f172a);
+}
+
+.kbc-nav a.active {
+  background: var(--sg-surface, #ffffff);
+  color: var(--sg-primary, #2563eb);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.kbc-main {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 28px;
+  overflow: auto;
+}
+
+.kbc-loading {
+  padding: 32px;
+  text-align: center;
+  color: var(--sg-text-faint, #64748b);
+  font-size: 14px;
+}
+
+.kbc-login {
+  max-width: 460px;
+  margin: 64px auto;
+  padding: 24px;
+  background: var(--sg-surface, #ffffff);
+  border: 1px solid var(--sg-border, #e2e8f0);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kbc-login h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.kbc-login label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.kbc-login textarea,
+.kbc-login input,
+.kbc-form input,
+.kbc-form select,
+.kbc-form textarea,
+.kbc-filter input,
+.kbc-filter select {
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--sg-border-medium, #cbd5e1);
+  border-radius: 6px;
+  background: var(--sg-surface, #ffffff);
+  color: var(--sg-text, #0f172a);
+  box-sizing: border-box;
+}
+
+.kbc-breakglass-form {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sg-border, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kbc-dash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.kbc-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.kbc-card {
+  background: var(--sg-surface, #ffffff);
+  border: 1px solid var(--sg-border, #e2e8f0);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.kbc-card-err {
+  border-color: var(--sg-danger-border, #ef4444);
+  background: var(--sg-danger-bg, #fef2f2);
+}
+
+.kbc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.kbc-card-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kbc-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kbc-kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.kbc-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--sg-surface, #ffffff);
+  border: 1px solid var(--sg-border, #e2e8f0);
+  border-radius: 8px;
+}
+
+.kbc-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.kbc-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sg-surface, #ffffff);
+  border: 1px solid var(--sg-border, #e2e8f0);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.kbc-table th,
+.kbc-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sg-border, #e2e8f0);
+  vertical-align: top;
+}
+
+.kbc-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sg-text-secondary, #475569);
+  background: var(--sg-surface-alt, #f8fafc);
+}
+
+.kbc-row-revoked,
+.kbc-row-superseded {
+  opacity: 0.65;
+}
+
+.kbc-row-flagged {
+  background: var(--sg-warning-bg, #fffbeb);
+}
+
+.kbc-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--sg-surface-alt, #e2e8f0);
+  color: var(--sg-text-secondary, #334155);
+}
+
+.kbc-badge-ok {
+  background: var(--sg-success-bg, #dcfce7);
+  color: var(--sg-success-dark, #166534);
+}
+
+.kbc-badge-warn {
+  background: var(--sg-warning-bg, #fef3c7);
+  color: var(--sg-warning-dark, #92400e);
+}
+
+.kbc-badge-err {
+  background: var(--sg-danger-bg, #fee2e2);
+  color: var(--sg-danger-dark, #991b1b);
+}
+
+.kbc-badge-legacy {
+  background: var(--sg-info-bg, #e0f2fe);
+  color: var(--sg-info-dark, #075985);
+}
+
+.kbc-error {
+  color: var(--sg-danger-dark, #991b1b);
+  font-size: 13px;
+}
+
+.kbc-notice {
+  color: var(--sg-success-dark, #166534);
+  font-size: 13px;
+}
+
+.kbc-muted {
+  color: var(--sg-text-faint, #64748b);
+  font-size: 12.5px;
+}
+
+.kbc-ts {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--sg-text-faint, #64748b);
+}

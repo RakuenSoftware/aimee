@@ -70,13 +70,17 @@ export default function Roles() {
 
   const saveRole = async () => {
     if (!roleSel) return;
-    const { status: st } = await sendJSON("PUT", `/api/roles/${encodeURIComponent(roleSel)}`, {
-      content: withMaxTurns(roleBody, roleMaxTurns),
-    });
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `role “${roleSel}” saved` });
-      refreshRoles();
-    } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("PUT", `/api/roles/${encodeURIComponent(roleSel)}`, {
+        content: withMaxTurns(roleBody, roleMaxTurns),
+      });
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `role “${roleSel}” saved` });
+        refreshRoles();
+      } else setStatus({ kind: "err", msg: `save failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "save failed" });
+    }
   };
 
   const newRole = () => {
@@ -94,13 +98,17 @@ export default function Roles() {
   const deleteRole = async () => {
     if (!roleSel) return;
     if (!window.confirm(`Delete role “${roleSel}”? (built-ins reset to default)`)) return;
-    const { status: st } = await sendJSON("DELETE", `/api/roles/${encodeURIComponent(roleSel)}`);
-    if (st >= 200 && st < 300) {
-      setStatus({ kind: "ok", msg: `role “${roleSel}” deleted` });
-      setRoleSel(null);
-      setRoleBody("");
-      refreshRoles();
-    } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    try {
+      const { status: st } = await sendJSON("DELETE", `/api/roles/${encodeURIComponent(roleSel)}`);
+      if (st >= 200 && st < 300) {
+        setStatus({ kind: "ok", msg: `role “${roleSel}” deleted` });
+        setRoleSel(null);
+        setRoleBody("");
+        refreshRoles();
+      } else setStatus({ kind: "err", msg: `delete failed (${st})` });
+    } catch {
+      setStatus({ kind: "err", msg: "delete failed" });
+    }
   };
 
   useEffect(() => {

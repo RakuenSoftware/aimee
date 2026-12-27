@@ -99,17 +99,21 @@ export default function Settings() {
       // rejecting an unknown persona) still runs; both endpoints proxy the same
       // /v1/config/set and return the same shape.
       const url = enumOptions[key] ? "/api/settings" : "/api/config/set";
-      const { status: st, data } = await postJSON<{ error?: string; notice?: string; value?: Val }>(
-        url,
-        { key, value: draft[key] },
-      );
-      if (st >= 200 && st < 300 && !data.error) {
-        const v = data.value !== undefined ? data.value : draft[key];
-        setValues((p) => ({ ...p, [key]: v }));
-        setDraft((p) => ({ ...p, [key]: v }));
-        setStatus({ kind: "ok", msg: data.notice ? data.notice : `${key} saved` });
-      } else {
-        setStatus({ kind: "err", msg: data.error || `save failed (${st})` });
+      try {
+        const { status: st, data } = await postJSON<{ error?: string; notice?: string; value?: Val }>(
+          url,
+          { key, value: draft[key] },
+        );
+        if (st >= 200 && st < 300 && !data.error) {
+          const v = data.value !== undefined ? data.value : draft[key];
+          setValues((p) => ({ ...p, [key]: v }));
+          setDraft((p) => ({ ...p, [key]: v }));
+          setStatus({ kind: "ok", msg: data.notice ? data.notice : `${key} saved` });
+        } else {
+          setStatus({ kind: "err", msg: data.error || `save failed (${st})` });
+        }
+      } catch {
+        setStatus({ kind: "err", msg: `${key}: save failed` });
       }
     },
     [draft, enumOptions],

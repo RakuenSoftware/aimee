@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, InlineStatus, Switch } from "@rakuensoftware/smoothgui";
 import { apiGet, apiSend } from "../api";
-// Shared help text for the stage config keys. Data-only module (no components,
-// no webchat imports), so the console reads the same descriptions the aimee
-// Settings page shows rather than keeping a second copy in sync.
-import { FIELD_HELP } from "../../shared/configHelp";
+// Shared help text for the stage config keys. Leaf data-only module so the
+// console bundle stays small without pulling the full Settings help catalog.
+import { CURATOR_STAGE_HELP as FIELD_HELP } from "../../shared/curatorStageHelp";
 
 /* Pipeline page: the curator pipeline as an ordered, resource-lane-grouped view.
  * Lives in the kb console because the kb owns the curator — GET
