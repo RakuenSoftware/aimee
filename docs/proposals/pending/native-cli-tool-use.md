@@ -4,7 +4,7 @@
 - **Updated for current system:** 2026-12-16
 - **Builds on:** [NATIVE_MEMORY_PLUGIN.md](../../NATIVE_MEMORY_PLUGIN.md) (`aimee-native-runtime` 0.3.3) and [native-attention-personas-goals.md](native-attention-personas-goals.md).
 
-This proposal extends `aimee-native` beyond factual memory banks to **native CLI tool use** of Aimee's own tools, targeting **Radiance + vLLM** initially and preserving parity across the platforms, engines, and models already supported by `aimee-native` (Qwen4, Qwen3.8 27B, Gemma4 E2B / E4B / 12B / 26B A4B, Muse Glimmer 1.5 30B, NemoChonk Nano 95B, Inkling 2 Mini, and DeepSeek V3 / V3.2 / V4 Flash & Pro).
+This proposal extends `aimee-native` beyond factual memory banks to **native CLI tool use** of Aimee's own tools, targeting **Radiance + vLLM** initially and preserving parity across the platforms, engines, and models already supported by `aimee-native` (Qwen4, Qwen3.8 27B, Gemma4 E2B / E4B / 12B / 26B A4B, Muse Glimmer 1.5 30B, NemoChonk Nano 95B, Inkling 2 Mini, DeepSeek V3 / V3.2 / V4 Flash & Pro, MiniMax M3.1-Flash / M4, and GLM-5.3-Flash / 5.4).
 
 ## Why CLI instead of MCP
 
