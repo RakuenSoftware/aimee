@@ -214,18 +214,17 @@ func (p policy) executeHTTP(invocation ring.ModuleInvocation, request HTTPReques
 	if err != nil {
 		return HTTPResponse{Error: "egress: invalid authorized target"}
 	}
-	tlsConfig, err := modelTLSConfig(parsed, request.Purpose, "/run/aimee-model-tls")
+	tlsConfig, tlsSig, err := modelTLSConfigWithSig(parsed, request.Purpose, "/run/aimee-model-tls")
 	if err != nil {
 		return HTTPResponse{Error: "egress: " + err.Error()}
 	}
 	timeout := time.Duration(request.TimeoutMS) * time.Millisecond
-	transport, err := pinnedTransport(decision.Target, decision.ResolvedIPs, timeout, tlsConfig, true)
+	transport, err := pooledPinnedTransport(decision.Target, decision.ResolvedIPs, tlsConfig, tlsSig)
 	if err != nil {
 		return HTTPResponse{Error: err.Error()}
 	}
 	client := &http.Client{Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer transport.CloseIdleConnections()
 	ctx, release := busclient.InvocationContext(context.Background(), invocation.Remaining(timeout), 25*time.Millisecond, invocation.Cancelled)
 	defer release()
 	httpRequest, err := http.NewRequestWithContext(ctx, request.Method, decision.Target, bytes.NewReader(request.Body))

@@ -1,7 +1,6 @@
 package peerwire
 
 import (
-	"encoding/binary"
 	"errors"
 	"math"
 	"strconv"
@@ -137,21 +136,19 @@ func u32(n int) (uint32, error) {
 	return uint32(n), nil
 }
 
-func appendCells(frame []byte, cells []string) ([]byte, error) {
-	var scratch [4]byte
+func encodeCells(head uint32, cells []string) ([]byte, error) {
+	if _, err := u32(len(cells)); err != nil {
+		return nil, err
+	}
 	for _, c := range cells {
 		if strings.ContainsRune(c, 0) {
 			return nil, ErrNulInField
 		}
-		n, err := u32(len(c))
-		if err != nil {
+		if _, err := u32(len(c)); err != nil {
 			return nil, err
 		}
-		binary.LittleEndian.PutUint32(scratch[:], n)
-		frame = append(frame, scratch[:]...)
-		frame = append(frame, c...)
 	}
-	return frame, nil
+	return aimeeclient.EncodeFrame(head, cells), nil
 }
 
 func decodeCells(body []byte) (uint32, []string, error) {
@@ -164,14 +161,7 @@ func decodeCells(body []byte) (uint32, []string, error) {
 
 // EncodeRequest builds a request frame for one operation.
 func EncodeRequest(op uint32, cells []string) ([]byte, error) {
-	count, err := u32(len(cells))
-	if err != nil {
-		return nil, err
-	}
-	frame := make([]byte, 8, 8+16*len(cells))
-	binary.LittleEndian.PutUint32(frame[0:], op)
-	binary.LittleEndian.PutUint32(frame[4:], count)
-	return appendCells(frame, cells)
+	return encodeCells(op, cells)
 }
 
 // DecodeRequest splits a request frame into its operation and cells.
@@ -179,14 +169,7 @@ func DecodeRequest(body []byte) (uint32, []string, error) { return decodeCells(b
 
 // EncodeResponse builds a response frame carrying a domain status.
 func EncodeResponse(status Status, cells []string) ([]byte, error) {
-	frame := make([]byte, 8, 8+16*len(cells))
-	count, err := u32(len(cells))
-	if err != nil {
-		return nil, err
-	}
-	binary.LittleEndian.PutUint32(frame[0:], uint32(status))
-	binary.LittleEndian.PutUint32(frame[4:], count)
-	return appendCells(frame, cells)
+	return encodeCells(uint32(status), cells)
 }
 
 // DecodeResponse splits a response frame into its status and cells.

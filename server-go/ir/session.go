@@ -55,6 +55,21 @@ func validRefusalDetails(raw json.RawMessage) bool {
 	return ValidJSON(raw) && validRefusalDetailsValidated(raw)
 }
 
+func validRefusalDetailsStruct(details *RefusalDetails) bool {
+	if details == nil {
+		return false
+	}
+	for _, field := range []struct {
+		value *string
+		limit int
+	}{{details.Category, 64}, {details.Explanation, 4096}} {
+		if field.value != nil && (len(*field.value) > field.limit || strings.ContainsRune(*field.value, 0) || !utf8.ValidString(*field.value)) {
+			return false
+		}
+	}
+	return true
+}
+
 func validRefusalDetailsValidated(raw json.RawMessage) bool {
 	var fields map[string]json.RawMessage
 	if !decodeValidated(raw, &fields) || len(fields) != 2 || fields["category"] == nil || fields["explanation"] == nil {
@@ -64,15 +79,7 @@ func validRefusalDetailsValidated(raw json.RawMessage) bool {
 	if !decodeValidated(raw, &details) {
 		return false
 	}
-	for _, field := range []struct {
-		value *string
-		limit int
-	}{{details.Category, 64}, {details.Explanation, 4096}} {
-		if field.value != nil && (len(*field.value) > field.limit || strings.ContainsRune(*field.value, 0)) {
-			return false
-		}
-	}
-	return true
+	return validRefusalDetailsStruct(&details)
 }
 
 type Message struct {

@@ -15,15 +15,22 @@ type ToolSource struct {
 	Receipt       string `json:"receipt"`
 }
 
-func validToolSourceValidated(raw, content json.RawMessage) bool {
-	var fields map[string]json.RawMessage
-	var source ToolSource
+func validToolSourceStruct(source *ToolSource, content json.RawMessage) bool {
 	var visible string
-	if !decodeValidated(raw, &fields) || len(fields) != 4 || !decodeValidated(raw, &source) || !decodeValidated(content, &visible) || source.SchemaVersion != 1 || !ValidInputOperationUUID(source.Owner) || !isLowerHex(source.VisibleSHA256, 64) || len(source.Receipt) == 0 || len(source.Receipt) > 524288 || !utf8.ValidString(source.Receipt) || !ValidJSON([]byte(source.Receipt)) {
+	if source == nil || !decodeValidated(content, &visible) || source.SchemaVersion != 1 || !ValidInputOperationUUID(source.Owner) || !isLowerHex(source.VisibleSHA256, 64) || len(source.Receipt) == 0 || len(source.Receipt) > 524288 || !utf8.ValidString(source.Receipt) || !ValidJSON([]byte(source.Receipt)) {
 		return false
 	}
 	digest := sha256.Sum256([]byte(visible))
 	return source.VisibleSHA256 == hex.EncodeToString(digest[:])
+}
+
+func validToolSourceValidated(raw, content json.RawMessage) bool {
+	var fields map[string]json.RawMessage
+	var source ToolSource
+	if !decodeValidated(raw, &fields) || len(fields) != 4 || !decodeValidated(raw, &source) {
+		return false
+	}
+	return validToolSourceStruct(&source, content)
 }
 func MessageHasToolSources(raw json.RawMessage) bool {
 	var message Message

@@ -1,11 +1,11 @@
 package economizer
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/ir"
@@ -65,7 +65,20 @@ func ParseJSON(raw string) *JSONValue {
 	if !ir.ValidJSONScalarString(raw) {
 		return nil
 	}
-	dec := json.NewDecoder(strings.NewReader(raw))
+	return parseJSONReader(strings.NewReader(raw))
+}
+
+// ParseJSONBytes parses raw bytes into an order-preserving tree without copying
+// raw into a string first.
+func ParseJSONBytes(raw []byte) *JSONValue {
+	if !ir.ValidJSONScalarBytes(raw) {
+		return nil
+	}
+	return parseJSONReader(bytes.NewReader(raw))
+}
+
+func parseJSONReader(r io.Reader) *JSONValue {
+	dec := json.NewDecoder(r)
 	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
@@ -153,54 +166,9 @@ func parseJSONValue(dec *json.Decoder, tok json.Token, depth int) (*JSONValue, e
 	return nil, fmt.Errorf("unexpected token %v", tok)
 }
 
-// cjsonInt reproduces cJSON's valueint: the double truncated to int, clamped at
-// the int bounds rather than wrapping.
-func cjsonInt(d float64) int32 {
-	if d >= math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if d <= math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(d)
-}
-
-// compareDouble reproduces cJSON's compare_double: an EPSILON comparison, not
-// exact equality.
-//
-// This is load-bearing and easy to miss. cJSON accepts the 15-digit spelling
-// whenever it round-trips to within one DBL_EPSILON of the original, so
-// 0.30000000000000004 prints as "0.3". An exact `parsed != d` check would fall
-// through to 17 digits and emit "0.30000000000000004" instead — a different
-// prefix byte for the same input, which is a cold cache.
-func compareDouble(a, b float64) bool {
-	maxVal := math.Abs(a)
-	if math.Abs(b) > maxVal {
-		maxVal = math.Abs(b)
-	}
-	// math.Nextafter(1,2)-1 is DBL_EPSILON (2^-52).
-	const dblEpsilon = 2.220446049250313e-16
-	return math.Abs(a-b) <= maxVal*dblEpsilon
-}
-
 // CJSONNumber spells a number the way cJSON's print_number does.
-//
-// Three branches, in cJSON's order: non-finite prints as null; a value equal to
-// its clamped int prints as that int (so 3.0 is "3", not "3.0"); otherwise 15
-// significant digits, falling back to 17 only when 15 does not round-trip to
-// within DBL_EPSILON.
 func CJSONNumber(d float64) string {
-	if math.IsNaN(d) || math.IsInf(d, 0) {
-		return "null"
-	}
-	if vi := cjsonInt(d); d == float64(vi) {
-		return strconv.FormatInt(int64(vi), 10)
-	}
-	s := strconv.FormatFloat(d, 'g', 15, 64)
-	if parsed, err := strconv.ParseFloat(s, 64); err != nil || !compareDouble(parsed, d) {
-		s = strconv.FormatFloat(d, 'g', 17, 64)
-	}
-	return s
+	return jsonx.FormatCJSONNumber(d)
 }
 
 func cjsonEscape(b *strings.Builder, s string) {
