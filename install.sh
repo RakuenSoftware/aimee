@@ -148,11 +148,13 @@ needs_build() {
         done
     done < <(find "$SRC_DIR" -name '*.c' -o -name '*.h' | tr '\n' '\0')
 
-    while IFS= read -r -d '' src; do
-        for bin in "${bins[@]}"; do
-            [ "$src" -nt "$bin" ] && return 0
-        done
-    done < <(find "$SCRIPT_DIR/webchat" -name '*.go' -o -name 'go.mod' | tr '\n' '\0')
+    if [ -d "$SCRIPT_DIR/runtime-web" ]; then
+        while IFS= read -r -d '' src; do
+            for bin in "${bins[@]}"; do
+                [ "$src" -nt "$bin" ] && return 0
+            done
+        done < <(find "$SCRIPT_DIR/runtime-web" \( -name '*.go' -o -name 'go.mod' \) -print0)
+    fi
 
     for bin in "${bins[@]}"; do
         [ "$SRC_DIR/Makefile" -nt "$bin" ] && return 0
@@ -164,7 +166,7 @@ needs_build() {
 if needs_build; then
     info "Building shipped aimee artifacts..."
     cd "$SRC_DIR"
-    make all server
+    make -j"$(nproc 2>/dev/null || echo 1)" all server
     cd "$SCRIPT_DIR"
 else
     info "Binaries are up to date, skipping build"

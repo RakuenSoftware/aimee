@@ -280,10 +280,19 @@ def consumers(path: str) -> frozenset[str]:
 
     if path.startswith("server-go/"):
         out = SERVER | POSTGRES  # both images build the module multicall runtime
-        if path in ("server-go/go.mod", "server-go/go.sum") or path.startswith(
-            "server-go/modules/control-web/policy/"
+        if (
+            path in ("server-go/go.mod", "server-go/go.sum")
+            or path.startswith("server-go/modules/control-web/policy/")
+            or path.startswith("server-go/modules/runtime-web/webcommon/")
         ):
             out |= CONTROL
+        if (
+            path in ("server-go/go.mod", "server-go/go.sum")
+            or path.startswith("server-go/cmd/aimee-module/")
+            or path.startswith("server-go/modules/postgres/")
+            or path.startswith("server-go/modules/module-runtime/")
+        ):
+            out |= AUTHORITY
         return out
 
     if path.endswith(".c") and path.startswith("src/"):

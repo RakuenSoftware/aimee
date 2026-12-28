@@ -119,6 +119,16 @@ def main() -> None:
         "Go memory in images shipping the module runtime",
     )
     failures += expect(
+        ["server-go/modules/runtime-web/webcommon/csrf.go"],
+        set(planner.SERVER | planner.POSTGRES | planner.CONTROL),
+        "shared webcommon Go package rebuilds control-web",
+    )
+    failures += expect(
+        ["server-go/modules/postgres/sql.go"],
+        set(planner.SERVER | planner.POSTGRES | planner.AUTHORITY),
+        "Go postgres provider rebuilds authority-bootstrap",
+    )
+    failures += expect(
         ["src/kb/management/kb_mgmt_token_roots_provision_main.c"],
         set(planner.AUTHORITY),
         "authority-only C source",

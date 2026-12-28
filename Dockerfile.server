@@ -79,8 +79,6 @@ COPY dependencies/ouroboros-ring.json ./dependencies/
 COPY scripts/provide_ouroboros_ring.py ./scripts/
 RUN OURO_RING_CFLAGS='-fPIC' python3 -I scripts/provide_ouroboros_ring.py src/build/deps/ouroboros-ring
 COPY . .
-COPY --from=module-go-build /out/aimee-module /tmp/aimee-module-go
-COPY --from=module-go-build /out/aimee-module-config /tmp/aimee-module-config-go
 ARG AIMEE_VERSION=""
 # The CLI ships alongside the server. It is what gives a spawned provider-CLI
 # delegate (the `claude` binary) any access to aimee at all: `aimee mcp serve` is
@@ -115,6 +113,8 @@ RUN build_version="$AIMEE_VERSION" \
 # Build the independently supervised same-container module adapters from the
 # canonical contract. Every module process is Go: a hardlink to the static
 # multicall runtime under its attested name (config uses its own external binary).
+COPY --from=module-go-build /out/aimee-module /tmp/aimee-module-go
+COPY --from=module-go-build /out/aimee-module-config /tmp/aimee-module-config-go
 RUN python3 scripts/export_c_repositories.py --runtime-bundle /module-runtime \
     && mkdir -p /module-runtime/bin \
     && install -m 0755 /tmp/aimee-module-go /module-runtime/bin/.aimee-module-go \
