@@ -3,9 +3,21 @@
 // CSRF token the backend issued at login.
 
 let csrfToken = '';
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setCsrf(token: string) {
   csrfToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+function handleUnauthorized(status: number) {
+  if (status === 401) {
+    csrfToken = '';
+    unauthorizedHandler?.();
+  }
 }
 
 // ApiError carries the HTTP status so callers can branch (e.g. 409) without
@@ -25,7 +37,10 @@ export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortS
   const init: RequestInit = { credentials: 'same-origin' };
   if (opts?.signal) init.signal = opts.signal;
   const r = await fetch(`/api${path}`, init);
-  if (!r.ok) throw new ApiError(r.status);
+  if (!r.ok) {
+    handleUnauthorized(r.status);
+    throw new ApiError(r.status);
+  }
   return r.json() as Promise<T>;
 }
 
@@ -33,7 +48,10 @@ export async function apiGetText(path: string, opts?: { signal?: AbortSignal }):
   const init: RequestInit = { credentials: 'same-origin' };
   if (opts?.signal) init.signal = opts.signal;
   const r = await fetch(`/api${path}`, init);
-  if (!r.ok) throw new ApiError(r.status);
+  if (!r.ok) {
+    handleUnauthorized(r.status);
+    throw new ApiError(r.status);
+  }
   return r.text();
 }
 
@@ -51,7 +69,10 @@ export async function apiSend<T = unknown>(
   };
   if (opts?.signal) init.signal = opts.signal;
   const r = await fetch(`/api${path}`, init);
-  if (!r.ok) throw new ApiError(r.status);
+  if (!r.ok) {
+    handleUnauthorized(r.status);
+    throw new ApiError(r.status);
+  }
   return r.json() as Promise<T>;
 }
 
@@ -103,6 +124,19 @@ export async function login(payload: { id_token?: string; break_glass_bearer?: s
   const s = (await r.json()) as SessionInfo;
   setCsrf(s.csrf);
   return s;
+}
+
+// logout revokes the console session server-side and clears local CSRF state.
+export async function logout(): Promise<void> {
+  try {
+    await fetch('/api/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': csrfToken },
+    });
+  } finally {
+    csrfToken = '';
+  }
 }
 
 // Preserve native JSON number tokens and the complete native response verbatim.

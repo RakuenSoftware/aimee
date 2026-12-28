@@ -53,7 +53,7 @@ const input: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
-export default function Settings() {
+export default function Settings({ isEmbedded = false }: { isEmbedded?: boolean }) {
   const [values, setValues] = useState<Record<string, Val>>({});
   const [draft, setDraft] = useState<Record<string, Val>>({});
   const valuesRef = useRef(values);
@@ -230,16 +230,18 @@ export default function Settings() {
         >
           Replay tab tutorials
         </Button>
-        <Button
-          size="sm"
-          onClick={() => {
-            setSetupDismissed(false);
-            requestOpenWizard();
-          }}
-          title="Re-open the first-run setup wizard"
-        >
-          Re-run setup
-        </Button>
+        {!isEmbedded && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setSetupDismissed(false);
+              requestOpenWizard();
+            }}
+            title="Re-open the first-run setup wizard"
+          >
+            Re-run setup
+          </Button>
+        )}
         <InlineStatus status={status} />
       </div>
       <Clients />

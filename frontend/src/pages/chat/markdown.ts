@@ -2,7 +2,9 @@ export function escHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 const ipv4Octet = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
@@ -12,12 +14,20 @@ const machineTokenRe = new RegExp(
 );
 
 function renderInline(s: string): string {
+  const codeSpans: string[] = [];
+  s = s.replace(/`([^`]+)`/g, (_match, code: string) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code style="background:var(--sg-success-bg);padding:1px 5px;border-radius:3px;font-family:monospace;font-size:0.9em;color:var(--sg-success)">${code}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
   s = protectMachineTokens(s);
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/\*(?!\*)([^*]+)\*(?!\*)/g, '<em>$1</em>');
   s = s.replace(/_([^_]+)_/g, '<em>$1</em>');
-  s = s.replace(/`([^`]+)`/g, '<code style="background:var(--sg-success-bg);padding:1px 5px;border-radius:3px;font-family:monospace;font-size:0.9em;color:var(--sg-success)">$1</code>');
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:var(--sg-primary)">$1</a>');
+  if (codeSpans.length > 0) {
+    s = s.replace(/\u0000CODE(\d+)\u0000/g, (_match, idx: string) => codeSpans[Number(idx)] ?? '');
+  }
   return s;
 }
 

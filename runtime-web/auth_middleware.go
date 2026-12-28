@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // requireAuth validates either trusted loopback proxy headers (when configured,
@@ -45,7 +46,8 @@ func (s *server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func isAPIPath(path string) bool {
-	return len(path) >= 4 && path[:4] == "/api"
+	return strings.HasPrefix(path, "/api/") || path == "/api" ||
+		strings.HasPrefix(path, "/v1/") || path == "/v1"
 }
 
 // handleMe returns the authenticated identity used to scope chat persistence

@@ -153,7 +153,15 @@ function forgetSession(aimeeSid: string): void {
 
 const Ctx = createContext<SessionCtx | null>(null);
 
-export function SessionProvider({ children, initialUsername }: { children: ReactNode; initialUsername?: string }) {
+export function SessionProvider({
+  children,
+  initialUsername,
+  enabled = true,
+}: {
+  children: ReactNode;
+  initialUsername?: string;
+  enabled?: boolean;
+}) {
   const [sessions, setSessions] = useState<Session[]>(loadSessions);
   const sessionsRef = useRef<Session[]>(sessions);
   const refreshingRef = useRef(false);
@@ -178,7 +186,7 @@ export function SessionProvider({ children, initialUsername }: { children: React
       if (ok) dirtySessionsRef.current.delete(id);
     });
   }, []);
-  const [restored, setRestored] = useState(false);
+  const [restored, setRestored] = useState(!enabled);
   const [activeId, setActiveId] = useState<string>(() => {
     try { return localStorage.getItem(ACTIVE_KEY) || ''; } catch { return ''; }
   });
@@ -346,13 +354,18 @@ export function SessionProvider({ children, initialUsername }: { children: React
   }, [updateSessions]);
 
   useEffect(() => {
+    if (!enabled) {
+      setRestored(true);
+      return;
+    }
     void refreshFromServer();
-  }, [refreshFromServer]);
+  }, [enabled, refreshFromServer]);
 
   // Pull in sessions created, renamed, or closed on another device during a
   // long-lived browser session. The server remains authoritative; focus and a
   // transition back to a visible tab are cheap reconciliation points.
   useEffect(() => {
+    if (!enabled) return;
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refreshFromServer();
     };
@@ -362,7 +375,7 @@ export function SessionProvider({ children, initialUsername }: { children: React
       window.removeEventListener('focus', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [refreshFromServer]);
+  }, [enabled, refreshFromServer]);
 
   const addSession = useCallback((name?: string) => {
     const session = blankSession(name && name.trim() ? name.trim() : `Session ${Date.now() % 100000}`);

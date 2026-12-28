@@ -98,6 +98,8 @@ export default function Chat() {
   const activePersona = persona.value;
   const activeAgent = primary.value;
 
+  const liveSessionIds = useMemo(() => sessions.map(s => s.aimeeSid), [sessions]);
+
   const {
     irSessions,
     irPending,
@@ -119,6 +121,7 @@ export default function Chat() {
     activeAttached,
     activeContextSid,
     irReconnect,
+    liveSessionIds,
     onCommittedState: onCommittedStateRef,
   });
 

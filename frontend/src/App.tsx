@@ -138,7 +138,7 @@ function LogoutButton({ basePath = '' }: { basePath?: string }) {
 
   return (
     <a
-      href="/logout"
+      href={`${basePath}/logout`}
       onClick={handleLogout}
       style={{ color: 'var(--sg-text-secondary)', fontSize: '13px', textDecoration: 'none' }}
       onMouseOver={e => (e.currentTarget.style.color = 'var(--sg-text)')}
@@ -174,12 +174,18 @@ export default function App({ basePath = '' }: { basePath?: string }) {
     }
   })();
 
+  const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
+
   // The setup chip / "Re-run setup" dispatch this event to open the wizard.
   useEffect(() => {
+    if (isEmbedded) {
+      setWizardOpen(false);
+      return;
+    }
     const openWizard = () => setWizardOpen(true);
     window.addEventListener(OPEN_WIZARD_EVENT, openWizard);
     return () => window.removeEventListener(OPEN_WIZARD_EVENT, openWizard);
-  }, []);
+  }, [isEmbedded]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -217,7 +223,6 @@ export default function App({ basePath = '' }: { basePath?: string }) {
     return () => controller.abort();
   }, [basePath]);
 
-  const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
   const isTrustedProxy = deployment.trusted_proxy === true || deployment.auth_mode === 'trusted_proxy';
   const navItems = isEmbedded ? embeddedNavItems() : NAV_ITEMS;
   const hideOuterHeader = isEmbedded && inHostFrame;
@@ -231,7 +236,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }
 
   return (
-    <SessionProvider initialUsername={currentUser || undefined}>
+    <SessionProvider initialUsername={currentUser || undefined} enabled={!isEmbedded}>
       <div className="aimee-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
         {/* Top bar: brand + session tabs + logout. Runtime options live on the
             Settings page and the tabs that own them — there is no gear menu. */}
@@ -247,7 +252,7 @@ export default function App({ basePath = '' }: { basePath?: string }) {
             </span>
             {!isEmbedded && <SessionTabBar />}
             {isEmbedded && <div style={{ flex: 1 }} />}
-            <SilentBoundary><SetupChip /></SilentBoundary>
+            {!isEmbedded && <SilentBoundary><SetupChip /></SilentBoundary>}
             {/* Follows the OS until clicked; the first click pins an explicit
                 choice and persists it (smoothgui owns that logic and the storage
                 key the pre-paint script in index.html reads). */}
@@ -329,14 +334,14 @@ export default function App({ basePath = '' }: { basePath?: string }) {
                 <Route path="/graph" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Graph />} />
                 <Route path="/editor" element={isEmbedded ? <Navigate to="/dashboard" replace /> : <Editor />} />
                 <Route path="/memory" element={<Memory />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route path="/settings" element={<Settings isEmbedded={isEmbedded} />} />
                 <Route path="*" element={<Navigate to={isEmbedded ? '/dashboard' : '/chat'} replace />} />
               </Routes>
             </ErrorBoundary>
           </main>
         </div>
       </div>
-      {wizardOpen && (
+      {wizardOpen && !isEmbedded && (
         <SilentBoundary><SetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} /></SilentBoundary>
       )}
       <Toast />

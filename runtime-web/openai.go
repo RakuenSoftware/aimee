@@ -59,7 +59,16 @@ func (s *server) handleOpenAIModels(w http.ResponseWriter, r *http.Request) {
 // server-validated session cookie), or "" when there is no valid session. This is
 // the identity webchat already authenticated — not anything the client supplies.
 func (s *server) sessionUsername(r *http.Request) string {
-	if s == nil || s.sessions == nil {
+	if s == nil {
+		return ""
+	}
+	if s.trustedProxy != nil {
+		if username, ok := s.trustedProxy.Authenticate(r); ok {
+			return username
+		}
+		return ""
+	}
+	if s.sessions == nil {
 		return ""
 	}
 	cookie, err := r.Cookie("session")

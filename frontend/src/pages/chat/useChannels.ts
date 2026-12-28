@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, withBasePath } from '../../api/client';
 import type { Message } from '../../ir/session';
 import { mergeChannelMessages, type ChannelMessage } from './channelMessages';
 import { loadActiveChannel, saveActiveChannel, type ChannelInfo } from './chatTypes';
@@ -38,7 +38,7 @@ export function useChannels(onSelectReset: () => void) {
           setChannelMsgs(prev => ({ ...prev, [activeChannel]: mergeChannelMessages(d.messages ?? [], prev[activeChannel] ?? []) }));
         }).catch(() => {});
     };
-    const es = new EventSource(`/api/channels/${encodeURIComponent(activeChannel)}/events`);
+    const es = new EventSource(withBasePath(`/api/channels/${encodeURIComponent(activeChannel)}/events`));
     channelSseRef.current = es;
     // Refresh immediately for the initial snapshot, and again on SSE reconnects
     // without firing a duplicate fetch on the first open event. Merge snapshots

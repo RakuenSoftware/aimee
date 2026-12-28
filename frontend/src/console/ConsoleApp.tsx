@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom';
 import PageErrorBoundary from '../components/PageErrorBoundary';
-import { loadSession, login, type SessionInfo } from './api';
+import { loadSession, login, logout, setUnauthorizedHandler, type SessionInfo } from './api';
 import ConsoleDashboard from './pages/ConsoleDashboard';
 import Accounts from './pages/Accounts';
 import Governance from './pages/Governance';
@@ -23,6 +23,11 @@ export default function ConsoleApp() {
   const location = useLocation();
   const [session, setSession] = useState<SessionInfo | null | undefined>(undefined);
   const [fleetMutationBlocked, setFleetMutationBlocked] = useState(false);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setSession(null));
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -56,6 +61,16 @@ export default function ConsoleApp() {
         <NavLink to="/typed-facts">Legacy SQL typed facts</NavLink>
         <NavLink to="/memories">Legacy memory review</NavLink>
         <NavLink to="/settings">Settings</NavLink>
+        <button
+          type="button"
+          className="kbc-logout"
+          onClick={() => {
+            void logout().finally(() => setSession(null));
+          }}
+          style={{ marginTop: 'auto' }}
+        >
+          Logout
+        </button>
       </nav>
       <main className="kbc-main">
         <PageErrorBoundary key={location.pathname}>

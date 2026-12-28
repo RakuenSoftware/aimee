@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
-import { apiFetch as api } from '../api/client';
+import { apiFetch as api, withBasePath } from '../api/client';
 
 /* In-app VSCode, bound to the active SESSION's project. The per-user code-server
  * (served by aimee-server, reverse-proxied at /vscode/) is rooted at the user's
@@ -56,7 +56,7 @@ export default function Editor() {
   }, [projectRoot, aimeeSid, binding]);
 
   // Re-key the iframe on folder change so code-server reloads at the new folder.
-  const src = folder ? `/vscode/?folder=${encodeURIComponent(folder)}` : '/vscode/';
+  const src = withBasePath(folder ? `/vscode/?folder=${encodeURIComponent(folder)}` : '/vscode/');
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
