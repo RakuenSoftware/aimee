@@ -342,8 +342,11 @@ if [[ "$1" == "remote" && "$2" == "set" ]]; then
     [[ -n "$tok" ]] || exit 2
     mkdir -p "${AIMEE_HOME}/tls"
     printf '%s\n%s\n' "$3" "$tok" > "${AIMEE_HOME}/remote.conf"
-    printf 'CERT' > "${AIMEE_HOME}/tls/client.crt"
-    printf 'KEY' > "${AIMEE_HOME}/tls/client.key"
+    # Mirror real cli_remote.c: only mint a new cert if one is not already present
+    if [[ ! -f "${AIMEE_HOME}/tls/client.crt" ]]; then
+      printf 'CERT-FRESH' > "${AIMEE_HOME}/tls/client.crt"
+      printf 'KEY-FRESH' > "${AIMEE_HOME}/tls/client.key"
+    fi
     printf 'CA' > "${AIMEE_HOME}/remote-ca.pem"
     chmod 0644 "${AIMEE_HOME}/remote.conf" "${AIMEE_HOME}/tls/client.crt" "${AIMEE_HOME}/tls/client.key" "${AIMEE_HOME}/remote-ca.pem"
     exit 0
@@ -397,6 +400,11 @@ AIMEE_EMBEDDED_AUTO_CONFIGURE=off
 EOF
 chmod 0640 "${MOCK_ENV}"
 
+# Seed a stale/unbound cert in MOCK_PROFILE to prove hookup stashes it and mints a fresh bound cert
+mkdir -p "${MOCK_PROFILE}/tls"
+printf 'CERT-STALE' > "${MOCK_PROFILE}/tls/client.crt"
+printf 'KEY-STALE' > "${MOCK_PROFILE}/tls/client.key"
+
 hook_live="$(printf '%s\n' "${SECRET_TOKEN}" | bash "${INSTALLER}" hookup \
   --prefix "${MOCK_PREFIX}" \
   --env-file "${MOCK_ENV}" \
@@ -423,6 +431,12 @@ if grep -q '^remote enroll' "${MOCK_PROFILE}/argv.log"; then
   fail "hookup ran redundant 'remote enroll' after 'remote set' already enrolled mTLS cert!"
 else
   pass "hookup preserved account-bound mTLS cert from 'remote set' (no redundant 'remote enroll')"
+fi
+
+if [[ "$(cat "${MOCK_PROFILE}/tls/client.crt")" == "CERT-FRESH" ]]; then
+  pass "hookup stashed stale client cert before pairing new invitation token"
+else
+  fail "hookup reused stale client cert instead of minting fresh bound cert!"
 fi
 
 if grep -q '^AIMEE_UPSTREAM_URL=https://aimee.lan:8743$' "${MOCK_ENV}"; then

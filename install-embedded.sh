@@ -1953,6 +1953,20 @@ do_hookup() {
   # with the newly enrolled mTLS client cert during the post-enrollment auth probe.
   local rc=0
   if [[ -n "${token}" ]]; then
+    # When pairing with a fresh invitation/bearer token, stash any prior client
+    # cert/key so `aimee remote set` actually signs and binds a new certificate
+    # against this invitation instead of reusing an old/unbound cert (restoring
+    # the backup if pairing fails).
+    local stash_dir=""
+    if [[ -f "${PROFILE_DIR}/tls/client.crt" || -f "${PROFILE_DIR}/tls/client.key" || -f "${PROFILE_DIR}/remote.conf" ]]; then
+      stash_dir="$(mktemp -d "${PROFILE_DIR}/.hookup-stash.XXXXXX")"
+      chmod 0700 "${stash_dir}"
+      [[ -f "${PROFILE_DIR}/remote.conf" ]] && cp -p "${PROFILE_DIR}/remote.conf" "${stash_dir}/remote.conf"
+      [[ -f "${PROFILE_DIR}/remote-ca.pem" ]] && cp -p "${PROFILE_DIR}/remote-ca.pem" "${stash_dir}/remote-ca.pem"
+      [[ -f "${PROFILE_DIR}/tls/client.crt" ]] && mv -f "${PROFILE_DIR}/tls/client.crt" "${stash_dir}/client.crt"
+      [[ -f "${PROFILE_DIR}/tls/client.key" ]] && mv -f "${PROFILE_DIR}/tls/client.key" "${stash_dir}/client.key"
+    fi
+
     printf '%s\n' "${token}" | AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote set "${endpoint}" --token-stdin >/dev/null || rc=$?
     token=""
     # IMPORTANT: `aimee remote set` already signs and binds an mTLS client certificate
@@ -1962,6 +1976,16 @@ do_hookup() {
     # with an unbound Vault bearer cert that `aims-db` rejects on personal memory calls.
     if [[ "${rc}" -eq 0 ]] && { [[ ! -f "${PROFILE_DIR}/tls/client.crt" ]] || [[ ! -f "${PROFILE_DIR}/tls/client.key" ]]; }; then
       AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote enroll >/dev/null || rc=$?
+    fi
+
+    if [[ -n "${stash_dir}" ]]; then
+      if [[ "${rc}" -ne 0 ]]; then
+        [[ -f "${stash_dir}/remote.conf" ]] && mv -f "${stash_dir}/remote.conf" "${PROFILE_DIR}/remote.conf"
+        [[ -f "${stash_dir}/remote-ca.pem" ]] && mv -f "${stash_dir}/remote-ca.pem" "${PROFILE_DIR}/remote-ca.pem"
+        [[ -f "${stash_dir}/client.crt" ]] && mv -f "${stash_dir}/client.crt" "${PROFILE_DIR}/tls/client.crt"
+        [[ -f "${stash_dir}/client.key" ]] && mv -f "${stash_dir}/client.key" "${PROFILE_DIR}/tls/client.key"
+      fi
+      rm -rf "${stash_dir}"
     fi
   elif [[ "${mode}" == "local" ]]; then
     # Switching back to local embedded authority: clear stale remote credentials so
