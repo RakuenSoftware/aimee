@@ -308,88 +308,59 @@ static int messages_emit_json(server_http_sse_event_emit emit, void *context, co
    return 0;
 }
 
-/* Buffered native output is replayed from typed blocks, without a fixed tool
- * array, truncated IDs, or flattening signed thinking into answer text. */
-static int messages_emit_response_ex(const aimee_response_t *response, const char *id,
-                                     const char *model, server_http_sse_event_emit emit,
-                                     void *context, int subtract_cached)
+static void messages_emit_error_delta(anthropic_stream_state_t *state, const char *id,
+                                      const char *model, server_http_sse_event_emit emit,
+                                      void *context, const char *message)
 {
-   if (response->usage_unobserved)
-      return -1; /* Anthropic requires numeric usage; absence is not measured zero. */
-   if (response->refusal &&
-       (response->stop_reason != AIMEE_STOP_CONTENT_FILTER || response->error_message ||
-        !aimee_refusal_details_valid(response->refusal)))
+   anthropic_stream_state_t local = {0};
+   aimee_delta_t error = {.type = AIMEE_DELTA_ERROR, .error_message = message};
+   anthropic_delta_emit(&error, state ? state : &local, id, model, emit, context);
+}
+
+static void messages_record_response_cost(const agent_t *ag, const char *model,
+                                          const aimee_response_t *response)
+{
+   if (!ag || !response || !agent_ingress_accounting_enabled())
+      return;
+   agent_ingress_record_cost(ag->name, ag->model, model, messages_stop_reason(response),
+                             (int)response->usage_in, (int)response->usage_out,
+                             (int)response->usage_cache_write, (int)response->usage_cache_read,
+                             "anthropic-ingress", response->usage_unobserved ? "unobserved" : NULL);
+}
+
+static int messages_emit_tool_use_block(const aimee_block_t *block, int block_id,
+                                        anthropic_stream_state_t *state, const char *id,
+                                        const char *model, server_http_sse_event_emit emit,
+                                        void *context)
+{
+   char *arguments = block->tool_input ? cJSON_PrintUnformatted(block->tool_input) : strdup("{}");
+   if (!arguments)
       return -1;
-   anthropic_stream_state_t state = {0};
-   int64_t emit_in = response->usage_in;
-   if (subtract_cached && response->usage_cache_read > 0 && emit_in >= response->usage_cache_read)
-      emit_in -= response->usage_cache_read;
-   aimee_delta_t delta = {.type = AIMEE_DELTA_TURN_START,
-                          .usage_in = emit_in,
-                          .usage_cache_read = response->usage_cache_read,
-                          .usage_cache_write = response->usage_cache_write};
-   if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
-      return -1;
-   int block_index = 0;
-   for (int i = 0; i < response->n_content; i++)
+   aimee_delta_t d = {.type = AIMEE_DELTA_BLOCK_START,
+                      .block_id = block_id,
+                      .kind = AIMEE_BLK_TOOL_USE,
+                      .tool_id = block->tool_id,
+                      .tool_name = block->tool_name};
+   int ok = anthropic_delta_emit(&d, state, id, model, emit, context) > 0;
+   if (ok)
    {
-      const aimee_block_t *block = &response->content[i];
-      if (!anthropic_ir_block_replayable(block))
-         continue;
-      delta = (aimee_delta_t){.type = AIMEE_DELTA_BLOCK_START,
-                              .block_id = block_index,
-                              .kind = block->type,
-                              .tool_id = block->tool_id,
-                              .tool_name = block->tool_name,
-                              .redacted_content = block->thinking_redacted};
-      if (block->type == AIMEE_BLK_IMAGE || block->type == AIMEE_BLK_DOCUMENT)
-      {
-         cJSON *start = cJSON_CreateObject();
-         cJSON *native = anthropic_ir_render_block(block);
-         if (!start || !native || !cJSON_AddStringToObject(start, "type", "content_block_start") ||
-             !cJSON_AddNumberToObject(start, "index", block_index) ||
-             !cJSON_AddItemToObject(start, "content_block", native))
-         {
-            cJSON_Delete(start);
-            cJSON_Delete(native);
-            return -1;
-         }
-         if (messages_emit_json(emit, context, "content_block_start", start))
-            return -1;
-      }
-      else
-      {
-         if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
-            return -1;
-         delta.type = AIMEE_DELTA_BLOCK_DELTA;
-         char *arguments = NULL;
-         if (block->type == AIMEE_BLK_TOOL_USE)
-         {
-            arguments = cJSON_PrintUnformatted(block->tool_input);
-            if (!arguments)
-               return -1;
-            delta.tool_args_delta = arguments;
-         }
-         else
-            delta.text_delta = block->text;
-         int failed = !block->thinking_redacted &&
-                      anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0;
-         free(arguments);
-         if (failed)
-            return -1;
-         if (block->type == AIMEE_BLK_THINKING && block->thinking_signature)
-         {
-            delta.text_delta = NULL;
-            delta.signature_delta = block->thinking_signature;
-            if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
-               return -1;
-         }
-      }
-      delta.type = AIMEE_DELTA_BLOCK_STOP;
-      if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
-         return -1;
-      block_index++;
+      d.type = AIMEE_DELTA_BLOCK_DELTA;
+      d.tool_args_delta = arguments;
+      ok = anthropic_delta_emit(&d, state, id, model, emit, context) > 0;
    }
+   if (ok)
+   {
+      d.type = AIMEE_DELTA_BLOCK_STOP;
+      d.tool_args_delta = NULL;
+      ok = anthropic_delta_emit(&d, state, id, model, emit, context) > 0;
+   }
+   free(arguments);
+   return ok ? 0 : -1;
+}
+
+static int messages_emit_terminal_events(const aimee_response_t *response,
+                                         server_http_sse_event_emit emit, void *context)
+{
    cJSON *last = cJSON_CreateObject(), *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
    cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
    if (!last || !stop || !usage || !cJSON_AddStringToObject(last, "type", "message_delta") ||
@@ -420,6 +391,84 @@ static int messages_emit_response_ex(const aimee_response_t *response, const cha
       return -1;
    }
    return messages_emit_json(emit, context, "message_stop", last);
+}
+
+/* Buffered native output is replayed from typed blocks, without a fixed tool
+ * array, truncated IDs, or flattening signed thinking into answer text. */
+static int messages_emit_response_ex(const aimee_response_t *response, const char *id,
+                                     const char *model, server_http_sse_event_emit emit,
+                                     void *context, int subtract_cached)
+{
+   if (response->usage_unobserved)
+      return -1; /* Anthropic requires numeric usage; absence is not measured zero. */
+   if (response->refusal &&
+       (response->stop_reason != AIMEE_STOP_CONTENT_FILTER || response->error_message ||
+        !aimee_refusal_details_valid(response->refusal)))
+      return -1;
+   anthropic_stream_state_t state = {0};
+   int64_t emit_in = response->usage_in;
+   if (subtract_cached && response->usage_cache_read > 0 && emit_in >= response->usage_cache_read)
+      emit_in -= response->usage_cache_read;
+   aimee_delta_t delta = {.type = AIMEE_DELTA_TURN_START,
+                          .usage_in = emit_in,
+                          .usage_cache_read = response->usage_cache_read,
+                          .usage_cache_write = response->usage_cache_write};
+   if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
+      return -1;
+   int block_index = 0;
+   for (int i = 0; i < response->n_content; i++)
+   {
+      const aimee_block_t *block = &response->content[i];
+      if (!anthropic_ir_block_replayable(block))
+         continue;
+      if (block->type == AIMEE_BLK_TOOL_USE)
+      {
+         if (messages_emit_tool_use_block(block, block_index++, &state, id, model, emit, context))
+            return -1;
+         continue;
+      }
+      delta = (aimee_delta_t){.type = AIMEE_DELTA_BLOCK_START,
+                              .block_id = block_index,
+                              .kind = block->type,
+                              .redacted_content = block->thinking_redacted};
+      if (block->type == AIMEE_BLK_IMAGE || block->type == AIMEE_BLK_DOCUMENT)
+      {
+         cJSON *start = cJSON_CreateObject();
+         cJSON *native = anthropic_ir_render_block(block);
+         if (!start || !native || !cJSON_AddStringToObject(start, "type", "content_block_start") ||
+             !cJSON_AddNumberToObject(start, "index", block_index) ||
+             !cJSON_AddItemToObject(start, "content_block", native))
+         {
+            cJSON_Delete(start);
+            cJSON_Delete(native);
+            return -1;
+         }
+         if (messages_emit_json(emit, context, "content_block_start", start))
+            return -1;
+      }
+      else
+      {
+         if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
+            return -1;
+         delta.type = AIMEE_DELTA_BLOCK_DELTA;
+         delta.text_delta = block->text;
+         if (!block->thinking_redacted &&
+             anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
+            return -1;
+         if (block->type == AIMEE_BLK_THINKING && block->thinking_signature)
+         {
+            delta.text_delta = NULL;
+            delta.signature_delta = block->thinking_signature;
+            if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
+               return -1;
+         }
+      }
+      delta.type = AIMEE_DELTA_BLOCK_STOP;
+      if (anthropic_delta_emit(&delta, &state, id, model, emit, context) <= 0)
+         return -1;
+      block_index++;
+   }
+   return messages_emit_terminal_events(response, emit, context);
 }
 
 static int messages_emit_response(const aimee_response_t *response, const char *id,
@@ -1201,11 +1250,7 @@ static int messages_buffered(const char *body, char *resp, int cap)
                               0);
       goto cleanup;
    }
-   if (agent_ingress_accounting_enabled())
-      agent_ingress_record_cost(ag->name, ag->model, model, messages_stop_reason(&parsed),
-                                (int)parsed.usage_in, (int)parsed.usage_out,
-                                (int)parsed.usage_cache_write, (int)parsed.usage_cache_read,
-                                "anthropic-ingress", parsed.usage_unobserved ? "unobserved" : NULL);
+   messages_record_response_cost(ag, model, &parsed);
 
    mint_msg_id(msg_id, sizeof(msg_id));
    if (server_chatlog_synth_record_turn)
@@ -1643,22 +1688,17 @@ static void messages_stream_buffered_replay(const char *url, const char *auth,
             messages_emit_response_ex(&response, msg_id, model, anthropic_safeguard_emit_cb,
                                       &sg_emit, route != WIRE_FENCE_ANTHROPIC_MESSAGES))
    {
-      anthropic_stream_state_t state = {0};
       char reason[128];
       snprintf(reason, sizeof reason,
                status == 200 ? "invalid canonical provider response"
                              : "primary provider call failed with status %d",
                status);
-      aimee_delta_t error = {.type = AIMEE_DELTA_ERROR, .error_message = reason};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      messages_emit_error_delta(NULL, msg_id, model, emit, ctx, reason);
    }
    if (status == 200 && response.usage_in > 0 && !response.usage_unobserved)
       messages_tokcal_observe(ag, messages_estimate_tokens(policy), (int)response.usage_in, 0);
-   if (status == 200 && response.role && agent_ingress_accounting_enabled())
-      agent_ingress_record_cost(
-          ag->name, ag->model, model, messages_stop_reason(&response), (int)response.usage_in,
-          (int)response.usage_out, (int)response.usage_cache_write, (int)response.usage_cache_read,
-          "anthropic-ingress", response.usage_unobserved ? "unobserved" : NULL);
+   if (status == 200 && response.role)
+      messages_record_response_cost(ag, model, &response);
    anthropic_safeguard_emit_free(&sg_emit);
    aimee_response_free(&response);
    free(frame);
@@ -1771,10 +1811,9 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
        pc.assembled.response.usage_unobserved ||
        messages_response_projection(&pc.assembled.response))
    {
-      aimee_delta_t error = {
-          .type = AIMEE_DELTA_ERROR,
-          .error_message = "Provider stream failed canonical admission or has no observed usage"};
-      anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
+      messages_emit_error_delta(
+          &pc.frontend, msg_id, model, emit, ctx,
+          "Provider stream failed canonical admission or has no observed usage");
       ir_status = -1;
    }
    else
@@ -1803,11 +1842,9 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
                             .usage_unobserved = resp->usage_unobserved};
       if (anthropic_delta_emit(&stop, &pc.frontend, msg_id, model, emit, ctx) < 0)
       {
-         aimee_delta_t error = {
-             .type = AIMEE_DELTA_ERROR,
-             .error_message =
-                 "Provider stream failed canonical admission or has no observed usage"};
-         anthropic_delta_emit(&error, &pc.frontend, msg_id, model, emit, ctx);
+         messages_emit_error_delta(
+             &pc.frontend, msg_id, model, emit, ctx,
+             "Provider stream failed canonical admission or has no observed usage");
          ir_status = -1;
       }
    }
@@ -1972,10 +2009,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
          cJSON_Delete(req);
          return 0;
       }
-      anthropic_stream_state_t state = {0};
-      aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                             .error_message = "Cannot initialize provider request"};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
+                                "Cannot initialize provider request");
       cJSON_Delete(req);
       return 0;
    }
@@ -1987,10 +2022,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
    if (messages_prepare_request(body, ag, parity, &policy, policy_error, sizeof policy_error) ||
        messages_mutate_request(&policy, parity, &mutation, &gwmc))
    {
-      anthropic_stream_state_t state = {0};
-      aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                             .error_message = "Cannot assemble canonical provider request"};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
+                                "Cannot assemble canonical provider request");
       stream_status = 400;
       goto cleanup;
    }
@@ -2002,10 +2035,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
       if (!run_fn && !stream_fn)
       {
-         anthropic_stream_state_t state = {0};
-         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                                .error_message = "gemini headless runtime is unavailable"};
-         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
+                                   "gemini headless runtime is unavailable");
          stream_status = 503;
          goto cleanup;
       }
@@ -2031,11 +2062,9 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
                                    gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
              gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0)
          {
-            aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                                   .error_message = cli_out.error[0]
-                                                        ? cli_out.error
-                                                        : "gemini headless execution failed"};
-            anthropic_delta_emit(&error, &gs.state, msg_id, model, emit, ctx);
+            messages_emit_error_delta(&gs.state, msg_id, model, emit, ctx,
+                                      cli_out.error[0] ? cli_out.error
+                                                       : "gemini headless execution failed");
             stream_status = 502;
          }
          else
@@ -2044,72 +2073,23 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
             for (int i = 0; i < cli_out.canonical_response.n_content && !tool_emit_failed; i++)
             {
                const aimee_block_t *block = &cli_out.canonical_response.content[i];
-               if (block->type != AIMEE_BLK_TOOL_USE)
-                  continue;
-               char *arguments =
-                   block->tool_input ? cJSON_PrintUnformatted(block->tool_input) : strdup("{}");
-               aimee_delta_t d = {.type = AIMEE_DELTA_BLOCK_START,
-                                  .block_id = gs.block_index++,
-                                  .kind = AIMEE_BLK_TOOL_USE,
-                                  .tool_id = block->tool_id,
-                                  .tool_name = block->tool_name};
-               int ok =
-                   arguments && anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
-               if (ok)
-               {
-                  d.type = AIMEE_DELTA_BLOCK_DELTA;
-                  d.tool_args_delta = arguments;
-                  ok = anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
-               }
-               if (ok)
-               {
-                  d.type = AIMEE_DELTA_BLOCK_STOP;
-                  d.tool_args_delta = NULL;
-                  ok = anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
-               }
-               free(arguments);
-               if (!ok)
+               if (block->type == AIMEE_BLK_TOOL_USE &&
+                   messages_emit_tool_use_block(block, gs.block_index++, &gs.state, msg_id, model,
+                                                emit, ctx) != 0)
                   tool_emit_failed = 1;
             }
             if (tool_emit_failed)
             {
-               aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                                      .error_message = "failed to emit streamed tool block"};
-               anthropic_delta_emit(&error, &gs.state, msg_id, model, emit, ctx);
+               messages_emit_error_delta(&gs.state, msg_id, model, emit, ctx,
+                                         "failed to emit streamed tool block");
                stream_status = 502;
             }
             else
             {
-               cJSON *last = cJSON_CreateObject();
-               cJSON *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
-               cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
-               if (last && stop && usage)
-               {
-                  cJSON_AddStringToObject(last, "type", "message_delta");
-                  cJSON_AddStringToObject(stop, "stop_reason",
-                                          messages_stop_reason(&cli_out.canonical_response));
-                  cJSON_AddNullToObject(stop, "stop_sequence");
-                  cJSON_AddNumberToObject(usage, "output_tokens",
-                                          (double)cli_out.canonical_response.usage_out);
-                  (void)messages_emit_json(emit, ctx, "message_delta", last);
-               }
-               else
-                  cJSON_Delete(last);
-               cJSON *mstop = cJSON_CreateObject();
-               if (mstop)
-               {
-                  cJSON_AddStringToObject(mstop, "type", "message_stop");
-                  (void)messages_emit_json(emit, ctx, "message_stop", mstop);
-               }
+               (void)messages_emit_terminal_events(&cli_out.canonical_response, emit, ctx);
                stream_status = 200;
-               if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
-                  agent_ingress_record_cost(
-                      ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
-                      (int)cli_out.canonical_response.usage_in,
-                      (int)cli_out.canonical_response.usage_out,
-                      (int)cli_out.canonical_response.usage_cache_write,
-                      (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
-                      cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+               if (cli_out.canonical_response.role)
+                  messages_record_response_cost(ag, model, &cli_out.canonical_response);
             }
          }
       }
@@ -2119,24 +2099,16 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
                gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0 ||
                messages_emit_response(&cli_out.canonical_response, msg_id, model, emit, ctx) != 0)
       {
-         anthropic_stream_state_t state = {0};
-         aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                                .error_message = cli_out.error[0]
-                                                     ? cli_out.error
-                                                     : "gemini headless execution failed"};
-         anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+         messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
+                                   cli_out.error[0] ? cli_out.error
+                                                    : "gemini headless execution failed");
          stream_status = 502;
       }
       else
       {
          stream_status = 200;
-         if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
-            agent_ingress_record_cost(
-                ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
-                (int)cli_out.canonical_response.usage_in, (int)cli_out.canonical_response.usage_out,
-                (int)cli_out.canonical_response.usage_cache_write,
-                (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
-                cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
+         if (cli_out.canonical_response.role)
+            messages_record_response_cost(ag, model, &cli_out.canonical_response);
       }
       aimee_response_free(&cli_out.canonical_response);
       goto cleanup;
@@ -2153,10 +2125,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
    responses_wire = strstr(url, "/responses") != NULL;
    if (parity && build_anthropic_parity_headers(extra, sizeof extra, ag))
    {
-      anthropic_stream_state_t state = {0};
-      aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                             .error_message = "invalid OAuth capability headers"};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      messages_emit_error_delta(NULL, msg_id, model, emit, ctx, "invalid OAuth capability headers");
       stream_status = 400;
       goto cleanup;
    }
@@ -2187,10 +2156,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
 
    if (!prov_body)
    {
-      anthropic_stream_state_t state = {0};
-      aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
-                             .error_message = "could not assemble canonical provider request"};
-      anthropic_delta_emit(&error, &state, msg_id, model, emit, ctx);
+      messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
+                                "could not assemble canonical provider request");
       stream_status = 500;
       goto cleanup;
    }

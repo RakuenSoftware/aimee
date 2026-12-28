@@ -270,6 +270,34 @@ void server_chat_stream_on_keepalive(void *ctx)
       stream->emit(stream->context, ": keepalive");
 }
 
+static int chat_stream_emit_tool_delta(server_chat_stream_t *stream, int tidx, const char *tool_id,
+                                       const char *tool_name, const char *args, int include_type)
+{
+   chat_stream_ensure_role(stream);
+   cJSON *delta_obj = cJSON_CreateObject();
+   cJSON *tcs = delta_obj ? cJSON_AddArrayToObject(delta_obj, "tool_calls") : NULL;
+   cJSON *tc = tcs ? cJSON_CreateObject() : NULL;
+   cJSON *fn = tc ? cJSON_AddObjectToObject(tc, "function") : NULL;
+   if (!delta_obj || !tcs || !tc || !fn)
+   {
+      cJSON_Delete(tc);
+      cJSON_Delete(delta_obj);
+      return -1;
+   }
+   cJSON_AddNumberToObject(tc, "index", tidx);
+   if (tool_id)
+      cJSON_AddStringToObject(tc, "id", tool_id);
+   if (include_type)
+      cJSON_AddStringToObject(tc, "type", "function");
+   if (tool_name)
+      cJSON_AddStringToObject(fn, "name", tool_name);
+   if (args)
+      cJSON_AddStringToObject(fn, "arguments", args);
+   cJSON_AddItemToArray(tcs, tc);
+   chat_stream_emit_frame(stream, delta_obj, NULL, NULL);
+   return 0;
+}
+
 int server_chat_stream_emit_terminal(server_chat_stream_t *stream, const aimee_response_t *response)
 {
    if (!stream || !stream->emit || !response)
@@ -287,34 +315,14 @@ int server_chat_stream_emit_terminal(server_chat_stream_t *stream, const aimee_r
             continue;
          if (stream->suppress_tool && block->tool_name && stream->suppress_tool(block->tool_name))
             continue;
-         int tidx = stream->next_tool_idx++;
          char *args = block->tool_input ? cJSON_PrintUnformatted(block->tool_input) : strdup("{}");
          if (!args)
             return -1;
-         cJSON *delta_obj = cJSON_CreateObject();
-         cJSON *tcs = delta_obj ? cJSON_AddArrayToObject(delta_obj, "tool_calls") : NULL;
-         cJSON *tc = tcs ? cJSON_CreateObject() : NULL;
-         cJSON *fn = tc ? cJSON_AddObjectToObject(tc, "function") : NULL;
-         if (delta_obj && tcs && tc && fn)
-         {
-            cJSON_AddNumberToObject(tc, "index", tidx);
-            if (block->tool_id)
-               cJSON_AddStringToObject(tc, "id", block->tool_id);
-            cJSON_AddStringToObject(tc, "type", "function");
-            if (block->tool_name)
-               cJSON_AddStringToObject(fn, "name", block->tool_name);
-            cJSON_AddStringToObject(fn, "arguments", args);
-            cJSON_AddItemToArray(tcs, tc);
-            chat_stream_emit_frame(stream, delta_obj, NULL, NULL);
-         }
-         else
-         {
-            cJSON_Delete(tc);
-            cJSON_Delete(delta_obj);
-            free(args);
-            return -1;
-         }
+         int rc = chat_stream_emit_tool_delta(stream, stream->next_tool_idx++, block->tool_id,
+                                              block->tool_name, args, 1);
          free(args);
+         if (rc != 0)
+            return -1;
       }
    }
    const char *finish = "stop";
@@ -396,28 +404,7 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
       int tidx = stream->next_tool_idx++;
       if (value->block_id >= 0 && value->block_id < AIMEE_STREAM_MAX_TOOLS)
          stream->tool_block_to_idx[value->block_id] = tidx;
-      chat_stream_ensure_role(stream);
-      cJSON *delta_obj = cJSON_CreateObject();
-      cJSON *tcs = delta_obj ? cJSON_AddArrayToObject(delta_obj, "tool_calls") : NULL;
-      cJSON *tc = tcs ? cJSON_CreateObject() : NULL;
-      cJSON *fn = tc ? cJSON_AddObjectToObject(tc, "function") : NULL;
-      if (delta_obj && tcs && tc && fn)
-      {
-         cJSON_AddNumberToObject(tc, "index", tidx);
-         if (value->tool_id)
-            cJSON_AddStringToObject(tc, "id", value->tool_id);
-         cJSON_AddStringToObject(tc, "type", "function");
-         if (value->tool_name)
-            cJSON_AddStringToObject(fn, "name", value->tool_name);
-         cJSON_AddStringToObject(fn, "arguments", "");
-         cJSON_AddItemToArray(tcs, tc);
-         chat_stream_emit_frame(stream, delta_obj, NULL, NULL);
-      }
-      else
-      {
-         cJSON_Delete(tc);
-         cJSON_Delete(delta_obj);
-      }
+      (void)chat_stream_emit_tool_delta(stream, tidx, value->tool_id, value->tool_name, "", 1);
    }
    else if (value->type == AIMEE_DELTA_BLOCK_DELTA)
    {
@@ -435,23 +422,7 @@ static int chat_accept_delta(chat_transport_t *transport, const aimee_delta_t *v
                      stream->tool_block_to_idx[value->block_id] >= 0)
                         ? stream->tool_block_to_idx[value->block_id]
                         : 0;
-         chat_stream_ensure_role(stream);
-         cJSON *delta_obj = cJSON_CreateObject();
-         cJSON *tcs = delta_obj ? cJSON_AddArrayToObject(delta_obj, "tool_calls") : NULL;
-         cJSON *tc = tcs ? cJSON_CreateObject() : NULL;
-         cJSON *fn = tc ? cJSON_AddObjectToObject(tc, "function") : NULL;
-         if (delta_obj && tcs && tc && fn)
-         {
-            cJSON_AddNumberToObject(tc, "index", tidx);
-            cJSON_AddStringToObject(fn, "arguments", value->tool_args_delta);
-            cJSON_AddItemToArray(tcs, tc);
-            chat_stream_emit_frame(stream, delta_obj, NULL, NULL);
-         }
-         else
-         {
-            cJSON_Delete(tc);
-            cJSON_Delete(delta_obj);
-         }
+         (void)chat_stream_emit_tool_delta(stream, tidx, NULL, NULL, value->tool_args_delta, 0);
       }
    }
    return 0;

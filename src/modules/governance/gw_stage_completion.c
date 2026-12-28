@@ -19,7 +19,6 @@
 #define GW_MAX_TODOS              16
 #define GW_TODO_LEN               200
 #define GW_MAX_EDITED_FILES       24
-#define GW_PATH_LEN               256
 #define GW_MAX_VERIFY_CALLS       32
 #define GW_JUDGE_RING_SIZE        32
 #define GW_JUDGE_GAPS_LEN         1024
@@ -97,15 +96,28 @@ static int text_has_ci(const char *haystack, const char *needle)
 {
    if (!haystack || !needle || !needle[0])
       return 0;
+   int c0 = tolower((unsigned char)needle[0]);
    size_t nn = strlen(needle);
    for (const char *h = haystack; *h; h++)
    {
-      size_t i = 0;
+      if (tolower((unsigned char)*h) != c0)
+         continue;
+      size_t i = 1;
       while (i < nn && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i]))
          i++;
       if (i == nn)
          return 1;
    }
+   return 0;
+}
+
+static int text_has_any_ci(const char *haystack, const char *const *needles)
+{
+   if (!haystack || !haystack[0])
+      return 0;
+   for (int i = 0; needles[i]; i++)
+      if (text_has_ci(haystack, needles[i]))
+         return 1;
    return 0;
 }
 
@@ -125,6 +137,16 @@ static int text_starts_with_ci(const char *s, const char *prefix)
    return 1;
 }
 
+static int text_starts_with_any_ci(const char *s, const char *const *prefixes)
+{
+   if (!s || !s[0])
+      return 0;
+   for (int i = 0; prefixes[i]; i++)
+      if (text_starts_with_ci(s, prefixes[i]))
+         return 1;
+   return 0;
+}
+
 static int text_eq_ci(const char *a, const char *b)
 {
    if (!a || !b)
@@ -139,15 +161,38 @@ static int text_eq_ci(const char *a, const char *b)
    return *a == '\0' && *b == '\0';
 }
 
-static int json_has_text_ci(const cJSON *node, const char *needle)
+static int text_eq_any_ci(const char *s, const char *const *candidates)
+{
+   if (!s || !s[0])
+      return 0;
+   for (int i = 0; candidates[i]; i++)
+      if (text_eq_ci(s, candidates[i]))
+         return 1;
+   return 0;
+}
+
+static int json_has_any_text_ci(const cJSON *node, const char *const *needles)
 {
    if (!node)
       return 0;
-   if (cJSON_IsString(node) && text_has_ci(node->valuestring, needle))
+   if (cJSON_IsString(node) && text_has_any_ci(node->valuestring, needles))
       return 1;
    const cJSON *child;
-   cJSON_ArrayForEach(child, node) if (json_has_text_ci(child, needle)) return 1;
+   cJSON_ArrayForEach(child, node) if (json_has_any_text_ci(child, needles)) return 1;
    return 0;
+}
+
+static const char *json_first_string(const cJSON *obj, const char *const *keys)
+{
+   if (!cJSON_IsObject(obj))
+      return NULL;
+   for (int i = 0; keys[i]; i++)
+   {
+      const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, keys[i]));
+      if (v && v[0])
+         return v;
+   }
+   return NULL;
 }
 
 static void append_str(char *buf, size_t cap, size_t *pos, const char *text)
@@ -163,17 +208,9 @@ static void append_str(char *buf, size_t cap, size_t *pos, const char *text)
    buf[*pos] = '\0';
 }
 
-static int completion_gate_enabled(void)
+static int env_flag_enabled(const char *env_name)
 {
-   const char *v = getenv("AIMEE_COMPLETION_GATE");
-   if (!v || !v[0])
-      return 1;
-   return !(strcmp(v, "0") == 0 || text_eq_ci(v, "false") || text_eq_ci(v, "off"));
-}
-
-static int completion_judge_enabled(void)
-{
-   const char *v = getenv("AIMEE_COMPLETION_JUDGE");
+   const char *v = getenv(env_name);
    if (!v || !v[0])
       return 1;
    return !(strcmp(v, "0") == 0 || text_eq_ci(v, "false") || text_eq_ci(v, "off"));
@@ -181,7 +218,7 @@ static int completion_judge_enabled(void)
 
 static int completion_max_continuations(void)
 {
-   if (!completion_gate_enabled())
+   if (!env_flag_enabled("AIMEE_COMPLETION_GATE"))
       return 0;
    const char *v = getenv("AIMEE_COMPLETION_MAX_CONTINUATIONS");
    if (v && v[0])
@@ -198,41 +235,32 @@ static int completion_max_continuations(void)
 
 static int name_is_edit(const char *name)
 {
-   if (!name || !name[0])
-      return 0;
-   return text_has_ci(name, "apply_patch") || text_has_ci(name, "edit_file") ||
-          text_has_ci(name, "write_file") || text_has_ci(name, "str_replace") ||
-          text_eq_ci(name, "edit") || text_eq_ci(name, "write") || text_eq_ci(name, "multiedit") ||
-          text_eq_ci(name, "notebookedit") || text_eq_ci(name, "patch") ||
-          text_eq_ci(name, "replace");
+   static const char *const sub[] = {"apply_patch", "edit_file", "write_file", "str_replace", NULL};
+   static const char *const exact[] = {"edit",  "write",   "multiedit", "notebookedit",
+                                       "patch", "replace", NULL};
+   return text_has_any_ci(name, sub) || text_eq_any_ci(name, exact);
 }
 
 static int name_is_todo(const char *name)
 {
-   if (!name || !name[0])
-      return 0;
-   return text_eq_ci(name, "todowrite") || text_eq_ci(name, "todo_write") ||
-          text_eq_ci(name, "write_todos");
+   static const char *const exact[] = {"todowrite", "todo_write", "write_todos", NULL};
+   return text_eq_any_ci(name, exact);
 }
 
 static int name_is_shell(const char *name)
 {
-   if (!name || !name[0])
-      return 0;
-   return text_eq_ci(name, "exec_command") || text_eq_ci(name, "bash") ||
-          text_eq_ci(name, "shell") || text_eq_ci(name, "run_command") ||
-          text_eq_ci(name, "terminal") || text_eq_ci(name, "execute_command") ||
-          text_eq_ci(name, "run_shell_command");
+   static const char *const exact[] = {"exec_command",      "bash",     "shell",
+                                       "run_command",       "terminal", "execute_command",
+                                       "run_shell_command", NULL};
+   return text_eq_any_ci(name, exact);
 }
 
 static int block_is_edit(const aimee_block_t *block)
 {
+   static const char *const shell_edits[] = {"apply_patch", "sed -i", "perl -pi",
+                                             "cat >",       "tee ",   NULL};
    return block &&
-          (name_is_edit(block->tool_name) || json_has_text_ci(block->tool_input, "apply_patch") ||
-           json_has_text_ci(block->tool_input, "sed -i") ||
-           json_has_text_ci(block->tool_input, "perl -pi") ||
-           json_has_text_ci(block->tool_input, "cat >") ||
-           json_has_text_ci(block->tool_input, "tee "));
+          (name_is_edit(block->tool_name) || json_has_any_text_ci(block->tool_input, shell_edits));
 }
 
 static int block_is_completion(const aimee_block_t *block)
@@ -269,12 +297,15 @@ static int text_has_word_ci(const char *haystack, const char *needle)
 {
    if (!haystack || !needle || !needle[0])
       return 0;
+   int c0 = tolower((unsigned char)needle[0]);
    size_t nn = strlen(needle);
    for (const char *h = haystack; *h; h++)
    {
+      if (tolower((unsigned char)*h) != c0)
+         continue;
       if (h > haystack && (isalnum((unsigned char)h[-1]) || h[-1] == '_'))
          continue;
-      size_t i = 0;
+      size_t i = 1;
       while (i < nn && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i]))
          i++;
       if (i == nn)
@@ -297,12 +328,8 @@ static int prompt_is_actionable(const char *prompt)
 
    static const char *const acks[] = {"thanks", "thank you", "looks good", "lgtm", "sounds good",
                                       "got it", "great",     "awesome",    NULL};
-   if (len <= 20)
-   {
-      for (int i = 0; acks[i]; i++)
-         if (text_starts_with_ci(prompt, acks[i]))
-            return 0;
-   }
+   if (len <= 20 && text_starts_with_any_ci(prompt, acks))
+      return 0;
 
    static const char *const actions[] = {
        "implement", "fix ",     "fix\n",     "build ",   "refactor",  "add ",      "create ",
@@ -325,18 +352,7 @@ static int prompt_is_actionable(const char *prompt)
        "what ",    "why ",    "how does ", "how do ",    "how can ",   "where ", "who ",
        "when ",    "which ",  "explain ",  "describe ",  "summarize ", "list ",  "show me ",
        "tell me ", "review ", "is there ", "are there ", "does ",      "do we ", NULL};
-   int starts_readonly = 0;
-   for (int i = 0; qstarts[i]; i++)
-   {
-      if (text_starts_with_ci(prompt, qstarts[i]))
-      {
-         starts_readonly = 1;
-         break;
-      }
-   }
-   if (starts_readonly && !has_action)
-      return 0;
-   if (prompt[len - 1] == '?' && !has_action)
+   if ((text_starts_with_any_ci(prompt, qstarts) || prompt[len - 1] == '?') && !has_action)
       return 0;
    if (has_action)
       return 1;
@@ -348,29 +364,19 @@ static int prompt_is_actionable(const char *prompt)
 
 static int prompt_requests_verification(const char *prompt)
 {
-   if (!prompt)
-      return 0;
    static const char *const cues[] = {"test",  "verify", "build", "compile", "lint",
                                       "ctest", "pytest", "pass",  NULL};
-   for (int i = 0; cues[i]; i++)
-      if (text_has_ci(prompt, cues[i]))
-         return 1;
-   return 0;
+   return text_has_any_ci(prompt, cues);
 }
 
 static int cmd_is_verify_or_build(const char *cmd)
 {
-   if (!cmd || !cmd[0])
-      return 0;
    static const char *const patterns[] = {
        "make",    "cmake",    "ctest",    "pytest",   "cargo test", "cargo build", "cargo check",
        "go test", "go build", "npm test", "npm run ", "bun test",   "vitest",      "jest",
        "mypy",    "ruff",     "eslint",   "tsc",      "unit-test",  "test_",       "./test",
        "gcc ",    "clang ",   "ninja",    NULL};
-   for (int i = 0; patterns[i]; i++)
-      if (text_has_ci(cmd, patterns[i]))
-         return 1;
-   return 0;
+   return text_has_any_ci(cmd, patterns);
 }
 
 static int result_indicates_failure(const char *text, int is_error_flag)
@@ -415,6 +421,9 @@ static int find_stub_in_text(const char *text, char *excerpt_out, size_t excerpt
                                          "# TODO\n",
                                          "# FIXME",
                                          NULL};
+   /* Fast reject: avoid line-splitting and copying clean files. */
+   if (!text_has_any_ci(text, markers))
+      return 0;
    const char *line = text;
    while (*line)
    {
@@ -427,17 +436,11 @@ static int find_stub_in_text(const char *text, char *excerpt_out, size_t excerpt
       const char *trim = buf;
       while (*trim && isspace((unsigned char)*trim))
          trim++;
-      if (trim[0] != '-')
+      if (trim[0] != '-' && text_has_any_ci(buf, markers))
       {
-         for (int i = 0; markers[i]; i++)
-         {
-            if (text_has_ci(buf, markers[i]))
-            {
-               if (excerpt_out && excerpt_sz > 0)
-                  snprintf(excerpt_out, excerpt_sz, "%.140s", trim);
-               return 1;
-            }
-         }
+         if (excerpt_out && excerpt_sz > 0)
+            snprintf(excerpt_out, excerpt_sz, "%.140s", trim);
+         return 1;
       }
       if (!nl)
          break;
@@ -448,17 +451,12 @@ static int find_stub_in_text(const char *text, char *excerpt_out, size_t excerpt
 
 static int text_declares_blocker(const char *text)
 {
-   if (!text || !text[0])
-      return 0;
    static const char *const blockers[] = {
        "blocked by",       "i am blocked",        "i'm blocked",         "cannot proceed",
        "can't proceed",    "permission denied",   "unable to access",    "unable to run",
        "not authorized",   "missing credentials", "requires human",      "human approval",
        "needs your input", "need your decision",  "which option do you", NULL};
-   for (int i = 0; blockers[i]; i++)
-      if (text_has_ci(text, blockers[i]))
-         return 1;
-   return 0;
+   return text_has_any_ci(text, blockers);
 }
 
 static int line_has_action_verb(const char *start, const char *end)
@@ -474,10 +472,7 @@ static int line_has_action_verb(const char *start, const char *end)
       len = sizeof(buf) - 1;
    memcpy(buf, start, len);
    buf[len] = '\0';
-   for (int i = 0; verbs[i]; i++)
-      if (text_has_ci(buf, verbs[i]))
-         return 1;
-   return 0;
+   return text_has_any_ci(buf, verbs);
 }
 
 static int response_is_premature_punt(const char *text, int allow_zero_edit_plan)
@@ -501,15 +496,19 @@ static int response_is_premature_punt(const char *text, int allow_zero_edit_plan
                                             "to complete this, you",
                                             "please run the tests to verify",
                                             NULL};
-   for (int i = 0; user_punts[i]; i++)
-      if (text_has_ci(text, user_punts[i]))
-         return 1;
+   if (text_has_any_ci(text, user_punts))
+      return 1;
 
    static const char *const trailing_next[] = {
        "i'll now ",     "i will now ",   "next, i'll ",  "next i'll ",  "next, i will ",
        "next i will ",  "now i'll ",     "now, i'll ",   "now i will ", "now, i will ",
        "let me now ",   "next, let me ", "next let me ", "now let me ", "i am going to ",
        "i'm going to ", "first, i'll ",  "first i'll ",  NULL};
+   static const char *const future_starts[] = {"i'll ", "i will ", "i'm going to ",
+                                               "i am going to ", NULL};
+   static const char *const cmds[] = {"make ", "cmake ",  "git ",   "rg ",     "grep ",
+                                      "sed ",  "pytest ", "cargo ", "go test", "npm ",
+                                      "bun ",  "python",  "./",     NULL};
 
    int in_fence = 0;
    int fenced_cmds = 0;
@@ -533,27 +532,15 @@ static int response_is_premature_punt(const char *text, int allow_zero_edit_plan
             in_fence = !in_fence;
          else if (in_fence && start < end)
          {
-            static const char *const cmds[] = {"make ", "cmake ",  "git ",   "rg ",     "grep ",
-                                               "sed ",  "pytest ", "cargo ", "go test", "npm ",
-                                               "bun ",  "python",  "./",     NULL};
-            for (int k = 0; cmds[k]; k++)
-            {
-               if (text_starts_with_ci(start, cmds[k]))
-               {
-                  fenced_cmds++;
-                  break;
-               }
-            }
+            if (text_starts_with_any_ci(start, cmds))
+               fenced_cmds++;
          }
          else if (!in_fence && start < end)
          {
             prose_lines++;
             last_prose_start = start;
             last_prose_end = end;
-            if ((text_starts_with_ci(start, "i'll ") || text_starts_with_ci(start, "i will ") ||
-                 text_starts_with_ci(start, "i'm going to ") ||
-                 text_starts_with_ci(start, "i am going to ")) &&
-                line_has_action_verb(start, end))
+            if (text_starts_with_any_ci(start, future_starts) && line_has_action_verb(start, end))
                future_intent = 1;
          }
          line = p + 1;
@@ -565,12 +552,9 @@ static int response_is_premature_punt(const char *text, int allow_zero_edit_plan
    if (future_intent && fenced_cmds > 0 && prose_lines <= 3)
       return 1;
 
-   if (last_prose_start && line_has_action_verb(last_prose_start, last_prose_end))
-   {
-      for (int i = 0; trailing_next[i]; i++)
-         if (text_starts_with_ci(last_prose_start, trailing_next[i]))
-            return 1;
-   }
+   if (last_prose_start && line_has_action_verb(last_prose_start, last_prose_end) &&
+       text_starts_with_any_ci(last_prose_start, trailing_next))
+      return 1;
 
    if (allow_zero_edit_plan)
    {
@@ -578,44 +562,43 @@ static int response_is_premature_punt(const char *text, int allow_zero_edit_plan
                                               "implementation plan:",  "proposed plan:",
                                               "steps to implement:",   "i would recommend updating",
                                               "to implement this, we", NULL};
-      for (int i = 0; plan_only[i]; i++)
-         if (text_has_ci(text, plan_only[i]))
-            return 1;
+      if (text_has_any_ci(text, plan_only))
+         return 1;
    }
    return 0;
 }
 
 static int response_confirms_related_defect(const char *text)
 {
-   return text_has_ci(text, "related finding") || text_has_ci(text, "related issue") ||
-          text_has_ci(text, "same issue") || text_has_ci(text, "same defect") ||
-          text_has_ci(text, "same bug") || text_has_ci(text, "same vulnerability") ||
-          (text_has_ci(text, "same") && text_has_ci(text, "pattern")) ||
-          text_has_ci(text, "also vulnerable") || text_has_ci(text, "other vulnerable");
+   static const char *const phrases[] = {
+       "related finding",    "related issue",   "same issue",       "same defect", "same bug",
+       "same vulnerability", "also vulnerable", "other vulnerable", NULL};
+   return text_has_any_ci(text, phrases) ||
+          (text_has_ci(text, "same") && text_has_ci(text, "pattern"));
 }
 
 static int response_defers_repair(const char *text)
 {
-   return text_has_ci(text, "not changed") || text_has_ci(text, "not touched") ||
-          text_has_ci(text, "left unchanged") || text_has_ci(text, "left unresolved") ||
-          text_has_ci(text, "want me to") || text_has_ci(text, "if you want") ||
-          text_has_ci(text, "if you'd like") || text_has_ci(text, "optional follow-up") ||
-          text_has_ci(text, "follow-up") || text_has_ci(text, "follow up");
+   static const char *const phrases[] = {
+       "not changed", "not touched",   "left unchanged",     "left unresolved", "want me to",
+       "if you want", "if you'd like", "optional follow-up", "follow-up",       "follow up",
+       NULL};
+   return text_has_any_ci(text, phrases);
 }
 
 /* ── canonical IR transcript analysis ────────────────────────────────────── */
 
 typedef struct
 {
-   char path[GW_PATH_LEN];
+   const char *path;
    int has_stub;
    char stub_excerpt[160];
 } gw_edited_file_t;
 
 typedef struct
 {
-   char id[80];
-   char cmd[256];
+   const char *id;
+   const char *cmd;
    int msg_idx;
 } gw_verify_call_t;
 
@@ -633,7 +616,7 @@ typedef struct
    int completion_calls_any;
    int completion_calls_since_user;
    int real_tool_calls_since_last_completion;
-   char last_completion_id[80];
+   const char *last_completion_id;
 
    char open_todos[GW_MAX_TODOS][GW_TODO_LEN];
    int open_todo_count;
@@ -645,7 +628,7 @@ typedef struct
    int verify_call_count;
    int last_verify_idx;
    int last_verify_failed;
-   char last_verify_cmd[256];
+   const char *last_verify_cmd;
 } gw_ir_state_t;
 
 static void record_todo_block(gw_ir_state_t *st, const aimee_block_t *block)
@@ -683,34 +666,14 @@ static void record_edit_block(gw_ir_state_t *st, const aimee_block_t *block, int
    if (!cJSON_IsObject(block->tool_input))
       return;
 
-   const char *path = NULL;
    static const char *const pkeys[] = {"file_path", "filePath", "path", "notebook_path", NULL};
-   for (int i = 0; pkeys[i]; i++)
-   {
-      const char *v =
-          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(block->tool_input, pkeys[i]));
-      if (v && v[0])
-      {
-         path = v;
-         break;
-      }
-   }
+   const char *path = json_first_string(block->tool_input, pkeys);
    if (!path)
       path = "(edited-file)";
 
-   const char *written = NULL;
    static const char *const wkeys[] = {"content", "new_string", "newString", "new_source",
                                        "patch",   "command",    "cmd",       NULL};
-   for (int i = 0; wkeys[i]; i++)
-   {
-      const char *v =
-          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(block->tool_input, wkeys[i]));
-      if (v && v[0])
-      {
-         written = v;
-         break;
-      }
-   }
+   const char *written = json_first_string(block->tool_input, wkeys);
 
    gw_edited_file_t *slot = NULL;
    for (int i = 0; i < st->edited_file_count; i++)
@@ -725,16 +688,12 @@ static void record_edit_block(gw_ir_state_t *st, const aimee_block_t *block, int
    {
       slot = &st->edited_files[st->edited_file_count++];
       memset(slot, 0, sizeof *slot);
-      snprintf(slot->path, sizeof slot->path, "%s", path);
+      slot->path = path;
    }
    if (slot && written)
    {
-      char ex[160] = "";
-      if (find_stub_in_text(written, ex, sizeof ex))
-      {
+      if (find_stub_in_text(written, slot->stub_excerpt, sizeof slot->stub_excerpt))
          slot->has_stub = 1;
-         snprintf(slot->stub_excerpt, sizeof slot->stub_excerpt, "%s", ex);
-      }
       else
       {
          slot->has_stub = 0;
@@ -745,23 +704,19 @@ static void record_edit_block(gw_ir_state_t *st, const aimee_block_t *block, int
 
 static void record_shell_block(gw_ir_state_t *st, const aimee_block_t *block, int msg_idx)
 {
-   if (!cJSON_IsObject(block->tool_input))
-      return;
-   const char *cmd =
-       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(block->tool_input, "command"));
-   if (!cmd || !cmd[0])
-      cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(block->tool_input, "cmd"));
-   if (cmd && cmd[0] && cmd_is_verify_or_build(cmd))
+   static const char *const ckeys[] = {"command", "cmd", NULL};
+   const char *cmd = json_first_string(block->tool_input, ckeys);
+   if (cmd && cmd_is_verify_or_build(cmd))
    {
       if (st->verify_call_count < GW_MAX_VERIFY_CALLS)
       {
          gw_verify_call_t *vc = &st->verify_calls[st->verify_call_count++];
-         snprintf(vc->id, sizeof vc->id, "%s", block->tool_id ? block->tool_id : "");
-         snprintf(vc->cmd, sizeof vc->cmd, "%s", cmd);
+         vc->id = block->tool_id ? block->tool_id : "";
+         vc->cmd = cmd;
          vc->msg_idx = msg_idx;
       }
       st->last_verify_idx = msg_idx;
-      snprintf(st->last_verify_cmd, sizeof st->last_verify_cmd, "%s", cmd);
+      st->last_verify_cmd = cmd;
    }
 }
 
@@ -812,7 +767,7 @@ static void record_tool_result_block(gw_ir_state_t *st, const aimee_block_t *blo
          char txt[2048];
          extract_tool_result_text(block->tool_result, txt, sizeof txt);
          st->last_verify_idx = st->verify_calls[i].msg_idx;
-         snprintf(st->last_verify_cmd, sizeof st->last_verify_cmd, "%s", st->verify_calls[i].cmd);
+         st->last_verify_cmd = st->verify_calls[i].cmd;
          st->last_verify_failed = result_indicates_failure(txt, block->tool_is_error);
          return;
       }
@@ -918,12 +873,10 @@ static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st
          const aimee_block_t *b = &m->blocks[j];
          if (b->type == AIMEE_BLK_TOOL_USE && m->role && strcmp(m->role, "assistant") == 0)
          {
-            if (block_is_edit(b))
-               st->has_edit_any = 1;
             if (block_is_completion(b))
             {
                st->completion_calls_any++;
-               snprintf(st->last_completion_id, sizeof st->last_completion_id, "%s", b->tool_id);
+               st->last_completion_id = b->tool_id;
                if (after_user)
                {
                   st->completion_calls_since_user++;
@@ -931,13 +884,16 @@ static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st
                }
                continue;
             }
+            int is_edit = block_is_edit(b);
+            if (is_edit)
+               st->has_edit_any = 1;
             if (!after_user)
                continue;
             if (st->completion_calls_since_user > 0)
                st->real_tool_calls_since_last_completion++;
             if (name_is_todo(b->tool_name))
                record_todo_block(st, b);
-            if (block_is_edit(b))
+            if (is_edit)
                record_edit_block(st, b, i);
             if (name_is_shell(b->tool_name))
                record_shell_block(st, b, i);
@@ -977,7 +933,7 @@ static void build_transcript_summary(const gw_ir_state_t *st, char *out, size_t 
    {
       append_str(out, out_sz, &pos, "Edited files: (none observed)\n");
    }
-   if (st->last_verify_cmd[0])
+   if (st->last_verify_cmd && st->last_verify_cmd[0])
    {
       append_str(out, out_sz, &pos, "Last build/test command: ");
       append_str(out, out_sz, &pos, st->last_verify_cmd);
@@ -1033,6 +989,34 @@ static char *append_policy(const char *base, const char *policy)
    return merged;
 }
 
+static int request_has_completion_call(const aimee_request_t *request)
+{
+   if (!request)
+      return 0;
+   for (int i = 0; i < request->n_messages; i++)
+   {
+      const aimee_message_t *m = &request->messages[i];
+      if (!m->role || strcmp(m->role, "assistant") != 0)
+         continue;
+      for (int j = 0; j < m->n_blocks; j++)
+         if (m->blocks[j].type == AIMEE_BLK_TOOL_USE && block_is_completion(&m->blocks[j]))
+            return 1;
+   }
+   return 0;
+}
+
+static int state_is_armed(const gw_ir_state_t *st, int max_cont)
+{
+   if (st->completion_calls_since_user >= max_cont)
+      return 0;
+   /* No-progress circuit breaker: if a completion nudge already ran and the
+    * model emitted zero real tool calls afterwards, stop intervening. */
+   if (st->completion_calls_since_user >= 1 && st->real_tool_calls_since_last_completion == 0)
+      return 0;
+   return st->has_edit_any || st->open_todo_count > 0 || st->last_verify_failed ||
+          st->user_prompt_actionable;
+}
+
 int gw_ir_response_completion_armed(const aimee_request_t *request)
 {
    const char *name = NULL, *key = NULL;
@@ -1042,16 +1026,7 @@ int gw_ir_response_completion_armed(const aimee_request_t *request)
 
    gw_ir_state_t st;
    analyze_ir_request(request, &st);
-
-   if (st.completion_calls_since_user >= max_cont)
-      return 0;
-   /* No-progress circuit breaker: if a completion nudge already ran and the
-    * model emitted zero real tool calls afterwards, stop intervening. */
-   if (st.completion_calls_since_user >= 1 && st.real_tool_calls_since_last_completion == 0)
-      return 0;
-
-   return st.has_edit_any || st.open_todo_count > 0 || st.last_verify_failed ||
-          st.user_prompt_actionable;
+   return state_is_armed(&st, max_cont);
 }
 
 char *gw_ir_request_tool_system_prompt(const aimee_request_t *request, const char *base)
@@ -1062,9 +1037,13 @@ char *gw_ir_request_tool_system_prompt(const aimee_request_t *request, const cha
 
 char *gw_ir_request_completion_system_prompt(const aimee_request_t *request, const char *base)
 {
+   /* Fast exit on normal turns without a prior completion-gate marker. */
+   if (!request_has_completion_call(request))
+      return NULL;
+
    gw_ir_state_t st;
    analyze_ir_request(request, &st);
-   if (st.completion_calls_any == 0 || !st.last_completion_id[0])
+   if (st.completion_calls_any == 0 || !st.last_completion_id || !st.last_completion_id[0])
       return NULL;
 
    char policy[3072];
@@ -1088,7 +1067,7 @@ char *gw_ir_request_completion_system_prompt(const aimee_request_t *request, con
                  "completed, and verify your changes before responding. Do not stop early or "
                  "defer remaining work to the user.</aimee-completion-policy>");
    }
-   else if (strncmp(tag, "test_", 5) == 0 && st.last_verify_cmd[0])
+   else if (strncmp(tag, "test_", 5) == 0 && st.last_verify_cmd && st.last_verify_cmd[0])
    {
       append_str(policy, sizeof policy, &ppos,
                  "<aimee-completion-policy>Your preceding response attempted to stop after a "
@@ -1157,9 +1136,14 @@ char *gw_ir_request_completion_system_prompt(const aimee_request_t *request, con
 int gw_ir_response_run_completion(aimee_response_t *response, const aimee_request_t *request)
 {
    const char *name = NULL, *key = NULL;
-   if (!response || aimee_ir_response_complete_text_valid(response) ||
-       response->n_content >= AIMEE_IR_MAX_BLOCKS || !gw_ir_response_completion_armed(request) ||
-       !ir_shell_tool(request, &name, &key))
+   int max_cont = completion_max_continuations();
+   if (!response || max_cont <= 0 || aimee_ir_response_complete_text_valid(response) ||
+       response->n_content >= AIMEE_IR_MAX_BLOCKS || !ir_shell_tool(request, &name, &key))
+      return 0;
+
+   gw_ir_state_t st;
+   analyze_ir_request(request, &st);
+   if (!state_is_armed(&st, max_cont))
       return 0;
 
    char *text = aimee_ir_response_text_alloc(response);
@@ -1170,9 +1154,6 @@ int gw_ir_response_run_completion(aimee_response_t *response, const aimee_reques
       free(text);
       return 0;
    }
-
-   gw_ir_state_t st;
-   analyze_ir_request(request, &st);
 
    const char *reason_tag = NULL;
    char judge_gaps[GW_JUDGE_GAPS_LEN] = "";
@@ -1198,7 +1179,7 @@ int gw_ir_response_run_completion(aimee_response_t *response, const aimee_reques
       reason_tag = "punt";
    /* 7. Independent server-side completion judge (at most once per user request) */
    else if (st.user_prompt_actionable && st.completion_calls_since_user == 0 &&
-            completion_judge_enabled())
+            env_flag_enabled("AIMEE_COMPLETION_JUDGE"))
    {
       judge_lock();
       gw_completion_judge_fn fn = g_judge_fn;
