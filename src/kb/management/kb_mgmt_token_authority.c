@@ -1,5 +1,6 @@
 #include <aimee/core/codec/base64.h>
 #include "kb_mgmt_token_authority.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
@@ -38,12 +39,7 @@ static int fixed_text(const char *s, size_t cap, size_t min, size_t max, int tok
 
 static int exact_hex(const char *s, size_t cap, size_t n)
 {
-   if (!fixed_text(s, cap, n, n, 0))
-      return 0;
-   for (size_t i = 0; i < n; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return fixed_text(s, cap, n, n, 0) && aimee_hex_is_lower_exact(s, n);
 }
 
 static int digest(const void *p, size_t n, uint8_t out[32])

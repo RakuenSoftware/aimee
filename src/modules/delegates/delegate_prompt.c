@@ -917,13 +917,26 @@ static int review_snippet_matches_file(const char *repo_root, const char *path, 
    if (snippet_count < 2)
       return 1;
 
-   char full[MAX_PATH_LEN * 2];
-   snprintf(full, sizeof(full), "%s/%s", repo_root, path);
+   size_t full_cap = strlen(repo_root) + strlen(path) + 2;
+   char *full = malloc(full_cap);
+   if (!full)
+      return 1;
+   snprintf(full, full_cap, "%s/%s", repo_root, path);
    FILE *f = fopen(full, "r");
+   free(full);
    if (!f)
       return 1;
 
-   char window[160][256];
+   enum
+   {
+      WINDOW_CAP = 160
+   };
+   char(*window)[256] = calloc(WINDOW_CAP, sizeof(*window));
+   if (!window)
+   {
+      fclose(f);
+      return 1;
+   }
    int count = 0;
    int lineno = 0;
    int start = line > 30 ? line - 30 : 1;
@@ -938,12 +951,13 @@ static int review_snippet_matches_file(const char *repo_root, const char *path, 
          break;
       char norm[256];
       review_norm_line(raw, norm, sizeof(norm));
-      if (norm[0] && count < (int)(sizeof(window) / sizeof(window[0])))
+      if (norm[0] && count < WINDOW_CAP)
          snprintf(window[count++], sizeof(window[count]), "%s", norm);
    }
    fclose(f);
 
    int pos = 0;
+   int matched = 1;
    for (int i = 0; i < snippet_count; i++)
    {
       int found = 0;
@@ -957,9 +971,13 @@ static int review_snippet_matches_file(const char *repo_root, const char *path, 
          }
       }
       if (!found)
-         return 0;
+      {
+         matched = 0;
+         break;
+      }
    }
-   return 1;
+   free(window);
+   return matched;
 }
 
 int delegate_check_review_evidence_drift(const char *response, const char *repo_root, char *errbuf,
@@ -968,6 +986,11 @@ int delegate_check_review_evidence_drift(const char *response, const char *repo_
    if (!response || !repo_root || !repo_root[0])
       return -1;
 
+   enum
+   {
+      SNIPPET_CAP = 64
+   };
+   char(*snippet)[256] = NULL;
    const char *p = response;
    while ((p = strstr(p, "Location:")) != NULL)
    {
@@ -993,8 +1016,14 @@ int delegate_check_review_evidence_drift(const char *response, const char *repo_
 
          if (!review_fence_is_not_quotation(p, fence))
          {
-            char snippet[64][256];
-            int snippet_count = review_extract_snippet_lines(code_start, code_end, snippet, 64);
+            if (!snippet)
+            {
+               snippet = calloc(SNIPPET_CAP, sizeof(*snippet));
+               if (!snippet)
+                  return 0;
+            }
+            int snippet_count =
+                review_extract_snippet_lines(code_start, code_end, snippet, SNIPPET_CAP);
             if (!review_snippet_matches_file(repo_root, path, line, snippet, snippet_count))
             {
                if (errbuf && errbuf_size > 0)
@@ -1002,6 +1031,7 @@ int delegate_check_review_evidence_drift(const char *response, const char *repo_
                            "delegate evidence drift: cited snippet for %s:%d does not match the "
                            "current checkout near that line",
                            path, line);
+               free(snippet);
                return 1;
             }
          }
@@ -1009,6 +1039,7 @@ int delegate_check_review_evidence_drift(const char *response, const char *repo_
       }
       p = next_loc ? next_loc : p + 9;
    }
+   free(snippet);
    return 0;
 }
 

@@ -2205,11 +2205,23 @@ int main(int argc, char **argv)
                  agent_name);
          return 1;
       }
-      char buf[65536];
-      size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+      enum
+      {
+         AUTH_BUF_CAP = 65536
+      };
+      char *buf = malloc(AUTH_BUF_CAP);
+      if (!buf)
+      {
+         fclose(fp);
+         fprintf(stderr, "out of memory reading %s\n", auth_path);
+         return 1;
+      }
+      size_t n = fread(buf, 1, AUTH_BUF_CAP - 1, fp);
       fclose(fp);
       buf[n] = '\0';
       cJSON *root = cJSON_Parse(buf);
+      aimee_secure_zero(buf, AUTH_BUF_CAP);
+      free(buf);
       if (!root)
       {
          fprintf(stderr, "failed to parse %s\n", auth_path);

@@ -14,6 +14,7 @@
 #include "db1_client/guardrail_events.h"
 #include "modules/kb/c/bandit.h"
 #include "headers/log.h"
+#include "mono_time.h"
 #include "platform_process.h"
 #include <cJSON.h>
 #include <stdio.h>
@@ -27,9 +28,7 @@ static long long gsem_backoff_until_ms = 0; /* monotonic deadline; 0 = not in ba
 
 static long long gsem_mono_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long long)ts.tv_sec * 1000LL + (long long)ts.tv_nsec / 1000000LL;
+   return (long long)aimee_monotonic_ms();
 }
 
 int gsem_sidecar_in_backoff(void)

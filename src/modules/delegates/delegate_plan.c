@@ -531,6 +531,15 @@ static void add_verify_for_files(cJSON *packet, const str_list_t *files)
    }
 }
 
+static void add_verify_for_file(cJSON *packet, const char *path)
+{
+   cJSON *arr = cJSON_AddArrayToObject(packet, "verify_commands");
+   cJSON_AddItemToArray(arr, cJSON_CreateString("make -C src lint"));
+   char test_src[1280], bin[288];
+   if (path && plan_test_artifacts(path, test_src, sizeof(test_src), bin, sizeof(bin)))
+      verify_add_test_bin(arr, bin);
+}
+
 static void add_packet(cJSON *packets, const char *source_path, const char *path,
                        const str_list_t *criteria, int index)
 {
@@ -564,10 +573,7 @@ static void add_packet(cJSON *packets, const char *source_path, const char *path
 
    cJSON_AddArrayToObject(packet, "symbols");
    json_add_str_list(packet, "acceptance_criteria", criteria);
-   str_list_t owned_one = {0};
-   snprintf(owned_one.items[0], sizeof(owned_one.items[0]), "%s", path);
-   owned_one.count = 1;
-   add_verify_for_files(packet, &owned_one);
+   add_verify_for_file(packet, path);
 
    cJSON *non_goals = cJSON_AddArrayToObject(packet, "non_goals");
    cJSON_AddItemToArray(non_goals,
@@ -667,17 +673,28 @@ cJSON *delegate_plan_build_from_text(const char *source_path, const char *propos
       return NULL;
    }
 
-   str_list_t criteria = {0};
-   str_list_t owned = {0};
-   str_list_t missing_owned = {0};
-   str_list_t new_owned = {0};
-   str_list_t launchable_owned = {0};
+   typedef struct
+   {
+      str_list_t criteria;
+      str_list_t owned;
+      str_list_t missing_owned;
+      str_list_t new_owned;
+      str_list_t launchable_owned;
+   } plan_lists_t;
+
+   plan_lists_t *lists = calloc(1, sizeof(*lists));
+   if (!lists)
+   {
+      set_err(errbuf, errbuf_len, "out of memory");
+      return NULL;
+   }
    char title[256];
    extract_title(proposal_text, title, sizeof(title));
-   extract_acceptance(proposal_text, &criteria);
-   extract_owned_paths(proposal_text, &owned);
-   classify_missing_owned_paths(proposal_text, &owned, &missing_owned, &new_owned);
-   build_launchable_owned_paths(&owned, &missing_owned, &launchable_owned);
+   extract_acceptance(proposal_text, &lists->criteria);
+   extract_owned_paths(proposal_text, &lists->owned);
+   classify_missing_owned_paths(proposal_text, &lists->owned, &lists->missing_owned,
+                                &lists->new_owned);
+   build_launchable_owned_paths(&lists->owned, &lists->missing_owned, &lists->launchable_owned);
 
    cJSON *plan = cJSON_CreateObject();
    cJSON_AddStringToObject(plan, "schema", "delegate_plan_v1");
@@ -685,30 +702,33 @@ cJSON *delegate_plan_build_from_text(const char *source_path, const char *propos
    cJSON_AddStringToObject(plan, "title", title);
 
    cJSON *packets = cJSON_AddArrayToObject(plan, "packets");
-   for (int i = 0; i < launchable_owned.count; i++)
-      add_packet(packets, source_path ? source_path : "", launchable_owned.items[i], &criteria, i);
+   for (int i = 0; i < lists->launchable_owned.count; i++)
+      add_packet(packets, source_path ? source_path : "", lists->launchable_owned.items[i],
+                 &lists->criteria, i);
 
-   int reviewer_included = launchable_owned.count == 0 || launchable_owned.count >= 2 ||
-                           missing_owned.count > 0 || strlen(proposal_text) > 2000;
+   int reviewer_included = lists->launchable_owned.count == 0 ||
+                           lists->launchable_owned.count >= 2 || lists->missing_owned.count > 0 ||
+                           strlen(proposal_text) > 2000;
    if (reviewer_included)
-      add_reviewer_packet(packets, source_path ? source_path : "", &owned, &criteria);
+      add_reviewer_packet(packets, source_path ? source_path : "", &lists->owned, &lists->criteria);
 
-   int conflicts = add_conflicts(plan, &launchable_owned);
-   json_add_str_list(plan, "missing_owned_files", &missing_owned);
-   json_add_str_list(plan, "new_owned_files", &new_owned);
+   int conflicts = add_conflicts(plan, &lists->launchable_owned);
+   json_add_str_list(plan, "missing_owned_files", &lists->missing_owned);
+   json_add_str_list(plan, "new_owned_files", &lists->new_owned);
    cJSON_AddNumberToObject(plan, "packet_count", cJSON_GetArraySize(packets));
-   cJSON_AddNumberToObject(plan, "implementation_packet_count", launchable_owned.count);
-   cJSON_AddNumberToObject(plan, "parallel_safe_count", launchable_owned.count - conflicts);
+   cJSON_AddNumberToObject(plan, "implementation_packet_count", lists->launchable_owned.count);
+   cJSON_AddNumberToObject(plan, "parallel_safe_count", lists->launchable_owned.count - conflicts);
    cJSON_AddNumberToObject(plan, "needs_sequencing_count", conflicts);
    cJSON_AddBoolToObject(plan, "reviewer_packet_included", reviewer_included);
-   cJSON_AddBoolToObject(plan, "manual_only", launchable_owned.count == 0);
-   cJSON_AddBoolToObject(plan, "requires_supervisor_review", missing_owned.count > 0);
-   if (launchable_owned.count == 0)
+   cJSON_AddBoolToObject(plan, "manual_only", lists->launchable_owned.count == 0);
+   cJSON_AddBoolToObject(plan, "requires_supervisor_review", lists->missing_owned.count > 0);
+   if (lists->launchable_owned.count == 0)
       cJSON_AddStringToObject(plan, "no_implementation_reason",
                               "No concrete owned files were detected; template and glob path "
                               "specifications and unmarked missing files are ignored by the "
                               "planner.");
 
+   free(lists);
    return plan;
 }
 
