@@ -1032,8 +1032,8 @@ static void parse_response(const char *body, const agent_t *agent,
       out->usage_unobserved = 1;
       snprintf(out->error, sizeof out->error, "%s",
                rc == AGENT_IR_INPUT_ADMISSION_FAILED ? "module tool input admission refused"
-               : rc == AGENT_IR_CAPTURE_FAILED ? "canonical response persistence failed"
-                                               : "provider response could not be admitted as IR");
+               : rc == AGENT_IR_CAPTURE_FAILED       ? "canonical response persistence failed"
+                                                     : "provider response could not be admitted as IR");
       if (rc == AGENT_IR_CAPTURE_FAILED || aimee_ir_session_capture_failed())
          snprintf(out->stop_reason, sizeof out->stop_reason, "capture_failed");
       return;

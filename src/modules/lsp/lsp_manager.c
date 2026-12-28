@@ -732,27 +732,19 @@ void lsp_manager_init(void)
 
 void lsp_manager_shutdown_all(void)
 {
-   lsp_server_t *detached[LSP_MAX_SERVERS];
-   int ndetached = 0;
-
    pthread_mutex_lock(&g_lock);
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
       lsp_server_t *srv = &g_servers[i];
       if (!srv->active)
          continue;
-      srv->active = 0;
-      detached[ndetached++] = srv;
-   }
-   pthread_mutex_unlock(&g_lock);
 
-   /* Phase 1: send shutdown + exit and close pipes for all servers in parallel. */
-   int any_pid = 0;
-   for (int i = 0; i < ndetached; i++)
-   {
-      lsp_server_t *srv = detached[i];
+      srv->active = 0;
+
+      /* Send shutdown request then exit notification */
       if (srv->stdin_fd >= 0)
       {
+         /* shutdown */
          cJSON *p = cJSON_CreateObject();
          char *json = build_request(srv->next_id++, "shutdown", p);
          if (json)
@@ -760,6 +752,7 @@ void lsp_manager_shutdown_all(void)
             lsp_frame_write(srv->stdin_fd, json);
             free(json);
          }
+         /* exit notification */
          json = build_notification("exit", NULL);
          if (json)
          {
@@ -769,28 +762,18 @@ void lsp_manager_shutdown_all(void)
          close(srv->stdin_fd);
          srv->stdin_fd = -1;
       }
+
       if (srv->stdout_fd >= 0)
       {
          close(srv->stdout_fd);
          srv->stdout_fd = -1;
       }
-      if (srv->pid > 0)
-         any_pid = 1;
-   }
 
-   /* Phase 2: single shared 500ms grace window instead of N*500ms serialized under g_lock. */
-   if (any_pid)
-   {
-      struct timespec ts = {0, 500 * 1000 * 1000};
-      nanosleep(&ts, NULL);
-   }
-
-   /* Phase 3: reap/SIGTERM children, join reader threads, and free resources. */
-   for (int i = 0; i < ndetached; i++)
-   {
-      lsp_server_t *srv = detached[i];
       if (srv->pid > 0)
       {
+         /* Give the server 500ms to exit cleanly before SIGTERM */
+         struct timespec ts = {0, 500 * 1000 * 1000};
+         nanosleep(&ts, NULL);
          int status;
          if (waitpid(srv->pid, &status, WNOHANG) == 0)
          {
@@ -817,6 +800,7 @@ void lsp_manager_shutdown_all(void)
       pthread_mutex_destroy(&srv->io_lock);
       pthread_mutex_destroy(&srv->diag_lock);
    }
+   pthread_mutex_unlock(&g_lock);
 }
 
 int lsp_manager_diagnostics(const char *workspace, const char *file, lsp_diag_t *out, int max)

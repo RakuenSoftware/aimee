@@ -2430,7 +2430,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "0020036807f55f80ef73f60e25908a5e38429ed2ea69f79b0234d4927f6f3730",
+      "sha256": "00201cd292f944636836898e3ed41eb646eed12672666e3bfd64057199ab8262",
       "boundary_review": "Routes provider-cli agents through agent_execute_with_tools_for_role/agent_execute_request_with_tools even when use_tools is 0, and allows gemini cli_kind in agent_run_native_request_for_role. Provider dispatch guard only: no memory policy, recall, fallback, or new memory symbol is introduced.",
       "source_revisions": [
         {
@@ -2478,7 +2478,7 @@
         "kb_client_memory_scope_context_clear",
         "kb_client_memory_scope_context_set"
       ],
-      "sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
+      "sha256": "60c1ff7482e1b573e38e57769db4a95b59c51bdcb17004e0ae64caff9c56b93e",
       "boundary_review": "Raise receipt plan transport deadline from 500ms to 2500ms in ingress_remaining_ms() and ingress_receipt_plan() so provider-receipt-plan does not time out under concurrent recall load; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
@@ -2697,7 +2697,7 @@
         "kb_client_memory_scope_context_clear",
         "server_module_memory_data"
       ],
-      "sha256": "4c1576ee54e226857ffdb010289a415dcc6886b7dab7b8ca58ad496b1f555077",
+      "sha256": "db5099f77aca64dd1534235ffbfdf96f11f72cceaf4af1ec5f3cc80e191c3809",
       "boundary_review": "2026-12-25: removed client worktree provisioning and worktree_cwd from handle_launch_run() (launch.run RPC) and removed unused hooks_ensure_cwd_worktree extern. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
       "source_revisions": [
         {
@@ -3942,7 +3942,7 @@
       "symbols": [
         "AIMEE_MEMORY_EVENT_COMMAND"
       ],
-      "sha256": "07fb063fa8186086a702d8958638ba0de22546d8c30323483197433be1c3b86b",
+      "sha256": "d1bbe9db1a84f875f22e2d5f397af48fc5bcf62439e5609dfac370c7e2515059",
       "reason": "Host Vault intake converts freeform ordinary memory command data before its first bus frame. Native memory admission, source/projection proofs, scope authority and response ownership remain with the selected Native owner; signed internal source operations are excluded. The screen DTO reports host redaction when the selected owner permits only the already protected text; it grants no custody capability. Native memory-query arguments are protected before the selected owner constructs their source-bearing result and receipt; signed downstream projection/source operations remain excluded.",
       "evidence": [
         "src/tests/test_vault_content_privacy.c"
