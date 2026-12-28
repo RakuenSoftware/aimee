@@ -495,6 +495,16 @@ static int response_is_premature_punt(const char *text, int allow_zero_edit_plan
                                             "to finish this, you",
                                             "to complete this, you",
                                             "please run the tests to verify",
+                                            "would you like me to continue",
+                                            "would you like me to proceed",
+                                            "want me to continue",
+                                            "want me to proceed",
+                                            "shall i continue",
+                                            "shall i proceed",
+                                            "let me know if you want me to",
+                                            "let me know if you'd like me to",
+                                            "if you'd like me to continue",
+                                            "if you want me to continue",
                                             NULL};
    if (text_has_any_ci(text, user_punts))
       return 1;

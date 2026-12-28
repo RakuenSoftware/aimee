@@ -323,6 +323,16 @@ static int line_has_user_punt(const char *start, const char *end)
                                        "to finish this, you",
                                        "to complete this, you",
                                        "please run the tests to verify",
+                                       "would you like me to continue",
+                                       "would you like me to proceed",
+                                       "want me to continue",
+                                       "want me to proceed",
+                                       "shall i continue",
+                                       "shall i proceed",
+                                       "let me know if you want me to",
+                                       "let me know if you'd like me to",
+                                       "if you'd like me to continue",
+                                       "if you want me to continue",
                                        NULL};
    return line_contains_any_ci(start, end, punts);
 }

@@ -346,6 +346,12 @@ static void test_premature_punt_and_blocker_escape(void)
    out = response("I am blocked by permission denied on /etc/auth. Next, you can run chmod.");
    assert(gw_ir_response_run_completion(&out, &req) == 0);
    aimee_response_free(&out);
+
+   /* Permission-seeking continuation punt triggers punt gate */
+   out = response("I refactored part of auth.c. Would you like me to continue with the rest?");
+   assert(gw_ir_response_run_completion(&out, &req) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_punt_") != NULL);
+   aimee_response_free(&out);
    aimee_request_free(&req);
 
    /* Pure Q&A stays unarmed */

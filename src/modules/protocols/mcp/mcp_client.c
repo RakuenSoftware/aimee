@@ -818,13 +818,22 @@ static int session_roundtrip(mcp_client_session_t *s, const char *method, const 
    free(req);
 
    /* Ignore mismatched-id frames (e.g. async notifications). Cap iterations so
-    * a chatty server can't spin us forever. */
+    * a chatty server can't spin us forever. Heap-allocate the 64KB receive
+    * buffer to keep worker-thread stack frames small. */
+   const size_t buf_cap = 65536;
+   char *buf = malloc(buf_cap);
+   if (!buf)
+   {
+      if (err_buf && err_buf_len > 0)
+         snprintf(err_buf, err_buf_len, "out of memory");
+      return -1;
+   }
    for (int i = 0; i < 32; i++)
    {
-      char buf[65536];
-      int n = s->transport->vt->recv(s->transport, buf, sizeof(buf), timeout_ms);
+      int n = s->transport->vt->recv(s->transport, buf, buf_cap, timeout_ms);
       if (n <= 0)
       {
+         free(buf);
          if (err_buf && err_buf_len > 0)
             snprintf(err_buf, err_buf_len, n == 0 ? "transport timeout" : "transport recv failed");
          return -1;
@@ -840,7 +849,10 @@ static int session_roundtrip(mcp_client_session_t *s, const char *method, const 
          /* A parseable error response is terminal. An unparseable frame might
           * be a notification — keep reading. */
          if (strncmp(buf, "{", 1) == 0 && strstr(buf, "\"error\""))
+         {
+            free(buf);
             return -1;
+         }
          continue;
       }
       if (got_id != id)
@@ -848,10 +860,12 @@ static int session_roundtrip(mcp_client_session_t *s, const char *method, const 
          cJSON_Delete(root);
          continue;
       }
+      free(buf);
       *out_root = root;
       *out_result = result;
       return 0;
    }
+   free(buf);
    if (err_buf && err_buf_len > 0)
       snprintf(err_buf, err_buf_len, "response id mismatch");
    return -1;
