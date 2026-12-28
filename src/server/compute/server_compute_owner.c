@@ -46,7 +46,7 @@ void compute_ctx_capture_request_context(compute_ctx_t *cctx, const server_conn_
    cctx->attested_transport = snapshot->active ? owner->vault_transport : ATTEST_NONE;
    snprintf(cctx->vault_principal, sizeof cctx->vault_principal, "%s",
             snapshot->active && owner->vault_transport != ATTEST_NONE ? owner->vault_principal
-            : (conn && conn->vault_principal[0]) ? conn->vault_principal
+            : (conn && conn->vault_principal[0])                      ? conn->vault_principal
                                                  : agent_get_request_vault_principal());
 }
 
