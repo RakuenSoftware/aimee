@@ -221,6 +221,203 @@ static void test_incomplete_terminal_is_not_action_authority(void)
    }
 }
 
+static void test_open_todos_compel_continuation_then_clear(void)
+{
+   aimee_request_t policy = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Implement widget and run "
+       "unit tests\"}]},"
+       "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"t1\","
+       "\"name\":\"todowrite\",\"input\":{\"todos\":["
+       "{\"content\":\"Write widget.c\",\"status\":\"completed\"},"
+       "{\"content\":\"Run unit tests\",\"status\":\"in_progress\"}]}}]}]",
+       "bash", empty_schema);
+   aimee_response_t out = response("I finished writing widget.c.");
+   assert(gw_ir_response_completion_armed(&policy));
+   assert(gw_ir_response_run_completion(&out, &policy) == 1);
+   assert(out.n_content == 3 &&
+          strstr(out.content[2].tool_id, "call_aimee_completion_todos_") != NULL);
+
+   /* Feed intervention into next turn and verify exact open todo in policy */
+   aimee_message_t next = {
+       .role = strdup("assistant"), .blocks = out.content, .n_blocks = out.n_content};
+   policy.messages =
+       realloc(policy.messages, (size_t)(policy.n_messages + 1) * sizeof *policy.messages);
+   assert(policy.messages);
+   policy.messages[policy.n_messages++] = next;
+   out.content = NULL;
+   out.n_content = 0;
+
+   char *sys = gw_ir_request_completion_system_prompt(&policy, "base");
+   assert(sys && strstr(sys, "<aimee-completion-policy>") && strstr(sys, "Run unit tests"));
+   free(sys);
+   aimee_response_free(&out);
+   aimee_request_free(&policy);
+
+   /* Once todos are completed, stops cleanly */
+   aimee_request_t done = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Implement widget\"}]},"
+       "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"t2\","
+       "\"name\":\"todowrite\",\"input\":{\"todos\":["
+       "{\"content\":\"Write widget.c\",\"status\":\"completed\"}]}}]}]",
+       "bash", empty_schema);
+   out = response("All done.");
+   assert(gw_ir_response_run_completion(&out, &done) == 0);
+   aimee_response_free(&out);
+   aimee_request_free(&done);
+}
+
+static void test_failing_test_and_skipped_verification_compel_continuation(void)
+{
+   /* Failing build/test result -> test gate */
+   aimee_request_t failed =
+       request("[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Fix parser.c and run "
+               "tests\"}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"e1\","
+               "\"name\":\"Edit\",\"input\":{\"file_path\":\"src/parser.c\",\"new_string\":\"int "
+               "x=1;\"}}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"s1\","
+               "\"name\":\"Bash\",\"input\":{\"command\":\"make test\"}}]},"
+               "{\"role\":\"tool\",\"blocks\":[{\"type\":\"tool_result\",\"tool_id\":\"s1\","
+               "\"is_error\":true,\"content\":\"make: *** [test] Error 1\"}]}]",
+               "Bash", empty_schema);
+   aimee_response_t out = response("Updated parser.c.");
+   assert(gw_ir_response_run_completion(&out, &failed) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_test_") != NULL);
+   aimee_response_free(&out);
+   aimee_request_free(&failed);
+
+   /* Edited without post-edit test when user asked for tests -> verify gate */
+   aimee_request_t unverified =
+       request("[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Fix parser.c and run "
+               "tests\"}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"e1\","
+               "\"name\":\"Edit\",\"input\":{\"file_path\":\"src/parser.c\",\"new_string\":\"int "
+               "x=1;\"}}]}]",
+               "Bash", empty_schema);
+   out = response("Updated parser.c.");
+   assert(gw_ir_response_run_completion(&out, &unverified) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_verify_") != NULL);
+   aimee_response_free(&out);
+   aimee_request_free(&unverified);
+}
+
+static void test_stub_in_edit_blocks_until_cleaned(void)
+{
+   aimee_request_t stubbed =
+       request("[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Implement foo.c\"}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"w1\","
+               "\"name\":\"Write\",\"input\":{\"file_path\":\"src/foo.c\","
+               "\"content\":\"int foo(void) {\\n  // TODO: implement\\n  return 0;\\n}\"}}]}]",
+               "shell", empty_schema);
+   aimee_response_t out = response("Implemented src/foo.c.");
+   assert(gw_ir_response_run_completion(&out, &stubbed) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_stub_") != NULL);
+   aimee_response_free(&out);
+   aimee_request_free(&stubbed);
+
+   aimee_request_t cleaned =
+       request("[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Implement foo.c\"}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"w1\","
+               "\"name\":\"Write\",\"input\":{\"file_path\":\"src/foo.c\","
+               "\"content\":\"int foo(void) { // TODO: implement }\"}}]},"
+               "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"w2\","
+               "\"name\":\"Write\",\"input\":{\"file_path\":\"src/foo.c\","
+               "\"content\":\"int foo(void) { return 42; }\"}}]}]",
+               "shell", empty_schema);
+   out = response("Implemented src/foo.c cleanly.");
+   assert(gw_ir_response_run_completion(&out, &cleaned) == 0);
+   aimee_response_free(&out);
+   aimee_request_free(&cleaned);
+}
+
+static void test_premature_punt_and_blocker_escape(void)
+{
+   aimee_request_t req = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Refactor auth.c to use "
+       "tokens\"}]}]",
+       "bash", empty_schema);
+   assert(gw_ir_response_completion_armed(&req));
+   aimee_response_t out = response("I inspected auth.c.\nNext, I'll update auth.c and run tests.");
+   assert(gw_ir_response_run_completion(&out, &req) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_punt_") != NULL);
+   aimee_response_free(&out);
+
+   /* Explicit blocker must not be forced past */
+   out = response("I am blocked by permission denied on /etc/auth. Next, you can run chmod.");
+   assert(gw_ir_response_run_completion(&out, &req) == 0);
+   aimee_response_free(&out);
+   aimee_request_free(&req);
+
+   /* Pure Q&A stays unarmed */
+   aimee_request_t qa = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"What does auth.c do?\"}]}]",
+       "bash", empty_schema);
+   assert(!gw_ir_response_completion_armed(&qa));
+   aimee_request_free(&qa);
+}
+
+static int fake_gw_judge(const char *goal, const char *summary, const char *asst, char *gaps,
+                         size_t gaps_sz, void *ud)
+{
+   (void)goal;
+   (void)summary;
+   (void)asst;
+   int *should_pass = (int *)ud;
+   if (*should_pass)
+      return 0;
+   snprintf(gaps, gaps_sz, "Requested CLI flag --timeout was never added");
+   return 1;
+}
+
+static void test_independent_judge_and_progress_unlocks_next_nudge(void)
+{
+   aimee_request_t req = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Implement retry logic with "
+       "--timeout flag\"}]},"
+       "{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"e1\","
+       "\"name\":\"Edit\",\"input\":{\"file_path\":\"retry.c\",\"new_string\":\"int x=1;\"}}]}]",
+       "bash", empty_schema);
+
+   int should_pass = 0;
+   gw_completion_set_judge(fake_gw_judge, &should_pass);
+   aimee_response_t out = response("All done!");
+   assert(gw_ir_response_run_completion(&out, &req) == 1);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_judge_") != NULL);
+
+   aimee_message_t next = {
+       .role = strdup("assistant"), .blocks = out.content, .n_blocks = out.n_content};
+   req.messages = realloc(req.messages, (size_t)(req.n_messages + 1) * sizeof *req.messages);
+   assert(req.messages);
+   req.messages[req.n_messages++] = next;
+   out.content = NULL;
+   out.n_content = 0;
+
+   char *sys = gw_ir_request_completion_system_prompt(&req, "base");
+   assert(sys && strstr(sys, "--timeout was never added"));
+   free(sys);
+
+   /* Zero real tool calls after marker -> no-progress breaker disarms */
+   assert(!gw_ir_response_completion_armed(&req));
+
+   /* Real tool progress after marker -> re-arms up to bounded cap */
+   aimee_request_t step = request(
+       "[{\"role\":\"assistant\",\"blocks\":[{\"type\":\"tool_use\",\"tool_id\":\"e2\","
+       "\"name\":\"Edit\",\"input\":{\"file_path\":\"retry.c\",\"new_string\":\"int x=2;\"}}]}]",
+       NULL, NULL);
+   req.messages = realloc(req.messages, (size_t)(req.n_messages + 1) * sizeof *req.messages);
+   assert(req.messages);
+   req.messages[req.n_messages++] = step.messages[0];
+   step.n_messages = 0;
+   free(step.messages);
+   step.messages = NULL;
+   assert(gw_ir_response_completion_armed(&req));
+
+   gw_completion_set_judge(NULL, NULL);
+   aimee_response_free(&out);
+   aimee_request_free(&req);
+   aimee_request_free(&step);
+}
+
 int main(void)
 {
    test_incomplete_terminal_is_not_action_authority();
@@ -228,6 +425,11 @@ int main(void)
    test_intervention_retains_reasoning_and_bounds_retry();
    test_no_unrelated_or_evidence_intervention();
    test_shell_edit_and_instruction_surface();
+   test_open_todos_compel_continuation_then_clear();
+   test_failing_test_and_skipped_verification_compel_continuation();
+   test_stub_in_edit_blocks_until_cleaned();
+   test_premature_punt_and_blocker_escape();
+   test_independent_judge_and_progress_unlocks_next_nudge();
    puts("response completion stage: ok");
    return 0;
 }

@@ -2272,6 +2272,7 @@ int server_init(server_ctx_t *ctx, const char *socket_path)
     * A rule whose alternative is missing is breakage, so the alternative is wired
     * first and the rule hangs off it. */
    agent_tools_set_shell_git_gate(server_shell_git_blocked);
+   server_install_gw_completion_judge();
    /* Say at boot whether the rule can actually bite. Two guards shipped today read
     * correctly and were inert on the deployed box; neither said so. */
    server_shell_git_gate_log_posture();

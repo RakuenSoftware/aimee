@@ -101,6 +101,12 @@ int liveness_is_degenerate_response(const char *content);
  * only treat this as fatal when the delegate recorded zero tool calls. */
 int liveness_is_unexecuted_tool_plan_response(const char *content);
 
+/* Returns 1 if content looks like a premature stop / mid-task punt: either an
+ * unexecuted tool plan, a trailing immediate-next-step promise ("I'll now edit
+ * ...", "Next, let me run ..."), or an explicit deferral handing remaining
+ * implementation/verification back to the user without declaring a blocker. */
+int liveness_is_premature_stop_response(const char *content);
+
 /* Identity of a tool call for repeat detection: its name and arguments, minus
  * "max_results". A model stuck on clipped output asks for the same search again
  * with a different limit, and that is still the same call. args is compact JSON. */

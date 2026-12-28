@@ -407,6 +407,25 @@ static void test_tool_signature_ignores_result_limit(void)
    printf("  PASS: a changed result limit is the same call\n");
 }
 
+static void test_premature_stop_detection(void)
+{
+   assert(liveness_is_premature_stop_response(NULL) == 0);
+   assert(liveness_is_premature_stop_response("") == 0);
+   assert(liveness_is_premature_stop_response(
+              "I updated src/foo.c and verified all 14 tests pass.") == 0);
+   assert(liveness_is_premature_stop_response(
+              "I am blocked by permission denied when running docker build. "
+              "You will need to finish granting access first.") == 0);
+   assert(liveness_is_premature_stop_response(
+              "I inspected src/foo.c and found the bug.\n"
+              "Next, I'll update src/foo.c and run the test suite.") == 1);
+   assert(liveness_is_premature_stop_response(
+              "I edited the config file. Next, you can run make test to verify.") == 1);
+   assert(liveness_is_premature_stop_response(
+              "I'll check the build output.\n```\nmake test\n```\n") == 1);
+   printf("  PASS: premature stop detection catches punts without false positives\n");
+}
+
 int main(void)
 {
    printf("test_delegate_liveness\n");
@@ -427,6 +446,7 @@ int main(void)
    test_degenerate_preserves_signal();
    test_unexecuted_tool_plan_detected();
    test_unexecuted_tool_plan_preserves_findings();
+   test_premature_stop_detection();
 
    test_circuit_breaker_below_threshold();
    test_circuit_breaker_at_threshold();
