@@ -1,6 +1,6 @@
 #include "server/server_mgmt_checkpoint_client.h"
 #include "db1_client/db1.h"
-#include "kb/kb_mgmt_client.h"
+#include "kb_client_management.h"
 #include "kb_mgmt_status.h"
 #include "server_mgmt_status.h"
 

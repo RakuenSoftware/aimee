@@ -1,7 +1,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include "../kb_mgmt_client.h"
+#include "kb_client_management.h"
 #include "kb_mgmt_endpoint.h"
 #include "kb_tls.h"
 #include <aimee/core/connection/control.h>

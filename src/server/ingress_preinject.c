@@ -1891,11 +1891,11 @@ char *ingress_preinject_build(const char *query, int request_disabled)
       int64_t ids[5];
       const char *snips[5];
       int n_ids = 0;
-      for (int i = 0;
-           i < cJSON_GetArraySize(retained_memories) && n_ids < (int)(sizeof(ids) / sizeof(ids[0]));
-           i++)
+      const cJSON *row = NULL;
+      cJSON_ArrayForEach(row, retained_memories)
       {
-         const cJSON *row = cJSON_GetArrayItem(retained_memories, i);
+         if (n_ids >= (int)(sizeof(ids) / sizeof(ids[0])))
+            break;
          const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "id"));
          const char *preview =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "preview"));
@@ -1925,16 +1925,16 @@ char *ingress_preinject_build(const char *query, int request_disabled)
        * Runs after the memory emit: when memory also surfaced it JOINS that event
        * (idempotent two-writer); on a code-only turn the merge is the first writer
        * and creates the event itself. */
-      if (cJSON_GetArraySize(retained_code) > 0)
+      if (retained_code && retained_code->child)
       {
          char refbuf[6][MAX_PATH_LEN + 160];
          const char *types[6], *refs[6], *versions[6];
          int cn = 0;
-         for (int j = 0;
-              j < cJSON_GetArraySize(retained_code) && cn < (int)(sizeof(types) / sizeof(types[0]));
-              j++)
+         const cJSON *index = NULL;
+         cJSON_ArrayForEach(index, retained_code)
          {
-            const cJSON *index = cJSON_GetArrayItem(retained_code, j);
+            if (cn >= (int)(sizeof(types) / sizeof(types[0])))
+               break;
             if (!cJSON_IsNumber(index) || index->valuedouble != index->valueint ||
                 index->valueint < 0 || index->valueint >= n)
                continue;

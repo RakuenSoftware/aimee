@@ -34,11 +34,10 @@ static void strip_cache_control(cJSON *arr)
 {
    if (!cJSON_IsArray(arr))
       return;
-   int n = cJSON_GetArraySize(arr);
-   for (int i = 0; i < n; i++)
+   cJSON *el = NULL;
+   cJSON_ArrayForEach(el, arr)
    {
-      cJSON *el = cJSON_GetArrayItem(arr, i);
-      if (el && cJSON_IsObject(el))
+      if (cJSON_IsObject(el))
          cJSON_DeleteItemFromObjectCaseSensitive(el, "cache_control");
    }
 }
@@ -48,13 +47,16 @@ static void mark_cache_prefix(cJSON *arr)
    /* This operates only on provider-generated translated structures. Native
     * Anthropic parity requests bypass this backend and retain client cache fields.
     * Cache decoration is backend policy and is never controlled by economizer mode. */
-   strip_cache_control(arr);
    if (!cJSON_IsArray(arr))
       return;
-   int n = cJSON_GetArraySize(arr);
-   if (n <= 0)
-      return;
-   cJSON *last = cJSON_GetArrayItem(arr, n - 1);
+   cJSON *last = NULL;
+   cJSON *el = NULL;
+   cJSON_ArrayForEach(el, arr)
+   {
+      if (cJSON_IsObject(el))
+         cJSON_DeleteItemFromObjectCaseSensitive(el, "cache_control");
+      last = el;
+   }
    if (last && cJSON_IsObject(last))
       add_cache_control(last, "ephemeral", NULL);
 }

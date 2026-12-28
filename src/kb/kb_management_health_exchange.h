@@ -6,7 +6,7 @@
 #include "kb_identity.h"
 #include "kb_mgmt_status.h"
 #include "modules/kb/c/server_registry.h"
-#include "kb_mgmt_client.h"
+#include "kb_client_management.h"
 
 #include <stddef.h>
 #include <stdint.h>

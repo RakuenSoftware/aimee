@@ -1022,15 +1022,17 @@ cJSON *handle_git_diff_summary(cJSON *args)
    cmd_len = (n >= 0 && (size_t)n < sizeof(cmd)) ? (size_t)n : sizeof(cmd) - 1;
 
    /* Append file filters */
-   if (jfiles && cJSON_IsArray(jfiles) && cJSON_GetArraySize(jfiles) > 0)
+   if (jfiles && cJSON_IsArray(jfiles) && jfiles->child)
    {
       n = snprintf(cmd + cmd_len, sizeof(cmd) - cmd_len, " --");
       if (n > 0 && cmd_len + (size_t)n < sizeof(cmd))
          cmd_len += (size_t)n;
-      int fcount = cJSON_GetArraySize(jfiles);
-      for (int i = 0; i < fcount && i < 20; i++)
+      int seen = 0;
+      cJSON *f = NULL;
+      cJSON_ArrayForEach(f, jfiles)
       {
-         cJSON *f = cJSON_GetArrayItem(jfiles, i);
+         if (seen++ >= 20)
+            break;
          if (cJSON_IsString(f))
          {
             char *esc = shell_quote(f->valuestring);

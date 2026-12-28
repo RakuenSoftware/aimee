@@ -69,11 +69,6 @@ static inline int platform_ipc_peer_cred(int fd, platform_peer_cred_t *out)
    out->gid = cred.gid;
    return 0;
 }
-
-static inline void platform_ipc_cleanup_stale(const char *path)
-{
-   ouro_ipc_cleanup_stale(path);
-}
 #else
 /* Create a listening IPC endpoint at |path|.
  * On POSIX: creates a Unix domain socket.
@@ -100,9 +95,6 @@ void platform_ipc_close(int fd);
 /* Extract peer credentials from a connected IPC socket.
  * Returns 0 on success, -1 on error or unsupported. */
 int platform_ipc_peer_cred(int fd, platform_peer_cred_t *out);
-
-/* Check if a socket file exists and remove it if stale. */
-void platform_ipc_cleanup_stale(const char *path);
 #endif
 
 #endif /* DEC_PLATFORM_IPC_H */

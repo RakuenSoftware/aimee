@@ -33,7 +33,6 @@
 #include "modules/workspace/workspace_turn.h"
 #include "cJSON.h"
 #include "token_tracker.h"
-#include "reasoning_cap.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>

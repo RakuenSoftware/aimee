@@ -517,23 +517,21 @@ static const struct fam_def MCP_FAMILIES[] = {
 
 static cJSON *family_detach_member(cJSON *tools, const char *name)
 {
-   int n = cJSON_GetArraySize(tools);
-   for (int i = 0; i < n; i++)
+   cJSON *t = NULL;
+   cJSON_ArrayForEach(t, tools)
    {
-      cJSON *t = cJSON_GetArrayItem(tools, i);
       cJSON *nm = cJSON_GetObjectItemCaseSensitive(t, "name");
       if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0)
-         return cJSON_DetachItemFromArray(tools, i);
+         return cJSON_DetachItemViaPointer(tools, t);
    }
    return NULL;
 }
 
 static cJSON *family_copy_member(cJSON *tools, const char *name)
 {
-   int n = cJSON_GetArraySize(tools);
-   for (int i = 0; i < n; i++)
+   cJSON *t = NULL;
+   cJSON_ArrayForEach(t, tools)
    {
-      cJSON *t = cJSON_GetArrayItem(tools, i);
       cJSON *nm = cJSON_GetObjectItemCaseSensitive(t, "name");
       if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0)
          return cJSON_Duplicate(t, 1);

@@ -263,10 +263,15 @@ int openai_ir_parse_tool(const cJSON *native, aimee_tool_t *tool, int nested)
       if (count && !tool->children)
          return -1;
       tool->n_children = count;
-      for (int i = 0; i < count; i++)
-         if (openai_ir_parse_tool(cJSON_GetArrayItem(children, i), &tool->children[i], 1) ||
+      int i = 0;
+      const cJSON *child = NULL;
+      cJSON_ArrayForEach(child, children)
+      {
+         if (openai_ir_parse_tool(child, &tool->children[i], 1) ||
              tool->children[i].kind != AIMEE_TOOL_FUNCTION)
             return -1;
+         i++;
+      }
    }
    else if (type && strcmp(type, "function"))
    {

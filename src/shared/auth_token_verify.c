@@ -1,5 +1,6 @@
 #include <aimee/core/codec/base64.h>
 #include <ouroboros/connection/jwt_rsa.h>
+#include "lib/hex_codec.h"
 #include "server/server_mgmt_token.h"
 
 #include "server_identity_token.h"
@@ -141,15 +142,7 @@ static int control_free(const char *s, size_t min, size_t max)
 
 static int lower_hex(const char *s, size_t exact, size_t max)
 {
-   if (!s)
-      return 0;
-   size_t n = strnlen(s, max + 1);
-   if ((exact && n != exact) || (!exact && (n == 0 || n > max)))
-      return 0;
-   for (size_t i = 0; i < n; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return exact ? aimee_hex_is_lower_exact(s, exact) : aimee_hex_is_lower_range(s, 1, max);
 }
 
 static int identity_component(const char *s, size_t n)

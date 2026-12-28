@@ -22,7 +22,7 @@
 #endif
 
 #ifdef WITH_TLS
-#include "aimee_tls.h"
+#include <aimee/core/connection/native_tls.h>
 #else
 /* No TLS in this build: the handle type still exists (always NULL) so the I/O
  * helpers below compile unchanged; https:// is refused in tcp_request. */

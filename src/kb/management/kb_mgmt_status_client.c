@@ -1,6 +1,6 @@
 #include "../kb_mgmt_status_client.h"
 
-#include "../kb_mgmt_client.h"
+#include "kb_client_management.h"
 #include "kb_mgmt_endpoint.h"
 #include "kb_tls.h"
 #include "mono_time.h"

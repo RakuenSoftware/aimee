@@ -125,7 +125,7 @@ public_header_scan '\\bkb_store_is_ephemeral\\b' \
   "KB_STORE public lifecycle header exposes backend-mode probe"
 path_scan '\\bkb_store_(open|close)_ephemeral_store\\b' \
   "legacy KB_STORE ephemeral-store lifecycle exposed outside KB_STORE" \
-  src/modules/agent_eval/agent_eval_memory_support.c src/modules/kb/c/kb_store.h src/modules/kb/c/lifecycle.h
+  src/modules/kb/c/kb_store.h src/modules/kb/c/lifecycle.h
 scan '\\b(KB_STORE_FORK_SPEC_SHIM|kb_store_shim_|kb_store_is_shim|kb_store_pg_url)\\b' \
   "KB_STORE shim lifecycle API outside src/modules/kb/c"
 public_header_scan '\\b(KB_STORE_FORK_SPEC_SHIM|kb_store_shim_|kb_store_is_shim|kb_store_pg_url|[Ss][Hh][Ii][Mm])\\b' \
@@ -139,7 +139,7 @@ path_scan 'legacy db handle|server-side db handle|legacy DB1 tables' \
   src/cmd_index.c src/tasks.c src/cmd_memory_core.c src/headers/memory.h
 path_scan 'server-side database handle|database handle|db handle|DB handle|DB handles|database handles|DB1 tool registry|Collaborative rules live in DB1|DB1'\''s rules table|Per-connection DB handles|shared DB handle' \
   "caller-owned DB handle vocabulary or wrong tier ownership comments" \
-  docs/BENCHMARKS.md src/README.md src/agent_coord.c src/modules/agent_eval/agent_eval.c \
+  docs/BENCHMARKS.md src/README.md \
   src/agent_tasks.c src/headers/agent_coord.h \
   src/headers/agent_tasks.h src/headers/aimee.h src/headers/commands.h \
   src/cli/cmd_hooks.c

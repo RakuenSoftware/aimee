@@ -507,28 +507,28 @@ char *tool_edit_file_anchored(const char *path, const char *snapshot_id, cJSON *
        !strstr(result, "\"status\":\"stale_anchor\""))
    {
       int max_span = 0;
-      int ne = cJSON_IsArray(edits) ? cJSON_GetArraySize(edits) : 0;
-      for (int i = 0; i < ne; i++)
-      {
-         cJSON *e = cJSON_GetArrayItem(edits, i);
-         cJSON *op = cJSON_GetObjectItem(e, "op");
-         if (!op || !cJSON_IsString(op) ||
-             (strcmp(op->valuestring, "replace_range") != 0 &&
-              strcmp(op->valuestring, "delete_range") != 0))
-            continue;
-         cJSON *from = cJSON_GetObjectItem(e, "from");
-         cJSON *to = cJSON_GetObjectItem(e, "to");
-         int fo = 0, to_ord = 0;
-         unsigned tag = 0;
-         if (from && cJSON_IsString(from) && to && cJSON_IsString(to) &&
-             anchor_parse(from->valuestring, &fo, &tag) == 0 &&
-             anchor_parse(to->valuestring, &to_ord, &tag) == 0)
+      cJSON *e = NULL;
+      if (cJSON_IsArray(edits))
+         cJSON_ArrayForEach(e, edits)
          {
-            int span = to_ord - fo + 1;
-            if (span > max_span)
-               max_span = span;
+            cJSON *op = cJSON_GetObjectItem(e, "op");
+            if (!op || !cJSON_IsString(op) ||
+                (strcmp(op->valuestring, "replace_range") != 0 &&
+                 strcmp(op->valuestring, "delete_range") != 0))
+               continue;
+            cJSON *from = cJSON_GetObjectItem(e, "from");
+            cJSON *to = cJSON_GetObjectItem(e, "to");
+            int fo = 0, to_ord = 0;
+            unsigned tag = 0;
+            if (from && cJSON_IsString(from) && to && cJSON_IsString(to) &&
+                anchor_parse(from->valuestring, &fo, &tag) == 0 &&
+                anchor_parse(to->valuestring, &to_ord, &tag) == 0)
+            {
+               int span = to_ord - fo + 1;
+               if (span > max_span)
+                  max_span = span;
+            }
          }
-      }
       if (max_span >= EDIT_LARGE_SPAN_LINES)
       {
          cJSON *rj = cJSON_Parse(result);

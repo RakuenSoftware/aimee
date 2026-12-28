@@ -26,7 +26,6 @@ The public headers live under `src/core/connection/include/aimee/core/connection
 - `native_tls.h` owns the common native client API, profile-aware certificate
   path resolution, client identity validation, and its platform backends:
   OpenSSL on Linux, Secure Transport on macOS, and Schannel on Windows.
-  `aimee_tls.h` is now only a source-compatibility include for this core API.
 
 The server-to-KB mTLS client, server-to-KB invalidation WebSocket, ordinary
 thin-client API client, POSIX thin-client HTTP path, and Windows thin-client

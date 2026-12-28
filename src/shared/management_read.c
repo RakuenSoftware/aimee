@@ -84,12 +84,7 @@ static int canonical_text(const char *s, size_t max)
 
 static int lower_hex(const char *s, size_t max)
 {
-   if (!canonical_text(s, max))
-      return 0;
-   for (const char *p = s; *p; ++p)
-      if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_range(s, 1, max);
 }
 
 static int put(transcript_t *t, const void *p, size_t n)

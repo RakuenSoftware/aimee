@@ -23,18 +23,7 @@
 
 static int read_hex_key(const char *hex, unsigned char key[32])
 {
-   if (!hex || strlen(hex) != 64)
-      return -1;
-   for (int i = 0; i < 32; ++i)
-   {
-      unsigned a = (unsigned char)hex[i * 2], b = (unsigned char)hex[i * 2 + 1];
-      a = a >= '0' && a <= '9' ? a - '0' : (a >= 'a' && a <= 'f' ? a - 'a' + 10 : 99);
-      b = b >= '0' && b <= '9' ? b - '0' : (b >= 'a' && b <= 'f' ? b - 'a' + 10 : 99);
-      if (a > 15 || b > 15)
-         return -1;
-      key[i] = (unsigned char)((a << 4) | b);
-   }
-   return 0;
+   return aimee_hex_decode_lower(hex, key, 32);
 }
 
 static int read_b64url(const unsigned char *in, size_t n, char *out, size_t cap)

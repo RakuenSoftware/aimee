@@ -17,7 +17,7 @@
 #include <aimee/core/connection/http1.h>
 #include <aimee/core/connection/socket.h>
 #ifdef WITH_TLS
-#include "aimee_tls.h" /* native-TLS /v1 transport for a tls: endpoint */
+#include <aimee/core/connection/native_tls.h> /* native-TLS /v1 transport for a tls: endpoint */
 #endif
 #include <signal.h>
 #include <stdio.h>

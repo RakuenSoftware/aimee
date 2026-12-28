@@ -532,18 +532,33 @@ static aimee_stop_reason_t finish_to_stop(const char *f)
    return AIMEE_STOP_UNKNOWN;
 }
 
-/* Append `len` bytes of `src` to the malloc'd string *dst. Returns 0 on success. */
-static int sappend(char **dst, const char *src, size_t len)
+typedef struct
+{
+   char *data;
+   size_t len;
+   size_t cap;
+} openai_strbuf_t;
+
+/* Append `len` bytes of `src` with power-of-two growth (avoids O(N^2) strlen+realloc). */
+static int sappend_buf(openai_strbuf_t *dst, const char *src, size_t len)
 {
    if (!src || len == 0)
       return 0;
-   size_t old = *dst ? strlen(*dst) : 0;
-   char *g = realloc(*dst, old + len + 1);
-   if (!g)
-      return -1;
-   memcpy(g + old, src, len);
-   g[old + len] = '\0';
-   *dst = g;
+   size_t needed = dst->len + len + 1;
+   if (needed > dst->cap)
+   {
+      size_t next_cap = dst->cap ? dst->cap : 128;
+      while (next_cap < needed)
+         next_cap = next_cap > SIZE_MAX / 2 ? needed : next_cap * 2;
+      char *g = realloc(dst->data, next_cap);
+      if (!g)
+         return -1;
+      dst->data = g;
+      dst->cap = next_cap;
+   }
+   memcpy(dst->data + dst->len, src, len);
+   dst->len += len;
+   dst->data[dst->len] = '\0';
    return 0;
 }
 
@@ -559,13 +574,14 @@ static aimee_block_t *ob_grow(aimee_response_t *out)
  * A plain string is all answer. In a content-parts array, text / output_text parts
  * are answer; thinking / reasoning parts (their nested text) are reasoning. Both
  * outputs are accumulated (caller frees). */
-static void openai_content_split(const cJSON *content, char **answer, char **reasoning)
+static void openai_content_split_buf(const cJSON *content, openai_strbuf_t *answer,
+                                     openai_strbuf_t *reasoning)
 {
    if (!content)
       return;
    if (cJSON_IsString(content))
    {
-      sappend(answer, content->valuestring, strlen(content->valuestring));
+      sappend_buf(answer, content->valuestring, strlen(content->valuestring));
       return;
    }
    if (!cJSON_IsArray(content))
@@ -575,7 +591,7 @@ static void openai_content_split(const cJSON *content, char **answer, char **rea
    {
       if (cJSON_IsString(part))
       {
-         sappend(answer, part->valuestring, strlen(part->valuestring));
+         sappend_buf(answer, part->valuestring, strlen(part->valuestring));
          continue;
       }
       const char *t = ostr(part, "type");
@@ -585,7 +601,7 @@ static void openai_content_split(const cJSON *content, char **answer, char **rea
       {
          const char *tx = ostr(part, "text");
          if (tx)
-            sappend(answer, tx, strlen(tx));
+            sappend_buf(answer, tx, strlen(tx));
       }
       else if (strcmp(t, "thinking") == 0 || strcmp(t, "reasoning") == 0)
       {
@@ -593,9 +609,18 @@ static void openai_content_split(const cJSON *content, char **answer, char **rea
          if (!th)
             th = cJSON_GetObjectItemCaseSensitive((cJSON *)part, "reasoning");
          /* nested value's text goes to reasoning */
-         openai_content_split(th, reasoning, reasoning);
+         openai_content_split_buf(th, reasoning, reasoning);
       }
    }
+}
+
+static void openai_content_split(const cJSON *content, char **answer, char **reasoning)
+{
+   openai_strbuf_t a = {0}, r = {0};
+   openai_content_split_buf(content, &a, (answer == reasoning) ? &a : &r);
+   *answer = a.data;
+   if (answer != reasoning)
+      *reasoning = r.data;
 }
 
 static int openai_response_text(aimee_response_t *out, const char *text, int group)
