@@ -19,7 +19,6 @@
 #include <aimee/delegates/delegate_role.h>
 #include "server_coord_dispatcher.h"
 #include "request_context.h"
-#include "delegate_ensemble.h"
 #include "log.h"
 #include "modules/workspace/workspace_turn.h"
 #include "cJSON.h"
