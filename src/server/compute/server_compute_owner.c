@@ -104,10 +104,11 @@ static void compute_terminal_outcome(const cJSON *resp, compute_terminal_outcome
    {
       const cJSON *turns = cJSON_GetObjectItemCaseSensitive(resp, "turns");
       const cJSON *tools = cJSON_GetObjectItemCaseSensitive(resp, "tool_calls");
+      unsigned verdict = media ? 0u : liveness_classify_response(out->display);
       int unexecuted = (!cJSON_IsNumber(turns) || turns->valueint == 0) &&
                        (!cJSON_IsNumber(tools) || tools->valueint == 0) &&
-                       liveness_is_unexecuted_tool_plan_response(out->display);
-      if (!media && (liveness_is_degenerate_response(out->display) || unexecuted))
+                       (verdict & LIVENESS_VERDICT_UNEXECUTED_PLAN) != 0;
+      if (!media && ((verdict & LIVENESS_VERDICT_DEGENERATE) != 0 || unexecuted))
          snprintf(out->diagnostic, sizeof out->diagnostic,
                   unexecuted
                       ? "delegate returned an unexecuted tool-use plan without tool execution"

@@ -1,7 +1,10 @@
-/* liveness.c: delegate liveness detection utilities.
+/* liveness.c: delegate liveness detection utilities and Go-module adapter.
  *
- * Pure helper functions; no I/O, no database access, no LLM calls.
- * See headers/liveness.h for the public API. */
+ * Response quality classification (degenerate markup, unexecuted tool plans,
+ * premature stops) lives in the Go delegates module (`server-go/modules/delegates/liveness.go`)
+ * and is invoked through the registered ring-bus provider. This file keeps the
+ * sliding-window progress tracker, tool signature normalizer, turn-budget mode,
+ * and thin C provider bridge. See headers/liveness.h for the public API. */
 
 #include "liveness.h"
 #include <ctype.h>
@@ -117,480 +120,48 @@ void liveness_format_progress_hint(const liveness_progress_state_t *state,
             calls, duplicates);
 }
 
-static int tool_markup_line(const char *start, const char *end)
+static liveness_classifier_fn g_liveness_classifier;
+
+void liveness_register_classifier_provider(liveness_classifier_fn provider)
 {
-   const size_t tool_close_len = sizeof("</tool_call>") - 1;
-   const size_t fn_close_len = sizeof("</function>") - 1;
-   const size_t param_close_len = sizeof("</parameter>") - 1;
-   const size_t tool_open_len = sizeof("<tool_call") - 1;
-   const size_t fn_open_len = sizeof("<function=") - 1;
-   const size_t param_open_len = sizeof("<parameter") - 1;
-   const size_t invoke_open_len = sizeof("<invoke") - 1;
-   const size_t invoke_close_len = sizeof("</invoke>") - 1;
-   const size_t channel_call_len = sizeof("<|channel>call:") - 1;
-   const size_t bracket_tool_open_len = sizeof("[TOOL_CALL]") - 1;
-   const size_t bracket_tools_open_len = sizeof("[TOOL_CALLS]") - 1;
-   const size_t bracket_tool_close_len = sizeof("[/TOOL_CALL]") - 1;
-
-   while (start < end && isspace((unsigned char)*start))
-      start++;
-   while (end > start && isspace((unsigned char)end[-1]))
-      end--;
-
-   size_t len = (size_t)(end - start);
-   if (len == 0)
-      return 0;
-
-   return (len == tool_close_len && strncmp(start, "</tool_call>", tool_close_len) == 0) ||
-          (len == fn_close_len && strncmp(start, "</function>", fn_close_len) == 0) ||
-          (len == param_close_len && strncmp(start, "</parameter>", param_close_len) == 0) ||
-          (len >= tool_open_len && strncmp(start, "<tool_call", tool_open_len) == 0) ||
-          (len >= fn_open_len && strncmp(start, "<function=", fn_open_len) == 0) ||
-          (len >= param_open_len && strncmp(start, "<parameter", param_open_len) == 0) ||
-          (len >= invoke_open_len && strncmp(start, "<invoke", invoke_open_len) == 0) ||
-          (len == invoke_close_len && strncmp(start, "</invoke>", invoke_close_len) == 0) ||
-          (len >= channel_call_len && strncmp(start, "<|channel>call:", channel_call_len) == 0) ||
-          (len == bracket_tool_open_len &&
-           strncmp(start, "[TOOL_CALL]", bracket_tool_open_len) == 0) ||
-          (len >= bracket_tools_open_len &&
-           strncmp(start, "[TOOL_CALLS]", bracket_tools_open_len) == 0) ||
-          (len == bracket_tool_close_len &&
-           strncmp(start, "[/TOOL_CALL]", bracket_tool_close_len) == 0);
-}
-
-static int diff_fragment_line(const char *start, const char *end)
-{
-   while (start < end && isspace((unsigned char)*start))
-      start++;
-   while (end > start && isspace((unsigned char)end[-1]))
-      end--;
-   if (end <= start)
-      return 0;
-   return (*start == '+' || *start == '-') && end - start > 1;
-}
-
-static int prose_line(const char *start, const char *end)
-{
-   int words = 0;
-   int in_word = 0;
-   int word_len = 0;
-   int has_space = 0;
-
-   for (const char *p = start; p < end; p++)
-   {
-      unsigned char ch = (unsigned char)*p;
-      if (isspace(ch))
-         has_space = 1;
-      if (isalpha(ch))
-      {
-         if (!in_word)
-         {
-            in_word = 1;
-            word_len = 0;
-         }
-         word_len++;
-      }
-      else
-      {
-         if (in_word && word_len >= 2)
-            words++;
-         in_word = 0;
-         word_len = 0;
-      }
-   }
-   if (in_word && word_len >= 2)
-      words++;
-   return has_space && words >= 3;
-}
-
-static int line_starts_with_any(const char *start, const char *end, const char *const *prefixes)
-{
-   while (start < end && isspace((unsigned char)*start))
-      start++;
-   for (int i = 0; prefixes[i]; i++)
-   {
-      size_t n = strlen(prefixes[i]);
-      if ((size_t)(end - start) >= n && strncmp(start, prefixes[i], n) == 0)
-         return 1;
-   }
-   return 0;
-}
-
-static int line_contains_ci(const char *start, const char *end, const char *needle)
-{
-   size_t needle_len = strlen(needle);
-   if (needle_len == 0)
-      return 1;
-   int c0 = tolower((unsigned char)needle[0]);
-   for (const char *p = start; p + needle_len <= end; p++)
-   {
-      if (tolower((unsigned char)*p) != c0)
-         continue;
-      size_t i = 1;
-      for (; i < needle_len; i++)
-      {
-         if (tolower((unsigned char)p[i]) != tolower((unsigned char)needle[i]))
-            break;
-      }
-      if (i == needle_len)
-         return 1;
-   }
-   return 0;
-}
-
-static int line_contains_any_ci(const char *start, const char *end, const char *const *needles)
-{
-   for (int i = 0; needles[i]; i++)
-      if (line_contains_ci(start, end, needles[i]))
-         return 1;
-   return 0;
-}
-
-static int line_starts_with_any_ci(const char *start, const char *end, const char *const *prefixes)
-{
-   while (start < end && isspace((unsigned char)*start))
-      start++;
-   for (int i = 0; prefixes[i]; i++)
-   {
-      size_t n = strlen(prefixes[i]);
-      if ((size_t)(end - start) >= n)
-      {
-         size_t j = 0;
-         for (; j < n; j++)
-            if (tolower((unsigned char)start[j]) != tolower((unsigned char)prefixes[i][j]))
-               break;
-         if (j == n)
-            return 1;
-      }
-   }
-   return 0;
-}
-
-static int line_has_future_tool_intent(const char *start, const char *end)
-{
-   static const char *const intents[] = {"I'll ", "I will ", "I am going to ", "I'm going to ",
-                                         NULL};
-   static const char *const verbs[] = {"inspect", "read",   "check", "explore",
-                                       "run",     "search", NULL};
-   return line_starts_with_any(start, end, intents) && line_contains_any_ci(start, end, verbs);
-}
-
-static int line_has_action_verb(const char *start, const char *end)
-{
-   static const char *const verbs[] = {"inspect",  "read",    "check",     "explore",     "run",
-                                       "search",   "edit",    "update",    "fix",         "test",
-                                       "verify",   "build",   "write",     "create",      "modify",
-                                       "refactor", "debug",   "implement", "investigate", "apply",
-                                       "patch",    "execute", "add",       "remove",      NULL};
-   return line_contains_any_ci(start, end, verbs);
-}
-
-static int text_declares_blocker(const char *content)
-{
-   static const char *const blockers[] = {
-       "blocked by",          "i am blocked",       "i'm blocked",
-       "cannot proceed",      "can't proceed",      "permission denied",
-       "unable to access",    "unable to run",      "not authorized",
-       "missing credentials", "requires human",     "human approval",
-       "needs your input",    "need your decision", NULL};
-   return line_contains_any_ci(content, content + strlen(content), blockers);
-}
-
-static int line_has_trailing_next_step(const char *start, const char *end)
-{
-   static const char *const prefixes[] = {
-       "i'll now ",     "i will now ",   "next, i'll ",  "next i'll ",  "next, i will ",
-       "next i will ",  "now i'll ",     "now, i'll ",   "now i will ", "now, i will ",
-       "let me now ",   "next, let me ", "next let me ", "now let me ", "i am going to ",
-       "i'm going to ", "first, i'll ",  "first i'll ",  NULL};
-   return line_starts_with_any_ci(start, end, prefixes) && line_has_action_verb(start, end);
-}
-
-static int line_has_user_punt(const char *start, const char *end)
-{
-   static const char *const punts[] = {"next, you can run",
-                                       "next you can run",
-                                       "you can now run",
-                                       "you should now run",
-                                       "you will need to finish",
-                                       "you'll need to finish",
-                                       "you will need to implement",
-                                       "you'll need to implement",
-                                       "you will need to update",
-                                       "you'll need to update",
-                                       "remaining steps to complete",
-                                       "left as an exercise",
-                                       "to finish this, you",
-                                       "to complete this, you",
-                                       "please run the tests to verify",
-                                       "would you like me to continue",
-                                       "would you like me to proceed",
-                                       "want me to continue",
-                                       "want me to proceed",
-                                       "shall i continue",
-                                       "shall i proceed",
-                                       "let me know if you want me to",
-                                       "let me know if you'd like me to",
-                                       "if you'd like me to continue",
-                                       "if you want me to continue",
-                                       NULL};
-   return line_contains_any_ci(start, end, punts);
-}
-
-static int line_looks_like_shell_command(const char *start, const char *end)
-{
-   static const char *const commands[] = {
-       "aimee ",   "./aimee ", "rg ",  "grep ",    "find ", "fd ",    "ls ",
-       "sed ",     "cat ",     "git ", "sqlite3 ", "make ", "cmake ", "python ",
-       "python3 ", "dd ",      "awk ", "jq ",      "head ", "tail ",  NULL};
-   return line_starts_with_any(start, end, commands);
+   g_liveness_classifier = provider;
 }
 
 int liveness_is_empty_response(const char *content)
 {
    if (!content)
       return 1;
-   const char *p = content;
-   while (*p)
-   {
+   for (const char *p = content; *p; p++)
       if (!isspace((unsigned char)*p))
          return 0;
-      p++;
-   }
    return 1; /* all whitespace (or empty string) */
+}
+
+unsigned liveness_classify_response(const char *content)
+{
+   if (liveness_is_empty_response(content))
+      return LIVENESS_VERDICT_EMPTY | LIVENESS_VERDICT_DEGENERATE;
+   if (!g_liveness_classifier)
+      return 0;
+   unsigned verdict = 0;
+   if (g_liveness_classifier(content, strlen(content), &verdict) != 0)
+      return 0;
+   return verdict;
 }
 
 int liveness_is_degenerate_response(const char *content)
 {
-   if (liveness_is_empty_response(content))
-      return 1;
-
-   const char *trimmed = content;
-   while (isspace((unsigned char)*trimmed))
-      trimmed++;
-   if (*trimmed == '$')
-   {
-      const char *p = trimmed + 1;
-      while (isalnum((unsigned char)*p) || *p == '_' || *p == '-')
-         p++;
-      if (p > trimmed + 1 && *p == '{' && strchr(p + 1, '}'))
-      {
-         const char *end = strrchr(p + 1, '}') + 1;
-         while (isspace((unsigned char)*end))
-            end++;
-         if (*end == '\0')
-            return 1;
-      }
-   }
-   if (strstr(trimmed, "[TOOL_CALL]") && strstr(trimmed, "[/TOOL_CALL]"))
-      return 1;
-   /* A complete <tool_call> block whose body carries JSON is a real, unexecuted
-    * tool call leaked into the final answer (weak models sometimes narrate then
-    * emit one). An *empty* <tool_call></tool_call> merely mentioned in prose is
-    * fine, so require a "{" in the body to distinguish a leaked call from a
-    * mention. For code roles the real calls were already executed upstream. */
-   {
-      const char *tc = strstr(trimmed, "<tool_call>");
-      const char *tce = tc ? strstr(tc, "</tool_call>") : NULL;
-      if (tce && memchr(tc, '{', (size_t)(tce - tc)))
-         return 1;
-      /* The XML form carries <function=name> instead of JSON. Like the JSON rule,
-       * this needs the opening tag directly inside the block; the closing tag may
-       * be missing when the model stopped mid-call. */
-      const char *fn = tc ? tc + sizeof("<tool_call>") - 1 : NULL;
-      while (fn && isspace((unsigned char)*fn))
-         fn++;
-      if (fn && strncmp(fn, "<function=", sizeof("<function=") - 1) == 0)
-         return 1;
-   }
-
-   int signal = 0;
-   int alpha = 0;
-   int digit = 0;
-   int punctuation = 0;
-   int nonspace = 0;
-   unsigned char seen[256] = {0};
-   int unique_nonspace = 0;
-   int repeated_quote_lines = 0;
-   int tool_markup_lines = 0;
-   int diff_fragment_lines = 0;
-   int prose_lines = 0;
-   const char *line = content;
-   for (const char *p = content;; p++)
-   {
-      unsigned char ch = (unsigned char)*p;
-      if (isalnum(ch))
-      {
-         signal++;
-         if (isalpha(ch))
-            alpha++;
-         else if (isdigit(ch))
-            digit++;
-      }
-      else if (!isspace(ch))
-         punctuation++;
-      if (*p && !isspace(ch))
-      {
-         nonspace++;
-         if (!seen[ch])
-         {
-            seen[ch] = 1;
-            unique_nonspace++;
-         }
-      }
-
-      if (*p == '\n' || *p == '\0')
-      {
-         const char *start = line;
-         const char *end = p;
-         while (start < end && isspace((unsigned char)*start))
-            start++;
-         while (end > start && isspace((unsigned char)end[-1]))
-            end--;
-         int is_tool_markup = tool_markup_line(start, end);
-         int is_diff_fragment = diff_fragment_line(start, end);
-         if (is_tool_markup)
-            tool_markup_lines++;
-         if (is_diff_fragment)
-            diff_fragment_lines++;
-         if (!is_tool_markup && !is_diff_fragment && prose_line(start, end))
-            prose_lines++;
-         if (end - start == 1 && (*start == '"' || *start == '\'' || *start == '`'))
-            repeated_quote_lines++;
-         line = p + 1;
-      }
-      if (*p == '\0')
-         break;
-   }
-
-   if (signal == 0 && punctuation > 0)
-      return 1;
-   if (tool_markup_lines >= 2 && prose_lines == 0)
-      return 1;
-   if (diff_fragment_lines >= 2 && prose_lines == 0)
-      return 1;
-   if (repeated_quote_lines >= 8 && signal < 8)
-      return 1;
-   if (alpha == 0 && digit > 0 && punctuation > 0 && nonspace >= 32)
-      return 1;
-   if (nonspace >= 64 && unique_nonspace <= 4)
-      return 1;
-   return 0;
+   return (liveness_classify_response(content) & LIVENESS_VERDICT_DEGENERATE) != 0;
 }
 
 int liveness_is_unexecuted_tool_plan_response(const char *content)
 {
-   if (liveness_is_empty_response(content))
-      return 0;
-
-   int future_intent = 0;
-   int fenced = 0;
-   int in_fence = 0;
-   int command_lines = 0;
-   int prose_lines = 0;
-   const char *line = content;
-   for (const char *p = content;; p++)
-   {
-      if (*p == '\n' || *p == '\0')
-      {
-         const char *start = line;
-         const char *end = p;
-         while (start < end && isspace((unsigned char)*start))
-            start++;
-         while (end > start && isspace((unsigned char)end[-1]))
-            end--;
-
-         if ((end - start) >= 3 && strncmp(start, "```", 3) == 0)
-         {
-            in_fence = !in_fence;
-            if (in_fence)
-               fenced++;
-         }
-         else if (in_fence)
-         {
-            if (line_looks_like_shell_command(start, end))
-               command_lines++;
-         }
-         else
-         {
-            if (line_has_future_tool_intent(start, end))
-               future_intent = 1;
-            if (prose_line(start, end))
-               prose_lines++;
-         }
-
-         line = p + 1;
-      }
-      if (*p == '\0')
-         break;
-   }
-
-   return future_intent && fenced > 0 && command_lines > 0 && prose_lines <= 2;
+   return (liveness_classify_response(content) & LIVENESS_VERDICT_UNEXECUTED_PLAN) != 0;
 }
 
 int liveness_is_premature_stop_response(const char *content)
 {
-   if (liveness_is_empty_response(content))
-      return 0;
-   int blocked = text_declares_blocker(content);
-
-   int future_intent = 0;
-   int fenced = 0;
-   int in_fence = 0;
-   int command_lines = 0;
-   int prose_lines = 0;
-   int has_user_punt = 0;
-   const char *last_prose_start = NULL;
-   const char *last_prose_end = NULL;
-   const char *line = content;
-   for (const char *p = content;; p++)
-   {
-      if (*p == '\n' || *p == '\0')
-      {
-         const char *start = line;
-         const char *end = p;
-         while (start < end && isspace((unsigned char)*start))
-            start++;
-         while (end > start && isspace((unsigned char)end[-1]))
-            end--;
-
-         if ((end - start) >= 3 && strncmp(start, "```", 3) == 0)
-         {
-            in_fence = !in_fence;
-            if (in_fence)
-               fenced++;
-         }
-         else if (in_fence)
-         {
-            if (line_looks_like_shell_command(start, end))
-               command_lines++;
-         }
-         else if (start < end)
-         {
-            if (line_has_future_tool_intent(start, end))
-               future_intent = 1;
-            if (!blocked && line_has_user_punt(start, end))
-               has_user_punt = 1;
-            if (prose_line(start, end))
-            {
-               prose_lines++;
-               last_prose_start = start;
-               last_prose_end = end;
-            }
-         }
-         line = p + 1;
-      }
-      if (*p == '\0')
-         break;
-   }
-
-   if (future_intent && fenced > 0 && command_lines > 0 && prose_lines <= 2)
-      return 1;
-   if (blocked)
-      return 0;
-   if (has_user_punt)
-      return 1;
-   return last_prose_start && line_has_trailing_next_step(last_prose_start, last_prose_end);
+   return (liveness_classify_response(content) & LIVENESS_VERDICT_PREMATURE_STOP) != 0;
 }
 
 void liveness_tool_signature(const char *tool, const char *args, char *out, size_t cap)

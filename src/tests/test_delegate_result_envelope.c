@@ -4,6 +4,18 @@
 #include "../server/compute/server_compute.c"
 #include <assert.h>
 
+static int test_envelope_liveness_provider(const char *content, size_t len, unsigned *verdict)
+{
+   (void)len;
+   unsigned v = 0;
+   if (strstr(content, "<tool_call>"))
+      v |= LIVENESS_VERDICT_DEGENERATE;
+   if (strstr(content, "```sh") && strstr(content, "rg TODO"))
+      v |= LIVENESS_VERDICT_UNEXECUTED_PLAN | LIVENESS_VERDICT_PREMATURE_STOP;
+   *verdict = v;
+   return 0;
+}
+
 int db1_token_audit_cost_for_delegation_ex(const char *id, double *cost)
 {
    (void)id;
@@ -238,6 +250,7 @@ static void test_terminal_consumers(void)
    ir.stop_reason = AIMEE_STOP_END_TURN;
    ir.raw_stop_reason = "end_turn";
    require_consumers(terminal_envelope(&ir, "ok", NULL), "done", 1, "");
+   liveness_register_classifier_provider(test_envelope_liveness_provider);
    block = (aimee_block_t){.type = AIMEE_BLK_TEXT,
                            .text = "<tool_call>{\"name\":\"read_file\"}</tool_call>"};
    require_consumers(terminal_envelope(&ir, "ok", NULL), "failed", 0, "degenerate");

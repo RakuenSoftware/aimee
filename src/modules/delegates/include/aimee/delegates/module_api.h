@@ -1440,4 +1440,42 @@ static inline int aimee_delegates_perms_response_grant(aimee_delegates_rd_t *r, 
    return 0;
 }
 
+/* --- Delegate liveness response classification (stage 24) -----------------
+ * Single-pass classification of empty, degenerate, unexecuted tool-plan, and
+ * premature-stop delegate responses owned by the Go delegates module. */
+#define AIMEE_DELEGATES_EVENT_LIVENESS          6680u
+#define AIMEE_DELEGATES_STAGE_LIVENESS          24u
+#define AIMEE_DELEGATES_LIVENESS_REQUEST_MAGIC  0x51564c44u /* "DLVQ" */
+#define AIMEE_DELEGATES_LIVENESS_RESPONSE_MAGIC 0x53564c44u /* "DLVS" */
+#define AIMEE_DELEGATES_LIVENESS_HEADER_LEN     8u
+#define AIMEE_DELEGATES_LIVENESS_RESPONSE_LEN   8u
+
+#define AIMEE_DELEGATES_LIVENESS_EMPTY           (1u << 0)
+#define AIMEE_DELEGATES_LIVENESS_DEGENERATE      (1u << 1)
+#define AIMEE_DELEGATES_LIVENESS_UNEXECUTED_PLAN (1u << 2)
+#define AIMEE_DELEGATES_LIVENESS_PREMATURE_STOP  (1u << 3)
+
+static inline size_t aimee_delegates_liveness_request_encode(const char *content, size_t len,
+                                                             uint8_t *out, size_t cap)
+{
+   if (!out || (!content && len > 0) || cap < AIMEE_DELEGATES_LIVENESS_HEADER_LEN + len)
+      return 0;
+   memset(out, 0, AIMEE_DELEGATES_LIVENESS_HEADER_LEN);
+   aimee_delegates_put_u32(out, AIMEE_DELEGATES_LIVENESS_REQUEST_MAGIC);
+   out[4] = (uint8_t)AIMEE_DELEGATES_WIRE_VERSION;
+   if (len)
+      memcpy(out + AIMEE_DELEGATES_LIVENESS_HEADER_LEN, content, len);
+   return AIMEE_DELEGATES_LIVENESS_HEADER_LEN + len;
+}
+
+static inline int aimee_delegates_liveness_response_decode(const uint8_t *in, size_t len,
+                                                           unsigned *flags)
+{
+   if (!in || !flags || len != AIMEE_DELEGATES_LIVENESS_RESPONSE_LEN ||
+       aimee_delegates_get_u32(in) != AIMEE_DELEGATES_LIVENESS_RESPONSE_MAGIC)
+      return -1;
+   *flags = (unsigned)aimee_delegates_get_u32(in + 4);
+   return 0;
+}
+
 #endif

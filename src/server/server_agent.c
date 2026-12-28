@@ -7,6 +7,12 @@
 #include "server.h"
 #include "server_compute_impl.h"
 #include "gw_stage_completion.h"
+#include "liveness.h"
+#include "mono_time.h"
+#include <aimee/audit/obs_bus.h>
+#include <aimee/delegates/module_api.h>
+#include <ouroboros/module_protocol.h>
+#include <stdatomic.h>
 #include "dstr.h"
 #include "commands.h"
 #include "agent.h"
@@ -681,4 +687,48 @@ static int server_gw_completion_judge(const char *user_goal, const char *transcr
 void server_install_gw_completion_judge(void)
 {
    gw_completion_set_judge(server_gw_completion_judge, NULL);
+}
+
+#define LIVENESS_DEADLINE_NS (500ULL * 1000000ULL)
+static atomic_uint_fast64_t g_liveness_trace = 1;
+
+static int delegate_liveness_classify(const char *content, size_t len, unsigned *verdict_out)
+{
+   _Static_assert(LIVENESS_VERDICT_EMPTY == AIMEE_DELEGATES_LIVENESS_EMPTY, "liveness flag drift");
+   _Static_assert(LIVENESS_VERDICT_DEGENERATE == AIMEE_DELEGATES_LIVENESS_DEGENERATE,
+                  "liveness flag drift");
+   _Static_assert(LIVENESS_VERDICT_UNEXECUTED_PLAN == AIMEE_DELEGATES_LIVENESS_UNEXECUTED_PLAN,
+                  "liveness flag drift");
+   _Static_assert(LIVENESS_VERDICT_PREMATURE_STOP == AIMEE_DELEGATES_LIVENESS_PREMATURE_STOP,
+                  "liveness flag drift");
+   if (!verdict_out)
+      return -1;
+   size_t cap = AIMEE_DELEGATES_LIVENESS_HEADER_LEN + len;
+   if (cap > OURO_MODULE_MESSAGE_MAX_BODY || cap > UINT32_MAX)
+      return -1;
+   uint64_t now = aimee_monotonic_ns();
+   if (!now)
+      return -1;
+   uint8_t *request = malloc(cap);
+   if (!request)
+      return -1;
+   size_t request_len = aimee_delegates_liveness_request_encode(content, len, request, cap);
+   uint64_t trace = atomic_fetch_add_explicit(&g_liveness_trace, 1, memory_order_relaxed);
+   if (trace == 0)
+      trace = atomic_fetch_add_explicit(&g_liveness_trace, 1, memory_order_relaxed);
+   uint8_t response[AIMEE_DELEGATES_LIVENESS_RESPONSE_LEN];
+   uint32_t response_len = 0;
+   int rc = -1;
+   if (request_len > 0 &&
+       obs_bus_module_call(AIMEE_DELEGATES_EVENT_LIVENESS, AIMEE_DELEGATES_STAGE_LIVENESS, trace,
+                           now + LIVENESS_DEADLINE_NS, request, (uint32_t)request_len, response,
+                           sizeof(response), &response_len, NULL, NULL) == OURO_MODULE_CALL_OK)
+      rc = aimee_delegates_liveness_response_decode(response, response_len, verdict_out);
+   free(request);
+   return rc;
+}
+
+void server_install_liveness_classifier(void)
+{
+   liveness_register_classifier_provider(delegate_liveness_classify);
 }

@@ -31,9 +31,10 @@ void agent_reject_degenerate_plain_response(agent_result_t *out, const char *age
          free(display);
          return; /* Empty text does not make an authored media answer degenerate. */
       }
-   int unexecuted_tool_plan = out->tool_calls == 0 && out->turns == 0 &&
-                              liveness_is_unexecuted_tool_plan_response(display);
-   int degenerate = liveness_is_degenerate_response(display);
+   unsigned verdict = liveness_classify_response(display);
+   int has_plan = (verdict & LIVENESS_VERDICT_UNEXECUTED_PLAN) != 0;
+   int unexecuted_tool_plan = out->tool_calls == 0 && out->turns == 0 && has_plan;
+   int degenerate = (verdict & LIVENESS_VERDICT_DEGENERATE) != 0;
    free(display);
    if (!degenerate && !unexecuted_tool_plan)
       return;
