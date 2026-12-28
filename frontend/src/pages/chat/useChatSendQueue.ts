@@ -233,10 +233,12 @@ export function useChatSendQueue({
         return true;
       };
 
+      let streamDone = false;
       try {
         while (true) {
           const { done, value } = await reader.read();
           if (done) {
+            streamDone = true;
             buf += decoder.decode();
             if (!processSseBuffer(true)) return;
             break;
@@ -246,7 +248,7 @@ export function useChatSendQueue({
           if (!processSseBuffer(false)) return;
         }
       } finally {
-        void reader.cancel().catch(() => {});
+        if (!streamDone) void reader.cancel().catch(() => {});
       }
     } catch (e) {
       // A rejected admission is definitely unsent; once fetch starts its outcome

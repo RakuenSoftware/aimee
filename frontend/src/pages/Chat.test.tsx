@@ -65,7 +65,13 @@ async function start() {
   return view;
 }
 async function close() {
-  await act(async () => { stream.close(); });
+  await act(async () => {
+    try {
+      stream.close();
+    } catch {
+      // Stream may already be cancelled by the consumer after an error event.
+    }
+  });
 }
 
 beforeEach(() => {
