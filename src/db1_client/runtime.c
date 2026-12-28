@@ -7,7 +7,6 @@
 #include "fsnap.h"
 #include "local_operator.h"
 #include "mcp_osv_cache.h"
-#include "model_catalog.h"
 #include "db1_client/model_pricing.h"
 #include "project_clones.h"
 #include "runtime_state.h"

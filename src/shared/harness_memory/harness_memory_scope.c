@@ -108,6 +108,7 @@ int hmem_scope_parse_line(const char *line, char *client, size_t client_cap, cha
 
 static hmem_scope_t *g_scopes;
 static size_t g_count;
+static size_t g_cap;
 
 /* Add a new client row, or override the paths of an existing one. Strings are
  * strdup'd; the merged table is built once (below) before any pointer escapes,
@@ -132,10 +133,15 @@ static void scope_add_or_override(const char *client, const char *root, const ch
          return;
       }
    }
-   hmem_scope_t *t = realloc(g_scopes, (g_count + 1) * sizeof(*t));
-   if (!t)
-      return;
-   g_scopes = t;
+   if (g_count >= g_cap)
+   {
+      size_t new_cap = g_cap ? g_cap * 2 : 4;
+      hmem_scope_t *t = realloc(g_scopes, new_cap * sizeof(*t));
+      if (!t)
+         return;
+      g_scopes = t;
+      g_cap = new_cap;
+   }
    char *dc = strdup(client), *dr = strdup(root), *ds = strdup(seg);
    if (!dc || !dr || !ds)
    {

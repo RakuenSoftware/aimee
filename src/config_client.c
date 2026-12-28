@@ -13,7 +13,7 @@
 #define CONFIG_CLIENT_MAX_BODY   (16u * 1024u * 1024u)
 #define CONFIG_CLIENT_TIMEOUT_MS 5000
 
-static pthread_mutex_t g_config_client_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_rwlock_t g_config_client_lock = PTHREAD_RWLOCK_INITIALIZER;
 static cJSON *g_config_client_values;
 static char g_config_client_version[65];
 
@@ -147,10 +147,12 @@ static unsigned long announced_now(void)
    return n;
 }
 
-static int config_client_fetch_locked(void)
+static int config_client_fetch_and_swap(void)
 {
-   /* An announcement that arrives while this fetch is in flight is newer than
-    * what it returns, so the count is taken first. */
+   /* Perform the bus RPC and JSON filtering completely outside the rwlock so
+    * concurrent readers never stall across a refresh round-trip. An announcement
+    * arriving while this fetch is in flight is newer than what it returns, so
+    * the count is sampled before the call. */
    unsigned long announced = announced_now();
    cJSON *request = cJSON_CreateObject();
    if (!request || !cJSON_AddStringToObject(request, "operation", "snapshot"))
@@ -197,11 +199,15 @@ static int config_client_fetch_locked(void)
          cJSON_Delete(cJSON_DetachItemViaPointer(copy, field));
       field = next;
    }
-   cJSON_Delete(g_config_client_values);
+   pthread_rwlock_wrlock(&g_config_client_lock);
+   cJSON *old = g_config_client_values;
    g_config_client_values = copy;
    snprintf(g_config_client_version, sizeof(g_config_client_version), "%s", version_copy);
+   pthread_rwlock_unlock(&g_config_client_lock);
+   cJSON_Delete(old);
    pthread_mutex_lock(&g_announce_lock);
-   g_announced_seen = announced;
+   if (announced > g_announced_seen)
+      g_announced_seen = announced;
    pthread_mutex_unlock(&g_announce_lock);
    config_client_error("");
    return 0;
@@ -214,11 +220,11 @@ int config_client_changed(void)
       /* The module says when it changes, so asking is unnecessary: changed if
        * anything was announced since the snapshot, unless what was announced is
        * the version already held (this process's own write, echoed back). */
-      pthread_mutex_lock(&g_config_client_lock);
+      pthread_rwlock_rdlock(&g_config_client_lock);
       int have = g_config_client_values != NULL;
       char held[65];
       snprintf(held, sizeof held, "%s", g_config_client_version);
-      pthread_mutex_unlock(&g_config_client_lock);
+      pthread_rwlock_unlock(&g_config_client_lock);
       pthread_mutex_lock(&g_announce_lock);
       int changed = !have || (g_announced != g_announced_seen &&
                               (!g_announced_version[0] || strcmp(g_announced_version, held) != 0));
@@ -250,10 +256,10 @@ int config_client_changed(void)
       config_client_error("malformed config version reply");
       return -1;
    }
-   pthread_mutex_lock(&g_config_client_lock);
+   pthread_rwlock_rdlock(&g_config_client_lock);
    int changed = !g_config_client_values || !g_config_client_version[0] ||
                  strcmp(g_config_client_version, version->valuestring) != 0;
-   pthread_mutex_unlock(&g_config_client_lock);
+   pthread_rwlock_unlock(&g_config_client_lock);
    cJSON_Delete(response);
    config_client_error("");
    return changed;
@@ -261,34 +267,54 @@ int config_client_changed(void)
 
 int config_client_refresh(void)
 {
-   pthread_mutex_lock(&g_config_client_lock);
-   int rc = config_client_fetch_locked();
-   pthread_mutex_unlock(&g_config_client_lock);
-   return rc;
+   return config_client_fetch_and_swap();
 }
 
-static int config_client_ensure_locked(void)
+static int config_client_no_cache(void)
 {
    const char *no_cache = getenv("AIMEE_NO_CACHE");
-   return g_config_client_values && !(no_cache && no_cache[0] && strcmp(no_cache, "0") != 0)
-              ? 0
-              : config_client_fetch_locked();
+   return no_cache && no_cache[0] && strcmp(no_cache, "0") != 0;
+}
+
+/* Acquire g_config_client_lock for reading with a populated snapshot. Fetches
+ * outside the lock on cache miss or AIMEE_NO_CACHE. Returns 0 with rdlock held,
+ * or -1 unlocked on error. */
+static int config_client_rdlock_ready(void)
+{
+   int bypass = config_client_no_cache();
+   if (!bypass)
+   {
+      pthread_rwlock_rdlock(&g_config_client_lock);
+      if (g_config_client_values)
+         return 0;
+      pthread_rwlock_unlock(&g_config_client_lock);
+   }
+   if (config_client_fetch_and_swap() != 0)
+      return -1;
+   pthread_rwlock_rdlock(&g_config_client_lock);
+   if (!g_config_client_values)
+   {
+      pthread_rwlock_unlock(&g_config_client_lock);
+      return -1;
+   }
+   return 0;
 }
 
 int config_client_read_number(const char *key, double *out)
 {
    if (!key || !out)
       return -1;
-   pthread_mutex_lock(&g_config_client_lock);
-   int rc = config_client_ensure_locked();
-   cJSON *value = rc == 0 ? cJSON_GetObjectItemCaseSensitive(g_config_client_values, key) : NULL;
+   if (config_client_rdlock_ready() != 0)
+      return -1;
+   int rc = 0;
+   cJSON *value = cJSON_GetObjectItemCaseSensitive(g_config_client_values, key);
    if (cJSON_IsBool(value))
       *out = cJSON_IsTrue(value) ? 1.0 : 0.0;
    else if (cJSON_IsNumber(value))
       *out = value->valuedouble;
    else
       rc = -1;
-   pthread_mutex_unlock(&g_config_client_lock);
+   pthread_rwlock_unlock(&g_config_client_lock);
    return rc;
 }
 
@@ -297,14 +323,15 @@ int config_client_read_string(const char *key, char *out, size_t n)
    if (!key || !out || n == 0)
       return -1;
    out[0] = 0;
-   pthread_mutex_lock(&g_config_client_lock);
-   int rc = config_client_ensure_locked();
-   cJSON *value = rc == 0 ? cJSON_GetObjectItemCaseSensitive(g_config_client_values, key) : NULL;
+   if (config_client_rdlock_ready() != 0)
+      return -1;
+   int rc = 0;
+   cJSON *value = cJSON_GetObjectItemCaseSensitive(g_config_client_values, key);
    if (cJSON_IsString(value))
       snprintf(out, n, "%s", value->valuestring);
    else
       rc = -1;
-   pthread_mutex_unlock(&g_config_client_lock);
+   pthread_rwlock_unlock(&g_config_client_lock);
    return rc;
 }
 
@@ -323,14 +350,15 @@ int config_client_read_indexed_string(const char *key, int index, const char *me
    if (!key || !out || n == 0)
       return -1;
    out[0] = 0;
-   pthread_mutex_lock(&g_config_client_lock);
-   int rc = config_client_ensure_locked();
-   cJSON *value = rc == 0 ? config_client_indexed_locked(key, index, member) : NULL;
+   if (config_client_rdlock_ready() != 0)
+      return -1;
+   int rc = 0;
+   cJSON *value = config_client_indexed_locked(key, index, member);
    if (cJSON_IsString(value))
       snprintf(out, n, "%s", value->valuestring);
    else
       rc = -1;
-   pthread_mutex_unlock(&g_config_client_lock);
+   pthread_rwlock_unlock(&g_config_client_lock);
    return rc;
 }
 
@@ -338,15 +366,11 @@ cJSON *config_client_value_copy(const char *key)
 {
    if (!key)
       return NULL;
-   pthread_mutex_lock(&g_config_client_lock);
-   cJSON *copy = NULL;
-   if (config_client_ensure_locked() == 0)
-   {
-      cJSON *value = cJSON_GetObjectItemCaseSensitive(g_config_client_values, key);
-      if (value)
-         copy = cJSON_Duplicate(value, 1);
-   }
-   pthread_mutex_unlock(&g_config_client_lock);
+   if (config_client_rdlock_ready() != 0)
+      return NULL;
+   cJSON *value = cJSON_GetObjectItemCaseSensitive(g_config_client_values, key);
+   cJSON *copy = value ? cJSON_Duplicate(value, 1) : NULL;
+   pthread_rwlock_unlock(&g_config_client_lock);
    return copy;
 }
 
@@ -354,24 +378,20 @@ cJSON *config_client_indexed_value_copy(const char *key, int index)
 {
    if (!key || index < 0)
       return NULL;
-   pthread_mutex_lock(&g_config_client_lock);
-   cJSON *copy = NULL;
-   if (config_client_ensure_locked() == 0)
-   {
-      cJSON *value = config_client_indexed_locked(key, index, NULL);
-      if (value)
-         copy = cJSON_Duplicate(value, 1);
-   }
-   pthread_mutex_unlock(&g_config_client_lock);
+   if (config_client_rdlock_ready() != 0)
+      return NULL;
+   cJSON *value = config_client_indexed_locked(key, index, NULL);
+   cJSON *copy = value ? cJSON_Duplicate(value, 1) : NULL;
+   pthread_rwlock_unlock(&g_config_client_lock);
    return copy;
 }
 
 cJSON *config_client_snapshot_copy(void)
 {
-   pthread_mutex_lock(&g_config_client_lock);
-   cJSON *copy =
-       config_client_ensure_locked() == 0 ? cJSON_Duplicate(g_config_client_values, 1) : NULL;
-   pthread_mutex_unlock(&g_config_client_lock);
+   if (config_client_rdlock_ready() != 0)
+      return NULL;
+   cJSON *copy = cJSON_Duplicate(g_config_client_values, 1);
+   pthread_rwlock_unlock(&g_config_client_lock);
    return copy;
 }
 

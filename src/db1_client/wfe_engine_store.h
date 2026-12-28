@@ -37,10 +37,6 @@ extern "C"
    /* Bounds for the id lists below. A tree deeper or wider than this is not a
     * tree the engine can act on in one call anyway, and an unbounded list across
     * the wire is a reply the caller cannot size. */
-   /* Open a write transaction, waiting out a busy store rather than reporting
-    * one. Shared by every transactional operation here: see the implementation
-    * for why a plain BEGIN IMMEDIATE is not enough under load. */
-   int db1_wfe_begin_immediate(sqlite3 *db);
 
 #define DB1_WFE_ID_LEN      80
 #define DB1_WFE_ID_LIST_MAX 512

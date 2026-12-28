@@ -65,7 +65,6 @@ extern "C"
 /* epistemic_directives.h is intentionally NOT in the umbrella — it
  * forward-references memory_directive_t which lives in headers/memory.h.
  * The orchestrator (memory_directives.c) includes it directly. */
-#include "failed_queries.h"
 #include "feedback.h"
 #include "kb_payload.h"
 #include "kb_runtime_state.h"
@@ -75,7 +74,6 @@ extern "C"
  * directly when they need kb_store_kind_lifecycle_load. */
 #include "notes.h"
 #include "rules.h"
-#include "stopwords.h"
 #include "tasks.h"
 #include "tool_registry.h"
 

@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #endif
 #include "server_http_internal.h"
+#include "lib/hash_fnv1a.h"
 #include <aimee/ir/session_event.h>
 #include <aimee/translation/hook_ir.h>
 #include "server_http_routes_workspace.h"
@@ -1992,23 +1993,83 @@ const http_route_t g_v1_routes[] = {
 /* Find the registry row for (method, path). On an RM_PREFIX match, the dynamic
  * <id> segment is copied into id_out[id_cap] (NUL-terminated, truncated to
  * fit). Returns NULL when no row matches. Pure: no sockets, no globals. */
+#define V1_ROUTE_HASH_CAP 1024u
+
+typedef struct
+{
+   const http_route_t *route;
+   size_t path_len;
+} http_prefix_route_t;
+
+static pthread_once_t g_v1_route_index_once = PTHREAD_ONCE_INIT;
+static const http_route_t *g_v1_exact_hash[V1_ROUTE_HASH_CAP];
+static http_prefix_route_t g_v1_prefix_routes[256];
+static size_t g_v1_prefix_count = 0;
+
+static uint32_t v1_route_hash_key(const char *method, const char *path)
+{
+   uint32_t h = aimee_fnv1a_32_str(method);
+   h = aimee_fnv1a_32_update(h, "\x1f", 1);
+   return aimee_fnv1a_32_str_update(h, path);
+}
+
+static void v1_route_index_init(void)
+{
+   for (int i = 0; g_v1_routes[i].verb; i++)
+   {
+      const http_route_t *e = &g_v1_routes[i];
+      if (e->kind == RM_EXACT)
+      {
+         uint32_t mask = V1_ROUTE_HASH_CAP - 1u;
+         uint32_t slot = v1_route_hash_key(e->verb, e->path) & mask;
+         for (uint32_t step = 0; step < V1_ROUTE_HASH_CAP; step++)
+         {
+            uint32_t idx = (slot + step) & mask;
+            if (!g_v1_exact_hash[idx])
+            {
+               g_v1_exact_hash[idx] = e;
+               break;
+            }
+            /* Preserve first-match semantics if duplicate exact routes ever exist. */
+            if (strcmp(g_v1_exact_hash[idx]->verb, e->verb) == 0 &&
+                strcmp(g_v1_exact_hash[idx]->path, e->path) == 0)
+               break;
+         }
+      }
+      else if (g_v1_prefix_count < sizeof(g_v1_prefix_routes) / sizeof(g_v1_prefix_routes[0]))
+      {
+         g_v1_prefix_routes[g_v1_prefix_count].route = e;
+         g_v1_prefix_routes[g_v1_prefix_count].path_len = strlen(e->path);
+         g_v1_prefix_count++;
+      }
+   }
+}
+
 static const http_route_t *route_match(const char *method, const char *path, char *id_out,
                                        size_t id_cap)
 {
    if (id_out && id_cap)
       id_out[0] = '\0';
-   for (int i = 0; g_v1_routes[i].verb; i++)
+   pthread_once(&g_v1_route_index_once, v1_route_index_init);
+
+   /* O(1) exact lookup first (covers ~90% of all /v1 traffic). */
+   uint32_t mask = V1_ROUTE_HASH_CAP - 1u;
+   uint32_t slot = v1_route_hash_key(method, path) & mask;
+   for (uint32_t step = 0; step < V1_ROUTE_HASH_CAP; step++)
    {
-      const http_route_t *e = &g_v1_routes[i];
+      const http_route_t *e = g_v1_exact_hash[(slot + step) & mask];
+      if (!e)
+         break;
+      if (strcmp(method, e->verb) == 0 && strcmp(path, e->path) == 0)
+         return e;
+   }
+
+   for (size_t i = 0; i < g_v1_prefix_count; i++)
+   {
+      const http_route_t *e = g_v1_prefix_routes[i].route;
       if (strcmp(method, e->verb) != 0)
          continue;
-      if (e->kind == RM_EXACT)
-      {
-         if (strcmp(path, e->path) == 0)
-            return e;
-         continue;
-      }
-      size_t plen = strlen(e->path);
+      size_t plen = g_v1_prefix_routes[i].path_len;
       if (strncmp(path, e->path, plen) != 0)
          continue;
       const char *rest = path + plen;

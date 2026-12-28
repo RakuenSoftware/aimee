@@ -199,7 +199,6 @@ extern "C"
 
    int kb_store_kb_service_async_queue_status(kb_store_kb_service_async_queue_stats_t *out);
    int kb_store_kb_service_async_job_get(int64_t job_id, kb_store_kb_service_async_job_t *out);
-   int kb_store_kb_service_async_queue_spawn_worker(void);
    typedef int (*kb_store_kb_service_vector_upsert_fn)(int64_t document_id, const float *vec,
                                                        int dim, const char *payload_json,
                                                        void *ctx);

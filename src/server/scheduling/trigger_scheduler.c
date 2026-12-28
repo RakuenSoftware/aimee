@@ -17,6 +17,7 @@
 #include "db1_client/pipelines.h"
 #include "db1_client/wfe_store.h"
 #include "aimee_home.h"
+#include "lib/file_atomic.h"
 #include "log.h"
 #include "platform_random.h"
 #include "trigger_scheduler.h"
@@ -280,42 +281,10 @@ static int trigger_mkdir_parents(const char *home)
    return 0;
 }
 
-/* Atomically write `bytes` to `path`. Uses mkstemp (O_EXCL|O_CREAT, mode 0600, a
- * fresh unique name) so a pre-planted symlink/file at a predictable temp path
- * cannot be followed/clobbered, then rename() onto the final path. */
+/* Atomically write `bytes` to `path` (mkstemp + write_all + fsync + rename). */
 static int trigger_write_atomic(const char *path, const char *bytes)
 {
-   char tmp[1300];
-   if (snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path) >= (int)sizeof(tmp))
-      return -1;
-   int fd = mkstemp(tmp);
-   if (fd < 0)
-      return -1;
-
-   const char *p = bytes ? bytes : "";
-   size_t len = bytes ? strlen(bytes) : 0;
-   int ok = 1;
-   while (len > 0)
-   {
-      ssize_t w = write(fd, p, len);
-      if (w < 0)
-      {
-         if (errno == EINTR)
-            continue;
-         ok = 0;
-         break;
-      }
-      p += w;
-      len -= (size_t)w;
-   }
-   if (close(fd) != 0)
-      ok = 0;
-   if (!ok || rename(tmp, path) != 0)
-   {
-      unlink(tmp);
-      return -1;
-   }
-   return 0;
+   return aimee_write_string_atomic(path, bytes, 0600);
 }
 
 /* The per-run USD ceiling for a trigger-filed run: the rule's explicit

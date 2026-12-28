@@ -996,14 +996,14 @@ int server_http_native_forward(int fd, const char *method, const char *path, con
    server_http_keepalive_set(0);
    server_http_gzip_set(0);
    int rc = 0;
-   if (!strcmp(method, "POST") && openai_request_bool(body, "stream") &&
-       !strcmp(path, "/v1/responses") && g_responses_stream_handler)
+   if (!strcmp(method, "POST") && !strcmp(path, "/v1/responses") && g_responses_stream_handler &&
+       openai_request_bool(body, "stream"))
       handle_typed_stream(fd, body, g_responses_stream_handler, owner->request_id);
-   else if (!strcmp(method, "POST") && openai_request_bool(body, "stream") &&
-            !strcmp(path, "/v1/messages") && g_messages_stream_handler)
+   else if (!strcmp(method, "POST") && !strcmp(path, "/v1/messages") && g_messages_stream_handler &&
+            openai_request_bool(body, "stream"))
       handle_typed_stream(fd, body, g_messages_stream_handler, owner->request_id);
-   else if (!strcmp(method, "POST") && openai_request_bool(body, "stream") &&
-            !strcmp(path, "/v1/chat/completions") && g_chat_stream_handler)
+   else if (!strcmp(method, "POST") && !strcmp(path, "/v1/chat/completions") &&
+            g_chat_stream_handler && openai_request_bool(body, "stream"))
       handle_stream(fd, body, g_chat_stream_handler, owner->request_id);
    else
    {
@@ -1739,9 +1739,14 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
    }
 
    /* Streaming completions take the SSE path (separate from the buffered unary
-    * route). With no stream handler registered the request falls through to the
-    * unary handler, which rejects streaming. */
-   int streaming_request = strcmp(method, "POST") == 0 && openai_request_bool(body, "stream");
+    * route). Only check the JSON "stream" field on the four streaming model
+    * proxy routes so non-model POSTs never pay an extra cJSON_Parse. With no
+    * stream handler registered the request falls through to the unary handler. */
+   int streaming_model_path =
+       strcmp(method, "POST") == 0 &&
+       (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/v1/completions") == 0 ||
+        strcmp(path, "/v1/responses") == 0 || strcmp(path, "/v1/messages") == 0);
+   int streaming_request = streaming_model_path && openai_request_bool(body, "stream");
    if (streaming_request)
    {
       server_http_keepalive_set(0);
