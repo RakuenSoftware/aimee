@@ -418,6 +418,41 @@ static void test_independent_judge_and_progress_unlocks_next_nudge(void)
    aimee_request_free(&step);
 }
 
+static void test_persona_prefix_does_not_hide_actionable_prompt(void)
+{
+   char persona[3072];
+   size_t n = (size_t)snprintf(persona, sizeof persona, "<aimee-persona version=\"1\">");
+   while (n + 64 < sizeof persona)
+   {
+      memcpy(persona + n, "guidance context padding ", 25);
+      n += 25;
+   }
+   snprintf(persona + n, sizeof persona - n, "</aimee-persona>");
+
+   aimee_request_t req = request(
+       "[{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"Refactor auth.c to validate "
+       "tokens.\"}]}]",
+       "bash", empty_schema);
+   /* Prepend a >2KB persona block ahead of the real user block, mirroring
+    * aimee_ir_prepend_persona_instructions() on turn 1. */
+   aimee_message_t *m = &req.messages[0];
+   m->blocks = realloc(m->blocks, (size_t)(m->n_blocks + 1) * sizeof *m->blocks);
+   assert(m->blocks);
+   memmove(&m->blocks[1], &m->blocks[0], (size_t)m->n_blocks * sizeof *m->blocks);
+   memset(&m->blocks[0], 0, sizeof m->blocks[0]);
+   m->blocks[0].type = AIMEE_BLK_TEXT;
+   m->blocks[0].text = strdup(persona);
+   m->n_blocks += 1;
+
+   assert(gw_ir_response_completion_armed(&req));
+   aimee_response_t out = response("I inspected auth.c. Next, you can run make test to verify.");
+   assert(gw_ir_response_run_completion(&out, &req) == 1);
+   assert(out.stop_reason == AIMEE_STOP_TOOL_USE);
+   assert(strstr(out.content[2].tool_id, "call_aimee_completion_punt_") != NULL);
+   aimee_response_free(&out);
+   aimee_request_free(&req);
+}
+
 int main(void)
 {
    test_incomplete_terminal_is_not_action_authority();
@@ -430,6 +465,7 @@ int main(void)
    test_stub_in_edit_blocks_until_cleaned();
    test_premature_punt_and_blocker_escape();
    test_independent_judge_and_progress_unlocks_next_nudge();
+   test_persona_prefix_does_not_hide_actionable_prompt();
    puts("response completion stage: ok");
    return 0;
 }

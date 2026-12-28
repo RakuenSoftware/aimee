@@ -2026,7 +2026,10 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
          int rc = stream_fn(&cli_cfg, &gcb, &cli_out);
          gemini_sse_close_block(&gs);
          pthread_mutex_destroy(&gs.mu);
-         if (rc != 0 || !cli_out.success)
+         if (rc != 0 || !cli_out.success ||
+             agent_response_govern(&cli_out.canonical_response, server_model_governance_enabled(),
+                                   gateway_prevent_subagents_enabled(), NULL, 0) < 0 ||
+             gw_ir_response_run_completion(&cli_out.canonical_response, &policy) < 0)
          {
             aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
                                    .error_message = cli_out.error[0]
@@ -2037,36 +2040,76 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
          }
          else
          {
-            cJSON *last = cJSON_CreateObject();
-            cJSON *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
-            cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
-            if (last && stop && usage)
+            int tool_emit_failed = 0;
+            for (int i = 0; i < cli_out.canonical_response.n_content && !tool_emit_failed; i++)
             {
-               cJSON_AddStringToObject(last, "type", "message_delta");
-               cJSON_AddStringToObject(stop, "stop_reason",
-                                       messages_stop_reason(&cli_out.canonical_response));
-               cJSON_AddNullToObject(stop, "stop_sequence");
-               cJSON_AddNumberToObject(usage, "output_tokens",
-                                       (double)cli_out.canonical_response.usage_out);
-               (void)messages_emit_json(emit, ctx, "message_delta", last);
+               const aimee_block_t *block = &cli_out.canonical_response.content[i];
+               if (block->type != AIMEE_BLK_TOOL_USE)
+                  continue;
+               char *arguments =
+                   block->tool_input ? cJSON_PrintUnformatted(block->tool_input) : strdup("{}");
+               aimee_delta_t d = {.type = AIMEE_DELTA_BLOCK_START,
+                                  .block_id = gs.block_index++,
+                                  .kind = AIMEE_BLK_TOOL_USE,
+                                  .tool_id = block->tool_id,
+                                  .tool_name = block->tool_name};
+               int ok = arguments && anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
+               if (ok)
+               {
+                  d.type = AIMEE_DELTA_BLOCK_DELTA;
+                  d.tool_args_delta = arguments;
+                  ok = anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
+               }
+               if (ok)
+               {
+                  d.type = AIMEE_DELTA_BLOCK_STOP;
+                  d.tool_args_delta = NULL;
+                  ok = anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
+               }
+               free(arguments);
+               if (!ok)
+                  tool_emit_failed = 1;
+            }
+            if (tool_emit_failed)
+            {
+               aimee_delta_t error = {.type = AIMEE_DELTA_ERROR,
+                                      .error_message = "failed to emit streamed tool block"};
+               anthropic_delta_emit(&error, &gs.state, msg_id, model, emit, ctx);
+               stream_status = 502;
             }
             else
-               cJSON_Delete(last);
-            cJSON *mstop = cJSON_CreateObject();
-            if (mstop)
             {
-               cJSON_AddStringToObject(mstop, "type", "message_stop");
-               (void)messages_emit_json(emit, ctx, "message_stop", mstop);
+               cJSON *last = cJSON_CreateObject();
+               cJSON *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
+               cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
+               if (last && stop && usage)
+               {
+                  cJSON_AddStringToObject(last, "type", "message_delta");
+                  cJSON_AddStringToObject(stop, "stop_reason",
+                                          messages_stop_reason(&cli_out.canonical_response));
+                  cJSON_AddNullToObject(stop, "stop_sequence");
+                  cJSON_AddNumberToObject(usage, "output_tokens",
+                                          (double)cli_out.canonical_response.usage_out);
+                  (void)messages_emit_json(emit, ctx, "message_delta", last);
+               }
+               else
+                  cJSON_Delete(last);
+               cJSON *mstop = cJSON_CreateObject();
+               if (mstop)
+               {
+                  cJSON_AddStringToObject(mstop, "type", "message_stop");
+                  (void)messages_emit_json(emit, ctx, "message_stop", mstop);
+               }
+               stream_status = 200;
+               if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
+                  agent_ingress_record_cost(
+                      ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
+                      (int)cli_out.canonical_response.usage_in,
+                      (int)cli_out.canonical_response.usage_out,
+                      (int)cli_out.canonical_response.usage_cache_write,
+                      (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
+                      cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
             }
-            stream_status = 200;
-            if (cli_out.canonical_response.role && agent_ingress_accounting_enabled())
-               agent_ingress_record_cost(
-                   ag->name, ag->model, model, messages_stop_reason(&cli_out.canonical_response),
-                   (int)cli_out.canonical_response.usage_in,
-                   (int)cli_out.canonical_response.usage_out,
-                   (int)cli_out.canonical_response.usage_cache_write,
-                   (int)cli_out.canonical_response.usage_cache_read, "anthropic-ingress",
-                   cli_out.canonical_response.usage_unobserved ? "unobserved" : NULL);
          }
       }
       else if (run_fn(&cli_cfg, &cli_out) != 0 || !cli_out.success ||

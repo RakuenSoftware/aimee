@@ -819,6 +819,49 @@ static void record_tool_result_block(gw_ir_state_t *st, const aimee_block_t *blo
    }
 }
 
+static const char *strip_injected_user_prefix(const char *text)
+{
+   if (!text)
+      return NULL;
+   static const struct
+   {
+      const char *open;
+      const char *close;
+   } tags[] = {
+       {"<aimee-persona", "</aimee-persona>"},
+       {"<aimee-memory", "</aimee-memory>"},
+       {"<aimee-context", "</aimee-context>"},
+       {"<aimee-tool-policy", "</aimee-tool-policy>"},
+       {"<aimee-completion-policy", "</aimee-completion-policy>"},
+       {"<system-reminder", "</system-reminder>"},
+       {NULL, NULL},
+   };
+   const char *p = text;
+   for (;;)
+   {
+      while (*p && isspace((unsigned char)*p))
+         p++;
+      int stripped = 0;
+      for (int i = 0; tags[i].open; i++)
+      {
+         size_t olen = strlen(tags[i].open);
+         if (strncmp(p, tags[i].open, olen) == 0 &&
+             (p[olen] == '>' || isspace((unsigned char)p[olen])))
+         {
+            const char *end = strstr(p + olen, tags[i].close);
+            if (!end)
+               return NULL;
+            p = end + strlen(tags[i].close);
+            stripped = 1;
+            break;
+         }
+      }
+      if (!stripped)
+         break;
+   }
+   return *p ? p : NULL;
+}
+
 static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st)
 {
    memset(st, 0, sizeof *st);
@@ -828,7 +871,8 @@ static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st
    if (!request)
       return;
 
-   /* Pass 1: locate the most recent genuine human user text message. */
+   /* Pass 1: locate the most recent genuine human user text message, ignoring
+    * platform-injected persona/memory/policy wrapper blocks. */
    for (int i = 0; i < request->n_messages; i++)
    {
       const aimee_message_t *m = &request->messages[i];
@@ -840,12 +884,16 @@ static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st
       for (int j = 0; j < m->n_blocks; j++)
       {
          const aimee_block_t *b = &m->blocks[j];
-         if (b->type == AIMEE_BLK_TEXT && b->text && b->text[0])
-         {
-            if (pos > 0)
-               append_str(tmp, sizeof tmp, &pos, "\n");
-            append_str(tmp, sizeof tmp, &pos, b->text);
-         }
+         if (b->type != AIMEE_BLK_TEXT || !b->text || !b->text[0])
+            continue;
+         if (b->context.origin == AIMEE_CTX_ORIGIN_PLATFORM)
+            continue;
+         const char *human = strip_injected_user_prefix(b->text);
+         if (!human)
+            continue;
+         if (pos > 0)
+            append_str(tmp, sizeof tmp, &pos, "\n");
+         append_str(tmp, sizeof tmp, &pos, human);
       }
       if (pos > 0)
       {

@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *frames;
@@ -23,6 +24,28 @@ static void chat_emit(void *context, const char *json)
    assert(value);
    cJSON_Delete(value);
    (*count)++;
+}
+typedef struct
+{
+   char buf[4096];
+   size_t len;
+   int count;
+} chat_capture_t;
+static void chat_capture_emit(void *context, const char *json)
+{
+   chat_capture_t *cap = context;
+   cJSON *value = cJSON_Parse(json);
+   assert(value);
+   cJSON_Delete(value);
+   size_t n = strlen(json);
+   if (cap->len + n + 2 < sizeof cap->buf)
+   {
+      memcpy(cap->buf + cap->len, json, n);
+      cap->len += n;
+      cap->buf[cap->len++] = '\n';
+      cap->buf[cap->len] = '\0';
+   }
+   cap->count++;
 }
 static void emit(void *context, const char *name, const char *json)
 {
@@ -190,6 +213,32 @@ int main(void)
    assert(cstream.used && cstream.streamed && chat_frames >= 2);
    assert(server_chat_stream_emit_terminal(&cstream, &cresp) == 0);
    aimee_response_free(&cresp);
+
+   /* Verify post-stream synthesized tool_use blocks (e.g. completion gate after
+    * live gemini_headless text deltas) are emitted before finish_reason:tool_calls. */
+   chat_capture_t cap = {0};
+   server_chat_stream_init(&cstream, chat_capture_emit, &cap, "chatcmpl-4", "gemini:gemini-4-neon",
+                           1);
+   server_chat_stream_on_text("Done writing widget.c.", &cstream);
+   aimee_response_t synth = {0};
+   synth.stop_reason = AIMEE_STOP_TOOL_USE;
+   synth.usage_in = 10;
+   synth.usage_out = 5;
+   synth.content = calloc(2, sizeof *synth.content);
+   assert(synth.content);
+   synth.n_content = 2;
+   synth.content[0].type = AIMEE_BLK_TEXT;
+   synth.content[0].text = strdup("Done writing widget.c.");
+   synth.content[1].type = AIMEE_BLK_TOOL_USE;
+   synth.content[1].tool_id = strdup("call_aimee_completion_todos_1");
+   synth.content[1].tool_name = strdup("bash");
+   synth.content[1].tool_input = cJSON_Parse("{\"command\":\"true\"}");
+   assert(server_chat_stream_emit_terminal(&cstream, &synth) == 0);
+   assert(cap.count == 4); /* role + text + synthesized tool_call + terminal finish_reason */
+   assert(strstr(cap.buf, "call_aimee_completion_todos_1") != NULL);
+   assert(strstr(cap.buf, "\"name\":\"bash\"") != NULL);
+   assert(strstr(cap.buf, "\"finish_reason\":\"tool_calls\"") != NULL);
+   aimee_response_free(&synth);
    puts("Responses transport: fragmentation, early deltas, truncation and persistence refusal "
         "passed");
    return 0;
