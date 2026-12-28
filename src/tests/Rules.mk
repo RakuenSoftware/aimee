@@ -199,7 +199,7 @@ $(OBJDIR)/modules/routing/agent_config.o $(OBJDIR)/modules/vault/agent_credentia
                              $(OBJDIR)/modules/protocols/mcp/mcp_client.o $(OBJDIR)/modules/protocols/mcp/mcp_client_registry.o \
                              $(OBJDIR)/server/http_retry.o $(OBJDIR)/server/failover.o \
                              $(OBJDIR)/posix/cli_client.o           $(OBJDIR)/posix/cli_main.o \
-	                             $(OBJDIR)/modules/guardrails/guardrails.o $(OBJDIR)/modules/guardrails/guardrails_orchestrator.o $(OBJDIR)/modules/guardrails/guardrails_action_audit.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/guardrails/guardrails_tdd.o $(OBJDIR)/modules/guardrails/guardrails_semantic.o $(OBJDIR)/modules/guardrails/guardrails_blast_radius.o $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/server/session/session_state.o $(OBJDIR)/lib/file_safety.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o \
+	                             $(OBJDIR)/modules/guardrails/guardrails.o $(OBJDIR)/modules/guardrails/guardrails_orchestrator.o $(OBJDIR)/modules/guardrails/guardrails_action_audit.o $(OBJDIR)/modules/audit/audit_action.o $(OBJDIR)/modules/audit/audit_worm.o $(OBJDIR)/modules/audit/audit_worm_chain.o $(OBJDIR)/modules/workflows/wfe_canonical.o $(OBJDIR)/modules/guardrails/guardrails_tdd.o $(OBJDIR)/modules/guardrails/guardrails_semantic.o $(OBJDIR)/modules/guardrails/guardrails_blast_radius.o $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/modules/skills/skill_eval.o $(OBJDIR)/server/session/session_state.o $(OBJDIR)/lib/file_safety.o $(OBJDIR)/modules/git/git_verify.o $(OBJDIR)/modules/git/git_verify_state.o $(OBJDIR)/modules/git/git_verify_config.o $(OBJDIR)/modules/git/git_verify_jobs.o $(OBJDIR)/modules/git/git_verify_hook.o $(OBJDIR)/modules/git/git_verify_ops.o $(OBJDIR)/modules/git/git_verify_select.o $(OBJDIR)/modules/git/git_verify_step.o \
                              $(OBJDIR)/modules/git/branch_ownership.o \
                              $(OBJDIR)/dstr.o $(OBJDIR)/lib/diff.o $(OBJDIR)/lib/anchor_snapshot.o $(OBJDIR)/lib/edit_anchored.o \
                              $(OBJDIR)/lib/code_outline.o $(OBJDIR)/modules/tools/agent_tools_anchored.o \
@@ -3041,7 +3041,7 @@ $(TESTPREFIX)/unit-test-role-templates: $(OBJDIR)/tests/test_role_templates.o \
 
 $(TESTPREFIX)/unit-test-skill: $(OBJDIR)/tests/test_skill.o \
                                $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/modules/ir/session_event.o \
-                               $(OBJDIR)/modules/skills/skill.o \
+                               $(OBJDIR)/modules/skills/skill.o $(OBJDIR)/modules/skills/skill_eval.o \
                                $(TEST_CORE_OBJS) $(OBJDIR)/dstr.o
 
 $(TESTPREFIX)/unit-test-web-search: $(OBJDIR)/tests/test_web_search.o \
@@ -5173,7 +5173,7 @@ $(TESTPREFIX)/unit-test-server-chat-original-input: $(OBJDIR)/tests/test_server_
 
 $(TESTPREFIX)/unit-test-server-chat-original-handoff: $(OBJDIR)/tests/test_server_chat_original_handoff.o \
     $(OBJDIR)/server/request_context.o \
-    $(OBJDIR)/server/compute/server_compute.o $(OBJDIR)/server/host_original_submission.o \
+    $(OBJDIR)/server/compute/server_compute.o $(OBJDIR)/server/compute/server_compute_handlers.o $(OBJDIR)/server/compute/server_compute_lifetime.o $(OBJDIR)/server/host_original_submission.o \
     $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
@@ -5189,7 +5189,8 @@ $(TESTPREFIX)/unit-test-host-original-documentary: $(OBJDIR)/tests/test_host_ori
     $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 
 $(TESTPREFIX)/unit-test-server-capture-documentary: $(OBJDIR)/tests/test_server_capture_documentary.o \
-    $(OBJDIR)/server/compute/server_compute.o $(OBJDIR)/server/host_original_submission.o \
+    $(OBJDIR)/server/request_context.o \
+    $(OBJDIR)/server/compute/server_compute.o $(OBJDIR)/server/compute/server_compute_handlers.o $(OBJDIR)/server/compute/server_compute_lifetime.o $(OBJDIR)/server/host_original_submission.o \
     $(OBJDIR)/server/server_chat_ir.o $(OBJDIR)/server/session/server_session_capture.o \
     $(OBJDIR)/server/session/server_session_control.o $(OBJDIR)/server/learning/server_learning_outcome.o \
     $(OBJDIR)/tests/support/learning_outcome_stub.o $(OBJDIR)/tests/support/log_stub.o \
