@@ -13,6 +13,14 @@
 #include <aimee/ir/aimee_ir.h>
 #include <stddef.h>
 
+/* Go response-composition module evaluator callback (registered by aimee-server).
+ * Consumes a JSON CompletionRequest payload and returns a heap-allocated JSON
+ * CompletionResponse string (caller frees), or NULL on transport error. */
+typedef char *(*gw_completion_evaluator_fn)(const char *request_json, size_t request_len);
+
+/* Register (or clear with NULL) the response-composition completion evaluator. */
+void gw_completion_register_evaluator(gw_completion_evaluator_fn fn);
+
 /* Optional independent completion judge callback (registered by aimee-server).
  * Invoked only on actionable turns after fast deterministic checks pass, and
  * at most once per user request.

@@ -19,6 +19,7 @@
 #include "../headers/agent_protocol.h"
 #include "../headers/anthropic_ingress.h"
 #include <aimee/delegates/delegate_driver.h>
+#include "gw_stage_completion.h"
 #include "gw_stage_governance.h"
 #include "../headers/log.h"
 #include "../headers/server_http.h"
@@ -767,10 +768,31 @@ static void assert_streaming_armed_completion_is_buffered(const char *driver_nam
    reset_capture();
 }
 
+static char *fake_completion_evaluator(const char *request_json, size_t request_len)
+{
+   (void)request_len;
+   cJSON *req = cJSON_Parse(request_json);
+   if (!req)
+      return NULL;
+   const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+   char *out = NULL;
+   if (op && strcmp(op, "armed") == 0)
+      out = strdup("{\"version\":1,\"armed\":true}");
+   else if (op && strcmp(op, "evaluate") == 0)
+      out = strdup("{\"version\":1,\"armed\":true,\"reason_tag\":\"siblings\"}");
+   else if (op && strcmp(op, "policy") == 0)
+      out = strdup("{\"version\":1,\"policy\":\"<aimee-completion-policy>Complete deferred "
+                   "defects.</aimee-completion-policy>\"}");
+   cJSON_Delete(req);
+   return out;
+}
+
 static void test_streaming_armed_completion_is_provider_neutral(void)
 {
+   gw_completion_register_evaluator(fake_completion_evaluator);
    assert_streaming_armed_completion_is_buffered("openai");
    assert_streaming_armed_completion_is_buffered("anthropic");
+   gw_completion_register_evaluator(NULL);
    PASS("streaming_armed_completion_is_provider_neutral");
 }
 
@@ -782,6 +804,7 @@ static void test_native_completion_followup_reaches_provider_system(void)
    replay_cap_t cap;
 
    reset_capture();
+   gw_completion_register_evaluator(fake_completion_evaluator);
    g_driver = &driver;
    g_stream_payload =
        "event: message_start\ndata: "
@@ -803,6 +826,7 @@ static void test_native_completion_followup_reaches_provider_system(void)
    assert(g_last_body != NULL);
    assert(strstr(g_last_body, "existing system") != NULL);
    assert(strstr(g_last_body, "aimee-completion-policy") != NULL);
+   gw_completion_register_evaluator(NULL);
    reset_capture();
    PASS("native_completion_followup_reaches_provider_system");
 }

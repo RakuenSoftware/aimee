@@ -11,6 +11,7 @@
 #include "mono_time.h"
 #include <aimee/audit/obs_bus.h>
 #include <aimee/delegates/module_api.h>
+#include <aimee/response-composition/module_api.h>
 #include <ouroboros/module_protocol.h>
 #include <stdatomic.h>
 #include "dstr.h"
@@ -684,8 +685,41 @@ static int server_gw_completion_judge(const char *user_goal, const char *transcr
    return verdict;
 }
 
+#define COMPLETION_DEADLINE_NS    (500ULL * 1000000ULL)
+#define COMPLETION_MAX_REPLY_SIZE 65536u
+static atomic_uint_fast64_t g_completion_trace = 1;
+
+static char *response_completion_evaluate(const char *request_json, size_t request_len)
+{
+   if (!request_json || request_len == 0 || request_len > OURO_MODULE_MESSAGE_MAX_BODY ||
+       request_len > UINT32_MAX)
+      return NULL;
+   uint64_t now = aimee_monotonic_ns();
+   if (!now)
+      return NULL;
+   uint64_t trace = atomic_fetch_add_explicit(&g_completion_trace, 1, memory_order_relaxed);
+   if (trace == 0)
+      trace = atomic_fetch_add_explicit(&g_completion_trace, 1, memory_order_relaxed);
+   uint8_t *reply = malloc(COMPLETION_MAX_REPLY_SIZE + 1);
+   if (!reply)
+      return NULL;
+   uint32_t reply_len = 0;
+   if (obs_bus_module_call(AIMEE_RESPONSE_EVENT_COMPLETION, AIMEE_RESPONSE_STAGE_COMPLETION, trace,
+                           now + COMPLETION_DEADLINE_NS, (const uint8_t *)request_json,
+                           (uint32_t)request_len, reply, COMPLETION_MAX_REPLY_SIZE, &reply_len,
+                           NULL, NULL) != OURO_MODULE_CALL_OK ||
+       reply_len == 0 || reply_len > COMPLETION_MAX_REPLY_SIZE)
+   {
+      free(reply);
+      return NULL;
+   }
+   reply[reply_len] = '\0';
+   return (char *)reply;
+}
+
 void server_install_gw_completion_judge(void)
 {
+   gw_completion_register_evaluator(response_completion_evaluate);
    gw_completion_set_judge(server_gw_completion_judge, NULL);
 }
 

@@ -73,8 +73,12 @@ func decodeRequest(request []byte) ([fieldCount][]byte, bool, bool) {
 	return fields, streamValue != 0, true
 }
 
-// Handle creates the deterministic response deduplication key.
+// Handle creates the deterministic response deduplication key or evaluates the
+// canonical gateway completion gate.
 func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
+	if invocation.StageID == StageCompletion {
+		return handleCompletion(invocation, request)
+	}
 	if invocation.StageID != StageCompose {
 		return nil, ring.ModuleStatusInvalidRequest
 	}

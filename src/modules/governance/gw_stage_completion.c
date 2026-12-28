@@ -1,9 +1,13 @@
-/* gw_stage_completion.c -- universal, TUI-agnostic completion-quality gateway stage.
+/* gw_stage_completion.c -- thin C adapter for the universal completion gate.
  *
- * Operates on Aimee's canonical IR (`aimee_request_t` / `aimee_response_t`) so
- * every TUI routed through Aimee's OpenAI Chat, OpenAI Responses, or Anthropic
- * Messages ingress gets automatic pseudo-completion enforcement with zero
- * plugins and zero client-specific hooks. */
+ * Transcript analysis, completion-failure heuristics (deferred sibling defects,
+ * open todo items, failing verification commands, failed cheap-delegate or
+ * blocking review results, leftover TODO/placeholder stubs, unverified edits,
+ * premature punts), and follow-up policy construction live in the required Go
+ * response-composition module (`server-go/modules/response-composition/completion.go`,
+ * stage 2 / event 7938). This file keeps only the canonical IR framing, caller
+ * shell-tool discovery, tool-policy header, optional server judge bridge, and
+ * fail-open module invocation adapter. */
 #include "gw_stage_completion.h"
 
 #include "cJSON.h"
@@ -16,16 +20,14 @@
 
 #define GW_COMPLETION_DEFAULT_MAX 3
 #define GW_COMPLETION_HARD_MAX    6
-#define GW_MAX_TODOS              16
-#define GW_TODO_LEN               200
-#define GW_MAX_EDITED_FILES       24
-#define GW_MAX_VERIFY_CALLS       32
 #define GW_JUDGE_RING_SIZE        32
 #define GW_JUDGE_GAPS_LEN         1024
+#define GW_TOOL_RESULT_STR_MAX    16384
 
 static atomic_ulong g_completion_call_seq = 1;
 
-static atomic_flag g_judge_lock = ATOMIC_FLAG_INIT;
+static atomic_flag g_state_lock = ATOMIC_FLAG_INIT;
+static gw_completion_evaluator_fn g_evaluator_fn = NULL;
 static gw_completion_judge_fn g_judge_fn = NULL;
 static void *g_judge_ud = NULL;
 
@@ -38,36 +40,43 @@ typedef struct
 static gw_judge_note_t g_judge_ring[GW_JUDGE_RING_SIZE];
 static size_t g_judge_ring_next = 0;
 
-static void judge_lock(void)
+static void state_lock(void)
 {
-   while (atomic_flag_test_and_set_explicit(&g_judge_lock, memory_order_acquire))
+   while (atomic_flag_test_and_set_explicit(&g_state_lock, memory_order_acquire))
    {
    }
 }
 
-static void judge_unlock(void)
+static void state_unlock(void)
 {
-   atomic_flag_clear_explicit(&g_judge_lock, memory_order_release);
+   atomic_flag_clear_explicit(&g_state_lock, memory_order_release);
+}
+
+void gw_completion_register_evaluator(gw_completion_evaluator_fn fn)
+{
+   state_lock();
+   g_evaluator_fn = fn;
+   state_unlock();
 }
 
 void gw_completion_set_judge(gw_completion_judge_fn fn, void *ud)
 {
-   judge_lock();
+   state_lock();
    g_judge_fn = fn;
    g_judge_ud = ud;
-   judge_unlock();
+   state_unlock();
 }
 
 static void judge_note_store(const char *call_id, const char *gaps)
 {
    if (!call_id || !call_id[0] || !gaps || !gaps[0])
       return;
-   judge_lock();
+   state_lock();
    gw_judge_note_t *slot = &g_judge_ring[g_judge_ring_next % GW_JUDGE_RING_SIZE];
    g_judge_ring_next++;
    snprintf(slot->call_id, sizeof slot->call_id, "%s", call_id);
    snprintf(slot->gaps, sizeof slot->gaps, "%s", gaps);
-   judge_unlock();
+   state_unlock();
 }
 
 static int judge_note_lookup(const char *call_id, char *out, size_t out_sz)
@@ -76,7 +85,7 @@ static int judge_note_lookup(const char *call_id, char *out, size_t out_sz)
       return 0;
    out[0] = '\0';
    int found = 0;
-   judge_lock();
+   state_lock();
    for (size_t i = 0; i < GW_JUDGE_RING_SIZE; i++)
    {
       if (strcmp(g_judge_ring[i].call_id, call_id) == 0 && g_judge_ring[i].gaps[0])
@@ -86,65 +95,8 @@ static int judge_note_lookup(const char *call_id, char *out, size_t out_sz)
          break;
       }
    }
-   judge_unlock();
+   state_unlock();
    return found;
-}
-
-/* ── string / env helpers ────────────────────────────────────────────────── */
-
-static int text_has_ci(const char *haystack, const char *needle)
-{
-   if (!haystack || !needle || !needle[0])
-      return 0;
-   int c0 = tolower((unsigned char)needle[0]);
-   size_t nn = strlen(needle);
-   for (const char *h = haystack; *h; h++)
-   {
-      if (tolower((unsigned char)*h) != c0)
-         continue;
-      size_t i = 1;
-      while (i < nn && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i]))
-         i++;
-      if (i == nn)
-         return 1;
-   }
-   return 0;
-}
-
-static int text_has_any_ci(const char *haystack, const char *const *needles)
-{
-   if (!haystack || !haystack[0])
-      return 0;
-   for (int i = 0; needles[i]; i++)
-      if (text_has_ci(haystack, needles[i]))
-         return 1;
-   return 0;
-}
-
-static int text_starts_with_ci(const char *s, const char *prefix)
-{
-   if (!s || !prefix)
-      return 0;
-   while (*s && isspace((unsigned char)*s))
-      s++;
-   while (*prefix)
-   {
-      if (!*s || tolower((unsigned char)*s) != tolower((unsigned char)*prefix))
-         return 0;
-      s++;
-      prefix++;
-   }
-   return 1;
-}
-
-static int text_starts_with_any_ci(const char *s, const char *const *prefixes)
-{
-   if (!s || !s[0])
-      return 0;
-   for (int i = 0; prefixes[i]; i++)
-      if (text_starts_with_ci(s, prefixes[i]))
-         return 1;
-   return 0;
 }
 
 static int text_eq_ci(const char *a, const char *b)
@@ -159,53 +111,6 @@ static int text_eq_ci(const char *a, const char *b)
       b++;
    }
    return *a == '\0' && *b == '\0';
-}
-
-static int text_eq_any_ci(const char *s, const char *const *candidates)
-{
-   if (!s || !s[0])
-      return 0;
-   for (int i = 0; candidates[i]; i++)
-      if (text_eq_ci(s, candidates[i]))
-         return 1;
-   return 0;
-}
-
-static int json_has_any_text_ci(const cJSON *node, const char *const *needles)
-{
-   if (!node)
-      return 0;
-   if (cJSON_IsString(node) && text_has_any_ci(node->valuestring, needles))
-      return 1;
-   const cJSON *child;
-   cJSON_ArrayForEach(child, node) if (json_has_any_text_ci(child, needles)) return 1;
-   return 0;
-}
-
-static const char *json_first_string(const cJSON *obj, const char *const *keys)
-{
-   if (!cJSON_IsObject(obj))
-      return NULL;
-   for (int i = 0; keys[i]; i++)
-   {
-      const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, keys[i]));
-      if (v && v[0])
-         return v;
-   }
-   return NULL;
-}
-
-static void append_str(char *buf, size_t cap, size_t *pos, const char *text)
-{
-   if (!buf || cap == 0 || !pos || !text || *pos >= cap - 1)
-      return;
-   size_t avail = cap - 1 - *pos;
-   size_t n = strlen(text);
-   if (n > avail)
-      n = avail;
-   memcpy(buf + *pos, text, n);
-   *pos += n;
-   buf[*pos] = '\0';
 }
 
 static int env_flag_value_enabled(const char *v)
@@ -230,45 +135,6 @@ static int completion_max_continuations(void)
    return GW_COMPLETION_DEFAULT_MAX;
 }
 
-/* ── tool classification ─────────────────────────────────────────────────── */
-
-static int name_is_edit(const char *name)
-{
-   static const char *const sub[] = {"apply_patch", "edit_file", "write_file", "str_replace", NULL};
-   static const char *const exact[] = {"edit",  "write",   "multiedit", "notebookedit",
-                                       "patch", "replace", NULL};
-   return text_has_any_ci(name, sub) || text_eq_any_ci(name, exact);
-}
-
-static int name_is_todo(const char *name)
-{
-   static const char *const exact[] = {"todowrite", "todo_write", "write_todos", NULL};
-   return text_eq_any_ci(name, exact);
-}
-
-static int name_is_shell(const char *name)
-{
-   static const char *const exact[] = {"exec_command",      "bash",     "shell",
-                                       "run_command",       "terminal", "execute_command",
-                                       "run_shell_command", NULL};
-   return text_eq_any_ci(name, exact);
-}
-
-static int block_is_edit(const aimee_block_t *block)
-{
-   static const char *const shell_edits[] = {"apply_patch", "sed -i", "perl -pi",
-                                             "cat >",       "tee ",   NULL};
-   return block &&
-          (name_is_edit(block->tool_name) || json_has_any_text_ci(block->tool_input, shell_edits));
-}
-
-static int block_is_completion(const aimee_block_t *block)
-{
-   return block && block->tool_id &&
-          strncmp(block->tool_id, AIMEE_COMPLETION_CALL_PREFIX,
-                  strlen(AIMEE_COMPLETION_CALL_PREFIX)) == 0;
-}
-
 static int ir_shell_tool(const aimee_request_t *request, const char **name, const char **key)
 {
    if (!request)
@@ -280,7 +146,7 @@ static int ir_shell_tool(const aimee_request_t *request, const char **name, cons
       for (int i = 0; i < request->n_tools; i++)
       {
          const aimee_tool_t *tool = &request->tools[i];
-         if (!tool->name || strcmp(tool->name, preferred[p]))
+         if (!tool->name || strcmp(tool->name, preferred[p]) != 0)
             continue;
          const cJSON *properties = cJSON_GetObjectItemCaseSensitive(tool->schema, "properties");
          *name = tool->name;
@@ -290,671 +156,150 @@ static int ir_shell_tool(const aimee_request_t *request, const char **name, cons
    return 0;
 }
 
-/* ── prompt / text classifiers ───────────────────────────────────────────── */
-
-static int text_has_word_ci(const char *haystack, const char *needle)
+static const char *request_last_completion_id(const aimee_request_t *request)
 {
-   if (!haystack || !needle || !needle[0])
-      return 0;
-   int c0 = tolower((unsigned char)needle[0]);
-   size_t nn = strlen(needle);
-   for (const char *h = haystack; *h; h++)
-   {
-      if (tolower((unsigned char)*h) != c0)
-         continue;
-      if (h > haystack && (isalnum((unsigned char)h[-1]) || h[-1] == '_'))
-         continue;
-      size_t i = 1;
-      while (i < nn && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i]))
-         i++;
-      if (i == nn)
-         return 1;
-   }
-   return 0;
-}
-
-static int prompt_is_actionable(const char *prompt)
-{
-   if (!prompt)
-      return 0;
-   while (*prompt && isspace((unsigned char)*prompt))
-      prompt++;
-   size_t len = strlen(prompt);
-   while (len > 0 && isspace((unsigned char)prompt[len - 1]))
-      len--;
-   if (len < 6)
-      return 0;
-
-   static const char *const acks[] = {"thanks", "thank you", "looks good", "lgtm", "sounds good",
-                                      "got it", "great",     "awesome",    NULL};
-   if (len <= 20 && text_starts_with_any_ci(prompt, acks))
-      return 0;
-
-   static const char *const actions[] = {
-       "implement", "fix ",     "fix\n",     "build ",   "refactor",  "add ",      "create ",
-       "write ",    "edit ",    "update ",   "modify ",  "migrate",   "wire ",     "remove ",
-       "delete ",   "replace ", "debug ",    "resolve ", "complete ", "finish ",   "do all",
-       "do it",     "set up",   "configure", "convert ", "extract ",  "integrate", "enforce ",
-       "make sure", "ensure ",  "clean up",  "rename ",  "split ",    "merge ",    "upgrade ",
-       "patch ",    "repair ",  "run tests", "verify ",  "automate",  "make it ",  NULL};
-   int has_action = 0;
-   for (int i = 0; actions[i]; i++)
-   {
-      if (text_has_word_ci(prompt, actions[i]))
-      {
-         has_action = 1;
-         break;
-      }
-   }
-
-   static const char *const qstarts[] = {
-       "what ",    "why ",    "how does ", "how do ",    "how can ",   "where ", "who ",
-       "when ",    "which ",  "explain ",  "describe ",  "summarize ", "list ",  "show me ",
-       "tell me ", "review ", "is there ", "are there ", "does ",      "do we ", NULL};
-   if ((text_starts_with_any_ci(prompt, qstarts) || prompt[len - 1] == '?') && !has_action)
-      return 0;
-   if (has_action)
-      return 1;
-   if ((strstr(prompt, "\n1.") || strstr(prompt, "\n- ")) &&
-       (strstr(prompt, "\n2.") || strstr(prompt, "\n- ") != strrchr(prompt, '-')))
-      return 1;
-   return 0;
-}
-
-static int prompt_requests_verification(const char *prompt)
-{
-   static const char *const cues[] = {"test",  "verify", "build", "compile", "lint",
-                                      "ctest", "pytest", "pass",  NULL};
-   return text_has_any_ci(prompt, cues);
-}
-
-static int cmd_is_verify_or_build(const char *cmd)
-{
-   static const char *const patterns[] = {
-       "make",    "cmake",    "ctest",    "pytest",   "cargo test", "cargo build", "cargo check",
-       "go test", "go build", "npm test", "npm run ", "bun test",   "vitest",      "jest",
-       "mypy",    "ruff",     "eslint",   "tsc",      "unit-test",  "test_",       "./test",
-       "gcc ",    "clang ",   "ninja",    NULL};
-   return text_has_any_ci(cmd, patterns);
-}
-
-static int result_indicates_failure(const char *text, int is_error_flag)
-{
-   if (is_error_flag)
-      return 1;
-   if (!text || !text[0])
-      return 0;
-   const char *ec = strstr(text, "Exit code:");
-   if (!ec)
-      ec = strstr(text, "exit code:");
-   if (!ec)
-      ec = strstr(text, "exit status ");
-   if (ec)
-   {
-      const char *p = ec;
-      while (*p && !isdigit((unsigned char)*p) && *p != '-')
-         p++;
-      if (*p && atoi(p) != 0)
-         return 1;
-   }
-   return strstr(text, "make: ***") != NULL || strstr(text, "Assertion `") != NULL ||
-          strstr(text, "Assertion failed") != NULL || strstr(text, "FAILED (") != NULL ||
-          strstr(text, "FAILED\n") != NULL || strstr(text, "--- FAIL:") != NULL ||
-          strstr(text, "error[E") != NULL || strstr(text, "SyntaxError:") != NULL;
-}
-
-static int find_stub_in_text(const char *text, char *excerpt_out, size_t excerpt_sz)
-{
-   if (!text || !text[0])
-      return 0;
-   static const char *const markers[] = {"TODO:",
-                                         "FIXME:",
-                                         "NotImplementedError",
-                                         "unimplemented!()",
-                                         "todo!()",
-                                         "raise NotImplementedError",
-                                         "// ... rest of",
-                                         "/* ... */",
-                                         "/* TODO",
-                                         "// TODO\n",
-                                         "# TODO\n",
-                                         "# FIXME",
-                                         NULL};
-   /* Fast reject: avoid line-splitting and copying clean files. */
-   if (!text_has_any_ci(text, markers))
-      return 0;
-   const char *line = text;
-   while (*line)
-   {
-      const char *nl = strchr(line, '\n');
-      size_t len = nl ? (size_t)(nl - line) : strlen(line);
-      char buf[256];
-      size_t cpy = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
-      memcpy(buf, line, cpy);
-      buf[cpy] = '\0';
-      const char *trim = buf;
-      while (*trim && isspace((unsigned char)*trim))
-         trim++;
-      if (trim[0] != '-' && text_has_any_ci(buf, markers))
-      {
-         if (excerpt_out && excerpt_sz > 0)
-            snprintf(excerpt_out, excerpt_sz, "%.140s", trim);
-         return 1;
-      }
-      if (!nl)
-         break;
-      line = nl + 1;
-   }
-   return 0;
-}
-
-static int text_declares_blocker(const char *text)
-{
-   static const char *const blockers[] = {
-       "blocked by",       "i am blocked",        "i'm blocked",         "cannot proceed",
-       "can't proceed",    "permission denied",   "unable to access",    "unable to run",
-       "not authorized",   "missing credentials", "requires human",      "human approval",
-       "needs your input", "need your decision",  "which option do you", NULL};
-   return text_has_any_ci(text, blockers);
-}
-
-static int line_has_action_verb(const char *start, const char *end)
-{
-   static const char *const verbs[] = {"inspect",  "read",    "check",     "explore",     "run",
-                                       "search",   "edit",    "update",    "fix",         "test",
-                                       "verify",   "build",   "write",     "create",      "modify",
-                                       "refactor", "debug",   "implement", "investigate", "apply",
-                                       "patch",    "execute", "add",       "remove",      NULL};
-   size_t len = (size_t)(end - start);
-   char buf[512];
-   if (len >= sizeof(buf))
-      len = sizeof(buf) - 1;
-   memcpy(buf, start, len);
-   buf[len] = '\0';
-   return text_has_any_ci(buf, verbs);
-}
-
-static int response_is_premature_punt(const char *text, int allow_zero_edit_plan)
-{
-   if (!text || !text[0])
-      return 0;
-
-   static const char *const user_punts[] = {"next, you can run",
-                                            "next you can run",
-                                            "you can now run",
-                                            "you should now run",
-                                            "you will need to finish",
-                                            "you'll need to finish",
-                                            "you will need to implement",
-                                            "you'll need to implement",
-                                            "you will need to update",
-                                            "you'll need to update",
-                                            "remaining steps to complete",
-                                            "left as an exercise",
-                                            "to finish this, you",
-                                            "to complete this, you",
-                                            "please run the tests to verify",
-                                            "would you like me to continue",
-                                            "would you like me to proceed",
-                                            "want me to continue",
-                                            "want me to proceed",
-                                            "shall i continue",
-                                            "shall i proceed",
-                                            "let me know if you want me to",
-                                            "let me know if you'd like me to",
-                                            "if you'd like me to continue",
-                                            "if you want me to continue",
-                                            NULL};
-   if (text_has_any_ci(text, user_punts))
-      return 1;
-
-   static const char *const trailing_next[] = {
-       "i'll now ",     "i will now ",   "next, i'll ",  "next i'll ",  "next, i will ",
-       "next i will ",  "now i'll ",     "now, i'll ",   "now i will ", "now, i will ",
-       "let me now ",   "next, let me ", "next let me ", "now let me ", "i am going to ",
-       "i'm going to ", "first, i'll ",  "first i'll ",  NULL};
-   static const char *const future_starts[] = {"i'll ", "i will ", "i'm going to ",
-                                               "i am going to ", NULL};
-   static const char *const cmds[] = {"make ", "cmake ",  "git ",   "rg ",     "grep ",
-                                      "sed ",  "pytest ", "cargo ", "go test", "npm ",
-                                      "bun ",  "python",  "./",     NULL};
-
-   int in_fence = 0;
-   int fenced_cmds = 0;
-   int future_intent = 0;
-   int prose_lines = 0;
-   const char *last_prose_start = NULL;
-   const char *last_prose_end = NULL;
-
-   const char *line = text;
-   for (const char *p = text;; p++)
-   {
-      if (*p == '\n' || *p == '\0')
-      {
-         const char *start = line;
-         const char *end = p;
-         while (start < end && isspace((unsigned char)*start))
-            start++;
-         while (end > start && isspace((unsigned char)end[-1]))
-            end--;
-         if ((end - start) >= 3 && strncmp(start, "```", 3) == 0)
-            in_fence = !in_fence;
-         else if (in_fence && start < end)
-         {
-            if (text_starts_with_any_ci(start, cmds))
-               fenced_cmds++;
-         }
-         else if (!in_fence && start < end)
-         {
-            prose_lines++;
-            last_prose_start = start;
-            last_prose_end = end;
-            if (text_starts_with_any_ci(start, future_starts) && line_has_action_verb(start, end))
-               future_intent = 1;
-         }
-         line = p + 1;
-      }
-      if (*p == '\0')
-         break;
-   }
-
-   if (future_intent && fenced_cmds > 0 && prose_lines <= 3)
-      return 1;
-
-   if (last_prose_start && line_has_action_verb(last_prose_start, last_prose_end) &&
-       text_starts_with_any_ci(last_prose_start, trailing_next))
-      return 1;
-
-   if (allow_zero_edit_plan)
-   {
-      static const char *const plan_only[] = {"here is the plan",      "here's the plan",
-                                              "implementation plan:",  "proposed plan:",
-                                              "steps to implement:",   "i would recommend updating",
-                                              "to implement this, we", NULL};
-      if (text_has_any_ci(text, plan_only))
-         return 1;
-   }
-   return 0;
-}
-
-static int response_confirms_related_defect(const char *text)
-{
-   static const char *const phrases[] = {
-       "related finding",    "related issue",   "same issue",       "same defect", "same bug",
-       "same vulnerability", "also vulnerable", "other vulnerable", NULL};
-   return text_has_any_ci(text, phrases) ||
-          (text_has_ci(text, "same") && text_has_ci(text, "pattern"));
-}
-
-static int response_defers_repair(const char *text)
-{
-   static const char *const phrases[] = {
-       "not changed", "not touched",   "left unchanged",     "left unresolved", "want me to",
-       "if you want", "if you'd like", "optional follow-up", "follow-up",       "follow up",
-       NULL};
-   return text_has_any_ci(text, phrases);
-}
-
-/* ── canonical IR transcript analysis ────────────────────────────────────── */
-
-typedef struct
-{
-   const char *path;
-   int has_stub;
-   char stub_excerpt[160];
-} gw_edited_file_t;
-
-typedef struct
-{
-   const char *id;
-   const char *cmd;
-   int msg_idx;
-} gw_verify_call_t;
-
-typedef struct
-{
-   int last_user_idx;
-   char user_prompt[2048];
-   int user_prompt_actionable;
-   int user_requests_verification;
-
-   int has_edit_any;
-   int has_edit_since_user;
-   int last_edit_idx;
-
-   int completion_calls_any;
-   int completion_calls_since_user;
-   int real_tool_calls_since_last_completion;
-   const char *last_completion_id;
-
-   char open_todos[GW_MAX_TODOS][GW_TODO_LEN];
-   int open_todo_count;
-
-   gw_edited_file_t edited_files[GW_MAX_EDITED_FILES];
-   int edited_file_count;
-
-   gw_verify_call_t verify_calls[GW_MAX_VERIFY_CALLS];
-   int verify_call_count;
-   int last_verify_idx;
-   int last_verify_failed;
-   const char *last_verify_cmd;
-} gw_ir_state_t;
-
-static void record_todo_block(gw_ir_state_t *st, const aimee_block_t *block)
-{
-   if (!cJSON_IsObject(block->tool_input))
-      return;
-   const cJSON *todos = cJSON_GetObjectItemCaseSensitive(block->tool_input, "todos");
-   if (!cJSON_IsArray(todos))
-      return;
-   st->open_todo_count = 0;
-   const cJSON *it;
-   cJSON_ArrayForEach(it, todos)
-   {
-      if (!cJSON_IsObject(it) || st->open_todo_count >= GW_MAX_TODOS)
-         continue;
-      const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "status"));
-      if (status && (text_eq_ci(status, "completed") || text_eq_ci(status, "done") ||
-                     text_eq_ci(status, "cancelled") || text_eq_ci(status, "canceled")))
-         continue;
-      const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "content"));
-      if (!content || !content[0])
-         content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "title"));
-      if (!content || !content[0])
-         continue;
-      snprintf(st->open_todos[st->open_todo_count++], GW_TODO_LEN, "%s%s%s%.160s",
-               (status && status[0]) ? "[" : "", (status && status[0]) ? status : "",
-               (status && status[0]) ? "] " : "", content);
-   }
-}
-
-static void record_edit_block(gw_ir_state_t *st, const aimee_block_t *block, int msg_idx)
-{
-   st->has_edit_since_user = 1;
-   st->last_edit_idx = msg_idx;
-   if (!cJSON_IsObject(block->tool_input))
-      return;
-
-   static const char *const pkeys[] = {"file_path", "filePath", "path", "notebook_path", NULL};
-   const char *path = json_first_string(block->tool_input, pkeys);
-   if (!path)
-      path = "(edited-file)";
-
-   static const char *const wkeys[] = {"content", "new_string", "newString", "new_source",
-                                       "patch",   "command",    "cmd",       NULL};
-   const char *written = json_first_string(block->tool_input, wkeys);
-
-   gw_edited_file_t *slot = NULL;
-   for (int i = 0; i < st->edited_file_count; i++)
-   {
-      if (strcmp(st->edited_files[i].path, path) == 0)
-      {
-         slot = &st->edited_files[i];
-         break;
-      }
-   }
-   if (!slot && st->edited_file_count < GW_MAX_EDITED_FILES)
-   {
-      slot = &st->edited_files[st->edited_file_count++];
-      memset(slot, 0, sizeof *slot);
-      slot->path = path;
-   }
-   if (slot && written)
-   {
-      if (find_stub_in_text(written, slot->stub_excerpt, sizeof slot->stub_excerpt))
-         slot->has_stub = 1;
-      else
-      {
-         slot->has_stub = 0;
-         slot->stub_excerpt[0] = '\0';
-      }
-   }
-}
-
-static void record_shell_block(gw_ir_state_t *st, const aimee_block_t *block, int msg_idx)
-{
-   static const char *const ckeys[] = {"command", "cmd", NULL};
-   const char *cmd = json_first_string(block->tool_input, ckeys);
-   if (cmd && cmd_is_verify_or_build(cmd))
-   {
-      if (st->verify_call_count < GW_MAX_VERIFY_CALLS)
-      {
-         gw_verify_call_t *vc = &st->verify_calls[st->verify_call_count++];
-         vc->id = block->tool_id ? block->tool_id : "";
-         vc->cmd = cmd;
-         vc->msg_idx = msg_idx;
-      }
-      st->last_verify_idx = msg_idx;
-      st->last_verify_cmd = cmd;
-   }
-}
-
-static void extract_tool_result_text(const cJSON *res, char *out, size_t out_sz)
-{
-   out[0] = '\0';
-   if (!res)
-      return;
-   if (cJSON_IsString(res) && res->valuestring)
-   {
-      snprintf(out, out_sz, "%s", res->valuestring);
-      return;
-   }
-   if (cJSON_IsArray(res))
-   {
-      size_t pos = 0;
-      const cJSON *sub;
-      cJSON_ArrayForEach(sub, res)
-      {
-         const char *t = cJSON_IsString(sub)
-                             ? sub->valuestring
-                             : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sub, "text"));
-         if (t && t[0])
-            append_str(out, out_sz, &pos, t);
-      }
-      return;
-   }
-   if (cJSON_IsObject(res))
-   {
-      const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "content"));
-      if (!t)
-         t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "output"));
-      if (!t)
-         t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "text"));
-      if (t)
-         snprintf(out, out_sz, "%s", t);
-   }
-}
-
-static void record_tool_result_block(gw_ir_state_t *st, const aimee_block_t *block)
-{
-   if (!block->tool_id || !block->tool_id[0])
-      return;
-   for (int i = st->verify_call_count - 1; i >= 0; i--)
-   {
-      if (strcmp(st->verify_calls[i].id, block->tool_id) == 0)
-      {
-         char txt[2048];
-         extract_tool_result_text(block->tool_result, txt, sizeof txt);
-         st->last_verify_idx = st->verify_calls[i].msg_idx;
-         st->last_verify_cmd = st->verify_calls[i].cmd;
-         st->last_verify_failed = result_indicates_failure(txt, block->tool_is_error);
-         return;
-      }
-   }
-}
-
-static const char *strip_injected_user_prefix(const char *text)
-{
-   if (!text)
-      return NULL;
-   static const struct
-   {
-      const char *open;
-      const char *close;
-   } tags[] = {
-       {"<aimee-persona", "</aimee-persona>"},
-       {"<aimee-memory", "</aimee-memory>"},
-       {"<aimee-context", "</aimee-context>"},
-       {"<aimee-tool-policy", "</aimee-tool-policy>"},
-       {"<aimee-completion-policy", "</aimee-completion-policy>"},
-       {"<system-reminder", "</system-reminder>"},
-       {NULL, NULL},
-   };
-   const char *p = text;
-   for (;;)
-   {
-      while (*p && isspace((unsigned char)*p))
-         p++;
-      int stripped = 0;
-      for (int i = 0; tags[i].open; i++)
-      {
-         size_t olen = strlen(tags[i].open);
-         if (strncmp(p, tags[i].open, olen) == 0 &&
-             (p[olen] == '>' || isspace((unsigned char)p[olen])))
-         {
-            const char *end = strstr(p + olen, tags[i].close);
-            if (!end)
-               return NULL;
-            p = end + strlen(tags[i].close);
-            stripped = 1;
-            break;
-         }
-      }
-      if (!stripped)
-         break;
-   }
-   return *p ? p : NULL;
-}
-
-static void analyze_ir_request(const aimee_request_t *request, gw_ir_state_t *st)
-{
-   memset(st, 0, sizeof *st);
-   st->last_user_idx = -1;
-   st->last_edit_idx = -1;
-   st->last_verify_idx = -1;
    if (!request)
-      return;
-
-   /* Pass 1: locate the most recent genuine human user text message, ignoring
-    * platform-injected persona/memory/policy wrapper blocks. */
+      return NULL;
+   const char *last = NULL;
+   size_t prefix_len = strlen(AIMEE_COMPLETION_CALL_PREFIX);
    for (int i = 0; i < request->n_messages; i++)
    {
       const aimee_message_t *m = &request->messages[i];
-      if (!m->role || strcmp(m->role, "user") != 0)
+      if (!m->role || strcmp(m->role, "assistant") != 0)
          continue;
-      char tmp[2048];
-      tmp[0] = '\0';
-      size_t pos = 0;
       for (int j = 0; j < m->n_blocks; j++)
       {
          const aimee_block_t *b = &m->blocks[j];
-         if (b->type != AIMEE_BLK_TEXT || !b->text || !b->text[0])
-            continue;
-         if (b->context.origin == AIMEE_CTX_ORIGIN_PLATFORM)
-            continue;
-         const char *human = strip_injected_user_prefix(b->text);
-         if (!human)
-            continue;
-         if (pos > 0)
-            append_str(tmp, sizeof tmp, &pos, "\n");
-         append_str(tmp, sizeof tmp, &pos, human);
-      }
-      if (pos > 0)
-      {
-         st->last_user_idx = i;
-         snprintf(st->user_prompt, sizeof st->user_prompt, "%s", tmp);
+         if (b->type == AIMEE_BLK_TOOL_USE && b->tool_id &&
+             strncmp(b->tool_id, AIMEE_COMPLETION_CALL_PREFIX, prefix_len) == 0)
+            last = b->tool_id;
       }
    }
+   return last;
+}
 
-   if (st->user_prompt[0])
+static cJSON *call_completion_evaluator(const char *op, int max_cont, const char *judge_gaps,
+                                        const char *response_text, const aimee_request_t *request)
+{
+   state_lock();
+   gw_completion_evaluator_fn eval_fn = g_evaluator_fn;
+   state_unlock();
+   if (!eval_fn || !request)
+      return NULL;
+
+   cJSON *payload = cJSON_CreateObject();
+   if (!payload)
+      return NULL;
+   cJSON_AddNumberToObject(payload, "version", 1);
+   cJSON_AddStringToObject(payload, "op", op);
+   cJSON_AddNumberToObject(payload, "max_continuations", max_cont);
+   if (judge_gaps && judge_gaps[0])
+      cJSON_AddStringToObject(payload, "judge_gaps", judge_gaps);
+   if (response_text && response_text[0])
+      cJSON_AddStringToObject(payload, "response_text", response_text);
+
+   cJSON *msgs = cJSON_AddArrayToObject(payload, "messages");
+   if (!msgs)
    {
-      st->user_prompt_actionable = prompt_is_actionable(st->user_prompt);
-      st->user_requests_verification = prompt_requests_verification(st->user_prompt);
+      cJSON_Delete(payload);
+      return NULL;
    }
-
-   /* Pass 2: walk canonical TOOL_USE and TOOL_RESULT blocks. */
    for (int i = 0; i < request->n_messages; i++)
    {
       const aimee_message_t *m = &request->messages[i];
-      int after_user = (st->last_user_idx < 0 || i > st->last_user_idx);
+      cJSON *jm = cJSON_CreateObject();
+      if (!jm)
+         continue;
+      cJSON_AddStringToObject(jm, "role", m->role ? m->role : "");
+      cJSON *jblocks = cJSON_AddArrayToObject(jm, "blocks");
       for (int j = 0; j < m->n_blocks; j++)
       {
          const aimee_block_t *b = &m->blocks[j];
-         if (b->type == AIMEE_BLK_TOOL_USE && m->role && strcmp(m->role, "assistant") == 0)
+         if (b->type == AIMEE_BLK_TEXT)
          {
-            if (block_is_completion(b))
+            if (!b->text || !b->text[0])
+               continue;
+            cJSON *jb = cJSON_CreateObject();
+            if (!jb)
+               continue;
+            cJSON_AddStringToObject(jb, "type", "text");
+            cJSON_AddStringToObject(jb, "text", b->text);
+            if (b->context.origin == AIMEE_CTX_ORIGIN_PLATFORM)
+               cJSON_AddBoolToObject(jb, "platform", 1);
+            cJSON_AddItemToArray(jblocks, jb);
+         }
+         else if (b->type == AIMEE_BLK_TOOL_USE)
+         {
+            cJSON *jb = cJSON_CreateObject();
+            if (!jb)
+               continue;
+            cJSON_AddStringToObject(jb, "type", "tool_use");
+            if (b->tool_id)
+               cJSON_AddStringToObject(jb, "id", b->tool_id);
+            if (b->tool_name)
+               cJSON_AddStringToObject(jb, "name", b->tool_name);
+            if (b->tool_input)
             {
-               st->completion_calls_any++;
-               st->last_completion_id = b->tool_id;
-               if (after_user)
-               {
-                  st->completion_calls_since_user++;
-                  st->real_tool_calls_since_last_completion = 0;
-               }
-               continue;
+               cJSON *dup = cJSON_Duplicate(b->tool_input, 1);
+               if (dup)
+                  cJSON_AddItemToObject(jb, "input", dup);
             }
-            int is_edit = block_is_edit(b);
-            if (is_edit)
-               st->has_edit_any = 1;
-            if (!after_user)
-               continue;
-            if (st->completion_calls_since_user > 0)
-               st->real_tool_calls_since_last_completion++;
-            if (name_is_todo(b->tool_name))
-               record_todo_block(st, b);
-            if (is_edit)
-               record_edit_block(st, b, i);
-            if (name_is_shell(b->tool_name))
-               record_shell_block(st, b, i);
+            cJSON_AddItemToArray(jblocks, jb);
          }
-         else if (after_user && b->type == AIMEE_BLK_TOOL_RESULT)
+         else if (b->type == AIMEE_BLK_TOOL_RESULT)
          {
-            record_tool_result_block(st, b);
+            cJSON *jb = cJSON_CreateObject();
+            if (!jb)
+               continue;
+            cJSON_AddStringToObject(jb, "type", "tool_result");
+            if (b->tool_id)
+               cJSON_AddStringToObject(jb, "id", b->tool_id);
+            if (b->tool_is_error)
+               cJSON_AddBoolToObject(jb, "is_error", 1);
+            if (cJSON_IsString(b->tool_result) && b->tool_result->valuestring)
+            {
+               const char *s = b->tool_result->valuestring;
+               size_t slen = strlen(s);
+               if (slen <= GW_TOOL_RESULT_STR_MAX)
+                  cJSON_AddStringToObject(jb, "text", s);
+               else
+               {
+                  char *trunc = malloc(GW_TOOL_RESULT_STR_MAX + 1);
+                  if (trunc)
+                  {
+                     memcpy(trunc, s, GW_TOOL_RESULT_STR_MAX);
+                     trunc[GW_TOOL_RESULT_STR_MAX] = '\0';
+                     cJSON_AddStringToObject(jb, "text", trunc);
+                     free(trunc);
+                  }
+               }
+            }
+            else if (b->tool_result)
+            {
+               cJSON *dup = cJSON_Duplicate(b->tool_result, 1);
+               if (dup)
+                  cJSON_AddItemToObject(jb, "result", dup);
+            }
+            cJSON_AddItemToArray(jblocks, jb);
          }
       }
+      cJSON_AddItemToArray(msgs, jm);
    }
-}
 
-static const gw_edited_file_t *first_stub_file(const gw_ir_state_t *st)
-{
-   for (int i = 0; i < st->edited_file_count; i++)
-      if (st->edited_files[i].has_stub)
-         return &st->edited_files[i];
-   return NULL;
-}
+   char *raw = cJSON_PrintUnformatted(payload);
+   cJSON_Delete(payload);
+   if (!raw)
+      return NULL;
 
-static void build_transcript_summary(const gw_ir_state_t *st, char *out, size_t out_sz)
-{
-   size_t pos = 0;
-   out[0] = '\0';
-   if (st->edited_file_count > 0)
-   {
-      append_str(out, out_sz, &pos, "Edited files: ");
-      for (int i = 0; i < st->edited_file_count; i++)
-      {
-         if (i > 0)
-            append_str(out, out_sz, &pos, ", ");
-         append_str(out, out_sz, &pos, st->edited_files[i].path);
-      }
-      append_str(out, out_sz, &pos, "\n");
-   }
-   else
-   {
-      append_str(out, out_sz, &pos, "Edited files: (none observed)\n");
-   }
-   if (st->last_verify_cmd && st->last_verify_cmd[0])
-   {
-      append_str(out, out_sz, &pos, "Last build/test command: ");
-      append_str(out, out_sz, &pos, st->last_verify_cmd);
-      append_str(out, out_sz, &pos, st->last_verify_failed ? " (FAILED)\n" : " (passed)\n");
-   }
-   else
-   {
-      append_str(out, out_sz, &pos, "Last build/test command: (none observed)\n");
-   }
-}
+   char *reply_raw = eval_fn(raw, strlen(raw));
+   free(raw);
+   if (!reply_raw)
+      return NULL;
 
-/* ── policies & public API ───────────────────────────────────────────────── */
+   cJSON *reply = cJSON_Parse(reply_raw);
+   free(reply_raw);
+   return reply;
+}
 
 static const char tool_policy[] =
     "<aimee-tool-policy>Aimee's CLI is the preferred registered repository-intelligence "
@@ -974,15 +319,6 @@ static const char tool_policy[] =
     "existing success-path contract; do not defer known matching defects as optional follow-up."
     "</aimee-tool-policy>";
 
-static const char completion_policy_siblings[] =
-    "<aimee-completion-policy>The preceding response confirmed matching production defects "
-    "during an active repair but deferred them. Treat a production instance you independently "
-    "confirmed as the same defect as part of the repair unless the user explicitly excluded it. "
-    "Your next response must use the available tools to complete every such instance and "
-    "validate the full repair before responding. Preserve the existing success-path contract "
-    "and avoid unrelated behavior changes. Do not ask permission and do not present known "
-    "matching defects as optional follow-up.</aimee-completion-policy>";
-
 static char *append_policy(const char *base, const char *policy)
 {
    if (!base)
@@ -998,34 +334,6 @@ static char *append_policy(const char *base, const char *policy)
    return merged;
 }
 
-static int request_has_completion_call(const aimee_request_t *request)
-{
-   if (!request)
-      return 0;
-   for (int i = 0; i < request->n_messages; i++)
-   {
-      const aimee_message_t *m = &request->messages[i];
-      if (!m->role || strcmp(m->role, "assistant") != 0)
-         continue;
-      for (int j = 0; j < m->n_blocks; j++)
-         if (m->blocks[j].type == AIMEE_BLK_TOOL_USE && block_is_completion(&m->blocks[j]))
-            return 1;
-   }
-   return 0;
-}
-
-static int state_is_armed(const gw_ir_state_t *st, int max_cont)
-{
-   if (st->completion_calls_since_user >= max_cont)
-      return 0;
-   /* No-progress circuit breaker: if a completion nudge already ran and the
-    * model emitted zero real tool calls afterwards, stop intervening. */
-   if (st->completion_calls_since_user >= 1 && st->real_tool_calls_since_last_completion == 0)
-      return 0;
-   return st->has_edit_any || st->open_todo_count > 0 || st->last_verify_failed ||
-          st->user_prompt_actionable;
-}
-
 int gw_ir_response_completion_armed(const aimee_request_t *request)
 {
    const char *name = NULL, *key = NULL;
@@ -1033,9 +341,12 @@ int gw_ir_response_completion_armed(const aimee_request_t *request)
    if (max_cont <= 0 || !ir_shell_tool(request, &name, &key))
       return 0;
 
-   gw_ir_state_t st;
-   analyze_ir_request(request, &st);
-   return state_is_armed(&st, max_cont);
+   cJSON *reply = call_completion_evaluator("armed", max_cont, NULL, NULL, request);
+   if (!reply)
+      return 0;
+   int armed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "armed"));
+   cJSON_Delete(reply);
+   return armed;
 }
 
 char *gw_ir_request_tool_system_prompt(const aimee_request_t *request, const char *base)
@@ -1046,100 +357,20 @@ char *gw_ir_request_tool_system_prompt(const aimee_request_t *request, const cha
 
 char *gw_ir_request_completion_system_prompt(const aimee_request_t *request, const char *base)
 {
-   /* Fast exit on normal turns without a prior completion-gate marker. */
-   if (!request_has_completion_call(request))
+   const char *last_id = request_last_completion_id(request);
+   if (!last_id)
       return NULL;
 
-   gw_ir_state_t st;
-   analyze_ir_request(request, &st);
-   if (st.completion_calls_any == 0 || !st.last_completion_id || !st.last_completion_id[0])
+   char gaps[GW_JUDGE_GAPS_LEN] = "";
+   (void)judge_note_lookup(last_id, gaps, sizeof gaps);
+
+   cJSON *reply = call_completion_evaluator("policy", 0, gaps[0] ? gaps : NULL, NULL, request);
+   if (!reply)
       return NULL;
-
-   char policy[3072];
-   size_t ppos = 0;
-   policy[0] = '\0';
-
-   const char *tag = st.last_completion_id + strlen(AIMEE_COMPLETION_CALL_PREFIX);
-   if (strncmp(tag, "todos_", 6) == 0 && st.open_todo_count > 0)
-   {
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>Your preceding response attempted to stop while "
-                 "unfinished todo items remain open:\n");
-      for (int i = 0; i < st.open_todo_count; i++)
-      {
-         append_str(policy, sizeof policy, &ppos, "- ");
-         append_str(policy, sizeof policy, &ppos, st.open_todos[i]);
-         append_str(policy, sizeof policy, &ppos, "\n");
-      }
-      append_str(policy, sizeof policy, &ppos,
-                 "Complete every remaining item using your tools, update the todo statuses to "
-                 "completed, and verify your changes before responding. Do not stop early or "
-                 "defer remaining work to the user.</aimee-completion-policy>");
-   }
-   else if (strncmp(tag, "test_", 5) == 0 && st.last_verify_cmd && st.last_verify_cmd[0])
-   {
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>Your preceding response attempted to stop after a "
-                 "failing build/test command (`");
-      append_str(policy, sizeof policy, &ppos, st.last_verify_cmd);
-      append_str(
-          policy, sizeof policy, &ppos,
-          "`) that has not yet passed. Diagnose and fix the failure now, then re-run "
-          "verification until it passes cleanly before responding.</aimee-completion-policy>");
-   }
-   else if (strncmp(tag, "stub_", 5) == 0)
-   {
-      const gw_edited_file_t *sf = first_stub_file(&st);
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>Your preceding edit left an incomplete placeholder/TODO "
-                 "stub");
-      if (sf)
-      {
-         append_str(policy, sizeof policy, &ppos, " in `");
-         append_str(policy, sizeof policy, &ppos, sf->path);
-         append_str(policy, sizeof policy, &ppos, "` (`");
-         append_str(policy, sizeof policy, &ppos, sf->stub_excerpt);
-         append_str(policy, sizeof policy, &ppos, "`)");
-      }
-      append_str(policy, sizeof policy, &ppos,
-                 ". Replace every stub/placeholder with complete working code and re-run "
-                 "verification before responding.</aimee-completion-policy>");
-   }
-   else if (strncmp(tag, "verify_", 7) == 0)
-   {
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>Your preceding response attempted to stop after editing "
-                 "files without running build/test verification afterward, even though the request "
-                 "requires verification. Run the relevant build/test command now and confirm it "
-                 "passes before responding.</aimee-completion-policy>");
-   }
-   else if (strncmp(tag, "punt_", 5) == 0)
-   {
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>Your preceding response announced unexecuted next steps "
-                 "or deferred remaining implementation/verification to the user instead of "
-                 "completing it. Use the available tools now to execute every remaining step and "
-                 "verify the result before responding. Do not summarize a plan or partial progress "
-                 "as done.</aimee-completion-policy>");
-   }
-   else if (strncmp(tag, "judge_", 6) == 0)
-   {
-      char gaps[GW_JUDGE_GAPS_LEN] = "";
-      (void)judge_note_lookup(st.last_completion_id, gaps, sizeof gaps);
-      append_str(policy, sizeof policy, &ppos,
-                 "<aimee-completion-policy>An independent completion check against the user's "
-                 "original request found unfinished work:\n");
-      append_str(policy, sizeof policy, &ppos,
-                 gaps[0] ? gaps : "Requested deliverables appear incomplete or unverified.");
-      append_str(policy, sizeof policy, &ppos,
-                 "\nUse the available tools now to finish every missing item and verify the "
-                 "complete result before responding.</aimee-completion-policy>");
-   }
-   else
-   {
-      return append_policy(base, completion_policy_siblings);
-   }
-   return append_policy(base, policy);
+   const char *policy = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "policy"));
+   char *merged = (policy && policy[0]) ? append_policy(base, policy) : NULL;
+   cJSON_Delete(reply);
+   return merged;
 }
 
 int gw_ir_response_run_completion(aimee_response_t *response, const aimee_request_t *request)
@@ -1150,61 +381,44 @@ int gw_ir_response_run_completion(aimee_response_t *response, const aimee_reques
        response->n_content >= AIMEE_IR_MAX_BLOCKS || !ir_shell_tool(request, &name, &key))
       return 0;
 
-   gw_ir_state_t st;
-   analyze_ir_request(request, &st);
-   if (!state_is_armed(&st, max_cont))
-      return 0;
-
    char *text = aimee_ir_response_text_alloc(response);
    if (!text)
       return -1;
-   if (text_declares_blocker(text))
+
+   cJSON *reply = call_completion_evaluator("evaluate", max_cont, NULL, text, request);
+   if (!reply)
    {
       free(text);
       return 0;
    }
 
-   const char *reason_tag = NULL;
+   char reason_tag[32] = "";
    char judge_gaps[GW_JUDGE_GAPS_LEN] = "";
-
-   /* 1. Confirmed deferred sibling defects (existing contract) */
-   if (st.has_edit_any && response_confirms_related_defect(text) && response_defers_repair(text))
-      reason_tag = "siblings";
-   /* 2. Open TUI todo items still pending / in_progress */
-   else if (st.open_todo_count > 0)
-      reason_tag = "todos";
-   /* 3. Unfixed failing build/test shell command */
-   else if (st.last_verify_failed)
-      reason_tag = "test";
-   /* 4. Unfinished TODO/placeholder stubs written in edits */
-   else if (first_stub_file(&st) != NULL)
-      reason_tag = "stub";
-   /* 5. Post-edit verification skipped when user asked to test/verify */
-   else if (st.has_edit_since_user && st.user_requests_verification &&
-            st.last_verify_idx < st.last_edit_idx)
-      reason_tag = "verify";
-   /* 6. Premature stop / punt prose or zero-edit plan-only stop on actionable task */
-   else if (response_is_premature_punt(text, st.user_prompt_actionable && !st.has_edit_since_user))
-      reason_tag = "punt";
-   /* 7. Independent server-side completion judge (at most once per user request) */
-   else if (st.user_prompt_actionable && st.completion_calls_since_user == 0 &&
+   const char *tag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "reason_tag"));
+   if (tag && tag[0])
+      snprintf(reason_tag, sizeof reason_tag, "%s", tag);
+   else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "needs_judge")) &&
             env_flag_value_enabled(getenv("AIMEE_COMPLETION_JUDGE")))
    {
-      judge_lock();
+      state_lock();
       gw_completion_judge_fn fn = g_judge_fn;
       void *ud = g_judge_ud;
-      judge_unlock();
+      state_unlock();
       if (fn)
       {
-         char summary[2048];
-         build_transcript_summary(&st, summary, sizeof summary);
-         if (fn(st.user_prompt, summary, text, judge_gaps, sizeof judge_gaps, ud) == 1)
-            reason_tag = "judge";
+         const char *user_prompt =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "user_prompt"));
+         const char *summary =
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "transcript_summary"));
+         if (fn(user_prompt ? user_prompt : "", summary ? summary : "", text, judge_gaps,
+                sizeof judge_gaps, ud) == 1)
+            snprintf(reason_tag, sizeof reason_tag, "%s", "judge");
       }
    }
 
+   cJSON_Delete(reply);
    free(text);
-   if (!reason_tag)
+   if (!reason_tag[0])
       return 0;
 
    aimee_block_t tool = {.type = AIMEE_BLK_TOOL_USE};
