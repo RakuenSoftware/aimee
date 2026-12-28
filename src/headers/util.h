@@ -22,17 +22,6 @@ static inline void util_free_tokens(char **tokens, int count)
       free(tokens[i]);
 }
 
-/* Portable, non-elidable zeroization for secret/token buffers across POSIX and
- * Windows without introducing an OpenSSL link dependency. */
-static inline void aimee_secure_zero(void *p, size_t n)
-{
-   if (!p || !n)
-      return;
-   volatile unsigned char *v = (volatile unsigned char *)p;
-   while (n--)
-      *v++ = 0;
-}
-
 /* True when `p` is an absolute path in either POSIX (/...) or Windows
  * (C:\... / C:/...) form. The detached reverse-channel carries the CLIENT's cwd,
  * which may be a Windows drive-letter path even though the server is POSIX, so

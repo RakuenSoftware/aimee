@@ -7,7 +7,7 @@
 #include "lib/hex_codec.h"
 #include "modules/workspace/workspace_runner_queue.h"
 #include "modules/workspace/workspace_runner_registry.h"
-#include "util.h"
+#include "secure_zero.h"
 
 #include <arpa/inet.h>
 #include <errno.h>

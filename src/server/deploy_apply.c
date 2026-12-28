@@ -10,6 +10,7 @@
 #include "config_database.h" /* config_emit_deploy_env */
 #include "platform_random.h" /* 256-bit managed kb -> llm bearer */
 #include "runtime_secret.h"
+#include "secure_zero.h"
 #include "modules/kb_client/kb_client.h"
 #include "modules/kb_client/kb_client_mtls.h"
 #include "vault_config_bootstrap.h"

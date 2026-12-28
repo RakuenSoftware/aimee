@@ -10,7 +10,7 @@
 #include "cli_agent_setup.h"
 #include "cli_client.h"
 #include "cJSON.h"
-#include "util.h"
+#include "secure_zero.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>

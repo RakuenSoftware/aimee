@@ -11,6 +11,7 @@
 #include "codex_client_version.h"
 #include "aimee.h"
 #include "util.h" /* safe_exec_capture_env */
+#include "secure_zero.h"
 #include "log.h"
 #include "platform_path.h" /* platform_mkdir_p */
 #include "vault_service.h" /* vault_service_set_server — OAuth token single source of truth */

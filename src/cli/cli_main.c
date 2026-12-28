@@ -13,6 +13,7 @@
 #include "cli_code_audit.h"
 #include "cli_mcp_serve.h"
 #include "cli_proxy.h"
+#include "secure_zero.h"
 #include <aimee/translation/hook_ir.h>
 #include "aimee/protocols/acp/acp_server.h"
 #include "cli_profile.h"

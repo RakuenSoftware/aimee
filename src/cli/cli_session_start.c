@@ -10,7 +10,7 @@
 #include "hook_session_token.h"
 #include "agent_code_capabilities.h"
 #include "aimee_session_guidance.h"
-#include "util.h"
+#include "secure_zero.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

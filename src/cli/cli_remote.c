@@ -11,7 +11,7 @@
 #include "aimee_home.h"
 #include <aimee/core/connection/native_tls.h>
 #include "cJSON.h"
-#include "util.h"
+#include "secure_zero.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
