@@ -19,8 +19,11 @@
  * testable. It was one .inc; it is now four sibling TUs, pulled in together. */
 #include "../cli/cli_v1_routes.c"
 #include "../cli/cli_v1_routes_b.c"
+#include "../cli/cli_v1_print_core.c"
 #include "../cli/cli_v1_routes_c.c"
+#include "../cli/cli_v1_print_domain.c"
 #include "../cli/cli_v1_routes_d.c"
+#include "../cli/cli_v1_workspace_push.c"
 #include "../cli/cli_v1_routes_e.c"
 #include "../cli/cli_v1_routes_f.c"
 #include "platform_test_util.h" /* platform_tmpdir: honour TMPDIR, do not leak into /tmp */

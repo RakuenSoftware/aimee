@@ -22,7 +22,9 @@
     "src/modules/tools/agent_tools_dispatch.c",
     "src/modules/tools/agent_tools_effect_contract.c",
     "src/modules/tools/agent_tools_tool_source.c",
-    "src/modules/tools/agent_tools_workflow_handlers.c"
+    "src/modules/tools/agent_tools_workflow_handlers.c",
+    "src/modules/tools/tool_args_coerce.c",
+    "src/modules/tools/tool_schema_sanitizer.c"
   ],
   "go_sources": [
     "server-go/modules/tools/tools.go",

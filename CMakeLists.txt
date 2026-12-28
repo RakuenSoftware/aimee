@@ -242,10 +242,13 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/cli_kb_smoke.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_d.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_workspace_push.c
     ${AIMEE_SRC_DIR}/cli/cli_native_bridge.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_e.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_c.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_print_domain.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_b.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_print_core.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_f.c
     ${AIMEE_SRC_DIR}/cli/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c
