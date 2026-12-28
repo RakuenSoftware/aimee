@@ -46,7 +46,7 @@ extern "C"
 #ifndef kb_store_lease_begin
 #define KB_STORE_LEASE_STRINGIFY_(x) #x
 #define KB_STORE_LEASE_SITE_(f, l)   f ":" KB_STORE_LEASE_STRINGIFY_(l)
-#define kb_store_lease_begin()       kb_store_lease_begin_at(KB_STORE_LEASE_SITE_(__FILE__, __LINE__))
+#define kb_store_lease_begin() kb_store_lease_begin_at(KB_STORE_LEASE_SITE_(__FILE__, __LINE__))
 #endif
    void kb_store_lease_end(void);
    void kb_store_lease_release_idle(void);
@@ -54,13 +54,6 @@ extern "C"
    /* Close and clear the calling thread's dedicated KB_STORE connection.
     * No-op if no thread connection is open. */
    void kb_store_thread_conn_close(void);
-
-   /* Shared 12-column row mapper used by every kb_store read helper that returns
-    * memory_t via the standard SELECT shape: (id, tier, kind, key, content,
-    * confidence, use_count, last_used_at, created_at, updated_at,
-    * source_session, salience). Implemented in kb_store/memory_row_mapper_pg.c.
-    * Reads via aimee_pg_column_*. Callers inside src/modules/kb/c/ only. */
-   void kb_store_fill_memory_12col_pg(struct aimee_pg_stmt *stmt, memory_t *m);
 
    /* Test-shim sqlite accessor. Production KB_STORE callers use kb_store_conn()
     * (libpq); this returns the raw sqlite3* that backs the in-memory

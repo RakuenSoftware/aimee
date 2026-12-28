@@ -11,9 +11,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef AIMEE_DISABLE_ZSTD
 #include <zstd.h>
-#endif
 
 #define MDL_ZSTD_LEVEL 3
 /* Separator between candidate and evidence in the joint compression.
@@ -25,13 +23,6 @@ static size_t _compress(const void *src, size_t src_len)
 {
    if (!src || src_len == 0)
       return 0;
-#ifdef AIMEE_DISABLE_ZSTD
-   /* zstd is unavailable on this build (e.g. the MinGW/Windows portable build,
-    * which has no libzstd). Fall back to the raw byte length as the size proxy
-    * so MDL stays a deterministic, monotonic length-based tie-break. Production
-    * builds (Linux/macOS) link real libzstd and use zstd-3 compressed ratios. */
-   return src_len;
-#else
    size_t bound = ZSTD_compressBound(src_len);
    if (ZSTD_isError(bound))
       return (size_t)-1;
@@ -43,7 +34,6 @@ static size_t _compress(const void *src, size_t src_len)
    if (ZSTD_isError(result))
       return (size_t)-1;
    return result;
-#endif
 }
 
 int kb_mdl_score(const char *candidate, const char *evidence, kb_mdl_score_t *out)

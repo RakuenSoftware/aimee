@@ -121,19 +121,4 @@ typedef struct
    int n_queries;
 } mem_eval_latency_t;
 
-/* --- Corpus-based memory retrieval eval --- */
-
-/* Load baseline metrics from a JSON file. Returns 0 on success, -1 on error. */
-int mem_eval_load_baseline(const char *baseline_path, mem_eval_scores_t *out,
-                           double *threshold_pct_out);
-
-/* Compare scores against baseline. Returns 0 if no regression, 1 if any metric dropped
- * by more than threshold_pct percent. Prints details to stderr on regression. */
-int mem_eval_check_regression(const mem_eval_scores_t *scores, const mem_eval_scores_t *baseline,
-                              double threshold_pct);
-
-/* Save scores as the new baseline JSON file. Returns 0 on success, -1 on error. */
-int mem_eval_save_baseline(const char *baseline_path, const mem_eval_scores_t *scores,
-                           double threshold_pct);
-
 #endif /* DEC_AGENT_EVAL_H */

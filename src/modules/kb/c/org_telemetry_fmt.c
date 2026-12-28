@@ -6,6 +6,8 @@
 
 #include "org_telemetry_fmt.h"
 
+#include "lib/ct_equal.h"
+
 #include <openssl/sha.h>
 #include <stdio.h>
 #include <string.h>
@@ -218,9 +220,6 @@ int org_telemetry_token_hash_eq(const char *presented_hex, const char *expected_
     * value never authorizes. */
    if (strnlen(expected_hex, 65) != 64 || strnlen(presented_hex, 65) != 64)
       return 0;
-   /* Constant-time: accumulate the XOR of every byte pair; no early return. */
-   volatile unsigned char diff = 0;
-   for (int i = 0; i < 64; i++)
-      diff |= (unsigned char)(presented_hex[i] ^ expected_hex[i]);
-   return diff == 0 ? 1 : 0;
+   /* Constant-time comparison via shared helper. */
+   return aimee_ct_equal_bytes(presented_hex, expected_hex, 64);
 }

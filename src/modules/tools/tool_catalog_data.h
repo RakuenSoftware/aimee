@@ -161,8 +161,13 @@ static const aimee_tool_catalog_entry_t aimee_tool_catalog[] = {
 static inline aimee_tool_metadata_t aimee_tools_catalog_metadata(const char *name)
 {
    if (!name || !name[0]) return (aimee_tool_metadata_t){0};
-   for (size_t i = 0; i < sizeof(aimee_tool_catalog) / sizeof(aimee_tool_catalog[0]); ++i)
-      if (strcmp(name, aimee_tool_catalog[i].name) == 0) return aimee_tool_catalog[i].metadata;
+   size_t lo = 0, hi = sizeof(aimee_tool_catalog) / sizeof(aimee_tool_catalog[0]);
+   while (lo < hi) {
+      size_t mid = lo + (hi - lo) / 2;
+      int cmp = strcmp(name, aimee_tool_catalog[mid].name);
+      if (cmp == 0) return aimee_tool_catalog[mid].metadata;
+      if (cmp < 0) hi = mid; else lo = mid + 1;
+   }
    if (strchr(name, ':'))
       return (aimee_tool_metadata_t){AIMEE_TOOL_CLASS_REMOTE, AIMEE_TOOL_POLICY_EXTERNAL,
                                       AIMEE_TOOL_POLICY_EXTERNAL | AIMEE_TOOL_POLICY_NETWORK};

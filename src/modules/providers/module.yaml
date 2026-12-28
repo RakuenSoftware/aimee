@@ -23,8 +23,7 @@
     "src/modules/providers/aws/aws_eventstream.h",
     "src/modules/providers/aws/aws_sigv4.h",
     "src/modules/providers/aws/aws_sts.h",
-    "src/modules/providers/aws/bedrock_policy.h",
-    "src/modules/providers/aws/sts_cache.h"
+    "src/modules/providers/aws/bedrock_policy.h"
   ],
   "public_headers": [
     "src/modules/providers/include/aimee/providers/module_api.h"

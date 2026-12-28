@@ -70,6 +70,7 @@ extern cJSON *aimee_module_host_command_context(void) __attribute__((weak));
 #include "cJSON.h"
 #include "kb_http_json.h"
 #include <aimee/core/connection/auth.h>
+#include <errno.h>
 #include <unistd.h>
 #define KB_HTTP_READ_MAX 4096
 #define KB_HTTP_RESP_MAX (1024 * 1024)
@@ -82,10 +83,16 @@ void write_all(int fd, const char *buf, int len)
    int sent = 0;
    while (sent < len)
    {
-      int n = (int)write(fd, buf + sent, (size_t)(len - sent));
-      if (n <= 0)
+      ssize_t n = write(fd, buf + sent, (size_t)(len - sent));
+      if (n < 0)
+      {
+         if (errno == EINTR)
+            continue;
          break;
-      sent += n;
+      }
+      if (n == 0)
+         break;
+      sent += (int)n;
    }
 }
 
@@ -104,6 +111,7 @@ void send_response_ex(int fd, int status, const char *body, const char *request_
                                         : "Bad Request";
    if (!content_type || !content_type[0])
       content_type = "application/json";
+   int body_len = (int)strlen(body);
    char hdr[512];
    int hlen;
    if (request_id && request_id[0])
@@ -114,7 +122,7 @@ void send_response_ex(int fd, int status, const char *body, const char *request_
                       "X-Request-ID: %s\r\n"
                       "Connection: close\r\n"
                       "\r\n",
-                      status, reason, content_type, (int)strlen(body), request_id);
+                      status, reason, content_type, body_len, request_id);
    else
       hlen = snprintf(hdr, sizeof(hdr),
                       "HTTP/1.1 %d %s\r\n"
@@ -122,9 +130,9 @@ void send_response_ex(int fd, int status, const char *body, const char *request_
                       "Content-Length: %d\r\n"
                       "Connection: close\r\n"
                       "\r\n",
-                      status, reason, content_type, (int)strlen(body));
+                      status, reason, content_type, body_len);
    write_all(fd, hdr, hlen);
-   write_all(fd, body, (int)strlen(body));
+   write_all(fd, body, body_len);
 }
 
 void send_response(int fd, int status, const char *body)
@@ -1653,7 +1661,7 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
          return 403;
       }
 
-      char(*projects)[MAX_PATH_LEN] = calloc(MAX_DISCOVERED_PROJECTS, MAX_PATH_LEN);
+      char (*projects)[MAX_PATH_LEN] = calloc(MAX_DISCOVERED_PROJECTS, MAX_PATH_LEN);
       if (!projects)
       {
          snprintf(out_buf, (size_t)out_cap, "{\"error\":\"out of memory\"}");

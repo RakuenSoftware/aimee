@@ -1,6 +1,7 @@
 /* ws_registry.c — deployment-global project-key registry + lifecycle lock.
  * See ws_registry.h and docs/proposals/pending/webchat-project-lifecycle.md. */
 #include "ws_registry.h"
+#include "lib/file_atomic.h"
 #include "modules/git/git_project.h" /* git_project_canonical_remote — git config is authoritative */
 #include "log.h"
 #include "util.h" /* safe_exec_capture_cwd_env_fd_timeout */
@@ -94,31 +95,17 @@ static int entry_read(const char *path, char *remote, size_t remote_cap)
    return 1;
 }
 
-/* Atomically write an entry file (tmp + fsync + rename). */
+/* Atomically write an entry file (mkstemp + write_all + fsync + rename). */
 static int entry_write(const char *dir, const char *name, const char *remote)
 {
-   char tmp[PATH_MAX], final[PATH_MAX];
-   if (snprintf(final, sizeof(final), "%s/%s", dir, name) >= (int)sizeof(final) ||
-       snprintf(tmp, sizeof(tmp), "%s/.tmp-%s", dir, name) >= (int)sizeof(tmp))
-      return -1;
-   int fd = open(tmp, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
-   if (fd < 0)
+   char final[PATH_MAX];
+   if (snprintf(final, sizeof(final), "%s/%s", dir, name) >= (int)sizeof(final))
       return -1;
    char buf[WSREG_REMOTE_MAX + 32];
    int n = snprintf(buf, sizeof(buf), "%d %s\n", WSREG_VERSION, remote);
-   if (n < 0 || n >= (int)sizeof(buf) || write(fd, buf, (size_t)n) != n || fsync(fd) != 0)
-   {
-      close(fd);
-      unlink(tmp);
+   if (n < 0 || n >= (int)sizeof(buf))
       return -1;
-   }
-   close(fd);
-   if (rename(tmp, final) != 0)
-   {
-      unlink(tmp);
-      return -1;
-   }
-   return 0;
+   return aimee_write_file_atomic(final, buf, (size_t)n, 0600);
 }
 
 static int entry_path(const char *ref, char *dir, size_t dir_cap, char *name, size_t name_cap,

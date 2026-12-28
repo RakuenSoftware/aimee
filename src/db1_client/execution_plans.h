@@ -51,7 +51,6 @@ extern "C"
     * process boundary, and the caller already holds the text. */
    int db1_execution_plan_create(const char *agent_name, const char *task, const char *steps_json);
    int db1_execution_plan_get(int plan_id, plan_t *out);
-   int db1_execution_plan_list(plan_t *out, int max);
    int db1_execution_plan_exists(int plan_id);
    int db1_execution_plan_count_steps(int plan_id);
    int db1_execution_plan_list_recent_summaries(db1_execution_plan_summary_t *out, int max);

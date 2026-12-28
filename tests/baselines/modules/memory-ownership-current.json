@@ -632,10 +632,18 @@
       ]
     },
     "src/config_client.c": {
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+      "boundary_review": "2026-12-28: convert g_config_client_lock to pthread_rwlock_t and run config_client_transport_call outside the write lock so concurrent config readers do not block on RPC I/O; AIMEE_MEMORY_BACKEND_TOKEN handling and memory ownership are unchanged.",
       "disposition": "credential-custody",
-      "sha256": "ae6ed6a8f1e154535261b0f01ac11e202b8ab660c5321c556a7821f5b5680b28",
+      "sha256": "df7a30b9dfeb3f987c4f9028ffdfaa5caa28897897c5d21f8c658c03afba44c7",
       "source_revisions": [
+        {
+          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+          "disposition": "credential-custody",
+          "sha256": "ae6ed6a8f1e154535261b0f01ac11e202b8ab660c5321c556a7821f5b5680b28",
+          "symbols": [
+            "AIMEE_MEMORY_BACKEND_TOKEN"
+          ]
+        },
         {
           "disposition": "credential-custody",
           "sha256": "ae5c617ecfd2da7d308f4420faaf654899723014def3f05eb8da6818aa0c5671",
@@ -1251,10 +1259,18 @@
       ]
     },
     "src/modules/protocols/mcp/mcp_tool_profile.c": {
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+      "boundary_review": "2026-12-28: replace O(N^2) cJSON_GetArrayItem+cJSON_DeleteItemFromArray filtering with O(N) pointer traversal (cJSON_DetachItemViaPointer); memory_recall profile membership and ownership are unchanged.",
       "disposition": "protocol-catalog",
-      "sha256": "b9f10013be8ac217b0d83b3c56c6ffca7ec05adc3a0135e14bdfaca95ea3fcb9",
+      "sha256": "ab575a504249c57f13e16ff2b8edf7b39a2405d0283182f74481519c1999a0a3",
       "source_revisions": [
+        {
+          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+          "disposition": "protocol-catalog",
+          "sha256": "b9f10013be8ac217b0d83b3c56c6ffca7ec05adc3a0135e14bdfaca95ea3fcb9",
+          "symbols": [
+            "memory_recall"
+          ]
+        },
         {
           "disposition": "protocol-catalog",
           "sha256": "daa9cd1bd7379781bd4f05c3b1fa67d2b781a62a49e9fa0812e95a47d3d828fa",
@@ -1878,12 +1894,20 @@
       ]
     },
     "src/server/server_http_routes.c": {
-      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
+      "boundary_review": "2026-12-28: index RM_EXACT routes in a pthread_once FNV-1a open-addressed hash table and cache RM_PREFIX path lengths in route_match; all routes, capabilities, memory_stats catalog entry, and Go ownership are unchanged.",
       "disposition": "protocol-catalog",
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
       "review": "2026-10-18: async op-run lifecycle moved to server_http_op_runs.c; the memory_stats catalog entry and Go memory-owner calls remain here unchanged. Browser control replies now require an actual interactive attested request, excluding inherited compute owners. 2026-10-19: the browser control-reply handler now uses the canonical exact-frame JSON codec before selecting routing fields. The sole memory_stats catalog symbol and all Go memory routing/authority remain unchanged; the diff contains only this control-frame parser replacement.",
-      "sha256": "7931d85250ddf3814551e835dbefeb7c0ace057267891fb50a6fc01e449efd78",
+      "sha256": "1f597cd7e8bf133a2051402df0b858cd21892b046eb9de43bd10ed2e38d519fd",
       "source_revisions": [
+        {
+          "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
+          "disposition": "protocol-catalog",
+          "sha256": "7931d85250ddf3814551e835dbefeb7c0ace057267891fb50a6fc01e449efd78",
+          "symbols": [
+            "memory_stats"
+          ]
+        },
         {
           "boundary_review": "2026-12-24 Wave 6: added register:true immediate channel handshake to rh_runner_poll so CLI/MCP runner startup does not block 20s waiting on V1_RUNNER_POLL_MS. The sole memory_stats catalog symbol, memory routes, admission and Go memory ownership are unchanged.",
           "disposition": "protocol-catalog",
@@ -2883,14 +2907,31 @@
   },
   "generated_files": {
     "src/modules/tools/tool_catalog_data.h": {
-      "boundary_review": "PR #3052: generated output/input differ only by git_verify classified as execution/write, with matching Go parity and native shell-permission tests. No memory symbol, ownership disposition or policy changed. This is not independent production-promotion approval. PR #3091: schema inputs change Vault rotation persistence; OpenAPI adds canonical chat/steer and generic host endpoints; tool catalog retires legacy phase metadata. Generators and memory-symbol ownership remain unchanged.",
+      "boundary_review": "2026-12-28: switch generated aimee_tools_catalog_metadata lookup from O(N) linear scan to O(log N) binary search over the sorted catalog array; catalog entries, memory symbols, and policy classifications are byte-identical.",
       "disposition": "tool-policy-catalog",
       "inputs": {
-        "scripts/generate-tool-catalog.py": "3fc845b7d8370b25d9c7461c493a56cd4e5d51351a7055b8d2ab4e252bec3066",
+        "scripts/generate-tool-catalog.py": "71b20069b8014ba3c48ed9409e23d2075c80f46ae736a04d28a58f69c4a2f821",
         "server-go/modules/tools/catalog.json": "f4c49817dcee4e8ab8835c69911c601b9c9eaa8b362f552efa74a80f4bc7d22e"
       },
-      "sha256": "d87deed57f7b6a85373b5e0a83aafa2d17a8445055daa75008ae13e1cf738725",
+      "sha256": "b67cfffaba88ee7799a9a50e49dbcfc080325cfc9a982c9ddc6b1388c7091f61",
       "source_revisions": [
+        {
+          "boundary_review": "PR #3052: generated output/input differ only by git_verify classified as execution/write, with matching Go parity and native shell-permission tests. No memory symbol, ownership disposition or policy changed. This is not independent production-promotion approval. PR #3091: schema inputs change Vault rotation persistence; OpenAPI adds canonical chat/steer and generic host endpoints; tool catalog retires legacy phase metadata. Generators and memory-symbol ownership remain unchanged.",
+          "disposition": "tool-policy-catalog",
+          "inputs": {
+            "scripts/generate-tool-catalog.py": "3fc845b7d8370b25d9c7461c493a56cd4e5d51351a7055b8d2ab4e252bec3066",
+            "server-go/modules/tools/catalog.json": "f4c49817dcee4e8ab8835c69911c601b9c9eaa8b362f552efa74a80f4bc7d22e"
+          },
+          "sha256": "d87deed57f7b6a85373b5e0a83aafa2d17a8445055daa75008ae13e1cf738725",
+          "symbols": [
+            "memory_alerts",
+            "memory_briefing",
+            "memory_explain_match",
+            "memory_fact_history",
+            "memory_get",
+            "memory_recall"
+          ]
+        },
         {
           "boundary_review": "PR #3052: generated output/input differ only by git_verify classified as execution/write, with matching Go parity and native shell-permission tests. No memory symbol, ownership disposition or policy changed. This is not independent production-promotion approval.",
           "disposition": "tool-policy-catalog",

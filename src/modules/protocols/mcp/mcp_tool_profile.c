@@ -476,13 +476,13 @@ int mcp_filter_tools_for_profile(cJSON *tools, const char *profile, int delegate
     * the config read and passes the answer down. */
    if (!delegates_enabled)
    {
-      for (int i = cJSON_GetArraySize(tools) - 1; i >= 0; i--)
+      for (cJSON *tool = tools->child, *next = NULL; tool; tool = next)
       {
-         cJSON *tool = cJSON_GetArrayItem(tools, i);
+         next = tool->next;
          cJSON *nm = cJSON_GetObjectItemCaseSensitive(tool, "name");
          if (cJSON_IsString(nm) && mcp_name_in_set(nm->valuestring, MCP_DELEGATE_TOOLS))
          {
-            cJSON_DeleteItemFromArray(tools, i);
+            cJSON_Delete(cJSON_DetachItemViaPointer(tools, tool));
             removed++;
          }
       }
@@ -491,16 +491,16 @@ int mcp_filter_tools_for_profile(cJSON *tools, const char *profile, int delegate
    int merged = strcmp(profile, "merged") == 0;
    if (strcmp(profile, "core") != 0 && strcmp(profile, "lean") != 0 && !merged)
       return removed;
-   for (int i = cJSON_GetArraySize(tools) - 1; i >= 0; i--)
+   for (cJSON *tool = tools->child, *next = NULL; tool; tool = next)
    {
-      cJSON *tool = cJSON_GetArrayItem(tools, i);
+      next = tool->next;
       cJSON *nm = cJSON_GetObjectItemCaseSensitive(tool, "name");
       int keep = cJSON_IsString(nm) && mcp_name_in_set(nm->valuestring, MCP_CORE_TOOLS);
       if (keep && merged && mcp_name_in_set(nm->valuestring, MCP_INDEX_MULTIPLEXED_TOOLS))
          keep = 0;
       if (!keep)
       {
-         cJSON_DeleteItemFromArray(tools, i);
+         cJSON_Delete(cJSON_DetachItemViaPointer(tools, tool));
          removed++;
       }
    }
