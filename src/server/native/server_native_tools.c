@@ -155,6 +155,10 @@ static cJSON *build_loop_policy(int native_budget_tokens)
       cJSON_AddStringToObject(stops, "muse_glimmer", "</atem:function_calls>");
       cJSON_AddStringToObject(stops, "nemochonk", "</s>");
       cJSON_AddStringToObject(stops, "inkling2_mini", "<|end_message|>");
+      cJSON_AddStringToObject(stops, "deepseek", "</｜DSML｜function_calls>");
+      cJSON_AddStringToObject(stops, "deepseek_v3", "</｜DSML｜function_calls>");
+      cJSON_AddStringToObject(stops, "deepseek_v3_2", "</｜DSML｜function_calls>");
+      cJSON_AddStringToObject(stops, "deepseek_v4", "</｜DSML｜function_calls>");
    }
    return p;
 }

@@ -324,6 +324,15 @@ static void test_model_sampling_lookup_qwen_stem(void)
    assert(row.top_p == 1.0);
    assert(row.top_k == 0);
    assert(row.min_p == 0.0);
+   assert(model_sampling_get("deepseek-ai/DeepSeek-V4-Pro", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
+   assert(model_sampling_get("deepseek-ai/DeepSeek-V3.2", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
+   assert(model_sampling_get("deepseek-ai/DeepSeek-R1", &row) == 1);
+   assert(row.temperature == 0.6);
+   assert(row.top_p == 0.95);
    printf("model_sampling_lookup_qwen_stem OK\n");
 }
 
