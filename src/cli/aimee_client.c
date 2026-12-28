@@ -154,6 +154,11 @@ void aimee_client_suppress_conn_errors(int on)
    g_suppress_conn_errors = on ? 1 : 0;
 }
 
+void aimee_client_reset_keepalive(void)
+{
+   client_keepalive_close();
+}
+
 void aimee_client_set_remote(const char *url, const char *token)
 {
    client_keepalive_close();

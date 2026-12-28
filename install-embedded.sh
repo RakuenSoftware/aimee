@@ -1529,6 +1529,43 @@ write_embedded_env_file() {
   mv -f "${tmp_file}" "${target_file}"
 }
 
+# Update ONLY upstream metadata keys (AIMEE_UPSTREAM_URL and optional AIMEE_KB_API_URL)
+# in an existing ENV_FILE during `hookup`, preserving all host-managed settings
+# (AIMEE_MEMORY_ACCOUNTS, SYNTHESIS_*, AIMEE_MEMORY_TYPED_FACTS, trusted-proxy keys, etc.).
+update_embedded_env_upstream() {
+  local target_file="$1"
+  local mode="$2"
+  if [[ ! -f "${target_file}" ]]; then
+    write_embedded_env_file "${target_file}"
+    return 0
+  fi
+
+  mkdir -p "$(dirname "${target_file}")"
+  local tmp_file
+  tmp_file="$(mktemp "$(dirname "${target_file}")/.aimee-env.XXXXXX")"
+
+  local strip_re='^AIMEE_UPSTREAM_URL='
+  if [[ -n "${KB_URL}" || "${mode}" == "local" ]]; then
+    strip_re='^(AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL)='
+  fi
+  grep -vE "${strip_re}" "${target_file}" > "${tmp_file}" 2>/dev/null || true
+
+  if [[ "${mode}" == "remote" && -n "${UPSTREAM_URL}" ]]; then
+    printf 'AIMEE_UPSTREAM_URL=%s\n' "${UPSTREAM_URL}" >> "${tmp_file}"
+  fi
+  if [[ -n "${KB_URL}" ]]; then
+    printf 'AIMEE_KB_API_URL=%s\n' "${KB_URL}" >> "${tmp_file}"
+  fi
+
+  if ! chmod --reference="${target_file}" "${tmp_file}" 2>/dev/null; then
+    chmod 0640 "${tmp_file}"
+  fi
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown --reference="${target_file}" "${tmp_file}" 2>/dev/null || true
+  fi
+  mv -f "${tmp_file}" "${target_file}"
+}
+
 ensure_system_user_and_dirs() {
   if ! id -u "${AIMEE_USER}" >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "${AIMEE_HOME_DIR}" --create-home \
@@ -1639,6 +1676,17 @@ resolve_aimee_cli() {
   fi
 }
 
+resolve_native_service_unit() {
+  if [[ "${SMOOTHLLM_MODE}" == "1" ]] && command -v systemctl >/dev/null 2>&1; then
+    if systemctl list-unit-files aimee-native-smoothinfer.service >/dev/null 2>&1 && \
+       systemctl list-unit-files aimee-native-smoothinfer.service 2>/dev/null | grep -q 'aimee-native-smoothinfer\.service'; then
+      printf '%s' "aimee-native-smoothinfer.service"
+      return 0
+    fi
+  fi
+  printf '%s' "${NATIVE_UNIT_NAME}"
+}
+
 resolve_embedded_configure_bin() {
   if [[ -x "${BIN_DIR}/aimee-embedded-configure" ]]; then
     printf '%s' "${BIN_DIR}/aimee-embedded-configure"
@@ -1662,10 +1710,16 @@ run_embedded_configure_helper() {
 
 sync_aimee_native_after_profile_change() {
   local prefer_mtls="${1:-0}"
-  [[ "${CONFIGURE_NATIVE}" == "1" ]] || return 0
+  if [[ "${CONFIGURE_NATIVE}" != "1" ]]; then
+    printf '{"skipped":true,"reason":"disabled"}'
+    return 0
+  fi
   local helper
   helper="$(resolve_embedded_configure_bin)"
-  [[ -n "${helper}" ]] && command -v python3 >/dev/null 2>&1 || return 0
+  if [[ -z "${helper}" ]] || ! command -v python3 >/dev/null 2>&1; then
+    printf '{"skipped":true,"reason":"configure_helper_unavailable"}'
+    return 0
+  fi
 
   local cmd=(
     configure-native
@@ -1679,6 +1733,7 @@ sync_aimee_native_after_profile_change() {
     --native-store "${NATIVE_STORE}"
     --native-limit-tokens "${NATIVE_LIMIT_TOKENS}"
     --native-budget-tokens "${NATIVE_BUDGET_TOKENS}"
+    --json
   )
   [[ "${prefer_mtls}" == "1" ]] && cmd+=(--prefer-mtls)
   [[ -n "${PROFILE_OWNER}" ]] && cmd+=(--profile-owner "${PROFILE_OWNER}")
@@ -1691,7 +1746,18 @@ sync_aimee_native_after_profile_change() {
   [[ "${SMOOTHLLM_MODE}" == "1" ]] && cmd+=(--smoothllm)
   [[ "${AUTO_PROBE}" == "0" ]] && cmd+=(--no-probe)
 
-  run_embedded_configure_helper "${cmd[@]}" >/dev/null 2>&1 || true
+  local out=""
+  local nrc=0
+  out="$(run_embedded_configure_helper "${cmd[@]}" 2>/dev/null)" || nrc=$?
+  if [[ -n "${out}" && "${out}" == \{*\} ]]; then
+    printf '%s' "${out}"
+  else
+    printf '{"ok":false,"connected":false,"returncode":%d}' "${nrc}"
+  fi
+  if [[ "${nrc}" -ne 0 ]]; then
+    log_err "warning: aimee-native sync returned rc=${nrc} during hookup"
+  fi
+  return 0
 }
 
 do_configure() {
@@ -1824,13 +1890,15 @@ do_hookup() {
   chmod 0700 "${PROFILE_DIR}" "${PROFILE_DIR}/tls"
 
   # Perform trust pinning + mTLS client cert enrollment without ever putting token in argv.
+  # Disable client keepalive during `remote set` so even pre-fix CLI binaries re-handshake
+  # with the newly enrolled mTLS client cert during the post-enrollment auth probe.
   local rc=0
   if [[ -n "${token}" ]]; then
-    printf '%s\n' "${token}" | AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote set "${endpoint}" --token-stdin >/dev/null || rc=$?
+    printf '%s\n' "${token}" | AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote set "${endpoint}" --token-stdin >/dev/null || rc=$?
     token=""
     if [[ "${rc}" -eq 0 ]]; then
       # Mint an individual bearer + client certificate without revoking other clients.
-      AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote enroll >/dev/null 2>&1 || true
+      AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote enroll >/dev/null 2>&1 || true
     fi
   elif [[ "${mode}" == "local" && "${AUTO_ENROLL}" == "1" ]]; then
     # Local mode without explicit token: mint an individual bearer over the kernel-attested
@@ -1854,25 +1922,32 @@ do_hookup() {
   fi
 
   fix_profile_permissions "${PROFILE_DIR}"
+  local native_json='{"skipped":true}'
   if [[ "${rc}" -eq 0 ]]; then
     if [[ "${mode}" == "remote" ]]; then
-      sync_aimee_native_after_profile_change 1
+      native_json="$(sync_aimee_native_after_profile_change 1)"
     else
-      sync_aimee_native_after_profile_change 0
+      native_json="$(sync_aimee_native_after_profile_change 0)"
     fi
   fi
 
-  # Update non-secret upstream metadata in ENV_FILE when writable or root
-  if [[ -w "$(dirname "${ENV_FILE}")" || "$(id -u)" -eq 0 ]]; then
+  # Update ONLY non-secret upstream metadata in ENV_FILE when writable or root,
+  # preserving all existing host/SmoothLLM configuration keys.
+  if [[ "${rc}" -eq 0 ]] && [[ -w "$(dirname "${ENV_FILE}")" || "$(id -u)" -eq 0 ]]; then
     if [[ "${mode}" == "remote" ]]; then
       UPSTREAM_URL="${endpoint}"
     else
       UPSTREAM_URL=""
     fi
-    write_embedded_env_file "${ENV_FILE}"
+    update_embedded_env_upstream "${ENV_FILE}" "${mode}"
     if [[ "${RELOAD_SERVICE}" == "1" && "${NO_SYSTEMD}" == "0" ]] && command -v systemctl >/dev/null 2>&1; then
       if systemctl is-active --quiet "${UNIT_NAME}" 2>/dev/null; then
         systemctl restart "${UNIT_NAME}" >/dev/null 2>&1 || true
+      fi
+      local active_native_unit
+      active_native_unit="$(resolve_native_service_unit)"
+      if systemctl is-active --quiet "${active_native_unit}" 2>/dev/null; then
+        systemctl restart "${active_native_unit}" >/dev/null 2>&1 || true
       fi
     fi
   fi
@@ -1881,14 +1956,15 @@ do_hookup() {
   mtls_json="$(verify_mtls_profile_json "${PROFILE_DIR}")"
 
   if [[ "${JSON_OUT}" == "1" ]]; then
-    printf '{"ok":%s,"action":"hookup","dry_run":false,"mode":"%s","endpoint":"%s","kb_url":"%s","profile_dir":"%s","returncode":%d,"mtls_profile":%s}\n' \
+    printf '{"ok":%s,"action":"hookup","dry_run":false,"mode":"%s","endpoint":"%s","kb_url":"%s","profile_dir":"%s","returncode":%d,"mtls_profile":%s,"aimee_native":%s}\n' \
       "$([[ "${rc}" -eq 0 ]] && echo true || echo false)" \
       "$(json_escape "${mode}")" \
       "$(json_escape "${endpoint}")" \
       "$(json_escape "${KB_URL}")" \
       "$(json_escape "${PROFILE_DIR}")" \
       "${rc}" \
-      "${mtls_json}"
+      "${mtls_json}" \
+      "${native_json}"
   else
     if [[ "${rc}" -eq 0 ]]; then
       log_info "hookup complete: mode=${mode} endpoint=${endpoint} profile=${PROFILE_DIR}"
@@ -1939,13 +2015,15 @@ do_status() {
   local mtls_json
   mtls_json="$(verify_mtls_profile_json "${PROFILE_DIR}")"
 
+  local active_native_unit
+  active_native_unit="$(resolve_native_service_unit)"
   local extras_json=""
   extras_json="$(run_embedded_configure_helper inspect \
     --prefix "${PREFIX}" \
     --home "${AIMEE_HOME_DIR}" \
     --aimee-native-root "${AIMEE_NATIVE_ROOT}" \
     --aimee-native-bin "${AIMEE_NATIVE_BIN}" \
-    --native-service "${NATIVE_UNIT_NAME}" 2>/dev/null || true)"
+    --native-service "${active_native_unit}" 2>/dev/null || true)"
   if [[ -z "${extras_json}" ]]; then
     local sdk_hdr_ok=false pkg_ok=false proxy_ok=false lib_ok=false
     [[ -f "${INCLUDE_CLIENT_DIR}/cli_client.h" ]] && sdk_hdr_ok=true

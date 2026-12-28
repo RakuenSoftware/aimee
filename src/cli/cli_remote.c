@@ -344,6 +344,11 @@ static int remote_enroll_client_cert(int quiet)
       goto done;
    }
    close(dirfd);
+   /* Drop any pre-enrollment keepalive TLS socket so subsequent requests
+    * (including remote_authorized_ok() in the same process) handshake with the
+    * newly installed client certificate instead of reusing an unauthenticated
+    * TLS session from before /v1/cert/sign. */
+   aimee_client_reset_keepalive();
    if (!quiet)
       printf("  mTLS: enrolled individual client certificate %s\n", cn);
    rc = 0;
@@ -434,11 +439,13 @@ static int remote_probe_without_client_cert(void)
 #ifdef WITH_TLS
    if (!remote_client_cert_present())
       return 0;
+   aimee_client_reset_keepalive();
    aimee_tls_suppress_client_cert(1);
    aimee_client_suppress_conn_errors(1);
    int ok = remote_health_ok();
    aimee_client_suppress_conn_errors(0);
    aimee_tls_suppress_client_cert(0); /* scoped to the probe — never left set */
+   aimee_client_reset_keepalive();
    return ok;
 #else
    return 0;
@@ -456,6 +463,7 @@ static int remote_recover_client_cert(char *dir_out, size_t dir_n, int json_outp
 {
    if (remote_archive_client_cert(dir_out, dir_n) != 0)
       return 0;
+   aimee_client_reset_keepalive();
    remote_enroll_client_cert(json_output /* quiet under --json */);
    return 1;
 }
@@ -501,6 +509,7 @@ static int remote_pin_cert(const char *url, int json_output)
 #ifndef _WIN32
    chmod(ca, 0600);
 #endif
+   aimee_client_reset_keepalive();
    if (!json_output)
       printf("  TLS: pinned server certificate (SHA-256 %s)\n       -> %s\n", fp, ca);
    return 0;
