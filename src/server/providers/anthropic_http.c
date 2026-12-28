@@ -2053,7 +2053,8 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
                                   .kind = AIMEE_BLK_TOOL_USE,
                                   .tool_id = block->tool_id,
                                   .tool_name = block->tool_name};
-               int ok = arguments && anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
+               int ok =
+                   arguments && anthropic_delta_emit(&d, &gs.state, msg_id, model, emit, ctx) > 0;
                if (ok)
                {
                   d.type = AIMEE_DELTA_BLOCK_DELTA;
