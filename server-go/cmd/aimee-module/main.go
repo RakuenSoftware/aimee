@@ -91,7 +91,10 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = skills.Handle
 	case "response-composition":
 		config.PrincipalRef = 15
-		config.Stages = []ring.ModuleStage{{EventKind: responsecomposition.EventKind, StageID: responsecomposition.StageCompose}}
+		config.Stages = []ring.ModuleStage{
+			{EventKind: responsecomposition.EventKind, StageID: responsecomposition.StageCompose},
+			{EventKind: responsecomposition.EventCompletion, StageID: responsecomposition.StageCompletion},
+		}
 		config.Handler = responsecomposition.Handle
 	case "execution-policy":
 		config.PrincipalRef = 17

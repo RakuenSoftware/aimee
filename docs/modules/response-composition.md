@@ -27,8 +27,17 @@ reports `response-composition` as missing. The server does not retain a second l
 
 The bounded deduplication-key process implementation now runs in the shared
 pure-Go module runtime. It preserves the RKEY/COMP schema, unusual historical
-FNV constants, C-string principal behavior, and exact golden output. Broader response finalization is still a
-relocation boundary and has not been represented as migrated by this stage.
+FNV constants, C-string principal behavior, and exact golden output.
+
+Stage 2 (`response-completion`, event kind `7938`) also runs in this Go module.
+It evaluates canonical gateway IR transcripts (`armed`, `evaluate`, and `policy`
+operations) for universal completion-quality enforcement across OpenAI Chat,
+OpenAI Responses, and Anthropic Messages, covering deferred sibling defects,
+open todo items, failing build/test commands, failed cheap-delegate or blocking
+review results, leftover TODO/placeholder stubs, unverified edits, and premature
+punts. `src/modules/governance/gw_stage_completion.c` retains only the thin
+fail-open C IR framing and shell-tool adapter. Broader response finalization
+outside these stages remains a tracked relocation boundary.
 
 ## Public contracts
 

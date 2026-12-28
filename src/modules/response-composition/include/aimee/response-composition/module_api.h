@@ -8,6 +8,8 @@
 
 #define AIMEE_RESPONSE_EVENT_COMPOSE      7937u
 #define AIMEE_RESPONSE_STAGE_COMPOSE      1u
+#define AIMEE_RESPONSE_EVENT_COMPLETION   7938u
+#define AIMEE_RESPONSE_STAGE_COMPLETION   2u
 #define AIMEE_RESPONSE_REQUEST_MAGIC      0x59454b52u /* "RKEY" */
 #define AIMEE_RESPONSE_RESPONSE_MAGIC     0x504d4f43u /* "COMP" */
 #define AIMEE_RESPONSE_WIRE_VERSION       1u
@@ -48,8 +50,8 @@ static inline size_t aimee_response_request_size(const aimee_response_key_input_
    if (!in)
       return 0;
    const char *fields[AIMEE_RESPONSE_FIELD_COUNT] = {
-       in->principal, in->source, in->provider, in->model, in->endpoint,
-       in->idempotency_key, in->body, in->context, in->behavior_flags};
+       in->principal,       in->source, in->provider, in->model,         in->endpoint,
+       in->idempotency_key, in->body,   in->context,  in->behavior_flags};
    size_t total = AIMEE_RESPONSE_REQUEST_HEADER_LEN;
    for (size_t i = 0; i < AIMEE_RESPONSE_FIELD_COUNT; ++i)
    {
@@ -61,15 +63,15 @@ static inline size_t aimee_response_request_size(const aimee_response_key_input_
    return total;
 }
 
-static inline int aimee_response_request_encode(const aimee_response_key_input_t *in,
-                                                 uint8_t *out, size_t cap)
+static inline int aimee_response_request_encode(const aimee_response_key_input_t *in, uint8_t *out,
+                                                size_t cap)
 {
    size_t needed = aimee_response_request_size(in);
    if (!needed || !out || cap < needed)
       return -1;
    const char *fields[AIMEE_RESPONSE_FIELD_COUNT] = {
-       in->principal, in->source, in->provider, in->model, in->endpoint,
-       in->idempotency_key, in->body, in->context, in->behavior_flags};
+       in->principal,       in->source, in->provider, in->model,         in->endpoint,
+       in->idempotency_key, in->body,   in->context,  in->behavior_flags};
    aimee_response_put_u32(out, AIMEE_RESPONSE_REQUEST_MAGIC);
    out[4] = (uint8_t)AIMEE_RESPONSE_WIRE_VERSION;
    out[5] = 0;
@@ -90,7 +92,7 @@ static inline int aimee_response_request_encode(const aimee_response_key_input_t
 }
 
 static inline int aimee_response_response_decode(const uint8_t *in, size_t len, char *key,
-                                                  size_t key_cap)
+                                                 size_t key_cap)
 {
    if (!in || len < 4 || len - 4 > AIMEE_RESPONSE_KEY_MAX || !key || key_cap == 0 ||
        len - 4 >= key_cap || aimee_response_get_u32(in) != AIMEE_RESPONSE_RESPONSE_MAGIC)

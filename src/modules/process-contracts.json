@@ -589,6 +589,13 @@
           "event_kind": 7937,
           "durability": "capture",
           "durability_reason": "pure response rendering; governed actions and policy decisions are audited at their seams"
+        },
+        {
+          "id": 2,
+          "name": "response-completion",
+          "event_kind": 7938,
+          "durability": "capture",
+          "durability_reason": "pure canonical transcript completion-gate evaluation; response interventions are recorded at the gateway"
         }
       ]
     },
