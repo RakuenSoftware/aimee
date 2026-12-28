@@ -8,6 +8,7 @@
  * halves communicate only through the public agent_tools.h. Do NOT add tool
  * dispatch or tool implementations here; they belong in src/modules/tools/. */
 #include "aimee.h"
+#include "array_grow.h"
 #include "worktree_scope.h"
 #include "util.h"
 #include <aimee/tools/agent_tools.h>
@@ -1750,11 +1751,11 @@ static int catalog_append(aimee_request_t *catalog, const char *name, const char
    if (!tool.name || !tool.description || !tool.schema || !aimee_ir_tool_valid(&tool) ||
        catalog->n_tools >= AIMEE_IR_MAX_BLOCKS)
       goto failed;
-   aimee_tool_t *next = realloc(catalog->tools, (size_t)(catalog->n_tools + 1) * sizeof *next);
-   if (!next)
+   aimee_tool_t *slot =
+       aimee_array_grow1((void **)&catalog->tools, &catalog->n_tools, sizeof *slot);
+   if (!slot)
       goto failed;
-   catalog->tools = next;
-   catalog->tools[catalog->n_tools++] = tool;
+   *slot = tool;
    return 0;
 failed:
    aimee_tool_free(&tool);

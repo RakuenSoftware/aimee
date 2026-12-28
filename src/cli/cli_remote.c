@@ -9,7 +9,7 @@
 #include "cli_client.h"
 #include "aimee_client.h"
 #include "aimee_home.h"
-#include "aimee_tls.h"
+#include <aimee/core/connection/native_tls.h>
 #include "cJSON.h"
 #include <errno.h>
 #include <stdio.h>

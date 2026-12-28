@@ -2,6 +2,7 @@
 #ifndef AIMEE_TRANSLATION_UTIL_H
 #define AIMEE_TRANSLATION_UTIL_H
 
+#include "array_grow.h"
 #include "cJSON.h"
 
 #include <stddef.h>
@@ -25,23 +26,7 @@ static inline const char *ostr(const cJSON *o, const char *k)
  * Returns the new zeroed slot or NULL on overflow/OOM. */
 static inline void *grow1(void **arr, int *n, size_t esz)
 {
-   int cur = *n;
-   if (cur < 0 || esz == 0)
-      return NULL;
-   if (cur == 0 || (cur & (cur - 1)) == 0)
-   {
-      size_t next_cap = cur == 0 ? 1 : (size_t)cur * 2;
-      if (next_cap > SIZE_MAX / esz)
-         return NULL;
-      void *p = realloc(*arr, next_cap * esz);
-      if (!p)
-         return NULL;
-      *arr = p;
-   }
-   void *slot = (char *)(*arr) + (size_t)cur * esz;
-   memset(slot, 0, esz);
-   (*n)++;
-   return slot;
+   return aimee_array_grow1(arr, n, esz);
 }
 
 /* Concatenate the text of a block array into a malloc'd string ("" if none). */

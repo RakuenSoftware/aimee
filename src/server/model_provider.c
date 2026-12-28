@@ -22,8 +22,9 @@ static const char **strings(cJSON *row, const char *key)
    const char **out = calloc(n + 1, sizeof(*out));
    if (!out)
       return NULL;
-   for (int i = 0; i < n; i++)
-      out[i] = strdup(cJSON_GetStringValue(cJSON_GetArrayItem(a, i)));
+   int i = 0;
+   cJSON *el = NULL;
+   cJSON_ArrayForEach(el, a) out[i++] = strdup(cJSON_GetStringValue(el));
    return out;
 }
 static int fetch(model_provider_t *p, provider_model_t **out, int *n)
@@ -47,9 +48,10 @@ static int fetch(model_provider_t *p, provider_model_t **out, int *n)
       cJSON_Delete(r);
       return -1;
    }
-   for (int i = 0; i < count; i++)
+   int i = 0;
+   cJSON *m = NULL;
+   cJSON_ArrayForEach(m, models)
    {
-      cJSON *m = cJSON_GetArrayItem(models, i);
       snprintf(v[i].id, sizeof(v[i].id), "%s", text(m, "id"));
       snprintf(v[i].display_name, sizeof(v[i].display_name), "%s", text(m, "display_name"));
       cJSON *ctx = cJSON_GetObjectItem(m, "context_window"),
@@ -57,6 +59,7 @@ static int fetch(model_provider_t *p, provider_model_t **out, int *n)
       v[i].context_window = cJSON_IsNumber(ctx) ? ctx->valueint : 0;
       v[i].max_output = cJSON_IsNumber(max) ? max->valueint : 0;
       v[i].deprecated = cJSON_IsTrue(cJSON_GetObjectItem(m, "deprecated"));
+      i++;
    }
    cJSON_Delete(r);
    *out = v;
@@ -96,10 +99,11 @@ static void load(void)
       cJSON_Delete(r);
       return;
    }
-   for (int i = 0; i < n; i++)
+   int i = 0;
+   cJSON *v = NULL;
+   cJSON_ArrayForEach(v, a)
    {
-      model_provider_t *p = &values[i];
-      cJSON *v = cJSON_GetArrayItem(a, i);
+      model_provider_t *p = &values[i++];
 #define S(k) p->k = strdup(text(v, #k))
       S(name);
       S(display_name);

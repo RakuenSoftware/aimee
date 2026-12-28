@@ -1477,15 +1477,20 @@ static void remove_aimee_event_hook(cJSON *hooks, const char *event, const char 
    cJSON *arr = cJSON_GetObjectItemCaseSensitive(hooks, event);
    if (!cJSON_IsArray(arr))
       return;
-   for (int i = cJSON_GetArraySize(arr) - 1; i >= 0; i--)
+   for (cJSON *entry = arr->child; entry;)
    {
-      cJSON *hlist = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(arr, i), "hooks");
+      cJSON *next = entry->next;
+      cJSON *hlist = cJSON_GetObjectItemCaseSensitive(entry, "hooks");
       if (!cJSON_IsArray(hlist))
-         continue;
-      int match = 0;
-      for (int j = 0; j < cJSON_GetArraySize(hlist); j++)
       {
-         cJSON *cmd = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hlist, j), "command");
+         entry = next;
+         continue;
+      }
+      int match = 0;
+      cJSON *hook = NULL;
+      cJSON_ArrayForEach(hook, hlist)
+      {
+         cJSON *cmd = cJSON_GetObjectItemCaseSensitive(hook, "command");
          if (cJSON_IsString(cmd) && strstr(cmd->valuestring, subcommand))
          {
             match = 1;
@@ -1494,9 +1499,10 @@ static void remove_aimee_event_hook(cJSON *hooks, const char *event, const char 
       }
       if (match)
       {
-         cJSON_DeleteItemFromArray(arr, i);
+         cJSON_Delete(cJSON_DetachItemViaPointer(arr, entry));
          *dirty = 1;
       }
+      entry = next;
    }
 }
 
@@ -1875,9 +1881,9 @@ void ensure_claude_code_trust(const char *dir)
       dirty = 1;
    }
    int found_aimee = 0;
-   for (int i = 0; i < cJSON_GetArraySize(enabled); i++)
+   cJSON *item = NULL;
+   cJSON_ArrayForEach(item, enabled)
    {
-      cJSON *item = cJSON_GetArrayItem(enabled, i);
       if (cJSON_IsString(item) && strcmp(item->valuestring, "aimee") == 0)
       {
          found_aimee = 1;

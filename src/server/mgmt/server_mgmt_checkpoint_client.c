@@ -46,12 +46,7 @@ static checkpoint_runtime_t runtime = {
 
 static int lower_hex(const char *s, size_t n)
 {
-   if (!s || strnlen(s, n + 1) != n)
-      return 0;
-   for (size_t i = 0; i < n; i++)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, n);
 }
 
 static int ascii_token(const char *s, size_t max)
@@ -77,16 +72,7 @@ int server_mgmt_checkpoint_pin_matches(const char *actual, const char *primary,
 
 static int decode_key(const char *hex, unsigned char out[32])
 {
-   if (!lower_hex(hex, 64))
-      return -1;
-   for (size_t i = 0; i < 32; i++)
-   {
-      unsigned a = (unsigned char)hex[i * 2], b = (unsigned char)hex[i * 2 + 1];
-      a = a <= '9' ? a - '0' : a - 'a' + 10;
-      b = b <= '9' ? b - '0' : b - 'a' + 10;
-      out[i] = (unsigned char)((a << 4) | b);
-   }
-   return 0;
+   return aimee_hex_decode_lower(hex, out, 32);
 }
 
 static int read_root_file(const char *path, char *out, size_t cap)

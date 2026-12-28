@@ -164,11 +164,9 @@ cJSON *handle_git_commit(cJSON *args)
       char add_cmd[8192] = "git add --";
       size_t cmd_len = strlen(add_cmd);
       int skipped = 0;
-      int count = cJSON_GetArraySize(jfiles);
-
-      for (int i = 0; i < count; i++)
+      cJSON *f = NULL;
+      cJSON_ArrayForEach(f, jfiles)
       {
-         cJSON *f = cJSON_GetArrayItem(jfiles, i);
          if (!cJSON_IsString(f))
             continue;
          if (is_sensitive_file(f->valuestring))
@@ -712,10 +710,9 @@ cJSON *handle_git_add(cJSON *args)
    else
    {
       pos = snprintf(cmd, sizeof(cmd), "git add --");
-      int count = cJSON_GetArraySize(jfiles);
-      for (int i = 0; i < count; i++)
+      cJSON *f = NULL;
+      cJSON_ArrayForEach(f, jfiles)
       {
-         cJSON *f = cJSON_GetArrayItem(jfiles, i);
          if (!cJSON_IsString(f))
             continue;
          if (is_sensitive_file(f->valuestring))
@@ -874,15 +871,17 @@ cJSON *handle_git_restore(cJSON *args)
    /* Build file list */
    char file_args[4096] = "";
    int fpos = 0;
-   int file_count = cJSON_GetArraySize(jfiles);
-   for (int i = 0; i < file_count && i < 50; i++)
+   int file_count = 0;
+   cJSON *f = NULL;
+   cJSON_ArrayForEach(f, jfiles)
    {
-      cJSON *f = cJSON_GetArrayItem(jfiles, i);
-      if (!cJSON_IsString(f))
-         continue;
-      char *esc = shell_quote(f->valuestring);
-      fpos = str_appendf(file_args, fpos, (int)sizeof(file_args), " %s", esc);
-      free(esc);
+      if (file_count < 50 && cJSON_IsString(f))
+      {
+         char *esc = shell_quote(f->valuestring);
+         fpos = str_appendf(file_args, fpos, (int)sizeof(file_args), " %s", esc);
+         free(esc);
+      }
+      file_count++;
    }
 
    char cmd[8192];

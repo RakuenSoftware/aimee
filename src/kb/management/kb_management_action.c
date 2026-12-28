@@ -3,7 +3,7 @@
 
 #include "cJSON.h"
 #include "json_wire.h"
-#include "../kb_mgmt_client.h"
+#include "kb_client_management.h"
 #include <aimee/core/connection/auth.h>
 
 #include <openssl/crypto.h>

@@ -1,4 +1,5 @@
 #include "egress_credential_envelope.h"
+#include "lib/hex_codec.h"
 #include "module_json_call.h"
 
 #include <aimee/egress/module_api.h>
@@ -63,12 +64,7 @@ static int resource_ok(const char *resource)
 
 static int hex_id_ok(const char *id)
 {
-   if (!id || strlen(id) != CREDENTIAL_KEY_ID_LEN)
-      return 0;
-   for (size_t i = 0; i < CREDENTIAL_KEY_ID_LEN; i++)
-      if (!((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(id, CREDENTIAL_KEY_ID_LEN);
 }
 
 static int b64_decode_32(const char *encoded, unsigned char out[CREDENTIAL_KEY_LEN])

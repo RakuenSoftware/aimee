@@ -11,6 +11,7 @@
 #include "harness_memory_scope.h" /* hmem_scope_for_client */
 #include "hook_session_token.h"
 #include "json_fluent.h" /* jo_ok */
+#include "mono_time.h"
 #include "primary_cli_ingestor.h"
 #include "server.h"
 #include "mirror_sync_wire.h"
@@ -138,9 +139,7 @@ int handle_toolset_resolve(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_toolset_show(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 static int64_t monotonic_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+   return (int64_t)aimee_monotonic_ms();
 }
 
 static int server_request_pool_thread_count(void)

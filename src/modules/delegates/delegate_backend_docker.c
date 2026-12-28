@@ -1355,9 +1355,14 @@ static int docker_list_dir(delegate_backend_t *self, void *state, const char *p,
       return -1;
    }
 
-   char buf[64 * 1024] = {0};
-   char err[4096] = {0};
-   delegate_exec_result_t r = {0, 0, buf, sizeof(buf), err, sizeof(err)};
+   const size_t buf_sz = 64 * 1024;
+   char *buf = malloc(buf_sz);
+   if (!buf)
+      return -1;
+   buf[0] = '\0';
+   char err[4096];
+   err[0] = '\0';
+   delegate_exec_result_t r = {0, 0, buf, buf_sz, err, sizeof(err)};
    char cmd[MAX_PATH_LEN + 16];
    snprintf(cmd, sizeof(cmd), "ls -1A %s", abs);
    int xrc = docker_exec(self, state, cmd, 30000, &r);
@@ -1366,6 +1371,7 @@ static int docker_list_dir(delegate_backend_t *self, void *state, const char *p,
       LOG_WARN("delegate-backend-docker",
                "list_dir: 'ls -1A %s' failed (exec_rc=%d exit=%d): %.200s", abs, xrc, r.exit_code,
                err[0] ? err : "(no stderr)");
+      free(buf);
       return -1;
    }
 
@@ -1378,7 +1384,10 @@ static int docker_list_dir(delegate_backend_t *self, void *state, const char *p,
 
    char **entries = calloc((size_t)n + 1, sizeof(*entries));
    if (!entries)
+   {
+      free(buf);
       return -1;
+   }
    int i = 0;
    const char *q = buf;
    while (*q && i < n)
@@ -1395,6 +1404,7 @@ static int docker_list_dir(delegate_backend_t *self, void *state, const char *p,
             for (int j = 0; j < i; j++)
                free(entries[j]);
             free(entries);
+            free(buf);
             return -1;
          }
          memcpy(entries[i], line_start, len);
@@ -1404,6 +1414,7 @@ static int docker_list_dir(delegate_backend_t *self, void *state, const char *p,
       if (*q == '\n')
          q++;
    }
+   free(buf);
    entries[i] = NULL;
    *entries_out = entries;
    return i;

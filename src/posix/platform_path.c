@@ -1,17 +1,11 @@
 /* platform_path.c: thin compatibility shim forwarding POSIX path helpers to ouroboros-platform. */
 #include "platform_path.h"
-#include "aimee_home.h"
 
 #include <ouroboros/platform/path.h>
 
 const char *platform_home_dir(void)
 {
    return ouro_home_dir();
-}
-
-const char *platform_config_dir(void)
-{
-   return aimee_home();
 }
 
 char platform_path_sep(void)

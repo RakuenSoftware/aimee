@@ -14,6 +14,7 @@ extern int vault_content_protect_json(const char *, char **) __attribute__((weak
 #include "command_registry.h"
 #include "headers/module_json_call.h"
 #include "log.h"
+#include "mono_time.h"
 #include "aimee/protocols/mcp/mcp_osv_gate.h"
 
 #include <pthread.h>
@@ -1008,10 +1009,7 @@ int aimee_module_commands_collect(void)
  * list is invisible to the operator, an extra bus call is merely cost. */
 static uint64_t now_ms(void)
 {
-   struct timespec ts;
-   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-      return 0;
-   return (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
+   return aimee_monotonic_ms();
 }
 
 static pthread_mutex_t g_collect_lock = PTHREAD_MUTEX_INITIALIZER;

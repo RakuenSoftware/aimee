@@ -9,6 +9,7 @@
 #include "delegate_egress_adapter.h"
 
 #include "log.h"
+#include "mono_time.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -39,10 +40,7 @@ static int write_all(int fd, const char *p, size_t n)
 }
 static long long adapter_now_ms(void)
 {
-   struct timespec now;
-   return clock_gettime(CLOCK_MONOTONIC, &now)
-              ? -1
-              : (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+   return (long long)aimee_monotonic_ms_or_neg1();
 }
 static int owned_send(int fd, const char *bytes, size_t length, long long deadline,
                       int (*cancelled)(void *), void *context)

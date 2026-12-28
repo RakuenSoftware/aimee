@@ -8,17 +8,11 @@
 #include <stddef.h>
 
 #ifdef AIMEE_WINDOWS
-#include "aimee_home.h"
 #include <ouroboros/platform/path.h>
 
 static inline const char *platform_home_dir(void)
 {
    return ouro_home_dir();
-}
-
-static inline const char *platform_config_dir(void)
-{
-   return aimee_home();
 }
 
 static inline char platform_path_sep(void)
@@ -54,10 +48,6 @@ static inline int platform_getppid(void)
 /* Returns the user's home directory (caller must not free).
  * POSIX: $HOME. Windows: %USERPROFILE%. */
 const char *platform_home_dir(void);
-
-/* Returns the aimee config directory path (static buffer, not thread-safe).
- * POSIX: ~/.config/aimee. Windows: %APPDATA%\aimee. */
-const char *platform_config_dir(void);
 
 /* Returns the path separator character ('/' on POSIX, '\\' on Windows).
  * Note: Windows APIs accept '/' too, so internal paths use '/'. */

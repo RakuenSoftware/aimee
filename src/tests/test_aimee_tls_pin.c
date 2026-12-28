@@ -8,7 +8,7 @@
  * dials (the 192.168.1.254 appliance failure). Any OTHER cert must still be
  * rejected, pinned or not. Real handshakes over a socketpair, mirroring
  * test_kb_tls.c. */
-#include "aimee_tls.h"
+#include <aimee/core/connection/native_tls.h>
 #include "kb_pki.h"
 
 #include <openssl/pem.h>

@@ -5,7 +5,7 @@
  * is FAIL CLOSED: a group/world-readable private key must NOT be presented (the
  * key is the client's identity material). These tests pin that contract without
  * needing OpenSSL or a network — the helper is pure (stat + path build). */
-#include "aimee_tls.h"
+#include <aimee/core/connection/native_tls.h>
 
 #include <assert.h>
 #include <stdio.h>

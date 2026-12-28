@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <string.h>
-#include "../kb/kb_mgmt_client.h"
+#include "kb_client_management.h"
 
 int main(int argc, char **argv)
 {

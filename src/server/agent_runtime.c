@@ -10,6 +10,7 @@
 #include "agent_config.h" /* agent_request_cancelled — server-owned turn lifecycle */
 #include "aimee_errors.h"
 #include "aimee_sha256.h"
+#include "array_grow.h"
 #include "json_int64.h"
 #include "db1_client/db1.h"
 #include "db1_client/delegations.h" /* db1_delegation_spawn_is_stopped — admission cancel poll */
@@ -1451,6 +1452,8 @@ typedef struct
 {
    aimee_message_t message;
    exec_context_kind_t kind;
+   size_t active_len;
+   size_t active_cap;
    int failed;
 } exec_context_t;
 
@@ -1469,13 +1472,12 @@ static aimee_block_t *exec_context_block(exec_context_t *context)
    aimee_block_t *block = message->n_blocks ? &message->blocks[message->n_blocks - 1] : NULL;
    if (block && block->context.origin == origin && block->context.authority == authority)
       return block;
-   aimee_block_t *blocks =
-       realloc(message->blocks, (size_t)(message->n_blocks + 1) * sizeof *blocks);
-   if (!blocks)
+   block = aimee_array_grow1((void **)&message->blocks, &message->n_blocks, sizeof *block);
+   if (!block)
       return NULL;
-   message->blocks = blocks;
-   block = &blocks[message->n_blocks++];
    *block = (aimee_block_t){.type = AIMEE_BLK_TEXT};
+   context->active_len = 0;
+   context->active_cap = 0;
    aimee_ir_block_set_context(block, origin, authority,
                               context->kind == EXEC_PLATFORM_POLICY ? AIMEE_CTX_TRUST_VERIFIED
                                                                     : AIMEE_CTX_TRUST_UNVERIFIED,
@@ -1489,21 +1491,39 @@ static void ctx_append_bytes(exec_context_t *context, size_t cap, size_t *pos, c
    if (context->failed || !len || *pos >= cap - 1)
       return;
    aimee_block_t *block = exec_context_block(context);
-   size_t prior = block && block->text ? strlen(block->text) : 0;
-   size_t available = cap - 1 - *pos;
-   size_t added = len < available ? len : available;
-   char *owned = block ? realloc(block->text, prior + added + 1) : NULL;
-   if (!owned)
+   if (!block)
    {
       context->failed = 1;
       return;
    }
-   block->text = owned;
-   memcpy(owned + prior, text, added);
-   owned[prior + added] = '\0';
+   size_t prior = context->active_len;
+   size_t available = cap - 1 - *pos;
+   size_t added = len < available ? len : available;
+   size_t needed = prior + added + 1;
+   if (needed > context->active_cap)
+   {
+      size_t next_cap = context->active_cap ? context->active_cap : 256;
+      while (next_cap < needed)
+         next_cap = next_cap > SIZE_MAX / 2 ? needed : next_cap * 2;
+      char *owned = realloc(block->text, next_cap);
+      if (!owned)
+      {
+         context->failed = 1;
+         return;
+      }
+      block->text = owned;
+      context->active_cap = next_cap;
+   }
+   memcpy(block->text + prior, text, added);
+   block->text[prior + added] = '\0';
+   size_t new_len = prior + added;
    if (added < len)
-      text_trim_partial_utf8(owned);
-   *pos += strlen(owned) - prior;
+   {
+      text_trim_partial_utf8(block->text);
+      new_len = prior + strlen(block->text + prior);
+   }
+   context->active_len = new_len;
+   *pos += new_len - prior;
 }
 
 static void ctx_appendf(exec_context_t *context, size_t cap, size_t *pos, const char *fmt, ...)

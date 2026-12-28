@@ -374,9 +374,9 @@ char *kb_client_docs_push_json(const char *scope, const char **paths, int path_c
    }
 
    int selected = 0;
-   for (int i = 0; i < missing_count; i++)
+   cJSON *item = NULL;
+   cJSON_ArrayForEach(item, missing)
    {
-      cJSON *item = cJSON_GetArrayItem(missing, i);
       cJSON *doc_key = cJSON_GetObjectItemCaseSensitive(item, "doc_key");
       if (!cJSON_IsString(doc_key) || !doc_key->valuestring || !doc_key->valuestring[0])
       {
@@ -590,9 +590,9 @@ char *kb_client_docs_push_content_json(const char *scope, const char **doc_keys,
       return kb_client_docs_error_json("oom");
    }
    int selected_count = 0;
-   for (int i = 0; i < missing_count; i++)
+   cJSON *item = NULL;
+   cJSON_ArrayForEach(item, missing)
    {
-      cJSON *item = cJSON_GetArrayItem(missing, i);
       cJSON *doc_key = cJSON_GetObjectItemCaseSensitive(item, "doc_key");
       if (!cJSON_IsString(doc_key) || !doc_key->valuestring || !doc_key->valuestring[0])
       {
