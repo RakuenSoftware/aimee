@@ -131,6 +131,20 @@ int kb_calibrate_run(void)
    if (bucket_count > KB_STORE_CALIBRATION_BUCKETS)
       bucket_count = KB_STORE_CALIBRATION_BUCKETS;
 
+   enum
+   {
+      CAL_PAYLOAD_CAP = 16384,
+      CAL_REQ_CAP = 32768
+   };
+   char *payload_buf = malloc(CAL_PAYLOAD_CAP);
+   char *req_buf = malloc(CAL_REQ_CAP);
+   if (!payload_buf || !req_buf)
+   {
+      free(payload_buf);
+      free(req_buf);
+      return 0;
+   }
+
    for (int i = 0; i < n_surfaces; i++)
    {
       const kb_store_calibration_surface_t *surf = &surfaces[i];
@@ -160,16 +174,15 @@ int kb_calibrate_run(void)
       if (n_conformal < 0)
          n_conformal = 0;
 
-      char payload_buf[16384] = "{}";
+      snprintf(payload_buf, CAL_PAYLOAD_CAP, "{}");
 
       char calibration_command[CONFIG_COPY_MAX];
       config_calibration_command_copy(calibration_command, sizeof(calibration_command));
       if (calibration_command[0])
       {
          /* Call sidecar */
-         char req_buf[32768];
          if (build_sidecar_request(surf, buckets, bucket_count, conformal_rows, n_conformal,
-                                   req_buf, sizeof(req_buf)) != 0)
+                                   req_buf, CAL_REQ_CAP) != 0)
          {
             aimee_log(LOG_DEBUG, "calibration", "failed to build sidecar request for %s/%s",
                       surf->target_surface, surf->kind);
@@ -214,7 +227,7 @@ int kb_calibrate_run(void)
          if (!profile_str)
             continue;
 
-         snprintf(payload_buf, sizeof(payload_buf), "%s", profile_str);
+         snprintf(payload_buf, CAL_PAYLOAD_CAP, "%s", profile_str);
          free(profile_str);
       }
 
@@ -246,6 +259,8 @@ int kb_calibrate_run(void)
       }
    }
 
+   free(req_buf);
+   free(payload_buf);
    return written;
 }
 

@@ -1,6 +1,7 @@
 /* delegate_credentials.c: see delegate_credentials.h */
 
 #include <aimee/delegates/delegate_credentials.h>
+#include "mono_time.h"
 #include "util.h"
 
 #include <pthread.h>
@@ -34,10 +35,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static long long now_monotonic_ms(void)
 {
-   struct timespec ts;
-   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-      return 0;
-   return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000LL);
+   return (long long)aimee_monotonic_ms();
 }
 
 static time_t now_epoch_seconds(void)
