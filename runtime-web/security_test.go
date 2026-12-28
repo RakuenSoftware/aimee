@@ -145,4 +145,35 @@ func TestEmbeddedProfileDisablesFullFatRoutesAndSetsLandingPath(t *testing.T) {
 	if loc := unauthRec.Header().Get("Location"); loc != "/aimee-app/login" {
 		t.Fatalf("unauthenticated embedded /dashboard redirect=%q, want /aimee-app/login", loc)
 	}
+
+	v1Rec := httptest.NewRecorder()
+	mux.ServeHTTP(v1Rec, httptest.NewRequest(http.MethodGet, "/v1/memory/get", nil))
+	if v1Rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /v1/memory/get status=%d, want 401", v1Rec.Code)
+	}
+}
+
+func TestSessionUsernameSupportsTrustedProxy(t *testing.T) {
+	secret := strings.Repeat("a", 32)
+	s := &server{
+		trustedProxy: &trustedProxyAuth{
+			secret:       []byte(secret),
+			userHeader:   defaultTrustedProxyUserHeader,
+			secretHeader: trustedProxySecretHeader,
+			activated:    map[string]bool{},
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.RemoteAddr = "127.0.0.1:42311"
+	req.Header.Set(trustedProxySecretHeader, secret)
+	req.Header.Set(defaultTrustedProxyUserHeader, "alice")
+	if got := s.sessionUsername(req); got != "alice" {
+		t.Fatalf("sessionUsername=%q, want alice", got)
+	}
+
+	bad := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	bad.RemoteAddr = "127.0.0.1:42311"
+	if got := s.sessionUsername(bad); got != "" {
+		t.Fatalf("unauthenticated trustedProxy sessionUsername=%q, want empty", got)
+	}
 }

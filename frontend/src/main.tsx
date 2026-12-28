@@ -4,17 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ToastProvider } from '@rakuensoftware/smoothgui';
 import '@rakuensoftware/smoothgui/styles';
 import App from './App';
-
-function detectBasePath(): string {
-  const meta = document.querySelector('meta[name="aimee-base-path"]')?.getAttribute('content')?.trim() || '';
-  if (meta && meta !== '/') {
-    return meta.replace(/\/+$/, '');
-  }
-  if (window.location.pathname === '/aimee-app' || window.location.pathname.startsWith('/aimee-app/')) {
-    return '/aimee-app';
-  }
-  return '';
-}
+import { detectBasePath } from './api/client';
 
 const basePath = detectBasePath();
 if (basePath) {

@@ -21,16 +21,20 @@ export function useVisibilityInterval(
 
   useEffect(() => {
     if (delayMs === null) return;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (isHidden()) return;
       saved.current();
     };
-    if (immediate) saved.current();
+    if (immediate && !isHidden()) saved.current();
     const id = window.setInterval(tick, delayMs);
+    let lastFocusRefresh = 0;
     const onVisible = () => {
-      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-        saved.current();
-      }
+      if (isHidden()) return;
+      const now = Date.now();
+      if (now - lastFocusRefresh < 250) return;
+      lastFocusRefresh = now;
+      saved.current();
     };
     if (refreshOnFocus) {
       window.addEventListener('focus', onVisible);

@@ -107,7 +107,7 @@ func TestMemoryDetailAndCorrectionAuthenticatedRoutes(t *testing.T) {
 				status        int
 			}{
 				{"authenticated same origin", "http://example.com", true, http.StatusConflict},
-				{"missing session", "http://example.com", false, http.StatusFound},
+				{"missing session", "http://example.com", false, http.StatusUnauthorized},
 				{"cross origin", "https://foreign.example", true, http.StatusForbidden},
 				{"missing origin", "", true, http.StatusForbidden},
 			} {

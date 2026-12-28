@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
-import { apiFetch, isAbortError } from '../../api/client';
+import { apiFetch, isAbortError, withBasePath } from '../../api/client';
 import { parseJSON } from '../../ir/json';
 import { operatorCancelError } from '../../ir/interruption';
 import type { SessionState } from '../../ir/session';
@@ -178,7 +178,7 @@ export function useChatSendQueue({
       });
 
       if (resp.status === 401) {
-        window.location.href = '/login';
+        window.location.href = withBasePath('/login');
         return;
       }
       if (!resp.ok || !resp.body) {
@@ -206,6 +206,10 @@ export function useChatSendQueue({
 
         for (const rawLine of lines) {
           const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+          if (line === '') {
+            evtType = null;
+            continue;
+          }
           if (line.startsWith('event: ')) {
             evtType = line.slice(7).trim();
           } else if (line.startsWith('data: ') && evtType) {
@@ -229,16 +233,22 @@ export function useChatSendQueue({
         return true;
       };
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          buf += decoder.decode();
-          if (!processSseBuffer(true)) return;
-          break;
+      let streamDone = false;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            streamDone = true;
+            buf += decoder.decode();
+            if (!processSseBuffer(true)) return;
+            break;
+          }
+          if (controller.signal.aborted || !activeSendAbortRefs.current.has(controller)) return;
+          buf += decoder.decode(value, { stream: true });
+          if (!processSseBuffer(false)) return;
         }
-        if (controller.signal.aborted || !activeSendAbortRefs.current.has(controller)) return;
-        buf += decoder.decode(value, { stream: true });
-        if (!processSseBuffer(false)) return;
+      } finally {
+        if (!streamDone) void reader.cancel().catch(() => {});
       }
     } catch (e) {
       // A rejected admission is definitely unsent; once fetch starts its outcome
@@ -314,7 +324,7 @@ export function useChatSendQueue({
         method: 'POST',
         body: JSON.stringify({ session_id: sid, turn_id: turnId }),
       });
-      if (resp.status === 401) { window.location.href = '/login'; return; }
+      if (resp.status === 401) { window.location.href = withBasePath('/login'); return; }
       if (!resp.ok) throw new Error('Could not stop the selected turn. Your message is retained.');
       const reply = await resp.json() as { status?: string; session_id?: string; turn_id?: string; disposition?: string; terminal_sequence?: string };
       if (reply.status !== 'ok' || reply.session_id !== sid || reply.turn_id !== turnId ||

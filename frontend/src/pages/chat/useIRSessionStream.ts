@@ -12,6 +12,7 @@ export interface UseIRSessionStreamOptions {
   activeAttached: boolean;
   activeContextSid: MutableRefObject<string>;
   irReconnect: number;
+  liveSessionIds?: readonly string[];
   onCommittedState: MutableRefObject<(owner: string, state: SessionState) => void>;
 }
 
@@ -20,6 +21,7 @@ export function useIRSessionStream({
   activeAttached,
   activeContextSid,
   irReconnect,
+  liveSessionIds,
   onCommittedState,
 }: UseIRSessionStreamOptions) {
   const irSessions = useRef<Record<string, SessionState>>({});
@@ -72,6 +74,29 @@ export function useIRSessionStream({
   }, [onCommittedState]);
 
   useEffect(() => () => { if (irFlush.current !== null) window.clearTimeout(irFlush.current); }, []);
+
+  // Prune in-memory IR caches for closed sessions so long-lived tabs do not retain
+  // transcripts or replay buffers indefinitely.
+  useEffect(() => {
+    if (!liveSessionIds) return;
+    const live = new Set(liveSessionIds);
+    if (activeAimeeSid) live.add(activeAimeeSid);
+    for (const sid of Object.keys(irSessions.current)) {
+      if (!live.has(sid)) delete irSessions.current[sid];
+    }
+    for (const sid of Object.keys(irPending.current)) {
+      if (!live.has(sid)) delete irPending.current[sid];
+    }
+    for (const sid of Object.keys(irReadyRef.current)) {
+      if (!live.has(sid)) delete irReadyRef.current[sid];
+    }
+    for (const sid of failedHistory.current) {
+      if (!live.has(sid)) failedHistory.current.delete(sid);
+    }
+    for (const sid of historyGeneration.current.keys()) {
+      if (!live.has(sid)) historyGeneration.current.delete(sid);
+    }
+  }, [liveSessionIds, activeAimeeSid]);
 
   /* Subscribe to the active session's unified-presence event stream so the UI
    * can show when aimee is responding on another surface (CLI/TUI, another

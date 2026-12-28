@@ -1,5 +1,31 @@
 /** Shared runtime-web API helpers: safe CSRF token lookup and JSON/CSRF fetch. */
 
+export function detectBasePath(): string {
+  try {
+    if (typeof document !== 'undefined') {
+      const meta = document.querySelector('meta[name="aimee-base-path"]')?.getAttribute('content')?.trim() || '';
+      if (meta && meta !== '/') {
+        return meta.replace(/\/+$/, '');
+      }
+    }
+    if (typeof window !== 'undefined') {
+      const pathname = window.location?.pathname || '';
+      if (pathname === '/aimee-app' || pathname.startsWith('/aimee-app/')) {
+        return '/aimee-app';
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+export function withBasePath(path: string, basePath = detectBasePath()): string {
+  if (!basePath || !path.startsWith('/')) return path;
+  if (path === basePath || path.startsWith(`${basePath}/`)) return path;
+  return `${basePath}${path}`;
+}
+
 export interface ApiRequestOptions {
   signal?: AbortSignal;
 }

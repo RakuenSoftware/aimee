@@ -323,7 +323,7 @@ func (s *server) handleChannelEvents(w http.ResponseWriter, r *http.Request) {
 	defer broker.unsubscribe(name, ch)
 
 	ctx := r.Context()
-	keepalive := time.NewTicker(time.Second)
+	keepalive := time.NewTicker(3 * time.Second)
 	defer keepalive.Stop()
 
 	// The broker only wakes the reader. SQLite supplies ordered, durable frames,
@@ -366,7 +366,9 @@ func (s *server) handleChannelEvents(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-keepalive.C:
-			fmt.Fprintf(w, ": keepalive\n\n")
+			if _, err := fmt.Fprintf(w, ": keepalive\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		case <-ch:
 		}

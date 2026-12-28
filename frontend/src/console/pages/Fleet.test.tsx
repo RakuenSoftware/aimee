@@ -305,4 +305,16 @@ describe('Fleet interactions', () => {
     expect((screen.getByRole('button', { name: 'Enable' }) as HTMLButtonElement).disabled).toBe(true);
     expect(mocks.send).toHaveBeenCalledTimes(1);
   });
+
+  it('blocks future actions when a non-2xx failure arrives without a fleet ack header', async () => {
+    mocks.get.mockResolvedValueOnce({ servers: [server] });
+    mocks.send.mockRejectedValueOnce(new ApiError(500));
+    render(<FleetHarness />);
+    await loadFleet();
+    await selectAgent();
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    expect(await screen.findByText('Fleet request failed (HTTP 500).')).toBeTruthy();
+    expect(mocks.ack).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: 'Enable' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

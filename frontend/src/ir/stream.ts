@@ -1,3 +1,4 @@
+import { withBasePath } from '../api/client';
 import { parseJSON } from './json';
 
 export interface OpenIRSessionStreamOptions {
@@ -24,7 +25,7 @@ export function openIRSessionStream({
 }: OpenIRSessionStreamOptions): { source: EventSource; close: () => void } {
   let disposed = false;
   const source = new EventSource(
-    `/api/chat/session-events?format=ir&sid=${encodeURIComponent(sessionId)}&cursor=${cursor}`,
+    withBasePath(`/api/chat/session-events?format=ir&sid=${encodeURIComponent(sessionId)}&cursor=${cursor}`),
   );
   const fail = (reason: 'transport' | 'protocol', error?: unknown) => {
     if (disposed) return;

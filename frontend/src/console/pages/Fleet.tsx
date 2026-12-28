@@ -236,8 +236,8 @@ export default function Fleet({ mutationBlocked, onMutationBlocked }: FleetProps
         setMessage(`${action} succeeded for ${agent} on ${selected}.`);
     } catch (error) {
       // Management mutations are intentionally never retried here.
-      if (error instanceof ApiError && error.status !== 409 && error.status !== 502) {
-        // fetch delivered a definite HTTP result even though it was non-2xx.
+      if (error instanceof ApiError && error.status !== 409 && error.status !== 502 && error.fleetAck) {
+        // fetch delivered a definite HTTP result with a server ack token.
         // Acknowledge that result before allowing another mutation.
         try {
           await acknowledgeFleetMutation(error.fleetAck);
