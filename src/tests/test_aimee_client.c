@@ -352,12 +352,11 @@ static void *tls_mock_server(void *arg)
             g_tls_seen_requests++;
             const char *body = "{\"ok\":true}";
             char resp[256];
-            int rlen = snprintf(resp, sizeof(resp),
-                                "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: %s\r\n\r\n%s",
-                                (int)strlen(body),
-                                request + 1 == g_tls_requests && conn + 1 == conns ? "close"
-                                                                                   : "keep-alive",
-                                body);
+            int rlen = snprintf(
+                resp, sizeof(resp),
+                "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: %s\r\n\r\n%s",
+                (int)strlen(body),
+                request + 1 == g_tls_requests && conn + 1 == conns ? "close" : "keep-alive", body);
             SSL_write(ssl, resp, rlen);
          }
       }
