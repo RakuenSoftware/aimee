@@ -3,7 +3,7 @@
 # Sourced by server-entrypoint.sh and exercised with real child processes by CI.
 
 aimee_pid_state_start() {
-    _aimee_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    IFS= read -r _aimee_stat < "/proc/$1/stat" 2>/dev/null || return 1
     # comm is parenthesized and may itself contain spaces or ')'. Strip through
     # the final ") " so positional parsing begins at field 3 (state).
     _aimee_stat=${_aimee_stat##*) }

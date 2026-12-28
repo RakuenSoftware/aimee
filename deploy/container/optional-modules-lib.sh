@@ -48,8 +48,19 @@ optional_modules_for_placement() {
 
 # roundtable -> AIMEE_MODULE_ROUNDTABLE
 _module_env_name() {
-    printf 'AIMEE_MODULE_%s' \
-        "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr '-' '_')"
+    case "$1" in
+        governance)   printf 'AIMEE_MODULE_GOVERNANCE' ;;
+        roundtable)   printf 'AIMEE_MODULE_ROUNDTABLE' ;;
+        benchmarks)   printf 'AIMEE_MODULE_BENCHMARKS' ;;
+        runtime-web)  printf 'AIMEE_MODULE_RUNTIME_WEB' ;;
+        economizer)   printf 'AIMEE_MODULE_ECONOMIZER' ;;
+        kb-synthesis) printf 'AIMEE_MODULE_KB_SYNTHESIS' ;;
+        control-web)  printf 'AIMEE_MODULE_CONTROL_WEB' ;;
+        *)
+            printf 'AIMEE_MODULE_%s' \
+                "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr '-' '_')"
+            ;;
+    esac
 }
 
 # Read the operator's intent for one module: "on", "off", or "" (unspecified).
@@ -57,10 +68,10 @@ _module_intent() {
     _mi_var="$(_module_env_name "$1")"
     # POSIX-safe indirect read; the value may legitimately be empty.
     eval "_mi_val=\${$_mi_var-}"
-    case "$(printf '%s' "${_mi_val:-}" | tr '[:upper:]' '[:lower:]')" in
-        1|true|on|yes)  printf 'on' ;;
-        0|false|off|no) printf 'off' ;;
-        *)              printf '' ;;
+    case "${_mi_val:-}" in
+        1|[Tt][Rr][Uu][Ee]|[Oo][Nn]|[Yy][Ee][Ss])     printf 'on' ;;
+        0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) printf 'off' ;;
+        *)                                             printf '' ;;
     esac
     unset _mi_var _mi_val 2>/dev/null || true
 }

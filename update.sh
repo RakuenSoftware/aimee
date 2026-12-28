@@ -37,13 +37,15 @@ done
 INSTALL_DIR="$HOME/.local/bin"
 AIMEE_BIN="$INSTALL_DIR/aimee"
 AIMEE_SERVER_BIN="$INSTALL_DIR/aimee-server"
-AIMEE_WEBCHAT_BIN="$INSTALL_DIR/aimee-webchat"
+AIMEE_RUNTIME_WEB_BIN="$INSTALL_DIR/aimee-runtime-web"
+AIMEE_CLIENT_LIBRARY="$INSTALL_DIR/libaimee-client.so"
 AIMEE_KB_BIN="$INSTALL_DIR/aimee-kb"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$SCRIPT_DIR/src"
 LOCAL_BIN="$SCRIPT_DIR/aimee"
 LOCAL_SERVER="$SCRIPT_DIR/aimee-server"
-LOCAL_WEBCHAT="$SCRIPT_DIR/aimee-webchat"
+LOCAL_RUNTIME_WEB="$SCRIPT_DIR/aimee-runtime-web"
+LOCAL_CLIENT_LIBRARY="$SCRIPT_DIR/libaimee-client.so"
 LOCAL_KB="$SCRIPT_DIR/aimee-kb"
 DEFAULT_UPDATE_SOURCE_URL="https://github.com/RakuenSoftware/aimee.git"
 DEFAULT_UPDATE_SOURCE_BRANCH="main"
@@ -188,11 +190,11 @@ NEW_HEAD=$(git rev-parse HEAD)
 # --- Check if rebuild is needed ---
 
 needs_build() {
-    # aimee-webchat (Go) is optional: only required/buildable when a Go toolchain
+    # aimee-runtime-web (Go) is optional: only required/buildable when a Go toolchain
     # is present (see `make all`'s ALL_WEBCHAT gate). Without Go the C core still
-    # builds, so a missing webchat must not force a perpetual rebuild.
+    # builds, so a missing runtime-web must not force a perpetual rebuild.
     local bins=("$LOCAL_BIN" "$LOCAL_SERVER" "$LOCAL_KB")
-    command -v go >/dev/null 2>&1 && bins+=("$LOCAL_WEBCHAT")
+    command -v go >/dev/null 2>&1 && bins+=("$LOCAL_RUNTIME_WEB" "$LOCAL_CLIENT_LIBRARY")
     local bin
 
     if $FORCE; then
@@ -206,7 +208,7 @@ needs_build() {
 
     # HEAD moved and source files were in the diff
     if [ "$OLD_HEAD" != "$NEW_HEAD" ]; then
-        if git diff --name-only "$OLD_HEAD" "$NEW_HEAD" -- src/ | grep -qE '\.(c|h)$|Makefile'; then
+        if git diff --name-only "$OLD_HEAD" "$NEW_HEAD" -- src/ runtime-web/ | grep -qE '\.(c|h|go)$|Makefile|go\.mod'; then
             return 0
         fi
     fi
@@ -217,6 +219,14 @@ needs_build() {
             [ "$src" -nt "$bin" ] && return 0
         done
     done < <(find "$SRC_DIR" \( -name '*.c' -o -name '*.h' \) -print0)
+
+    if [ -d "$SCRIPT_DIR/runtime-web" ]; then
+        while IFS= read -r -d '' src; do
+            for bin in "${bins[@]}"; do
+                [ "$src" -nt "$bin" ] && return 0
+            done
+        done < <(find "$SCRIPT_DIR/runtime-web" \( -name '*.go' -o -name 'go.mod' \) -print0)
+    fi
 
     # Makefile itself changed
     for bin in "${bins[@]}"; do
@@ -232,8 +242,10 @@ needs_install() {
     fi
 
     local bins=("$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_KB_BIN")
-    # webchat only counts toward "needs install" when a local build exists.
-    [ -f "$LOCAL_WEBCHAT" ] && bins+=("$AIMEE_WEBCHAT_BIN")
+    # runtime-web only counts toward "needs install" when a local build exists.
+    if [ -f "$LOCAL_RUNTIME_WEB" ] && [ -f "$LOCAL_CLIENT_LIBRARY" ]; then
+        bins+=("$AIMEE_RUNTIME_WEB_BIN" "$AIMEE_CLIENT_LIBRARY")
+    fi
     for bin in "${bins[@]}"; do
         [ -f "$bin" ] || return 0
     done
@@ -274,9 +286,9 @@ if $BUILD_NEEDED; then
     fi
     cd "$SRC_DIR"
     if $FORCE; then
-        make -B all
+        make -j"$(nproc 2>/dev/null || echo 1)" -B all
     else
-        make all
+        make -j"$(nproc 2>/dev/null || echo 1)" all
     fi
     cd "$SCRIPT_DIR"
 elif $REFRESH_BINARIES; then
@@ -355,7 +367,7 @@ if [ -f "$LEGACY_MCP" ]; then
    info "Removing legacy aimee-mcp binary..."
    rm -f "$LEGACY_MCP"
 fi
-for legacy in "$INSTALL_DIR/aimee-worker" "$INSTALL_DIR/aimem"; do
+for legacy in "$INSTALL_DIR/aimee-worker" "$INSTALL_DIR/aimem" "$INSTALL_DIR/aimee-webchat"; do
     if [ -f "$legacy" ]; then
         info "Removing retired binary: $legacy"
         rm -f "$legacy"
@@ -366,15 +378,17 @@ done
 
 if $REFRESH_BINARIES; then
     mkdir -p "$INSTALL_DIR"
-    rm -f "$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_WEBCHAT_BIN" "$AIMEE_KB_BIN"
+    rm -f "$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_RUNTIME_WEB_BIN" "$AIMEE_CLIENT_LIBRARY" "$AIMEE_KB_BIN"
     cp "$LOCAL_BIN" "$AIMEE_BIN"
     cp "$LOCAL_SERVER" "$AIMEE_SERVER_BIN"
     cp "$LOCAL_KB" "$AIMEE_KB_BIN"
     chmod +x "$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_KB_BIN"
-    # webchat is optional (built only when Go is available); install if present.
-    if [ -f "$LOCAL_WEBCHAT" ]; then
-        cp "$LOCAL_WEBCHAT" "$AIMEE_WEBCHAT_BIN"
-        chmod +x "$AIMEE_WEBCHAT_BIN"
+    # runtime-web is optional (built only when Go is available); install if present.
+    if [ -f "$LOCAL_RUNTIME_WEB" ] && [ -f "$LOCAL_CLIENT_LIBRARY" ]; then
+        cp "$LOCAL_CLIENT_LIBRARY" "$AIMEE_CLIENT_LIBRARY"
+        chmod +x "$AIMEE_CLIENT_LIBRARY"
+        cp "$LOCAL_RUNTIME_WEB" "$AIMEE_RUNTIME_WEB_BIN"
+        chmod +x "$AIMEE_RUNTIME_WEB_BIN"
     fi
 fi
 
@@ -398,7 +412,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d "$SCRIPT_DIR/systemd/user" ]; th
 
     # aimee-gateway.service is refreshed alongside the core units (not enabled
     # here; the operator enables it once per-channel config exists).
-    for unit in aimee.slice aimee-kb.service aimee-server.service aimee-gateway.service; do
+    for unit in aimee.slice aimee-kb.service aimee-server.service; do
         src="$SCRIPT_DIR/systemd/user/$unit"
         dst="$USER_UNIT_DIR/$unit"
         if [ -f "$src" ]; then
@@ -518,8 +532,8 @@ fi
 
 bash "$SCRIPT_DIR/configure-hooks.sh"
 
-if [ -f "$AIMEE_WEBCHAT_BIN" ]; then
-    info "Updated: $AIMEE_BIN, $AIMEE_SERVER_BIN, $AIMEE_WEBCHAT_BIN, $AIMEE_KB_BIN"
+if [ -f "$AIMEE_RUNTIME_WEB_BIN" ]; then
+    info "Updated: $AIMEE_BIN, $AIMEE_SERVER_BIN, $AIMEE_RUNTIME_WEB_BIN, $AIMEE_KB_BIN"
 else
-    info "Updated: $AIMEE_BIN, $AIMEE_SERVER_BIN, $AIMEE_KB_BIN (aimee-webchat skipped: no Go toolchain)"
+    info "Updated: $AIMEE_BIN, $AIMEE_SERVER_BIN, $AIMEE_KB_BIN (aimee-runtime-web skipped: no Go toolchain)"
 fi
