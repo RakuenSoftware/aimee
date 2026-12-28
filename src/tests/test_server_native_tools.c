@@ -141,7 +141,11 @@ int main(void)
    const cJSON *stops = cJSON_GetObjectItemCaseSensitive(lp, "stop_tokens");
    assert(cJSON_IsObject(stops) &&
           strcmp(cJSON_GetObjectItemCaseSensitive(stops, "inkling2_mini")->valuestring,
-                 "<|end_message|>") == 0);
+                 "<|end_message|>") == 0 &&
+          strcmp(cJSON_GetObjectItemCaseSensitive(stops, "deepseek")->valuestring,
+                 "</｜DSML｜function_calls>") == 0 &&
+          strcmp(cJSON_GetObjectItemCaseSensitive(stops, "deepseek_v4")->valuestring,
+                 "</｜DSML｜function_calls>") == 0);
 
    /* Self-correcting CLI error receipt: exact usage + typo suggestion. */
    cJSON *err_exact = server_native_format_cli_error("index", "span", "missing file", cmds);

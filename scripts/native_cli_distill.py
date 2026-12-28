@@ -5,8 +5,9 @@ Supports two outputs for local LLM specialization on Radiance + vLLM:
   1. LoRA SFT traces (`--mode lora`, rank 8-16): full multi-turn trajectories
      rendered in the target model family's native tool envelope (`qwen4` /
      `qwen3_8` `<tool_call><function=aimee_cli>...`, `gemma4`
-     `<|tool_call>call:aimee_cli{...}<tool_call|>`, or `inkling2_mini`
-     `<|message_model|>aimee_cli<|content_invoke_tool_json|>...<|end_message|>`),
+     `<|tool_call>call:aimee_cli{...}<tool_call|>`, `inkling2_mini`
+     `<|message_model|>aimee_cli<|content_invoke_tool_json|>...<|end_message|>`,
+     or `deepseek` `<｜DSML｜function_calls><｜DSML｜invoke name="aimee_cli">...`),
      with completed-hop reasoning blocks pruned and only verified-success
      episodes retained.
   2. Slot-1 soft-prompt calibration pairs (`--mode soft-prompt`): first-hop
@@ -125,6 +126,16 @@ def render_native_call(model: str, cmd: str, args: list[str]) -> str:
             separators=(",", ":"),
         )
         return f"<|message_model|>aimee_cli<|content_invoke_tool_json|>{payload}<|end_message|>"
+    if model == "deepseek":
+        args_lit = json.dumps(args, ensure_ascii=False)
+        return (
+            "<｜DSML｜function_calls>\n"
+            '<｜DSML｜invoke name="aimee_cli">\n'
+            f'<｜DSML｜parameter name="command" string="true">{cmd}</｜DSML｜parameter>\n'
+            f'<｜DSML｜parameter name="args" string="false">{args_lit}</｜DSML｜parameter>\n'
+            "</｜DSML｜invoke>\n"
+            "</｜DSML｜function_calls>"
+        )
     # qwen4 / qwen3_8 native XML format
     args_lit = json.dumps(args, ensure_ascii=False)
     return (
@@ -202,6 +213,8 @@ def distill_record(
                 wrapped = f"<|tool_response>{body}<tool_response|>"
             elif model == "inkling2_mini":
                 wrapped = f"<|message_tool|>aimee_cli<|content_text|>{body}<|end_message|>"
+            elif model == "deepseek":
+                wrapped = f"<function_results>\n{body}\n</function_results>"
             else:
                 wrapped = f"<tool_response>\n{body}\n</tool_response>"
             rendered_msgs.append({"role": "user", "content": wrapped})
@@ -227,7 +240,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--input", required=True, type=Path, help="Input aimee.trajectory.v2 JSONL")
     ap.add_argument("--output", required=True, type=Path, help="Output training JSONL")
     ap.add_argument(
-        "--model", choices=("qwen4", "qwen3_8", "gemma4", "inkling2_mini"), default="qwen4"
+        "--model",
+        choices=("qwen4", "qwen3_8", "gemma4", "inkling2_mini", "deepseek"),
+        default="qwen4",
     )
     ap.add_argument("--mode", choices=("lora", "soft-prompt"), default="lora")
     ap.add_argument("--allow-unverified", action="store_true", help="Include non-verified rows")
