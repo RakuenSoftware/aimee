@@ -1,5 +1,5 @@
 /* gw_response_registry.c -- see gw_response_registry.h. */
-#include "gw_response_registry.h"
+#include <aimee/gateway/gw_response_registry.h>
 
 #include <string.h>
 

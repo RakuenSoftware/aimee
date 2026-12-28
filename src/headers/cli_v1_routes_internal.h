@@ -340,4 +340,47 @@ void cli_args_parse(int argc, char **argv, const char **bool_flags, cli_args_t *
 void cli_v1_manifest_cache_store(const char *endpoint, const cJSON *doc);
 cJSON *cli_v1_manifest_cache_load(const char *endpoint, int max_age_secs);
 
+/* Domain printers split from cli_v1_routes_c.c into cli_v1_print_domain.c */
+void print_worktree_gc(cJSON *resp);
+void print_session_close(cJSON *resp);
+void print_rules_delete(cJSON *resp);
+void print_agent_list(cJSON *resp);
+void print_agent_local(cJSON *resp);
+void print_agent_add(cJSON *resp);
+void print_agent_remove(cJSON *resp);
+void print_agent_enabled(cJSON *resp, int enabled);
+void print_agent_string_list(cJSON *resp, const char *key, const char *label);
+void print_agent_probe(cJSON *resp);
+void print_trigger_list(cJSON *resp);
+void print_trigger_status(cJSON *resp);
+void print_trigger_fire(cJSON *resp);
+void print_trigger_cancel(cJSON *resp);
+void print_cron_list(cJSON *resp);
+void print_cron_show(cJSON *resp);
+void print_cron_history(cJSON *resp);
+void print_cron_run(cJSON *resp);
+void print_index_scan(cJSON *resp);
+void print_index_verify(cJSON *resp);
+void print_index_list(cJSON *resp);
+void print_index_find(cJSON *resp);
+void print_index_blast_radius(cJSON *resp);
+void print_index_structure(cJSON *resp);
+void print_index_callers(cJSON *resp);
+void print_index_deps(cJSON *resp);
+void print_hud_status(cJSON *resp);
+void print_init_run(cJSON *resp);
+void print_episode_list(cJSON *resp);
+void print_delegate_status_object(cJSON *job, cJSON *full_result, cJSON *result_limit);
+void print_workspace_add(cJSON *resp);
+void print_workspace_get(cJSON *resp);
+void print_workspace_list(cJSON *resp);
+
+/* Workspace push & mirror-sync split from cli_v1_routes_d.c into cli_v1_workspace_push.c */
+cJSON *cli_v1_send(const char *remote, const char *bearer, const char *verb, const char *path,
+                   const char *body, int timeout_ms, int *status_out);
+cJSON *cli_v1_run_and_poll(const char *remote, const char *bearer, const char *verb,
+                           const char *path, const char *body, int timeout_ms);
+int cli_ws_ingest_tree(const char *remote, const char *bearer, const char *abs_root);
+int cli_v1_mirror_sync_chunked(cJSON *req, int timeout, int json_output);
+
 #endif

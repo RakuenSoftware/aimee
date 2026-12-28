@@ -1,6 +1,6 @@
 #include "aimee.h"
 #include <aimee/tools/agent_tools.h>
-#include "module_native_tools.h"
+#include <aimee/tools/module_native_tools.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>

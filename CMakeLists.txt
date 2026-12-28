@@ -119,8 +119,7 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/kb_client"
     "${AIMEE_SRC_DIR}/modules/kb-synthesis"
     "${AIMEE_SRC_DIR}/modules/benchmarks"
-    "${AIMEE_SRC_DIR}/modules/providers/aws"
-    "${AIMEE_SRC_DIR}/pipeline")
+    "${AIMEE_SRC_DIR}/modules/providers/aws")
 
 # LTO / IPO: must be set BEFORE any target is declared so the setting takes
 # effect uniformly across every library and executable.
@@ -242,10 +241,13 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/cli_kb_smoke.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_d.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_workspace_push.c
     ${AIMEE_SRC_DIR}/cli/cli_native_bridge.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_e.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_c.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_print_domain.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_b.c
+    ${AIMEE_SRC_DIR}/cli/cli_v1_print_core.c
     ${AIMEE_SRC_DIR}/cli/cli_v1_routes_f.c
     ${AIMEE_SRC_DIR}/cli/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c

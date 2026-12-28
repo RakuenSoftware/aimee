@@ -5,7 +5,7 @@
 
 #include "gw_stage_governance.h"
 
-#include "gw_response_registry.h"
+#include <aimee/gateway/gw_response_registry.h>
 
 static gw_governance_decision_provider_fn g_decision_provider;
 
