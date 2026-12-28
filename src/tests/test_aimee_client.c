@@ -295,10 +295,18 @@ static int load_self_signed(SSL_CTX *ctx)
    X509_gmtime_adj(X509_getm_notBefore(x), 0);
    X509_gmtime_adj(X509_getm_notAfter(x), 60L * 60 * 24 * 3650);
    X509_set_pubkey(x, pkey);
-   X509_NAME *nm = X509_get_subject_name(x);
+   X509_NAME *nm = X509_NAME_new();
+   if (!nm)
+   {
+      X509_free(x);
+      EVP_PKEY_free(pkey);
+      return -1;
+   }
    X509_NAME_add_entry_by_txt(nm, "CN", MBSTRING_ASC, (const unsigned char *)"127.0.0.1", -1, -1,
                               0);
+   X509_set_subject_name(x, nm);
    X509_set_issuer_name(x, nm);
+   X509_NAME_free(nm);
    int ok = (X509_sign(x, pkey, EVP_sha256()) > 0) && SSL_CTX_use_certificate(ctx, x) == 1 &&
             SSL_CTX_use_PrivateKey(ctx, pkey) == 1;
    X509_free(x);
@@ -309,6 +317,8 @@ static int load_self_signed(SSL_CTX *ctx)
 static int g_tls_listen_fd;
 static int g_tls_requests;
 static int g_tls_seen_requests;
+static int g_tls_connections;
+static int g_tls_seen_connections;
 
 static void *tls_mock_server(void *arg)
 {
@@ -320,37 +330,41 @@ static void *tls_mock_server(void *arg)
          SSL_CTX_free(ctx);
       return NULL;
    }
-   int c = accept(g_tls_listen_fd, NULL, NULL);
-   if (c < 0)
+   int conns = g_tls_connections > 0 ? g_tls_connections : 1;
+   for (int conn = 0; conn < conns; conn++)
    {
-      SSL_CTX_free(ctx);
-      return NULL;
-   }
-   SSL *ssl = SSL_new(ctx);
-   SSL_set_fd(ssl, c);
-   if (SSL_accept(ssl) == 1)
-   {
-      for (int request = 0; request < g_tls_requests; request++)
+      int c = accept(g_tls_listen_fd, NULL, NULL);
+      if (c < 0)
+         break;
+      g_tls_seen_connections++;
+      SSL *ssl = SSL_new(ctx);
+      SSL_set_fd(ssl, c);
+      if (SSL_accept(ssl) == 1)
       {
-         char buf[4096];
-         int n = SSL_read(ssl, buf, sizeof(buf) - 1);
-         if (n <= 0)
-            break;
-         buf[n] = '\0';
-         assert(strstr(buf, "Connection: keep-alive\r\n"));
-         g_tls_seen_requests++;
-         const char *body = "{\"ok\":true}";
-         char resp[256];
-         int rlen = snprintf(resp, sizeof(resp),
-                             "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: %s\r\n\r\n%s",
-                             (int)strlen(body),
-                             request + 1 == g_tls_requests ? "close" : "keep-alive", body);
-         SSL_write(ssl, resp, rlen);
+         for (int request = 0; request < g_tls_requests; request++)
+         {
+            char buf[4096];
+            int n = SSL_read(ssl, buf, sizeof(buf) - 1);
+            if (n <= 0)
+               break;
+            buf[n] = '\0';
+            assert(strstr(buf, "Connection: keep-alive\r\n"));
+            g_tls_seen_requests++;
+            const char *body = "{\"ok\":true}";
+            char resp[256];
+            int rlen = snprintf(resp, sizeof(resp),
+                                "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: %s\r\n\r\n%s",
+                                (int)strlen(body),
+                                request + 1 == g_tls_requests && conn + 1 == conns ? "close"
+                                                                                   : "keep-alive",
+                                body);
+            SSL_write(ssl, resp, rlen);
+         }
       }
+      SSL_shutdown(ssl);
+      SSL_free(ssl);
+      close(c);
    }
-   SSL_shutdown(ssl);
-   SSL_free(ssl);
-   close(c);
    SSL_CTX_free(ctx);
    return NULL;
 }
@@ -375,6 +389,8 @@ static void test_tls_roundtrip(void)
    assert(getsockname(fd, (struct sockaddr *)&addr, &alen) == 0);
    int port = ntohs(addr.sin_port);
    g_tls_listen_fd = fd;
+   g_tls_connections = 1;
+   g_tls_seen_connections = 0;
    g_tls_requests = 2;
    g_tls_seen_requests = 0;
 
@@ -399,12 +415,67 @@ static void test_tls_roundtrip(void)
    assert(body != NULL);
    assert(st == 200);
    assert(strcmp(body, "{\"ok\":true}") == 0);
+   assert(g_tls_seen_connections == 1);
    assert(g_tls_seen_requests == 2);
    free(body);
    unsetenv("AIMEE_TLS_INSECURE");
    unsetenv("AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED");
    aimee_client_set_remote(NULL, NULL);
    PASS("tls https keep-alive reuses one connection for two requests");
+}
+
+static void test_tls_reset_keepalive(void)
+{
+   aimee_client_set_remote(NULL, NULL);
+   unsetenv("AIMEE_SERVER_URL");
+
+   int fd = socket(AF_INET, SOCK_STREAM, 0);
+   assert(fd >= 0);
+   int one = 1;
+   setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+   struct sockaddr_in addr;
+   memset(&addr, 0, sizeof(addr));
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = 0;
+   assert(bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+   assert(listen(fd, 2) == 0);
+   socklen_t alen = sizeof(addr);
+   assert(getsockname(fd, (struct sockaddr *)&addr, &alen) == 0);
+   int port = ntohs(addr.sin_port);
+   g_tls_listen_fd = fd;
+   g_tls_connections = 2;
+   g_tls_seen_connections = 0;
+   g_tls_requests = 1;
+   g_tls_seen_requests = 0;
+
+   pthread_t th;
+   assert(pthread_create(&th, NULL, tls_mock_server, NULL) == 0);
+
+   char url[64];
+   snprintf(url, sizeof(url), "https://127.0.0.1:%d", port);
+   setenv("AIMEE_TLS_INSECURE", "1", 1);
+   unsetenv("AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED");
+   aimee_client_set_remote(url, NULL);
+
+   int st = -1;
+   char *body = aimee_client_request("GET", "/v1/health", NULL, &st);
+   assert(body != NULL && st == 200);
+   free(body);
+   /* Resetting keepalive must close the cached TLS session so the next request
+    * performs a fresh handshake (e.g. after mTLS client cert enrollment). */
+   aimee_client_reset_keepalive();
+   body = aimee_client_request("GET", "/v1/health", NULL, &st);
+   pthread_join(th, NULL);
+   close(fd);
+
+   assert(body != NULL && st == 200);
+   assert(g_tls_seen_connections == 2);
+   assert(g_tls_seen_requests == 2);
+   free(body);
+   unsetenv("AIMEE_TLS_INSECURE");
+   aimee_client_set_remote(NULL, NULL);
+   PASS("tls reset_keepalive forces a fresh TLS handshake on next request");
 }
 #endif /* WITH_TLS */
 
@@ -445,6 +516,7 @@ int main(void)
    test_cleartext_credential_guard();
 #ifdef WITH_TLS
    test_tls_roundtrip();
+   test_tls_reset_keepalive();
 #endif
    printf("ALL PASS\n");
    return 0;

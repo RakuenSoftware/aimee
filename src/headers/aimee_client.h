@@ -32,6 +32,11 @@ extern "C"
     * to be called once at startup (e.g. after parsing `--server`). Thread-safe. */
    void aimee_client_set_remote(const char *url, const char *token);
 
+   /* Close any thread-local HTTP/TLS keepalive connection so the next request
+    * performs a fresh handshake (required after pinning a server cert, toggling
+    * client-cert suppression, or installing/archiving tls/client.{crt,key}). */
+   void aimee_client_reset_keepalive(void);
+
    /* True when a remote target is configured (set_remote or AIMEE_SERVER_URL).
     * The command dispatcher uses this to skip the local-socket preflight — on
     * Windows there is no UDS, so the remote path is the only one. */

@@ -381,6 +381,22 @@ chmod 0600 "${root}/config.json"
 EOF
 chmod 0755 "${MOCK_PREFIX}/bin/aimee-native"
 
+# Seed existing host/SmoothLLM env keys to prove hookup preserves them verbatim
+cat > "${MOCK_ENV}" <<'EOF'
+AIMEE_DEPLOYMENT_PROFILE=embedded
+AIMEE_HOME=/var/lib/aimee
+AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=/etc/smoothllm/aimee-proxy.secret
+AIMEE_WEB_TRUSTED_PROXY_USER_HEADER=X-Aimee-Forwarded-User
+AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER=admin
+AIMEE_MEMORY_PROVISION=on
+AIMEE_MEMORY_TYPED_FACTS=off
+SYNTHESIS_ENDPOINT=http://127.0.0.1:8000
+SYNTHESIS_MODEL=nemochonk-nano-95b
+AIMEE_MEMORY_ACCOUNTS=aimee,admin,smoothllm-aimee-native
+AIMEE_EMBEDDED_AUTO_CONFIGURE=off
+EOF
+chmod 0640 "${MOCK_ENV}"
+
 hook_live="$(printf '%s\n' "${SECRET_TOKEN}" | bash "${INSTALLER}" hookup \
   --prefix "${MOCK_PREFIX}" \
   --env-file "${MOCK_ENV}" \
@@ -409,13 +425,49 @@ else
   fail "hookup did not persist AIMEE_UPSTREAM_URL in env file"
 fi
 
-python3 - "$hook_live" <<'PY' && pass "hookup enforced 0700/0600 mTLS permissions and verified profile" || fail "hookup mTLS verification failed"
+if grep -q '^AIMEE_MEMORY_ACCOUNTS=aimee,admin,smoothllm-aimee-native$' "${MOCK_ENV}" && \
+   grep -q '^SYNTHESIS_ENDPOINT=http://127.0.0.1:8000$' "${MOCK_ENV}" && \
+   grep -q '^SYNTHESIS_MODEL=nemochonk-nano-95b$' "${MOCK_ENV}" && \
+   grep -q '^AIMEE_MEMORY_TYPED_FACTS=off$' "${MOCK_ENV}" && \
+   grep -q '^AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=/etc/smoothllm/aimee-proxy.secret$' "${MOCK_ENV}" && \
+   grep -q '^AIMEE_EMBEDDED_AUTO_CONFIGURE=off$' "${MOCK_ENV}"; then
+  pass "hookup preserved all pre-existing SmoothLLM/host env keys verbatim"
+else
+  fail "hookup clobbered pre-existing host env keys!"
+fi
+
+python3 - "$hook_live" <<'PY' && pass "hookup enforced 0700/0600 mTLS permissions, verified profile, and reported aimee_native" || fail "hookup mTLS/aimee_native verification failed"
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True
 assert d["mtls_profile"]["enrolled"] is True
 assert d["mtls_profile"]["secure"] is True, d["mtls_profile"]
+assert isinstance(d.get("aimee_native"), dict), d
+assert d["aimee_native"].get("connected") is True, d["aimee_native"]
 PY
+
+# Verify switching back to --mode local removes AIMEE_UPSTREAM_URL while still preserving host keys
+MOCK_ENV_LOCAL="${TMP_DIR}/mock-env/smoothllm-local-check"
+cp "${MOCK_ENV}" "${MOCK_ENV_LOCAL}"
+bash "${INSTALLER}" hookup \
+  --prefix "${MOCK_PREFIX}" \
+  --env-file "${MOCK_ENV_LOCAL}" \
+  --profile-dir "${MOCK_PROFILE}" \
+  --aimee-native-root "${MOCK_NATIVE_ROOT}" \
+  --native-env-file "${MOCK_NATIVE_ENV}" \
+  --no-auto-enroll \
+  --no-probe \
+  --no-systemd \
+  --non-interactive \
+  --json \
+  --mode local >/dev/null
+if ! grep -q '^AIMEE_UPSTREAM_URL=' "${MOCK_ENV_LOCAL}" && \
+   grep -q '^AIMEE_MEMORY_ACCOUNTS=aimee,admin,smoothllm-aimee-native$' "${MOCK_ENV_LOCAL}" && \
+   grep -q '^AIMEE_MEMORY_TYPED_FACTS=off$' "${MOCK_ENV_LOCAL}"; then
+  pass "hookup --mode local removed AIMEE_UPSTREAM_URL while preserving SmoothLLM/host env keys"
+else
+  fail "hookup --mode local failed to preserve env keys or remove AIMEE_UPSTREAM_URL"
+fi
 
 # 6. Status --json check (verifies hookup auto-connected aimee-native + full thin_client reporting)
 status_json="$(bash "${INSTALLER}" status \
