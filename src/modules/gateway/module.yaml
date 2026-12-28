@@ -15,15 +15,11 @@
   "ownership_complete": true,
   "sources": [
     "src/modules/gateway/gateway_delegate.c",
-    "src/modules/gateway/gateway_policy.c",
-    "src/modules/gateway/gw_orchestration_seam.c",
-    "src/modules/gateway/gw_response_registry.c"
+    "src/modules/gateway/gateway_policy.c"
   ],
   "public_headers": [
     "src/modules/gateway/include/aimee/gateway/gateway_delegate.h",
-    "src/modules/gateway/include/aimee/gateway/gateway_policy.h",
-    "src/modules/gateway/include/aimee/gateway/gw_orchestration_seam.h",
-    "src/modules/gateway/include/aimee/gateway/gw_response_registry.h"
+    "src/modules/gateway/include/aimee/gateway/gateway_policy.h"
   ],
   "tests": [
     "src/tests/test_gateway_p4_delegate.c",

@@ -1541,7 +1541,7 @@ agent_mcp_call_fn agent_tools_mcp_call_provider(void)
    return g_mcp_call_fn;
 }
 
-#include <aimee/tools/module_native_tools.h>
+#include "../module_native_tools.h"
 void agent_tools_register_mcp_tool(const char *name)
 {
    if (!name || !name[0])

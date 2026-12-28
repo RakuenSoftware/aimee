@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <aimee/gateway/gw_orchestration_seam.h>
+#include "gw_orchestration_seam.h"
 
 /* --- a fake capability backing, standing in for the real delegate spawner --- */
 static int g_spawns;

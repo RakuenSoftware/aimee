@@ -1,7 +1,7 @@
 /* gw_orchestration_seam.c -- see gw_orchestration_seam.h. Pure (no I/O, no logging) so the
  * registry + runner stay unit-testable in isolation, mirroring gw_response_registry.c. The
  * fail-OPEN logging the header describes happens at the wire site, not in this core. */
-#include <aimee/gateway/gw_orchestration_seam.h>
+#include "gw_orchestration_seam.h"
 
 #include <string.h>
 

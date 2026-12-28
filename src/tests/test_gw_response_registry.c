@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <aimee/gateway/gw_response_registry.h>
+#include "gw_response_registry.h"
 
 static int g_ran_spy, g_ran_after;
 static gw_response_stage_result_t spy(gw_response_ctx_t *c, void *ud)

@@ -119,7 +119,8 @@ include_directories(
     "${AIMEE_SRC_DIR}/modules/kb_client"
     "${AIMEE_SRC_DIR}/modules/kb-synthesis"
     "${AIMEE_SRC_DIR}/modules/benchmarks"
-    "${AIMEE_SRC_DIR}/modules/providers/aws")
+    "${AIMEE_SRC_DIR}/modules/providers/aws"
+    "${AIMEE_SRC_DIR}/pipeline")
 
 # LTO / IPO: must be set BEFORE any target is declared so the setting takes
 # effect uniformly across every library and executable.

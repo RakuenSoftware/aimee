@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 extern cJSON *openai_ir_render_tool(const aimee_tool_t *, int);
-#include <aimee/tools/module_native_tools.h>
+#include "../server/module_native_tools.h"
 int agent_tools_builtin_name_reserved(const char *name)
 {
    return !strcmp(name, "builtin_tool");

@@ -23,7 +23,6 @@
     "src/modules/tools/agent_tools_effect_contract.c",
     "src/modules/tools/agent_tools_tool_source.c",
     "src/modules/tools/agent_tools_workflow_handlers.c",
-    "src/modules/tools/module_native_tools.c",
     "src/modules/tools/tool_args_coerce.c",
     "src/modules/tools/tool_schema_sanitizer.c"
   ],
@@ -40,8 +39,7 @@
   ],
   "public_headers": [
     "src/modules/tools/include/aimee/tools/agent_tools.h",
-    "src/modules/tools/include/aimee/tools/module_api.h",
-    "src/modules/tools/include/aimee/tools/module_native_tools.h"
+    "src/modules/tools/include/aimee/tools/module_api.h"
   ],
   "private_headers": [
     "src/modules/tools/agent_tools_internal.h",

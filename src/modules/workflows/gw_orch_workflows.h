@@ -11,7 +11,7 @@
 #ifndef DEC_GW_ORCH_WORKFLOWS_H
 #define DEC_GW_ORCH_WORKFLOWS_H 1
 
-#include <aimee/gateway/gw_orchestration_seam.h>
+#include "gw_orchestration_seam.h"
 
 /* The DEPRECATED env default: on unless AIMEE_ORCH_WORKFLOWS is an explicit 0/off/false/no.
  * The config-store `modules.workflows` toggle is now canonical; the wire site resolves it via
