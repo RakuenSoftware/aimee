@@ -208,9 +208,8 @@ static void append_str(char *buf, size_t cap, size_t *pos, const char *text)
    buf[*pos] = '\0';
 }
 
-static int env_flag_enabled(const char *env_name)
+static int env_flag_value_enabled(const char *v)
 {
-   const char *v = getenv(env_name);
    if (!v || !v[0])
       return 1;
    return !(strcmp(v, "0") == 0 || text_eq_ci(v, "false") || text_eq_ci(v, "off"));
@@ -218,7 +217,7 @@ static int env_flag_enabled(const char *env_name)
 
 static int completion_max_continuations(void)
 {
-   if (!env_flag_enabled("AIMEE_COMPLETION_GATE"))
+   if (!env_flag_value_enabled(getenv("AIMEE_COMPLETION_GATE")))
       return 0;
    const char *v = getenv("AIMEE_COMPLETION_MAX_CONTINUATIONS");
    if (v && v[0])
@@ -1189,7 +1188,7 @@ int gw_ir_response_run_completion(aimee_response_t *response, const aimee_reques
       reason_tag = "punt";
    /* 7. Independent server-side completion judge (at most once per user request) */
    else if (st.user_prompt_actionable && st.completion_calls_since_user == 0 &&
-            env_flag_enabled("AIMEE_COMPLETION_JUDGE"))
+            env_flag_value_enabled(getenv("AIMEE_COMPLETION_JUDGE")))
    {
       judge_lock();
       gw_completion_judge_fn fn = g_judge_fn;
