@@ -31,7 +31,7 @@ export AIMEE_DEPLOYMENT_PROFILE
 _had_instance_vault=0
 [ ! -d "$AIMEE_HOME/.vault" ] || _had_instance_vault=1
 
-SERVER_SOCK="${AIMEE_SERVER_SOCK:-/var/lib/aimee/aimee-server.sock}"
+SERVER_SOCK="${AIMEE_SERVER_SOCK:-$AIMEE_HOME/aimee-server.sock}"
 server_pid=""
 wfe_pid=""
 module_pid=""
@@ -55,25 +55,31 @@ case "$_memory_role" in
         if [ "$(id -u)" -eq 0 ] && [ -f "$_memory_launch" ] && [ ! -L "$_memory_launch" ]; then
             if [ "$AIMEE_DEPLOYMENT_PROFILE" = embedded ]; then
                 # On Linux hosts (dpkg/prefix installs), avoid overwriting a
-                # packaged /usr/bin/aimee-server ELF binary in place and avoid
-                # /run (which may be mounted noexec). Install the verified memory
-                # launcher at /usr/local/bin/aimee-<role> whenever the packaged
-                # binary lives elsewhere (e.g. /usr/bin), so future provision
-                # runs still inspect the genuine ELF binary and egress/postgres
-                # helpers can execute /usr/local/bin/aimee-<role>.
-                if [ "${AIMEE_RESOURCE_BINARY:-}" != "/usr/local/bin/aimee-$_memory_role" ]; then
+                # packaged /usr/bin/aimee-server ELF binary OR a /usr/local/bin
+                # multicall symlink (-> aimee-embedded) in place, and avoid /run
+                # (which may be mounted noexec). Only place the launcher at
+                # /usr/local/bin/aimee-<role> when the packaged binary lives
+                # elsewhere (e.g. /usr/bin) and /usr/local/bin/aimee-<role> is
+                # not a multicall symlink; otherwise place it under
+                # $AIMEE_HOME/.runtime-bin and prepend to PATH.
+                _res_dir=$(dirname "${AIMEE_RESOURCE_BINARY:-/usr/local/bin/aimee-$_memory_role}")
+                if [ "$_res_dir" != "/usr/local/bin" ] && [ ! -L "/usr/local/bin/aimee-$_memory_role" ]; then
                     mkdir -p /usr/local/bin
                     rm -f "/usr/local/bin/aimee-$_memory_role"
                     install -m 0755 -o root -g root "$_memory_launch" "/usr/local/bin/aimee-$_memory_role"
+                    export AIMEE_EGRESS_CREDENTIAL_HELPER="/usr/local/bin/aimee-$_memory_role"
                 else
-                    mkdir -p /var/lib/aimee/.runtime-bin
-                    chown root:root /var/lib/aimee/.runtime-bin
-                    chmod 0755 /var/lib/aimee/.runtime-bin
-                    install -m 0755 -o root -g root "$_memory_launch" "/var/lib/aimee/.runtime-bin/aimee-$_memory_role"
-                    PATH="/var/lib/aimee/.runtime-bin:$PATH"
+                    _rt_bin="$AIMEE_HOME/.runtime-bin"
+                    mkdir -p "$_rt_bin"
+                    chown root:root "$_rt_bin"
+                    chmod 0755 "$_rt_bin"
+                    install -m 0755 -o root -g root "$_memory_launch" "$_rt_bin/aimee-$_memory_role"
+                    PATH="$_rt_bin:$PATH"
                     export PATH
+                    export AIMEE_EGRESS_CREDENTIAL_HELPER="$_rt_bin/aimee-$_memory_role"
+                    unset _rt_bin
                 fi
-                export AIMEE_EGRESS_CREDENTIAL_HELPER="/usr/local/bin/aimee-$_memory_role"
+                unset _res_dir
             else
                 install -m 0755 -o root -g root "$_memory_launch" "/usr/local/bin/aimee-$_memory_role"
             fi

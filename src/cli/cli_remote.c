@@ -23,6 +23,7 @@
 #endif
 #ifdef _WIN32
 #include <direct.h>
+#include <process.h>
 #define AIMEE_MKDIR(p) _mkdir(p)
 /* _putenv_s(k, "") removes the variable on MSVC. */
 #define AIMEE_UNSETENV(k)  _putenv_s((k), "")
@@ -189,9 +190,23 @@ static int remote_archive_client_cert(char *dir_out, size_t dir_n)
    char stamp[32];
    if (strftime(stamp, sizeof(stamp), "%Y%m%dT%H%M%SZ", &utc) == 0)
       return -1;
-   snprintf(dir_out, dir_n, "%s/refused-%s", tls_dir, stamp);
+#ifdef _WIN32
+   unsigned long pid = (unsigned long)_getpid();
+#else
+   unsigned long pid = (unsigned long)getpid();
+#endif
+   snprintf(dir_out, dir_n, "%s/refused-%s-%lu", tls_dir, stamp, pid);
    if (AIMEE_MKDIR(dir_out) != 0)
+   {
+      for (int attempt = 1; attempt <= 16; attempt++)
+      {
+         snprintf(dir_out, dir_n, "%s/refused-%s-%lu-%d", tls_dir, stamp, pid, attempt);
+         if (AIMEE_MKDIR(dir_out) == 0)
+            goto archived_dir_ready;
+      }
       return -1;
+   }
+archived_dir_ready:;
    static const char *const names[] = {"client.crt", "client.key"};
    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
    {
@@ -788,10 +803,16 @@ static int remote_clear(int json_output)
    char path[512];
    remote_conf_path(path, sizeof(path));
    int removed = (remove(path) == 0);
-   /* Also drop the pinned cert so a later remote can't accidentally inherit it. */
+   /* Also drop the pinned cert and enrolled client cert/key so a later remote
+    * or local-UDS switch cannot accidentally inherit stale identity material. */
    char ca[512];
    remote_ca_path(ca, sizeof(ca));
    remove(ca);
+   char cert[600], key[600];
+   snprintf(cert, sizeof(cert), "%s/tls/client.crt", aimee_home());
+   snprintf(key, sizeof(key), "%s/tls/client.key", aimee_home());
+   remove(cert);
+   remove(key);
    if (json_output)
       printf("{\"ok\":true,\"cleared\":%s}\n", removed ? "true" : "false");
    else

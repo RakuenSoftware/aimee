@@ -592,6 +592,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Auto-detect SmoothLLM host layout for status/hookup/configure when --smoothllm
+# was not explicitly passed and no conflicting path overrides were supplied.
+if [[ "${SMOOTHLLM_MODE}" == "0" && "${SET_PREFIX}" == "0" && "${SET_SERVICE_NAME}" == "0" && \
+      "${SET_ENV_FILE}" == "0" && "${SET_PROFILE_DIR}" == "0" && -z "${STAGE_DIR}" ]]; then
+  if [[ "${ACTION}" == "status" || "${ACTION}" == "hookup" || "${ACTION}" == "configure" ]] && \
+     [[ -f /etc/default/smoothllm-aimee-server && ! -f /etc/default/aimee-embedded ]]; then
+    SMOOTHLLM_MODE=1
+  fi
+fi
+
 # Apply SmoothLLM preset without overriding explicit flags
 if [[ "${SMOOTHLLM_MODE}" == "1" ]]; then
   [[ "${SET_PREFIX}" == "0" ]] && PREFIX="/usr"
@@ -1332,6 +1342,7 @@ install_from_source() {
   local web_bin="${RUNTIME_WEB_BIN}"
   if [[ -z "${web_bin}" ]]; then
     for cand in \
+      "${src_dir}/aimee-runtime-web" \
       "${src_dir}/runtime-web/aimee-runtime-web" \
       "${BUILD_DIR}/aimee-runtime-web"; do
       if [[ -x "${cand}" ]]; then
@@ -1466,17 +1477,52 @@ EOF
 }
 
 # Write/update ONLY non-secret embedded configuration keys in ENV_FILE.
+# Preserves pre-existing host/hookup keys (AIMEE_UPSTREAM_URL, AIMEE_KB_API_URL,
+# AIMEE_STORE_URL, trusted-proxy settings, memory accounts, synthesis/qdrant/embedder)
+# across in-place upgrades unless explicitly overridden on the command line.
 write_embedded_env_file() {
   local target_file="$1"
   mkdir -p "$(dirname "${target_file}")"
   local tmp_file
   tmp_file="$(mktemp "$(dirname "${target_file}")/.aimee-env.XXXXXX")"
 
-  # Preserve unrelated non-secret lines if file already exists, replacing managed keys
+  local existing_upstream="" existing_kb="" existing_store="" existing_tp_secret=""
+  local existing_tp_hdr="" existing_tp_admin="" existing_mem_accts=""
+  local existing_qdrant="" existing_embedder="" existing_synth_ep=""
+  local existing_synth_model="" existing_typed_facts=""
   if [[ -f "${target_file}" ]]; then
+    _read_env_val() {
+      sed -n "s/^${1}=//p" "${target_file}" | tail -n 1
+    }
+    existing_upstream="$(_read_env_val AIMEE_UPSTREAM_URL)"
+    existing_kb="$(_read_env_val AIMEE_KB_API_URL)"
+    existing_store="$(_read_env_val AIMEE_STORE_URL)"
+    existing_tp_secret="$(_read_env_val AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE)"
+    existing_tp_hdr="$(_read_env_val AIMEE_WEB_TRUSTED_PROXY_USER_HEADER)"
+    existing_tp_admin="$(_read_env_val AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER)"
+    existing_mem_accts="$(_read_env_val AIMEE_MEMORY_ACCOUNTS)"
+    existing_qdrant="$(_read_env_val AIMEE_QDRANT_URL)"
+    existing_embedder="$(_read_env_val EMBEDDER_URL)"
+    existing_synth_ep="$(_read_env_val SYNTHESIS_ENDPOINT)"
+    existing_synth_model="$(_read_env_val SYNTHESIS_MODEL)"
+    existing_typed_facts="$(_read_env_val AIMEE_MEMORY_TYPED_FACTS)"
+
+    # Preserve unrelated non-secret lines if file already exists, replacing managed keys
     grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
       "${target_file}" > "${tmp_file}" 2>/dev/null || true
   fi
+
+  local eff_upstream="${UPSTREAM_URL:-${existing_upstream}}"
+  local eff_kb="${KB_URL:-${existing_kb}}"
+  local eff_store="${STORE_URL:-${existing_store}}"
+  local eff_tp_secret="${TRUSTED_PROXY_SECRET_FILE:-${existing_tp_secret}}"
+  local eff_tp_hdr="${TRUSTED_PROXY_USER_HEADER:-${existing_tp_hdr}}"
+  local eff_tp_admin="${TRUSTED_PROXY_ADMIN_USER:-${existing_tp_admin}}"
+  local eff_mem_accts="${MEMORY_ACCOUNTS:-${existing_mem_accts}}"
+  local eff_qdrant="${QDRANT_URL:-${existing_qdrant}}"
+  local eff_embedder="${EMBEDDER_URL:-${existing_embedder}}"
+  local eff_synth_ep="${SYNTHESIS_ENDPOINT:-${existing_synth_ep}}"
+  local eff_synth_model="${SYNTHESIS_MODEL:-${existing_synth_model}}"
 
   {
     printf 'AIMEE_DEPLOYMENT_PROFILE=embedded\n'
@@ -1489,43 +1535,56 @@ write_embedded_env_file() {
     printf 'AIMEE_WEB_NO_TLS=%s\n' "${WEB_NO_TLS}"
     printf 'AIMEE_WEB_BASE_PATH=%s\n' "${WEB_BASE_PATH}"
     printf 'AIMEE_MEMORY_PROVISION=%s\n' "${MEMORY_PROVISION}"
-    if [[ -n "${UPSTREAM_URL}" ]]; then
-      printf 'AIMEE_UPSTREAM_URL=%s\n' "${UPSTREAM_URL}"
+    if [[ -n "${eff_upstream}" ]]; then
+      printf 'AIMEE_UPSTREAM_URL=%s\n' "${eff_upstream}"
     fi
-    if [[ -n "${KB_URL}" ]]; then
-      printf 'AIMEE_KB_API_URL=%s\n' "${KB_URL}"
+    if [[ -n "${eff_kb}" ]]; then
+      printf 'AIMEE_KB_API_URL=%s\n' "${eff_kb}"
     fi
-    if [[ -n "${STORE_URL}" ]]; then
-      printf 'AIMEE_STORE_URL=%s\n' "${STORE_URL}"
+    if [[ -n "${eff_store}" ]]; then
+      printf 'AIMEE_STORE_URL=%s\n' "${eff_store}"
     fi
-    if [[ -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
-      printf 'AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=%s\n' "${TRUSTED_PROXY_SECRET_FILE}"
+    if [[ -n "${eff_tp_secret}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=%s\n' "${eff_tp_secret}"
     fi
-    if [[ -n "${TRUSTED_PROXY_USER_HEADER}" ]]; then
-      printf 'AIMEE_WEB_TRUSTED_PROXY_USER_HEADER=%s\n' "${TRUSTED_PROXY_USER_HEADER}"
+    if [[ -n "${eff_tp_hdr}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_USER_HEADER=%s\n' "${eff_tp_hdr}"
     fi
-    if [[ -n "${TRUSTED_PROXY_ADMIN_USER}" ]]; then
-      printf 'AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER=%s\n' "${TRUSTED_PROXY_ADMIN_USER}"
+    if [[ -n "${eff_tp_admin}" ]]; then
+      printf 'AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER=%s\n' "${eff_tp_admin}"
     fi
-    if [[ -n "${MEMORY_ACCOUNTS}" ]]; then
-      printf 'AIMEE_MEMORY_ACCOUNTS=%s\n' "${MEMORY_ACCOUNTS}"
+    if [[ -n "${eff_mem_accts}" ]]; then
+      printf 'AIMEE_MEMORY_ACCOUNTS=%s\n' "${eff_mem_accts}"
     fi
-    if [[ -n "${QDRANT_URL}" ]]; then
-      printf 'AIMEE_QDRANT_URL=%s\n' "${QDRANT_URL}"
+    if [[ -n "${eff_qdrant}" ]]; then
+      printf 'AIMEE_QDRANT_URL=%s\n' "${eff_qdrant}"
     fi
-    if [[ -n "${EMBEDDER_URL}" ]]; then
-      printf 'EMBEDDER_URL=%s\n' "${EMBEDDER_URL}"
+    if [[ -n "${eff_embedder}" ]]; then
+      printf 'EMBEDDER_URL=%s\n' "${eff_embedder}"
     fi
-    if [[ -n "${SYNTHESIS_ENDPOINT}" ]]; then
-      printf 'SYNTHESIS_ENDPOINT=%s\n' "${SYNTHESIS_ENDPOINT}"
+    if [[ -n "${eff_synth_ep}" ]]; then
+      printf 'SYNTHESIS_ENDPOINT=%s\n' "${eff_synth_ep}"
     fi
-    if [[ -n "${SYNTHESIS_MODEL}" ]]; then
-      printf 'SYNTHESIS_MODEL=%s\n' "${SYNTHESIS_MODEL}"
-      printf 'AIMEE_MEMORY_TYPED_FACTS=on\n'
+    if [[ -n "${eff_synth_model}" ]]; then
+      printf 'SYNTHESIS_MODEL=%s\n' "${eff_synth_model}"
+      if [[ -n "${SYNTHESIS_MODEL}" ]]; then
+        printf 'AIMEE_MEMORY_TYPED_FACTS=on\n'
+      elif [[ -n "${existing_typed_facts}" ]]; then
+        printf 'AIMEE_MEMORY_TYPED_FACTS=%s\n' "${existing_typed_facts}"
+      fi
+    elif [[ -n "${existing_typed_facts}" ]]; then
+      printf 'AIMEE_MEMORY_TYPED_FACTS=%s\n' "${existing_typed_facts}"
     fi
   } >> "${tmp_file}"
 
-  chmod 0640 "${tmp_file}"
+  if [[ -f "${target_file}" ]]; then
+    chmod --reference="${target_file}" "${tmp_file}" 2>/dev/null || chmod 0640 "${tmp_file}"
+    if [[ "$(id -u)" -eq 0 ]]; then
+      chown --reference="${target_file}" "${tmp_file}" 2>/dev/null || true
+    fi
+  else
+    chmod 0640 "${tmp_file}"
+  fi
   mv -f "${tmp_file}" "${target_file}"
 }
 
@@ -1894,31 +1953,76 @@ do_hookup() {
   # with the newly enrolled mTLS client cert during the post-enrollment auth probe.
   local rc=0
   if [[ -n "${token}" ]]; then
+    # When pairing with a fresh invitation/bearer token, stash any prior client
+    # cert/key so `aimee remote set` actually signs and binds a new certificate
+    # against this invitation instead of reusing an old/unbound cert (restoring
+    # the backup if pairing fails).
+    local stash_dir=""
+    if [[ -f "${PROFILE_DIR}/tls/client.crt" || -f "${PROFILE_DIR}/tls/client.key" || -f "${PROFILE_DIR}/remote.conf" ]]; then
+      stash_dir="$(mktemp -d "${PROFILE_DIR}/.hookup-stash.XXXXXX")"
+      chmod 0700 "${stash_dir}"
+      [[ -f "${PROFILE_DIR}/remote.conf" ]] && cp -p "${PROFILE_DIR}/remote.conf" "${stash_dir}/remote.conf"
+      [[ -f "${PROFILE_DIR}/remote-ca.pem" ]] && cp -p "${PROFILE_DIR}/remote-ca.pem" "${stash_dir}/remote-ca.pem"
+      [[ -f "${PROFILE_DIR}/tls/client.crt" ]] && mv -f "${PROFILE_DIR}/tls/client.crt" "${stash_dir}/client.crt"
+      [[ -f "${PROFILE_DIR}/tls/client.key" ]] && mv -f "${PROFILE_DIR}/tls/client.key" "${stash_dir}/client.key"
+    fi
+
     printf '%s\n' "${token}" | AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote set "${endpoint}" --token-stdin >/dev/null || rc=$?
     token=""
-    if [[ "${rc}" -eq 0 ]]; then
-      # Mint an individual bearer + client certificate without revoking other clients.
-      AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote enroll >/dev/null 2>&1 || true
+    # IMPORTANT: `aimee remote set` already signs and binds an mTLS client certificate
+    # against the supplied user/device invitation (`remote_client_grants`). Do NOT run
+    # `aimee remote enroll` when `tls/client.crt` and `tls/client.key` are already
+    # present — calling `/v1/api/enroll_bearer` would replace the account-bound cert
+    # with an unbound Vault bearer cert that `aims-db` rejects on personal memory calls.
+    if [[ "${rc}" -eq 0 ]] && { [[ ! -f "${PROFILE_DIR}/tls/client.crt" ]] || [[ ! -f "${PROFILE_DIR}/tls/client.key" ]]; }; then
+      AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote enroll >/dev/null || rc=$?
     fi
-  elif [[ "${mode}" == "local" && "${AUTO_ENROLL}" == "1" ]]; then
-    # Local mode without explicit token: mint an individual bearer over the kernel-attested
-    # local UDS (/v1/api/enroll_bearer) and pipe it solely through stdin to `aimee remote set`.
-    local enroll_cmd=(
-      enroll-local
-      --prefix "${PREFIX}"
-      --home "${AIMEE_HOME_DIR}"
-      --server-user "${AIMEE_USER}"
-      --api-port "${API_PORT}"
-      --profile-dir "${PROFILE_DIR}"
-      --cli-bin "${cli_bin}"
-    )
-    [[ -n "${PROFILE_OWNER}" ]] && enroll_cmd+=(--profile-owner "${PROFILE_OWNER}")
-    if ! run_embedded_configure_helper "${enroll_cmd[@]}" >/dev/null 2>&1; then
-      AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote set "${endpoint}" >/dev/null || rc=$?
+
+    if [[ -n "${stash_dir}" ]]; then
+      if [[ "${rc}" -ne 0 ]]; then
+        [[ -f "${stash_dir}/remote.conf" ]] && mv -f "${stash_dir}/remote.conf" "${PROFILE_DIR}/remote.conf"
+        [[ -f "${stash_dir}/remote-ca.pem" ]] && mv -f "${stash_dir}/remote-ca.pem" "${PROFILE_DIR}/remote-ca.pem"
+        [[ -f "${stash_dir}/client.crt" ]] && mv -f "${stash_dir}/client.crt" "${PROFILE_DIR}/tls/client.crt"
+        [[ -f "${stash_dir}/client.key" ]] && mv -f "${stash_dir}/client.key" "${PROFILE_DIR}/tls/client.key"
+      fi
+      rm -rf "${stash_dir}"
     fi
-  else
-    # Local mode without auto-enroll: pin/verify TLS and enroll if already authorized
-    AIMEE_HOME="${PROFILE_DIR}" "${cli_bin}" remote set "${endpoint}" >/dev/null || rc=$?
+  elif [[ "${mode}" == "local" ]]; then
+    # Switching back to local embedded authority: clear stale remote credentials so
+    # `aimee-native` cleanly returns to same-host UDS without leaking Vault bearer slots
+    # or blocking on :8743. Only enroll local mTLS if an older pre-UDS aimee-native
+    # requires it (or local socket is unavailable and --auto-enroll is requested).
+    rm -f "${PROFILE_DIR}/remote.conf" "${PROFILE_DIR}/remote-ca.pem" \
+          "${PROFILE_DIR}/tls/client.crt" "${PROFILE_DIR}/tls/client.key" 2>/dev/null || true
+    local need_local_mtls=0
+    local native_bin_chk="${AIMEE_NATIVE_BIN}"
+    if [[ -z "${native_bin_chk}" ]]; then
+      for cand in "${BIN_DIR}/aimee-native" /usr/bin/aimee-native /usr/local/bin/aimee-native; do
+        if [[ -x "${cand}" ]]; then
+          native_bin_chk="${cand}"
+          break
+        fi
+      done
+    fi
+    if [[ "${AUTO_ENROLL}" == "1" ]] && [[ -n "${native_bin_chk}" ]] && \
+       ! "${native_bin_chk}" connect-embedded --help >/dev/null 2>&1; then
+      need_local_mtls=1
+    fi
+    if [[ "${need_local_mtls}" == "1" ]]; then
+      local enroll_cmd=(
+        enroll-local
+        --prefix "${PREFIX}"
+        --home "${AIMEE_HOME_DIR}"
+        --server-user "${AIMEE_USER}"
+        --api-port "${API_PORT}"
+        --profile-dir "${PROFILE_DIR}"
+        --cli-bin "${cli_bin}"
+      )
+      [[ -n "${PROFILE_OWNER}" ]] && enroll_cmd+=(--profile-owner "${PROFILE_OWNER}")
+      if ! run_embedded_configure_helper "${enroll_cmd[@]}" >/dev/null 2>&1; then
+        AIMEE_HOME="${PROFILE_DIR}" AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED=0 "${cli_bin}" remote set "${endpoint}" >/dev/null || rc=$?
+      fi
+    fi
   fi
 
   fix_profile_permissions "${PROFILE_DIR}"
@@ -1994,17 +2098,19 @@ do_status() {
     [[ -z "${svc_state}" ]] && svc_state="inactive"
   fi
 
-  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_profile="embedded" env_proxy_secret=""
+  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_web_no_tls="${WEB_NO_TLS}" env_profile="embedded" env_proxy_secret=""
   if [[ -r "${ENV_FILE}" ]]; then
     env_upstream="$(sed -n 's/^AIMEE_UPSTREAM_URL=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     env_proxy_secret="$(sed -n 's/^AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
-    local bp wb dp
+    local bp wb dp nt
     bp="$(sed -n 's/^AIMEE_WEB_BASE_PATH=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     wb="$(sed -n 's/^AIMEE_WEB_BIND=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     dp="$(sed -n 's/^AIMEE_DEPLOYMENT_PROFILE=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
+    nt="$(sed -n 's/^AIMEE_WEB_NO_TLS=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     [[ -n "${bp}" ]] && env_base_path="${bp}"
     [[ -n "${wb}" ]] && env_web_bind="${wb}"
     [[ -n "${dp}" ]] && env_profile="${dp}"
+    [[ -n "${nt}" ]] && env_web_no_tls="${nt}"
   fi
 
   local mem_bundle_ok=false mem_provisioned=false trusted_proxy_ok=false
@@ -2037,10 +2143,16 @@ do_status() {
 
   local health_ok=false
   if [[ -x "${BIN_DIR}/aimee-application-health" ]]; then
-    if AIMEE_HOME="${AIMEE_HOME_DIR}" AIMEE_WEB_BIND="${env_web_bind}" AIMEE_WEB_NO_TLS="${WEB_NO_TLS}" \
+    if AIMEE_HOME="${AIMEE_HOME_DIR}" AIMEE_WEB_BIND="${env_web_bind}" AIMEE_WEB_NO_TLS="${env_web_no_tls}" \
       "${BIN_DIR}/aimee-application-health" >/dev/null 2>&1; then
       health_ok=true
     fi
+  fi
+
+  # Local standalone embedded nodes communicate directly over unix:<home>/aimee-http.sock
+  # and do not require an mTLS thin-client profile; reflect that cleanly when unenrolled.
+  if [[ -z "${env_upstream}" && "${mtls_json}" == *'"enrolled":false'* && "${extras_json}" == *'"transport": "unix"'* ]]; then
+    mtls_json="$(printf '{"profile_dir":"%s","mode":"local_uds","required":false,"enrolled":false,"secure":true,"issues":[]}' "$(json_escape "${PROFILE_DIR}")")"
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
@@ -2313,9 +2425,15 @@ do_install() {
     JSON_OUT=0
     do_configure >/dev/null 2>&1 || auto_cfg_rc=$?
     JSON_OUT="${saved_json}"
-    if [[ "${SMOOTHLLM_MODE}" == "0" && "${CONFIGURE_NATIVE}" == "1" && -f "${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}" && -f "${NATIVE_ENV_FILE}" ]] && command -v systemctl >/dev/null 2>&1; then
-      systemctl enable "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
-      systemctl restart "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
+    if [[ "${CONFIGURE_NATIVE}" == "1" ]] && command -v systemctl >/dev/null 2>&1; then
+      local active_native_unit
+      active_native_unit="$(resolve_native_service_unit)"
+      if [[ "${SMOOTHLLM_MODE}" == "0" && -f "${SYSTEMD_DIR}/${NATIVE_UNIT_NAME}" && -f "${NATIVE_ENV_FILE}" ]]; then
+        systemctl enable "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
+        systemctl restart "${NATIVE_UNIT_NAME}" >/dev/null 2>&1 || true
+      elif systemctl is-active --quiet "${active_native_unit}" 2>/dev/null; then
+        systemctl restart "${active_native_unit}" >/dev/null 2>&1 || true
+      fi
     fi
   fi
 

@@ -1946,6 +1946,12 @@ static int handle_mcp_call_inner(server_ctx_t *ctx, server_conn_t *conn, cJSON *
       }
       if (fd == 1)
       {
+         /* Strip the family multiplex discriminator ("command") for the memory
+          * family before dispatching to aims-memory, which rejects unknown
+          * fields (serde deny_unknown_fields). Leave other families intact
+          * where downstream handlers still read "command" (e.g. git). */
+         if (strcmp(tool, "memory") == 0)
+            cJSON_DeleteItemFromObjectCaseSensitive(jargs, "command");
          tool = fam_tool;
          snprintf(g_served_tool, sizeof g_served_tool, "%s", tool); /* expanded family name */
       }
