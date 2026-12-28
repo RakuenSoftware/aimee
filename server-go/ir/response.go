@@ -131,23 +131,13 @@ func (r Response) Valid() bool {
 		return false
 	}
 	if r.Refusal != nil {
-		for _, v := range []*string{r.Refusal.Category, r.Refusal.Explanation} {
-			if v != nil && (!utf8.ValidString(*v) || strings.ContainsRune(*v, 0)) {
-				return false
-			}
-		}
-		raw, err := json.Marshal(r.Refusal)
-		if r.StopReason != StopContentFilter || r.ErrorMessage != nil || err != nil || !validRefusalDetails(raw) {
+		if r.StopReason != StopContentFilter || r.ErrorMessage != nil || !validRefusalDetailsStruct(r.Refusal) {
 			return false
 		}
 	}
 	tools := make(map[string]bool)
 	for _, block := range r.Blocks {
-		if !validResponseStrings(block.Block) {
-			return false
-		}
-		core, err := json.Marshal(block.Block)
-		if err != nil || !ValidBlock(core) || !block.Context.Valid() ||
+		if !validResponseStrings(block.Block) || !validTypedBlock(block.Block) ||
 			block.Type == "tool_result" || block.Raw != nil && !ValidJSON(block.Raw) {
 			return false
 		}
@@ -164,41 +154,43 @@ func (r Response) Valid() bool {
 // DecodeResponse admits exactly the C snapshot schema, including its nullable
 // implicit assistant role. No native provider JSON or display-string fallback.
 func DecodeResponse(raw []byte) (*Response, error) {
+	if !ValidJSON(raw) {
+		return nil, errors.New("invalid canonical response")
+	}
 	var fields map[string]json.RawMessage
 	type wireResponse Response
 	var wire wireResponse
-	if !Decode(raw, &fields) || fields["role"] == nil || fields["blocks"] == nil ||
+	if !decodeValidated(raw, &fields) || fields["role"] == nil || fields["blocks"] == nil ||
 		fields["usage"] == nil || fields["stop_reason"] == nil ||
-		!Decode(raw, &wire) || !Response(wire).Valid() {
+		!decodeValidated(raw, &wire) || !Response(wire).Valid() {
 		return nil, errors.New("invalid canonical response")
 	}
 	var stop StopReason
-	if !Decode(fields["stop_reason"], &stop) {
+	if !decodeValidated(fields["stop_reason"], &stop) {
 		return nil, errors.New("invalid canonical stop reason")
 	}
 	for _, key := range []string{"id", "model", "error_message", "raw_stop_reason"} {
 		if value := fields[key]; value != nil {
 			var text string
-			if !Decode(value, &text) {
+			if !decodeValidated(value, &text) {
 				return nil, errors.New("invalid canonical optional string")
 			}
 		}
 	}
-	if details := fields["refusal"]; details != nil && string(details) != "null" && !validRefusalDetails(details) {
+	if details := fields["refusal"]; details != nil && string(details) != "null" && !validRefusalDetailsValidated(details) {
 		return nil, errors.New("invalid canonical refusal shape")
 	}
 	var blocks []json.RawMessage
-	if !Decode(fields["blocks"], &blocks) {
+	if !decodeValidated(fields["blocks"], &blocks) || len(blocks) != len(wire.Blocks) {
 		return nil, errors.New("invalid canonical response blocks")
 	}
-	for _, rawBlock := range blocks {
-		var fields map[string]json.RawMessage
-		if !Decode(rawBlock, &fields) {
+	for i, rawBlock := range blocks {
+		var blockFields map[string]json.RawMessage
+		if !decodeValidated(rawBlock, &blockFields) {
 			return nil, errors.New("invalid canonical block")
 		}
-		delete(fields, "raw")
-		core, _ := json.Marshal(fields)
-		if !ValidBlock(core) {
+		delete(blockFields, "raw")
+		if !validBlockFields(blockFields, &wire.Blocks[i].Block) {
 			return nil, errors.New("invalid canonical block shape")
 		}
 	}
@@ -344,10 +336,13 @@ func (c Context) MarshalJSON() ([]byte, error) {
 	}{c.Origin, c.Authority, c.Trust, c.Sensitivity, c.ModelVisible, c.RevisionDomain, c.RevisionScope, epoch})
 }
 func (c *Context) UnmarshalJSON(raw []byte) error {
+	if !ValidJSON(raw) {
+		return errors.New("invalid canonical context shape")
+	}
 	var fields map[string]json.RawMessage
 	type plain Context
 	var value plain
-	if !Decode(raw, &fields) || len(fields) != 8 {
+	if !decodeValidated(raw, &fields) || len(fields) != 8 {
 		return errors.New("invalid canonical context shape")
 	}
 	for _, key := range []string{"origin", "authority", "trust", "sensitivity", "model_visible", "revision_domain", "revision_scope", "revision_epoch"} {
@@ -355,7 +350,7 @@ func (c *Context) UnmarshalJSON(raw []byte) error {
 			return errors.New("missing canonical context field")
 		}
 	}
-	if !Decode(raw, &value) || value.RevisionEpoch == "" || !(*Context)(&value).Valid() {
+	if !decodeValidated(raw, &value) || value.RevisionEpoch == "" || !(*Context)(&value).Valid() {
 		return errors.New("invalid canonical context")
 	}
 	*c = Context(value)

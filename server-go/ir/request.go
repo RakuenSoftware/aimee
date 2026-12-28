@@ -109,10 +109,6 @@ func validRole(role string) bool {
 	}
 	return false
 }
-func validTypedBlock(block Block) bool {
-	encoded, err := json.Marshal(block)
-	return err == nil && ValidBlock(encoded)
-}
 func (r *Request) Valid() bool {
 	if r == nil || r.Version != 1 || r.System == nil || r.Messages == nil || r.Tools == nil || r.Stops == nil ||
 		len(r.System) > 4096 || len(r.Messages) > 4096 || len(r.Tools) > 4096 || len(r.Stops) > 4096 {
@@ -136,7 +132,8 @@ func (r *Request) Valid() bool {
 			return false
 		}
 		for _, block := range message.Blocks {
-			if !validTypedBlock(block) || block.Type == "tool_use" && message.Role != "assistant" ||
+			if !validTypedBlock(block) || block.InputAttachment != nil && message.Role != "user" ||
+				block.Type == "tool_use" && message.Role != "assistant" ||
 				block.Type == "tool_result" && message.Role != "user" && message.Role != "tool" {
 				return false
 			}
@@ -204,28 +201,12 @@ func (r *Request) Valid() bool {
 	return true
 }
 func DecodeRequest(encoded []byte) (*Request, error) {
-	var request Request
-	if !utf8.Valid(encoded) || !validRequestJSONShape(encoded) || !Decode(encoded, &request) || !request.Valid() {
+	if !ValidJSON(encoded) {
 		return nil, fmt.Errorf("invalid canonical request")
 	}
-	// Validate original block JSON before pointer fields can normalize an
-	// explicit null host receipt into absence.
-	var raw struct {
-		System   []json.RawMessage `json:"system"`
-		Messages []json.RawMessage `json:"messages"`
-	}
-	if json.Unmarshal(encoded, &raw) != nil {
-		return nil, fmt.Errorf("invalid canonical source shape")
-	}
-	for _, block := range raw.System {
-		if !ValidBlock(block) {
-			return nil, fmt.Errorf("invalid canonical source block")
-		}
-	}
-	for _, message := range raw.Messages {
-		if !ValidMessage(message) {
-			return nil, fmt.Errorf("invalid canonical source message")
-		}
+	var request Request
+	if !validRequestJSONShapeValidated(encoded) || !decodeValidated(encoded, &request) || !request.Valid() {
+		return nil, fmt.Errorf("invalid canonical request")
 	}
 	return &request, nil
 }
@@ -293,25 +274,24 @@ func DecodePolicyView(encoded []byte) (*PolicyView, error) {
 // DecodeMessages admits canonical history independently of a provider request.
 // Consumers may retain original JSON byte/order views after typed admission.
 func DecodeMessages(encoded []byte) ([]Message, error) {
-	var raw []json.RawMessage
-	if !Decode(encoded, &raw) || raw == nil || len(raw) > 4096 {
+	if !ValidJSON(encoded) {
 		return nil, fmt.Errorf("invalid canonical messages")
 	}
-	for _, message := range raw {
-		if !ValidMessage(message) {
+	var raw []json.RawMessage
+	if !decodeValidated(encoded, &raw) || raw == nil || len(raw) > 4096 {
+		return nil, fmt.Errorf("invalid canonical messages")
+	}
+	messages := make([]Message, len(raw))
+	for i, msgRaw := range raw {
+		if !decodeValidMessageValidated(msgRaw, &messages[i]) {
 			return nil, fmt.Errorf("invalid canonical source message")
 		}
-	}
-	var messages []Message
-	if !utf8.Valid(encoded) || !Decode(encoded, &messages) || messages == nil || len(messages) > 4096 {
-		return nil, fmt.Errorf("invalid canonical messages")
-	}
-	for _, message := range messages {
+		message := messages[i]
 		if !validRole(message.Role) || message.Blocks == nil || len(message.Blocks) > 4096 || (message.ContentScalar && (len(message.Blocks) != 1 || message.Blocks[0].Type != "text")) {
 			return nil, fmt.Errorf("invalid canonical message")
 		}
 		for _, block := range message.Blocks {
-			if !validTypedBlock(block) || block.Type == "tool_use" && message.Role != "assistant" ||
+			if block.Type == "tool_use" && message.Role != "assistant" ||
 				block.Type == "tool_result" && message.Role != "user" && message.Role != "tool" {
 				return nil, fmt.Errorf("invalid canonical block")
 			}
@@ -322,18 +302,24 @@ func DecodeMessages(encoded []byte) ([]Message, error) {
 
 // Pointer/default fields cannot silently turn explicit JSON null into absence.
 // Opaque schemas, arguments, results and metadata keep their own JSON semantics.
-func validRequestJSONShape(raw json.RawMessage) bool {
+func validRequestJSONShapeValidated(raw json.RawMessage) bool {
 	object := func(raw json.RawMessage, opaque ...string) (map[string]json.RawMessage, bool) {
 		var fields map[string]json.RawMessage
-		if !Decode(raw, &fields) {
+		if !decodeValidated(raw, &fields) {
 			return nil, false
 		}
-		skip := map[string]bool{}
-		for _, key := range opaque {
-			skip[key] = true
-		}
 		for key, value := range fields {
-			if !skip[key] && string(value) == "null" {
+			if string(value) != "null" {
+				continue
+			}
+			skipped := false
+			for _, allow := range opaque {
+				if key == allow {
+					skipped = true
+					break
+				}
+			}
+			if !skipped {
 				return nil, false
 			}
 		}
@@ -345,22 +331,20 @@ func validRequestJSONShape(raw json.RawMessage) bool {
 	}
 	blocks := func(raw json.RawMessage) bool {
 		var list []json.RawMessage
-		if !Decode(raw, &list) {
+		if !decodeValidated(raw, &list) {
 			return false
 		}
 		for _, block := range list {
-			if !ValidBlock(block) {
+			var b Block
+			if !decodeValidated(block, &b) {
 				return false
 			}
-			var fields map[string]json.RawMessage
-			_ = Decode(block, &fields)
-			var kind string
-			_ = Decode(fields["type"], &kind)
-			if kind == "tool_result" {
-				var flag bool
-				if fields["is_error"] == nil || !Decode(fields["is_error"], &flag) {
-					return false
-				}
+			var blockFields map[string]json.RawMessage
+			if !decodeValidated(block, &blockFields) || !validBlockFields(blockFields, &b) {
+				return false
+			}
+			if b.Type == "tool_result" && blockFields["is_error"] == nil {
+				return false
 			}
 		}
 		return true
@@ -369,7 +353,7 @@ func validRequestJSONShape(raw json.RawMessage) bool {
 		return false
 	}
 	var messages []json.RawMessage
-	if !Decode(fields["messages"], &messages) {
+	if !decodeValidated(fields["messages"], &messages) {
 		return false
 	}
 	for _, message := range messages {
@@ -379,7 +363,7 @@ func validRequestJSONShape(raw json.RawMessage) bool {
 		}
 	}
 	var tools []json.RawMessage
-	if !Decode(fields["tools"], &tools) {
+	if !decodeValidated(fields["tools"], &tools) {
 		return false
 	}
 	var tool func(json.RawMessage, int) bool
@@ -393,7 +377,7 @@ func validRequestJSONShape(raw json.RawMessage) bool {
 		}
 		if children := fields["children"]; children != nil {
 			var list []json.RawMessage
-			if !Decode(children, &list) || len(list) > 4096 {
+			if !decodeValidated(children, &list) || len(list) > 4096 {
 				return false
 			}
 			for _, child := range list {

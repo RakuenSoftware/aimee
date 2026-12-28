@@ -28,10 +28,16 @@ func validInputAttachmentStruct(a *InputAttachment, text string) bool {
  hash := sha256.Sum256([]byte(text))
  return a.TextSHA256 == hex.EncodeToString(hash[:])
 }
-func ValidInputAttachment(raw json.RawMessage,text string) bool {
- var fields map[string]json.RawMessage; var a InputAttachment
- if !Decode(raw,&fields)||len(fields)!=5||!Decode(raw,&a) {return false}
+func validInputAttachmentValidated(raw json.RawMessage, text string) bool {
+ var fields map[string]json.RawMessage
+ var a InputAttachment
+ if !decodeValidated(raw, &fields) || len(fields) != 5 || !decodeValidated(raw, &a) {
+  return false
+ }
  return validInputAttachmentStruct(&a, text)
+}
+func ValidInputAttachment(raw json.RawMessage,text string) bool {
+ return ValidJSON(raw) && validInputAttachmentValidated(raw, text)
 }
 func MessageHasInputAttachments(raw json.RawMessage) bool {var m Message;if !Decode(raw,&m){return false};for _,b:=range m.Blocks{if b.InputAttachment!=nil{return true}};return false}
 func EventHasInputAttachments(raw json.RawMessage) bool {var e struct{Kind string `json:"kind"`;Payload json.RawMessage `json:"payload"`};if json.Unmarshal(raw,&e)!=nil{return false};if e.Kind=="message"{return MessageHasInputAttachments(e.Payload)};if e.Kind=="history"{var h HistoryEvent;if Decode(e.Payload,&h){return MessageHasInputAttachments(h.Message)}};return false}

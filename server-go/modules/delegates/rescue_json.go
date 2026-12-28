@@ -3,8 +3,6 @@ package delegates
 import (
 	"bytes"
 	"encoding/json"
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/ir"
@@ -67,9 +65,12 @@ func parseJSONPrefix(source string) (*jsonValue, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return parseJSONToken(decoder, token)
+	return parseJSONToken(decoder, token, 0)
 }
-func parseJSONToken(decoder *json.Decoder, token json.Token) (*jsonValue, bool) {
+func parseJSONToken(decoder *json.Decoder, token json.Token, depth int) (*jsonValue, bool) {
+	if depth > 512 {
+		return nil, false
+	}
 	switch value := token.(type) {
 	case json.Delim:
 		if value == '{' {
@@ -87,7 +88,7 @@ func parseJSONToken(decoder *json.Decoder, token json.Token) (*jsonValue, bool) 
 				if err != nil {
 					return nil, false
 				}
-				child, ok := parseJSONToken(decoder, token)
+				child, ok := parseJSONToken(decoder, token, depth+1)
 				if !ok {
 					return nil, false
 				}
@@ -104,7 +105,7 @@ func parseJSONToken(decoder *json.Decoder, token json.Token) (*jsonValue, bool) 
 				if err != nil {
 					return nil, false
 				}
-				child, ok := parseJSONToken(decoder, token)
+				child, ok := parseJSONToken(decoder, token, depth+1)
 				if !ok {
 					return nil, false
 				}
@@ -151,7 +152,7 @@ func writeJSON(b *strings.Builder, v *jsonValue) {
 		if v.numberLexeme != "" {
 			b.WriteString(v.numberLexeme)
 		} else {
-			b.WriteString(formatCJSONNumber(v.num))
+			b.WriteString(jsonx.FormatCJSONNumber(v.num))
 		}
 	case jsonString:
 		writeJSONString(b, v.str)
@@ -178,35 +179,8 @@ func writeJSON(b *strings.Builder, v *jsonValue) {
 	}
 }
 
-// formatCJSONNumber mirrors cJSON's print_number: an integral value that fits
-// the int field prints as an integer, otherwise 15 significant digits, widened
-// to 17 only when 15 does not round-trip.
-func formatCJSONNumber(d float64) string {
-	if math.IsNaN(d) || math.IsInf(d, 0) {
-		return "null"
-	}
-	valueint := clampToInt(d)
-	if d == float64(valueint) {
-		return strconv.Itoa(valueint)
-	}
-	s := strconv.FormatFloat(d, 'g', 15, 64)
-	if back, err := strconv.ParseFloat(s, 64); err != nil || back != d {
-		s = strconv.FormatFloat(d, 'g', 17, 64)
-	}
-	return s
-}
-
-// clampToInt mirrors cJSON's parse-time saturation of valueint.
 func clampToInt(d float64) int {
-	const intMax = 2147483647
-	const intMin = -2147483648
-	switch {
-	case d >= intMax:
-		return intMax
-	case d <= intMin:
-		return intMin
-	}
-	return int(d)
+	return int(jsonx.ClampCJSONInt(d))
 }
 
 func writeJSONString(b *strings.Builder, s string) {

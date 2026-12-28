@@ -211,7 +211,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 		req.Feedback = &feedback
 	}
 
-	stopHeartbeat := make(chan struct{})
+	hbCtx, cancelHB := context.WithCancel(context.WithoutCancel(ctx))
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
@@ -219,10 +219,12 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stopHeartbeat:
+			case <-hbCtx.Done():
 				return
 			case <-ticker.C:
-				_ = e.db.HeartbeatWorkflowBudget(context.WithoutCancel(ctx), item.ID, owner)
+				tickCtx, cancelTick := context.WithTimeout(hbCtx, 10*time.Second)
+				_ = e.db.HeartbeatWorkflowBudget(tickCtx, item.ID, owner)
+				cancelTick()
 			}
 		}
 	}()
@@ -231,7 +233,7 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 	// Awaiting the goroutine guarantees no lease-extending write can land after
 	// reconciliation or release, so exact-once ownership does not depend on every
 	// terminal transition happening to move the row off 'reserved' first.
-	close(stopHeartbeat)
+	cancelHB()
 	<-heartbeatDone
 	// Runner calls are deliberately outside this lock. Atomic durable reservation
 	// permits capped siblings to execute concurrently; only the short actual-cost

@@ -2,6 +2,7 @@ package jsonx
 
 import (
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -26,5 +27,25 @@ func TestDecodeStrict(t *testing.T) {
 	}
 	if err := DecodeStrict([]byte(`{"name":"aimee"} garbage`), &got); err == nil {
 		t.Fatal("expected error for trailing garbage")
+	}
+}
+
+func TestFormatCJSONNumber(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{0, "0"},
+		{3.0, "3"},
+		{-42.0, "-42"},
+		{0.30000000000000004, "0.3"},
+		{math.NaN(), "null"},
+		{math.Inf(1), "null"},
+		{math.Inf(-1), "null"},
+	}
+	for _, tc := range cases {
+		if got := FormatCJSONNumber(tc.in); got != tc.want {
+			t.Errorf("FormatCJSONNumber(%v) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

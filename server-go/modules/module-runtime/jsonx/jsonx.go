@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 )
 
@@ -77,4 +79,43 @@ func WriteCJSONString(b *strings.Builder, s string) {
 		b.WriteString(s[start:])
 	}
 	b.WriteByte('"')
+}
+
+// ClampCJSONInt saturates d to the signed 32-bit integer bounds, matching
+// cJSON's parse-time saturation of valueint.
+func ClampCJSONInt(d float64) int32 {
+	if d >= math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if d <= math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(d)
+}
+
+func compareDouble(a, b float64) bool {
+	maxVal := math.Abs(a)
+	if math.Abs(b) > maxVal {
+		maxVal = math.Abs(b)
+	}
+	const dblEpsilon = 2.220446049250313e-16
+	return math.Abs(a-b) <= maxVal*dblEpsilon
+}
+
+// FormatCJSONNumber formats a float64 using cJSON's print_number rules:
+// non-finite prints as "null"; values equal to their clamped int32 print as
+// integers; otherwise 15 significant digits, widening to 17 only when 15 does
+// not round-trip within DBL_EPSILON.
+func FormatCJSONNumber(d float64) string {
+	if math.IsNaN(d) || math.IsInf(d, 0) {
+		return "null"
+	}
+	if vi := ClampCJSONInt(d); d == float64(vi) {
+		return strconv.FormatInt(int64(vi), 10)
+	}
+	s := strconv.FormatFloat(d, 'g', 15, 64)
+	if parsed, err := strconv.ParseFloat(s, 64); err != nil || !compareDouble(parsed, d) {
+		s = strconv.FormatFloat(d, 'g', 17, 64)
+	}
+	return s
 }

@@ -16,6 +16,114 @@ func irBlockKind(kind string) bool {
 		return false
 	}
 }
+var irBlockAllowedFields = map[string]map[string]bool{
+	"text":        {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "text": true, "input_attachment": true},
+	"thinking":    {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "text": true, "signature": true, "thinking_binding": true, "redacted_content": true, "thinking_id": true, "encrypted_content": true},
+	"tool_use":    {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "tool_id": true, "name": true, "namespace": true, "input": true},
+	"tool_result": {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "tool_id": true, "content": true, "is_error": true, "tool_source": true},
+	"image":       {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "media_type": true, "media_ref": true},
+	"document":    {"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true, "media_type": true, "media_ref": true},
+}
+
+var irBlockStringFields = [...]string{
+	"type", "text", "signature", "thinking_binding", "redacted_content",
+	"thinking_id", "encrypted_content", "cache_control", "cache_ttl",
+	"tool_id", "name", "namespace", "media_type", "media_ref",
+}
+
+func validThinkingBinding(value string) bool {
+	if len(value) != 198 || value[:4] != "ap1:" || value[68] != ':' || value[133] != ':' {
+		return false
+	}
+	for i := 4; i < len(value); i++ {
+		if i != 68 && i != 133 && !(value[i] >= '0' && value[i] <= '9' || value[i] >= 'a' && value[i] <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func noNULPtr(s *string) bool {
+	return s == nil || !strings.ContainsRune(*s, 0)
+}
+
+func validTypedBlock(b Block) bool {
+	if !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
+		return false
+	}
+	if !b.Context.Valid() || !noNULPtr(b.CacheControl) || !noNULPtr(b.CacheTTL) {
+		return false
+	}
+	switch b.Type {
+	case "text":
+		if b.Text == nil || strings.ContainsRune(*b.Text, 0) ||
+			b.ToolSource != nil || b.Signature != nil || b.ThinkingBinding != nil ||
+			b.RedactedContent != nil || b.ThinkingID != nil || b.EncryptedContent != nil ||
+			b.ToolID != "" || b.Name != "" || b.Namespace != "" ||
+			len(b.Input) > 0 || len(b.Content) > 0 || b.IsError != nil ||
+			b.MediaType != "" || b.MediaRef != "" {
+			return false
+		}
+		if b.InputAttachment != nil && !validInputAttachmentStruct(b.InputAttachment, *b.Text) {
+			return false
+		}
+		return true
+	case "thinking":
+		if b.Text == nil || strings.ContainsRune(*b.Text, 0) ||
+			!noNULPtr(b.Signature) || !noNULPtr(b.RedactedContent) ||
+			!noNULPtr(b.ThinkingID) || !noNULPtr(b.EncryptedContent) ||
+			b.InputAttachment != nil || b.ToolSource != nil ||
+			b.ToolID != "" || b.Name != "" || b.Namespace != "" ||
+			len(b.Input) > 0 || len(b.Content) > 0 || b.IsError != nil ||
+			b.MediaType != "" || b.MediaRef != "" {
+			return false
+		}
+		if b.ThinkingBinding != nil && !validThinkingBinding(*b.ThinkingBinding) {
+			return false
+		}
+		return true
+	case "tool_use":
+		if b.ToolID == "" || b.Name == "" ||
+			strings.ContainsRune(b.ToolID, 0) || strings.ContainsRune(b.Name, 0) || strings.ContainsRune(b.Namespace, 0) ||
+			b.InputAttachment != nil || b.ToolSource != nil || b.Text != nil ||
+			b.Signature != nil || b.ThinkingBinding != nil || b.RedactedContent != nil ||
+			b.ThinkingID != nil || b.EncryptedContent != nil ||
+			len(b.Content) > 0 || b.IsError != nil ||
+			b.MediaType != "" || b.MediaRef != "" {
+			return false
+		}
+		return len(b.Input) == 0 || ValidJSON(b.Input)
+	case "tool_result":
+		if b.ToolID == "" || strings.ContainsRune(b.ToolID, 0) ||
+			b.InputAttachment != nil || b.Text != nil ||
+			b.Signature != nil || b.ThinkingBinding != nil || b.RedactedContent != nil ||
+			b.ThinkingID != nil || b.EncryptedContent != nil ||
+			b.Name != "" || b.Namespace != "" || len(b.Input) > 0 ||
+			b.MediaType != "" || b.MediaRef != "" {
+			return false
+		}
+		if len(b.Content) > 0 && !ValidJSON(b.Content) {
+			return false
+		}
+		if b.ToolSource != nil && !validToolSourceStruct(b.ToolSource, b.Content) {
+			return false
+		}
+		return true
+	case "image", "document":
+		if b.MediaRef == "" || strings.ContainsRune(b.MediaType, 0) || strings.ContainsRune(b.MediaRef, 0) ||
+			b.InputAttachment != nil || b.ToolSource != nil || b.Text != nil ||
+			b.Signature != nil || b.ThinkingBinding != nil || b.RedactedContent != nil ||
+			b.ThinkingID != nil || b.EncryptedContent != nil ||
+			b.ToolID != "" || b.Name != "" || b.Namespace != "" ||
+			len(b.Input) > 0 || len(b.Content) > 0 || b.IsError != nil {
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func ValidBlock(encoded []byte) bool {
 	if !ValidJSON(encoded) {
 		return false
@@ -29,24 +137,23 @@ func validBlockValidated(encoded []byte, parsed *Block) bool {
 	} else if !decodeValidated(encoded, &b) {
 		return false
 	}
-	if !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
-		return false
-	}
 	var fields map[string]json.RawMessage
 	if !decodeValidated(encoded, &fields) {
 		return false
 	}
-	allowed := map[string]bool{"type": true, "cache_control": true, "cache_ttl": true, "message_group": true, "context": true}
-	specific := map[string][]string{"text": {"text", "input_attachment"}, "thinking": {"text", "signature", "thinking_binding", "redacted_content", "thinking_id", "encrypted_content"}, "tool_use": {"tool_id", "name", "namespace", "input"}, "tool_result": {"tool_id", "content", "is_error", "tool_source"}, "image": {"media_type", "media_ref"}, "document": {"media_type", "media_ref"}}
-	for _, key := range specific[b.Type] {
-		allowed[key] = true
+	return validBlockFields(fields, &b)
+}
+func validBlockFields(fields map[string]json.RawMessage, b *Block) bool {
+	if b == nil || !irBlockKind(b.Type) || (b.MessageGroup != nil && (*b.MessageGroup < 1 || *b.MessageGroup > 4096)) {
+		return false
 	}
+	allowed := irBlockAllowedFields[b.Type]
 	for key := range fields {
 		if !allowed[key] {
 			return false
 		}
 	}
-	for _, key := range []string{"type", "text", "signature", "thinking_binding", "redacted_content", "thinking_id", "encrypted_content", "cache_control", "cache_ttl", "tool_id", "name", "namespace", "media_type", "media_ref"} {
+	for _, key := range irBlockStringFields {
 		if value := fields[key]; value != nil {
 			var text string
 			if !decodeValidated(value, &text) {
@@ -71,7 +178,7 @@ func validBlockValidated(encoded []byte, parsed *Block) bool {
 	}
 
 	if raw, present := fields["input_attachment"]; present {
-		if b.InputAttachment == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "text" || b.Text == nil || !ValidInputAttachment(raw, *b.Text) {
+		if b.InputAttachment == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || b.Type != "text" || b.Text == nil || !validInputAttachmentValidated(raw, *b.Text) {
 			return false
 		}
 	}
@@ -81,14 +188,8 @@ func validBlockValidated(encoded []byte, parsed *Block) bool {
 		}
 	}
 	if b.ThinkingBinding != nil {
-		value := *b.ThinkingBinding
-		if b.Type != "thinking" || len(value) != 198 || value[:4] != "ap1:" || (value[68] != ':' || value[133] != ':') {
+		if b.Type != "thinking" || !validThinkingBinding(*b.ThinkingBinding) {
 			return false
-		}
-		for i := 4; i < len(value); i++ {
-			if i != 68 && i != 133 && !(value[i] >= '0' && value[i] <= '9' || value[i] >= 'a' && value[i] <= 'f') {
-				return false
-			}
 		}
 	}
 
@@ -434,6 +535,13 @@ func ValidJSONScalarString(encoded string) bool {
 	}
 	return !quoted
 }
+// ValidJSONScalarBytes validates UTF-8 and JSON string scalar escapes (no raw
+// control chars, no \u0000, no unpaired surrogates) directly on a byte slice
+// without copying it into a string or running a separate json.Decoder pass.
+func ValidJSONScalarBytes(encoded []byte) bool {
+	return utf8.Valid(encoded) && jsonScalarStrings(encoded)
+}
+
 func jsonScalarStrings(encoded []byte) bool {
 	hex := func(at int) (int, bool) {
 		if at+4 > len(encoded) {

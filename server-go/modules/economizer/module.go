@@ -242,7 +242,7 @@ func handleReduce(ctx context.Context, breaker *SessionBreaker, stats *GatewaySt
 	}
 	// Preserve original member ordering/decimal tokens for frozen-prefix bytes;
 	// provider shapes have already been refused by the shared typed contract.
-	messages := ParseJSON(string(req.Messages))
+	messages := ParseJSONBytes(req.Messages)
 	if messages == nil || !messages.IsArray() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}

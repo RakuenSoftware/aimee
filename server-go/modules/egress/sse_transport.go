@@ -32,6 +32,87 @@ type networkSSE struct {
 	exitedAt     atomic.Int64
 }
 
+const maxPinnedTransports = 64
+
+type pooledTransportEntry struct {
+	transport *http.Transport
+	lastUsed  int64
+}
+
+var (
+	pinnedPoolMu    sync.Mutex
+	pinnedPool      = map[string]*pooledTransportEntry{}
+	pinnedPoolClock atomic.Int64
+)
+
+func pooledPinnedTransport(target string, ips []string, tlsConfig *tls.Config, tlsKey string) (*http.Transport, error) {
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Hostname() == "" || len(ips) == 0 {
+		return nil, errors.New("egress: invalid pinned target")
+	}
+	port := parsed.Port()
+	if port == "" {
+		if parsed.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	if tlsKey == "" {
+		return pinnedTransport(target, ips, maxHTTPTimeout, tlsConfig, false)
+	}
+	key := parsed.Scheme + "|" + strings.ToLower(parsed.Hostname()) + "|" + port + "|" + strings.Join(ips, ",") + "|" + tlsKey
+	tick := pinnedPoolClock.Add(1)
+
+	pinnedPoolMu.Lock()
+	if entry, ok := pinnedPool[key]; ok {
+		entry.lastUsed = tick
+		tr := entry.transport
+		pinnedPoolMu.Unlock()
+		return tr, nil
+	}
+	pinnedPoolMu.Unlock()
+
+	ipsCopy := append([]string(nil), ips...)
+	tr, err := pinnedTransport(target, ipsCopy, maxHTTPTimeout, tlsConfig, false)
+	if err != nil {
+		return nil, err
+	}
+	tr.ForceAttemptHTTP2 = true
+	tr.MaxIdleConns = 64
+	tr.MaxIdleConnsPerHost = 16
+	tr.IdleConnTimeout = 90 * time.Second
+
+	var evicted *http.Transport
+	pinnedPoolMu.Lock()
+	if existing, ok := pinnedPool[key]; ok {
+		existing.lastUsed = tick
+		pinnedPoolMu.Unlock()
+		tr.CloseIdleConnections()
+		return existing.transport, nil
+	}
+	if len(pinnedPool) >= maxPinnedTransports {
+		var oldestKey string
+		var oldestTick int64
+		for k, v := range pinnedPool {
+			if oldestKey == "" || v.lastUsed < oldestTick {
+				oldestKey = k
+				oldestTick = v.lastUsed
+			}
+		}
+		if oldestKey != "" {
+			evicted = pinnedPool[oldestKey].transport
+			delete(pinnedPool, oldestKey)
+		}
+	}
+	pinnedPool[key] = &pooledTransportEntry{transport: tr, lastUsed: tick}
+	pinnedPoolMu.Unlock()
+	if evicted != nil {
+		evicted.CloseIdleConnections()
+	}
+	return tr, nil
+}
+
 func pinnedTransport(target string, ips []string, timeout time.Duration, tlsConfig *tls.Config, disableKeepAlives bool) (*http.Transport, error) {
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.Hostname() == "" || len(ips) == 0 {

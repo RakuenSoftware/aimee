@@ -72,16 +72,7 @@ func sessionIRHistorySaveInputAuthorized(ctx context.Context, q store.Queryer, f
 	}
 	events = append(events, string(commit))
 	finishTiming() // encoding/validation ends before the separately timed append
-	if allowInput {
-		return sessionIRHistoryAppendBatchAuthorized(ctx, q, f, events, allowToolSource, allowInput)
-	}
-	for i, event := range events {
-		status, _, err := sessionIRAppendWithPolicy(ctx, q, []string{f[0], f[1] + ":" + strconv.Itoa(i), f[1], f[3], event}, sessionIRAppendPolicy{allowToolSource: allowToolSource, allowInput: allowInput})
-		if err != nil || status != store.StatusOK {
-			return status, nil, err
-		}
-	}
-	return store.StatusOK, nil, nil
+	return sessionIRHistoryAppendBatchAuthorized(ctx, q, f, events, allowToolSource, allowInput)
 }
 
 // Every page holds the same owner row lock until the enclosing transaction ends.
