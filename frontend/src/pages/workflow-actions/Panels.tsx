@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Badge, EmptyState } from "@rakuensoftware/smoothgui";
 import { usePendingKeys } from "../../hooks/usePendingKeys";
 import {
@@ -185,7 +185,7 @@ export function RunPolicyPanel({ editable }: { editable: boolean }) {
 
 
 
-export function StatusHeader({ item }: { item: Item }) {
+export const StatusHeader = memo(function StatusHeader({ item }: { item: Item }) {
   const pr = item.pr_ref ? prHref(item.pr_ref) : null;
   return (
     <div
@@ -226,9 +226,9 @@ export function StatusHeader({ item }: { item: Item }) {
       {item.submitter ? <Field k="submitter" v={item.submitter} /> : null}
     </div>
   );
-}
+});
 
-export function Timeline({ events }: { events: WfEvent[] }) {
+export const Timeline = memo(function Timeline({ events }: { events: WfEvent[] }) {
   if (!events.length) return <EmptyState message="No events yet." inline />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
@@ -262,7 +262,7 @@ export function Timeline({ events }: { events: WfEvent[] }) {
       ))}
     </div>
   );
-}
+});
 
 function Field({ k, v }: { k: string; v: string }) {
   return (

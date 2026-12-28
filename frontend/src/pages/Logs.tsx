@@ -181,7 +181,7 @@ export default function Logs() {
           <DataTable
             columns={AUDIT_COLUMNS}
             rows={filtered}
-            rowKey={(_r, i) => i}
+            rowKey={(r, i) => `${r.ts}|${r.actor}|${r.tool}|${r.args_hash ?? ''}|${r.task_id ?? ''}|${i}`}
             onRowClick={r => setSelected(r)}
           />
         )}

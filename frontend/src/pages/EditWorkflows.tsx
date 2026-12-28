@@ -55,19 +55,21 @@ export default function EditWorkflows() {
   const openSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
-  const refreshLists = useCallback(() => {
-    getJSON<{ defs: DefRow[] }>("/api/workflow/defs")
-      .then((d) => setDefs(d.defs || []))
+  const refreshLists = useCallback((signal?: AbortSignal) => {
+    getJSON<{ defs: DefRow[] }>("/api/workflow/defs", signal ? { signal } : undefined)
+      .then((d) => { if (mountedRef.current && !signal?.aborted) setDefs(d.defs || []); })
       .catch(() => {});
   }, []);
 
-  const refreshBlocks = useCallback(() => {
-    getJSON<{ blocks: BlockDef[]; editable?: boolean }>("/api/workflow/blocks")
+  const refreshBlocks = useCallback((signal?: AbortSignal) => {
+    getJSON<{ blocks: BlockDef[]; editable?: boolean }>("/api/workflow/blocks", signal ? { signal } : undefined)
       .then((d) => {
+        if (!mountedRef.current || signal?.aborted) return;
         setBlocks(d.blocks || []);
         setEditable(d.editable === true);
       })
       .catch(() => {
+        if (!mountedRef.current || signal?.aborted) return;
         setBlocks([]);
         setEditable(false);
       });
@@ -75,24 +77,26 @@ export default function EditWorkflows() {
 
   // The persona list feeds both the per-step persona pickers and the manager;
   // refreshed after any persona create/edit/delete.
-  const refreshPersonas = useCallback(() => {
-    getJSON<{ personas: PersonaInfo[] }>("/api/chat/personas")
-      .then((d) => setPersonas(d.personas || []))
+  const refreshPersonas = useCallback((signal?: AbortSignal) => {
+    getJSON<{ personas: PersonaInfo[] }>("/api/chat/personas", signal ? { signal } : undefined)
+      .then((d) => { if (mountedRef.current && !signal?.aborted) setPersonas(d.personas || []); })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    refreshBlocks();
+    const controller = new AbortController();
+    refreshBlocks(controller.signal);
     // Delegate suggestions: configured models. Free text is also accepted, so an
     // empty list (no models configured) never blocks assigning a delegate.
-    getJSON<{ models?: ModelInfo[]; agents?: ModelInfo[] }>("/api/models")
-      .then((d) => { if (mountedRef.current) setAgents(d.models || d.agents || []); })
+    getJSON<{ models?: ModelInfo[]; agents?: ModelInfo[] }>("/api/models", { signal: controller.signal })
+      .then((d) => { if (mountedRef.current && !controller.signal.aborted) setAgents(d.models || d.agents || []); })
       .catch(() => {});
-    refreshPersonas();
-    refreshLists();
+    refreshPersonas(controller.signal);
+    refreshLists(controller.signal);
     return () => {
       mountedRef.current = false;
+      controller.abort();
       dragCleanup.current?.();
       dragCleanup.current = null;
     };
@@ -341,25 +345,38 @@ export default function EditWorkflows() {
     }
   }, [editable, graph, version, refreshLists]);
 
-  /* node dragging: attach window listeners only while a drag is active */
+  /* node dragging: attach window listeners only while a drag is active, rAF-throttled */
   const onNodeDown = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setSelected(id);
     dragCleanup.current?.();
     const p = pos[id] || { x: 0, y: 0 };
     drag.current = { id, dx: e.clientX - p.x, dy: e.clientY - p.y };
+    let rafId: number | null = null;
+    let pendingPoint: { x: number; y: number } | null = null;
+    const flushPos = () => {
+      rafId = null;
+      if (!drag.current || !pendingPoint) return;
+      const dragId = drag.current.id;
+      const nextPoint = pendingPoint;
+      pendingPoint = null;
+      setPos((prev) => ({ ...prev, [dragId]: nextPoint }));
+    };
     const move = (ev: MouseEvent) => {
       if (!drag.current) return;
-      const { id: dragId, dx, dy } = drag.current;
-      setPos((prev) => ({
-        ...prev,
-        [dragId]: {
-          x: Math.max(0, ev.clientX - dx),
-          y: Math.max(0, ev.clientY - dy),
-        },
-      }));
+      const { dx, dy } = drag.current;
+      pendingPoint = {
+        x: Math.max(0, ev.clientX - dx),
+        y: Math.max(0, ev.clientY - dy),
+      };
+      if (rafId === null) rafId = requestAnimationFrame(flushPos);
     };
     const cleanup = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingPoint = null;
       drag.current = null;
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", cleanup);

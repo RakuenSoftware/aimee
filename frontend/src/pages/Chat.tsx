@@ -14,6 +14,7 @@ import SessionProjectPicker from '../components/SessionProjectPicker';
 import { useSessions } from '../SessionContext';
 import IRTranscript from '../ir/Transcript';
 import type { SessionState } from '../ir/session';
+import type { ChannelMessage } from './chat/channelMessages';
 import {
   ChannelSidebar,
   ChannelView,
@@ -35,6 +36,8 @@ import {
 } from './chat/ChatSidePanels';
 
 /* ---- Main Chat component ---- */
+
+const EMPTY_CHANNEL_MSGS: ChannelMessage[] = [];
 
 const PROMPT_TIER_OPTIONS = (['MINIMAL', 'STANDARD', 'EXTENDED'] as const).map(tier => ({
   value: tier,
@@ -324,19 +327,19 @@ export default function Chat() {
   }, [refreshPlugins]);
   useEffect(() => { if (pluginsOpen) void refreshPlugins(); }, [pluginsOpen, refreshPlugins]);
 
-  async function changePromptTier(tier: 'MINIMAL' | 'STANDARD' | 'EXTENDED') {
+  const changePromptTier = useCallback(async (tier: 'MINIMAL' | 'STANDARD' | 'EXTENDED') => {
     try {
-      await apiFetch('/api/chat/prompt-tier', { method: 'POST', body: JSON.stringify({ tier }) });
-      setPromptTier(tier);
+      const resp = await apiFetch('/api/chat/prompt-tier', { method: 'POST', body: JSON.stringify({ tier }) });
+      if (resp.ok) setPromptTier(tier);
     } catch { /* ignore */ }
-  }
+  }, []);
 
-  async function changeSkill(skill: string) {
+  const changeSkill = useCallback(async (skill: string) => {
     try {
-      await apiFetch('/api/chat/skill', { method: 'POST', body: JSON.stringify({ skill }) });
-      setActiveSkill(skill);
+      const resp = await apiFetch('/api/chat/skill', { method: 'POST', body: JSON.stringify({ skill }) });
+      if (resp.ok) setActiveSkill(skill);
     } catch { /* ignore */ }
-  }
+  }, []);
 
   const togglePlugin = useCallback(async (name: string) => {
     try {
@@ -479,7 +482,7 @@ export default function Chat() {
         {activeChannel ? (
           <ChannelView
             channelName={activeChannel}
-            messages={channelMsgs[activeChannel] ?? []}
+            messages={channelMsgs[activeChannel] ?? EMPTY_CHANNEL_MSGS}
             agents={agents}
             onSend={handleSendChannelMessage}
           />

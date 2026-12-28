@@ -3,7 +3,7 @@ import { openIRSessionStream } from './stream';
 import { toolInterruptionText } from './interruption';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Message, ThinkingBlock, ToolBlock } from '../pages/chat/ChatPrimitives';
-import { emptySession, reduceSession, toolResults, toolBlockKey } from './session';
+import { emptySession, reduceSessionBatch, toolResults, toolBlockKey } from './session';
 import type { ChildExecution, Envelope, SessionState } from './session';
 import ControlCard, { type ReplyControl } from './ControlCard';
 import ImportReportView from './ImportReportView';
@@ -53,6 +53,8 @@ const ChildExecutionView = memo(function ChildExecutionView({ reference, ancesto
 }) {
   const [expanded, setExpanded] = useState(false);
   const current = useRef(emptySession(reference.session_id));
+  const pending = useRef<Envelope[]>([]);
+  const flushTimer = useRef<number | null>(null);
   const [state, setState] = useState(current.current);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -61,6 +63,18 @@ const ChildExecutionView = memo(function ChildExecutionView({ reference, ancesto
   const ownerRef = useRef(reference);
   ownerRef.current = reference;
   const cyclic = ancestors.includes(reference.session_id);
+  const flushPending = useCallback(() => {
+    if (flushTimer.current !== null) {
+      window.clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    if (pending.current.length === 0) return;
+    const batch = pending.current;
+    pending.current = [];
+    const next = reduceSessionBatch(current.current, batch);
+    current.current = next;
+    setState(next);
+  }, []);
   useEffect(() => {
     if (!expanded || cyclic) return;
     setError('');
@@ -71,17 +85,33 @@ const ChildExecutionView = memo(function ChildExecutionView({ reference, ancesto
       cursor: current.current.sequence,
       getCurrentSequence: () => current.current.sequence,
       onEvent: (raw) => {
-        const next = reduceSession(current.current, raw as unknown as Envelope);
-        current.current = next;
-        setState(next);
+        const env = raw as unknown as Envelope;
+        const isTokenDelta =
+          env?.session_id === current.current.session &&
+          env?.event?.kind === 'delta' &&
+          env.event.payload?.type === 'BLOCK_DELTA';
+        pending.current.push(env);
+        if (isTokenDelta) {
+          if (flushTimer.current === null) {
+            flushTimer.current = window.setTimeout(flushPending, 50);
+          }
+        } else {
+          flushPending();
+        }
         // Post-terminal lifecycle metadata can follow the execution terminal.
         // The expanded view owns this read-only stream until collapse/unmount.
       },
       onReplayComplete: () => {
+        flushPending();
         readyRef.current = true;
         setReady(true);
       },
       onError: (reason) => {
+        if (flushTimer.current !== null) {
+          window.clearTimeout(flushTimer.current);
+          flushTimer.current = null;
+        }
+        pending.current = [];
         readyRef.current = false;
         setReady(false);
         setError(
@@ -91,8 +121,16 @@ const ChildExecutionView = memo(function ChildExecutionView({ reference, ancesto
         );
       },
     });
-    return () => { readyRef.current = false; stream.close(); };
-  }, [expanded, cyclic, reference.session_id, reference.turn_id]);
+    return () => {
+      if (flushTimer.current !== null) {
+        window.clearTimeout(flushTimer.current);
+        flushTimer.current = null;
+      }
+      pending.current = [];
+      readyRef.current = false;
+      stream.close();
+    };
+  }, [expanded, cyclic, reference.session_id, reference.turn_id, flushPending]);
   const handleReply = useCallback<ReplyControl>(async (id, reply, session = reference.session_id) => {
     if (!onReply) return;
     if (!expandedRef.current || !readyRef.current || ownerRef.current.session_id !== reference.session_id ||

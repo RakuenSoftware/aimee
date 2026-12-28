@@ -100,19 +100,31 @@ export default function DeployPanel() {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
+  const schedulePoll = useCallback((fn: () => void, ms: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      fn();
+    }, ms);
+  }, []);
+
   const loadStatus = useCallback(async (): Promise<DeployStatus | null> => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const r = await api('/api/deploy/status', { method: 'GET' });
-      if (!mountedRef.current) return null;
+      const r = await api('/api/deploy/status', { method: 'GET', signal: controller.signal });
+      if (!mountedRef.current || controller.signal.aborted) return null;
       if (r.status === 503) {
         const disabled = { enabled: false, running: false, last_exit: null, output: '', ps: '' };
         setStatus(disabled);
         return disabled;
       }
       const d = await r.json();
-      if (!mountedRef.current) return null;
+      if (!mountedRef.current || controller.signal.aborted) return null;
       if (r.ok) {
         const s: DeployStatus = {
           enabled: !!d.enabled,
@@ -125,7 +137,7 @@ export default function DeployPanel() {
         return s;
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && !controller.signal.aborted) {
         setStatus({ enabled: false, running: false, last_exit: null, output: '', ps: '' });
       }
     }
@@ -141,13 +153,13 @@ export default function DeployPanel() {
     const current = await loadStatus();
     if (!mountedRef.current) return;
     if (current?.running) {
-      timer.current = setTimeout(poll, 3000);
+      schedulePoll(poll, 3000);
     } else {
       setApplying(false);
       const services = parsePs(current?.ps ?? '');
-      if (services.some(servicePending)) timer.current = setTimeout(poll, 5000);
+      if (services.some(servicePending)) schedulePoll(poll, 5000);
     }
-  }, [loadStatus]);
+  }, [loadStatus, schedulePoll]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -157,14 +169,18 @@ export default function DeployPanel() {
       setLoading(false);
       if (current?.running || parsePs(current?.ps ?? '').some(servicePending)) {
         setApplying(!!current?.running);
-        timer.current = setTimeout(poll, 3000);
+        schedulePoll(poll, 3000);
       }
     })();
     return () => {
       mountedRef.current = false;
-      if (timer.current) clearTimeout(timer.current);
+      abortRef.current?.abort();
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
     };
-  }, [loadStatus, poll]);
+  }, [loadStatus, poll, schedulePoll]);
 
   async function deploy() {
     if (timer.current) {
@@ -193,7 +209,7 @@ export default function DeployPanel() {
         });
       }
       await loadStatus();
-      if (mountedRef.current) timer.current = setTimeout(poll, 3000);
+      if (mountedRef.current) schedulePoll(poll, 3000);
     } catch {
       if (mountedRef.current) {
         setErr('aimee-server unavailable');

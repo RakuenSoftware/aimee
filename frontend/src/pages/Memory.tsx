@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessions } from '../SessionContext';
-import { apiFetch } from '../api/client';
+import { apiFetch, isAbortError } from '../api/client';
 import { usePendingKeys } from '../hooks/usePendingKeys';
 
 type MemoryId = number | string;
@@ -11,11 +11,12 @@ interface MemoryRow {
   scope_type: string; scope_value: string; updated_at?: string;
 }
 
-async function memoryPost<T>(path: string, body: unknown): Promise<T> {
+async function memoryPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, {
     method: 'POST',
     credentials: 'same-origin',
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   const data = await response.json();
   if (!response.ok || data.status === 'error') throw new Error(data.message || `HTTP ${response.status}`);
@@ -32,18 +33,27 @@ export default function Memory() {
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
   const scope = useMemo(() => ({ store, cwd: store === 'kb' ? active?.projectRoot || undefined : undefined }), [store, active?.projectRoot]);
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
     const version = ++requestVersion.current;
     if (view === 'corrections') return;
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
     try {
-      const result = await memoryPost<{ memories?: MemoryRow[] }>('/v1/memory/review', { ...scope, limit: 64, state: view === 'active' || view === 'retired' ? view : undefined });
-      if (version !== requestVersion.current) return;
+      const result = await memoryPost<{ memories?: MemoryRow[] }>('/v1/memory/review', { ...scope, limit: 64, state: view === 'active' || view === 'retired' ? view : undefined }, controller.signal);
+      if (version !== requestVersion.current || controller.signal.aborted) return;
       setRows(result.memories ?? []);
       setError('');
-    } catch (e) { if (version === requestVersion.current) setError(String(e)); }
+    } catch (e) {
+      if (version === requestVersion.current && !controller.signal.aborted && !isAbortError(e)) setError(String(e));
+    }
   }, [scope, view]);
-  useEffect(() => { void load(); }, [load, reloadTick]);
+  useEffect(() => {
+    void load();
+    return () => { loadAbortRef.current?.abort(); };
+  }, [load, reloadTick]);
 
   const visible = useMemo(
     () => rows.filter((row) => view === 'all' ||

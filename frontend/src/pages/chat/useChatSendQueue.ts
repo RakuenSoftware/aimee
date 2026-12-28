@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, isAbortError } from '../../api/client';
 import { parseJSON } from '../../ir/json';
 import { operatorCancelError } from '../../ir/interruption';
 import type { SessionState } from '../../ir/session';
 import type { Session } from '../../SessionContext';
 import type { ChatComposerHandle } from './ChatComposer';
 import {
-  isAbortError,
   newOriginalInputOperationUUID,
   type QueuedChatSend,
   type SidWork,

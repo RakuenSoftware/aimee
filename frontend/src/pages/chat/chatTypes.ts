@@ -115,10 +115,6 @@ export function saveRulesBannerDismissed(dismissed: boolean, root = ''): void {
   } catch { /* ignore */ }
 }
 
-export function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
-}
-
 /* ---- Markdown renderer ---- */
 
 export interface BootstrapStatus {

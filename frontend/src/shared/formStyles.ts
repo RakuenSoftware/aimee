@@ -7,11 +7,6 @@ export const fieldInput: CSSProperties = {
   fontSize: '13px',
 };
 
-export const fieldInputMono: CSSProperties = {
-  ...fieldInput,
-  fontFamily: 'monospace',
-};
-
 export const fieldInputMonoFull: CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
