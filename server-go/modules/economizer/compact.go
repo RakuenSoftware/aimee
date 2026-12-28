@@ -10,10 +10,8 @@ import (
 //
 // CORRECTION to an earlier note in this file: compact_body does NOT have two
 // live callers. The eager per-result seam (agent_compress_tool_result in
-// src/server/agent_policy.c) is uncalled dead code — see eager.go — so the only
-// live caller is the economizer's lazy lever in context_fold.c. Moving this to
-// Go therefore creates no two-languages problem, provided the dead C seam is
-// deleted rather than left in place.
+// src/server/agent_policy.c) was retired as dead code, so the only live caller
+// is the economizer's lazy lever.
 //
 // Output byte-identity is load-bearing, not cosmetic: these bodies sit inside the
 // folded prefix, and a prefix that differs by one byte is a cold prompt cache. So

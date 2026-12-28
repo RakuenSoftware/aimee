@@ -206,6 +206,13 @@ func (w budgetWriter) Write(p []byte) (int, error) {
 	return w.w.Write(p)
 }
 
+var proxyCopyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 32*1024)
+		return &buf
+	},
+}
+
 func proxyPump(a, b net.Conn) error {
 	deadline := time.Now().Add(ProxyDeadline)
 	_ = a.SetDeadline(deadline)
@@ -213,7 +220,14 @@ func proxyPump(a, b net.Conn) error {
 	var total atomic.Int64
 	errs := make(chan error, 2)
 	copyOne := func(dst, src net.Conn) {
-		_, err := io.Copy(budgetWriter{w: dst, n: &total}, src)
+		bufPtr := proxyCopyBufPool.Get().(*[]byte)
+		_, err := io.CopyBuffer(budgetWriter{w: dst, n: &total}, src, *bufPtr)
+		proxyCopyBufPool.Put(bufPtr)
+		if err != nil && !errors.Is(err, net.ErrClosed) {
+			now := time.Now()
+			_ = a.SetDeadline(now)
+			_ = b.SetDeadline(now)
+		}
 		if tcp, ok := dst.(*net.TCPConn); ok {
 			_ = tcp.CloseWrite()
 		}

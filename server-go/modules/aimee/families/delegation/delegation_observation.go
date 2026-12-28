@@ -7,7 +7,6 @@ import (
 	"fmt"
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -107,19 +106,10 @@ func agentJobCanonicalObservation(ctx context.Context, q store.Queryer, f []stri
 		return store.StatusMissing, nil, nil
 	}
 	selected := bindings[len(bindings)-1]
-	sessions := []string{selected.source.Session, selected.child.Session}
-	sort.Strings(sessions)
-	for _, session := range sessions {
-		var owner string
-		if err = q.QueryRow(ctx, sessionIRLockSQL, session).Scan(&owner); err != nil {
-			if store.IsNoRows(err) {
-				return store.StatusInvalid, nil, nil
-			}
-			return 0, nil, err
-		}
-		if owner != f[1] {
-			return store.StatusInvalid, nil, nil
-		}
+	if status, err := lockSessionOwners(ctx, q, f[1], store.StatusInvalid, selected.source.Session, selected.child.Session); err != nil {
+		return 0, nil, err
+	} else if status != store.StatusOK {
+		return status, nil, nil
 	}
 	// Re-read the binding after taking the same custody locks as append/history.
 	current, err := agentJobBindings(ctx, q, f[0], f[1])

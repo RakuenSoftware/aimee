@@ -225,20 +225,6 @@ func StoreChecksum(statements []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Known answers for StoreChecksum, so either implementation can be checked
-// against the contract without the other one running.
-const (
-	// ["CREATE TABLE t (a int);"]
-	checksumVectorOne = "494759c5f8401e611c3f18d05102716546f00a8272aae8202177f27aac70dcae"
-	// ["A", "B"]
-	checksumVectorTwo = "bfae6e09d952d65a7d2bd060a949612d0c4e2c0168dca56bc7485d5058c0d600"
-	// ["AB"] -- must differ from the two above, which is the point of the
-	// length prefix.
-	checksumVectorJoined = "e68e79de268f9d2a92eb58a97f8deb11cb0040701bc469d9879ca16de8d7f898"
-	// no statements at all
-	checksumVectorEmpty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-)
-
 // --- writing -----------------------------------------------------------------
 
 type frameWriter struct{ buf []byte }

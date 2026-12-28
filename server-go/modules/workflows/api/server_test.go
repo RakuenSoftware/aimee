@@ -354,6 +354,13 @@ func TestBearerAuthentication(t *testing.T) {
 		t.Fatalf("missing bearer status=%d", recorder.Code)
 	}
 	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+	request.Header.Set("Authorization", "secret-token")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("raw token without Bearer prefix status=%d", recorder.Code)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	request.Header.Set("Authorization", "Bearer secret-token")
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)

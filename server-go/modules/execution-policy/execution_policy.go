@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
@@ -74,12 +76,48 @@ func decodeSingle(decoder *json.Decoder, value any) error {
 	return nil
 }
 
+type cachedOperatorPolicy struct {
+	path    string
+	modTime time.Time
+	size    int64
+	policy  *operatorPolicy
+}
+
+var (
+	policyCacheMu sync.RWMutex
+	policyCache   cachedOperatorPolicy
+)
+
 func defaultPolicyLoader() (*operatorPolicy, error) {
 	paths := []string{".aimee-policy.json"}
 	if home := os.Getenv("AIMEE_HOME"); home != "" {
 		paths = append(paths, filepath.Join(home, "policy.json"))
 	}
 	for _, path := range paths {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			absPath = path
+		}
+		modTime := info.ModTime()
+		size := info.Size()
+		policyCacheMu.RLock()
+		if policyCache.policy != nil &&
+			policyCache.path == absPath &&
+			policyCache.size == size &&
+			policyCache.modTime.Equal(modTime) {
+			cached := policyCache.policy
+			policyCacheMu.RUnlock()
+			return cached, nil
+		}
+		policyCacheMu.RUnlock()
+
 		body, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -98,6 +136,14 @@ func defaultPolicyLoader() (*operatorPolicy, error) {
 		if err := decodeSingle(decoder, &policy); err != nil {
 			return nil, err
 		}
+		policyCacheMu.Lock()
+		policyCache = cachedOperatorPolicy{
+			path:    absPath,
+			modTime: modTime,
+			size:    size,
+			policy:  &policy,
+		}
+		policyCacheMu.Unlock()
 		return &policy, nil
 	}
 	return nil, nil

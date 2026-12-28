@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -310,15 +311,7 @@ func forgeAttributionReadAllowed(parts []string) bool {
 }
 
 func validDigest(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	for _, char := range value {
-		if !(char >= '0' && char <= '9' || char >= 'a' && char <= 'f') {
-			return false
-		}
-	}
-	return true
+	return wire.IsLowerHex(value, 64)
 }
 
 // egressBlockedIPv4 are the ranges a module-initiated call must not reach.

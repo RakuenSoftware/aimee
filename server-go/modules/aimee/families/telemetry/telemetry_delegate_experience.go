@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"sort"
 
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
@@ -79,19 +78,10 @@ func loadDelegateExecutionSource(ctx context.Context, q store.Queryer, f []strin
 	}
 	// Lock both actual owners in a stable order. Replay/concurrent publishers
 	// serialize on the source sessions without a second independent authority.
-	sessions := []string{parent.Session, child.Session}
-	sort.Strings(sessions)
-	for _, session := range sessions {
-		var owner string
-		if err = q.QueryRow(ctx, sessionIRLockSQL, session).Scan(&owner); err != nil {
-			if store.IsNoRows(err) {
-				return delegateExecutionSource{}, store.StatusMissing, nil
-			}
-			return delegateExecutionSource{}, store.StatusFailed, err
-		}
-		if owner != f[0] {
-			return delegateExecutionSource{}, store.StatusInvalid, nil
-		}
+	if status, err := lockSessionOwners(ctx, q, f[0], store.StatusMissing, parent.Session, child.Session); err != nil {
+		return delegateExecutionSource{}, store.StatusFailed, err
+	} else if status != store.StatusOK {
+		return delegateExecutionSource{}, status, nil
 	}
 	// Re-read after acquiring custody locks; don't use a pre-lock source snapshot.
 	current, err := loadExperienceEvent(ctx, q, parent)

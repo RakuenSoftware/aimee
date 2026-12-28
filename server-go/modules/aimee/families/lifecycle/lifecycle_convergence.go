@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 // wfeRecordRequestedChanges is op 65: a reviewer asked for changes, and the
@@ -44,13 +45,8 @@ func canonicalBlockerSet(raw string) bool {
 	}
 	previous := ""
 	for _, part := range parts {
-		if len(part) != 64 || (previous != "" && part <= previous) {
+		if !wire.IsLowerHex(part, 64) || (previous != "" && part <= previous) {
 			return false
-		}
-		for _, c := range part {
-			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-				return false
-			}
 		}
 		previous = part
 	}

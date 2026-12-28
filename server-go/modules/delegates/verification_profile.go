@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 type PrivateTestContainerProfile struct {
@@ -19,15 +20,7 @@ type PrivateTestContainerProfile struct {
 }
 
 func immutableContainerID(id string) bool {
-	if len(id) != 64 {
-		return false
-	}
-	for _, c := range id {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
+	return wire.IsLowerHex(id, 64)
 }
 
 // AttestPrivateTestContainer checks the actual immutable worker through its

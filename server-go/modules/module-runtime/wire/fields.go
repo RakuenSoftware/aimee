@@ -37,7 +37,13 @@ func DecodeFixedText(slot []byte, length, maximum uint32) (string, bool) {
 
 // IsLowerHex reports whether value is an exact-length lowercase hex string.
 func IsLowerHex(value string, length int) bool {
-	if len(value) != length {
+	return IsLowerHexRange(value, length, length)
+}
+
+// IsLowerHexRange reports whether value is a lowercase hex string whose byte
+// length lies within [minLen, maxLen].
+func IsLowerHexRange(value string, minLen, maxLen int) bool {
+	if len(value) < minLen || len(value) > maxLen {
 		return false
 	}
 	for i := 0; i < len(value); i++ {

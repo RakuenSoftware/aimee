@@ -47,28 +47,91 @@ import (
 
 var errUsage = errors.New("usage: aimee-module-NAME DAEMON_MODULE_BUS_SOCKET")
 
-func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string) (ring.ModuleProcessConfig, bool) {
-	name := strings.TrimPrefix(filepath.Base(executable), "aimee-module-")
-	config := ring.ModuleProcessConfig{PrincipalClass: 1}
-
-	// Plugin modules are instanced: `aimee-module-mcp-github` hosts exactly one
-	// MCP server under the group "github". They are matched by prefix because
-	// the set is a deployment decision, not a compile-time list -- a fleet may
-	// run ten of them, each its own process and its own failure domain.
-	if instance, isPlugin := strings.CutPrefix(name, "mcp-"); isPlugin {
-		return mcpModuleConfig(ctx, config, moduleBusSocket, name, instance)
+func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.ModuleProcessConfig, bool) {
+	config.ModuleName = name
+	switch name {
+	case "learning":
+		config.PrincipalRef = 8
+		config.Stages = []ring.ModuleStage{{EventKind: learning.EventKind, StageID: learning.StageObserve}, {EventKind: learning.EventExperience, StageID: learning.StageExperience}, {EventKind: learning.EventExecution, StageID: learning.StageExecution}}
+		config.Handler = learning.Handle
+	case "routing":
+		config.PrincipalRef = 9
+		config.Stages = []ring.ModuleStage{{EventKind: routing.EventKind, StageID: routing.StageSelect}, {EventKind: routing.EventPlan, StageID: routing.StagePlan}}
+		config.Handler = routing.Handle
+	case "tools":
+		config.PrincipalRef = 11
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}}
+		config.Handler = moduletools.Handle
+	case "workspace":
+		config.PrincipalRef = 12
+		config.Stages = []ring.ModuleStage{
+			{EventKind: workspace.EventKind, StageID: workspace.StageAccess},
+			{EventKind: workspace.EventRunner, StageID: workspace.StageRunner},
+			{EventKind: workspace.EventRunnerIO, StageID: workspace.StageRunnerIO},
+		}
+		config.Handler = workspace.Handle
+	case "egress":
+		config.PrincipalRef = egress.PrincipalRef
+		config.Stages = []ring.ModuleStage{
+			{EventKind: egress.EventAuthorize, StageID: egress.StageAuthorize},
+			{EventKind: egress.EventHTTP, StageID: egress.StageHTTP},
+			{EventKind: egress.EventSSEOpen, StageID: egress.StageSSEOpen},
+			{EventKind: egress.EventSSESend, StageID: egress.StageSSESend},
+			{EventKind: egress.EventSSERecv, StageID: egress.StageSSERecv},
+			{EventKind: egress.EventSSEClose, StageID: egress.StageSSEClose},
+			{EventKind: egress.EventCredentialKey, StageID: egress.StageCredentialKey},
+		}
+		config.Handler = egress.NewHandler()
+	case "skills":
+		config.PrincipalRef = 14
+		config.Stages = []ring.ModuleStage{
+			{EventKind: skills.EventKind, StageID: skills.StageContext},
+			{EventKind: skills.EventTrigger, StageID: skills.StageTrigger},
+		}
+		config.Handler = skills.Handle
+	case "response-composition":
+		config.PrincipalRef = 15
+		config.Stages = []ring.ModuleStage{{EventKind: responsecomposition.EventKind, StageID: responsecomposition.StageCompose}}
+		config.Handler = responsecomposition.Handle
+	case "execution-policy":
+		config.PrincipalRef = 17
+		config.Stages = []ring.ModuleStage{{EventKind: executionpolicy.EventTool, StageID: executionpolicy.StageTool}}
+		config.Handler = executionpolicy.Handle
+	case "governance":
+		config.PrincipalRef = 19
+		config.Stages = []ring.ModuleStage{{EventKind: governance.EventEvaluate, StageID: governance.StageEvaluate}}
+		config.Handler = governance.Handle
+	case "kb-synthesis":
+		config.PrincipalRef = 22
+		config.Stages = []ring.ModuleStage{{EventKind: kbsynthesis.EventGrounding, StageID: kbsynthesis.StageGrounding}}
+		config.Handler = kbsynthesis.Handle
+	case "runtime-web":
+		config.PrincipalRef = 23
+		config.Stages = []ring.ModuleStage{{EventKind: runtimeweb.EventClassify, StageID: runtimeweb.StageClassify}}
+		config.Handler = runtimeweb.Handle
+	case "control-web":
+		config.PrincipalRef = 24
+		config.Stages = []ring.ModuleStage{{EventKind: controlweb.EventAuthorize, StageID: controlweb.StageAuthorize}}
+		config.Handler = controlweb.Handle
+	case "benchmarks":
+		config.PrincipalRef = 25
+		config.Stages = []ring.ModuleStage{
+			{EventKind: benchmarks.EventRun, StageID: benchmarks.StageRun},
+			{EventKind: benchmarks.EventLatency, StageID: benchmarks.StageLatency},
+		}
+		config.Handler = benchmarks.Handle
+	default:
+		return ring.ModuleProcessConfig{}, false
 	}
+	return config, true
+}
 
+func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, config ring.ModuleProcessConfig) (ring.ModuleProcessConfig, bool) {
 	switch name {
 	case "memory":
 		config.ModuleName = name
 		config.PrincipalRef = 7
 		return config, false
-	case "learning":
-		config.ModuleName = name
-		config.PrincipalRef = 8
-		config.Stages = []ring.ModuleStage{{EventKind: learning.EventKind, StageID: learning.StageObserve}, {EventKind: learning.EventExperience, StageID: learning.StageExperience}, {EventKind: learning.EventExecution, StageID: learning.StageExecution}}
-		config.Handler = learning.Handle
 	case "providers":
 		config.ModuleName = name
 		config.PrincipalRef = providers.PrincipalRef
@@ -79,12 +142,6 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 			return config, false
 		}
 		config.Handler = handler
-
-	case "routing":
-		config.ModuleName = name
-		config.PrincipalRef = 9
-		config.Stages = []ring.ModuleStage{{EventKind: routing.EventKind, StageID: routing.StageSelect}, {EventKind: routing.EventPlan, StageID: routing.StagePlan}}
-		config.Handler = routing.Handle
 	case "delegates":
 		config.ModuleName = name
 		config.PrincipalRef = 10
@@ -119,21 +176,6 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 		} else {
 			config.Handler = hostHandler
 		}
-
-	case "tools":
-		config.ModuleName = name
-		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}}
-		config.Handler = moduletools.Handle
-	case "workspace":
-		config.ModuleName = name
-		config.PrincipalRef = 12
-		config.Stages = []ring.ModuleStage{
-			{EventKind: workspace.EventKind, StageID: workspace.StageAccess},
-			{EventKind: workspace.EventRunner, StageID: workspace.StageRunner},
-			{EventKind: workspace.EventRunnerIO, StageID: workspace.StageRunnerIO},
-		}
-		config.Handler = workspace.Handle
 	case "git":
 		config.ModuleName = name
 		config.PrincipalRef = 13
@@ -146,42 +188,6 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 			{EventKind: modulegit.EventVerifyRun, StageID: modulegit.StageVerifyRun},
 		}
 		config.Handler = modulegit.NewHandler(moduleEgress(ctx, moduleBusSocket, egress.GitClientRef))
-	case "egress":
-		config.ModuleName = name
-		config.PrincipalRef = egress.PrincipalRef
-		config.Stages = []ring.ModuleStage{
-			{EventKind: egress.EventAuthorize, StageID: egress.StageAuthorize},
-			{EventKind: egress.EventHTTP, StageID: egress.StageHTTP},
-			{EventKind: egress.EventSSEOpen, StageID: egress.StageSSEOpen},
-			{EventKind: egress.EventSSESend, StageID: egress.StageSSESend},
-			{EventKind: egress.EventSSERecv, StageID: egress.StageSSERecv},
-			{EventKind: egress.EventSSEClose, StageID: egress.StageSSEClose},
-			{EventKind: egress.EventCredentialKey, StageID: egress.StageCredentialKey},
-		}
-		config.Handler = egress.NewHandler()
-	case "skills":
-		config.ModuleName = name
-		config.PrincipalRef = 14
-		config.Stages = []ring.ModuleStage{
-			{EventKind: skills.EventKind, StageID: skills.StageContext},
-			{EventKind: skills.EventTrigger, StageID: skills.StageTrigger},
-		}
-		config.Handler = skills.Handle
-	case "response-composition":
-		config.ModuleName = name
-		config.PrincipalRef = 15
-		config.Stages = []ring.ModuleStage{{EventKind: responsecomposition.EventKind, StageID: responsecomposition.StageCompose}}
-		config.Handler = responsecomposition.Handle
-	case "execution-policy":
-		config.ModuleName = name
-		config.PrincipalRef = 17
-		config.Stages = []ring.ModuleStage{{EventKind: executionpolicy.EventTool, StageID: executionpolicy.StageTool}}
-		config.Handler = executionpolicy.Handle
-	case "governance":
-		config.ModuleName = name
-		config.PrincipalRef = 19
-		config.Stages = []ring.ModuleStage{{EventKind: governance.EventEvaluate, StageID: governance.StageEvaluate}}
-		config.Handler = governance.Handle
 	case "roundtable":
 		config.ModuleName = name
 		config.PrincipalRef = 21
@@ -206,21 +212,6 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 				ring.ModuleStage{EventKind: roundtable.EventReview, StageID: roundtable.StageReview})
 			config.Handler = roundtable.NewHandler(reviewer)
 		}
-	case "kb-synthesis":
-		config.ModuleName = name
-		config.PrincipalRef = 22
-		config.Stages = []ring.ModuleStage{{EventKind: kbsynthesis.EventGrounding, StageID: kbsynthesis.StageGrounding}}
-		config.Handler = kbsynthesis.Handle
-	case "runtime-web":
-		config.ModuleName = name
-		config.PrincipalRef = 23
-		config.Stages = []ring.ModuleStage{{EventKind: runtimeweb.EventClassify, StageID: runtimeweb.StageClassify}}
-		config.Handler = runtimeweb.Handle
-	case "control-web":
-		config.ModuleName = name
-		config.PrincipalRef = 24
-		config.Stages = []ring.ModuleStage{{EventKind: controlweb.EventAuthorize, StageID: controlweb.StageAuthorize}}
-		config.Handler = controlweb.Handle
 	case "sandbox":
 		config.ModuleName = name
 		config.PrincipalRef = 26
@@ -326,18 +317,27 @@ func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string
 		config.Stages = module.Stages()
 		config.Handler = module.Handle
 		config.Started = func(publisher ring.Publisher) { announcer.Start(ctx, publisher) }
-	case "benchmarks":
-		config.ModuleName = name
-		config.PrincipalRef = 25
-		config.Stages = []ring.ModuleStage{
-			{EventKind: benchmarks.EventRun, StageID: benchmarks.StageRun},
-			{EventKind: benchmarks.EventLatency, StageID: benchmarks.StageLatency},
-		}
-		config.Handler = benchmarks.Handle
 	default:
 		return ring.ModuleProcessConfig{}, false
 	}
 	return config, true
+}
+
+func moduleConfigRuntime(ctx context.Context, executable, moduleBusSocket string) (ring.ModuleProcessConfig, bool) {
+	name := strings.TrimPrefix(filepath.Base(executable), "aimee-module-")
+	config := ring.ModuleProcessConfig{PrincipalClass: 1}
+
+	// Plugin modules are instanced: `aimee-module-mcp-github` hosts exactly one
+	// MCP server under the group "github". They are matched by prefix because
+	// the set is a deployment decision, not a compile-time list -- a fleet may
+	// run ten of them, each its own process and its own failure domain.
+	if instance, isPlugin := strings.CutPrefix(name, "mcp-"); isPlugin {
+		return mcpModuleConfig(ctx, config, moduleBusSocket, name, instance)
+	}
+	if cfg, ok := staticModuleConfig(name, config); ok {
+		return cfg, true
+	}
+	return statefulModuleConfig(ctx, name, moduleBusSocket, config)
 }
 
 func run(ctx context.Context, args []string) error {

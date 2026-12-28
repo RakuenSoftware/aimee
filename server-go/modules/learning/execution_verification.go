@@ -11,6 +11,7 @@ import (
 	"time"
 
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -55,19 +56,12 @@ func handleExecutionTestGrade(args []byte, caller ring.CommandContext) ([]byte, 
 }
 
 func lowercaseHex(value string, lengths ...int) bool {
-	allowed := false
 	for _, length := range lengths {
-		allowed = allowed || len(value) == length
-	}
-	if !allowed {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
+		if wire.IsLowerHex(value, length) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func executionTestGrade(record ExecutionRecord, proof ExecutionTestProof, caller ring.CommandContext) (ExecutionTestGrade, bool) {
