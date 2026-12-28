@@ -275,6 +275,48 @@ int server_chat_stream_emit_terminal(server_chat_stream_t *stream, const aimee_r
    if (!stream || !stream->emit || !response)
       return -1;
    chat_stream_ensure_role(stream);
+   /* If no tool calls were streamed incrementally (e.g. gemini_headless text
+    * streams or a post-stream completion-gate tool call), emit every tool_use
+    * block on the canonical response before the terminal finish_reason frame. */
+   if (stream->next_tool_idx == 0)
+   {
+      for (int i = 0; i < response->n_content; i++)
+      {
+         const aimee_block_t *block = &response->content[i];
+         if (block->type != AIMEE_BLK_TOOL_USE)
+            continue;
+         if (stream->suppress_tool && block->tool_name && stream->suppress_tool(block->tool_name))
+            continue;
+         int tidx = stream->next_tool_idx++;
+         char *args = block->tool_input ? cJSON_PrintUnformatted(block->tool_input) : strdup("{}");
+         if (!args)
+            return -1;
+         cJSON *delta_obj = cJSON_CreateObject();
+         cJSON *tcs = delta_obj ? cJSON_AddArrayToObject(delta_obj, "tool_calls") : NULL;
+         cJSON *tc = tcs ? cJSON_CreateObject() : NULL;
+         cJSON *fn = tc ? cJSON_AddObjectToObject(tc, "function") : NULL;
+         if (delta_obj && tcs && tc && fn)
+         {
+            cJSON_AddNumberToObject(tc, "index", tidx);
+            if (block->tool_id)
+               cJSON_AddStringToObject(tc, "id", block->tool_id);
+            cJSON_AddStringToObject(tc, "type", "function");
+            if (block->tool_name)
+               cJSON_AddStringToObject(fn, "name", block->tool_name);
+            cJSON_AddStringToObject(fn, "arguments", args);
+            cJSON_AddItemToArray(tcs, tc);
+            chat_stream_emit_frame(stream, delta_obj, NULL, NULL);
+         }
+         else
+         {
+            cJSON_Delete(tc);
+            cJSON_Delete(delta_obj);
+            free(args);
+            return -1;
+         }
+         free(args);
+      }
+   }
    const char *finish = "stop";
    if (response->stop_reason == AIMEE_STOP_TOOL_USE)
       finish = "tool_calls";
