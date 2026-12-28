@@ -176,37 +176,20 @@ static cJSON *mcph_source_unavailable(struct mcp_call *c)
 static cJSON *mcph_served_memory(struct mcp_call *c, int card)
 {
    int selected = aimee_module_tool_source_mode ? aimee_module_tool_source_mode(c->tool) : 0;
-   /* Family-multiplexed calls (`memory` with `{"command":"serve",...}`) retain
-    * the discriminator key in c->jargs after mcp_family_demux(). Strip it from
-    * a shallow copy so strict owner schemas (#[serde(deny_unknown_fields)])
-    * never reject valid multiplexed memory calls. */
-   cJSON *clean_args = NULL;
-   cJSON *call_args = c->jargs;
-   if (cJSON_IsObject(c->jargs) && cJSON_GetObjectItemCaseSensitive(c->jargs, "command"))
-   {
-      clean_args = cJSON_Duplicate(c->jargs, 1);
-      if (clean_args)
-      {
-         cJSON_DeleteItemFromObjectCaseSensitive(clean_args, "command");
-         call_args = clean_args;
-      }
-   }
    cJSON *reply = NULL;
    if (selected)
    {
       /* The trusted module renderer issues a durable receipt without allocating
        * the ordinary API's unused ephemeral projection/ticket cache entry. */
       if (selected < 0 || !aimee_module_tool_source_render ||
-          aimee_module_tool_source_render(c->tool, call_args, &reply) != 1)
+          aimee_module_tool_source_render(c->tool, c->jargs, &reply) != 1)
       {
-         cJSON_Delete(clean_args);
          cJSON_Delete(reply);
          return mcph_source_unavailable(c);
       }
    }
    else
-      reply = card ? memory_claim_card_command(call_args) : memory_serve_command(call_args);
-   cJSON_Delete(clean_args);
+      reply = card ? memory_claim_card_command(c->jargs) : memory_serve_command(c->jargs);
    const cJSON *output = cJSON_GetObjectItemCaseSensitive(reply, "native_tool_output");
    const cJSON *source = cJSON_GetObjectItemCaseSensitive(reply, "native_tool_source");
    if (selected || output || source)

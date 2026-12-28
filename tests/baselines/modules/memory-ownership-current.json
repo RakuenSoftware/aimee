@@ -1965,11 +1965,24 @@
       ]
     },
     "src/server/server_mcp.c": {
-      "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
-      "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval. 2026-12-07: dispatch_git_tool refuses a git tool argument the tool does not take (mcp_git_refuse_unknown_args) before any state change; a dropped --dry-run had pushed for real. Memory handlers, symbols and ownership are unchanged.",
+      "boundary_change": "2026-12-28: strip the MCP family multiplex discriminator ('command') after mcp_family_demux expands the 'memory' family so aims-memory's strict deny_unknown_fields schema accepts family-dispatched serve/card calls.",
+      "boundary_review": "2026-12-28: reviewed the exact 2-line transport-only argument strip in server_mcp.c; memory symbols, scope context, eligibility, and host transport ownership are unchanged. This is source-boundary analysis, not independent release approval.",
       "disposition": "host-transport",
-      "sha256": "fe926d7e9c4547a6d1b5bb9e4ff65ec02f3eed9b45def5d3d295cf3c6fe3425d",
+      "sha256": "3d540e424dec80c49a7ba16c6e2f2d443219bc131a20fdf9955ab7ee7503c548",
       "source_revisions": [
+        {
+          "boundary_change": "2026-12-04: job_start records the launching request's attested owner for the new coord job (server_coord_owner_save) and cancels the job when that fails.",
+          "boundary_review": "2026-12-04: reviewed the job_start diff; it adds no memory call, and memory symbols, scope context and host transport in this file are unchanged. This is source-boundary analysis, not independent release approval. 2026-12-07: dispatch_git_tool refuses a git tool argument the tool does not take (mcp_git_refuse_unknown_args) before any state change; a dropped --dry-run had pushed for real. Memory handlers, symbols and ownership are unchanged.",
+          "disposition": "host-transport",
+          "sha256": "fe926d7e9c4547a6d1b5bb9e4ff65ec02f3eed9b45def5d3d295cf3c6fe3425d",
+          "symbols": [
+            "kb_client_memory_audit_note",
+            "kb_client_memory_scope_context_apply",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_set",
+            "server_module_memory_data"
+          ]
+        },
         {
           "boundary_change": "2026-11-13: mechanical clang-format 19 formatting of the Server typed-fact row merge.",
           "boundary_review": "2026-11-13: reviewed the formatting-only diff; memory policy, source selection and host transport remain unchanged. This is source-boundary analysis, not independent release approval.",
@@ -2082,12 +2095,25 @@
       ]
     },
     "src/server/server_memory.c": {
-      "boundary_change": "2026-11-13: memory_user_typed_command forwards user-facts, user-search-graph and user-entity-edges through the existing user_memory_owner_command transport with the same verified account context, and accepts their ok replies like user-search. It adds no memory policy; the memory module answers from the account's own typed facts.",
-      "boundary_review": "fix(memory): default raw turn-to-episode ingestion off so raw transcripts are not dumped into user episode memory (turns are mined at ingest by memory-processing-operator); no C memory engine or fallback store is introduced.",
+      "boundary_change": "2026-12-28: memory_served_command strips a stray MCP family discriminator ('command') on a duplicated request object before forwarding to aims-memory so deny_unknown_fields does not reject served memory requests.",
+      "boundary_review": "2026-12-28: reviewed the transport-only request sanitization in memory_served_command; no C memory policy, eligibility, or fallback store is introduced and all memory ownership symbols are unchanged. This is source-boundary analysis, not independent release approval.",
       "disposition": "host-transport",
-      "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
-      "sha256": "2286fbcf8ff538379a088a4258e0ac46c3eb30d0825f10eff1c34627f5afb279",
+      "sha256": "1e1a936bc9f7a0e2af5f2349f80c232b2e7a461f568870ec06f8e3903196a82e",
       "source_revisions": [
+        {
+          "boundary_change": "2026-11-13: memory_user_typed_command forwards user-facts, user-search-graph and user-entity-edges through the existing user_memory_owner_command transport with the same verified account context, and accepts their ok replies like user-search. It adds no memory policy; the memory module answers from the account's own typed facts.",
+          "boundary_review": "fix(memory): default raw turn-to-episode ingestion off so raw transcripts are not dumped into user episode memory (turns are mined at ingest by memory-processing-operator); no C memory engine or fallback store is introduced.",
+          "disposition": "host-transport",
+          "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
+          "sha256": "2286fbcf8ff538379a088a4258e0ac46c3eb30d0825f10eff1c34627f5afb279",
+          "symbols": [
+            "aimee_memory_opaque_fields_contract_v1",
+            "aimee_memory_protected_intake_web_contract_v1",
+            "kb_client_memory_scope_context_apply",
+            "kb_client_memory_scope_context_clear",
+            "kb_client_memory_scope_context_set"
+          ]
+        },
         {
           "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
           "disposition": "host-transport",

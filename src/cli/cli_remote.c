@@ -23,6 +23,7 @@
 #endif
 #ifdef _WIN32
 #include <direct.h>
+#include <process.h>
 #define AIMEE_MKDIR(p) _mkdir(p)
 /* _putenv_s(k, "") removes the variable on MSVC. */
 #define AIMEE_UNSETENV(k)  _putenv_s((k), "")
