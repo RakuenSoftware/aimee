@@ -109,6 +109,13 @@ def build_files_match(candidate_commit: str) -> bool:
     if (ROOT / "src/modules/css").exists():
         return False
     candidate[0] = candidate[0].replace(" -Imodules/css", "")
+    # Retired empty/non-existent legacy include directories (src/modules/skill,
+    # src/modules/agent_eval). The LSP probe includes nothing from them.
+    # Remove only those obsolete flags while both directories are truly absent.
+    if (ROOT / "src/modules/skill").exists() or (ROOT / "src/modules/agent_eval").exists():
+        return False
+    candidate[0] = candidate[0].replace(" -Imodules/skill ", " ").replace(
+        " -Imodules/agent_eval ", " ")
     # Flat src/kb_*.h headers moved into src/kb/headers; the LSP probe includes
     # nothing from it. Model that exact include flag while src/kb/headers exists.
     if (ROOT / "src/kb/headers").exists():
