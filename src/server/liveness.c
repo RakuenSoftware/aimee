@@ -248,6 +248,86 @@ static int line_has_future_tool_intent(const char *start, const char *end)
    return line_starts_with_any(start, end, intents);
 }
 
+static int line_has_action_verb(const char *start, const char *end)
+{
+   static const char *const verbs[] = {"inspect",  "read",    "check",     "explore",     "run",
+                                       "search",   "edit",    "update",    "fix",         "test",
+                                       "verify",   "build",   "write",     "create",      "modify",
+                                       "refactor", "debug",   "implement", "investigate", "apply",
+                                       "patch",    "execute", "add",       "remove",      NULL};
+   for (int i = 0; verbs[i]; i++)
+      if (line_contains_ci(start, end, verbs[i]))
+         return 1;
+   return 0;
+}
+
+static int text_declares_blocker(const char *content)
+{
+   size_t len = strlen(content);
+   const char *end = content + len;
+   static const char *const blockers[] = {
+       "blocked by",          "i am blocked",       "i'm blocked",
+       "cannot proceed",      "can't proceed",      "permission denied",
+       "unable to access",    "unable to run",      "not authorized",
+       "missing credentials", "requires human",     "human approval",
+       "needs your input",    "need your decision", NULL};
+   for (int i = 0; blockers[i]; i++)
+      if (line_contains_ci(content, end, blockers[i]))
+         return 1;
+   return 0;
+}
+
+static int line_has_trailing_next_step(const char *start, const char *end)
+{
+   static const char *const prefixes[] = {
+       "i'll now ",     "i will now ",   "next, i'll ",  "next i'll ",  "next, i will ",
+       "next i will ",  "now i'll ",     "now, i'll ",   "now i will ", "now, i will ",
+       "let me now ",   "next, let me ", "next let me ", "now let me ", "i am going to ",
+       "i'm going to ", "first, i'll ",  "first i'll ",  NULL};
+   if (!line_has_action_verb(start, end))
+      return 0;
+   while (start < end && isspace((unsigned char)*start))
+      start++;
+   for (int i = 0; prefixes[i]; i++)
+   {
+      size_t n = strlen(prefixes[i]);
+      if ((size_t)(end - start) >= n)
+      {
+         size_t j = 0;
+         for (; j < n; j++)
+            if (tolower((unsigned char)start[j]) != (unsigned char)prefixes[i][j])
+               break;
+         if (j == n)
+            return 1;
+      }
+   }
+   return 0;
+}
+
+static int line_has_user_punt(const char *start, const char *end)
+{
+   static const char *const punts[] = {"next, you can run",
+                                       "next you can run",
+                                       "you can now run",
+                                       "you should now run",
+                                       "you will need to finish",
+                                       "you'll need to finish",
+                                       "you will need to implement",
+                                       "you'll need to implement",
+                                       "you will need to update",
+                                       "you'll need to update",
+                                       "remaining steps to complete",
+                                       "left as an exercise",
+                                       "to finish this, you",
+                                       "to complete this, you",
+                                       "please run the tests to verify",
+                                       NULL};
+   for (int i = 0; punts[i]; i++)
+      if (line_contains_ci(start, end, punts[i]))
+         return 1;
+   return 0;
+}
+
 static int line_looks_like_shell_command(const char *start, const char *end)
 {
    static const char *const commands[] = {
@@ -437,6 +517,55 @@ int liveness_is_unexecuted_tool_plan_response(const char *content)
    }
 
    return future_intent && fenced > 0 && command_lines > 0 && prose_lines <= 2;
+}
+
+int liveness_is_premature_stop_response(const char *content)
+{
+   if (liveness_is_empty_response(content))
+      return 0;
+   if (liveness_is_unexecuted_tool_plan_response(content))
+      return 1;
+   if (text_declares_blocker(content))
+      return 0;
+
+   int in_fence = 0;
+   const char *last_prose_start = NULL;
+   const char *last_prose_end = NULL;
+   const char *line = content;
+   for (const char *p = content;; p++)
+   {
+      if (*p == '\n' || *p == '\0')
+      {
+         const char *start = line;
+         const char *end = p;
+         while (start < end && isspace((unsigned char)*start))
+            start++;
+         while (end > start && isspace((unsigned char)end[-1]))
+            end--;
+
+         if ((end - start) >= 3 && strncmp(start, "```", 3) == 0)
+         {
+            in_fence = !in_fence;
+         }
+         else if (!in_fence && start < end)
+         {
+            if (line_has_user_punt(start, end))
+               return 1;
+            if (prose_line(start, end))
+            {
+               last_prose_start = start;
+               last_prose_end = end;
+            }
+         }
+         line = p + 1;
+      }
+      if (*p == '\0')
+         break;
+   }
+
+   if (last_prose_start && line_has_trailing_next_step(last_prose_start, last_prose_end))
+      return 1;
+   return 0;
 }
 
 void liveness_tool_signature(const char *tool, const char *args, char *out, size_t cap)

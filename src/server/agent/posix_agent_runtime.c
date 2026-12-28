@@ -472,6 +472,7 @@ native_provider_http:
    int final_instruction_added = 0;
    int final_tool_retry_count = 0;
    int degenerate_retry_count = 0;
+   int premature_stop_retry_count = 0;
    int required_evidence_retry_count = 0;
    int required_evidence_responses = 0;
    /* A provider may emit a reasoning-only/empty turn while tools are offered
@@ -1391,6 +1392,28 @@ native_provider_http:
             }
             else
             {
+               if (progress_enabled && !final_text_only_turn && premature_stop_retry_count < 2 &&
+                   (max_t == 0 || turn + 1 < max_t) &&
+                   liveness_is_premature_stop_response(response_text))
+               {
+                  premature_stop_retry_count++;
+                  if (posix_delegate_append_response(messages, &response) == 0)
+                  {
+                     cJSON *nudge = agent_session_control_message(
+                         "Your response announced unexecuted next steps or deferred remaining work "
+                         "instead of finishing it. Call the available tools now to execute the "
+                         "remaining edits and verification before returning a final answer.");
+                     if (nudge)
+                        cJSON_AddItemToArray(messages, nudge);
+                     aimee_log(LOG_INFO, "agent.liveness",
+                               "blocked premature punt response (retry %d/2)",
+                               premature_stop_retry_count);
+                     turn++;
+                     posix_delegate_response_release(&response, response_text, tool_arguments,
+                                                     call_count);
+                     continue;
+                  }
+               }
                if (posix_delegate_append_response(messages, &response) != 0)
                {
                   posix_delegate_response_release(&response, response_text, tool_arguments,

@@ -756,6 +756,18 @@ ENV_DESC = {
     "AIMEE_INGRESS_PROXY_SECRET": ("Server runtime", "First-boot transport for the shared secret authenticating trusted ingress identity headers. It is sealed into Vault and removed from the environment before the long-lived server starts."),
     "AIMEE_PARALLEL_MAX": ("Server runtime", "Maximum parallel agent fan-out."),
     "AIMEE_BACKGROUND_THREADS": ("Server runtime", "Background worker thread count."),
+    "AIMEE_COMPLETION_GATE": (
+        "Server runtime",
+        "Enable the universal canonical-IR completion gate for client tool loops. On by default; set to 0, false, or off to disable.",
+    ),
+    "AIMEE_COMPLETION_JUDGE": (
+        "Server runtime",
+        "Enable the independent server-side completion judge on actionable turns after fast deterministic checks pass. On by default; set to 0, false, or off to disable.",
+    ),
+    "AIMEE_COMPLETION_MAX_CONTINUATIONS": (
+        "Server runtime",
+        "Maximum completion-gate continuation nudges per user turn (default 3, hard cap 6; 0 disables).",
+    ),
     "AIMEE_COMPUTE_THREADS": ("Server runtime", "Compute-pool thread count."),
     "AIMEE_SESSION_THREADS": ("Server runtime", "Per-session worker thread count."),
     "AIMEE_WORKTREE_GC": ("Server runtime", "Enable/disable delegate-worktree garbage collection."),

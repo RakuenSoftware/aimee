@@ -281,7 +281,7 @@ Scalar keys read directly from the config root (not via the CLI allowlist above)
 
 ## Environment variables
 
-The binaries read 271 `AIMEE_*` environment variables (scanned from native accessors in `src/` and `os.Getenv`/`os.LookupEnv` in Go services, excluding test files and fixtures, plus the generic first-boot credential inputs). Depending on the setting, these variables either override config-store values or provide fallbacks when no explicit config value is present. Module-activation variables use fallback semantics; deployment and runtime wiring variables commonly override stored values. A credential may enter through an environment variable only as first-boot transport (for example, a Kubernetes Secret): startup seals it into Vault, scrubs the environment, verifies custody, and fails closed before any long-lived service starts. Credentials are never runtime environment or config-file storage.
+The binaries read 274 `AIMEE_*` environment variables (scanned from native accessors in `src/` and `os.Getenv`/`os.LookupEnv` in Go services, excluding test files and fixtures, plus the generic first-boot credential inputs). Depending on the setting, these variables either override config-store values or provide fallbacks when no explicit config value is present. Module-activation variables use fallback semantics; deployment and runtime wiring variables commonly override stored values. A credential may enter through an environment variable only as first-boot transport (for example, a Kubernetes Secret): startup seals it into Vault, scrubs the environment, verifies custody, and fails closed before any long-lived service starts. Credentials are never runtime environment or config-file storage.
 
 ### Paths & assets
 
@@ -326,6 +326,9 @@ The binaries read 271 `AIMEE_*` environment variables (scanned from native acces
 | Variable | Description |
 |----------|-------------|
 | `AIMEE_BACKGROUND_THREADS` | Background worker thread count. |
+| `AIMEE_COMPLETION_GATE` | Enable the universal canonical-IR completion gate for client tool loops. On by default; set to 0, false, or off to disable. |
+| `AIMEE_COMPLETION_JUDGE` | Enable the independent server-side completion judge on actionable turns after fast deterministic checks pass. On by default; set to 0, false, or off to disable. |
+| `AIMEE_COMPLETION_MAX_CONTINUATIONS` | Maximum completion-gate continuation nudges per user turn (default 3, hard cap 6; 0 disables). |
 | `AIMEE_COMPUTE_THREADS` | Compute-pool thread count. |
 | `AIMEE_CONTROL_WEB_ENABLED` | Enable the separately authenticated control-web administration service. |
 | `AIMEE_DEPLOY_COMPOSE_FILE` | Path to the managed compose file the server-orchestrated deploy runs (default /opt/aimee/deploy/aimee-managed.compose.yaml). |

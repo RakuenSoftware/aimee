@@ -5,6 +5,9 @@
 #include "aimee.h"
 #include "providers_client.h"
 #include "server.h"
+#include "server_compute_impl.h"
+#include "gw_stage_completion.h"
+#include "dstr.h"
 #include "commands.h"
 #include "agent.h"
 #include "agent_adapter.h"
@@ -557,4 +560,125 @@ int handle_agent_cli_oauth_poll(server_ctx_t *ctx, server_conn_t *conn, cJSON *r
    if (state == CLI_OAUTH_FAILED && err[0])
       cJSON_AddStringToObject(out, "error", err);
    return server_send_ok(conn, out);
+}
+
+static _Thread_local int g_in_gw_completion_judge = 0;
+
+/* Independent server-side completion judge registered into Aimee's universal
+ * canonical-IR gateway (`gw_stage_completion.c`). Works for every TUI routed
+ * through Aimee's OpenAI/Anthropic ingress with zero TUI plugins or hooks. */
+static int server_gw_completion_judge(const char *user_goal, const char *transcript_summary,
+                                      const char *assistant_response, char *gaps_out,
+                                      size_t gaps_sz, void *ud)
+{
+   (void)ud;
+   if (!user_goal || !user_goal[0] || !assistant_response || !assistant_response[0] ||
+       g_in_gw_completion_judge)
+      return -1;
+
+   agent_config_t acfg;
+   memset(&acfg, 0, sizeof acfg);
+   if (agent_load_config(&acfg) != 0)
+      return -1;
+
+   g_in_gw_completion_judge = 1;
+   dstr_t prompt;
+   dstr_init(&prompt);
+   dstr_appendf(&prompt, "User's original request:\n%.2000s\n\n", user_goal);
+   if (transcript_summary && transcript_summary[0])
+      dstr_appendf(&prompt, "Observed workspace/tool activity in this turn:\n%.2000s\n",
+                   transcript_summary);
+   dstr_appendf(&prompt, "Model's proposed final response:\n%.2500s\n\n", assistant_response);
+   dstr_append_str(
+       &prompt,
+       "Did the model ACTUALLY complete every part of the user's request, or did it "
+       "pseudo-complete and stop early?\n"
+       "Rules:\n"
+       "- Return complete=false ONLY when concrete requested deliverables, edits, or checks were "
+       "skipped, only outlined as a plan, or left unfinished despite having tools.\n"
+       "- Return complete=true if the request is genuinely finished, OR if the model asked a "
+       "necessary clarifying question or reported a genuine external blocker.\n"
+       "Respond with ONLY JSON: {\"complete\": true|false, \"missing\": [\"concrete gap\", ...]}");
+
+   const char *judge_sys =
+       "You are Aimee's independent completion gate at the model gateway. Compare the user's "
+       "request against observed tool activity and the model's proposed final answer. Be strict "
+       "against pseudo-completion and partial stops, and never invent requirements the user did "
+       "not ask for.";
+
+   aimee_request_t judge_req = {0};
+   int prepared = aimee_ir_request_from_text(&judge_req, judge_sys, dstr_cstr(&prompt), 512, 0.0);
+   dstr_free(&prompt);
+   if (prepared != 0)
+   {
+      g_in_gw_completion_judge = 0;
+      return -1;
+   }
+
+   agent_result_t jres = {0};
+   int grc = agent_generate(&acfg, NULL, &judge_req, &jres);
+   aimee_request_free(&judge_req);
+   g_in_gw_completion_judge = 0;
+
+   char *jtext = !grc && !aimee_ir_response_complete_text_valid(&jres.canonical_response)
+                     ? agent_result_take_text(&jres)
+                     : NULL;
+   agent_result_clear_response(&jres);
+   if (!jtext || !jtext[0])
+   {
+      free(jtext);
+      return -1;
+   }
+
+   int verdict = -1;
+   const char *brace = strchr(jtext, '{');
+   cJSON *parsed = brace ? cJSON_Parse(brace) : NULL;
+   if (cJSON_IsObject(parsed))
+   {
+      cJSON *comp = cJSON_GetObjectItemCaseSensitive(parsed, "complete");
+      if (!cJSON_IsBool(comp))
+         comp = cJSON_GetObjectItemCaseSensitive(parsed, "pass");
+      if (cJSON_IsBool(comp))
+      {
+         if (cJSON_IsTrue(comp))
+            verdict = 0;
+         else
+         {
+            verdict = 1;
+            if (gaps_out && gaps_sz > 0)
+            {
+               gaps_out[0] = '\0';
+               cJSON *arr = cJSON_GetObjectItemCaseSensitive(parsed, "missing");
+               if (!cJSON_IsArray(arr))
+                  arr = cJSON_GetObjectItemCaseSensitive(parsed, "gaps");
+               if (cJSON_IsArray(arr))
+               {
+                  dstr_t g;
+                  dstr_init(&g);
+                  const cJSON *it = NULL;
+                  int first = 1;
+                  cJSON_ArrayForEach(it, arr)
+                  {
+                     if (!cJSON_IsString(it) || !it->valuestring[0])
+                        continue;
+                     if (!first)
+                        dstr_append_str(&g, "; ");
+                     dstr_append_str(&g, it->valuestring);
+                     first = 0;
+                  }
+                  snprintf(gaps_out, gaps_sz, "%s", dstr_cstr(&g));
+                  dstr_free(&g);
+               }
+            }
+         }
+      }
+   }
+   cJSON_Delete(parsed);
+   free(jtext);
+   return verdict;
+}
+
+void server_install_gw_completion_judge(void)
+{
+   gw_completion_set_judge(server_gw_completion_judge, NULL);
 }
