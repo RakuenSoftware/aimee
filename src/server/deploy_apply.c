@@ -437,7 +437,7 @@ static char **build_deploy_envp(char *err, size_t err_cap, int *managed_llm_out,
          return NULL;
       }
       snprintf(envp[n++], len + 1, "SYNTHESIS_API_KEY=%s", llm_token);
-      memset(llm_token, 0, sizeof(llm_token));
+      aimee_secure_zero(llm_token, sizeof(llm_token));
       envp[n] = strdup("SYNTHESIS_AUTH_REQUIRED=1");
       if (!envp[n])
       {

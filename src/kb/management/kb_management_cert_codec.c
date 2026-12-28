@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../kb_management_cert_codec.h"
+#include "lib/hex_codec.h"
 
 #include <limits.h>
 #include <string.h>
@@ -103,12 +104,7 @@ static int exact_magic(reader_t *r, const uint8_t *magic, size_t n)
 
 static int exact_hex(const char *s, size_t n)
 {
-   if (!s || strnlen(s, n + 1) != n)
-      return 0;
-   for (size_t i = 0; i < n; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, n);
 }
 
 static int copy_fixed(reader_t *, char *, size_t);

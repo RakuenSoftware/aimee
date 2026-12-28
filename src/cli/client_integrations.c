@@ -240,6 +240,16 @@ static int write_text_file(const char *path, const char *content, mode_t mode)
    return 0;
 }
 
+static int write_json_file(const char *path, const cJSON *root, mode_t mode)
+{
+   char *json = root ? cJSON_Print(root) : NULL;
+   if (!json)
+      return -1;
+   int rc = write_text_file(path, json, mode);
+   free(json);
+   return rc;
+}
+
 /* Codex discovers .mcp.json and SKILL.md by convention even when the plugin
  * manifest does not reference them. A transport switch therefore has to remove
  * Aimee's generated file, not merely narrow plugin.json, or the previous surface
@@ -1307,12 +1317,7 @@ static void ensure_claude_code_mcp_entry(const char *config_path, const char *ai
    cJSON_AddStringToObject(aimee_server, "type", "stdio");
    cJSON_AddItemToObject(servers, "aimee", aimee_server);
 
-   char *json = cJSON_Print(root);
-   if (json)
-   {
-      write_text_file(config_path, json, 0600);
-      free(json);
-   }
+   (void)write_json_file(config_path, root, 0600);
    cJSON_Delete(root);
 }
 
@@ -1325,6 +1330,8 @@ static void ensure_claude_code_mcp(const char *config_path, const char *tool_all
    ensure_claude_code_mcp_entry(config_path, aimee_bin, tool_allowlist);
 }
 
+/* Remove Aimee's `mcpServers.aimee` registration from a JSON config file,
+ * pruning an empty `mcpServers` object while preserving unrelated keys. */
 static void remove_claude_code_mcp(const char *config_path)
 {
    cJSON *root = read_json_file(config_path);
@@ -1334,47 +1341,12 @@ static void remove_claude_code_mcp(const char *config_path)
       return;
    }
    cJSON *servers = cJSON_GetObjectItemCaseSensitive(root, "mcpServers");
-   if (!cJSON_IsObject(servers) || !cJSON_GetObjectItemCaseSensitive(servers, "aimee"))
+   if (cJSON_IsObject(servers) && cJSON_GetObjectItemCaseSensitive(servers, "aimee"))
    {
-      cJSON_Delete(root);
-      return;
-   }
-   cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
-   if (cJSON_GetArraySize(servers) == 0)
-      cJSON_DeleteItemFromObjectCaseSensitive(root, "mcpServers");
-   char *json = cJSON_Print(root);
-   if (json)
-   {
-      write_text_file(config_path, json, 0600);
-      free(json);
-   }
-   cJSON_Delete(root);
-}
-
-/* Remove only Aimee's obsolete settings.json registration after migrating it
- * to ~/.claude.json.  Preserve unrelated keys and any other legacy entries. */
-static void remove_legacy_claude_settings_mcp(const char *settings_path)
-{
-   cJSON *root = read_json_file(settings_path);
-   if (!cJSON_IsObject(root))
-   {
-      cJSON_Delete(root);
-      return;
-   }
-   cJSON *servers = cJSON_GetObjectItemCaseSensitive(root, "mcpServers");
-   if (!cJSON_IsObject(servers) || !cJSON_GetObjectItemCaseSensitive(servers, "aimee"))
-   {
-      cJSON_Delete(root);
-      return;
-   }
-   cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
-   if (cJSON_GetArraySize(servers) == 0)
-      cJSON_DeleteItemFromObjectCaseSensitive(root, "mcpServers");
-   char *json = cJSON_Print(root);
-   if (json)
-   {
-      write_text_file(settings_path, json, 0600);
-      free(json);
+      cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
+      if (cJSON_GetArraySize(servers) == 0)
+         cJSON_DeleteItemFromObjectCaseSensitive(root, "mcpServers");
+      (void)write_json_file(config_path, root, 0600);
    }
    cJSON_Delete(root);
 }
@@ -1722,14 +1694,7 @@ static void ensure_claude_code_hooks(const char *settings_path)
    ensure_subagent_ban(root, hooks, &dirty);
 
    if (dirty)
-   {
-      char *json = cJSON_Print(root);
-      if (json)
-      {
-         write_text_file(settings_path, json, 0600);
-         free(json);
-      }
-   }
+      (void)write_json_file(settings_path, root, 0600);
    cJSON_Delete(root);
 }
 
@@ -1907,14 +1872,7 @@ void ensure_claude_code_trust(const char *dir)
    }
 
    if (dirty)
-   {
-      char *json = cJSON_Print(root);
-      if (json)
-      {
-         write_text_file(claude_json, json, 0600);
-         free(json);
-      }
-   }
+      (void)write_json_file(claude_json, root, 0600);
    cJSON_Delete(root);
 }
 
@@ -1943,7 +1901,7 @@ static void ensure_claude_code_integration(const char *home)
    else
       remove_claude_code_mcp(user_config_path);
    client_tool_surface_requirements_dispose(&requirements);
-   remove_legacy_claude_settings_mcp(settings_path);
+   remove_claude_code_mcp(settings_path);
    ensure_claude_code_hooks(settings_path);
 }
 
@@ -1984,7 +1942,7 @@ static void retire_client_markdown(const char *home)
              "helping you understand the impact before editing.\n");
 }
 
-static void ensure_gemini_integration(const char *home)
+static void ensure_mcp_servers_aimee_entry(const char *home, const char *rel_path)
 {
    const char *aimee_bin = resolved_aimee_bin_path();
    struct stat st;
@@ -1992,13 +1950,12 @@ static void ensure_gemini_integration(const char *home)
       return;
 
    char path[MAX_PATH_LEN];
-   snprintf(path, sizeof(path), "%s/.gemini/settings.json", home);
+   snprintf(path, sizeof(path), "%s/%s", home, rel_path);
 
    cJSON *root = read_json_file(path);
    if (!cJSON_IsObject(root))
    {
-      if (root)
-         cJSON_Delete(root);
+      cJSON_Delete(root);
       root = cJSON_CreateObject();
    }
 
@@ -2009,63 +1966,20 @@ static void ensure_gemini_integration(const char *home)
          cJSON_DeleteItemFromObjectCaseSensitive(root, "mcpServers");
       servers = cJSON_AddObjectToObject(root, "mcpServers");
    }
-
-   cJSON *aimee = cJSON_GetObjectItemCaseSensitive(servers, "aimee");
-   if (aimee)
-      cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
-
-   cJSON *aimee_server = create_aimee_mcp_server(aimee_bin);
-   cJSON_AddItemToObject(servers, "aimee", aimee_server);
-
-   char *json = cJSON_Print(root);
-   if (json)
-   {
-      write_text_file(path, json, 0600);
-      free(json);
-   }
+   cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
+   cJSON_AddItemToObject(servers, "aimee", create_aimee_mcp_server(aimee_bin));
+   (void)write_json_file(path, root, 0600);
    cJSON_Delete(root);
+}
+
+static void ensure_gemini_integration(const char *home)
+{
+   ensure_mcp_servers_aimee_entry(home, ".gemini/settings.json");
 }
 
 static void ensure_copilot_integration(const char *home)
 {
-   const char *aimee_bin = resolved_aimee_bin_path();
-   struct stat st;
-   if (stat(aimee_bin, &st) != 0)
-      return;
-
-   char path[MAX_PATH_LEN];
-   snprintf(path, sizeof(path), "%s/.copilot/mcp-config.json", home);
-
-   cJSON *root = read_json_file(path);
-   if (!cJSON_IsObject(root))
-   {
-      if (root)
-         cJSON_Delete(root);
-      root = cJSON_CreateObject();
-   }
-
-   cJSON *servers = cJSON_GetObjectItemCaseSensitive(root, "mcpServers");
-   if (!cJSON_IsObject(servers))
-   {
-      if (servers)
-         cJSON_DeleteItemFromObjectCaseSensitive(root, "mcpServers");
-      servers = cJSON_AddObjectToObject(root, "mcpServers");
-   }
-
-   cJSON *aimee = cJSON_GetObjectItemCaseSensitive(servers, "aimee");
-   if (aimee)
-      cJSON_DeleteItemFromObjectCaseSensitive(servers, "aimee");
-
-   cJSON *aimee_server = create_aimee_mcp_server(aimee_bin);
-   cJSON_AddItemToObject(servers, "aimee", aimee_server);
-
-   char *json = cJSON_Print(root);
-   if (json)
-   {
-      write_text_file(path, json, 0600);
-      free(json);
-   }
-   cJSON_Delete(root);
+   ensure_mcp_servers_aimee_entry(home, ".copilot/mcp-config.json");
 }
 
 static char *integration_json_string(const char *value)

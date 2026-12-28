@@ -562,11 +562,11 @@ char *persona_identity_prose(const persona_t *p, const char *cwd)
                                   config_prompt_manager_review_enabled());
          if (block)
          {
-            size_t need = strlen(out) + strlen(block) + 1;
-            char *joined = realloc(out, need);
+            size_t olen = strlen(out), blen = strlen(block);
+            char *joined = realloc(out, olen + blen + 1);
             if (joined)
             {
-               strcat(joined, block);
+               memcpy(joined + olen, block, blen + 1);
                out = joined;
             }
             free(block);

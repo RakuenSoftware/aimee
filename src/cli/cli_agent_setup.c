@@ -10,6 +10,7 @@
 #include "cli_agent_setup.h"
 #include "cli_client.h"
 #include "cJSON.h"
+#include "util.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,14 +32,6 @@
  * version probes + launch/scrape) or a genuinely-working setup is misreported as a
  * dead server. A re-run after this still succeeds (the install is then cached). */
 #define OAUTH_START_TIMEOUT_MS 420000
-
-/* Best-effort scrub of a sensitive buffer (not optimized away). */
-static void secure_zero(void *p, size_t n)
-{
-   volatile unsigned char *v = (volatile unsigned char *)p;
-   while (n--)
-      *v++ = 0;
-}
 
 /* Read one interactive line from stdin into buf (all trailing whitespace
  * stripped). When `secret` is set and stdin is a tty, terminal echo is
@@ -94,7 +87,7 @@ static int setup_prompt_ex(const char *label, char *buf, size_t n, int secret)
          while (c != '\n' && c != EOF)
             c = getchar();
          fprintf(stderr, "aimee agent setup: value too long (max %zu characters)\n", n - 1);
-         secure_zero(buf, n);
+         aimee_secure_zero(buf, n);
          return 0;
       }
    }
@@ -203,7 +196,7 @@ static int setup_api_provider_cmd(const char *provider, int json_output)
       fprintf(stderr, "\nTest with: aimee agent test %s\n", name);
 
 done:
-   secure_zero(key, sizeof(key));
+   aimee_secure_zero(key, sizeof(key));
    return rc;
 }
 
@@ -315,12 +308,12 @@ static int setup_oauth_cli_cmd(const char *vendor, int json_output)
       if (!setup_prompt_ex("\nAfter authorizing, paste the code shown back here: ", code,
                            sizeof(code), 1))
       {
-         secure_zero(code, sizeof(code));
+         aimee_secure_zero(code, sizeof(code));
          fprintf(stderr, "aimee agent setup: an authorization code is required\n");
          goto done;
       }
       cJSON *r = setup_oauth_rpc("model.cli_oauth_code", vendor, session, code, 60000);
-      secure_zero(code, sizeof(code));
+      aimee_secure_zero(code, sizeof(code));
       if (!r)
          goto done;
       cJSON_Delete(r);
@@ -390,7 +383,7 @@ static int setup_oauth_cli_cmd(const char *vendor, int json_output)
    fprintf(stderr, "\nTimed out waiting for %s authentication.\n", vendor);
 
 done:
-   secure_zero(session, sizeof(session));
+   aimee_secure_zero(session, sizeof(session));
    return rc;
 }
 

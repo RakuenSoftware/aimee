@@ -30,12 +30,7 @@ static int ascii_token(const char *s, size_t min, size_t max)
 
 static int lower_hex(const char *s, size_t min, size_t max)
 {
-   if (!bounded(s, min, max))
-      return 0;
-   for (const unsigned char *p = (const unsigned char *)s; *p; ++p)
-      if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_range(s, min, max);
 }
 
 static int printable(const char *s, size_t min, size_t max)
