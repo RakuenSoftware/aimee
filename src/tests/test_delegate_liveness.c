@@ -99,12 +99,13 @@ static void test_liveness_provider_and_wire_codec(void)
    assert(aimee_delegates_liveness_request_encode(payload, 5, req, 4) == 0);
 
    uint8_t resp[AIMEE_DELEGATES_LIVENESS_RESPONSE_LEN];
+   unsigned expected =
+       AIMEE_DELEGATES_LIVENESS_DEGENERATE | AIMEE_DELEGATES_LIVENESS_PREMATURE_STOP;
    aimee_delegates_put_u32(resp, AIMEE_DELEGATES_LIVENESS_RESPONSE_MAGIC);
-   aimee_delegates_put_u32(resp + 4, AIMEE_DELEGATES_LIVENESS_DEGENERATE |
-                                         AIMEE_DELEGATES_LIVENESS_PREMATURE_STOP);
+   aimee_delegates_put_u32(resp + 4, expected);
    unsigned decoded = 0;
    assert(aimee_delegates_liveness_response_decode(resp, sizeof resp, &decoded) == 0);
-   assert(decoded == (LIVENESS_VERDICT_DEGENERATE | LIVENESS_VERDICT_PREMATURE_STOP));
+   assert(decoded == expected);
    resp[0] ^= 0xff;
    assert(aimee_delegates_liveness_response_decode(resp, sizeof resp, &decoded) == -1);
    printf("  PASS: liveness Go-module provider adapter and wire codec\n");
