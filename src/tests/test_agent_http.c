@@ -333,6 +333,18 @@ static void test_model_sampling_lookup_qwen_stem(void)
    assert(model_sampling_get("deepseek-ai/DeepSeek-R1", &row) == 1);
    assert(row.temperature == 0.6);
    assert(row.top_p == 0.95);
+   assert(model_sampling_get("MiniMaxAI/MiniMax-M3.1-Flash", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
+   assert(model_sampling_get("MiniMaxAI/MiniMax-M4", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
+   assert(model_sampling_get("zai-org/GLM-5.3-Flash", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
+   assert(model_sampling_get("zai-org/GLM-5.4", &row) == 1);
+   assert(row.temperature == 1.0);
+   assert(row.top_p == 0.95);
    printf("model_sampling_lookup_qwen_stem OK\n");
 }
 

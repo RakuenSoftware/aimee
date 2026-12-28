@@ -7,7 +7,9 @@ Supports two outputs for local LLM specialization on Radiance + vLLM:
      `qwen3_8` `<tool_call><function=aimee_cli>...`, `gemma4`
      `<|tool_call>call:aimee_cli{...}<tool_call|>`, `inkling2_mini`
      `<|message_model|>aimee_cli<|content_invoke_tool_json|>...<|end_message|>`,
-     or `deepseek` `<｜DSML｜function_calls><｜DSML｜invoke name="aimee_cli">...`),
+     `deepseek` `<｜DSML｜function_calls><｜DSML｜invoke name="aimee_cli">...`,
+     `minimax` `]<]minimax[>[<tool_call>...]`, or `glm5`
+     `<tool_call>aimee_cli<arg_key>...<arg_value>...</tool_call>`),
      with completed-hop reasoning blocks pruned and only verified-success
      episodes retained.
   2. Slot-1 soft-prompt calibration pairs (`--mode soft-prompt`): first-hop
@@ -70,6 +72,7 @@ ALLOWED_PREFIXES = (
 )
 
 THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+MINIMAX_THOUGHT_RE = re.compile(r"<mm:think>.*?</mm:think>\s*", re.DOTALL)
 GEMMA_THOUGHT_RE = re.compile(r"<\|channel>thought.*?<channel\|>\s*", re.DOTALL)
 INKLING_THOUGHT_RE = re.compile(
     r"(?:<\|message_model\|>)?<\|content_thinking\|>.*?<\|end_message\|>\s*", re.DOTALL
@@ -136,6 +139,24 @@ def render_native_call(model: str, cmd: str, args: list[str]) -> str:
             "</｜DSML｜invoke>\n"
             "</｜DSML｜function_calls>"
         )
+    if model == "minimax":
+        items = "".join(f"]<]minimax[>[<item>{a}]<]minimax[>[</item>" for a in args)
+        return (
+            "]<]minimax[>[<tool_call>\n"
+            ']<]minimax[>[<invoke name="aimee_cli">'
+            f"]<]minimax[>[<command>{cmd}]<]minimax[>[</command>"
+            f"]<]minimax[>[<args>{items}]<]minimax[>[</args>"
+            "]<]minimax[>[</invoke>\n"
+            "]<]minimax[>[</tool_call>"
+        )
+    if model == "glm5":
+        args_lit = json.dumps(args, ensure_ascii=False)
+        return (
+            "<tool_call>aimee_cli"
+            f"<arg_key>command</arg_key><arg_value>{cmd}</arg_value>"
+            f"<arg_key>args</arg_key><arg_value>{args_lit}</arg_value>"
+            "</tool_call>"
+        )
     # qwen4 / qwen3_8 native XML format
     args_lit = json.dumps(args, ensure_ascii=False)
     return (
@@ -150,6 +171,7 @@ def render_native_call(model: str, cmd: str, args: list[str]) -> str:
 
 def strip_completed_think(text: str) -> str:
     text = THINK_RE.sub("", text)
+    text = MINIMAX_THOUGHT_RE.sub("", text)
     text = GEMMA_THOUGHT_RE.sub("", text)
     text = INKLING_THOUGHT_RE.sub("", text)
     return text.strip()
@@ -215,6 +237,8 @@ def distill_record(
                 wrapped = f"<|message_tool|>aimee_cli<|content_text|>{body}<|end_message|>"
             elif model == "deepseek":
                 wrapped = f"<function_results>\n{body}\n</function_results>"
+            elif model == "minimax":
+                wrapped = f"<response>\n{body}\n</response>"
             else:
                 wrapped = f"<tool_response>\n{body}\n</tool_response>"
             rendered_msgs.append({"role": "user", "content": wrapped})
@@ -241,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output", required=True, type=Path, help="Output training JSONL")
     ap.add_argument(
         "--model",
-        choices=("qwen4", "qwen3_8", "gemma4", "inkling2_mini", "deepseek"),
+        choices=("qwen4", "qwen3_8", "gemma4", "inkling2_mini", "deepseek", "minimax", "glm5"),
         default="qwen4",
     )
     ap.add_argument("--mode", choices=("lora", "soft-prompt"), default="lora")

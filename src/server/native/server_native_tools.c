@@ -159,6 +159,12 @@ static cJSON *build_loop_policy(int native_budget_tokens)
       cJSON_AddStringToObject(stops, "deepseek_v3", "</｜DSML｜function_calls>");
       cJSON_AddStringToObject(stops, "deepseek_v3_2", "</｜DSML｜function_calls>");
       cJSON_AddStringToObject(stops, "deepseek_v4", "</｜DSML｜function_calls>");
+      cJSON_AddStringToObject(stops, "minimax", "]<]minimax[>[</tool_call>");
+      cJSON_AddStringToObject(stops, "minimax_m3_1", "]<]minimax[>[</tool_call>");
+      cJSON_AddStringToObject(stops, "minimax_m4", "]<]minimax[>[</tool_call>");
+      cJSON_AddStringToObject(stops, "glm5", "</tool_call>");
+      cJSON_AddStringToObject(stops, "glm5_3", "</tool_call>");
+      cJSON_AddStringToObject(stops, "glm5_4", "</tool_call>");
    }
    return p;
 }
