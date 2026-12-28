@@ -374,6 +374,7 @@ def sync_aimee_yaml(
     http_port: int = DEFAULT_HTTP_PORT,
     owner: str = "aimee:aimee",
     overwrite: bool = False,
+    preserve_ports: bool = False,
 ) -> bool:
     yaml_path = aimee_home / "aimee.yaml"
     if yaml_path.is_symlink():
@@ -382,6 +383,14 @@ def sync_aimee_yaml(
         existing = yaml_path.read_text(encoding="utf-8", errors="replace")
         if "Auto-configured by aimee-embedded-configure" not in existing:
             return False
+        if preserve_ports:
+            # Boot-sync must never clobber custom http_port/tls_port written during install/configure.
+            m_http = re.search(r"^\s*http_port:\s*(\d+)\s*$", existing, re.MULTILINE)
+            m_tls = re.search(r"^\s*tls_port:\s*(\d+)\s*$", existing, re.MULTILINE)
+            if m_http:
+                http_port = int(m_http.group(1))
+            if m_tls:
+                api_port = int(m_tls.group(1))
     return _atomic_write_text(
         yaml_path,
         render_embedded_aimee_yaml(api_port=api_port, http_port=http_port),
@@ -785,6 +794,7 @@ def auto_enroll_local_client(
 
     cli_env = dict(os.environ)
     cli_env["AIMEE_HOME"] = str(profile_dir)
+    cli_env["AIMEE_TRANSPORT_SERVER_KEEPALIVE_ENABLED"] = "0"
     proc = subprocess.run(
         [str(cli_bin), "remote", "set", endpoint, "--token-stdin"],
         input=token + "\n",
@@ -1211,6 +1221,7 @@ def _cmd_configure(args: argparse.Namespace) -> int:
         http_port=args.http_port,
         owner=f"{args.server_user}:{args.server_user}",
         overwrite=args.overwrite_yaml,
+        preserve_ports=bool(args.boot_sync),
     )
 
     endpoint = discover_local_llm(
@@ -1233,7 +1244,7 @@ def _cmd_configure(args: argparse.Namespace) -> int:
     existing_env = read_env_map(env_file) if env_file and env_file.is_file() else {}
     qdrant_url = args.qdrant_url or existing_env.get("AIMEE_QDRANT_URL", "")
     embedder_url = args.embedder_url or existing_env.get("EMBEDDER_URL", "")
-    if not args.no_probe:
+    if not args.no_probe and not args.boot_sync:
         if not qdrant_url:
             qdrant_url = probe_local_qdrant()
         if not embedder_url:

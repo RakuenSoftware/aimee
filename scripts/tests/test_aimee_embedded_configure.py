@@ -374,6 +374,14 @@ class AimeeEmbeddedConfigureTests(unittest.TestCase):
                 )
                 self.assertTrue(nres_smooth["connected"])
                 self.assertFalse(smooth_env.exists())
+
+                # boot-sync must preserve custom http_port/tls_port in auto-generated aimee.yaml
+                MOD.sync_aimee_yaml(aimee_home, api_port=9443, http_port=9440, owner="root:root", overwrite=True)
+                changed = MOD.sync_aimee_yaml(aimee_home, api_port=8743, http_port=8740, owner="root:root", preserve_ports=True)
+                self.assertFalse(changed)
+                yaml_txt = (aimee_home / "aimee.yaml").read_text(encoding="utf-8")
+                self.assertIn("tls_port: 9443", yaml_txt)
+                self.assertIn("http_port: 9440", yaml_txt)
             finally:
                 uds_srv.shutdown()
                 uds_srv.server_close()

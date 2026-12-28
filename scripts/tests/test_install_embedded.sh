@@ -419,6 +419,12 @@ else
   pass "hookup passed secret exclusively via --token-stdin (zero leak in stdout/argv/env)"
 fi
 
+if grep -q '^remote enroll' "${MOCK_PROFILE}/argv.log"; then
+  fail "hookup ran redundant 'remote enroll' after 'remote set' already enrolled mTLS cert!"
+else
+  pass "hookup preserved account-bound mTLS cert from 'remote set' (no redundant 'remote enroll')"
+fi
+
 if grep -q '^AIMEE_UPSTREAM_URL=https://aimee.lan:8743$' "${MOCK_ENV}"; then
   pass "hookup persisted non-secret AIMEE_UPSTREAM_URL in env file"
 else
@@ -446,13 +452,15 @@ assert isinstance(d.get("aimee_native"), dict), d
 assert d["aimee_native"].get("connected") is True, d["aimee_native"]
 PY
 
-# Verify switching back to --mode local removes AIMEE_UPSTREAM_URL while still preserving host keys
+# Verify switching back to --mode local removes AIMEE_UPSTREAM_URL, clears stale remote creds, and preserves host keys
 MOCK_ENV_LOCAL="${TMP_DIR}/mock-env/smoothllm-local-check"
+MOCK_PROFILE_LOCAL="${TMP_DIR}/mock-profile-local"
 cp "${MOCK_ENV}" "${MOCK_ENV_LOCAL}"
+cp -a "${MOCK_PROFILE}" "${MOCK_PROFILE_LOCAL}"
 bash "${INSTALLER}" hookup \
   --prefix "${MOCK_PREFIX}" \
   --env-file "${MOCK_ENV_LOCAL}" \
-  --profile-dir "${MOCK_PROFILE}" \
+  --profile-dir "${MOCK_PROFILE_LOCAL}" \
   --aimee-native-root "${MOCK_NATIVE_ROOT}" \
   --native-env-file "${MOCK_NATIVE_ENV}" \
   --no-auto-enroll \
@@ -462,11 +470,13 @@ bash "${INSTALLER}" hookup \
   --json \
   --mode local >/dev/null
 if ! grep -q '^AIMEE_UPSTREAM_URL=' "${MOCK_ENV_LOCAL}" && \
+   [[ ! -f "${MOCK_PROFILE_LOCAL}/remote.conf" ]] && \
+   [[ ! -f "${MOCK_PROFILE_LOCAL}/tls/client.crt" ]] && \
    grep -q '^AIMEE_MEMORY_ACCOUNTS=aimee,admin,smoothllm-aimee-native$' "${MOCK_ENV_LOCAL}" && \
    grep -q '^AIMEE_MEMORY_TYPED_FACTS=off$' "${MOCK_ENV_LOCAL}"; then
-  pass "hookup --mode local removed AIMEE_UPSTREAM_URL while preserving SmoothLLM/host env keys"
+  pass "hookup --mode local removed AIMEE_UPSTREAM_URL, cleared stale remote creds, and preserved host env keys"
 else
-  fail "hookup --mode local failed to preserve env keys or remove AIMEE_UPSTREAM_URL"
+  fail "hookup --mode local failed to clear stale creds or preserve env keys"
 fi
 
 # 6. Status --json check (verifies hookup auto-connected aimee-native + full thin_client reporting)

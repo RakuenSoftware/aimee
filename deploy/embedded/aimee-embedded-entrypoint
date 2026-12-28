@@ -23,6 +23,10 @@ export AIMEE_MEMORY_PROVISION="${AIMEE_MEMORY_PROVISION:-on}"
 
 _self_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 _prefix_dir=$(CDPATH= cd "$_self_dir/.." && pwd)
+case ":${PATH:-}:" in
+    *":$_self_dir:"*) ;;
+    *) PATH="$_self_dir${PATH:+:$PATH}"; export PATH ;;
+esac
 
 if [ -z "${AIMEE_RESOURCE_BINARY:-}" ]; then
     if [ -x "$_self_dir/aimee-embedded" ]; then
@@ -116,14 +120,18 @@ elif command -v aimee-memory-provision >/dev/null 2>&1; then
     _mem_prov=$(command -v aimee-memory-provision)
 fi
 
-if [ "$(id -u)" -eq 0 ] && [ "$AIMEE_MEMORY_PROVISION" != off ] && \
-   [ -n "$_mem_prov" ] && [ -f "$_mem_bundle/provision/prepare.py" ]; then
-    mkdir -p "$AIMEE_HOME" /opt/aims-memory
+if [ "$(id -u)" -eq 0 ]; then
+    mkdir -p "$AIMEE_HOME"
     chown aimee:aimee "$AIMEE_HOME" 2>/dev/null || true
     # Traverse-only for group aimee (0710) so group-authorized local callers
     # (embedded thin client / aimee-native) can reach aimee-http.sock (0660)
     # directly over UDS without listing or reading private 0600/0700 files.
     chmod 0710 "$AIMEE_HOME" 2>/dev/null || true
+fi
+
+if [ "$(id -u)" -eq 0 ] && [ "$AIMEE_MEMORY_PROVISION" != off ] && \
+   [ -n "$_mem_prov" ] && [ -f "$_mem_bundle/provision/prepare.py" ]; then
+    mkdir -p /opt/aims-memory
     chown root:root /opt/aims-memory 2>/dev/null || true
     chmod 0755 /opt/aims-memory 2>/dev/null || true
 

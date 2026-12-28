@@ -749,7 +749,10 @@ static cJSON *memory_served_command(cJSON *req, int card)
    if (!arguments)
       return server_error_kind_json(SERVER_ERR_UNAVAILABLE, "memory query unavailable", NULL);
    /* The web API's published omitted-store default is User. The common
-    * service requires an explicit store and owns all query/evidence policy. */
+    * service requires an explicit store and owns all query/evidence policy.
+    * Also drop any MCP family-multiplex discriminator (`command`) so strict
+    * memory-query decoders do not fail with unknown field `command`. */
+   cJSON_DeleteItemFromObjectCaseSensitive(arguments, "command");
    cJSON_DeleteItemFromObjectCaseSensitive(arguments, "store");
    cJSON_AddStringToObject(arguments, "store", selection ? "kb" : "user");
    char *raw = NULL;
