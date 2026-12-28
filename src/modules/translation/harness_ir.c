@@ -435,18 +435,25 @@ cJSON *aimee_claude_control_reply(const char *id, const cJSON *request, const cJ
          size_t size = 1;
          const cJSON *value;
          cJSON_ArrayForEach(value, values) size += strlen(value->valuestring) + 2;
-         char *joined = calloc(size, 1);
+         char *joined = malloc(size);
          if (!joined)
          {
             cJSON_Delete(frame);
             return NULL;
          }
+         size_t pos = 0;
          cJSON_ArrayForEach(value, values)
          {
-            if (joined[0])
-               strcat(joined, ", ");
-            strcat(joined, value->valuestring);
+            if (pos)
+            {
+               memcpy(joined + pos, ", ", 2);
+               pos += 2;
+            }
+            size_t n = strlen(value->valuestring);
+            memcpy(joined + pos, value->valuestring, n);
+            pos += n;
          }
+         joined[pos] = '\0';
          cJSON_AddStringToObject(mapped, key, joined);
          free(joined);
       }

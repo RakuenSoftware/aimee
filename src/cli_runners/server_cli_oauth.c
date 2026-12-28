@@ -11,6 +11,7 @@
 #include "codex_client_version.h"
 #include "aimee.h"
 #include "util.h" /* safe_exec_capture_env */
+#include "secure_zero.h"
 #include "log.h"
 #include "platform_path.h" /* platform_mkdir_p */
 #include "vault_service.h" /* vault_service_set_server — OAuth token single source of truth */
@@ -331,11 +332,11 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
    {
       aimee_log(LOG_WARN, "cli.oauth",
                 "%s OAuth token Vault store failed; login remains incomplete", g_vendors[v].name);
-      memset(secret, 0, strlen(secret));
+      aimee_secure_zero(secret, strlen(secret));
       free(secret);
       return -1;
    }
-   memset(secret, 0, strlen(secret));
+   aimee_secure_zero(secret, strlen(secret));
    free(secret);
    if (oauth_remove_secret_file(path) != 0)
    {

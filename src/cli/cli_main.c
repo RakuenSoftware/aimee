@@ -13,6 +13,7 @@
 #include "cli_code_audit.h"
 #include "cli_mcp_serve.h"
 #include "cli_proxy.h"
+#include "secure_zero.h"
 #include <aimee/translation/hook_ir.h>
 #include "aimee/protocols/acp/acp_server.h"
 #include "cli_profile.h"
@@ -1159,7 +1160,7 @@ static int handle_hooks(int argc, char **argv, int json_output)
       if (sid && sid[0] && hook_session_token_load(aimee_home(), sid, hook_client, hook_token) == 0)
       {
          cJSON_AddStringToObject(req, "hook_token", hook_token);
-         memset(hook_token, 0, sizeof(hook_token));
+         aimee_secure_zero(hook_token, sizeof(hook_token));
       }
    }
 

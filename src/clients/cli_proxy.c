@@ -551,6 +551,13 @@ cli_proxy_t *cli_proxy_start_bound(unsigned port, const char *local_token, const
                                  host_context);
 }
 
+static void proxy_zero_bytes(void *p, size_t n)
+{
+   volatile unsigned char *v = (volatile unsigned char *)p;
+   while (n--)
+      *v++ = 0;
+}
+
 void cli_proxy_deactivate_hold_port(cli_proxy_t *proxy)
 {
    if (!proxy)
@@ -586,7 +593,7 @@ void cli_proxy_deactivate_hold_port(cli_proxy_t *proxy)
    proxy->forward = NULL;
    proxy->route = NULL;
    proxy->forward_context = NULL;
-   memset(proxy->token, 0, sizeof proxy->token);
+   proxy_zero_bytes(proxy->token, sizeof proxy->token);
 }
 void cli_proxy_stop(cli_proxy_t *proxy)
 {
@@ -596,6 +603,6 @@ void cli_proxy_stop(cli_proxy_t *proxy)
    aimee_core_socket_close(proxy->listener);
    mutex_destroy(&proxy->accept_mutex);
    mutex_destroy(&proxy->mutex);
-   memset(proxy->token, 0, sizeof(proxy->token));
+   proxy_zero_bytes(proxy->token, sizeof(proxy->token));
    free(proxy);
 }

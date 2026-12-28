@@ -10,6 +10,7 @@
 #include "hook_session_token.h"
 #include "agent_code_capabilities.h"
 #include "aimee_session_guidance.h"
+#include "secure_zero.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -571,7 +572,7 @@ int handle_session_end(int json_output)
          cJSON_AddStringToObject(req, "session_id", sid);
          cJSON_AddStringToObject(req, "harness_client", hook_client);
          cJSON_AddStringToObject(req, "hook_token", token);
-         memset(token, 0, sizeof(token));
+         aimee_secure_zero(token, sizeof(token));
          cJSON *resp = cli_v1_dispatch(req, 3000);
          cJSON_Delete(resp);
          cJSON_Delete(req);

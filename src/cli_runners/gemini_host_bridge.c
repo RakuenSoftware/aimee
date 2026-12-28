@@ -7,6 +7,7 @@
 #include "lib/hex_codec.h"
 #include "modules/workspace/workspace_runner_queue.h"
 #include "modules/workspace/workspace_runner_registry.h"
+#include "secure_zero.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -812,6 +813,6 @@ void gemini_host_bridge_stop(gemini_host_bridge_t *bridge)
       bridge->listen_fd = -1;
    }
    pthread_mutex_destroy(&bridge->tx_mu);
-   memset(bridge->token, 0, sizeof(bridge->token));
+   aimee_secure_zero(bridge->token, sizeof(bridge->token));
    bridge->active = 0;
 }

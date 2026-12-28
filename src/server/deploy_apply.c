@@ -10,6 +10,7 @@
 #include "config_database.h" /* config_emit_deploy_env */
 #include "platform_random.h" /* 256-bit managed kb -> llm bearer */
 #include "runtime_secret.h"
+#include "secure_zero.h"
 #include "modules/kb_client/kb_client.h"
 #include "modules/kb_client/kb_client_mtls.h"
 #include "vault_config_bootstrap.h"
@@ -437,7 +438,7 @@ static char **build_deploy_envp(char *err, size_t err_cap, int *managed_llm_out,
          return NULL;
       }
       snprintf(envp[n++], len + 1, "SYNTHESIS_API_KEY=%s", llm_token);
-      memset(llm_token, 0, sizeof(llm_token));
+      aimee_secure_zero(llm_token, sizeof(llm_token));
       envp[n] = strdup("SYNTHESIS_AUTH_REQUIRED=1");
       if (!envp[n])
       {

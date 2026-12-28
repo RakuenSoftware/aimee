@@ -28,12 +28,7 @@ static int token(const char *s, size_t max)
 
 static int lower_hex(const char *s, size_t n)
 {
-   if (!s || strnlen(s, n + 1) != n)
-      return 0;
-   for (size_t i = 0; i < n; i++)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, n);
 }
 
 static int decimal(const char *s, uint64_t *out)

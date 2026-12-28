@@ -11,6 +11,7 @@
 #include "aimee_home.h"
 #include <aimee/core/connection/native_tls.h>
 #include "cJSON.h"
+#include "secure_zero.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -977,7 +978,7 @@ int cli_remote_cmd(int argc, char **argv, int json_output)
             return 2;
          }
          int rc = remote_set(argv[1], token_buf, json_output);
-         memset(token_buf, 0, sizeof(token_buf));
+         aimee_secure_zero(token_buf, sizeof(token_buf));
          return rc;
       }
       return remote_set(argc > 1 ? argv[1] : NULL, argc > 2 ? argv[2] : NULL, json_output);

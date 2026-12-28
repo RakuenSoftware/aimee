@@ -252,6 +252,17 @@ int cli_v1_subcommands(const char *cmd, char *out, size_t cap)
    return n;
 }
 
+static int assign_dispatch_route(cli_v1_route_t *route, const cli_dispatch_row_t *row,
+                                 int skip_subcmd)
+{
+   route->method = row->method;
+   route->server_method = row->server_method;
+   route->extract = row->extract;
+   route->skip_subcmd = skip_subcmd;
+   route->timeout_ms = row->timeout_ms;
+   return 1;
+}
+
 int cli_v1_lookup(const char *cmd, int sub_argc, char **sub_argv, cli_v1_route_t *route)
 {
    if (!cmd)
@@ -267,21 +278,9 @@ int cli_v1_lookup(const char *cmd, int sub_argc, char **sub_argv, cli_v1_route_t
       char compound[256];
       snprintf(compound, sizeof(compound), "%s %s", sub_argv[0], sub_argv[1]);
       for (int i = 0; rows[i].cmd; i++)
-      {
-         if (strcmp(cmd, rows[i].cmd) != 0)
-            continue;
-         if (!rows[i].subcmd)
-            continue;
-         if (strcmp(compound, rows[i].subcmd) == 0)
-         {
-            route->method = rows[i].method;
-            route->server_method = rows[i].server_method;
-            route->extract = rows[i].extract;
-            route->skip_subcmd = 2;
-            route->timeout_ms = rows[i].timeout_ms;
-            return 1;
-         }
-      }
+         if (strcmp(cmd, rows[i].cmd) == 0 && rows[i].subcmd &&
+             strcmp(compound, rows[i].subcmd) == 0)
+            return assign_dispatch_route(route, &rows[i], 2);
    }
 
    /* Pass 2: single subcmd (or empty/wildcard). */
@@ -291,36 +290,15 @@ int cli_v1_lookup(const char *cmd, int sub_argc, char **sub_argv, cli_v1_route_t
       if (strcmp(cmd, rows[i].cmd) != 0)
          continue;
       if (rows[i].subcmd == NULL)
-      {
-         route->method = rows[i].method;
-         route->server_method = rows[i].server_method;
-         route->extract = rows[i].extract;
-         route->skip_subcmd = 0;
-         route->timeout_ms = rows[i].timeout_ms;
-         return 1;
-      }
+         return assign_dispatch_route(route, &rows[i], 0);
       if (rows[i].subcmd[0] == '\0')
       {
          if (!subcmd || subcmd[0] == '-')
-         {
-            route->method = rows[i].method;
-            route->server_method = rows[i].server_method;
-            route->extract = rows[i].extract;
-            route->skip_subcmd = 0;
-            route->timeout_ms = rows[i].timeout_ms;
-            return 1;
-         }
+            return assign_dispatch_route(route, &rows[i], 0);
          continue;
       }
       if (subcmd && strcmp(subcmd, rows[i].subcmd) == 0)
-      {
-         route->method = rows[i].method;
-         route->server_method = rows[i].server_method;
-         route->extract = rows[i].extract;
-         route->skip_subcmd = 1;
-         route->timeout_ms = rows[i].timeout_ms;
-         return 1;
-      }
+         return assign_dispatch_route(route, &rows[i], 1);
    }
    return 0;
 }
