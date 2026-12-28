@@ -26,20 +26,8 @@ LOCAL_KB="$SCRIPT_DIR/aimee-kb"
 # shellcheck source=distro-detect.sh
 source "$SCRIPT_DIR/distro-detect.sh"
 detect_pkg_manager
-
-# Colors (if terminal supports them)
-if [ -t 1 ]; then
-    BOLD='\033[1m'
-    GREEN='\033[0;32m'
-    YELLOW='\033[0;33m'
-    RESET='\033[0m'
-else
-    BOLD='' GREEN='' YELLOW='' RESET=''
-fi
-
-info()  { echo -e "${GREEN}>${RESET} $*"; }
-warn()  { echo -e "${YELLOW}!${RESET} $*"; }
-bold()  { echo -e "${BOLD}$*${RESET}"; }
+# shellcheck source=scripts/lib/install-common.sh
+source "$SCRIPT_DIR/scripts/lib/install-common.sh"
 
 INTERACTIVE_INSTALL=0
 if [ -t 0 ] && [ -t 1 ] && [ -z "${CI:-}" ]; then
@@ -174,54 +162,11 @@ fi
 
 # --- Stop running server before overwriting binaries ---
 
-if pgrep -x aimee-server >/dev/null 2>&1; then
-    info "Stopping aimee-server before install..."
-    _server_pids="$(pgrep -x aimee-server 2>/dev/null || true)"
-    pkill -x aimee-server 2>/dev/null || true
-    if [ -n "$_server_pids" ]; then
-        for _spid in $_server_pids; do
-            pkill -TERM -P "$_spid" 2>/dev/null || true
-        done
-    fi
-    # Wait up to 5 seconds for graceful shutdown, then force kill
-    for i in 1 2 3 4 5; do
-        pgrep -x aimee-server >/dev/null 2>&1 || break
-        sleep 1
-    done
-    if pgrep -x aimee-server >/dev/null 2>&1; then
-        warn "aimee-server did not exit gracefully, sending SIGKILL..."
-        pkill -9 -x aimee-server 2>/dev/null || true
-        sleep 1
-    fi
-fi
+aimee_stop_service aimee-server 5 1
 
 # --- Install binaries ---
 
-mkdir -p "$INSTALL_DIR"
-rm -f "$INSTALL_DIR/aimee" "$INSTALL_DIR/aimee-server" \
-      "$INSTALL_DIR/aimee-runtime-web" "$INSTALL_DIR/aimee-kb"
-cp "$LOCAL_BIN" "$INSTALL_DIR/aimee"
-cp "$LOCAL_SERVER" "$INSTALL_DIR/aimee-server"
-cp "$LOCAL_KB" "$INSTALL_DIR/aimee-kb"
-chmod +x "$INSTALL_DIR/aimee" "$INSTALL_DIR/aimee-server" "$INSTALL_DIR/aimee-kb"
-# webchat is optional (built only when Go is available); install it if present.
-if [ -f "$LOCAL_RUNTIME_WEB" ] && [ -f "$LOCAL_CLIENT_LIBRARY" ]; then
-    # The browser host links the shared thinclient SDK through its sibling
-    # $ORIGIN lookup, including per-user installations outside ldconfig paths.
-    cp "$LOCAL_CLIENT_LIBRARY" "$INSTALL_DIR/libaimee-client.so"
-    chmod +x "$INSTALL_DIR/libaimee-client.so"
-    cp "$LOCAL_RUNTIME_WEB" "$INSTALL_DIR/aimee-runtime-web"
-    chmod +x "$INSTALL_DIR/aimee-runtime-web"
-fi
-
-# Remove retired binaries. aimee-worker was folded into aimee-server's
-# in-process compute pool; it is not a shipped artifact.
-for legacy in "$INSTALL_DIR/aimee-mcp" "$INSTALL_DIR/aimem" "$INSTALL_DIR/aimee-worker"; do
-    if [ -f "$legacy" ]; then
-        info "Removing retired binary: $legacy"
-        rm -f "$legacy"
-    fi
-done
+aimee_install_shipped_binaries "$SCRIPT_DIR" "$INSTALL_DIR"
 
 if [ -f "$INSTALL_DIR/aimee-runtime-web" ]; then
     info "Installed: $INSTALL_DIR/aimee, $INSTALL_DIR/aimee-server, $INSTALL_DIR/aimee-runtime-web, $INSTALL_DIR/aimee-kb"
@@ -264,7 +209,7 @@ AIMEE_YAML="$AIMEE_CONFIG_DIR/aimee.yaml"
 
 aimee_yaml_unset() { # remove any top-level "<key>:" lines
     [ -s "$AIMEE_YAML" ] || return 0
-    grep -vE "^$1:" "$AIMEE_YAML" > "$AIMEE_YAML.tmp" 2>/dev/null && mv "$AIMEE_YAML.tmp" "$AIMEE_YAML"
+    (grep -vE "^$1:" "$AIMEE_YAML" || true) > "$AIMEE_YAML.tmp" && mv "$AIMEE_YAML.tmp" "$AIMEE_YAML"
 }
 aimee_yaml_set() { # upsert "<key>: <value>"
     mkdir -p "$AIMEE_CONFIG_DIR"

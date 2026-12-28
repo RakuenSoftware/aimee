@@ -46,6 +46,7 @@ as_postgres() {
     fi
 }
 
+detect_sudo
 detect_pkg_manager
 
 # Colors (if terminal supports them)
@@ -113,8 +114,8 @@ if ! pkg-config --exists libzstd 2>/dev/null; then
     echo "Error: libzstd-dev still not detected after install."
     exit 1
 fi
-if ! pkg-config --exists libcurl 2>/dev/null; then
-    echo "Error: libcurl development headers still not detected after install."
+if ! pkg-config --exists openssl 2>/dev/null; then
+    echo "Error: OpenSSL development headers (libssl-dev) still not detected after install."
     exit 1
 fi
 if ! echo '#include <security/pam_appl.h>' | "${CC:-cc}" -fsyntax-only -xc - &>/dev/null; then
