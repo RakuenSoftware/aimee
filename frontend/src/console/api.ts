@@ -21,8 +21,6 @@ export class ApiError extends Error {
   }
 }
 
-export { isAbortError, type ApiRequestOptions } from '../api/client';
-
 export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortSignal }): Promise<T> {
   const init: RequestInit = { credentials: 'same-origin' };
   if (opts?.signal) init.signal = opts.signal;

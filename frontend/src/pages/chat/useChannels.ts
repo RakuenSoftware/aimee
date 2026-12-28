@@ -40,9 +40,14 @@ export function useChannels(onSelectReset: () => void) {
     };
     const es = new EventSource(`/api/channels/${encodeURIComponent(activeChannel)}/events`);
     channelSseRef.current = es;
-    // Refresh after every successful connection, including reconnects. Merge
-    // the snapshot with live arrivals instead of replacing the live timeline.
-    es.addEventListener('open', refresh);
+    // Refresh immediately for the initial snapshot, and again on SSE reconnects
+    // without firing a duplicate fetch on the first open event. Merge snapshots
+    // with live arrivals instead of replacing the live timeline.
+    let openedOnce = false;
+    es.addEventListener('open', () => {
+      if (openedOnce) refresh();
+      openedOnce = true;
+    });
     refresh();
     es.addEventListener('message', (ev: MessageEvent<string>) => {
       if (disposed) return;

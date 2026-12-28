@@ -18,18 +18,26 @@ const POLL_MS = 30_000;
 export default function HealthBanner() {
   const [banner, setBanner] = useState<Banner | null>(null);
   const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      abortRef.current?.abort();
     };
   }, []);
 
   const poll = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     let snap: HealthSnapshot | null = null;
     try {
-      const r = await fetch('/api/ready', { headers: { 'X-CSRF-Token': csrf() } });
+      const r = await fetch('/api/ready', {
+        headers: { 'X-CSRF-Token': csrf() },
+        signal: controller.signal,
+      });
       snap = (await r.json()) as HealthSnapshot;
     } catch {
       /* A failed poll is not itself evidence of a degraded server (the browser
@@ -37,7 +45,7 @@ export default function HealthBanner() {
          rather than flapping the banner on every transient fetch error. */
       return;
     }
-    if (mountedRef.current) setBanner(healthBanner(snap));
+    if (mountedRef.current && !controller.signal.aborted) setBanner(healthBanner(snap));
   }, []);
 
   useVisibilityInterval(() => {

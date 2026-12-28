@@ -23,8 +23,12 @@ export interface OAuthSessionState {
   needsCodeBack: boolean;
 }
 
-async function postOAuth<T>(url: string, body: unknown): Promise<T> {
-  const data = await apiPostJsonOrThrow<T & { status?: string; message?: string; error?: string }>(url, body);
+async function postOAuth<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const data = await apiPostJsonOrThrow<T & { status?: string; message?: string; error?: string }>(
+    url,
+    body,
+    signal ? { signal } : undefined,
+  );
   if (data && typeof data === 'object' && data.status && data.status !== 'ok') {
     throw new Error(data.error || data.message || `request failed (${data.status})`);
   }
@@ -77,43 +81,62 @@ export function useOAuthFlow({
 
   const alive = useRef(true);
   const pollGen = useRef(0);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onAuthenticatedRef = useRef(onAuthenticated);
   onAuthenticatedRef.current = onAuthenticated;
+
+  const cancelPoll = useCallback(() => {
+    pollGen.current++;
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    if (pollTimerRef.current !== null) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      pollGen.current++;
+      cancelPoll();
     };
-  }, []);
+  }, [cancelPoll]);
 
   const reset = useCallback(() => {
-    pollGen.current++;
+    cancelPoll();
     setOauth(null);
     setCodeBack('');
     setBusy(false);
     setPolling(false);
     setSignedIn(false);
     setError('');
-  }, []);
+  }, [cancelPoll]);
 
   const pollOnce = useCallback(
-    async (vendor: OAuthVendor, session: string): Promise<'pending' | 'authenticated' | 'failed'> => {
+    async (
+      vendor: OAuthVendor,
+      session: string,
+      gen: number,
+      signal: AbortSignal,
+    ): Promise<'pending' | 'authenticated' | 'failed'> => {
       try {
-        const r = await postOAuth<OAuthPollResponse>('/api/models/oauth/poll', { vendor, session });
+        const r = await postOAuth<OAuthPollResponse>('/api/models/oauth/poll', { vendor, session }, signal);
+        if (!alive.current || pollGen.current !== gen || signal.aborted) return 'pending';
         if (r.state === 'authenticated') {
-          if (alive.current) setSignedIn(true);
+          setSignedIn(true);
           await onAuthenticatedRef.current(r.agent || vendor, vendor);
           return 'authenticated';
         }
         if (r.state === 'failed') {
-          if (alive.current) setError(r.error || failedError);
+          setError(r.error || failedError);
           return 'failed';
         }
         return 'pending';
       } catch (err) {
-        if (alive.current) setError(err instanceof Error ? err.message : pollFallbackError);
+        if (!alive.current || pollGen.current !== gen || signal.aborted) return 'pending';
+        setError(err instanceof Error ? err.message : pollFallbackError);
         return 'failed';
       }
     },
@@ -122,23 +145,40 @@ export function useOAuthFlow({
 
   const runPoll = useCallback(
     async (vendor: OAuthVendor, session: string) => {
-      const gen = ++pollGen.current;
+      cancelPoll();
+      const gen = pollGen.current;
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
       setPolling(true);
-      for (let i = 0; i < 120 && alive.current && pollGen.current === gen; i++) {
-        const state = await pollOnce(vendor, session);
-        if (!alive.current || pollGen.current !== gen) return;
+      for (let i = 0; i < 120 && alive.current && pollGen.current === gen && !controller.signal.aborted; i++) {
+        const state = await pollOnce(vendor, session, gen, controller.signal);
+        if (!alive.current || pollGen.current !== gen || controller.signal.aborted) return;
         if (state === 'authenticated' || state === 'failed') {
           setPolling(false);
           return;
         }
-        await new Promise((res) => setTimeout(res, 3000));
+        await new Promise<void>((res) => {
+          const onAbort = () => {
+            if (pollTimerRef.current !== null) {
+              clearTimeout(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            res();
+          };
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          pollTimerRef.current = setTimeout(() => {
+            pollTimerRef.current = null;
+            controller.signal.removeEventListener('abort', onAbort);
+            res();
+          }, 3000);
+        });
       }
-      if (alive.current && pollGen.current === gen) {
+      if (alive.current && pollGen.current === gen && !controller.signal.aborted) {
         setPolling(false);
         setError('Timed out waiting for sign-in.');
       }
     },
-    [pollOnce],
+    [cancelPoll, pollOnce],
   );
 
   const start = useCallback(

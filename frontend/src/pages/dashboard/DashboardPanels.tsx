@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Badge, DataTable, EmptyState, Panel, StatusDot } from '@rakuensoftware/smoothgui';
 import type { Column } from '@rakuensoftware/smoothgui';
 import {
@@ -38,13 +39,13 @@ const DELEGATION_COLUMNS: Column<Delegation>[] = [
   { key: 'latency', label: 'Latency', align: 'right', render: r => <span title={`${r.latency_ms}ms`}>{fmtDuration(r.latency_ms)}</span> },
 ];
 
-export function DelegationsPanel({ data }: { data: Delegation[] }) {
+export const DelegationsPanel = memo(function DelegationsPanel({ data }: { data: Delegation[] }) {
   return (
     <Panel title="Delegations" count={data.length}>
       <DataTable columns={DELEGATION_COLUMNS} rows={data} rowKey={(_r, i) => i} />
     </Panel>
   );
-}
+});
 
 const METRIC_COLUMNS: Column<Metric>[] = [
   { key: 'role', label: 'Role', render: r => e(r.role) },
@@ -54,13 +55,13 @@ const METRIC_COLUMNS: Column<Metric>[] = [
   { key: 'tokens', label: 'Tokens', align: 'right', render: r => <span title={`${r.tokens} tokens`}>{fmtCompact(r.tokens)}</span> },
 ];
 
-export function MetricsPanel({ data }: { data: Metric[] }) {
+export const MetricsPanel = memo(function MetricsPanel({ data }: { data: Metric[] }) {
   return (
     <Panel title="Metrics">
       <DataTable columns={METRIC_COLUMNS} rows={data} rowKey={(_r, i) => i} />
     </Panel>
   );
-}
+});
 
 const PLAN_COLUMNS: Column<Plan>[] = [
   { key: 'id', label: 'ID', align: 'right', render: r => r.id },
@@ -70,13 +71,13 @@ const PLAN_COLUMNS: Column<Plan>[] = [
   { key: 'task', label: 'Task', render: r => e(r.task.substring(0, 60)) },
 ];
 
-export function PlansPanel({ data }: { data: Plan[] }) {
+export const PlansPanel = memo(function PlansPanel({ data }: { data: Plan[] }) {
   return (
     <Panel title="Execution Plans">
       <DataTable columns={PLAN_COLUMNS} rows={data} rowKey={(_r, i) => i} />
     </Panel>
   );
-}
+});
 
 const TRACE_COLUMNS: Column<Trace>[] = [
   { key: 'turn', label: 'Turn', align: 'right', render: r => r.turn },
@@ -84,13 +85,13 @@ const TRACE_COLUMNS: Column<Trace>[] = [
   { key: 'dir', label: 'Dir', render: r => e(r.direction) },
 ];
 
-export function TracesPanel({ data }: { data: Trace[] }) {
+export const TracesPanel = memo(function TracesPanel({ data }: { data: Trace[] }) {
   return (
     <Panel title="Traces">
       <DataTable columns={TRACE_COLUMNS} rows={data} rowKey={(_r, i) => i} />
     </Panel>
   );
-}
+});
 
 const MEMORY_COLUMNS: Column<MemoryStat>[] = [
   {
@@ -108,7 +109,7 @@ const MEMORY_COLUMNS: Column<MemoryStat>[] = [
   { key: 'count', label: 'Count', align: 'right', render: r => r.count },
 ];
 
-export function CodeIndexPanel({ data }: { data: DashData }) {
+export const CodeIndexPanel = memo(function CodeIndexPanel({ data }: { data: DashData }) {
   const stats = data.codeIndex;
   return <Panel title="Code index">
     <div style={{ padding: '12px', fontSize: '12px', color: 'var(--sg-text-pale)' }}>
@@ -117,9 +118,9 @@ export function CodeIndexPanel({ data }: { data: DashData }) {
       <div style={{ marginTop: '8px' }}>Graph fusion: {data.graphFusion === null ? 'unavailable' : data.graphFusion ? 'on' : 'off'}</div>
     </div>
   </Panel>;
-}
+});
 
-export function AlertsBanner({ alerts }: { alerts: DashboardAlert[] }) {
+export const AlertsBanner = memo(function AlertsBanner({ alerts }: { alerts: DashboardAlert[] }) {
   if (!alerts.length) return null;
   return (
     <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 16px 0', flexShrink: 0 }}>
@@ -150,9 +151,9 @@ export function AlertsBanner({ alerts }: { alerts: DashboardAlert[] }) {
       })}
     </div>
   );
-}
+});
 
-export function MemoryPanel({ data, error }: { data: MemoryStat[]; error?: string | null }) {
+export const MemoryPanel = memo(function MemoryPanel({ data, error }: { data: MemoryStat[]; error?: string | null }) {
   return (
     <Panel title="Memory">
       {error ? (
@@ -169,7 +170,7 @@ export function MemoryPanel({ data, error }: { data: MemoryStat[]; error?: strin
       )}
     </Panel>
   );
-}
+});
 
 /* Cost / Token spend — realized spend rolled up per role, plus a headline total. */
 type CostRow = [string, { tokens: number; cost: number; calls: number }];
@@ -181,7 +182,7 @@ const COST_COLUMNS: Column<CostRow>[] = [
   { key: 'cost', label: 'Cost', align: 'right', render: ([, v]) => fmtUsd(v.cost) },
 ];
 
-export function CostPanel({ data }: { data: TokenAudit[] }) {
+export const CostPanel = memo(function CostPanel({ data }: { data: TokenAudit[] }) {
   const totalCost = data.reduce((n, r) => n + (r.estimated_cost_usd || 0), 0);
   const totalTokens = data.reduce(
     (n, r) => n + (r.prompt_tokens || 0) + (r.completion_tokens || 0), 0);
@@ -219,7 +220,7 @@ export function CostPanel({ data }: { data: TokenAudit[] }) {
       )}
     </Panel>
   );
-}
+});
 
 /* Active Sessions — live chat/agent sessions (title, working dir, last activity). */
 const SESSION_COLUMNS: Column<Session>[] = [
@@ -238,7 +239,7 @@ const SESSION_COLUMNS: Column<Session>[] = [
   },
 ];
 
-export function SessionsPanel({ data }: { data: Session[] }) {
+export const SessionsPanel = memo(function SessionsPanel({ data }: { data: Session[] }) {
   return (
     <Panel title="Active Sessions" count={data.length}>
       {data.length === 0 ? (
@@ -248,7 +249,7 @@ export function SessionsPanel({ data }: { data: Session[] }) {
       )}
     </Panel>
   );
-}
+});
 
 function shortenPath(p: string): string {
   if (!p) return '';
@@ -256,7 +257,7 @@ function shortenPath(p: string): string {
   return parts.length <= 2 ? p : '…/' + parts.slice(-2).join('/');
 }
 
-export function LspPanel({ data }: { data: LspStatus }) {
+export const LspPanel = memo(function LspPanel({ data }: { data: LspStatus }) {
   const statusColor = data.errors > 0 ? 'var(--sg-danger-light)' : data.warnings > 0 ? 'var(--sg-warning)' : 'var(--sg-success)';
   const statusLabel = data.errors > 0 ? 'Errors' : data.warnings > 0 ? 'Warnings' : 'Healthy';
 
@@ -296,7 +297,7 @@ export function LspPanel({ data }: { data: LspStatus }) {
       )}
     </Panel>
   );
-}
+});
 
 function agentEnabledDot(enabled: boolean | undefined): string {
   return enabled ? 'var(--sg-success)' : 'var(--sg-text-hint)';
@@ -324,7 +325,7 @@ const AGENT_COLUMNS: Column<Agent>[] = [
   },
 ];
 
-export function ModelsPanel({ data }: { data: Agent[] }) {
+export const ModelsPanel = memo(function ModelsPanel({ data }: { data: Agent[] }) {
   return (
     <Panel title="Models" count={data.length}>
       {data.length === 0 ? (
@@ -336,9 +337,9 @@ export function ModelsPanel({ data }: { data: Agent[] }) {
       )}
     </Panel>
   );
-}
+});
 
-export function OnboardPanel({ data }: { data: OnboardReport | null }) {
+export const OnboardPanel = memo(function OnboardPanel({ data }: { data: OnboardReport | null }) {
   if (!data) {
     return (
       <Panel title="Readiness">
@@ -414,5 +415,5 @@ export function OnboardPanel({ data }: { data: OnboardReport | null }) {
       </div>
     </Panel>
   );
-}
+});
 

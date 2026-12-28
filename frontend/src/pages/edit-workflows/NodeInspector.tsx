@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyValue, Button } from "@rakuensoftware/smoothgui";
 import {
   FOREACH_BLOCK,
@@ -35,40 +35,36 @@ export function NodeInspector({
   // failing tests before the implementer makes them pass.
   const isImplement = node.block === IMPLEMENT_BLOCK;
 
-  const [title, setTitle] = useState("");
-  const [task, setTask] = useState("");
-  const [parts, setParts] = useState<Participant[]>([]);
-  const [quorum, setQuorum] = useState(0);
-  const [focus, setFocus] = useState("");
-  const [tdd, setTdd] = useState(false);
-  const [testPart, setTestPart] = useState<Participant>({
-    persona: "",
-    delegate: "",
-  });
-  const [showAdv, setShowAdv] = useState(false);
-  const [paramsText, setParamsText] = useState("");
-  const [paramsErr, setParamsErr] = useState("");
-
-  // Re-hydrate the structured fields from the node whenever the selection changes.
-  useEffect(() => {
-    const p = (node.params || {}) as Record<string, unknown>;
-    setTitle(typeof p.title === "string" ? p.title : "");
-    setTask(typeof p.task === "string" ? p.task : "");
+  const initialParams = (node.params || {}) as Record<string, unknown>;
+  const [title, setTitle] = useState(() =>
+    typeof initialParams.title === "string" ? initialParams.title : "",
+  );
+  const [task, setTask] = useState(() =>
+    typeof initialParams.task === "string" ? initialParams.task : "",
+  );
+  const [parts, setParts] = useState<Participant[]>(() => {
     let ps = readParticipants(node);
     if (isMulti) {
       while (ps.length < 2) ps = [...ps, { persona: "", delegate: "" }];
-    } else {
-      ps = ps.length ? [ps[0]] : [{ persona: "", delegate: "" }];
+      return ps;
     }
-    setParts(ps);
-    setQuorum(typeof p.quorum === "number" ? p.quorum : 0);
-    setFocus(typeof p.focus === "string" ? p.focus : "");
-    setTdd(p.tdd === true || p.tdd === "true");
-    setTestPart(readTddTest(node));
-    setParamsText(node.params ? JSON.stringify(node.params, null, 2) : "");
-    setParamsErr("");
-    setShowAdv(false);
-  }, [node.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    return ps.length ? [ps[0]] : [{ persona: "", delegate: "" }];
+  });
+  const [quorum, setQuorum] = useState(() =>
+    typeof initialParams.quorum === "number" ? initialParams.quorum : 0,
+  );
+  const [focus, setFocus] = useState(() =>
+    typeof initialParams.focus === "string" ? initialParams.focus : "",
+  );
+  const [tdd, setTdd] = useState(
+    () => initialParams.tdd === true || initialParams.tdd === "true",
+  );
+  const [testPart, setTestPart] = useState<Participant>(() => readTddTest(node));
+  const [showAdv, setShowAdv] = useState(false);
+  const [paramsText, setParamsText] = useState(() =>
+    node.params ? JSON.stringify(node.params, null, 2) : "",
+  );
+  const [paramsErr, setParamsErr] = useState("");
 
   // Serialize the structured fields back into the node's params, preserving any
   // params the form doesn't manage (e.g. freeze base_branch, gate.human policy).

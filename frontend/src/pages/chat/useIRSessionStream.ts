@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
+import { apiFetch } from '../../api/client';
 import { stringifyJSON } from '../../ir/json';
 import { openIRSessionStream } from '../../ir/stream';
 import { emptySession, reduceSessionBatch } from '../../ir/session';
@@ -134,8 +135,8 @@ export function useIRSessionStream({
     submittedControls.current.add(key);
     setPendingReplies(prev => ({ ...prev, [sessionId]: new Set([...(prev[sessionId] ?? []), requestId]) }));
     try {
-      const response = await fetch('/api/chat/control-reply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const response = await apiFetch('/api/chat/control-reply', {
+        method: 'POST',
         body: stringifyJSON({ session_id: sessionId, request_id: requestId, reply }),
       });
       const body = await response.json().catch(() => ({})) as { error?: string };

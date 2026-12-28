@@ -565,30 +565,9 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
       const block = message.blocks[blockID];
       if (!block || message.stoppedBlocks.includes(blockID)) throw new Error('Block is not open');
       if (d.type === 'BLOCK_DELTA') {
-        if (d.kind && d.kind !== block.type) throw new Error('Block kind changed');
+        validateBlockDelta(block, d);
         const updated = { ...block };
-        if (d.text_delta !== undefined) {
-          if (typeof d.text_delta !== 'string') throw new Error('Invalid text delta');
-          if (block.type !== 'text' && block.type !== 'thinking') throw new Error('Text in non-text block');
-          updated.text = (block.text || '') + d.text_delta;
-        }
-        for (const key of ['thinking_id', 'encrypted_content'] as const) {
-          if (d[key] !== undefined) {
-            if (block[key] !== undefined && block[key] !== d[key]) throw new Error('Opaque thinking metadata changed');
-            updated[key] = d[key];
-          }
-        }
-        if (d.signature_delta !== undefined) {
-          if (typeof d.signature_delta !== 'string' || block.type !== 'thinking') throw new Error('Invalid thinking signature delta');
-          updated.signature = (block.signature || '') + d.signature_delta;
-        }
-        if (d.tool_args_delta !== undefined) {
-          if (typeof d.tool_args_delta !== 'string') throw new Error('Invalid argument delta');
-          if (block.type !== 'tool_use') throw new Error('Arguments in non-tool block');
-          if (d.tool_args_delta && block.input && Object.keys(block.input).length > 0) throw new Error('Arguments after complete initial input');
-          message.argumentFragments[blockID] = (message.argumentFragments[blockID] || '') + d.tool_args_delta;
-          if (d.tool_args_delta) delete updated.input;
-        }
+        applyBlockDeltaInPlace(updated, message, blockID, d);
         message.blocks[blockID] = updated;
         return next;
       }
@@ -652,6 +631,46 @@ export function reduceSession(state: SessionState, envelope: Envelope): SessionS
     default: throw new Error('Unsupported canonical event');
   }
 }
+function validateBlockDelta(block: Block, d: Delta): void {
+  if (d.kind && d.kind !== block.type) throw new Error('Block kind changed');
+  if (d.text_delta !== undefined) {
+    if (typeof d.text_delta !== 'string') throw new Error('Invalid text delta');
+    if (block.type !== 'text' && block.type !== 'thinking') throw new Error('Text in non-text block');
+  }
+  for (const key of ['thinking_id', 'encrypted_content'] as const) {
+    if (d[key] !== undefined && block[key] !== undefined && block[key] !== d[key]) {
+      throw new Error('Opaque thinking metadata changed');
+    }
+  }
+  if (d.signature_delta !== undefined && (typeof d.signature_delta !== 'string' || block.type !== 'thinking')) {
+    throw new Error('Invalid thinking signature delta');
+  }
+  if (d.tool_args_delta !== undefined) {
+    if (typeof d.tool_args_delta !== 'string') throw new Error('Invalid argument delta');
+    if (block.type !== 'tool_use') throw new Error('Arguments in non-tool block');
+    if (d.tool_args_delta && block.input && Object.keys(block.input).length > 0) {
+      throw new Error('Arguments after complete initial input');
+    }
+  }
+}
+
+function applyBlockDeltaInPlace(
+  updated: Block,
+  message: ProjectedMessage,
+  blockID: number,
+  d: Delta,
+): void {
+  if (d.text_delta !== undefined) updated.text = (updated.text || '') + d.text_delta;
+  for (const key of ['thinking_id', 'encrypted_content'] as const) {
+    if (d[key] !== undefined) updated[key] = d[key];
+  }
+  if (d.signature_delta !== undefined) updated.signature = (updated.signature || '') + d.signature_delta;
+  if (d.tool_args_delta !== undefined) {
+    message.argumentFragments[blockID] = (message.argumentFragments[blockID] || '') + d.tool_args_delta;
+    if (d.tool_args_delta) delete updated.input;
+  }
+}
+
 /** Apply a contiguous burst of canonical envelopes while coalescing repeated
  * BLOCK_DELTA array/message clones into a single copy-on-write draft. */
 export function reduceSessionBatch(state: SessionState, envelopes: readonly Envelope[]): SessionState {
@@ -707,23 +726,7 @@ export function reduceSessionBatch(state: SessionState, envelopes: readonly Enve
         throw new Error('Invalid block identity');
       const prevBlock = previous.blocks[blockID];
       if (!prevBlock || previous.stoppedBlocks.includes(blockID)) throw new Error('Block is not open');
-      if (d.kind && d.kind !== prevBlock.type) throw new Error('Block kind changed');
-      if (d.text_delta !== undefined) {
-        if (typeof d.text_delta !== 'string') throw new Error('Invalid text delta');
-        if (prevBlock.type !== 'text' && prevBlock.type !== 'thinking') throw new Error('Text in non-text block');
-      }
-      for (const key of ['thinking_id', 'encrypted_content'] as const) {
-        if (d[key] !== undefined && prevBlock[key] !== undefined && prevBlock[key] !== d[key])
-          throw new Error('Opaque thinking metadata changed');
-      }
-      if (d.signature_delta !== undefined && (typeof d.signature_delta !== 'string' || prevBlock.type !== 'thinking'))
-        throw new Error('Invalid thinking signature delta');
-      if (d.tool_args_delta !== undefined) {
-        if (typeof d.tool_args_delta !== 'string') throw new Error('Invalid argument delta');
-        if (prevBlock.type !== 'tool_use') throw new Error('Arguments in non-tool block');
-        if (d.tool_args_delta && prevBlock.input && Object.keys(prevBlock.input).length > 0)
-          throw new Error('Arguments after complete initial input');
-      }
+      validateBlockDelta(prevBlock, d);
       if (!draftState) {
         draftState = { ...current, sequence: envelope.sequence, messages: [...current.messages] };
       } else {
@@ -751,15 +754,7 @@ export function reduceSessionBatch(state: SessionState, envelopes: readonly Enve
         message.blocks[blockID] = updated;
         touched.add(blockID);
       }
-      if (d.text_delta !== undefined) updated.text = (updated.text || '') + d.text_delta;
-      for (const key of ['thinking_id', 'encrypted_content'] as const) {
-        if (d[key] !== undefined) updated[key] = d[key];
-      }
-      if (d.signature_delta !== undefined) updated.signature = (updated.signature || '') + d.signature_delta;
-      if (d.tool_args_delta !== undefined) {
-        message.argumentFragments[blockID] = (message.argumentFragments[blockID] || '') + d.tool_args_delta;
-        if (d.tool_args_delta) delete updated.input;
-      }
+      applyBlockDeltaInPlace(updated, message, blockID, d);
       continue;
     }
     flushDraft();

@@ -182,24 +182,27 @@ export default function App({ basePath = '' }: { basePath?: string }) {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const loginUrl = `${basePath}/login`;
     Promise.all([
-      fetch('/api/chat/session').then(r => {
+      fetch('/api/chat/session', { signal }).then(r => {
         if (r.status === 401) {
           window.location.href = loginUrl;
           return null;
         }
         return r.json();
       }),
-      fetch('/api/deployment/profile')
+      fetch('/api/deployment/profile', { signal })
         .then(r => (r.ok ? r.json() : null))
         .catch(() => null),
-      fetch('/api/auth/me')
+      fetch('/api/auth/me', { signal })
         .then(r => (r.ok ? r.json() : null))
         .catch(() => null),
     ])
       .then(([sessionData, profileData, meData]: [{ csrf?: string } | null, DeploymentProfile | null, { username?: string } | null]) => {
-        if (sessionData?.csrf) window._csrf = sessionData.csrf;
+        if (signal.aborted || sessionData === null) return;
+        if (sessionData.csrf) window._csrf = sessionData.csrf;
         if (profileData && (profileData.profile === 'embedded' || profileData.profile === 'full')) {
           setDeployment(profileData);
         }
@@ -209,8 +212,9 @@ export default function App({ basePath = '' }: { basePath?: string }) {
         setReady(true);
       })
       .catch(() => {
-        window.location.href = loginUrl;
+        if (!signal.aborted) window.location.href = loginUrl;
       });
+    return () => controller.abort();
   }, [basePath]);
 
   const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
