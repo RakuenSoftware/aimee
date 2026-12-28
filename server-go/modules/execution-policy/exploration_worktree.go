@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 // Observe a clean tracked worktree at the host boundary. Dirty, non-Git,
@@ -41,13 +43,8 @@ func explorationWorktreeGeneration(directory string) string {
 			return "unavailable"
 		}
 	}
-	if len(oid) != 40 && len(oid) != 64 {
+	if !wire.IsLowerHex(oid, 40) && !wire.IsLowerHex(oid, 64) {
 		return "unavailable"
-	}
-	for _, c := range oid {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return "unavailable"
-		}
 	}
 	return "git-clean:" + oid
 }

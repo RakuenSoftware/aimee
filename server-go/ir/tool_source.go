@@ -15,13 +15,6 @@ type ToolSource struct {
 	Receipt       string `json:"receipt"`
 }
 
-func ValidToolSource(raw, content json.RawMessage) bool {
-	if !ValidJSON(raw) || !ValidJSON(content) {
-		return false
-	}
-	return validToolSourceValidated(raw, content)
-}
-
 func validToolSourceValidated(raw, content json.RawMessage) bool {
 	var fields map[string]json.RawMessage
 	var source ToolSource

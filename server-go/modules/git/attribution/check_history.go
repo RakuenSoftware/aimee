@@ -430,7 +430,12 @@ func (c *Checker) catalog(ctx context.Context, incoming map[string]bool) error {
 			if err := c.checkIssue(ctx, rawIssue, issue.Number); err != nil {
 				// A malformed catalog entry is not permission to skip this PR.
 				// Examine all of its commits, with no exceptions for old SHAs.
-				limit <- struct{}{}
+				select {
+				case limit <- struct{}{}:
+				case <-ctx.Done():
+					fail(ctx.Err())
+					return finish()
+				}
 				pending.Add(1)
 				go func(number int, reason error) {
 					defer pending.Done()
@@ -476,10 +481,17 @@ func catalogFailure(failures <-chan error) error {
 	return execution
 }
 
-func (c *Checker) rejectedPull(ctx context.Context, number int, incoming map[string]bool, reason error) error {
+type rejectedPullSummary struct {
+	commits  int
+	baseSHA  string
+	headSHA  string
+	mergeSHA *string
+}
+
+func (c *Checker) fetchRejectedPullSummary(ctx context.Context, number int) (rejectedPullSummary, error) {
 	raw, err := c.Get(ctx, fmt.Sprintf("pulls/%d", number))
 	if err != nil {
-		return err
+		return rejectedPullSummary{}, err
 	}
 	var pull struct {
 		Number   int             `json:"number"`
@@ -493,22 +505,29 @@ func (c *Checker) rejectedPull(ctx context.Context, number int, incoming map[str
 		} `json:"base"`
 	}
 	if json.Unmarshal(raw, &pull) != nil || pull.Number != number || pull.Commits == nil || *pull.Commits < 0 || !ValidSHA(pull.Base.SHA) || !ValidSHA(pull.Head.SHA) || len(pull.MergeSHA) == 0 {
-		return fmt.Errorf("cannot completely verify rejected PR #%d commit inventory", number)
+		return rejectedPullSummary{}, fmt.Errorf("cannot completely verify rejected PR #%d commit inventory", number)
 	}
 	// Squashing/rebasing into an intermediate branch can replace the child
 	// commit IDs. The original PR's recorded merge result remains provenance.
 	var mergeSHA *string
 	if json.Unmarshal(pull.MergeSHA, &mergeSHA) != nil || mergeSHA != nil && !ValidSHA(*mergeSHA) {
-		return fmt.Errorf("invalid rejected PR merge result")
+		return rejectedPullSummary{}, fmt.Errorf("invalid rejected PR merge result")
 	}
-	if incoming[pull.Head.SHA] || mergeSHA != nil && incoming[*mergeSHA] {
-		return fmt.Errorf("incoming head/merge result belongs to rejected PR #%d: %w", number, reason)
-	}
-	seen := make(map[string]bool)
-	// /pulls/{number}/commits stops at 250 entries even with pagination.
-	// The immutable base/head comparison reports a total and supports all pages.
+	return rejectedPullSummary{
+		commits:  *pull.Commits,
+		baseSHA:  pull.Base.SHA,
+		headSHA:  pull.Head.SHA,
+		mergeSHA: mergeSHA,
+	}, nil
+}
+
+// walkRejectedPullCommits streams the immutable base/head comparison for a
+// rejected PR, verifying completeness and uniqueness across all pages.
+// /pulls/{number}/commits stops at 250 entries even with pagination; compare
+// reports a total and supports all pages.
+func (c *Checker) walkRejectedPullCommits(ctx context.Context, number int, pull rejectedPullSummary, seen map[string]bool, onCommit func(string) error) error {
 	for page := 1; page <= 10000; page++ {
-		raw, err := c.Get(ctx, fmt.Sprintf("compare/%s...%s?per_page=100&page=%d", pull.Base.SHA, pull.Head.SHA, page))
+		raw, err := c.Get(ctx, fmt.Sprintf("compare/%s...%s?per_page=100&page=%d", pull.baseSHA, pull.headSHA, page))
 		if err != nil {
 			return err
 		}
@@ -518,7 +537,7 @@ func (c *Checker) rejectedPull(ctx context.Context, number int, incoming map[str
 				SHA string `json:"sha"`
 			} `json:"commits"`
 		}
-		if json.Unmarshal(raw, &comparison) != nil || comparison.Total == nil || *comparison.Total != *pull.Commits || comparison.Commits == nil || len(comparison.Commits) > 100 {
+		if json.Unmarshal(raw, &comparison) != nil || comparison.Total == nil || *comparison.Total != pull.commits || comparison.Commits == nil || len(comparison.Commits) > 100 {
 			return fmt.Errorf("incomplete rejected PR #%d commit comparison", number)
 		}
 		for _, entry := range comparison.Commits {
@@ -526,18 +545,37 @@ func (c *Checker) rejectedPull(ctx context.Context, number int, incoming map[str
 				return fmt.Errorf("invalid/duplicate rejected PR commit")
 			}
 			seen[entry.SHA] = true
-			if incoming[entry.SHA] {
-				return fmt.Errorf("incoming commit %s belongs to rejected PR #%d: %w", entry.SHA, number, reason)
+			if onCommit != nil {
+				if err := onCommit(entry.SHA); err != nil {
+					return err
+				}
 			}
 		}
-		if len(seen) == *pull.Commits {
+		if len(seen) == pull.commits {
 			return nil
 		}
-		if len(comparison.Commits) == 0 || len(seen) > *pull.Commits {
+		if len(comparison.Commits) == 0 || len(seen) > pull.commits {
 			return fmt.Errorf("truncated rejected PR #%d commit inventory", number)
 		}
 	}
 	return fmt.Errorf("rejected PR #%d exceeds comparison pagination limit", number)
+}
+
+func (c *Checker) rejectedPull(ctx context.Context, number int, incoming map[string]bool, reason error) error {
+	pull, err := c.fetchRejectedPullSummary(ctx, number)
+	if err != nil {
+		return err
+	}
+	if incoming[pull.headSHA] || pull.mergeSHA != nil && incoming[*pull.mergeSHA] {
+		return fmt.Errorf("incoming head/merge result belongs to rejected PR #%d: %w", number, reason)
+	}
+	seen := make(map[string]bool, pull.commits)
+	return c.walkRejectedPullCommits(ctx, number, pull, seen, func(sha string) error {
+		if incoming[sha] {
+			return fmt.Errorf("incoming commit %s belongs to rejected PR #%d: %w", sha, number, reason)
+		}
+		return nil
+	})
 }
 
 // A new head must not launder an observed attribution failure on an ancestor.

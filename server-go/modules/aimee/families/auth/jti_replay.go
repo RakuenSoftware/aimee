@@ -11,6 +11,7 @@ import (
 	"log"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 // The jti stores' result codes, from server_identity_jti.h and its management
@@ -74,16 +75,7 @@ func controlFree(s string, min, max int) bool {
 
 // lowercaseHex mirrors the C's lowercase_hex.
 func lowercaseHex(s string, min, max int) bool {
-	if len(s) < min || len(s) > max {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return false
-		}
-	}
-	return true
+	return wire.IsLowerHexRange(s, min, max)
 }
 
 func validTier(s string) bool {

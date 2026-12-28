@@ -39,10 +39,52 @@ func boolean(m object, key string, fallback bool) bool {
 	}
 	return v
 }
+func cloneValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return copyObject(x)
+	case []any:
+		if x == nil {
+			return nil
+		}
+		out := make([]any, len(x))
+		for i, elem := range x {
+			out[i] = cloneValue(elem)
+		}
+		return out
+	case []object:
+		if x == nil {
+			return nil
+		}
+		out := make([]any, len(x))
+		for i, elem := range x {
+			out[i] = copyObject(elem)
+		}
+		return out
+	case []string:
+		if x == nil {
+			return nil
+		}
+		out := make([]any, len(x))
+		for i, elem := range x {
+			out[i] = elem
+		}
+		return out
+	case int:
+		return float64(x)
+	default:
+		return v
+	}
+}
+
 func copyObject(m object) object {
-	b, _ := json.Marshal(m)
-	var out object
-	_ = json.Unmarshal(b, &out)
+	if m == nil {
+		return nil
+	}
+	out := make(object, len(m))
+	for k, v := range m {
+		out[k] = cloneValue(v)
+	}
 	return out
 }
 func rows(m object, key string) []object {

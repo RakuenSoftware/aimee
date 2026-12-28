@@ -17,6 +17,7 @@ var (
 	decodeExperienceChild      = famutil.DecodeExperienceChild
 	encodeSessionIR            = famutil.EncodeSessionIR
 	likeContains               = famutil.LikeContains
+	lockSessionOwners          = famutil.LockSessionOwners
 	projectionEligible         = famutil.ProjectionEligible
 	validDelegateChildIdentity = famutil.ValidDelegateChildIdentity
 	validExperienceSource      = famutil.ValidExperienceSource

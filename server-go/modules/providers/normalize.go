@@ -38,16 +38,32 @@ func normalizeModel(model object) error {
 		}
 	}
 	for _, field := range []string{"roles", "personas", "exec_roles"} {
-		if values, ok := model[field]; ok {
-			raw, _ := json.Marshal(values)
-			var items []string
-			if json.Unmarshal(raw, &items) != nil || len(items) > 16 {
-				return fmt.Errorf("invalid %s list", field)
-			}
-			for _, item := range items {
-				if !validText(item, 32) {
-					return fmt.Errorf("%s entry exceeds runtime capacity", field)
+		if values, ok := model[field]; ok && values != nil {
+			switch list := values.(type) {
+			case []any:
+				if len(list) > 16 {
+					return fmt.Errorf("invalid %s list", field)
 				}
+				for _, elem := range list {
+					item, ok := elem.(string)
+					if !ok {
+						return fmt.Errorf("invalid %s list", field)
+					}
+					if !validText(item, 32) {
+						return fmt.Errorf("%s entry exceeds runtime capacity", field)
+					}
+				}
+			case []string:
+				if len(list) > 16 {
+					return fmt.Errorf("invalid %s list", field)
+				}
+				for _, item := range list {
+					if !validText(item, 32) {
+						return fmt.Errorf("%s entry exceeds runtime capacity", field)
+					}
+				}
+			default:
+				return fmt.Errorf("invalid %s list", field)
 			}
 		}
 	}

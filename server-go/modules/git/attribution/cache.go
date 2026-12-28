@@ -84,65 +84,23 @@ func (cc *CatalogCache) commit(repo string, watermark time.Time, rejected map[in
 }
 
 func (c *Checker) collectRejectedPull(ctx context.Context, number int, reason error) (*rejectedPullEntry, error) {
-	raw, err := c.Get(ctx, fmt.Sprintf("pulls/%d", number))
+	pull, err := c.fetchRejectedPullSummary(ctx, number)
 	if err != nil {
 		return nil, err
-	}
-	var pull struct {
-		Number   int             `json:"number"`
-		Commits  *int            `json:"commits"`
-		MergeSHA json.RawMessage `json:"merge_commit_sha"`
-		Head     struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-		Base struct {
-			SHA string `json:"sha"`
-		} `json:"base"`
-	}
-	if json.Unmarshal(raw, &pull) != nil || pull.Number != number || pull.Commits == nil || *pull.Commits < 0 || !ValidSHA(pull.Base.SHA) || !ValidSHA(pull.Head.SHA) || len(pull.MergeSHA) == 0 {
-		return nil, fmt.Errorf("cannot completely verify rejected PR #%d commit inventory", number)
-	}
-	var mergeSHA *string
-	if json.Unmarshal(pull.MergeSHA, &mergeSHA) != nil || mergeSHA != nil && !ValidSHA(*mergeSHA) {
-		return nil, fmt.Errorf("invalid rejected PR merge result")
 	}
 	entry := &rejectedPullEntry{
 		number:    number,
 		reason:    reason,
-		headMerge: map[string]bool{pull.Head.SHA: true},
-		commits:   make(map[string]bool, *pull.Commits),
+		headMerge: map[string]bool{pull.headSHA: true},
+		commits:   make(map[string]bool, pull.commits),
 	}
-	if mergeSHA != nil {
-		entry.headMerge[*mergeSHA] = true
+	if pull.mergeSHA != nil {
+		entry.headMerge[*pull.mergeSHA] = true
 	}
-	for page := 1; page <= 10000; page++ {
-		raw, err := c.Get(ctx, fmt.Sprintf("compare/%s...%s?per_page=100&page=%d", pull.Base.SHA, pull.Head.SHA, page))
-		if err != nil {
-			return nil, err
-		}
-		var comparison struct {
-			Total   *int `json:"total_commits"`
-			Commits []struct {
-				SHA string `json:"sha"`
-			} `json:"commits"`
-		}
-		if json.Unmarshal(raw, &comparison) != nil || comparison.Total == nil || *comparison.Total != *pull.Commits || comparison.Commits == nil || len(comparison.Commits) > 100 {
-			return nil, fmt.Errorf("incomplete rejected PR #%d commit comparison", number)
-		}
-		for _, item := range comparison.Commits {
-			if !ValidSHA(item.SHA) || entry.commits[item.SHA] {
-				return nil, fmt.Errorf("invalid/duplicate rejected PR commit")
-			}
-			entry.commits[item.SHA] = true
-		}
-		if len(entry.commits) == *pull.Commits {
-			return entry, nil
-		}
-		if len(comparison.Commits) == 0 || len(entry.commits) > *pull.Commits {
-			return nil, fmt.Errorf("truncated rejected PR #%d commit inventory", number)
-		}
+	if err := c.walkRejectedPullCommits(ctx, number, pull, entry.commits, nil); err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("rejected PR #%d exceeds comparison pagination limit", number)
+	return entry, nil
 }
 
 func (e *rejectedPullEntry) matchIncoming(incoming map[string]bool) error {

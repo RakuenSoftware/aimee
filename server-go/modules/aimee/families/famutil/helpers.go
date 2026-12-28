@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,26 @@ const SessionsListMax = 256
 // SessionIRLockSQL acquires the row-level custody lock on a session before
 // reading or appending canonical session IR events.
 const SessionIRLockSQL = `SELECT principal FROM server_sessions WHERE id = $1 FOR UPDATE`
+
+// LockSessionOwners locks each session row in stable sorted order to avoid
+// deadlocks and verifies that every session belongs to expectedOwner.
+func LockSessionOwners(ctx context.Context, q store.Queryer, expectedOwner string, missingStatus uint32, sessionIDs ...string) (uint32, error) {
+	sessions := append([]string(nil), sessionIDs...)
+	sort.Strings(sessions)
+	for _, session := range sessions {
+		var owner string
+		if err := q.QueryRow(ctx, SessionIRLockSQL, session).Scan(&owner); err != nil {
+			if store.IsNoRows(err) {
+				return missingStatus, nil
+			}
+			return 0, err
+		}
+		if owner != expectedOwner {
+			return store.StatusInvalid, nil
+		}
+	}
+	return store.StatusOK, nil
+}
 
 // NoteLearningProjectionQueued is noted when an operation queued a learning
 // projection, so the delivery worker is told instead of polling the queue.
