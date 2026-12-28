@@ -9,6 +9,29 @@
 #include <string.h>
 
 #include "liveness.h"
+#include <aimee/delegates/module_api.h>
+
+static int fake_liveness_provider(const char *content, size_t len, unsigned *verdict_out)
+{
+   (void)len;
+   unsigned v = 0;
+   if (strstr(content, "<tool_call>"))
+      v |= LIVENESS_VERDICT_DEGENERATE;
+   if (strstr(content, "```") && strstr(content, "make test"))
+      v |= LIVENESS_VERDICT_UNEXECUTED_PLAN | LIVENESS_VERDICT_PREMATURE_STOP;
+   if (strstr(content, "Would you like me to continue"))
+      v |= LIVENESS_VERDICT_PREMATURE_STOP;
+   *verdict_out = v;
+   return 0;
+}
+
+static int failing_liveness_provider(const char *content, size_t len, unsigned *verdict_out)
+{
+   (void)content;
+   (void)len;
+   (void)verdict_out;
+   return -1;
+}
 
 /* --- liveness_is_empty_response --- */
 
@@ -40,117 +63,51 @@ static void test_empty_normal_content(void)
    printf("  PASS: normal content is not empty\n");
 }
 
-static void test_degenerate_punctuation_only(void)
+static void test_liveness_provider_and_wire_codec(void)
 {
-   assert(liveness_is_degenerate_response("%") == 1);
-   assert(liveness_is_degenerate_response("\"") == 1);
-   assert(liveness_is_degenerate_response("\"\n\"\n\"\n\"\n\"\n\"\n\"\n\"\n") == 1);
-   printf("  PASS: punctuation-only output is degenerate\n");
-}
+   /* Empty / whitespace is always classified locally even with no provider. */
+   liveness_register_classifier_provider(NULL);
+   assert(liveness_classify_response(NULL) ==
+          (LIVENESS_VERDICT_EMPTY | LIVENESS_VERDICT_DEGENERATE));
+   assert(liveness_classify_response("  \t\n") ==
+          (LIVENESS_VERDICT_EMPTY | LIVENESS_VERDICT_DEGENERATE));
+   assert(liveness_is_degenerate_response("   ") == 1);
+   assert(liveness_is_unexecuted_tool_plan_response("   ") == 0);
+   assert(liveness_is_premature_stop_response("   ") == 0);
 
-static void test_degenerate_repetitive_numeric_pattern(void)
-{
-   assert(liveness_is_degenerate_response(
-              "2.1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.") == 1);
-   assert(liveness_is_degenerate_response(
-              "1111111111111111111111111111111111111111111111111111111111111111") == 1);
-   printf("  PASS: repetitive numeric output is degenerate\n");
-}
+   /* Fail-open when no provider is registered or provider errors on non-empty text. */
+   assert(liveness_classify_response("<tool_call>{\"name\":\"x\"}</tool_call>") == 0);
+   liveness_register_classifier_provider(failing_liveness_provider);
+   assert(liveness_classify_response("<tool_call>{\"name\":\"x\"}</tool_call>") == 0);
 
-static void test_degenerate_bare_tool_markup(void)
-{
-   assert(liveness_is_degenerate_response("$env_get{name=\"AIMEE_DELEGATE_TASK\"}") == 1);
-   assert(liveness_is_degenerate_response("  $bash{cmd=\"date\"}\n") == 1);
-   printf("  PASS: bare tool-call markup is degenerate\n");
-}
+   /* Registered provider drives all response classification helpers. */
+   liveness_register_classifier_provider(fake_liveness_provider);
+   assert(liveness_is_degenerate_response("<tool_call>{\"name\":\"x\"}</tool_call>") == 1);
+   assert(liveness_is_degenerate_response("All 14 tests pass.") == 0);
+   assert(liveness_is_unexecuted_tool_plan_response("I'll run:\n```\nmake test\n```") == 1);
+   assert(liveness_is_premature_stop_response("Done part 1. Would you like me to continue?") == 1);
+   liveness_register_classifier_provider(NULL);
 
-static void test_degenerate_raw_xml_tool_fragment(void)
-{
-   assert(liveness_is_degenerate_response(
-              "38/c746e546/src\n</parameter>\n</function>\n</tool_call>\n") == 1);
-   assert(liveness_is_degenerate_response("<tool_call>\n</function>\n") == 1);
-   assert(liveness_is_degenerate_response("This answer discusses the raw markup.\n"
-                                          "<tool_call>\n"
-                                          "</tool_call>\n") == 0);
-   assert(liveness_is_degenerate_response("I saw a literal </tool_call> marker in logs.") == 0);
-   printf("  PASS: raw XML tool-call fragments are degenerate\n");
-}
+   /* Wire codec roundtrip for Go delegates StageLiveness. */
+   const char *payload = "hello";
+   uint8_t req[64];
+   size_t n = aimee_delegates_liveness_request_encode(payload, strlen(payload), req, sizeof req);
+   assert(n == AIMEE_DELEGATES_LIVENESS_HEADER_LEN + 5);
+   assert(aimee_delegates_get_u32(req) == AIMEE_DELEGATES_LIVENESS_REQUEST_MAGIC);
+   assert(req[4] == AIMEE_DELEGATES_WIRE_VERSION);
+   assert(memcmp(req + AIMEE_DELEGATES_LIVENESS_HEADER_LEN, payload, 5) == 0);
+   assert(aimee_delegates_liveness_request_encode(payload, 5, req, 4) == 0);
 
-static void test_degenerate_raw_invoke_tool_fragment(void)
-{
-   assert(liveness_is_degenerate_response("<invoke name=\"bash\">\n"
-                                          "<parameter name=\"command\">echo done</parameter>\n"
-                                          "</invoke>\n") == 1);
-   assert(liveness_is_degenerate_response("I saw a literal <invoke name=\"bash\"> marker.") == 0);
-   printf("  PASS: raw invoke tool-call fragments are degenerate\n");
-}
-
-static void test_degenerate_raw_bracket_tool_fragment(void)
-{
-   assert(liveness_is_degenerate_response(
-              "I'll read the proposal first.\n"
-              "[TOOL_CALL]\n"
-              "{tool => \"read_file\", args => { --path \"docs/proposal.md\" }}\n"
-              "[/TOOL_CALL]\n") == 1);
-   assert(liveness_is_degenerate_response(
-              "[TOOL_CALL]\n"
-              "{tool => \"bash\", args => { --note \"Get overview\" --command \"aimee index "
-              "overview\"}}\n"
-              "[/TOOL_CALL]\n"
-              "[TOOL_CALL]\n"
-              "{tool => \"bash\", args => { --note \"Search memory\" --command \"aimee memory "
-              "search proposal\"}}\n"
-              "[/TOOL_CALL]\n") == 1);
-   assert(liveness_is_degenerate_response("I saw a literal [TOOL_CALL] marker in logs.") == 0);
-   printf("  PASS: raw bracket tool-call fragments are degenerate\n");
-}
-
-static void test_degenerate_raw_diff_fragment(void)
-{
-   assert(liveness_is_degenerate_response(
-              "+    return 1;\n"
-              "+   if (tool_markup_lines >= 2)\n"
-              "+      return 1;\n"
-              "-   if (!liveness_is_empty_response(partial_text))\n"
-              "+   if (!liveness_is_degenerate_response(partial_text))\n") == 1);
-   assert(liveness_is_degenerate_response(
-              "This review found no blocking issues.\n"
-              "+   if (!liveness_is_empty_response(partial_text))\n"
-              "+   if (!liveness_is_degenerate_response(partial_text))\n") == 0);
-   printf("  PASS: raw diff fragments are degenerate without prose\n");
-}
-
-static void test_degenerate_preserves_signal(void)
-{
-   assert(liveness_is_degenerate_response("3. The file does not exist.") == 0);
-   assert(liveness_is_degenerate_response("LOCAL254_OK") == 0);
-   assert(liveness_is_degenerate_response("The literal $env_get{name=\"x\"} was printed.") == 0);
-   assert(liveness_is_degenerate_response("42") == 0);
-   printf("  PASS: text with semantic signal is not degenerate\n");
-}
-
-static void test_unexecuted_tool_plan_detected(void)
-{
-   const char *content = "I'll read the proposal first, then inspect the calibration code.\n"
-                         "```\n"
-                         "sed -n '1,220p' docs/proposals/accepted/example.md\n"
-                         "```\n"
-                         "```\n"
-                         "rg -n \"calibration\" src tests\n"
-                         "```\n";
-   assert(liveness_is_unexecuted_tool_plan_response(content) == 1);
-   printf("  PASS: unexecuted fenced command plan is detected\n");
-}
-
-static void test_unexecuted_tool_plan_preserves_findings(void)
-{
-   const char *content = "I found the calibration bug in src/modules/kb/c/calibration.c.\n"
-                         "```\n"
-                         "make test\n"
-                         "```\n"
-                         "The failing path drops scope filters before bucketing audit rows.\n";
-   assert(liveness_is_unexecuted_tool_plan_response(content) == 0);
-   printf("  PASS: findings with command examples are not unexecuted plans\n");
+   uint8_t resp[AIMEE_DELEGATES_LIVENESS_RESPONSE_LEN];
+   aimee_delegates_put_u32(resp, AIMEE_DELEGATES_LIVENESS_RESPONSE_MAGIC);
+   aimee_delegates_put_u32(resp + 4, AIMEE_DELEGATES_LIVENESS_DEGENERATE |
+                                         AIMEE_DELEGATES_LIVENESS_PREMATURE_STOP);
+   unsigned decoded = 0;
+   assert(aimee_delegates_liveness_response_decode(resp, sizeof resp, &decoded) == 0);
+   assert(decoded == (LIVENESS_VERDICT_DEGENERATE | LIVENESS_VERDICT_PREMATURE_STOP));
+   resp[0] ^= 0xff;
+   assert(aimee_delegates_liveness_response_decode(resp, sizeof resp, &decoded) == -1);
+   printf("  PASS: liveness Go-module provider adapter and wire codec\n");
 }
 
 /* --- liveness_circuit_breaker_tripped --- */
@@ -358,25 +315,6 @@ static void test_final_response_mode_primary_session_never_hard(void)
    printf("  PASS: primary session (max_turns=0) never closes tool budget\n");
 }
 
-static void test_degenerate_leaked_xml_tool_call(void)
-{
-   /* A leaked <tool_call> with a JSON body (after prose) is degenerate... */
-   assert(liveness_is_degenerate_response(
-              "I need to read the file.<tool_call>\n{\"name\":\"read_file\"}\n</tool_call>") == 1);
-   assert(liveness_is_degenerate_response("<tool_call>{\"name\":\"x\"}</tool_call>") == 1);
-   /* The XML form has no JSON body, and its command reads like prose. */
-   assert(liveness_is_degenerate_response("<tool_call>\n<function=command>\n"
-                                          "cd work && ls -a && python3 -V\n"
-                                          "</function>\n</tool_call>") == 1);
-   /* ...but an empty <tool_call></tool_call> merely mentioned in prose is NOT,
-    * and a real answer discussing the markup is NOT (regression guards). */
-   assert(liveness_is_degenerate_response(
-              "This answer discusses the raw markup.\n<tool_call>\n</tool_call>\n") == 0);
-   assert(liveness_is_degenerate_response(
-              "The <tool_call> tag wraps each call so the parser can find it.") == 0);
-   printf("  degenerate_leaked_xml_tool_call: ok\n");
-}
-
 static int same_call(const char *a, const char *b)
 {
    char x[256], y[256];
@@ -407,27 +345,6 @@ static void test_tool_signature_ignores_result_limit(void)
    printf("  PASS: a changed result limit is the same call\n");
 }
 
-static void test_premature_stop_detection(void)
-{
-   assert(liveness_is_premature_stop_response(NULL) == 0);
-   assert(liveness_is_premature_stop_response("") == 0);
-   assert(liveness_is_premature_stop_response(
-              "I updated src/foo.c and verified all 14 tests pass.") == 0);
-   assert(liveness_is_premature_stop_response(
-              "I am blocked by permission denied when running docker build. "
-              "You will need to finish granting access first.") == 0);
-   assert(liveness_is_premature_stop_response(
-              "I inspected src/foo.c and found the bug.\n"
-              "Next, I'll update src/foo.c and run the test suite.") == 1);
-   assert(liveness_is_premature_stop_response(
-              "I edited the config file. Next, you can run make test to verify.") == 1);
-   assert(liveness_is_premature_stop_response(
-              "I'll check the build output.\n```\nmake test\n```\n") == 1);
-   assert(liveness_is_premature_stop_response(
-              "I cleaned up 3 files. Let me know if you'd like me to continue.") == 1);
-   printf("  PASS: premature stop detection catches punts without false positives\n");
-}
-
 int main(void)
 {
    printf("test_delegate_liveness\n");
@@ -437,18 +354,7 @@ int main(void)
    test_empty_empty_string();
    test_empty_whitespace_only();
    test_empty_normal_content();
-   test_degenerate_punctuation_only();
-   test_degenerate_repetitive_numeric_pattern();
-   test_degenerate_bare_tool_markup();
-   test_degenerate_raw_xml_tool_fragment();
-   test_degenerate_raw_invoke_tool_fragment();
-   test_degenerate_raw_bracket_tool_fragment();
-   test_degenerate_leaked_xml_tool_call();
-   test_degenerate_raw_diff_fragment();
-   test_degenerate_preserves_signal();
-   test_unexecuted_tool_plan_detected();
-   test_unexecuted_tool_plan_preserves_findings();
-   test_premature_stop_detection();
+   test_liveness_provider_and_wire_codec();
 
    test_circuit_breaker_below_threshold();
    test_circuit_breaker_at_threshold();

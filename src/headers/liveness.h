@@ -86,6 +86,23 @@ liveness_progress_action_t liveness_progress_observe(liveness_progress_state_t *
 void liveness_format_progress_hint(const liveness_progress_state_t *state,
                                    liveness_progress_action_t action, char *buf, size_t bufsz);
 
+/* Bitmask returned by liveness_classify_response() (matches Go delegates
+ * module StageLiveness verdict flags). */
+#define LIVENESS_VERDICT_EMPTY           (1u << 0)
+#define LIVENESS_VERDICT_DEGENERATE      (1u << 1)
+#define LIVENESS_VERDICT_UNEXECUTED_PLAN (1u << 2)
+#define LIVENESS_VERDICT_PREMATURE_STOP  (1u << 3)
+
+typedef int (*liveness_classifier_fn)(const char *content, size_t len, unsigned *verdict_out);
+
+/* Register the Go delegates module bus provider for response classification. */
+void liveness_register_classifier_provider(liveness_classifier_fn provider);
+
+/* Classify response quality in a single call, returning a bitmask of
+ * LIVENESS_VERDICT_* flags. Delegates non-empty classification to the
+ * registered Go delegates module provider. */
+unsigned liveness_classify_response(const char *content);
+
 /* Returns 1 if content is NULL, empty, or contains only whitespace characters.
  * A delegate that returns such a response has not produced usable output. */
 int liveness_is_empty_response(const char *content);

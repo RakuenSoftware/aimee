@@ -168,6 +168,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: delegates.EventReviewEvidence, StageID: delegates.StageReviewEvidence},
 			{EventKind: delegates.EventNamedFileDrift, StageID: delegates.StageNamedFileDrift},
 			{EventKind: delegates.EventGroupPlan, StageID: delegates.StageGroupPlan},
+			{EventKind: delegates.EventLiveness, StageID: delegates.StageLiveness},
 		}
 		hostHandler, err := delegates.NewProcessHandler(ctx, moduleBusSocket)
 		if err != nil {

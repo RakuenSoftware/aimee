@@ -415,6 +415,14 @@
           "durability": "ledger",
           "durability_reason": "host-owned canonical native execution admission and lifecycle require durable execution receipts",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 24,
+          "name": "delegate-liveness",
+          "event_kind": 6680,
+          "durability": "ledger",
+          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
+          "emitter": "obs_bus_emit_durable_event"
         }
       ]
     },

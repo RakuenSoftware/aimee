@@ -46,7 +46,7 @@ void compute_ctx_capture_request_context(compute_ctx_t *cctx, const server_conn_
    cctx->attested_transport = snapshot->active ? owner->vault_transport : ATTEST_NONE;
    snprintf(cctx->vault_principal, sizeof cctx->vault_principal, "%s",
             snapshot->active && owner->vault_transport != ATTEST_NONE ? owner->vault_principal
-            : (conn && conn->vault_principal[0])                      ? conn->vault_principal
+            : (conn && conn->vault_principal[0]) ? conn->vault_principal
                                                  : agent_get_request_vault_principal());
 }
 
@@ -104,10 +104,11 @@ static void compute_terminal_outcome(const cJSON *resp, compute_terminal_outcome
    {
       const cJSON *turns = cJSON_GetObjectItemCaseSensitive(resp, "turns");
       const cJSON *tools = cJSON_GetObjectItemCaseSensitive(resp, "tool_calls");
+      unsigned verdict = media ? 0u : liveness_classify_response(out->display);
       int unexecuted = (!cJSON_IsNumber(turns) || turns->valueint == 0) &&
                        (!cJSON_IsNumber(tools) || tools->valueint == 0) &&
-                       liveness_is_unexecuted_tool_plan_response(out->display);
-      if (!media && (liveness_is_degenerate_response(out->display) || unexecuted))
+                       (verdict & LIVENESS_VERDICT_UNEXECUTED_PLAN) != 0;
+      if (!media && ((verdict & LIVENESS_VERDICT_DEGENERATE) != 0 || unexecuted))
          snprintf(out->diagnostic, sizeof out->diagnostic,
                   unexecuted
                       ? "delegate returned an unexecuted tool-use plan without tool execution"

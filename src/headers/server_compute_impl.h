@@ -125,6 +125,7 @@ int server_delegate_launch_async(server_ctx_t *ctx, server_conn_t *conn, cJSON *
  * (enforce-delegate-only). Call once at server startup. */
 void server_install_gateway_delegate_policy(void);
 void server_install_gw_completion_judge(void);
+void server_install_liveness_classifier(void);
 void compute_respond(compute_ctx_t *cctx, cJSON *resp);
 /* Failed continuation admission is an execution diagnostic, never model history. */
 int server_chat_ir_replace_steer(cJSON *request, const cJSON *message);

@@ -36,7 +36,15 @@ void agent_http_init(void)
 void agent_http_cleanup(void)
 {
 }
+#include "liveness.h"
 void agent_reject_degenerate_plain_response(agent_result_t *, const char *);
+
+static int test_business_liveness_provider(const char *content, size_t len, unsigned *verdict)
+{
+   (void)len;
+   *verdict = strstr(content, "<tool_call>") ? LIVENESS_VERDICT_DEGENERATE : 0u;
+   return 0;
+}
 static void produce(agent_result_t *out)
 {
    memset(out, 0, sizeof *out);
@@ -110,6 +118,7 @@ static void reset(int m)
 
 static void test_liveness_uses_canonical_observation(void)
 {
+   liveness_register_classifier_provider(test_business_liveness_provider);
    for (int m = 1; m <= 4; m++)
    {
       reset(m);

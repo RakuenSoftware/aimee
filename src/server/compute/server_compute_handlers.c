@@ -241,6 +241,7 @@ void server_install_gateway_delegate_policy(void)
 {
    gateway_policy_set_delegates_available_provider(gw_delegate_available_provider);
    server_install_gw_completion_judge();
+   server_install_liveness_classifier();
 }
 
 /* Conn-free async delegate launch: create a durable, pollable delegate job and
