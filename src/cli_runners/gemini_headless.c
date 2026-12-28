@@ -824,13 +824,19 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
       return -1;
    }
    chmod(dir, 0700);
-   char secret[65536];
-   memset(secret, 0, sizeof(secret));
+   const size_t secret_cap = 65536;
+   char *secret = calloc(1, secret_cap);
+   if (!secret)
+   {
+      snprintf(err, errlen, "out of memory preparing ephemeral agy OAuth credentials");
+      return -1;
+   }
    if (!vault_service_get_server_principal ||
-       vault_service_get_server_principal("gemini", "oauth", secret, sizeof(secret)) != VAULT_OK ||
+       vault_service_get_server_principal("gemini", "oauth", secret, secret_cap) != VAULT_OK ||
        !secret[0])
    {
-      memset(secret, 0, sizeof(secret));
+      explicit_bzero(secret, secret_cap);
+      free(secret);
       snprintf(err, errlen,
                "gemini-oauth credential not found in Vault (run `aimee model setup gemini-oauth`)");
       return -1;
@@ -842,7 +848,8 @@ static int gemini_materialize_oauth(const char *home_dir, char *cred_path, size_
    size_t n = strlen(secret);
    int rc_unified = gemini_write_secret_file(cred_path, secret, n);
    int rc_legacy = (rc_unified == 0) ? gemini_write_secret_file(legacy_path, secret, n) : -1;
-   memset(secret, 0, sizeof(secret));
+   explicit_bzero(secret, secret_cap);
+   free(secret);
    if (rc_unified != 0 || rc_legacy != 0)
    {
       gemini_scrub_file(cred_path);

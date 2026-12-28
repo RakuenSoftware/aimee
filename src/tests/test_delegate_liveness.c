@@ -423,6 +423,8 @@ static void test_premature_stop_detection(void)
               "I edited the config file. Next, you can run make test to verify.") == 1);
    assert(liveness_is_premature_stop_response(
               "I'll check the build output.\n```\nmake test\n```\n") == 1);
+   assert(liveness_is_premature_stop_response(
+              "I cleaned up 3 files. Let me know if you'd like me to continue.") == 1);
    printf("  PASS: premature stop detection catches punts without false positives\n");
 }
 
