@@ -6,6 +6,7 @@
 /* posix/agent.c: POSIX implementation of agent_execute_with_tools. */
 #include "aimee.h"
 #include "agent.h"
+#include "posix_agent_runtime_priv.h"
 #include <aimee/translation/aimee_frontend.h>
 #include <aimee/translation/aimee_backend.h> /* anthropic_backend_parse / openai_backend_parse */
 #include <aimee/ir/aimee_ir.h>               /* aimee_response_t + block accessors */
@@ -52,100 +53,6 @@
 #include <sys/select.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-static void delegate_response_release(aimee_response_t *response, char *text, char **arguments,
-                                      int count)
-{
-   if (arguments)
-   {
-      for (int i = 0; i < count; i++)
-         free(arguments[i]);
-      free(arguments);
-   }
-   free(text);
-   aimee_response_free(response);
-}
-
-static void delegate_capture_stop(agent_result_t *out, int *failed)
-{
-   *failed = 1;
-   out->success = 0;
-   snprintf(out->stop_reason, sizeof out->stop_reason, "capture_failed");
-}
-
-static int delegate_append_response(cJSON *messages, const aimee_response_t *response)
-{
-   aimee_message_t message = {.role = response->role ? response->role : "assistant",
-                              .blocks = response->content,
-                              .n_blocks = response->n_content};
-   cJSON *item = aimee_ir_message_json(&message);
-   if (!item || !cJSON_AddItemToArray(messages, item))
-   {
-      cJSON_Delete(item);
-      return -1;
-   }
-   return 0;
-}
-
-static int delegate_append_tool_result_source(cJSON *messages, const char *id, const char *text,
-                                              int failed, const cJSON *source)
-{
-   aimee_block_t block = {.type = AIMEE_BLK_TOOL_RESULT,
-                          .tool_id = (char *)id,
-                          .tool_is_error = failed,
-                          .tool_source = (cJSON *)source,
-                          .tool_result = cJSON_CreateString(text ? text : "")};
-   aimee_message_t message = {.role = "tool", .blocks = &block, .n_blocks = 1};
-   aimee_request_t request = {.messages = &message, .n_messages = 1};
-   aimee_ir_classify_context(&request);
-   cJSON *item = block.tool_result ? aimee_ir_message_json(&message) : NULL;
-   cJSON_Delete(block.tool_result);
-   if (!item || !cJSON_AddItemToArray(messages, item))
-   {
-      cJSON_Delete(item);
-      return -1;
-   }
-   return 0;
-}
-
-static int delegate_append_tool_result(cJSON *messages, const char *id, const char *text,
-                                       int failed)
-{
-   return delegate_append_tool_result_source(messages, id, text, failed, NULL);
-}
-
-/* A provider may ignore a text-only request after its native ToolUse has
- * already entered canonical capture. Retain that exact response and close each
- * call with the existing failed-result protocol without ToolSource or execution.
- * Partial append/persistence failure is terminal; never retry invalid history. */
-static int delegate_reject_final_native_calls(cJSON *messages, aimee_response_t *response)
-{
-   static const char refused[] =
-       "error: tool was not executed because a text-only final response is required";
-   if (delegate_append_response(messages, response))
-      return -1;
-   int count = aimee_ir_response_tool_count(response);
-   for (int i = 0; i < count; i++)
-   {
-      const aimee_block_t *call = aimee_ir_response_tool(response, i);
-      if (!call || !call->tool_id ||
-          delegate_append_tool_result(messages, call->tool_id, refused, 1) ||
-          aimee_ir_session_emit_tool_result(call->tool_id, refused, 1))
-         return -1;
-   }
-   return 0;
-}
-
-static void finish_final_tool_violation(agent_result_t *out, const char *attempted_tool)
-{
-   agent_result_clear_response(out);
-   out->success = 0;
-   out->abstained = 1;
-   snprintf(out->abstain_reason, sizeof(out->abstain_reason),
-            "final response synthesized after disabled tool call");
-   snprintf(out->error, sizeof(out->error), "model attempted %s on the forced final response turn",
-            attempted_tool && attempted_tool[0] ? attempted_tool : "a tool call");
-}
 
 /* db1 agent_jobs heartbeat — defined in src/db1/agent_jobs.c. Forward
  * declarations match db1/agent_jobs.h to avoid pulling the db1 umbrella
@@ -213,285 +120,6 @@ static int agent_durable_cancelled(char *buf, size_t bufsz)
    return agent_delegation_stopped(buf, bufsz);
 }
 
-static int agent_allows_json_content_rescue(const agent_t *agent)
-{
-   if (!agent)
-      return 0;
-   if (strcmp(agent->provider, "llama_native") == 0 || strcmp(agent->provider, "ollama") == 0 ||
-       strcmp(agent->provider, "llama-eval") == 0)
-      return 1;
-   if (strstr(agent->name, "llama") || strstr(agent->model, ".gguf") ||
-       strstr(agent->model, "Mistral") || strstr(agent->model, "mistral") ||
-       strstr(agent->model, "Ministral") || strstr(agent->model, "ministral") ||
-       strstr(agent->model, "Devstral") || strstr(agent->model, "devstral"))
-      return 1;
-   return 0;
-}
-
-static int agent_should_inject_respond_tool(const agent_t *agent, const char *role)
-{
-   if (!agent || !role || !role[0])
-      return 0;
-   if (agent->ablation.configured && !agent->ablation.respond_tool)
-      return 0;
-   if (!agent->tools_enabled || !agent->inject_respond_tool)
-      return 0;
-   if (is_chatgpt_provider(agent) || is_anthropic_provider(agent))
-      return 0;
-   return 1;
-}
-
-static int agent_progress_tool_is_mutation(const char *name)
-{
-   if (!name)
-      return 0;
-   return strcmp(name, "write_file") == 0 || strcmp(name, "edit_file") == 0 ||
-          strcmp(name, "edit_symbol") == 0 || strcmp(name, "apply_patch") == 0;
-}
-
-/* Convert a tool call into the stable identity consumed by the dependency-free
- * liveness state machine. read_file receives range-aware treatment; other
- * retrievals use their canonical argument JSON, which still catches a call
- * revisited after unrelated work. */
-static void agent_progress_retrieval(const char *name, const char *arguments, char *target,
-                                     size_t target_sz, int *range_start, int *range_end,
-                                     int *has_range)
-{
-   if (target && target_sz)
-      target[0] = '\0';
-   if (range_start)
-      *range_start = 0;
-   if (range_end)
-      *range_end = 0;
-   if (has_range)
-      *has_range = 0;
-   if (!name || !arguments || !target || target_sz == 0)
-      return;
-
-   if (strcmp(name, "read_file") == 0)
-   {
-      cJSON *root = cJSON_Parse(arguments);
-      if (root)
-      {
-         cJSON *path = cJSON_GetObjectItemCaseSensitive(root, "path");
-         cJSON *offset = cJSON_GetObjectItemCaseSensitive(root, "offset");
-         cJSON *limit = cJSON_GetObjectItemCaseSensitive(root, "limit");
-         if (cJSON_IsString(path) && path->valuestring)
-            snprintf(target, target_sz, "%s", path->valuestring);
-         if (cJSON_IsNumber(offset) && cJSON_IsNumber(limit) && limit->valuedouble > 0)
-         {
-            long long start = offset->valuedouble < 0 ? 0 : (long long)offset->valuedouble;
-            long long end = start + (long long)limit->valuedouble - 1;
-            if (start > INT_MAX)
-               start = INT_MAX;
-            if (end > INT_MAX)
-               end = INT_MAX;
-            if (range_start)
-               *range_start = (int)start;
-            if (range_end)
-               *range_end = (int)end;
-            if (has_range)
-               *has_range = 1;
-         }
-         cJSON_Delete(root);
-      }
-   }
-   if (!target[0])
-      snprintf(target, target_sz, "%.255s", arguments);
-}
-
-static int agent_bootstrap_repository_evidence(const aimee_request_t *catalog, cJSON *messages,
-                                               int turn, int timeout_ms, char *last_tool_name,
-                                               size_t last_tool_name_n, char *last_tool_result,
-                                               size_t last_tool_result_n)
-{
-   static const char *const name = "list_files";
-   /* Never let a synthetic evidence call fall back to the server process CWD.
-    * Delegate execution installs its effective worktree in thread-local command
-    * context; a direct roundtable without a checkout must remain ungrounded. */
-   const char *worktree = run_cmd_get_cwd();
-   if (!worktree || !worktree[0] || !aimee_path_is_absolute(worktree))
-      return 0;
-   const aimee_tool_t *admitted = aimee_ir_find_function(catalog, NULL, name);
-   if (!admitted)
-      return 0;
-   cJSON *arg_obj = cJSON_CreateObject();
-   if (!arg_obj)
-      return 0;
-   cJSON_AddStringToObject(arg_obj, "path", worktree);
-   cJSON *canonical = tool_args_canonicalize(admitted->schema, arg_obj);
-   char *args = canonical ? cJSON_PrintUnformatted(canonical) : NULL;
-   cJSON_Delete(arg_obj);
-   if (!args)
-   {
-      cJSON_Delete(canonical);
-      return 0;
-   }
-   char reason[256] = {0}, effect[32], attempt[64];
-   aimee_tool_metadata_t metadata;
-   snprintf(attempt, sizeof attempt, "bootstrap-repository:%d", turn);
-   if (tool_validate_ir(admitted, args, reason, sizeof reason) != 0 ||
-       directive_check_tool(name, args, reason, sizeof reason) != 0 ||
-       tool_policy_metadata(name, &metadata, effect, sizeof effect, reason, sizeof reason) != 0 ||
-       policy_check_tool_metadata_attempt(name, &metadata, effect, args, attempt, reason,
-                                          sizeof reason) != 0)
-   {
-      aimee_log(LOG_WARN, "agent.evidence", "repository evidence admission refused: %s", reason);
-      free(args);
-      cJSON_Delete(canonical);
-      return 0;
-   }
-   int is_error = 1;
-   char *result = dispatch_tool_call_ir_ctx_status(admitted, canonical, timeout_ms, &is_error);
-   agent_trace_log(0, turn, "tool_call", NULL, name, args, result, NULL);
-   if (last_tool_name && last_tool_name_n)
-      snprintf(last_tool_name, last_tool_name_n, "%s", name);
-   if (last_tool_result && last_tool_result_n)
-      snprintf(last_tool_result, last_tool_result_n, "%.500s", result ? result : "");
-   int usable = !is_error;
-   if (usable)
-      agent_session_append_repository_evidence(messages, name, args, result);
-   free(result);
-   free(args);
-   cJSON_Delete(canonical);
-   return usable;
-}
-
-static int request_prompt_token_estimate(cJSON *messages, const char *system_prompt)
-{
-   int tokens = session_compact_estimate_tokens(messages);
-   if (system_prompt && system_prompt[0])
-      tokens += (int)(strlen(system_prompt) / 4) + 1;
-   return tokens;
-}
-
-static int agent_effective_context_window(const agent_t *agent)
-{
-   if (!agent)
-      return 0;
-   if (agent->middleware.context_window > 0)
-      return agent->middleware.context_window;
-   return model_context_window(agent->model);
-}
-
-static int agent_effective_auto_compact_pct(const agent_t *agent)
-{
-   if (!agent)
-      return 0;
-   if (agent->middleware.auto_compact_pct < 0)
-      return 0;
-   if (agent->middleware.auto_compact_pct > 0)
-      return agent->middleware.auto_compact_pct;
-   return SESSION_COMPACT_DEFAULT_COMPACT_PCT;
-}
-
-static void maybe_compact_before_request(const agent_t *agent, cJSON *messages,
-                                         const char *system_prompt)
-{
-   int context_window = agent_effective_context_window(agent);
-   int compact_pct = agent_effective_auto_compact_pct(agent);
-   if (!messages || context_window <= 0 || compact_pct <= 0)
-      return;
-
-   session_compact_config_t scfg;
-   memset(&scfg, 0, sizeof(scfg));
-   scfg.compact_pct = compact_pct;
-   /* session_compact stays a pure function of its inputs, so the derivation choice
-    * is resolved here rather than read from global config inside the compactor. */
-   scfg.from_record = config_compact_from_record();
-
-   int estimated_tokens = request_prompt_token_estimate(messages, system_prompt);
-   if (session_compact_pressure(estimated_tokens, 0, context_window, &scfg) !=
-       SESSION_PRESSURE_COMPACT)
-      return;
-
-   session_compact_result_t sc_result;
-   if (session_compact(messages, &scfg, &sc_result) == 0 && sc_result.compacted)
-      aimee_log(LOG_INFO, "agent",
-                "session compacted before request: %d→%d messages (%d removed, %d repairs)",
-                sc_result.messages_before, sc_result.messages_after, sc_result.messages_removed,
-                sc_result.repairs);
-}
-
-static void track_anthropic_payload_rewrite(const delegate_driver_t *driver, const agent_t *agent,
-                                            cJSON *messages, const char *system_prompt)
-{
-   driver_caps_t caps;
-   delegate_get_caps(driver, agent, &caps);
-   payload_rewrite_track_request(system_prompt, NULL,
-                                 request_prompt_token_estimate(messages, system_prompt),
-                                 caps.context_limit);
-}
-
-/* Returns 1 if payload_rewrite policy says to skip the context rebuild. */
-static int anthropic_context_refresh_deferred(const delegate_driver_t *driver, const agent_t *agent,
-                                              cJSON *messages, const char *sys)
-{
-   const char *sid = session_id();
-   char hash[17];
-   payload_rewrite_prefix_hash(sys, NULL, hash, sizeof(hash));
-   driver_caps_t caps;
-   delegate_get_caps(driver, agent, &caps);
-   payload_rewrite_decision_t dec;
-   return payload_rewrite_should_defer(sid ? sid : "", hash,
-                                       request_prompt_token_estimate(messages, sys),
-                                       caps.context_limit, &dec) == 0 &&
-          dec.defer;
-}
-
-static const char *default_exec_instructions =
-    "# Instructions\n"
-    "- IMPORTANT: Always call tools to act. Never write shell commands as plain text.\n"
-    "- Use the bash tool to run commands, including SSH to remote hosts.\n"
-    "- For code discovery, use find_symbol, code_search, or aimee index commands before shell "
-    "search. If a shell search is blocked by policy, follow the policy guidance and continue.\n"
-    "- If find_symbol returns no results for a named artifact, always run rg in the exact "
-    "worktree before reporting a symbol, file, or API as missing.\n"
-    "- Aimee index, code_search, find_symbol, and search_memory are authoritative for discovery "
-    "and prior context. Current source is authoritative for file contents: source packets, "
-    "explicitly preloaded files, and read_file results from this delegate worktree override "
-    "indexed snippets when they differ.\n"
-    "- Use read_file to read, edit_file to change part of an existing file "
-    "(old_string/new_string — you need not reproduce the whole file), and write_file to "
-    "create a file or overwrite it wholesale.\n"
-    "- Use list_files to explore directories.\n"
-    "- When you have completed the task, respond with a final summary.\n"
-    "- If you encounter an error, try to diagnose and fix it.\n"
-    "- Do not ask for confirmation. Execute the task directly.\n";
-
-static int build_owned_exec_context(const agent_t *agent, const agent_network_t *network,
-                                    const char *role, const char *policy, int current_code_only,
-                                    const char *task_evidence, aimee_message_t *out, char *error,
-                                    size_t error_size)
-{
-   if (agent_build_exec_context_ir_checked(agent, network, role, policy, current_code_only, out,
-                                           error, error_size) ||
-       agent_exec_context_append_text(out, task_evidence, AIMEE_CTX_ORIGIN_MEMORY,
-                                      AIMEE_CTX_AUTH_EVIDENCE))
-      goto fail;
-   if (!out->n_blocks)
-   {
-      const char *fallback =
-          current_code_only
-              ? "# Instructions\n"
-                "- Use only current-checkout evidence: read_file, list_files, grep, git tools, "
-                "and shell commands against this workspace.\n"
-                "- Do not use Aimee memory, docs, index, search, notes, learning, or remote MCP "
-                "tools.\n"
-                "- When you have completed the task, respond with a final summary.\n"
-              : default_exec_instructions;
-      if (agent_exec_context_append_text(out, fallback, AIMEE_CTX_ORIGIN_PLATFORM,
-                                         AIMEE_CTX_AUTH_POLICY))
-         goto fail;
-   }
-   return 0;
-fail:
-   aimee_message_free(out);
-   if (error && error_size && !error[0])
-      snprintf(error, error_size, "cannot retain canonical host context");
-   return -1;
-}
-
 /* Standalone adapter fixtures have no server-owned catalog override. The
  * server links the strong source-bound implementation. */
 __attribute__((weak)) int agent_native_request_turn_limit(void)
@@ -531,173 +159,12 @@ static int agent_execute_provider_session(const provider_cli_adapter_t *adapter,
    return AGENT_RC_CONTEXT_REFUSED;
 }
 
-static int agent_execute_with_tools_impl(const agent_t *agent, const agent_network_t *network,
-                                         const char *role, const char *user_prompt, int max_tokens,
-                                         double temperature, cJSON *initial_messages,
-                                         cJSON **updated_messages, agent_result_t *out,
-                                         const aimee_request_t *seed,
-                                         aimee_response_t *canonical_out, int host_profile);
-
-static int agent_execute_with_tools_internal(const agent_t *agent, const agent_network_t *network,
-                                             const char *role, const char *user_prompt,
-                                             int max_tokens, double temperature,
-                                             cJSON *initial_messages, cJSON **updated_messages,
-                                             agent_result_t *out, const aimee_request_t *seed,
-                                             aimee_response_t *canonical_out, int host_profile)
-{
-   const request_context_t *previous_context = request_context_get();
-   int previous_script_origin = previous_context ? previous_context->operator_script_origin : 0;
-   int previous = request_context_set_model_execution(1);
-   aimee_response_t final = {0};
-   int rc;
-   agent_module_loop_scope_v1 module_loop_scope;
-   int module_loop_prior_cancel;
-   pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &module_loop_prior_cancel);
-   agent_tools_module_loop_enter_v1(&module_loop_scope);
-   pthread_cleanup_push(agent_tools_module_loop_leave_v1, &module_loop_scope);
-   pthread_setcancelstate(module_loop_prior_cancel, NULL);
-   rc = agent_execute_with_tools_impl(agent, network, role, user_prompt, max_tokens, temperature,
-                                      initial_messages, updated_messages, out, seed, &final,
-                                      host_profile);
-   pthread_cleanup_pop(1);
-   if (!rc && out->success)
-   {
-      /* Native/nested owners may already retain their original response. */
-      if (final.role || final.n_content || final.error_message)
-      {
-         aimee_response_free(&out->canonical_response);
-         out->canonical_response = final;
-         final = (aimee_response_t){0};
-      }
-      if (canonical_out && aimee_ir_response_clone(&out->canonical_response, canonical_out))
-      {
-         out->success = 0;
-         snprintf(out->error, sizeof out->error, "cannot retain owned canonical execution output");
-         aimee_ir_session_fail_capture();
-         rc = AGENT_RC_CAPTURE_FAILED;
-      }
-   }
-   aimee_response_free(&final);
-   if (previous >= 0)
-   {
-      (void)request_context_set_model_execution(previous);
-      (void)request_context_set_operator_script_origin(previous_script_origin);
-   }
-   return rc;
-}
-
-static int agent_execute_owned_request_with_tools(const agent_t *agent,
-                                                  const agent_network_t *network, const char *role,
-                                                  const aimee_request_t *request,
-                                                  aimee_response_t *response, agent_result_t *out,
-                                                  int host_profile);
-
-int agent_execute_with_tools_for_role(const agent_t *agent, const agent_network_t *network,
-                                      const char *role, const aimee_request_t *request,
-                                      agent_result_t *out)
-{
-   aimee_response_t response = {0};
-   int rc =
-       agent_execute_owned_request_with_tools(agent, network, role, request, &response, out, 1);
-   aimee_response_free(&response);
-   return rc;
-}
-
-int agent_execute_session_with_tools(const agent_t *agent, const agent_network_t *network,
-                                     const aimee_request_t *request, cJSON *initial_messages,
-                                     cJSON **updated_messages, agent_result_t *out)
-{
-   if (updated_messages)
-      *updated_messages = NULL;
-   if (!agent || !out || !agent_request_with_tools_supported(request) || request->n_messages != 1 ||
-       strcmp(request->messages[0].role, "user"))
-      return AGENT_RC_CONTEXT_REFUSED;
-   cJSON *messages = aimee_ir_history_clone(initial_messages);
-   cJSON *input = aimee_ir_message_json(&request->messages[0]);
-   if (!messages || !input || !cJSON_AddItemToArray(messages, input))
-   {
-      cJSON_Delete(input);
-      cJSON_Delete(messages);
-      return AGENT_RC_CONTEXT_REFUSED;
-   }
-   /* Routing gets a visible view; execution retains the full canonical request. */
-   char query[4096];
-   aimee_ir_last_user_text(request, query, sizeof query);
-   aimee_response_t response = {0};
-   int rc = agent_execute_with_tools_internal(
-       agent, network, NULL, query[0] ? query : "Continue the admitted conversation.",
-       request->has_max_tokens ? request->max_tokens : AGENT_DEFAULT_MAX_TOKENS,
-       request->has_temperature ? request->temperature : 0.3, messages, updated_messages, out,
-       request, &response, 1);
-   aimee_response_free(&response);
-   cJSON_Delete(messages);
-   return rc;
-}
-
-static int agent_execute_owned_request_with_tools(const agent_t *agent,
-                                                  const agent_network_t *network, const char *role,
-                                                  const aimee_request_t *request,
-                                                  aimee_response_t *response, agent_result_t *out,
-                                                  int host_profile)
-{
-   if (!agent || !request || !response || !out)
-      return -1;
-   *response = (aimee_response_t){0};
-   memset(out, 0, sizeof *out);
-   /* Runs own the server catalog; unsupported client policy is explicit. */
-   if (!agent_request_with_tools_supported(request) ||
-       (!host_profile && !agent_request_controls_supported(agent, request)))
-   {
-      snprintf(out->error, sizeof out->error,
-               "run request contains unsupported execution controls");
-      return AGENT_RC_CONTEXT_REFUSED;
-   }
-   cJSON *messages = cJSON_CreateArray(), *updated = NULL;
-   if (!messages)
-      return -1;
-   for (int i = 0; i < request->n_messages; i++)
-   {
-      cJSON *message = aimee_ir_message_json(&request->messages[i]);
-      if (!message || !cJSON_AddItemToArray(messages, message))
-      {
-         cJSON_Delete(message);
-         cJSON_Delete(messages);
-         return -1;
-      }
-   }
-   char query[4096];
-   aimee_ir_last_user_text(request, query, sizeof query);
-   int rc = agent_execute_with_tools_internal(
-       agent, network, role, query[0] ? query : "Continue the admitted conversation.",
-       request->has_max_tokens ? request->max_tokens : 0,
-       request->has_temperature ? request->temperature : 0.3, messages, &updated, out, request,
-       response, host_profile);
-   if (!rc && (!updated || server_session_log_history_save(updated)))
-   {
-      out->success = 0;
-      snprintf(out->error, sizeof out->error, "canonical run checkpoint failed");
-      rc = AGENT_RC_CAPTURE_FAILED;
-   }
-   if (rc)
-      aimee_response_free(response);
-   cJSON_Delete(updated);
-   cJSON_Delete(messages);
-   return rc;
-}
-
-int agent_execute_request_with_tools(const agent_t *agent, const agent_network_t *network,
-                                     const char *role, const aimee_request_t *request,
-                                     aimee_response_t *response, agent_result_t *out)
-{
-   return agent_execute_owned_request_with_tools(agent, network, role, request, response, out, 0);
-}
-
-static int agent_execute_with_tools_impl(const agent_t *agent, const agent_network_t *network,
-                                         const char *role, const char *user_prompt, int max_tokens,
-                                         double temperature, cJSON *initial_messages,
-                                         cJSON **updated_messages, agent_result_t *out,
-                                         const aimee_request_t *seed,
-                                         aimee_response_t *canonical_out, int host_profile)
+int posix_agent_execute_with_tools_impl(const agent_t *agent, const agent_network_t *network,
+                                        const char *role, const char *user_prompt, int max_tokens,
+                                        double temperature, cJSON *initial_messages,
+                                        cJSON **updated_messages, agent_result_t *out,
+                                        const aimee_request_t *seed,
+                                        aimee_response_t *canonical_out, int host_profile)
 {
    if (updated_messages)
       *updated_messages = NULL;
@@ -872,7 +339,7 @@ native_provider_http:
    char *task_instructions =
        current_code_only ? NULL : ingress_preinject_task_instructions(NULL, user_prompt);
    aimee_message_t assembled_context = {0};
-   int context_ready = !build_owned_exec_context(
+   int context_ready = !posix_build_owned_exec_context(
        agent, has_ephemeral_ssh ? &eff_network : (network ? network : NULL), role, NULL,
        current_code_only, task_instructions, &assembled_context, out->error, sizeof out->error);
    char *assembled_sys = context_ready ? agent_exec_context_text_view(&assembled_context) : NULL;
@@ -934,7 +401,7 @@ native_provider_http:
                        : anthropic ? AIMEE_WIRE_ANTHROPIC
                                    : AIMEE_WIRE_OPENAI_CHAT;
    aimee_request_t tools = {0};
-   int inject_respond_tool = agent_should_inject_respond_tool(agent, role);
+   int inject_respond_tool = posix_agent_should_inject_respond_tool(agent, role);
    int catalog_ready = !agent_tools_catalog(wire, &tools) &&
                        !agent_tools_catalog_filter(&tools, role) &&
                        (!inject_respond_tool || agent_tools_catalog_respond(&tools) >= 0);
@@ -1104,7 +571,7 @@ native_provider_http:
          mw_ctx.max_turns = max_t;
          mw_ctx.prompt_tokens = out->prompt_tokens;
          mw_ctx.completion_tokens = out->completion_tokens;
-         mw_ctx.context_window = agent_effective_context_window(agent);
+         mw_ctx.context_window = posix_agent_effective_context_window(agent);
          mw_ctx.tool_calls = total_calls;
          mw_ctx.consecutive_errors = consecutive_errors;
 
@@ -1152,12 +619,13 @@ native_provider_http:
       if (turn > 0 && (turn % refresh_interval) == 0)
       {
          int do_refresh = 1;
-         if (anthropic && anthropic_context_refresh_deferred(driver, &fb_agent, messages, sys))
+         if (anthropic &&
+             posix_anthropic_context_refresh_deferred(driver, &fb_agent, messages, sys))
             do_refresh = 0;
          if (do_refresh)
          {
             aimee_message_t refreshed_context = {0};
-            int ready = !build_owned_exec_context(
+            int ready = !posix_build_owned_exec_context(
                 agent, has_ephemeral_ssh ? &eff_network : (network ? network : NULL), role, NULL,
                 current_code_only, task_instructions, &refreshed_context, out->error,
                 sizeof out->error);
@@ -1185,7 +653,7 @@ native_provider_http:
          break;
       }
 
-      maybe_compact_before_request(&fb_agent, messages, sys);
+      posix_maybe_compact_before_request(&fb_agent, messages, sys);
 
       /* Primary sessions never close the tool budget — the user can always send
        * another message.  budget_role is NULL for them (including the webchat
@@ -1334,7 +802,7 @@ native_provider_http:
 
       /* Build request (use fb_agent which may have fallback model after turn 0) */
       if (anthropic)
-         track_anthropic_payload_rewrite(driver, &fb_agent, eff_messages, sys);
+         posix_track_anthropic_payload_rewrite(driver, &fb_agent, eff_messages, sys);
       cJSON *req = agent_build_seeded_request_ir(&fb_agent, seed, eff_messages, active_tools,
                                                  &assembled_context, tok, temperature, wire,
                                                  role != NULL, host_profile, &dispatch_catalog);
@@ -1446,7 +914,7 @@ native_provider_http:
          snprintf(out->served_model, MAX_MODEL_LEN, "%s", fb_agent.model);
 
          if (anthropic)
-            track_anthropic_payload_rewrite(driver, &fb_agent, messages, sys);
+            posix_track_anthropic_payload_rewrite(driver, &fb_agent, messages, sys);
          cJSON *fb_req = agent_build_seeded_request_ir(
              &fb_agent, seed, messages, active_tools, &assembled_context, tok, temperature, wire,
              role != NULL, host_profile, &dispatch_catalog);
@@ -1569,8 +1037,9 @@ native_provider_http:
        * tool call. Native provider tool-use blocks remain independently typed. */
       int structured_output = seed && (seed->output_format.kind == AIMEE_OUTPUT_JSON_OBJECT ||
                                        seed->output_format.kind == AIMEE_OUTPUT_JSON_SCHEMA);
-      int rescue_mode =
-          rescue_enabled && !structured_output ? agent_allows_json_content_rescue(&fb_agent) : -1;
+      int rescue_mode = rescue_enabled && !structured_output
+                            ? posix_agent_allows_json_content_rescue(&fb_agent)
+                            : -1;
       int n_rescued = 0;
       int decode_rc;
       if (chatgpt)
@@ -1611,8 +1080,8 @@ native_provider_http:
             usage_overflow = 1;
       if (usage_overflow)
       {
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof out->error, "aggregate usage exceeds canonical output range");
          break;
       }
@@ -1649,7 +1118,7 @@ native_provider_http:
                                                   "response was declined or incomplete.",
                                                   1))
             {
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                snprintf(out->error, sizeof out->error,
                         "cannot persist declined tool intent closure");
                break;
@@ -1678,8 +1147,8 @@ native_provider_http:
          call_count = aimee_ir_response_tool_count(&response);
          if (denied_calls < 0)
          {
-            delegate_response_release(&response, NULL, NULL, 0);
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_response_release(&response, NULL, NULL, 0);
+            posix_delegate_capture_stop(out, &capture_failed);
             snprintf(out->error, sizeof out->error, "cannot persist host governance decision");
             break;
          }
@@ -1687,8 +1156,8 @@ native_provider_http:
       response_text = aimee_ir_response_text_alloc(&response);
       if (!response_text)
       {
-         delegate_response_release(&response, NULL, tool_arguments, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, NULL, tool_arguments, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof(out->error), "cannot materialize response text");
          break;
       }
@@ -1723,7 +1192,7 @@ native_provider_http:
                       "provider returned no executable repository call; bootstrapping seat with "
                       "list_files");
          total_calls++;
-         if (agent_bootstrap_repository_evidence(
+         if (posix_agent_bootstrap_repository_evidence(
                  &dispatch_catalog, messages, turn, agent->timeout_ms, last_tool_name,
                  sizeof last_tool_name, last_tool_result, sizeof last_tool_result))
          {
@@ -1731,7 +1200,7 @@ native_provider_http:
             if (turn >= max_t - 1 && max_t < initial_max_t + 1)
                max_t++;
             turn++;
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             continue;
          }
          consecutive_errors++;
@@ -1755,8 +1224,9 @@ native_provider_http:
             int stripped = inject_respond_tool ? agent_response_consume_final(&response) : 0;
             if (stripped < 0)
             {
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
+               posix_delegate_capture_stop(out, &capture_failed);
                snprintf(out->error, sizeof out->error, "cannot retain final response IR");
                break;
             }
@@ -1768,10 +1238,11 @@ native_provider_http:
             }
             if (stripped == 1 && response_text && !liveness_is_degenerate_response(response_text))
             {
-               if (delegate_append_response(messages, &response) != 0)
+               if (posix_delegate_append_response(messages, &response) != 0)
                {
-                  delegate_response_release(&response, response_text, tool_arguments, call_count);
-                  delegate_capture_stop(out, &capture_failed);
+                  posix_delegate_response_release(&response, response_text, tool_arguments,
+                                                  call_count);
+                  posix_delegate_capture_stop(out, &capture_failed);
                   snprintf(out->error, sizeof out->error, "cannot retain final response IR");
                   break;
                }
@@ -1784,13 +1255,15 @@ native_provider_http:
                   *canonical_out = response;
                   response = (aimee_response_t){0};
                }
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                break;
             }
-            if (call_count > 0 && delegate_reject_final_native_calls(messages, &response))
+            if (call_count > 0 && posix_delegate_reject_final_native_calls(messages, &response))
             {
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
+               posix_delegate_capture_stop(out, &capture_failed);
                snprintf(out->error, sizeof out->error,
                         "cannot retain rejected final tool result IR");
                goto ir_capture_failed;
@@ -1799,11 +1272,12 @@ native_provider_http:
                                                          initial_max_t, &final_tool_retry_count,
                                                          out->error, sizeof(out->error)))
             {
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                continue;
             }
-            finish_final_tool_violation(out, attempted_tool);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_finish_final_tool_violation(out, attempted_tool);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             break;
          }
          if (n_rescued > 0)
@@ -1812,8 +1286,8 @@ native_provider_http:
       int respond_strip = inject_respond_tool ? agent_response_consume_final(&response) : 0;
       if (respond_strip < 0)
       {
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof(out->error), "cannot retain final response IR");
          break;
       }
@@ -1824,8 +1298,8 @@ native_provider_http:
          response_text = aimee_ir_response_text_alloc(&response);
          if (!response_text)
          {
-            delegate_response_release(&response, NULL, tool_arguments, call_count);
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_response_release(&response, NULL, tool_arguments, call_count);
+            posix_delegate_capture_stop(out, &capture_failed);
             snprintf(out->error, sizeof out->error, "cannot retain final response text");
             break;
          }
@@ -1833,10 +1307,10 @@ native_provider_http:
 
       if (final_text_only_turn && (call_count > 0))
       {
-         if (delegate_reject_final_native_calls(messages, &response))
+         if (posix_delegate_reject_final_native_calls(messages, &response))
          {
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_capture_stop(out, &capture_failed);
             snprintf(out->error, sizeof out->error, "cannot retain rejected final tool result IR");
             goto ir_capture_failed;
          }
@@ -1848,11 +1322,11 @@ native_provider_http:
                                                       initial_max_t, &final_tool_retry_count,
                                                       out->error, sizeof(out->error)))
          {
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             continue;
          }
-         finish_final_tool_violation(out, attempted_tool);
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_finish_final_tool_violation(out, attempted_tool);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
          break;
       }
 
@@ -1869,11 +1343,11 @@ native_provider_http:
                                                    &required_evidence_retry_count, out->error,
                                                    sizeof(out->error)))
          {
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             continue;
          }
          out->success = 0;
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
          break;
       }
 
@@ -1887,7 +1361,7 @@ native_provider_http:
             out->success = 0;
             if (agent_result_adopt_response(out, &response))
                aimee_response_free(&response);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             break;
          }
          /* Final text response */
@@ -1903,7 +1377,8 @@ native_provider_http:
                if (total_calls == 0 && agent_session_retry_degenerate_response(
                                            messages, &turn, &degenerate_retry_count))
                {
-                  delegate_response_release(&response, response_text, tool_arguments, call_count);
+                  posix_delegate_response_release(&response, response_text, tool_arguments,
+                                                  call_count);
                   continue;
                }
                /* Empty or punctuation-only response — replace with explicit failure diagnostic.
@@ -1916,10 +1391,11 @@ native_provider_http:
             }
             else
             {
-               if (delegate_append_response(messages, &response) != 0)
+               if (posix_delegate_append_response(messages, &response) != 0)
                {
-                  delegate_response_release(&response, response_text, tool_arguments, call_count);
-                  delegate_capture_stop(out, &capture_failed);
+                  posix_delegate_response_release(&response, response_text, tool_arguments,
+                                                  call_count);
+                  posix_delegate_capture_stop(out, &capture_failed);
                   snprintf(out->error, sizeof out->error, "cannot retain final response IR");
                   break;
                }
@@ -1937,7 +1413,8 @@ native_provider_http:
             if (total_calls == 0 &&
                 agent_session_retry_degenerate_response(messages, &turn, &degenerate_retry_count))
             {
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                continue;
             }
             if (total_calls > 0 &&
@@ -1945,7 +1422,8 @@ native_provider_http:
                     messages, "an empty final response", &turn, &max_t, initial_max_t,
                     &final_tool_retry_count, out->error, sizeof(out->error)))
             {
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                continue;
             }
             out->success = 0;
@@ -1956,7 +1434,7 @@ native_provider_http:
             *canonical_out = response;
             response = (aimee_response_t){0};
          }
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
          break;
       }
 
@@ -1967,15 +1445,15 @@ native_provider_http:
          {
             snprintf(out->error, sizeof(out->error), "%s before tool execution at turn %d",
                      cancel_reason, turn + 1);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             break;
          }
       }
 
-      if (delegate_append_response(messages, &response) != 0)
+      if (posix_delegate_append_response(messages, &response) != 0)
       {
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof(out->error), "cannot retain assistant response");
          break;
       }
@@ -1991,8 +1469,8 @@ native_provider_http:
       tool_arguments = calloc((size_t)call_count, sizeof *tool_arguments);
       if (!tool_arguments)
       {
-         delegate_response_release(&response, response_text, NULL, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, response_text, NULL, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof out->error, "cannot retain tool argument views");
          break;
       }
@@ -2016,8 +1494,8 @@ native_provider_http:
       }
       if (!arguments_ok)
       {
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
-         delegate_capture_stop(out, &capture_failed);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_capture_stop(out, &capture_failed);
          snprintf(out->error, sizeof(out->error), "cannot serialize typed tool arguments");
          break;
       }
@@ -2077,13 +1555,14 @@ native_provider_http:
             snprintf(err_result, 512, "error: validation failed: %s", val_err);
             consecutive_errors++;
             /* Send error back to LLM so it can self-correct */
-            if (delegate_append_tool_result(messages, aimee_ir_response_tool(&response, i)->tool_id,
-                                            err_result, 1) != 0)
+            if (posix_delegate_append_tool_result(
+                    messages, aimee_ir_response_tool(&response, i)->tool_id, err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof out->error, "cannot retain tool result IR");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             snprintf(last_tool_name, sizeof(last_tool_name), "%s",
@@ -2093,9 +1572,10 @@ native_provider_http:
                                                   err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof(out->error), "canonical tool result persistence failed");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             free(err_result);
@@ -2115,13 +1595,14 @@ native_provider_http:
             }
             snprintf(err_result, 512, "error: blocked by directive: %s", directive_reason);
             consecutive_errors++;
-            if (delegate_append_tool_result(messages, aimee_ir_response_tool(&response, i)->tool_id,
-                                            err_result, 1) != 0)
+            if (posix_delegate_append_tool_result(
+                    messages, aimee_ir_response_tool(&response, i)->tool_id, err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof out->error, "cannot retain tool result IR");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             snprintf(last_tool_name, sizeof(last_tool_name), "%s",
@@ -2131,9 +1612,10 @@ native_provider_http:
                                                   err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof(out->error), "canonical tool result persistence failed");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             free(err_result);
@@ -2163,13 +1645,14 @@ native_provider_http:
             }
             snprintf(err_result, 512, "error: blocked by policy: %s", policy_reason);
             consecutive_errors++;
-            if (delegate_append_tool_result(messages, aimee_ir_response_tool(&response, i)->tool_id,
-                                            err_result, 1) != 0)
+            if (posix_delegate_append_tool_result(
+                    messages, aimee_ir_response_tool(&response, i)->tool_id, err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof out->error, "cannot retain tool result IR");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             snprintf(last_tool_name, sizeof(last_tool_name), "%s",
@@ -2179,9 +1662,10 @@ native_provider_http:
                                                   err_result, 1) != 0)
             {
                free(err_result);
-               delegate_response_release(&response, response_text, tool_arguments, call_count);
+               posix_delegate_response_release(&response, response_text, tool_arguments,
+                                               call_count);
                snprintf(out->error, sizeof(out->error), "canonical tool result persistence failed");
-               delegate_capture_stop(out, &capture_failed);
+               posix_delegate_capture_stop(out, &capture_failed);
                goto ir_capture_failed;
             }
             free(err_result);
@@ -2193,9 +1677,9 @@ native_provider_http:
          cJSON *tool_source = NULL;
          if (agent_tool_source_scope_begin(&source_scope))
          {
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             snprintf(out->error, sizeof out->error, "cannot capture tool source custody");
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_capture_stop(out, &capture_failed);
             goto ir_capture_failed;
          }
          agent_tools_set_effect_authorized(1);
@@ -2209,9 +1693,9 @@ native_provider_http:
          if (agent_tool_source_scope_finish(&source_scope, result_str, &tool_source))
          {
             free(result_str);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             snprintf(out->error, sizeof out->error, "tool source custody or visible bytes changed");
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_capture_stop(out, &capture_failed);
             goto ir_capture_failed;
          }
          snprintf(last_tool_name, sizeof last_tool_name, "%s",
@@ -2224,9 +1708,9 @@ native_provider_http:
          {
             cJSON_Delete(tool_source);
             free(result_str);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             snprintf(out->error, sizeof(out->error), "canonical tool result persistence failed");
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_capture_stop(out, &capture_failed);
             goto ir_capture_failed;
          }
          if (!tool_source)
@@ -2243,13 +1727,14 @@ native_provider_http:
          {
             char target[LIVENESS_PROGRESS_TARGET_MAX];
             int range_start = 0, range_end = 0, has_range = 0;
-            agent_progress_retrieval(aimee_ir_response_tool(&response, i)->tool_name,
-                                     tool_arguments[i], target, sizeof(target), &range_start,
-                                     &range_end, &has_range);
+            posix_agent_progress_retrieval(aimee_ir_response_tool(&response, i)->tool_name,
+                                           tool_arguments[i], target, sizeof(target), &range_start,
+                                           &range_end, &has_range);
             liveness_progress_action_t observed = liveness_progress_observe(
                 &progress, aimee_ir_response_tool(&response, i)->tool_name, target, range_start,
                 range_end, has_range, usable_tool_result,
-                agent_progress_tool_is_mutation(aimee_ir_response_tool(&response, i)->tool_name));
+                posix_agent_progress_tool_is_mutation(
+                    aimee_ir_response_tool(&response, i)->tool_name));
             if (observed > progress_action)
                progress_action = observed;
          }
@@ -2269,15 +1754,15 @@ native_provider_http:
          snprintf(last_tool_result, sizeof(last_tool_result), "%.500s",
                   result_str ? result_str : "");
 
-         if (delegate_append_tool_result_source(messages,
-                                                aimee_ir_response_tool(&response, i)->tool_id,
-                                                result_str, tool_result_error, tool_source) != 0)
+         if (posix_delegate_append_tool_result_source(
+                 messages, aimee_ir_response_tool(&response, i)->tool_id, result_str,
+                 tool_result_error, tool_source) != 0)
          {
             cJSON_Delete(tool_source);
             free(result_str);
-            delegate_response_release(&response, response_text, tool_arguments, call_count);
+            posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
             snprintf(out->error, sizeof out->error, "cannot retain tool result IR");
-            delegate_capture_stop(out, &capture_failed);
+            posix_delegate_capture_stop(out, &capture_failed);
             goto ir_capture_failed;
          }
 
@@ -2287,7 +1772,7 @@ native_provider_http:
 
       if (out->error[0] && strstr(out->error, "delegate cancelled"))
       {
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
          break;
       }
 
@@ -2300,7 +1785,7 @@ native_provider_http:
                   "no-progress circuit breaker tripped after %d successful calls without an "
                   "edit (%d repeated or overlapping retrievals)",
                   progress.calls_since_mutation, progress.duplicate_hits);
-         delegate_response_release(&response, response_text, tool_arguments, call_count);
+         posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
          break;
       }
       if (progress_action == LIVENESS_PROGRESS_CHECKPOINT ||
@@ -2340,7 +1825,8 @@ native_provider_http:
                            "circuit breaker tripped: repeated identical tool calls "
                            "(%d warning cycles, tool: %.100s)",
                            total_repeat_triggers, aimee_ir_response_tool(&response, 0)->tool_name);
-                  delegate_response_release(&response, response_text, tool_arguments, call_count);
+                  posix_delegate_response_release(&response, response_text, tool_arguments,
+                                                  call_count);
                   break;
                }
                /* Inject a hint to the LLM that it appears stuck */
@@ -2366,7 +1852,7 @@ native_provider_http:
             refresh_interval = 3;
       }
 
-      delegate_response_release(&response, response_text, tool_arguments, call_count);
+      posix_delegate_response_release(&response, response_text, tool_arguments, call_count);
       turn++;
 
       /* Update durable job cursor and heartbeat */

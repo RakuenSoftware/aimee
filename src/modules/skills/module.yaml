@@ -13,7 +13,8 @@
   },
   "ownership_complete": true,
   "sources": [
-    "src/modules/skills/skill.c"
+    "src/modules/skills/skill.c",
+    "src/modules/skills/skill_eval.c"
   ],
   "go_sources": [
     "server-go/modules/skills/skills.go"
@@ -22,6 +23,7 @@
     "server-go/modules/skills/skills_test.go"
   ],
   "private_headers": [
+    "src/modules/skills/skill_internal.h",
     "src/modules/skills/skill_trigger_policy.h"
   ],
   "public_headers": [
