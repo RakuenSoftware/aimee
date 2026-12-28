@@ -81,7 +81,9 @@ func WriteCJSONString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-func cjsonInt(d float64) int32 {
+// ClampCJSONInt saturates d to the signed 32-bit integer bounds, matching
+// cJSON's parse-time saturation of valueint.
+func ClampCJSONInt(d float64) int32 {
 	if d >= math.MaxInt32 {
 		return math.MaxInt32
 	}
@@ -108,7 +110,7 @@ func FormatCJSONNumber(d float64) string {
 	if math.IsNaN(d) || math.IsInf(d, 0) {
 		return "null"
 	}
-	if vi := cjsonInt(d); d == float64(vi) {
+	if vi := ClampCJSONInt(d); d == float64(vi) {
 		return strconv.FormatInt(int64(vi), 10)
 	}
 	s := strconv.FormatFloat(d, 'g', 15, 64)

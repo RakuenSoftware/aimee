@@ -45,9 +45,8 @@ func modelTLSConfig(target *url.URL, purpose, root string) (*tls.Config, error) 
 
 func modelTLSConfigWithSig(target *url.URL, purpose, root string) (*tls.Config, string, error) {
 	config := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		ServerName:         target.Hostname(),
-		ClientSessionCache: egressTLSSessionCache,
+		MinVersion: tls.VersionTLS12,
+		ServerName: target.Hostname(),
 	}
 	profile := ""
 	switch target.Hostname() {
@@ -62,6 +61,9 @@ func modelTLSConfigWithSig(target *url.URL, purpose, root string) (*tls.Config, 
 		}
 		profile = "synthesis"
 	default:
+		// Only non-mTLS external targets share a TLS session cache; mTLS configs
+		// must never resume a session ticket across identity changes.
+		config.ClientSessionCache = egressTLSSessionCache
 		return config, "default", nil
 	}
 	dir := filepath.Join(root, profile, "client")

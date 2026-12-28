@@ -179,6 +179,10 @@ func writeJSON(b *strings.Builder, v *jsonValue) {
 	}
 }
 
+func clampToInt(d float64) int {
+	return int(jsonx.ClampCJSONInt(d))
+}
+
 func writeJSONString(b *strings.Builder, s string) {
 	jsonx.WriteCJSONString(b, s)
 }
