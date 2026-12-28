@@ -326,7 +326,6 @@ RUN apt-get update \
         curl \
         git \
         libcrypt1 \
-        libcurl4-openssl-dev \
         libpam0g \
         libpam0g-dev \
         libp11-kit-dev \

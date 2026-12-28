@@ -53,18 +53,8 @@ DEFAULT_UPDATE_SOURCE_BRANCH="main"
 # shellcheck source=distro-detect.sh
 source "$SCRIPT_DIR/distro-detect.sh"
 detect_pkg_manager
-
-# Colors (if terminal supports them)
-if [ -t 1 ]; then
-    GREEN='\033[0;32m'
-    YELLOW='\033[0;33m'
-    RESET='\033[0m'
-else
-    GREEN='' YELLOW='' RESET=''
-fi
-
-info() { echo -e "${GREEN}>${RESET} $*"; }
-warn() { echo -e "${YELLOW}!${RESET} $*"; }
+# shellcheck source=scripts/lib/install-common.sh
+source "$SCRIPT_DIR/scripts/lib/install-common.sh"
 
 tracked_branch_for() {
     local branch="$1"
@@ -315,17 +305,7 @@ fi
 
 KB_WAS_RUNNING=false
 if $REFRESH_BINARIES && pgrep -x aimee-kb >/dev/null 2>&1; then
-    info "Stopping aimee-kb..."
-    pkill -x aimee-kb 2>/dev/null || true
-    for i in 1 2 3 4 5; do
-        pgrep -x aimee-kb >/dev/null 2>&1 || break
-        sleep 1
-    done
-    if pgrep -x aimee-kb >/dev/null 2>&1; then
-        warn "aimee-kb did not exit gracefully, sending SIGKILL..."
-        pkill -9 -x aimee-kb 2>/dev/null || true
-        sleep 1
-    fi
+    aimee_stop_service aimee-kb 5 0
     KB_WAS_RUNNING=true
 fi
 
@@ -333,63 +313,14 @@ fi
 
 SERVER_WAS_RUNNING=false
 if $REFRESH_BINARIES && pgrep -x aimee-server >/dev/null 2>&1; then
-    info "Stopping aimee-server..."
-    # Capture server PIDs before signalling so we can kill child processes
-    # (active claude sessions) that block compute threads in waitpid.
-    _server_pids="$(pgrep -x aimee-server 2>/dev/null || true)"
-    pkill -x aimee-server 2>/dev/null || true
-    # Signal child processes of aimee-server (forked claude sessions) so
-    # compute threads unblock from waitpid and the server can exit cleanly.
-    if [ -n "$_server_pids" ]; then
-        for _spid in $_server_pids; do
-            pkill -TERM -P "$_spid" 2>/dev/null || true
-        done
-    fi
-    # Wait up to 30 seconds for graceful shutdown, then force kill.
-    # Active claude sessions need up to ~5 s to handle SIGTERM and finish
-    # their compute-thread cleanup before the server can exit cleanly.
-    for i in $(seq 1 30); do
-        pgrep -x aimee-server >/dev/null 2>&1 || break
-        sleep 1
-    done
-    if pgrep -x aimee-server >/dev/null 2>&1; then
-        warn "aimee-server did not exit gracefully, sending SIGKILL..."
-        pkill -9 -x aimee-server 2>/dev/null || true
-        sleep 1
-    fi
+    aimee_stop_service aimee-server 30 1
     SERVER_WAS_RUNNING=true
 fi
 
-# --- Clean up retired binaries ---
-
-LEGACY_MCP="$INSTALL_DIR/aimee-mcp"
-if [ -f "$LEGACY_MCP" ]; then
-   info "Removing legacy aimee-mcp binary..."
-   rm -f "$LEGACY_MCP"
-fi
-for legacy in "$INSTALL_DIR/aimee-worker" "$INSTALL_DIR/aimem" "$INSTALL_DIR/aimee-webchat"; do
-    if [ -f "$legacy" ]; then
-        info "Removing retired binary: $legacy"
-        rm -f "$legacy"
-    fi
-done
-
-# --- Install binary ---
+# --- Install binary and clean up retired binaries ---
 
 if $REFRESH_BINARIES; then
-    mkdir -p "$INSTALL_DIR"
-    rm -f "$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_RUNTIME_WEB_BIN" "$AIMEE_CLIENT_LIBRARY" "$AIMEE_KB_BIN"
-    cp "$LOCAL_BIN" "$AIMEE_BIN"
-    cp "$LOCAL_SERVER" "$AIMEE_SERVER_BIN"
-    cp "$LOCAL_KB" "$AIMEE_KB_BIN"
-    chmod +x "$AIMEE_BIN" "$AIMEE_SERVER_BIN" "$AIMEE_KB_BIN"
-    # runtime-web is optional (built only when Go is available); install if present.
-    if [ -f "$LOCAL_RUNTIME_WEB" ] && [ -f "$LOCAL_CLIENT_LIBRARY" ]; then
-        cp "$LOCAL_CLIENT_LIBRARY" "$AIMEE_CLIENT_LIBRARY"
-        chmod +x "$AIMEE_CLIENT_LIBRARY"
-        cp "$LOCAL_RUNTIME_WEB" "$AIMEE_RUNTIME_WEB_BIN"
-        chmod +x "$AIMEE_RUNTIME_WEB_BIN"
-    fi
+    aimee_install_shipped_binaries "$SCRIPT_DIR" "$INSTALL_DIR"
 fi
 
 # --- Refresh systemd user units (Linux only) ---
@@ -453,51 +384,6 @@ if command -v systemctl >/dev/null 2>&1 && [ -d "$SCRIPT_DIR/systemd/user" ]; th
         fi
     else
         warn "systemctl --user daemon-reload failed (user manager may not be running)"
-    fi
-fi
-
-# --- Refresh macOS LaunchAgent plists (Darwin only) ---
-#
-# Mirrors the Linux systemd refresh: re-render plists into LaunchAgents,
-# kickstart whichever labels are loaded so the new binary is picked up.
-# Clear *_WAS_RUNNING so the fork-and-exec restart further down does not
-# double-launch.
-if [ "$(uname)" = "Darwin" ] && [ -d "$SCRIPT_DIR/service" ]; then
-    LA_DIR="$HOME/Library/LaunchAgents"
-    mkdir -p "$LA_DIR" "$HOME/Library/Logs/aimee"
-
-    for label in com.aimee.kb com.aimee.server; do
-        src="$SCRIPT_DIR/service/$label.plist"
-        dst="$LA_DIR/$label.plist"
-        if [ -f "$src" ]; then
-            tmp="$dst.new"
-            sed "s|__HOME__|$HOME|g" "$src" > "$tmp"
-            if [ ! -f "$dst" ] || ! cmp -s "$tmp" "$dst"; then
-                mv "$tmp" "$dst"
-                info "refreshed $dst"
-            else
-                rm -f "$tmp"
-                info "$label.plist unchanged"
-            fi
-        fi
-    done
-
-    UID_NUM="$(id -u)"
-    if launchctl list com.aimee.kb >/dev/null 2>&1; then
-        if launchctl kickstart -k "gui/$UID_NUM/com.aimee.kb" 2>/dev/null; then
-            info "aimee-kb restarted via launchctl"
-            KB_WAS_RUNNING=false
-        else
-            warn "launchctl kickstart com.aimee.kb failed"
-        fi
-    fi
-    if launchctl list com.aimee.server >/dev/null 2>&1; then
-        if launchctl kickstart -k "gui/$UID_NUM/com.aimee.server" 2>/dev/null; then
-            info "aimee-server restarted via launchctl"
-            SERVER_WAS_RUNNING=false
-        else
-            warn "launchctl kickstart com.aimee.server failed"
-        fi
     fi
 fi
 

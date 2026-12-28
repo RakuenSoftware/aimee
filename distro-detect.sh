@@ -22,23 +22,26 @@ detect_sudo() {
 }
 
 detect_pkg_manager() {
-    detect_sudo
+    local sudo_prefix="${AIMEE_SUDO:-}"
+    if [ -z "$sudo_prefix" ] && [ "$(id -u)" -ne 0 ] && command -v sudo &>/dev/null; then
+        sudo_prefix="sudo"
+    fi
     if command -v dnf &>/dev/null; then
         PKG_MGR="dnf"
-        PKG_INSTALL="$AIMEE_SUDO dnf install -y"
-        PKG_UPDATE="$AIMEE_SUDO dnf makecache"
+        PKG_INSTALL="${sudo_prefix:+$sudo_prefix }dnf install -y"
+        PKG_UPDATE="${sudo_prefix:+$sudo_prefix }dnf makecache"
     elif command -v yum &>/dev/null; then
         PKG_MGR="yum"
-        PKG_INSTALL="$AIMEE_SUDO yum install -y"
-        PKG_UPDATE="$AIMEE_SUDO yum makecache"
+        PKG_INSTALL="${sudo_prefix:+$sudo_prefix }yum install -y"
+        PKG_UPDATE="${sudo_prefix:+$sudo_prefix }yum makecache"
     elif command -v apt-get &>/dev/null; then
         PKG_MGR="apt"
-        PKG_INSTALL="$AIMEE_SUDO apt-get install -y"
-        PKG_UPDATE="$AIMEE_SUDO apt-get update -qq"
+        PKG_INSTALL="${sudo_prefix:+$sudo_prefix }apt-get install -y"
+        PKG_UPDATE="${sudo_prefix:+$sudo_prefix }apt-get update -qq"
     elif command -v pacman &>/dev/null; then
         PKG_MGR="pacman"
-        PKG_INSTALL="$AIMEE_SUDO pacman -S --noconfirm"
-        PKG_UPDATE="$AIMEE_SUDO pacman -Sy"
+        PKG_INSTALL="${sudo_prefix:+$sudo_prefix }pacman -S --noconfirm"
+        PKG_UPDATE="${sudo_prefix:+$sudo_prefix }pacman -Sy"
     else
         PKG_MGR="unknown"
         PKG_INSTALL=""
@@ -57,7 +60,7 @@ pkg_name() {
                 libpq-dev)           echo "libpq-devel" ;;
                 libzstd-dev)         echo "libzstd-devel" ;;
                 zlib1g-dev)          echo "zlib-devel" ;;
-                libcurl4-openssl-dev) echo "libcurl-devel" ;;
+                libssl-dev)          echo "openssl-devel" ;;
                 libpam0g-dev)        echo "pam-devel" ;;
                 libsecret-1-dev)     echo "libsecret-devel" ;;
                 universal-ctags)     echo "ctags" ;;
@@ -89,7 +92,7 @@ pkg_name() {
                 libpq-dev)           echo "postgresql-libs" ;;
                 libzstd-dev)         echo "zstd" ;;
                 zlib1g-dev)          echo "zlib" ;;
-                libcurl4-openssl-dev) echo "curl" ;;
+                libssl-dev)          echo "openssl" ;;
                 libpam0g-dev)        echo "pam" ;;
                 libsecret-1-dev)     echo "libsecret" ;;
                 universal-ctags)     echo "ctags" ;;
@@ -132,7 +135,7 @@ REQUIRED_DEPS=(
     libpq-dev
     libzstd-dev
     zlib1g-dev
-    libcurl4-openssl-dev
+    libssl-dev
     libpam0g-dev
     universal-ctags
     sqlite3
@@ -152,7 +155,7 @@ dep_present() {
         libpq-dev)            pkg-config --exists libpq 2>/dev/null ;;
         libzstd-dev)          pkg-config --exists libzstd 2>/dev/null ;;
         zlib1g-dev)           pkg-config --exists zlib 2>/dev/null ;;
-        libcurl4-openssl-dev) pkg-config --exists libcurl 2>/dev/null ;;
+        libssl-dev)           pkg-config --exists openssl 2>/dev/null ;;
         # No pkg-config .pc for PAM; probe the header the way cgo will. If no C
         # compiler is present yet
         # the probe fails and we (harmlessly) queue libpam0g-dev for install.
@@ -178,7 +181,13 @@ dep_present() {
                               { command -v postgres &>/dev/null || \
                                 ls /usr/lib/postgresql/*/bin/postgres &>/dev/null; } ;;
         # pgvector package installs a .control file under the PG extension dir.
-        postgresql-pgvector)  ls /usr/share/postgresql/*/extension/vector.control \
+        postgresql-pgvector)  local _pg_share=""
+                              if command -v pg_config &>/dev/null; then
+                                  _pg_share="$(pg_config --sharedir 2>/dev/null || true)"
+                              fi
+                              { [ -n "$_pg_share" ] && [ -f "$_pg_share/extension/vector.control" ]; } ||
+                              ls /usr/share/postgresql/*/extension/vector.control \
+                                 /usr/share/postgresql/extension/vector.control \
                                   2>/dev/null | grep -q . ;;
         *)                    return 1 ;;
     esac
