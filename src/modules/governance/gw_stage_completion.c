@@ -18,8 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GW_COMPLETION_DEFAULT_MAX 3
-#define GW_COMPLETION_HARD_MAX    6
+#define GW_COMPLETION_DEFAULT_MAX 5
+#define GW_COMPLETION_HARD_MAX    8
 #define GW_JUDGE_RING_SIZE        32
 #define GW_JUDGE_GAPS_LEN         1024
 #define GW_TOOL_RESULT_STR_MAX    16384

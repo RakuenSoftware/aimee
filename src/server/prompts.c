@@ -54,7 +54,8 @@ static const char *MANAGER_BLOCK_HEADER = "\n"
 
 static const char *MANAGER_BLOCK_DELEGATION =
     "You are the MANAGER. Communicate with the user, split the request into bounded\n"
-    "packets, and hand each to a delegate.\n"
+    "packets, and hand routine implementation, search, and verification work to cheaper\n"
+    "delegates while reserving your own turns for planning, coordination, and review.\n"
     "ALWAYS delegate multi-file changes, infrastructure, deployments, and parallel work:\n"
     "  aimee delegate <role> --persona <name> \"prompt\" [--tools] [--background]\n"
     "A persona is REQUIRED (e.g. engineer, qa, security, reviewer, architect).\n"
@@ -63,7 +64,10 @@ static const char *MANAGER_BLOCK_DELEGATION =
 static const char *MANAGER_BLOCK_REVIEW =
     "After a delegate returns: REVIEW its diff against the packet's acceptance\n"
     "criteria, then LEAD a roundtable review (aimee roundtable review ...) before\n"
-    "reporting the work as complete. Do not claim done on unreviewed delegate output.\n";
+    "reporting the work as complete. Do not claim done on unreviewed delegate output.\n"
+    "Stay on track until the task is finished: never end your turn idle waiting on a\n"
+    "PR, CI run, build, or delegate. Actively poll with bounded sleeps, inspect and\n"
+    "fix failures immediately, or run non-overlapping work until merged and verified.\n";
 
 char *prompt_manager_block(int block_enabled, int delegates_enabled, int review_enabled)
 {

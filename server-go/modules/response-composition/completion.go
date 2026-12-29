@@ -79,6 +79,7 @@ var (
 		"do it", "set up", "configure", "convert ", "extract ", "integrate", "enforce ",
 		"make sure", "ensure ", "clean up", "rename ", "split ", "merge ", "upgrade ",
 		"patch ", "repair ", "run tests", "verify ", "automate", "make it ",
+		"deploy", "publish", "ship ", "monitor ", "watch ", "keep going", "continue ",
 	}
 	promptReadonlyStarts = []string{
 		"what ", "why ", "how does ", "how do ", "how can ", "where ", "who ",
@@ -135,6 +136,42 @@ var (
 	planOnlyPhrases = []string{
 		"here is the plan", "here's the plan", "implementation plan:", "proposed plan:",
 		"steps to implement:", "i would recommend updating", "to implement this, we",
+	}
+	passiveWaitPhrases = []string{
+		"waiting on the pr", "waiting for the pr", "waiting on pr #", "waiting for pr #",
+		"waiting on pr ", "waiting for pr ",
+		"waiting on ci", "waiting for ci", "waiting on the ci", "waiting for the ci",
+		"waiting for checks", "waiting on checks", "waiting for the checks", "waiting on the checks",
+		"waiting for ci checks", "waiting on ci checks", "waiting for pr checks", "waiting on pr checks",
+		"waiting for github actions", "waiting on github actions",
+		"waiting for the build", "waiting on the build",
+		"waiting for the deploy", "waiting on the deploy",
+		"waiting for the workflow", "waiting on the workflow",
+		"waiting for the pipeline", "waiting on the pipeline",
+		"waiting for tests to finish", "waiting for the tests to finish",
+		"waiting for the image", "waiting for ghcr",
+		"checks are still pending", "checks are still running", "checks are pending",
+		"ci is still running", "ci is still pending", "ci checks are running", "ci checks are pending",
+		"pr checks are running", "pr checks are pending",
+		"build is still running", "pipeline is still running", "workflow is still running",
+		"i'll wait for", "i will wait for", "let's wait for",
+		"pausing here until", "pause here until", "standing by until", "sitting tight until",
+		"check back once", "check back when", "check back later",
+		"report back once", "report back when",
+		"once ci passes", "once checks pass", "once the checks pass",
+		"once the pr passes", "once the build finishes", "once ci finishes",
+		"when ci finishes", "when the checks finish",
+	}
+	prCheckCmdCues = []string{
+		"git pr checks", "gh pr checks", "gh run list", "gh run view", "gh run watch",
+	}
+	prMergeCmdCues = []string{
+		"git pr merge", "gh pr merge",
+	}
+	pendingStatusCues = []string{
+		"\tpending\t", "\tin_progress\t", "\tqueued\t",
+		"\"status\":\"pending\"", "\"status\":\"in_progress\"", "\"status\":\"queued\"",
+		"\"state\":\"pending\"", "checks are pending", "in_progress",
 	}
 	relatedDefectPhrases = []string{
 		"related finding", "related issue", "same issue", "same defect",
@@ -452,6 +489,41 @@ func responseIsPrematurePunt(text string, allowZeroEditPlan bool) bool {
 	return false
 }
 
+func responseIsPassiveWait(text string) bool {
+	if text == "" {
+		return false
+	}
+	return containsAny(strings.ToLower(text), passiveWaitPhrases)
+}
+
+func nameIsGitPR(name string) bool {
+	lower := strings.ToLower(name)
+	return lower == "git_pr" || lower == "aimee_git_pr" || lower == "git.pr"
+}
+
+func toolIsBackgroundWatcher(name string, inputObj map[string]any) bool {
+	lower := strings.ToLower(name)
+	if strings.Contains(lower, "automation") || strings.Contains(lower, "schedule") || strings.Contains(lower, "cron") {
+		return true
+	}
+	if inputObj != nil {
+		if bg, ok := inputObj["background"].(bool); ok && bg {
+			return true
+		}
+		if bg, ok := inputObj["run_in_background"].(bool); ok && bg {
+			return true
+		}
+	}
+	return false
+}
+
+func resultIndicatesPendingPRChecks(text string, isError bool) bool {
+	if isError || text == "" {
+		return false
+	}
+	return containsAny(strings.ToLower(text), pendingStatusCues)
+}
+
 func responseConfirmsRelatedDefect(text string) bool {
 	lower := strings.ToLower(text)
 	return containsAny(lower, relatedDefectPhrases) ||
@@ -480,6 +552,13 @@ type delegateCallState struct {
 	msgIdx int
 }
 
+type prCallState struct {
+	id      string
+	kind    string // "checks" or "merge"
+	desc    string
+	msgIdx  int
+}
+
 type transcriptState struct {
 	lastUserIdx                    int
 	userPrompt                     string
@@ -502,6 +581,10 @@ type transcriptState struct {
 	lastDelegateIdx                int
 	lastDelegateFailed             bool
 	lastDelegateTool               string
+	prCalls                        []prCallState
+	hasPendingPRChecks             bool
+	pendingPRDesc                  string
+	lastToolWasBackground          bool
 }
 
 func extractToolResultText(b CompletionBlock) string {
@@ -614,6 +697,7 @@ func analyzeTranscript(messages []CompletionMessage) transcriptState {
 				if len(b.Input) > 0 {
 					_ = json.Unmarshal(b.Input, &inputObj)
 				}
+				st.lastToolWasBackground = toolIsBackgroundWatcher(b.Name, inputObj)
 
 				if nameIsTodo(b.Name) && inputObj != nil {
 					if todosRaw, ok := inputObj["todos"].([]any); ok {
@@ -681,10 +765,26 @@ func analyzeTranscript(messages []CompletionMessage) transcriptState {
 
 				if nameIsShell(b.Name) && inputObj != nil {
 					cmd := firstStringField(inputObj, cmdKeys)
-					if cmd != "" && containsAny(strings.ToLower(cmd), verifyCmdCues) {
+					lowerCmd := strings.ToLower(cmd)
+					if cmd != "" && containsAny(lowerCmd, verifyCmdCues) {
 						st.verifyCalls = append(st.verifyCalls, verifyCallState{id: b.ID, cmd: cmd, msgIdx: i})
 						st.lastVerifyIdx = i
 						st.lastVerifyCmd = cmd
+					}
+					if cmd != "" && containsAny(lowerCmd, prCheckCmdCues) {
+						st.prCalls = append(st.prCalls, prCallState{id: b.ID, kind: "checks", desc: cmd, msgIdx: i})
+					} else if cmd != "" && containsAny(lowerCmd, prMergeCmdCues) {
+						st.prCalls = append(st.prCalls, prCallState{id: b.ID, kind: "merge", desc: cmd, msgIdx: i})
+					}
+				}
+
+				if nameIsGitPR(b.Name) && inputObj != nil {
+					action, _ := inputObj["action"].(string)
+					switch strings.ToLower(action) {
+					case "checks", "watch":
+						st.prCalls = append(st.prCalls, prCallState{id: b.ID, kind: "checks", desc: "git_pr checks", msgIdx: i})
+					case "merge":
+						st.prCalls = append(st.prCalls, prCallState{id: b.ID, kind: "merge", desc: "git_pr merge", msgIdx: i})
 					}
 				}
 
@@ -708,6 +808,24 @@ func analyzeTranscript(messages []CompletionMessage) transcriptState {
 						break
 					}
 				}
+				for k := len(st.prCalls) - 1; k >= 0; k-- {
+					if st.prCalls[k].id == b.ID {
+						resText := extractToolResultText(b)
+						if st.prCalls[k].kind == "merge" && !b.IsError {
+							st.hasPendingPRChecks = false
+							st.pendingPRDesc = ""
+						} else if st.prCalls[k].kind == "checks" {
+							if resultIndicatesPendingPRChecks(resText, b.IsError) {
+								st.hasPendingPRChecks = true
+								st.pendingPRDesc = st.prCalls[k].desc
+							} else {
+								st.hasPendingPRChecks = false
+								st.pendingPRDesc = ""
+							}
+						}
+						break
+					}
+				}
 			}
 		}
 	}
@@ -723,7 +841,7 @@ func (st *transcriptState) isArmed(maxCont int) bool {
 		return false
 	}
 	return st.hasEditAny || len(st.openTodos) > 0 || st.lastVerifyFailed ||
-		st.lastDelegateFailed || st.userPromptActionable
+		st.lastDelegateFailed || st.hasPendingPRChecks || st.userPromptActionable
 }
 
 func (st *transcriptState) firstStubFile() *editedFileState {
@@ -823,6 +941,20 @@ func (st *transcriptState) buildPolicy(judgeGaps string) string {
 			"files without running build/test verification afterward, even though the request " +
 			"requires verification. Run the relevant build/test command now and confirm it " +
 			"passes before responding.</aimee-completion-policy>")
+	case strings.HasPrefix(tag, "wait_"):
+		b.WriteString("<aimee-completion-policy>Your preceding response tried to stop and go idle " +
+			"while waiting on an in-progress PR, CI checks, build, or delegate task")
+		if st.pendingPRDesc != "" {
+			b.WriteString(" (`")
+			b.WriteString(st.pendingPRDesc)
+			b.WriteString("`)")
+		}
+		b.WriteString(". Do not end your turn with a text-only reply while checks or jobs are " +
+			"still pending; an idle turn will sit unattended instead of finishing the work. " +
+			"Stay on track using your tools now: wait actively with a bounded poll loop " +
+			"(e.g., sleep 30 and re-run `aimee git pr checks` / `gh pr checks`), inspect and fix " +
+			"any failing checks (`aimee git pr failures`), or continue non-overlapping work until " +
+			"the PR/build is merged and verified.</aimee-completion-policy>")
 	case strings.HasPrefix(tag, "punt_"):
 		b.WriteString("<aimee-completion-policy>Your preceding response announced unexecuted next steps " +
 			"or deferred remaining implementation/verification to the user instead of " +
@@ -879,6 +1011,8 @@ func EvaluateCompletion(req CompletionRequest) (CompletionResponse, bool) {
 			resp.ReasonTag = "stub"
 		case st.hasEditSinceUser && st.userRequestsVerification && st.lastVerifyIdx < st.lastEditIdx:
 			resp.ReasonTag = "verify"
+		case !st.lastToolWasBackground && (st.hasPendingPRChecks || responseIsPassiveWait(req.ResponseText)):
+			resp.ReasonTag = "wait"
 		case responseIsPrematurePunt(req.ResponseText, st.userPromptActionable && !st.hasEditSinceUser):
 			resp.ReasonTag = "punt"
 		case st.userPromptActionable && st.completionCallsSinceUser == 0:
