@@ -3,6 +3,7 @@
 #include "aimee.h"
 #include "otel.h"
 #include "agent_exec.h"
+#include "cJSON.h"
 #include "log.h"
 #include "platform_random.h"
 #include <ouroboros/connection/otel.h>
@@ -18,9 +19,37 @@ _Thread_local static char tl_turn_span_id[17] = {0};
 _Thread_local static unsigned long long tl_turn_start_ns = 0;
 _Thread_local static int tl_turn_number = -1;
 
+static otel_export_bus_fn g_export_provider = NULL;
+
+void otel_register_export_provider(otel_export_bus_fn fn)
+{
+   g_export_provider = fn;
+}
+
 static int aimee_otel_post_json(const char *url, const char *payload, int timeout_ms, void *ctx)
 {
    (void)ctx;
+   if (g_export_provider && url && payload)
+   {
+      cJSON *req = cJSON_CreateObject();
+      if (req)
+      {
+         cJSON_AddNumberToObject(req, "version", 1);
+         cJSON_AddStringToObject(req, "endpoint", url);
+         cJSON_AddStringToObject(req, "service_name", "aimee");
+         cJSON_AddArrayToObject(req, "spans");
+         char *req_str = cJSON_PrintUnformatted(req);
+         cJSON_Delete(req);
+         if (req_str)
+         {
+            uint8_t resp_buf[4096];
+            size_t resp_len = 0;
+            (void)g_export_provider((const uint8_t *)req_str, strlen(req_str), resp_buf,
+                                    sizeof(resp_buf) - 1, &resp_len);
+            free(req_str);
+         }
+      }
+   }
    char *response = NULL;
    int status =
        agent_http_post(url, NULL, payload, &response, timeout_ms, "Content-Type: application/json");

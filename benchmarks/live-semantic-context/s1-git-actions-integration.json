@@ -11,6 +11,11 @@
         "release_text": "          {\"url\", \"string\", \"clone: repository URL; actions: GitHub Actions run/job URL.\"},\n          {\"repo\", \"string\",\n           \"actions: target GitHub repository slug (owner/repo) for cross-repo queries.\"},\n          {\"run_id\", \"integer\", \"actions: GitHub Actions workflow run ID (jobs/rerun).\"},\n          {\"workflow\", \"string\", \"actions: workflow filename or ID (runs filter / dispatch).\"},\n          {\"event\", \"string\",\n           \"actions runs: filter by trigger event (e.g. workflow_dispatch, push).\"},\n          {\"status\", \"string\",\n           \"actions runs: filter by status/conclusion (e.g. completed, failure).\"},\n          {\"tail\", \"integer\",\n           \"actions logs: maximum trailing bytes to fetch (default 16000, max 262144).\"},\n          {\"inputs\", \"string\", \"actions dispatch: JSON object of workflow_dispatch inputs.\"},\n          {\"failed_only\", \"boolean\", \"actions rerun: true to rerun only failed jobs.\"},\n",
         "frozen_text": "          {\"url\", \"string\", \"clone: repository URL.\"},\n",
         "review": "PR #3169: add git actions parameters to git MCP tool schema; no LSP or semantic-context changes."
+      },
+      {
+        "release_text": "                  \"\\\"handoff_json\\\":{\\\"type\\\":\\\"boolean\\\",\\\"description\\\":\\\"Require a \"\n                  \"validated delegate_result_v1 handoff. Automatic for write roles; false \"\n                  \"explicitly disables it.\\\"},\"\n                  \"\\\"max_turns\\\":{\\\"type\\\":\\\"integer\\\",\\\"description\\\":\\\"Optional max turns bound \"\n                  \"for the delegate.\\\"},\"\n                  \"\\\"wait\\\":{\\\"type\\\":\\\"boolean\\\",\\\"description\\\":\\\"When true, wait synchronously \"\n                  \"until the delegate finishes (or wait_timeout_ms) and return its result directly \"\n                  \"without polling.\\\"},\"\n                  \"\\\"wait_timeout_ms\\\":{\\\"type\\\":\\\"integer\\\",\\\"description\\\":\\\"Optional timeout in \"\n                  \"ms when wait=true (default 300000, max 1800000).\\\"},\"\n",
+        "frozen_text": "                  \"\\\"handoff_json\\\":{\\\"type\\\":\\\"boolean\\\",\\\"description\\\":\\\"Require a \"\n                  \"validated delegate_result_v1 handoff. Automatic for write roles; false \"\n                  \"explicitly disables it.\\\"},\"\n",
+        "review": "PR #3411: add max_turns/wait/wait_timeout_ms parameters to delegate MCP tool schema; no LSP or semantic-context changes."
       }
     ],
     "src/tests/test_mcp_client_registry.c": [
@@ -18,6 +23,11 @@
         "release_text": "   \"git \"                                                                                          \\\n   \"{abort_on_conflict,action,all,async,auto,base,body,branch,command,count,depth,diff_stat,\"      \\\n   \"event,expected_head_sha,failed_only,files,force,index,inputs,job_id,merge_method,message,\"     \\\n   \"mirror,mode,name,number,path,prune,rebase,ref,remote,repo,run_id,source,staged,stat_only,\"     \\\n   \"state,status,tail,title,url,wait,workflow} req:command\\n\"                                      \\\n",
         "frozen_text": "   \"git \"                                                                                          \\\n   \"{abort_on_conflict,action,all,async,auto,base,body,branch,command,count,depth,diff_stat,\"      \\\n   \"expected_head_sha,files,force,index,job_id,merge_method,message,mirror,mode,name,number,path,\" \\\n   \"prune,rebase,ref,remote,source,staged,stat_only,state,title,url,wait} req:command\\n\"           \\\n",
         "review": "PR #3169: update MCP_TOOLS_GOLDEN git parameter union for git actions; no LSP or semantic-context changes."
+      },
+      {
+        "release_text": "   \"delegate {branch,cwd,handoff_json,max_turns,persona,prompt,role,scope,tools,via,wait,\"         \\\n   \"wait_timeout_ms} req:persona,prompt,role\\n\"                                                    \\\n",
+        "frozen_text": "   \"delegate {branch,cwd,handoff_json,persona,prompt,role,scope,tools,via} \"                       \\\n   \"req:persona,prompt,role\\n\"                                                                     \\\n",
+        "review": "PR #3411: update MCP_TOOLS_GOLDEN delegate parameter union for synchronous wait/max_turns; no LSP or semantic-context changes."
       }
     ]
   }

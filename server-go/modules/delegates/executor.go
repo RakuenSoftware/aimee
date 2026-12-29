@@ -44,18 +44,28 @@ func (b *compatibleBool) UnmarshalJSON(data []byte) error {
 }
 
 type agentEntry struct {
-	Name        string          `json:"name"`
-	Model       string          `json:"model"`
-	Backend     string          `json:"backend"`
-	Provider    string          `json:"provider"`
-	CLIKind     string          `json:"cli_kind"`
-	CLICmd      string          `json:"cli_cmd"`
-	Enabled     *compatibleBool `json:"enabled"`
-	PrimaryOnly bool            `json:"primary_only"`
-	Roles       []string        `json:"roles"`
-	Personas    []string        `json:"personas"`
-	MaxParallel *int            `json:"max_parallel"`
-	Available   *compatibleBool `json:"delegate_available"`
+	Name              string          `json:"name"`
+	Model             string          `json:"model"`
+	Backend           string          `json:"backend"`
+	Provider          string          `json:"provider"`
+	CLIKind           string          `json:"cli_kind"`
+	CLICmd            string          `json:"cli_cmd"`
+	Enabled           *compatibleBool `json:"enabled"`
+	PrimaryOnly       bool            `json:"primary_only"`
+	Roles             []string        `json:"roles"`
+	Personas          []string        `json:"personas"`
+	MaxParallel       *int            `json:"max_parallel"`
+	Available         *compatibleBool `json:"delegate_available"`
+	CostTier          *int            `json:"cost_tier"`
+	PriceInPerMtok    float64         `json:"price_in_per_mtok"`
+	PriceOutPerMtok   float64         `json:"price_out_per_mtok"`
+	RoutingCompetence int             `json:"routing_competence"`
+	MaxScope          string          `json:"max_scope"`
+	Local             bool            `json:"local"`
+	Endpoint          string          `json:"endpoint"`
+	BaseURL           string          `json:"base_url"`
+	APIKeyEnv         string          `json:"api_key_env"`
+	AuthMode          string          `json:"auth_mode"`
 }
 
 type agentRegistry struct {
@@ -84,16 +94,17 @@ func (r agentRegistry) roster() []agentEntry {
 // execute through the canonical, C host owner. Unstructured and
 // unknown CLI commands are never internal model candidates or execution fallbacks.
 type RegistryExecutor struct {
-	host     delegatecontract.StageCaller
-	home     string
-	path     string
-	fileInfo os.FileInfo
-	digest   [sha256.Size]byte
-	mu       sync.Mutex
-	registry agentRegistry
-	stamp    int64
-	limitMu  sync.Mutex
-	limits   map[string]*agentLimiter
+	host          delegatecontract.StageCaller
+	httpTransport HTTPTransport
+	home          string
+	path          string
+	fileInfo      os.FileInfo
+	digest        [sha256.Size]byte
+	mu            sync.Mutex
+	registry      agentRegistry
+	stamp         int64
+	limitMu       sync.Mutex
+	limits        map[string]*agentLimiter
 }
 
 type agentLimiter struct {
@@ -101,6 +112,79 @@ type agentLimiter struct {
 	max     int
 	inUse   int
 	changed chan struct{}
+}
+
+// SetHTTPTransport configures the egress-backed HTTP transport for non-CLI cheap delegates.
+func (r *RegistryExecutor) SetHTTPTransport(transport HTTPTransport) {
+	r.mu.Lock()
+	r.httpTransport = transport
+	r.mu.Unlock()
+}
+
+func isLocalAgent(a agentEntry) bool {
+	if a.Local {
+		return true
+	}
+	b := strings.ToLower(strings.TrimSpace(a.Backend))
+	p := strings.ToLower(strings.TrimSpace(a.Provider))
+	return b == "ollama" || b == "local" || b == "llama.cpp" || p == "ollama" || p == "local"
+}
+
+func agentHasCostMetadata(a agentEntry) bool {
+	return a.CostTier != nil || a.PriceInPerMtok > 0 || a.PriceOutPerMtok > 0 || a.Local || isLocalAgent(a)
+}
+
+func agentEstimatedCostScore(a agentEntry) float64 {
+	if isLocalAgent(a) {
+		return 0
+	}
+	if a.PriceInPerMtok > 0 || a.PriceOutPerMtok > 0 {
+		return a.PriceInPerMtok*0.75 + a.PriceOutPerMtok*0.25
+	}
+	if a.CostTier != nil {
+		return float64(*a.CostTier) * 10.0
+	}
+	return 1e9
+}
+
+func agentScopeAdmits(a agentEntry, scope string) bool {
+	if strings.TrimSpace(scope) != "whole_task" {
+		return true
+	}
+	ms := strings.ToLower(strings.TrimSpace(a.MaxScope))
+	return ms == "" || ms == "whole_task"
+}
+
+func agentRunnable(a agentEntry, allowHTTP bool) bool {
+	if strings.TrimSpace(a.CLICmd) != "" {
+		return canonicalModelAdapter(a)
+	}
+	return allowHTTP && agentSupportsHTTP(a)
+}
+
+func agentPreferCheaper(a, b agentEntry, defaultName string, premium bool) bool {
+	if premium {
+		if a.RoutingCompetence != b.RoutingCompetence {
+			return a.RoutingCompetence > b.RoutingCompetence
+		}
+	}
+	ca, cb := agentEstimatedCostScore(a), agentEstimatedCostScore(b)
+	if ca != cb {
+		return ca < cb
+	}
+	la, lb := isLocalAgent(a), isLocalAgent(b)
+	if la != lb {
+		return la
+	}
+	da := defaultName != "" && (a.Name == defaultName || a.Model == defaultName)
+	db := defaultName != "" && (b.Name == defaultName || b.Model == defaultName)
+	if da != db {
+		return !da
+	}
+	if a.RoutingCompetence != b.RoutingCompetence {
+		return a.RoutingCompetence > b.RoutingCompetence
+	}
+	return a.Name < b.Name
 }
 
 func NewRegistryExecutor(home string) (*RegistryExecutor, error) {
@@ -288,6 +372,12 @@ func groupCandidateLess(a, b groupCandidate, providerUses, modelUses, agentUses 
 	if agentUses[a.agent.Name] != agentUses[b.agent.Name] {
 		return agentUses[a.agent.Name] < agentUses[b.agent.Name]
 	}
+	if agentHasCostMetadata(a.agent) || agentHasCostMetadata(b.agent) {
+		ca, cb := agentEstimatedCostScore(a.agent), agentEstimatedCostScore(b.agent)
+		if ca != cb {
+			return ca < cb
+		}
+	}
 	return a.agent.Name < b.agent.Name
 }
 
@@ -306,8 +396,11 @@ func (r *RegistryExecutor) PlanGroup(ctx context.Context,
 	}
 	candidates := make([]groupCandidate, 0, len(registry.roster()))
 	bySelector := make(map[string]groupCandidate)
+	r.mu.Lock()
+	allowHTTP := r.httpTransport != nil
+	r.mu.Unlock()
 	for _, agent := range registry.roster() {
-		if !enabled(agent) || !available(agent) || agent.PrimaryOnly || !canonicalModelAdapter(agent) || strings.TrimSpace(agent.CLICmd) == "" {
+		if !enabled(agent) || !available(agent) || agent.PrimaryOnly || !agentRunnable(agent, allowHTTP) {
 			continue
 		}
 		provider, model := strings.TrimSpace(agent.Provider), strings.TrimSpace(agent.Model)
@@ -393,35 +486,62 @@ func (r *RegistryExecutor) PlanGroup(ctx context.Context,
 }
 
 func selectAgent(registry agentRegistry, model, role, persona string) (agentEntry, error) {
+	return selectAgentWithOptions(registry, model, role, persona, "", false, false)
+}
+
+func selectAgentWithOptions(registry agentRegistry, model, role, persona, scope string, premium, allowHTTP bool) (agentEntry, error) {
 	name := strings.TrimSpace(model)
 	explicit := name != "" && name != "$random"
-	if name == "" || name == "$random" {
-		name = strings.TrimSpace(registry.DefaultAgent)
-	}
-	if name != "" {
+	if explicit {
 		for _, a := range registry.roster() {
-			if enabled(a) && available(a) && !a.PrimaryOnly && strings.TrimSpace(a.CLICmd) != "" && eligible(a, role, persona) &&
+			if enabled(a) && available(a) && !a.PrimaryOnly && eligible(a, role, persona) &&
 				(a.Name == name || a.Model == name) {
-				if !canonicalModelAdapter(a) {
-					if explicit {
+				if strings.TrimSpace(a.CLICmd) != "" {
+					if !canonicalModelAdapter(a) {
 						return agentEntry{}, errUnsupportedModelAdapter
 					}
-					continue
+					return a, nil
 				}
+				if allowHTTP && agentSupportsHTTP(a) {
+					return a, nil
+				}
+			}
+		}
+		return agentEntry{}, fmt.Errorf("delegate model %q is not an enabled delegate agent", name)
+	}
+
+	var candidates []agentEntry
+	hasCostMeta := false
+	for _, a := range registry.roster() {
+		if enabled(a) && available(a) && !a.PrimaryOnly && agentRunnable(a, allowHTTP) &&
+			eligible(a, role, persona) && agentScopeAdmits(a, scope) {
+			candidates = append(candidates, a)
+			if agentHasCostMetadata(a) {
+				hasCostMeta = true
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return agentEntry{}, errors.New("no enabled canonical delegate model is configured; generic or unknown CLI adapters are unsupported")
+	}
+
+	defaultName := strings.TrimSpace(registry.DefaultAgent)
+	if !hasCostMeta && !premium && defaultName != "" {
+		for _, a := range candidates {
+			if a.Name == defaultName || a.Model == defaultName {
 				return a, nil
 			}
 		}
-		if explicit {
-			return agentEntry{}, fmt.Errorf("delegate model %q is not an enabled CLI agent", name)
+		return candidates[0], nil
+	}
+
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if agentPreferCheaper(c, best, defaultName, premium) {
+			best = c
 		}
 	}
-	for _, a := range registry.roster() {
-		if enabled(a) && available(a) && !a.PrimaryOnly && canonicalModelAdapter(a) && strings.TrimSpace(a.CLICmd) != "" &&
-			eligible(a, role, persona) {
-			return a, nil
-		}
-	}
-	return agentEntry{}, errors.New("no enabled canonical delegate model is configured; generic or unknown CLI adapters are unsupported")
+	return best, nil
 }
 
 func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract.Invocation) delegatecontract.InvocationResult {
@@ -434,7 +554,11 @@ func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract
 		result.Error = err.Error()
 		return result
 	}
-	agent, err := selectAgent(registry, request.Model, request.Role, request.Persona)
+	r.mu.Lock()
+	allowHTTP := r.httpTransport != nil && !request.Tools && !RoleIsWrite(request.Role)
+	r.mu.Unlock()
+	agent, err := selectAgentWithOptions(registry, request.Model, request.Role, request.Persona,
+		request.Scope, request.RoutePremium, allowHTTP)
 	if err != nil {
 		result.Error = err.Error()
 		return result
@@ -446,6 +570,9 @@ func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract
 		return result
 	}
 	defer release()
+	if agentSupportsHTTP(agent) {
+		return r.executeHTTP(ctx, agent, request)
+	}
 	if RoleIsWrite(request.Role) && strings.TrimSpace(request.Workdir) == "" {
 		result.Error = "write-capable delegate requires an isolated worktree"
 		return result

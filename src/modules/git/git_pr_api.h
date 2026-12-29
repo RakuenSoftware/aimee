@@ -144,6 +144,9 @@ typedef struct
  *
  * Caller supplies the array and must call git_pr_failures_free() to release the
  * log tails. */
+int git_pr_failures_via_api(const char *principal, const char *repo_dir, int number, int max,
+                            int include_logs, size_t log_tail_bytes, git_pr_failure_t *rows,
+                            int *count, char *err, size_t errlen);
 int git_pr_failures_via_api_slug(const char *principal, const char *slug, int number, int max,
                                  int logs_for, long tail_bytes, git_pr_failure_t *out, int *count,
                                  char *err, size_t errlen);

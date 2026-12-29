@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/wfe"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workflows/workflowstore"
-	roundtablecfg "github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
 )
 
 type StepStatus string
@@ -86,13 +86,14 @@ const maxCapacityWaitsWithoutProgress = 240
 const budgetLockStripes = 64
 
 type Engine struct {
-	db            *workflowstore.Store
-	artifacts     *wfe.ArtifactStore
-	workflows     *wfe.Registry
-	runner        Runner
-	maxNoProgress int
-	budgetLocks   [budgetLockStripes]sync.Mutex
-	invocationSeq uint64
+	db              *workflowstore.Store
+	artifacts       *wfe.ArtifactStore
+	workflows       *wfe.Registry
+	runner          Runner
+	maxNoProgress   int
+	maxPendingPolls int
+	budgetLocks     [budgetLockStripes]sync.Mutex
+	invocationSeq   uint64
 }
 
 func budgetStripe(rootID string) int {
@@ -467,6 +468,20 @@ func (e *Engine) Advance(ctx context.Context, workItemID string) (AdvanceResult,
 		if reason == "" {
 			reason = "runner_pending"
 		}
+		if reason == "ci_pending" || reason == "merge_pending" {
+			limit := e.maxPendingPolls
+			if limit <= 0 {
+				limit = defaultMaxPendingPolls
+			}
+			if polls, perr := e.pendingPollsSinceProgress(commitCtx, item.ID, node.ID, reason); perr == nil && polls+1 >= limit {
+				esc := "ci_timeout"
+				if reason == "merge_pending" {
+					esc = "merge_timeout"
+				}
+				reason = esc
+				step.Detail = fmt.Sprintf("exceeded %d consecutive pending polls on %s", limit, node.ID)
+			}
+		}
 		detail := strings.TrimSpace(step.Detail)
 		if detail == "" {
 			detail = reason
@@ -605,4 +620,35 @@ func unresolvedBlockers(feedback *wfe.ReviewFeedback) string {
 		}
 	}
 	return strings.Join(entries, " | ")
+}
+
+const defaultMaxPendingPolls = 120
+
+func (e *Engine) SetMaxPendingPolls(limit int) {
+	e.maxPendingPolls = limit
+}
+
+func (e *Engine) pendingPollsSinceProgress(ctx context.Context, workItemID, stage, reason string) (int, error) {
+	events, err := e.db.Events(ctx, workItemID, 0, 500)
+	if err != nil {
+		return 0, err
+	}
+	return countPendingPollsSinceProgress(events, stage, reason), nil
+}
+
+func countPendingPollsSinceProgress(events []workflowstore.Event, stage, reason string) int {
+	prefix := reason + ":"
+	count := 0
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		switch ev.Kind {
+		case "advance", "loop", "complete":
+			return count
+		case "pause":
+			if ev.Stage == stage && (ev.Detail == reason || strings.HasPrefix(ev.Detail, prefix)) {
+				count++
+			}
+		}
+	}
+	return count
 }

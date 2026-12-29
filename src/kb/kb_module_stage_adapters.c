@@ -25,7 +25,10 @@
 #include <aimee/audit/obs_bus.h>
 #include <aimee/control-web/module_api.h>
 #include <ouroboros/module_protocol.h>
+#include "code_match.h"
 #include <aimee/kb/host_contracts.h>
+#include <aimee/kb/module_api.h>
+#include <aimee/translation/module_api.h>
 #include <aimee/kb-synthesis/module_api.h>
 #include <aimee/learning/learning.h>
 #include <aimee/learning/module_api.h>
@@ -331,8 +334,92 @@ static int learning_classify(const char *signal, uint32_t *sink_mask)
               : -1;
 }
 
+static int kb_code_match_line(const char *content, const char *marked_snippet, int *line_out)
+{
+   if (!content || !marked_snippet || !line_out || strlen(content) > 48000 ||
+       !obs_bus_module_available(AIMEE_KB_EVENT_CODE_EXTRACT))
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return -1;
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "op", "match_line");
+   cJSON_AddStringToObject(req, "ext", ".txt");
+   cJSON_AddStringToObject(req, "content", content);
+   cJSON_AddStringToObject(req, "snippet", marked_snippet);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+   uint8_t resp_buf[1024];
+   uint32_t resp_len = 0;
+   int ok = -1;
+   if (call_module(AIMEE_KB_EVENT_CODE_EXTRACT, AIMEE_KB_STAGE_CODE_EXTRACT, req_str,
+                   (uint32_t)strlen(req_str), resp_buf, sizeof(resp_buf) - 1, &resp_len) == 0 &&
+       resp_len > 0)
+   {
+      resp_buf[resp_len] = '\0';
+      cJSON *resp = cJSON_Parse((const char *)resp_buf);
+      cJSON *jline = resp ? cJSON_GetObjectItemCaseSensitive(resp, "line") : NULL;
+      if (cJSON_IsNumber(jline))
+      {
+         *line_out = jline->valueint;
+         ok = 0;
+      }
+      cJSON_Delete(resp);
+   }
+   free(req_str);
+   return ok;
+}
+
+char *kb_module_translate_payload(uint32_t event_kind, uint32_t stage_id, const char *source_wire,
+                                  const char *target_wire, const char *payload_json)
+{
+   if (!source_wire || !target_wire || !payload_json || !obs_bus_module_available(event_kind))
+      return NULL;
+   if (event_kind != AIMEE_TRANSLATION_EVENT_REQUEST &&
+       event_kind != AIMEE_TRANSLATION_EVENT_RESPONSE)
+      return NULL;
+   cJSON *parsed = cJSON_Parse(payload_json);
+   if (!parsed)
+      return NULL;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+   {
+      cJSON_Delete(parsed);
+      return NULL;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "source_wire", source_wire);
+   cJSON_AddStringToObject(req, "target_wire", target_wire);
+   cJSON_AddItemToObject(req, "payload", parsed);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return NULL;
+   uint8_t *resp_buf = malloc(131072);
+   uint32_t resp_len = 0;
+   char *out = NULL;
+   if (resp_buf &&
+       call_module(event_kind, stage_id, req_str, (uint32_t)strlen(req_str), resp_buf, 131071,
+                   &resp_len) == 0 &&
+       resp_len > 0)
+   {
+      resp_buf[resp_len] = '\0';
+      cJSON *resp = cJSON_Parse((const char *)resp_buf);
+      cJSON *pay = resp ? cJSON_GetObjectItemCaseSensitive(resp, "payload") : NULL;
+      if (pay)
+         out = cJSON_PrintUnformatted(pay);
+      cJSON_Delete(resp);
+   }
+   free(resp_buf);
+   free(req_str);
+   return out;
+}
+
 void kb_module_stage_adapters_configure(void)
 {
+   code_match_register_provider(kb_code_match_line);
    aimee_kb_store_register_mdl_score_provider(score_mdl);
    aimee_kb_store_register_embed_provider(embed_text);
    aimee_kb_store_register_identity_key_provider(kb_identity_key_from_fields);

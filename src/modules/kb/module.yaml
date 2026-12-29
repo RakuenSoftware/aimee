@@ -13,9 +13,15 @@
   },
   "ownership_complete": true,
   "go_sources": [
+    "server-go/modules/kb/css.go",
+    "server-go/modules/kb/css_stage.go",
+    "server-go/modules/kb/extractors.go",
+    "server-go/modules/kb/extractors_stage.go",
     "server-go/modules/kb/role.go"
   ],
   "go_tests": [
+    "server-go/modules/kb/css_test.go",
+    "server-go/modules/kb/extractors_test.go",
     "server-go/modules/kb/role_test.go"
   ],
   "public_headers": [

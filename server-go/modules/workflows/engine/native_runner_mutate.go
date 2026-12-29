@@ -288,6 +288,22 @@ func (r *NativeRunner) checkMergeable(ctx context.Context, req StepRequest) (Ste
 		return StepResult{}, err
 	}
 	if checker, ok := r.forge.(interface {
+		MergeableStatus(context.Context, string, string) (MergeableState, error)
+	}); ok {
+		state, checkErr := checker.MergeableStatus(ctx, workdir, prRef)
+		if checkErr != nil {
+			return StepResult{}, checkErr
+		}
+		switch state {
+		case MergeableReady:
+			return StepResult{Status: StepAdvanced, ArtifactType: "verdict", Artifact: "mergeable"}, nil
+		case MergeableUnknown:
+			return StepResult{Status: StepPending, PauseReason: "merge_pending", Detail: "github is still computing mergeability"}, nil
+		default:
+			return StepResult{Status: StepChanges, Detail: "pull request is not mergeable"}, nil
+		}
+	}
+	if checker, ok := r.forge.(interface {
 		Mergeable(context.Context, string, string) (bool, error)
 	}); ok {
 		mergeable, checkErr := checker.Mergeable(ctx, workdir, prRef)
@@ -301,7 +317,6 @@ func (r *NativeRunner) checkMergeable(ctx context.Context, req StepRequest) (Ste
 	}
 	return StepResult{}, errors.New("configured forge does not support mergeability checks")
 }
-
 
 func (r *NativeRunner) foreach(ctx context.Context, req StepRequest) (StepResult, error) {
 	packetsArtifact, ok := req.Inputs["packets"]

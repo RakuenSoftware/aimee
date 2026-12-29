@@ -1631,6 +1631,7 @@ static void delegate_worker_run(void *arg)
    }
 
    /* Post-run named-file drift check: verify named existing paths appear in response. */
+   int soft_drift_warn = 0;
    if (named_path_count > 0 && rc == 0 && result_text && result_text[0])
    {
       const char *path_ptrs[DELEGATE_DRIFT_MAX_PATHS];
@@ -1649,6 +1650,7 @@ static void delegate_worker_run(void *arg)
       }
       else if (drift_rc > 0)
       {
+         soft_drift_warn = 1;
          aimee_log(LOG_INFO, "delegate", "named-file drift warning: %s", drift_err);
       }
    }
@@ -1870,14 +1872,34 @@ static void delegate_worker_run(void *arg)
     * realized spend so the bandit prefers cheaper arms at comparable quality. */
    if (dr_decision_id[0] && dr_arm_id[0])
    {
-      double reward = rc == 0 ? 1.0 : 0.0;
+      double quality = rc == 0 ? 1.0 : 0.0;
+      if (rc == 0 && handoff_checked)
+      {
+         if (strcmp(handoff_validation.status, "partial") == 0)
+            quality = 0.40;
+         else
+         {
+            if (handoff_validation.done_without_verification)
+               quality -= 0.35;
+            if (handoff_validation.needs_supervisor_review ||
+                handoff_validation.outside_ownership_count > 0)
+               quality -= 0.25;
+            if (handoff_validation.repair_attempted)
+               quality -= 0.15;
+         }
+      }
+      if (rc == 0 && soft_drift_warn)
+         quality -= 0.20;
+      if (rc == 0 && quality < 0.05)
+         quality = 0.05;
+      double reward = quality;
       int have_reward = 1;
       if (rc == 0 && config_cost_reward_enabled())
       {
          double dcost = 0.0;
          if (db1_token_audit_cost_for_delegation_ex(deleg_id, &dcost) == 0)
-            reward = cost_shaped_reward(1, dcost, config_cost_reward_lambda_pct(),
-                                        config_cost_reward_ref_usd_milli());
+            reward = quality * cost_shaped_reward(1, dcost, config_cost_reward_lambda_pct(),
+                                                  config_cost_reward_ref_usd_milli());
          else
          {
             /* Missing settlement is not a successful zero-cost outcome. Leave

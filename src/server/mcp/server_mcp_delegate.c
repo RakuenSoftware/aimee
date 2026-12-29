@@ -128,6 +128,9 @@ int handle_mcp_delegate_call(server_ctx_t *ctx, server_conn_t *conn, cJSON *args
    cJSON *jvia = cJSON_GetObjectItemCaseSensitive(args, "via");
    cJSON *jscope = cJSON_GetObjectItemCaseSensitive(args, "scope");
    cJSON *jhandoff = cJSON_GetObjectItemCaseSensitive(args, "handoff_json");
+   cJSON *jmaxturns = cJSON_GetObjectItemCaseSensitive(args, "max_turns");
+   cJSON *jwait = cJSON_GetObjectItemCaseSensitive(args, "wait");
+   cJSON *jwait_ms = cJSON_GetObjectItemCaseSensitive(args, "wait_timeout_ms");
    /* A persona is required for every delegate (it sets the delegate's identity
     * and principles). */
    if (!cJSON_IsString(jpersona) || !jpersona->valuestring[0])
@@ -168,6 +171,12 @@ int handle_mcp_delegate_call(server_ctx_t *ctx, server_conn_t *conn, cJSON *args
       cJSON_AddStringToObject(dreq, "scope", jscope->valuestring);
    if (cJSON_IsBool(jhandoff))
       cJSON_AddBoolToObject(dreq, "handoff_json", cJSON_IsTrue(jhandoff));
+   if (cJSON_IsNumber(jmaxturns) && jmaxturns->valueint > 0)
+      cJSON_AddNumberToObject(dreq, "max_turns", jmaxturns->valueint);
+   if (cJSON_IsBool(jwait))
+      cJSON_AddBoolToObject(dreq, "wait", cJSON_IsTrue(jwait));
+   if (cJSON_IsNumber(jwait_ms) && jwait_ms->valueint > 0)
+      cJSON_AddNumberToObject(dreq, "wait_timeout_ms", jwait_ms->valueint);
    if (sid && sid[0])
       cJSON_AddStringToObject(dreq, "session_id", sid);
    if (cJSON_IsString(jdcwd) && jdcwd->valuestring[0])

@@ -40,6 +40,9 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StageActionResource {
 		return handleActionResource(invocation, request)
 	}
+	if invocation.StageID == StageLSPBridge {
+		return handleLSPBridge(invocation, request)
+	}
 	if invocation.StageID != StageDispatch || len(request) < 8 ||
 		binary.LittleEndian.Uint32(request[0:4]) != requestMagic || request[5] != 0 {
 		return nil, ring.ModuleStatusInvalidRequest

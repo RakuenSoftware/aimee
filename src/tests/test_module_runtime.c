@@ -27,7 +27,11 @@
 #include <aimee/postgres/module_api.h>
 #include "config_client.h"
 #include <aimee/skills/module_api.h>
+#include <aimee/kb/module_api.h>
+#include <aimee/server/module_api.h>
 #include <aimee/tools/module_api.h>
+#include <aimee/tools/lsp_api.h>
+#include <aimee/translation/module_api.h>
 #include "modules/tools/tool_catalog_data.h"
 #include <aimee/workspace/module_api.h>
 #include "economizer_module_client.h"
@@ -279,6 +283,16 @@ static void memory_discovery_unavailable(ouro_module_client_t *client)
 static int production_contract(const char *name, uint32_t *kind, uint32_t *principal_ref,
                                uint32_t served[PRODUCTION_STAGE_MAX], size_t *serve_count)
 {
+   if (strcmp(name, "translation") == 0)
+   {
+      *principal_ref = 4;
+      *kind = AIMEE_TRANSLATION_EVENT_REQUEST;
+      served[0] = AIMEE_TRANSLATION_EVENT_REQUEST;
+      served[1] = AIMEE_TRANSLATION_EVENT_RESPONSE;
+      served[2] = AIMEE_TRANSLATION_EVENT_STREAM_DELTA;
+      *serve_count = 3;
+      return 0;
+   }
    if (strcmp(name, "memory") == 0)
    {
       *principal_ref = 7;
@@ -309,7 +323,14 @@ static int production_contract(const char *name, uint32_t *kind, uint32_t *princ
       return 0;
    }
    else if (strcmp(name, "tools") == 0)
+   {
       *kind = AIMEE_TOOLS_EVENT_DISPATCH, *principal_ref = 11;
+      served[0] = AIMEE_TOOLS_EVENT_DISPATCH;
+      served[1] = AIMEE_TOOLS_EVENT_ACTION_RESOURCE;
+      served[2] = AIMEE_TOOLS_EVENT_LSP_BRIDGE;
+      *serve_count = 3;
+      return 0;
+   }
    else if (strcmp(name, "workspace") == 0)
       *kind = AIMEE_WORKSPACE_EVENT_ACCESS, *principal_ref = 12;
    else if (strcmp(name, "git") == 0)
@@ -417,10 +438,25 @@ static int production_contract(const char *name, uint32_t *kind, uint32_t *princ
       *serve_count = 3;
       return 0;
    }
-   else if (strcmp(name, "server") == 0 || strcmp(name, "kb") == 0)
+   else if (strcmp(name, "server") == 0)
    {
-      *principal_ref = strcmp(name, "server") == 0 ? AIMEE_SERVER_ROLE_REF : AIMEE_KB_ROLE_REF;
-      *kind = 4096u + *principal_ref * 256u + 1u;
+      *principal_ref = AIMEE_SERVER_ROLE_REF;
+      *kind = AIMEE_SERVER_EVENT_IDENTITY;
+      served[0] = AIMEE_SERVER_EVENT_IDENTITY;
+      served[1] = AIMEE_SERVER_EVENT_OTEL_EXPORT;
+      *serve_count = 2;
+      return 0;
+   }
+   else if (strcmp(name, "kb") == 0)
+   {
+      *principal_ref = AIMEE_KB_ROLE_REF;
+      *kind = AIMEE_KB_EVENT_IDENTITY;
+      served[0] = AIMEE_KB_EVENT_IDENTITY;
+      served[1] = AIMEE_KB_EVENT_CSS_ANALYZE;
+      served[2] = AIMEE_KB_EVENT_CSS_RENDER_COMPARE;
+      served[3] = AIMEE_KB_EVENT_CODE_EXTRACT;
+      *serve_count = 4;
+      return 0;
    }
    else if (strcmp(name, "aimee") == 0)
    {
@@ -447,6 +483,19 @@ static void smoke_production_module(ouro_module_client_t *client, const char *na
    uint8_t request[AIMEE_KB_SYNTHESIS_REQUEST_LEN] = {0};
    uint8_t response[1024] = {0};
    uint32_t request_len = 0, response_len = 0;
+   if (strcmp(name, "translation") == 0)
+   {
+      const char req[] =
+          "{\"version\":1,\"source_wire\":\"anthropic\",\"target_wire\":\"openai_chat\","
+          "\"payload\":{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}}";
+      assert(ouro_module_client_call(client, kind, AIMEE_TRANSLATION_STAGE_REQUEST, 2111, 0, req,
+                                     sizeof(req) - 1, response, sizeof(response), &response_len,
+                                     NULL, NULL) == OURO_MODULE_CALL_OK);
+      assert(response_len < sizeof(response));
+      response[response_len] = 0;
+      assert(strstr((char *)response, "\"target_wire\":\"openai_chat\"") != NULL);
+      return;
+   }
    if (strcmp(name, "server") == 0 || strcmp(name, "kb") == 0)
    {
       const char identity_request[] = "{\"operation\":\"identity\"}";

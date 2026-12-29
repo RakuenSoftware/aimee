@@ -239,10 +239,16 @@ static int gen_keypair_csr(char *key_pem, size_t key_cap, char *csr_pem, size_t 
    if (!key || !req)
       goto done;
    X509_REQ_set_version(req, 0);
-   X509_NAME *n = X509_REQ_get_subject_name(req);
-   if (X509_NAME_add_entry_by_txt(n, "CN", MBSTRING_ASC, (const unsigned char *)"client", -1, -1,
-                                  0) != 1)
+   X509_NAME *n = X509_NAME_new();
+   if (!n ||
+       X509_NAME_add_entry_by_txt(n, "CN", MBSTRING_ASC, (const unsigned char *)"client", -1, -1,
+                                  0) != 1 ||
+       X509_REQ_set_subject_name(req, n) != 1)
+   {
+      X509_NAME_free(n);
       goto done;
+   }
+   X509_NAME_free(n);
    if (X509_REQ_set_pubkey(req, key) != 1 || X509_REQ_sign(req, key, EVP_sha256()) <= 0)
       goto done;
 

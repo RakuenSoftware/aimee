@@ -9,6 +9,7 @@
  */
 #include "aimee.h"
 #include "lsp.h"
+#include "lsp_bridge.h"
 #include "cJSON.h"
 #include <errno.h>
 #include <unistd.h>
@@ -16,6 +17,13 @@
 /* -----------------------------------------------------------------------
  * Severity label
  * ----------------------------------------------------------------------- */
+
+static lsp_bridge_call_fn g_lsp_bridge = NULL;
+
+void lsp_register_bridge_provider(lsp_bridge_call_fn fn)
+{
+   g_lsp_bridge = fn;
+}
 
 const char *lsp_severity_label(lsp_severity_t sev)
 {
@@ -178,6 +186,73 @@ int lsp_parse_diagnostics(const char *json, const char *file_path, lsp_diag_t *o
 {
    if (!json || !out || max <= 0)
       return 0;
+
+   if (g_lsp_bridge && strlen(json) <= 48000)
+   {
+      cJSON *req = cJSON_CreateObject();
+      if (req)
+      {
+         cJSON_AddNumberToObject(req, "version", 1);
+         cJSON_AddStringToObject(req, "op", "parse_diagnostics");
+         if (file_path)
+            cJSON_AddStringToObject(req, "file", file_path);
+         cJSON_AddStringToObject(req, "raw_json", json);
+         cJSON_AddNumberToObject(req, "max", max);
+         char *req_str = cJSON_PrintUnformatted(req);
+         cJSON_Delete(req);
+         if (req_str)
+         {
+            uint8_t *resp_buf = malloc(65536);
+            size_t resp_len = 0;
+            if (resp_buf &&
+                g_lsp_bridge((const uint8_t *)req_str, strlen(req_str), resp_buf, 65535,
+                             &resp_len) == 0 &&
+                resp_len > 0)
+            {
+               resp_buf[resp_len] = '\0';
+               cJSON *resp = cJSON_Parse((const char *)resp_buf);
+               if (resp)
+               {
+                  cJSON *arr = cJSON_GetObjectItemCaseSensitive(resp, "diagnostics");
+                  int count = 0;
+                  if (cJSON_IsArray(arr))
+                  {
+                     cJSON *item = NULL;
+                     cJSON_ArrayForEach(item, arr)
+                     {
+                        if (count >= max)
+                           break;
+                        lsp_diag_t *e = &out[count];
+                        memset(e, 0, sizeof(*e));
+                        cJSON *jf = cJSON_GetObjectItemCaseSensitive(item, "file");
+                        cJSON *jl = cJSON_GetObjectItemCaseSensitive(item, "line");
+                        cJSON *jc = cJSON_GetObjectItemCaseSensitive(item, "col");
+                        cJSON *js = cJSON_GetObjectItemCaseSensitive(item, "severity");
+                        cJSON *jm = cJSON_GetObjectItemCaseSensitive(item, "message");
+                        if (cJSON_IsString(jf) && jf->valuestring[0])
+                           snprintf(e->file, sizeof(e->file), "%s", jf->valuestring);
+                        else if (file_path)
+                           snprintf(e->file, sizeof(e->file), "%s", file_path);
+                        e->line = (cJSON_IsNumber(jl) && jl->valueint > 0) ? jl->valueint - 1 : 0;
+                        e->col = (cJSON_IsNumber(jc) && jc->valueint > 0) ? jc->valueint - 1 : 0;
+                        int sv = cJSON_IsNumber(js) ? js->valueint : (int)LSP_SEV_ERROR;
+                        e->severity = (sv >= 1 && sv <= 4) ? (lsp_severity_t)sv : LSP_SEV_ERROR;
+                        if (cJSON_IsString(jm))
+                           collapse_newlines(jm->valuestring, e->message, sizeof(e->message));
+                        count++;
+                     }
+                  }
+                  cJSON_Delete(resp);
+                  free(resp_buf);
+                  free(req_str);
+                  return count;
+               }
+            }
+            free(resp_buf);
+            free(req_str);
+         }
+      }
+   }
 
    cJSON *root = cJSON_Parse(json);
    if (!root)

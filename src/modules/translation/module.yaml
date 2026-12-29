@@ -29,9 +29,10 @@
     "src/modules/translation/include/aimee/translation/aimee_backend.h",
     "src/modules/translation/include/aimee/translation/aimee_frontend.h",
     "src/modules/translation/include/aimee/translation/aimee_ir_stream.h",
+    "src/modules/translation/include/aimee/translation/codec_stdio.h",
     "src/modules/translation/include/aimee/translation/harness_ir.h",
     "src/modules/translation/include/aimee/translation/hook_ir.h",
-    "src/modules/translation/include/aimee/translation/codec_stdio.h"
+    "src/modules/translation/include/aimee/translation/module_api.h"
   ],
   "tests": [
     "src/tests/test_aimee_backend.c",
@@ -56,6 +57,15 @@
     "src/modules/translation/usage_observation.h"
   ],
   "go_sources": [
-    "server-go/modules/translation/client.go"
+    "server-go/modules/translation/anthropic.go",
+    "server-go/modules/translation/bedrock.go",
+    "server-go/modules/translation/client.go",
+    "server-go/modules/translation/ir.go",
+    "server-go/modules/translation/openai.go",
+    "server-go/modules/translation/responses.go",
+    "server-go/modules/translation/stage.go"
+  ],
+  "go_tests": [
+    "server-go/modules/translation/translation_test.go"
   ]
 }

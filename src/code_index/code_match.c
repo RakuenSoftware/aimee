@@ -2,10 +2,23 @@
 #include "code_match.h"
 #include <string.h>
 
+static code_match_provider_fn g_code_match_provider = NULL;
+
+void code_match_register_provider(code_match_provider_fn fn)
+{
+   g_code_match_provider = fn;
+}
+
 int code_match_line(const char *content, const char *marked_snippet)
 {
    if (!content || !marked_snippet)
       return 0;
+   if (g_code_match_provider)
+   {
+      int line = 0;
+      if (g_code_match_provider(content, marked_snippet, &line) == 0)
+         return line;
+   }
    const char *s = strstr(marked_snippet, ">>>");
    if (!s)
       return 0;

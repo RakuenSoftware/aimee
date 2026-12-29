@@ -29,6 +29,21 @@
 #include <unistd.h>
 #include <aimee/delegates/delegate_launch_args.h>
 
+static delegate_exit_classify_provider_fn g_exit_classify_provider = NULL;
+
+void delegate_register_exit_classify_provider(delegate_exit_classify_provider_fn fn)
+{
+   g_exit_classify_provider = fn;
+}
+
+int delegate_exit_classify_via_provider(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                        size_t resp_cap, size_t *resp_len)
+{
+   if (!g_exit_classify_provider)
+      return -1;
+   return g_exit_classify_provider(req, req_len, resp, resp_cap, resp_len);
+}
+
 static long delegate_stat_mtime_nsec(const struct stat *st)
 {
    return st->st_mtim.tv_nsec;
@@ -75,7 +90,54 @@ int delegate_record_exit_metrics(const char *sid, const char *role, const agent_
    dlm.max_turns_limit = max_turns > 0 ? max_turns : 0;
    dlm.had_writes = -1;
    dl_classification_t dlc;
-   classify_delegate_exit(&dlm, &dlc);
+   memset(&dlc, 0, sizeof(dlc));
+   int classified_by_module = 0;
+   cJSON *ec_req = cJSON_CreateObject();
+   if (ec_req)
+   {
+      cJSON_AddNumberToObject(ec_req, "version", 1);
+      cJSON_AddStringToObject(ec_req, "role", role ? role : "");
+      cJSON_AddNumberToObject(ec_req, "turns", result->turns);
+      cJSON_AddNumberToObject(ec_req, "tool_calls", result->tool_calls);
+      cJSON_AddBoolToObject(ec_req, "success", rc == 0);
+      if (result->error[0])
+         cJSON_AddStringToObject(ec_req, "error", result->error);
+      cJSON_AddNumberToObject(ec_req, "max_turns_limit", max_turns > 0 ? max_turns : 0);
+      cJSON_AddNumberToObject(ec_req, "had_writes", -1);
+      char *ec_str = cJSON_PrintUnformatted(ec_req);
+      cJSON_Delete(ec_req);
+      if (ec_str)
+      {
+         uint8_t ec_resp[4096];
+         size_t ec_resp_len = 0;
+         if (delegate_exit_classify_via_provider((const uint8_t *)ec_str, strlen(ec_str), ec_resp,
+                                                 sizeof(ec_resp) - 1, &ec_resp_len) == 0 &&
+             ec_resp_len > 0)
+         {
+            ec_resp[ec_resp_len] = '\0';
+            cJSON *er = cJSON_Parse((const char *)ec_resp);
+            cJSON *fm = er ? cJSON_GetObjectItemCaseSensitive(er, "failure_mode") : NULL;
+            cJSON *ls = er ? cJSON_GetObjectItemCaseSensitive(er, "lesson") : NULL;
+            cJSON *cf = er ? cJSON_GetObjectItemCaseSensitive(er, "confidence") : NULL;
+            cJSON *ev = er ? cJSON_GetObjectItemCaseSensitive(er, "evidence") : NULL;
+            if (cJSON_IsString(fm))
+            {
+               dlc.failure_mode = dl_string_to_failure_mode(fm->valuestring);
+               if (cJSON_IsNumber(cf))
+                  dlc.confidence = cf->valuedouble;
+               if (cJSON_IsString(ls))
+                  snprintf(dlc.lesson, sizeof(dlc.lesson), "%s", ls->valuestring);
+               if (cJSON_IsString(ev))
+                  snprintf(dlc.evidence, sizeof(dlc.evidence), "%s", ev->valuestring);
+               classified_by_module = 1;
+            }
+            cJSON_Delete(er);
+         }
+         free(ec_str);
+      }
+   }
+   if (!classified_by_module)
+      classify_delegate_exit(&dlm, &dlc);
    agent_t *event_agent =
        result->agent_name[0] ? agent_find(acfg, result->agent_name) : target_agent;
    int exit_recorded = 0;

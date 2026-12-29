@@ -50,6 +50,12 @@ REGISTRAR_CALL = re.compile(r"\b([a-z0-9_]+_register_[a-z0-9_]+)\s*\(")
 #
 # key: (daemon, registrar) -> why it is unreachable there
 UNREACHABLE = {
+    ("server", "code_match_register_provider"):
+        "code_index/code_match.c is linked into aimee-server, but the kb Go module (stage 4 "
+        "code-extract) is only placed on aimee-kb; aimee-server uses the in-process C matcher.",
+    ("kb", "lsp_register_bridge_provider"):
+        "modules/lsp/lsp_client.c is linked via CORE_SRCS, but LSP tool/MCP handlers only run on "
+        "aimee-server (the tools module is placed on server, not kb); kb never dispatches LSP calls.",
     ("kb", "ws_scope_register_ref_validator"):
         "workspace_scope.c is linked, but its only consumers (modules/git/git_project.c and the "
         "webuser files) are not in the KB build. It also fails CLOSED -- a null validator rejects "

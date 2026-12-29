@@ -76,6 +76,8 @@ include_directories(
     ${AIMEE_PROTOCOLS_INCLUDE_DIR}
     ${AIMEE_CORE_CONNECTION_INCLUDE_DIR}
     "${AIMEE_SRC_DIR}/modules/learning/include"
+    "${AIMEE_SRC_DIR}/modules/kb/include"
+    "${AIMEE_SRC_DIR}/modules/server/include"
     "${AIMEE_SRC_DIR}/modules/tools/include"
     "${AIMEE_SRC_DIR}/modules/workspace/include"
     "${AIMEE_SRC_DIR}/modules/git/include"

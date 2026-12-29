@@ -55,10 +55,35 @@
     },
     {
       "id": "translation",
-      "execution": "core",
+      "execution": "process",
+      "runtime": "go",
+      "principal_ref": 4,
       "placements": [
         "server",
         "kb"
+      ],
+      "stages": [
+        {
+          "id": 1,
+          "name": "translate-request",
+          "event_kind": 5121,
+          "durability": "capture",
+          "durability_reason": "pure wire-to-IR-to-wire request translation transform; capture fidelity is sufficient"
+        },
+        {
+          "id": 2,
+          "name": "translate-response",
+          "event_kind": 5122,
+          "durability": "capture",
+          "durability_reason": "pure wire-to-IR-to-wire response translation transform; capture fidelity is sufficient"
+        },
+        {
+          "id": 3,
+          "name": "translate-stream-delta",
+          "event_kind": 5123,
+          "durability": "capture",
+          "durability_reason": "pure streaming chunk-to-delta translation transform; capture fidelity is sufficient"
+        }
       ]
     },
     {
@@ -423,6 +448,14 @@
           "durability": "ledger",
           "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 25,
+          "name": "delegate-exit-classify",
+          "event_kind": 6681,
+          "durability": "ledger",
+          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
+          "emitter": "obs_bus_emit_durable_event"
         }
       ]
     },
@@ -449,6 +482,14 @@
           "event_kind": 6914,
           "durability": "capture",
           "durability_reason": "host-only exact resource resolution; commitments persist at durable action admission"
+        },
+        {
+          "id": 3,
+          "name": "tool-lsp-bridge",
+          "event_kind": 6915,
+          "durability": "ledger",
+          "durability_reason": "LSP diagnostics and context queries crossing the module boundary require durable audit",
+          "emitter": "obs_bus_emit_durable_event"
         }
       ]
     },
@@ -1337,6 +1378,13 @@
           "event_kind": 12801,
           "durability": "capture",
           "durability_reason": "read-only first-boot identity; replay fidelity is sufficient"
+        },
+        {
+          "id": 2,
+          "name": "server-otel-export",
+          "event_kind": 12802,
+          "durability": "capture",
+          "durability_reason": "diagnostic trace span batch export; capture fidelity is sufficient"
         }
       ]
     },
@@ -1355,6 +1403,27 @@
           "event_kind": 13057,
           "durability": "capture",
           "durability_reason": "read-only first-boot identity; replay fidelity is sufficient"
+        },
+        {
+          "id": 2,
+          "name": "kb-css-analyze",
+          "event_kind": 13058,
+          "durability": "capture",
+          "durability_reason": "pure CSS stylesheet and class-token analysis transform"
+        },
+        {
+          "id": 3,
+          "name": "kb-css-render-compare",
+          "event_kind": 13059,
+          "durability": "capture",
+          "durability_reason": "pure computed-style render snapshot comparison transform"
+        },
+        {
+          "id": 4,
+          "name": "kb-code-extract",
+          "event_kind": 13060,
+          "durability": "capture",
+          "durability_reason": "pure source-text symbol, import, call, and outline extraction transform"
         }
       ]
     }
@@ -1516,6 +1585,18 @@
       ],
       "request": [
         6679
+      ]
+    },
+    {
+      "id": "delegates-egress",
+      "principal_ref": 78,
+      "executable": "/usr/local/libexec/aimee-modules/aimee-module-delegates",
+      "placements": [
+        "server"
+      ],
+      "request": [
+        12290,
+        12295
       ]
     }
   ],

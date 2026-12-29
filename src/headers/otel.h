@@ -17,6 +17,13 @@
 #ifndef AIMEE_OTEL_H
 #define AIMEE_OTEL_H 1
 
+#include <stddef.h>
+#include <stdint.h>
+
+typedef int (*otel_export_bus_fn)(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                  size_t resp_cap, size_t *resp_len);
+void otel_register_export_provider(otel_export_bus_fn fn);
+
 /* Maximum attributes per span */
 #define OTEL_MAX_ATTRS 12
 
