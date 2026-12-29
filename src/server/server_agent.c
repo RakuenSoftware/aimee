@@ -13,8 +13,10 @@
 #include <aimee/delegates/module_api.h>
 #include <aimee/git/module_api.h>
 #include <aimee/response-composition/module_api.h>
+#include <aimee/roundtable/module_api.h>
 #include "headers/module_json_call.h"
 #include "modules/git/git_pr_api.h"
+#include "modules/roundtable/roundtable_pipeline_eval.h"
 #include "presence.h"
 #include <ouroboros/module_protocol.h>
 #include <stdatomic.h>
@@ -769,6 +771,110 @@ static int delegate_liveness_classify(const char *content, size_t len, unsigned 
 void server_install_liveness_classifier(void)
 {
    liveness_register_classifier_provider(delegate_liveness_classify);
+}
+
+static const char *rtp_checker_mode_name(rtp_checker_failure_mode_t mode)
+{
+   switch (mode)
+   {
+   case RTP_CHECKER_FAIL_CLOSED:
+      return "fail_closed";
+   case RTP_CHECKER_FAIL_OPEN:
+      return "fail_open";
+   default:
+      return "degrade";
+   }
+}
+
+static int roundtable_pipeline_eval_via_module(const rtp_loop_cfg_t *cfg,
+                                               const rtp_loop_state_t *st, const rtp_envelope_t *e,
+                                               rtp_action_t *action_out)
+{
+   if (!action_out)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *jcfg = req ? cJSON_AddObjectToObject(req, "config") : NULL;
+   cJSON *jst = req ? cJSON_AddObjectToObject(req, "state") : NULL;
+   cJSON *jenv = req ? cJSON_AddObjectToObject(req, "envelope") : NULL;
+   if (!req || !jcfg || !jst || !jenv)
+   {
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "op", "loop_decide");
+   if (cfg)
+   {
+      if (cfg->done_bar)
+         cJSON_AddStringToObject(jcfg, "done_bar", cfg->done_bar);
+      cJSON_AddNumberToObject(jcfg, "max_passes", cfg->max_passes);
+      cJSON_AddNumberToObject(jcfg, "max_attempts_per_pass", cfg->max_attempts_per_pass);
+      cJSON_AddNumberToObject(jcfg, "max_phase_cost_usd", cfg->max_phase_cost_usd);
+      cJSON_AddNumberToObject(jcfg, "max_total_cost_usd", cfg->max_total_cost_usd);
+      cJSON_AddStringToObject(jcfg, "checker_failure_mode",
+                              rtp_checker_mode_name(cfg->checker_failure_mode));
+   }
+   if (st)
+   {
+      cJSON_AddNumberToObject(jst, "pass_no", st->pass_no);
+      cJSON_AddNumberToObject(jst, "attempt_no", st->attempt_no);
+      cJSON_AddNumberToObject(jst, "phase_cost_usd", st->phase_cost_usd);
+      cJSON_AddNumberToObject(jst, "total_cost_usd", st->total_cost_usd);
+      cJSON_AddNumberToObject(jst, "accepted_question_count", st->accepted_question_count);
+   }
+   if (e)
+   {
+      cJSON_AddBoolToObject(jenv, "present", e->present != 0);
+      cJSON_AddBoolToObject(jenv, "parse_ok", e->parse_ok != 0);
+      cJSON_AddBoolToObject(jenv, "has_error", e->has_error != 0);
+      cJSON_AddBoolToObject(jenv, "lost_result", e->lost_result != 0);
+      cJSON_AddBoolToObject(jenv, "is_draft", e->is_draft != 0);
+      cJSON_AddBoolToObject(jenv, "artifact_present", e->artifact_present != 0);
+      cJSON_AddBoolToObject(jenv, "converged", e->converged != 0);
+      cJSON_AddBoolToObject(jenv, "degraded", e->degraded != 0);
+      cJSON_AddBoolToObject(jenv, "truncated", e->truncated != 0);
+      cJSON_AddBoolToObject(jenv, "items_truncated", e->items_truncated != 0);
+      cJSON_AddBoolToObject(jenv, "cost_capped", e->cost_capped != 0);
+      cJSON_AddBoolToObject(jenv, "deadline_hit", e->deadline_hit != 0);
+      cJSON_AddBoolToObject(jenv, "cancelled", e->cancelled != 0);
+      cJSON_AddNumberToObject(jenv, "item_count", e->item_count);
+      cJSON_AddNumberToObject(jenv, "blocking_count", e->blocking_count);
+      cJSON_AddNumberToObject(jenv, "suggestion_count", e->suggestion_count);
+      cJSON_AddNumberToObject(jenv, "nit_count", e->nit_count);
+      cJSON_AddNumberToObject(jenv, "answered_count", e->answered_count);
+      cJSON_AddNumberToObject(jenv, "coverage_gap_count", e->coverage_gap_count);
+      cJSON_AddNumberToObject(jenv, "items_round", e->items_round);
+      cJSON_AddNumberToObject(jenv, "artifact_round", e->artifact_round);
+      cJSON_AddNumberToObject(jenv, "best_round", e->best_round);
+      cJSON_AddNumberToObject(jenv, "rounds_run", e->rounds_run);
+      cJSON_AddNumberToObject(jenv, "cost_usd", e->cost_usd);
+      cJSON_AddBoolToObject(jenv, "cost_known", e->cost_known != 0);
+   }
+
+   cJSON *reply =
+       aimee_module_json_call(AIMEE_ROUNDTABLE_EVENT_PIPELINE_EVAL,
+                              AIMEE_ROUNDTABLE_STAGE_PIPELINE_EVAL, req, 16384u, 2000, NULL);
+   if (!reply)
+      return -1;
+   const char *act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "action"));
+   int rc = 0;
+   if (act && strcmp(act, "pass") == 0)
+      *action_out = RTP_ACT_PASS;
+   else if (act && strcmp(act, "revise") == 0)
+      *action_out = RTP_ACT_REVISE;
+   else if (act && strcmp(act, "retry") == 0)
+      *action_out = RTP_ACT_RETRY;
+   else if (act && strcmp(act, "escalate") == 0)
+      *action_out = RTP_ACT_ESCALATE;
+   else
+      rc = -1;
+   cJSON_Delete(reply);
+   return rc;
+}
+
+void server_install_roundtable_pipeline_eval(void)
+{
+   rtp_loop_register_evaluator(roundtable_pipeline_eval_via_module);
 }
 
 #define PR_WATCH_MAX_BODY   (256u * 1024u)

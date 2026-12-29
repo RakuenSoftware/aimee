@@ -28,6 +28,7 @@
   ],
   "go_sources": [
     "server-go/modules/roundtable/chunk.go",
+    "server-go/modules/roundtable/pipeline_eval.go",
     "server-go/modules/roundtable/panel/analysis.go",
     "server-go/modules/roundtable/panel/artifact.go",
     "server-go/modules/roundtable/panel/audit.go",
@@ -49,6 +50,7 @@
   "go_tests": [
     "server-go/modules/roundtable/capacity_integration_test.go",
     "server-go/modules/roundtable/chunk_test.go",
+    "server-go/modules/roundtable/pipeline_eval_test.go",
     "server-go/modules/roundtable/panel/analysis_test.go",
     "server-go/modules/roundtable/panel/artifact_test.go",
     "server-go/modules/roundtable/panel/capacity_test.go",

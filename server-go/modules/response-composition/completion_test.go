@@ -255,6 +255,26 @@ func TestCompletionPendingPRChecksAndPassiveWait(t *testing.T) {
 		t.Fatalf("aimee git pr watch should allow agent to wait cleanly, got %+v", evWatch)
 	}
 
+	// 2c. Background cheap delegate launch -> Aimee wakes primary agent when done, allow clean wait.
+	bgDelMsgs := []CompletionMessage{
+		{Role: "user", Blocks: []CompletionBlock{{Type: "text", Text: "Delegate refactoring parser.c to a cheap engineer and review its diff"}}},
+		{Role: "assistant", Blocks: []CompletionBlock{{
+			Type:  "tool_use",
+			ID:    "bd1",
+			Name:  "bash",
+			Input: rawJSON(`{"command":"aimee delegate code --persona engineer --background \"Refactor parser.c\""}`),
+		}}},
+		{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "bd1", Text: `{"job_id":42,"status":"queued"}`}}},
+	}
+	evBgDel, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "Launched background delegate job #42; waiting for completion wakeup to review its diff.",
+		Messages:     bgDelMsgs,
+	})
+	if evBgDel.ReasonTag == "wait" {
+		t.Fatalf("background delegate launch should allow clean wait, got %+v", evBgDel)
+	}
+
 	// 3. Subsequent checks all pass / PR merged -> clears pending state.
 	mergedMsgs := append(append([]CompletionMessage(nil), pendingMsgs...),
 		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "p2", Name: "bash", Input: rawJSON(`{"command":"aimee git pr checks number=3405"}`)}}},

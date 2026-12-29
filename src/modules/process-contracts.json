@@ -734,6 +734,13 @@
           "durability": "ledger",
           "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 4,
+          "name": "roundtable-pipeline-eval",
+          "event_kind": 9476,
+          "durability": "capture",
+          "durability_reason": "pure outer-loop done-bar and pass/cost backstop evaluation over captured envelopes"
         }
       ]
     },
