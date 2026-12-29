@@ -103,14 +103,15 @@ func TestEngineEscalatesStuckCIPendingAfterPollLimit(t *testing.T) {
 	if err := os.MkdirAll(wfDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	definition := []byte("name: ci-wait-test\nstart: ci_gate\nnodes:\n  - id: ci_gate\n    block: gate.ci\n    on_pass: done\n    on_fail: ci_gate\n  - id: done\n    block: author.plan\n")
+	definition := []byte("name: ci-wait-test\nstart: ci_gate\nnodes:\n  - id: ci_gate\n    block: author.proposal\n")
 	if err := os.WriteFile(filepath.Join(wfDir, "ci-wait-test.yaml"), definition, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	def, err := wfe.ParseDefinition(definition)
-	if err != nil {
-		t.Fatal(err)
+	report := wfe.Report(definition)
+	if !report.Valid {
+		t.Fatalf("invalid test workflow: %s", report.Error)
 	}
+	def := report.Def
 	db, err := workflowstoretest.Open(t, filepath.Join(dir, "aimee.db"))
 	if err != nil {
 		t.Fatal(err)
