@@ -1818,8 +1818,10 @@ static void delegate_worker_run(void *arg)
 
       /* Wake an idle primary session (or steer an active one) when a background
        * delegate completes so the primary agent reviews the cheap delegate's
-       * output immediately instead of sitting idle. */
-      if (cctx->background_job_id > 0)
+       * output immediately instead of sitting idle. Skip detached sessions with
+       * no live attachments (persistent outbound targets already received the
+       * presence_route_event above). */
+      if (cctx->background_job_id > 0 && presence_attachment_count(effective_sid) > 0)
       {
          char wake_msg[768];
          const char *agent_label =
