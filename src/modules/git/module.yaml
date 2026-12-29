@@ -55,6 +55,7 @@
     "server-go/modules/git/cred_resolve.go",
     "server-go/modules/git/forge_request.go",
     "server-go/modules/git/git.go",
+    "server-go/modules/git/pr_watch.go",
     "server-go/modules/git/verify_state.go",
     "server-go/modules/git/verification_snapshot.go"
   ],
@@ -65,6 +66,7 @@
     "server-go/modules/git/cred_resolve_test.go",
     "server-go/modules/git/forge_request_test.go",
     "server-go/modules/git/git_test.go",
+    "server-go/modules/git/pr_watch_test.go",
     "server-go/modules/git/verify_state_test.go",
     "server-go/modules/git/verification_snapshot_test.go"
   ],

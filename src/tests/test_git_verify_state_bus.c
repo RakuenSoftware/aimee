@@ -92,9 +92,9 @@ static void write_grant(const char *policy_dir, const char *executable)
     * from an ungranted one. */
    fprintf(file,
            "version=1\nprincipal_class=1\nprincipal_ref=13\nuid=self\n"
-           "executable=%s\nserve=%u,%u,%u,%u\n",
+           "executable=%s\nserve=%u,%u,%u,%u,%u\n",
            executable, AIMEE_GIT_EVENT_OPERATION, AIMEE_GIT_EVENT_REF_VALIDATE,
-           AIMEE_GIT_EVENT_CI_GRADE, AIMEE_GIT_EVENT_VERIFY_RUN);
+           AIMEE_GIT_EVENT_CI_GRADE, AIMEE_GIT_EVENT_VERIFY_RUN, AIMEE_GIT_EVENT_PR_WATCH);
    must(fclose(file) == 0, "write the grant manifest");
 
    /* The production Git process attaches a second, request-only identity for

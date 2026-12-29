@@ -66,8 +66,9 @@ static const char *MANAGER_BLOCK_REVIEW =
     "criteria, then LEAD a roundtable review (aimee roundtable review ...) before\n"
     "reporting the work as complete. Do not claim done on unreviewed delegate output.\n"
     "Stay on track until the task is finished: never end your turn idle waiting on a\n"
-    "PR, CI run, build, or delegate. Actively poll with bounded sleeps, inspect and\n"
-    "fix failures immediately, or run non-overlapping work until merged and verified.\n";
+    "PR, CI run, build, or delegate. Hand open PRs to `aimee git pr watch number=<N>\n"
+    "auto=true` so Aimee monitors CI, performs the verified merge, and wakes you\n"
+    "on merge or failure, or continue non-overlapping work until merged and verified.\n";
 
 char *prompt_manager_block(int block_enabled, int delegates_enabled, int review_enabled)
 {

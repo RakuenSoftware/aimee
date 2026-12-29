@@ -236,6 +236,25 @@ func TestCompletionPendingPRChecksAndPassiveWait(t *testing.T) {
 		t.Fatalf("background watcher should not trigger wait gate, got %+v", evBG)
 	}
 
+	// 2b. Aimee-managed PR watch registered -> Aimee monitors/merges and wakes agent, allow clean wait.
+	watchMsgs := append(append([]CompletionMessage(nil), pendingMsgs...),
+		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{
+			Type:  "tool_use",
+			ID:    "pw1",
+			Name:  "bash",
+			Input: rawJSON(`{"command":"aimee git pr watch number=3405 auto_merge=true"}`),
+		}}},
+		CompletionMessage{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "pw1", Text: `{"ok":true,"watch":{"watch_id":"prw_1","state":"watching"}}`}}},
+	)
+	evWatch, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "Handed PR #3405 to Aimee's PR watcher; waiting for merge or failure wakeup.",
+		Messages:     watchMsgs,
+	})
+	if evWatch.ReasonTag == "wait" {
+		t.Fatalf("aimee git pr watch should allow agent to wait cleanly, got %+v", evWatch)
+	}
+
 	// 3. Subsequent checks all pass / PR merged -> clears pending state.
 	mergedMsgs := append(append([]CompletionMessage(nil), pendingMsgs...),
 		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "p2", Name: "bash", Input: rawJSON(`{"command":"aimee git pr checks number=3405"}`)}}},

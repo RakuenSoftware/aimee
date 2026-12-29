@@ -190,6 +190,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: modulegit.EventForgeRequest, StageID: modulegit.StageForgeRequest},
 			{EventKind: modulegit.EventCredResolve, StageID: modulegit.StageCredResolve},
 			{EventKind: modulegit.EventVerifyRun, StageID: modulegit.StageVerifyRun},
+			{EventKind: modulegit.EventPRWatch, StageID: modulegit.StagePRWatch},
 		}
 		config.Handler = modulegit.NewHandler(moduleEgress(ctx, moduleBusSocket, egress.GitClientRef))
 	case "roundtable":

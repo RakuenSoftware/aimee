@@ -89,6 +89,8 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 func NewHandler(executor egress.Executor) ring.ModuleHandler {
 	return func(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
 		switch invocation.StageID {
+		case StagePRWatch:
+			return handlePRWatch(defaultPRWatchManager, invocation, request)
 		case StageForgeRequest:
 			return handleForgeRequest(executor, invocation, request)
 		case StageCredResolve:

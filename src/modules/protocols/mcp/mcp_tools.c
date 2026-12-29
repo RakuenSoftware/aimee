@@ -1362,7 +1362,8 @@ static cJSON *mcp_build_tools_list_ex(int collapse)
           {"wait", "boolean",
            "Deprecated for pr checks: blocking waits are rejected; poll snapshots instead."},
           {"auto", "boolean",
-           "pr merge: enable GitHub auto-merge so protected moving branches merge when ready."},
+           "pr watch: when true, Aimee executes an attribution-verified merge when CI goes green "
+           "and wakes the session on merge or failure."},
           {"merge_method", "string", "pr merge: merge / squash / rebase (default merge)."},
           {"expected_head_sha", "string", "pr merge: refuse if the head SHA has moved."},
           {"state", "string", "issue: filter open/closed/all (default open)."},
