@@ -824,6 +824,17 @@ static cJSON *handle_git_pr_watch(const char *action, cJSON *args)
       cJSON *jhead = cJSON_GetObjectItemCaseSensitive(args, "expected_head_sha");
       if (cJSON_IsString(jhead) && jhead->valuestring[0])
          cJSON_AddStringToObject(req, "expected_head_sha", jhead->valuestring);
+      else if (jauto && cJSON_IsTrue(jauto))
+      {
+         /* Pin current PR head SHA for drift-safe auto-merge when not supplied. */
+         git_pr_info_t info;
+         memset(&info, 0, sizeof(info));
+         char ierr[128] = "";
+         if (git_pr_info_via_api_slug(agent_get_request_vault_principal(), slug, jnum->valueint,
+                                      &info, ierr, sizeof(ierr)) == 0 &&
+             info.head_sha[0])
+            cJSON_AddStringToObject(req, "expected_head_sha", info.head_sha);
+      }
 
       cJSON *jpoll = cJSON_GetObjectItemCaseSensitive(args, "poll_interval_s");
       if (cJSON_IsNumber(jpoll) && jpoll->valueint > 0)

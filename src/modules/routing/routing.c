@@ -937,15 +937,8 @@ static agent_t *agent_route_with_caps_inner(agent_config_t *cfg, const char *rol
       {
          agent_t *ag = &cfg->agents[i];
          degraded_snapshot[i] = agent_is_degraded(ag);
-         if (degraded_snapshot[i] || !ag->enabled || !agent_supports_role(ag, role) ||
-             !agent_is_available_for_execution(ag, cfg->route_execution))
-            continue;
-         if (locals_only && !agent_is_local(ag))
-            continue;
-         if (!agent_scope_admits(ag, scope))
-            continue;
-         if ((required_caps || min_context > 0) &&
-             !agent_satisfies_required_caps(ag, required_caps, min_context, scope))
+         if (degraded_snapshot[i] || (locals_only && !agent_is_local(ag)) ||
+             !agent_route_candidate_eligible(cfg, ag, role, required_caps, min_context, scope))
             continue;
          healthy_only = 1;
       }
@@ -976,64 +969,25 @@ static agent_t *agent_route_with_caps_inner(agent_config_t *cfg, const char *rol
    }
 
    int min_tier = -1;
-   for (int i = 0; i < cfg->agent_count; i++)
-   {
-      agent_t *ag = &cfg->agents[i];
-      if (!ag->enabled || !agent_supports_role(ag, role) ||
-          !agent_is_available_for_execution(ag, cfg->route_execution))
-         continue;
-      if (locals_only && !agent_is_local(ag))
-         continue;
-      if (healthy_only && i < MAX_AGENTS && degraded_snapshot[i])
-         continue;
-
-      /* The scope ceiling binds even when NOTHING else is required: it is a
-       * property of the agent, not of the request's capability demands, so it
-       * must not sit behind the required_caps/min_context guard. */
-      if (!agent_scope_admits(ag, scope))
-         goto next_agent;
-      if (required_caps || min_context > 0)
-      {
-         if (!agent_satisfies_required_caps(ag, required_caps, min_context, scope))
-            goto next_agent;
-      }
-
-      if (min_tier < 0 || ag->cost_tier < min_tier)
-      {
-         min_tier = ag->cost_tier;
-      }
-   next_agent:;
-   }
-
-   if (min_tier < 0)
-      return NULL;
-
    agent_t *candidates[MAX_AGENTS];
    int count = 0;
    for (int i = 0; i < cfg->agent_count; i++)
    {
       agent_t *ag = &cfg->agents[i];
-      if (!ag->enabled || !agent_supports_role(ag, role) ||
-          !agent_is_available_for_execution(ag, cfg->route_execution))
+      if ((locals_only && !agent_is_local(ag)) ||
+          (healthy_only && i < MAX_AGENTS && degraded_snapshot[i]) ||
+          !agent_route_candidate_eligible(cfg, ag, role, required_caps, min_context, scope))
          continue;
-      if (ag->cost_tier != min_tier)
-         continue;
-
-      if (locals_only && !agent_is_local(ag))
-         continue;
-      if (healthy_only && i < MAX_AGENTS && degraded_snapshot[i])
-         continue;
-      if (!agent_scope_admits(ag, scope))
-         continue;
-      if (required_caps || min_context > 0)
+      if (min_tier < 0 || ag->cost_tier < min_tier)
       {
-         if (!agent_satisfies_required_caps(ag, required_caps, min_context, scope))
-            continue;
+         min_tier = ag->cost_tier;
+         count = 0;
       }
-
-      if (count < MAX_AGENTS)
+      if (ag->cost_tier == min_tier && count < MAX_AGENTS)
          candidates[count++] = ag;
    }
+   if (count == 0)
+      return NULL;
    return agent_pick_balanced(candidates, count);
 }
 
