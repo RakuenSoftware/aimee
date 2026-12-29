@@ -23,6 +23,7 @@
 #include "db1_client/db1.h"
 #include "aimee/protocols/mcp/mcp_client_registry.h"
 #include "server.h"
+#include "server_compute_impl.h"
 #include "server_http.h"
 #include "server_chatlog_synth.h"
 #include "server_kb_heartbeat.h"
@@ -509,6 +510,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    server_http_stop();
    server_native_delegate_stop();
    server_shutdown(&g_ctx);
+   server_session_wake_clear_all();
    (void)shutdown_forensics_mark_stopped("server", getpid());
    agent_http_cleanup();
    mcp_client_registry_shutdown();

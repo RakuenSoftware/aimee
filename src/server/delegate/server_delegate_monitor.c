@@ -164,6 +164,11 @@ int server_delegate_monitor_sweep(int idle_threshold_secs, int in_tool_threshold
  * genuinely wedged holders still release capacity promptly. */
 #define ADMISSION_IDLE_REAP_SECS 720
 
+/* Optional Aimee-managed PR watch pump (defined in server_agent.c when linked
+ * into aimee-server). Returns seconds until the next watch poll is due, or 0
+ * when no PRs are actively watched (so an idle server stays completely asleep). */
+long server_pr_watch_pump(void) __attribute__((weak));
+
 static void *monitor_thread(void *arg)
 {
    (void)arg;
@@ -174,7 +179,8 @@ static void *monitor_thread(void *arg)
     * timer. A docker error waits for the next change rather than a retry
     * timer, which on a host without docker would poll forever. */
    int reap_now = 1;
-   time_t next_reap = 0; /* 0: nothing can come due until a delegate starts */
+   time_t next_reap = 0;     /* 0: nothing can come due until a delegate starts */
+   time_t next_pr_watch = 0; /* 0: no PR watch registered */
    while (!g_monitor_stop)
    {
       pthread_mutex_lock(&g_monitor_lock);
@@ -204,15 +210,34 @@ static void *monitor_thread(void *arg)
          next_reap = reaped < 0 ? 0 : due;
       }
 
+      if (server_pr_watch_pump && (notified || (next_pr_watch && now >= next_pr_watch)))
+      {
+         long due_s = server_pr_watch_pump();
+         next_pr_watch = due_s > 0 ? time(NULL) + due_s : 0;
+      }
+
       /* Busy: staleness is a deadline, so check it every poll interval. Idle:
-       * sleep until a delegation changes, or until a leftover delegate container
-       * comes due if there is one; otherwise with no timeout at all. */
+       * sleep until a delegation/PR watch changes, or until a scheduled check
+       * comes due; otherwise sleep with no timeout at all. */
+      now = time(NULL);
       busy = g_monitor_running_jobs > 0 || agent_admission_global_active() > 0;
-      long wait = busy ? DEFAULT_POLL_INTERVAL_SECS : next_reap ? (long)(next_reap - now) : -1;
-      if (next_reap && wait > next_reap - now)
-         wait = next_reap - now;
-      if (wait == 0)
-         wait = 1;
+      long wait = busy ? DEFAULT_POLL_INTERVAL_SECS : -1;
+      if (next_reap)
+      {
+         long rem = (long)(next_reap - now);
+         if (rem < 1)
+            rem = 1;
+         if (wait < 0 || rem < wait)
+            wait = rem;
+      }
+      if (next_pr_watch)
+      {
+         long rem = (long)(next_pr_watch - now);
+         if (rem < 1)
+            rem = 1;
+         if (wait < 0 || rem < wait)
+            wait = rem;
+      }
       pthread_mutex_lock(&g_monitor_lock);
       if (wait < 0)
       {

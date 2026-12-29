@@ -11,7 +11,11 @@
 #include "mono_time.h"
 #include <aimee/audit/obs_bus.h>
 #include <aimee/delegates/module_api.h>
+#include <aimee/git/module_api.h>
 #include <aimee/response-composition/module_api.h>
+#include "headers/module_json_call.h"
+#include "modules/git/git_pr_api.h"
+#include "presence.h"
 #include <ouroboros/module_protocol.h>
 #include <stdatomic.h>
 #include "dstr.h"
@@ -765,4 +769,229 @@ static int delegate_liveness_classify(const char *content, size_t len, unsigned 
 void server_install_liveness_classifier(void)
 {
    liveness_register_classifier_provider(delegate_liveness_classify);
+}
+
+#define PR_WATCH_MAX_BODY   (256u * 1024u)
+#define PR_WATCH_TIMEOUT_MS 5000
+#define PR_WATCH_FAIL_MAX   4
+#define PR_WATCH_FAIL_LOGS  2
+#define PR_WATCH_FAIL_TAIL  2048L
+
+static void pr_watch_notify_terminal(const cJSON *watch)
+{
+   if (!cJSON_IsObject(watch))
+      return;
+   const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "session_id"));
+   const char *state = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "state"));
+   const char *owner = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "owner"));
+   const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "repo"));
+   const char *summary = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "summary"));
+   const char *merge_sha =
+       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "merge_sha"));
+   const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(watch, "error"));
+   const cJSON *jnum = cJSON_GetObjectItemCaseSensitive(watch, "number");
+   int number = cJSON_IsNumber(jnum) ? jnum->valueint : 0;
+
+   dstr_t wake;
+   dstr_init(&wake);
+   dstr_appendf(&wake, "[PR Watch] PR #%d (%s/%s) state=%s", number, owner ? owner : "",
+                repo ? repo : "", state ? state : "done");
+   if (merge_sha && merge_sha[0])
+      dstr_appendf(&wake, " merge_sha=%s", merge_sha);
+   if (summary && summary[0])
+      dstr_appendf(&wake, "\n%s", summary);
+   else if (err && err[0])
+      dstr_appendf(&wake, "\n%s", err);
+
+   if (state && strcmp(state, "merged") == 0)
+      dstr_append_str(&wake, "\nThe PR is merged. Continue with deployment, verification, or "
+                             "remaining tasks.");
+   else if (state && (strcmp(state, "failed") == 0 || strcmp(state, "merge_failed") == 0))
+      dstr_append_str(&wake, "\nAction required: diagnose and fix the failure/conflict, push the "
+                             "fix, and re-watch the PR.");
+   else if (state && strcmp(state, "ready") == 0)
+      dstr_append_str(&wake, "\nAll CI checks passed; review and merge when ready.");
+
+   char *msg = dstr_steal(&wake);
+   if (!msg)
+      return;
+
+   LOG_INFO("server.pr_watch", "terminal watch PR #%d (%s/%s) state=%s session=%s", number,
+            owner ? owner : "", repo ? repo : "", state ? state : "done",
+            (sid && sid[0]) ? sid : "(none)");
+
+   if (sid && sid[0])
+   {
+      (void)presence_route_event(sid, PRESENCE_EV_DELEGATE, "pr_watch_done", msg);
+      int woke = server_session_wake(sid, msg);
+      LOG_INFO("server.pr_watch", "woke session %s (result=%d) for PR #%d", sid, woke, number);
+   }
+   free(msg);
+}
+
+static const char *ci_verdict_name(git_pr_ci_t ci)
+{
+   switch (ci)
+   {
+   case GIT_PR_CI_NONE:
+      return "none";
+   case GIT_PR_CI_PENDING:
+      return "pending";
+   case GIT_PR_CI_SUCCESS:
+      return "success";
+   case GIT_PR_CI_FAILURE:
+      return "failure";
+   default:
+      return "error";
+   }
+}
+
+static char *pr_watch_format_failures(const char *principal, const char *slug, int number)
+{
+   git_pr_failure_t rows[PR_WATCH_FAIL_MAX];
+   memset(rows, 0, sizeof(rows));
+   int n = 0;
+   char ferr[256] = "";
+   if (git_pr_failures_via_api_slug(principal, slug, number, PR_WATCH_FAIL_MAX, PR_WATCH_FAIL_LOGS,
+                                    PR_WATCH_FAIL_TAIL, rows, &n, ferr, sizeof(ferr)) != 0 ||
+       n <= 0)
+      return NULL;
+
+   dstr_t out;
+   dstr_init(&out);
+   dstr_appendf(&out, "%d failing check(s) on PR #%d:", n, number);
+   for (int i = 0; i < n; i++)
+   {
+      dstr_appendf(&out, "\n- %s (%s)", rows[i].name[0] ? rows[i].name : "(unnamed)",
+                   rows[i].conclusion);
+      if (rows[i].failed_step[0])
+         dstr_appendf(&out, " at step %d: %s", rows[i].failed_step_number, rows[i].failed_step);
+      if (rows[i].log_tail && rows[i].log_tail[0])
+         dstr_appendf(&out, "\n  log tail:\n%s", rows[i].log_tail);
+   }
+   git_pr_failures_free(rows, n);
+   return dstr_steal(&out);
+}
+
+long server_pr_watch_pump(void)
+{
+   cJSON *due_req = cJSON_CreateObject();
+   if (!due_req)
+      return 0;
+   cJSON_AddStringToObject(due_req, "op", "due");
+   cJSON *due_reply = aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH,
+                                             due_req, PR_WATCH_MAX_BODY, PR_WATCH_TIMEOUT_MS, NULL);
+   if (!due_reply)
+      return 0;
+
+   const cJSON *expired = cJSON_GetObjectItemCaseSensitive(due_reply, "expired");
+   const cJSON *it = NULL;
+   cJSON_ArrayForEach(it, expired) pr_watch_notify_terminal(it);
+
+   const cJSON *watches = cJSON_GetObjectItemCaseSensitive(due_reply, "watches");
+   cJSON_ArrayForEach(it, watches)
+   {
+      const char *watch_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "watch_id"));
+      const char *owner = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "owner"));
+      const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "repo"));
+      const char *principal =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "principal"));
+      const char *method =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "merge_method"));
+      const char *expected_sha =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "expected_head_sha"));
+      const cJSON *jnum = cJSON_GetObjectItemCaseSensitive(it, "number");
+      int number = cJSON_IsNumber(jnum) ? jnum->valueint : 0;
+      if (!watch_id || !owner || !repo || number <= 0)
+         continue;
+
+      char slug[264];
+      snprintf(slug, sizeof(slug), "%s/%s", owner, repo);
+
+      char cerr[512] = "";
+      git_pr_ci_t ci = git_pr_ci_via_api_slug(principal, slug, number, cerr, sizeof(cerr));
+
+      char *fail_summary = NULL;
+      if (ci == GIT_PR_CI_FAILURE)
+         fail_summary = pr_watch_format_failures(principal, slug, number);
+
+      cJSON *rep = cJSON_CreateObject();
+      if (!rep)
+      {
+         free(fail_summary);
+         continue;
+      }
+      cJSON_AddStringToObject(rep, "op", "report");
+      cJSON_AddStringToObject(rep, "watch_id", watch_id);
+      cJSON_AddStringToObject(rep, "ci_verdict", ci_verdict_name(ci));
+      if (fail_summary && fail_summary[0])
+         cJSON_AddStringToObject(rep, "failure_summary", fail_summary);
+      if (cerr[0])
+         cJSON_AddStringToObject(rep, "error", cerr);
+      free(fail_summary);
+
+      cJSON *rep_reply = aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH,
+                                                rep, PR_WATCH_MAX_BODY, PR_WATCH_TIMEOUT_MS, NULL);
+      if (!rep_reply)
+         continue;
+
+      const char *act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rep_reply, "action"));
+      if (act && strcmp(act, "merge") == 0)
+      {
+         char merge_sha[72] = "";
+         char merr[512] = "";
+         int mrc = git_pr_merge_via_api_slug_ex(
+             principal, slug, number, (method && method[0]) ? method : "squash",
+             (expected_sha && expected_sha[0]) ? expected_sha : NULL, merge_sha, sizeof(merge_sha),
+             merr, sizeof(merr));
+
+         cJSON *mrep = cJSON_CreateObject();
+         if (mrep)
+         {
+            cJSON_AddStringToObject(mrep, "op", "report");
+            cJSON_AddStringToObject(mrep, "watch_id", watch_id);
+            if (mrc == 0 || mrc == 1)
+            {
+               cJSON_AddBoolToObject(mrep, "merged", 1);
+               if (merge_sha[0])
+                  cJSON_AddStringToObject(mrep, "merge_sha", merge_sha);
+            }
+            else if (mrc == 2)
+            {
+               cJSON_AddBoolToObject(mrep, "merge_retryable", 1);
+               cJSON_AddStringToObject(mrep, "merge_error",
+                                       merr[0] ? merr : "head or base branch moved");
+            }
+            else
+            {
+               cJSON_AddStringToObject(mrep, "merge_error",
+                                       merr[0] ? merr
+                                               : (mrc == 3 ? "merge conflict" : "merge refused"));
+            }
+            cJSON *mreply =
+                aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH, mrep,
+                                       PR_WATCH_MAX_BODY, PR_WATCH_TIMEOUT_MS, NULL);
+            if (mreply)
+            {
+               if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(mreply, "wake_agent")))
+                  pr_watch_notify_terminal(cJSON_GetObjectItemCaseSensitive(mreply, "watch"));
+               cJSON_Delete(mreply);
+            }
+         }
+      }
+      else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rep_reply, "wake_agent")))
+      {
+         pr_watch_notify_terminal(cJSON_GetObjectItemCaseSensitive(rep_reply, "watch"));
+      }
+      cJSON_Delete(rep_reply);
+   }
+
+   /* Re-query active count / next due delay after processing reports. */
+   const cJSON *jactive = cJSON_GetObjectItemCaseSensitive(due_reply, "active_count");
+   const cJSON *jnext = cJSON_GetObjectItemCaseSensitive(due_reply, "next_due_s");
+   long next_due = (cJSON_IsNumber(jactive) && jactive->valueint > 0)
+                       ? (cJSON_IsNumber(jnext) && jnext->valueint > 0 ? jnext->valueint : 5)
+                       : 0;
+   cJSON_Delete(due_reply);
+   return next_due;
 }

@@ -1047,18 +1047,22 @@ static cJSON *tp_git_pr(void)
 {
    cJSON *params = tp_obj();
    cJSON *props = cJSON_CreateObject();
-   tp_prop(
-       props, "action", "string",
-       "create | view | list | edit | checks | failures | merge_status | update_branch | merge");
+   tp_prop(props, "action", "string",
+           "create | view | list | edit | checks | failures | merge_status | update_branch | "
+           "merge | watch | watch_status | watch_list | watch_cancel | watch_wait");
    tp_prop(props, "path", "string",
            "Path to the git repository / worktree — the SAME path you pass to git_status. "
            "Without it the repo is resolved from the session, which may not be your worktree.");
    tp_prop(props, "number", "integer",
-           "PR number (for view/edit/checks/failures/merge_status/update_branch/merge)");
+           "PR number (for view/edit/checks/failures/merge_status/update_branch/merge/watch)");
    tp_prop(props, "title", "string", "PR title (for create/edit)");
    tp_prop(props, "body", "string", "PR body (for create/edit)");
    tp_prop(props, "base", "string", "Base branch (for create/edit)");
-   tp_prop(props, "merge_method", "string", "merge | squash | rebase (for merge; default merge)");
+   tp_prop(props, "auto", "boolean",
+           "For watch: when true, Aimee runs an attribution- and CI-verified merge once checks "
+           "go green, then wakes this session on merge or failure");
+   tp_prop(props, "merge_method", "string",
+           "merge | squash | rebase (for merge/watch; default merge for merge, squash for watch)");
    tp_prop(props, "expected_head_sha", "string",
            "For merge: refuse if the PR head has moved from this SHA (drift safety)");
    tp_prop(props, "count", "integer",

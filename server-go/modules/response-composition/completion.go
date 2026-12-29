@@ -506,12 +506,23 @@ func toolIsBackgroundWatcher(name string, inputObj map[string]any) bool {
 	if strings.Contains(lower, "automation") || strings.Contains(lower, "schedule") || strings.Contains(lower, "cron") {
 		return true
 	}
+	if nameIsGitPR(name) && inputObj != nil {
+		if action, _ := inputObj["action"].(string); strings.EqualFold(action, "watch") {
+			return true
+		}
+	}
 	if inputObj != nil {
 		if bg, ok := inputObj["background"].(bool); ok && bg {
 			return true
 		}
 		if bg, ok := inputObj["run_in_background"].(bool); ok && bg {
 			return true
+		}
+		if nameIsShell(name) {
+			cmd := strings.ToLower(firstStringField(inputObj, []string{"command", "cmd"}))
+			if strings.Contains(cmd, "git pr watch") {
+				return true
+			}
 		}
 	}
 	return false
@@ -951,10 +962,10 @@ func (st *transcriptState) buildPolicy(judgeGaps string) string {
 		}
 		b.WriteString(". Do not end your turn with a text-only reply while checks or jobs are " +
 			"still pending; an idle turn will sit unattended instead of finishing the work. " +
-			"Stay on track using your tools now: wait actively with a bounded poll loop " +
-			"(e.g., sleep 30 and re-run `aimee git pr checks` / `gh pr checks`), inspect and fix " +
-			"any failing checks (`aimee git pr failures`), or continue non-overlapping work until " +
-			"the PR/build is merged and verified.</aimee-completion-policy>")
+			"Hand the PR to Aimee (`aimee git pr watch number=<N> auto=true`) so Aimee " +
+			"monitors CI, runs an attribution-verified merge when green, and wakes you on merge " +
+			"or failure — or actively poll (`aimee git pr checks` / `aimee git pr failures`) and " +
+			"continue non-overlapping work until complete.</aimee-completion-policy>")
 	case strings.HasPrefix(tag, "punt_"):
 		b.WriteString("<aimee-completion-policy>Your preceding response announced unexecuted next steps " +
 			"or deferred remaining implementation/verification to the user instead of " +

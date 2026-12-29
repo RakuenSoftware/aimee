@@ -549,6 +549,10 @@ static void chat_worker_cancelled(void *state)
    chat_thread_release();
 }
 
+static void session_wake_record(const char *sid, const cJSON *tmpl,
+                                const request_context_snapshot_t *req_ctx, const char *principal,
+                                server_ctx_t *server);
+
 static void chat_stream_worker_pooled(void *arg)
 {
    int previous_cancel;
@@ -750,12 +754,173 @@ static void chat_stream_worker_pooled(void *arg)
       }
       cJSON_Delete(steer_msg);
    }
+   if (!original_mode && sid[0] && steer_tmpl && steer_ctx)
+      session_wake_record(sid, steer_tmpl, &steer_request, steer_principal, steer_ctx);
    cJSON_Delete(steer_tmpl);
    request_context_snapshot_clear(&steer_request);
 
    async_slot_release(async_slot);
    chat_thread_release();
    pthread_setcancelstate(previous_cancel, NULL);
+}
+
+#define SESSION_WAKE_MAX 64
+
+typedef struct
+{
+   int active;
+   char session_id[PRESENCE_SESSION_ID_MAX];
+   char principal[128];
+   cJSON *req_tmpl;
+   request_context_snapshot_t request_ctx;
+   server_ctx_t *server;
+   uint64_t touched;
+} session_wake_anchor_t;
+
+static pthread_mutex_t g_wake_mu = PTHREAD_MUTEX_INITIALIZER;
+static session_wake_anchor_t g_wake_anchors[SESSION_WAKE_MAX];
+static uint64_t g_wake_seq = 0;
+
+static void session_wake_record(const char *sid, const cJSON *tmpl,
+                                const request_context_snapshot_t *req_ctx, const char *principal,
+                                server_ctx_t *server)
+{
+   if (!sid || !sid[0] || !tmpl || !server)
+      return;
+   cJSON *copy = cJSON_Duplicate(tmpl, 1);
+   if (!copy)
+      return;
+   pthread_mutex_lock(&g_wake_mu);
+   int slot = -1;
+   uint64_t oldest = UINT64_MAX;
+   for (int i = 0; i < SESSION_WAKE_MAX; i++)
+   {
+      if (g_wake_anchors[i].active && strcmp(g_wake_anchors[i].session_id, sid) == 0)
+      {
+         slot = i;
+         break;
+      }
+      if (!g_wake_anchors[i].active && slot < 0)
+         slot = i;
+   }
+   if (slot < 0)
+   {
+      slot = 0;
+      for (int i = 0; i < SESSION_WAKE_MAX; i++)
+         if (g_wake_anchors[i].touched < oldest)
+         {
+            oldest = g_wake_anchors[i].touched;
+            slot = i;
+         }
+   }
+   if (g_wake_anchors[slot].active)
+   {
+      cJSON_Delete(g_wake_anchors[slot].req_tmpl);
+      request_context_snapshot_clear(&g_wake_anchors[slot].request_ctx);
+   }
+   memset(&g_wake_anchors[slot], 0, sizeof(g_wake_anchors[slot]));
+   g_wake_anchors[slot].active = 1;
+   snprintf(g_wake_anchors[slot].session_id, sizeof(g_wake_anchors[slot].session_id), "%s", sid);
+   snprintf(g_wake_anchors[slot].principal, sizeof(g_wake_anchors[slot].principal), "%s",
+            principal ? principal : "");
+   g_wake_anchors[slot].req_tmpl = copy;
+   if (req_ctx)
+      g_wake_anchors[slot].request_ctx = *req_ctx;
+   g_wake_anchors[slot].server = server;
+   g_wake_anchors[slot].touched = ++g_wake_seq;
+   pthread_mutex_unlock(&g_wake_mu);
+}
+
+void server_session_wake_clear_all(void)
+{
+   pthread_mutex_lock(&g_wake_mu);
+   for (int i = 0; i < SESSION_WAKE_MAX; i++)
+   {
+      if (g_wake_anchors[i].active)
+      {
+         cJSON_Delete(g_wake_anchors[i].req_tmpl);
+         request_context_snapshot_clear(&g_wake_anchors[i].request_ctx);
+         memset(&g_wake_anchors[i], 0, sizeof(g_wake_anchors[i]));
+      }
+   }
+   pthread_mutex_unlock(&g_wake_mu);
+}
+
+int server_session_wake(const char *session_id, const char *message_text)
+{
+   if (!session_id || !session_id[0] || !message_text || !message_text[0])
+      return -1;
+
+   cJSON *msg = cJSON_CreateObject();
+   cJSON *blocks = msg ? cJSON_AddArrayToObject(msg, "blocks") : NULL;
+   cJSON *blk = blocks ? cJSON_CreateObject() : NULL;
+   if (!msg || !blocks || !blk)
+   {
+      cJSON_Delete(blk);
+      cJSON_Delete(msg);
+      return -1;
+   }
+   cJSON_AddStringToObject(msg, "role", "user");
+   cJSON_AddStringToObject(blk, "type", "text");
+   cJSON_AddStringToObject(blk, "text", message_text);
+   cJSON_AddItemToArray(blocks, blk);
+
+   /* If a turn is currently running for this session, queue via chat_steer_set
+    * so the wakeup executes immediately when the active turn ends. */
+   if (presence_turn_inflight_age(session_id, NULL, 0) >= 0)
+   {
+      int rc = chat_steer_set(session_id, msg);
+      cJSON_Delete(msg);
+      return rc == 0 ? 1 : -1;
+   }
+
+   /* Session is idle: clone its last attested request template and dispatch a
+    * fresh continuation turn automatically. */
+   cJSON *tmpl = NULL;
+   request_context_snapshot_t req_ctx = {0};
+   char principal[128] = "";
+   server_ctx_t *srv = NULL;
+
+   pthread_mutex_lock(&g_wake_mu);
+   for (int i = 0; i < SESSION_WAKE_MAX; i++)
+   {
+      if (g_wake_anchors[i].active && strcmp(g_wake_anchors[i].session_id, session_id) == 0)
+      {
+         tmpl = cJSON_Duplicate(g_wake_anchors[i].req_tmpl, 1);
+         req_ctx = g_wake_anchors[i].request_ctx;
+         snprintf(principal, sizeof(principal), "%s", g_wake_anchors[i].principal);
+         srv = g_wake_anchors[i].server;
+         g_wake_anchors[i].touched = ++g_wake_seq;
+         break;
+      }
+   }
+   pthread_mutex_unlock(&g_wake_mu);
+
+   if (!tmpl || !srv)
+   {
+      cJSON_Delete(tmpl);
+      cJSON_Delete(msg);
+      return 0;
+   }
+
+   int dispatched = 0;
+   if (server_chat_ir_replace_steer(tmpl, msg) == 0)
+   {
+      request_context_restore(&req_ctx);
+      agent_set_request_vault_principal(principal);
+      compute_ctx_t *nctx = create_compute_ctx(srv, NULL, tmpl);
+      compute_ctx_clear_request_context();
+      if (nctx)
+      {
+         dispatched = chat_stream_dispatch(srv, nctx) == 0;
+         if (!dispatched)
+            compute_ctx_free(nctx);
+      }
+   }
+   cJSON_Delete(tmpl);
+   cJSON_Delete(msg);
+   request_context_snapshot_clear(&req_ctx);
+   return dispatched ? 1 : -1;
 }
 
 int (*g_chat_dispatch_override)(compute_ctx_t *cctx) = NULL;

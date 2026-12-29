@@ -10,6 +10,8 @@
 #include "util.h"
 #include "branch_ownership.h"
 #include "dstr.h"
+#include "headers/module_json_call.h"
+#include <aimee/git/module_api.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -738,6 +740,138 @@ static cJSON *pr_ready(cJSON *args)
    return mcp_text(report);
 }
 
+extern void server_delegate_monitor_wake(void) __attribute__((weak));
+
+#define PR_WATCH_CALL_MAX_BODY (256u * 1024u)
+#define PR_WATCH_CALL_TIMEOUT  30000
+
+static int parse_slug_owner_repo(const char *slug, char *owner, size_t owner_cap, char *repo,
+                                 size_t repo_cap)
+{
+   const char *slash = slug ? strchr(slug, '/') : NULL;
+   if (!slash || slash == slug || !slash[1])
+      return -1;
+   size_t olen = (size_t)(slash - slug);
+   if (olen >= owner_cap)
+      return -1;
+   memcpy(owner, slug, olen);
+   owner[olen] = '\0';
+   snprintf(repo, repo_cap, "%s", slash + 1);
+   return 0;
+}
+
+static cJSON *handle_git_pr_watch(const char *action, cJSON *args)
+{
+   const char *op = NULL;
+   if (strcmp(action, "watch") == 0)
+      op = "register";
+   else if (strcmp(action, "watch_status") == 0)
+      op = "status";
+   else if (strcmp(action, "watch_list") == 0)
+      op = "list";
+   else if (strcmp(action, "watch_cancel") == 0)
+      op = "cancel";
+   else if (strcmp(action, "watch_wait") == 0)
+      op = "wait";
+   else
+      return NULL;
+
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return mcp_text("error: out of memory");
+   cJSON_AddStringToObject(req, "op", op);
+
+   cJSON *jwid = cJSON_GetObjectItemCaseSensitive(args, "watch_id");
+   if (!jwid)
+      jwid = cJSON_GetObjectItemCaseSensitive(args, "job_id");
+   if (cJSON_IsString(jwid) && jwid->valuestring[0])
+      cJSON_AddStringToObject(req, "watch_id", jwid->valuestring);
+
+   cJSON *jnum = cJSON_GetObjectItemCaseSensitive(args, "number");
+   if (cJSON_IsNumber(jnum) && jnum->valueint > 0)
+      cJSON_AddNumberToObject(req, "number", jnum->valueint);
+
+   char slug[264] = "";
+   char owner[128] = "", repo[128] = "";
+   if (get_origin_repo_slug(slug, sizeof(slug)) == 0 &&
+       parse_slug_owner_repo(slug, owner, sizeof(owner), repo, sizeof(repo)) == 0)
+   {
+      cJSON_AddStringToObject(req, "owner", owner);
+      cJSON_AddStringToObject(req, "repo", repo);
+   }
+   else if (strcmp(op, "register") == 0)
+   {
+      cJSON_Delete(req);
+      return mcp_text("error: cannot resolve a github.com origin for this checkout");
+   }
+
+   if (strcmp(op, "register") == 0)
+   {
+      if (!cJSON_IsNumber(jnum) || jnum->valueint <= 0)
+      {
+         cJSON_Delete(req);
+         return mcp_text("error: positive 'number' parameter is required for watch");
+      }
+      cJSON *jauto = cJSON_GetObjectItemCaseSensitive(args, "auto_merge");
+      if (!jauto)
+         jauto = cJSON_GetObjectItemCaseSensitive(args, "auto");
+      cJSON_AddBoolToObject(req, "auto_merge", (jauto && cJSON_IsTrue(jauto)) ? 1 : 0);
+
+      cJSON *jmethod = cJSON_GetObjectItemCaseSensitive(args, "merge_method");
+      if (cJSON_IsString(jmethod) && jmethod->valuestring[0])
+         cJSON_AddStringToObject(req, "merge_method", jmethod->valuestring);
+
+      cJSON *jhead = cJSON_GetObjectItemCaseSensitive(args, "expected_head_sha");
+      if (cJSON_IsString(jhead) && jhead->valuestring[0])
+         cJSON_AddStringToObject(req, "expected_head_sha", jhead->valuestring);
+
+      cJSON *jpoll = cJSON_GetObjectItemCaseSensitive(args, "poll_interval_s");
+      if (cJSON_IsNumber(jpoll) && jpoll->valueint > 0)
+         cJSON_AddNumberToObject(req, "poll_interval_s", jpoll->valueint);
+
+      cJSON *jto = cJSON_GetObjectItemCaseSensitive(args, "timeout_s");
+      if (cJSON_IsNumber(jto) && jto->valueint > 0)
+         cJSON_AddNumberToObject(req, "timeout_s", jto->valueint);
+
+      const char *sid = agent_get_request_session();
+      if (!sid || !sid[0])
+         sid = session_id();
+      if (sid && sid[0])
+         cJSON_AddStringToObject(req, "session_id", sid);
+
+      const char *principal = agent_get_request_vault_principal();
+      if (principal && principal[0])
+         cJSON_AddStringToObject(req, "principal", principal);
+   }
+   else if (strcmp(op, "wait") == 0)
+   {
+      cJSON *jwms = cJSON_GetObjectItemCaseSensitive(args, "wait_ms");
+      if (cJSON_IsNumber(jwms) && jwms->valueint > 0)
+         cJSON_AddNumberToObject(req, "wait_ms", jwms->valueint);
+      else
+      {
+         cJSON *jcnt = cJSON_GetObjectItemCaseSensitive(args, "count");
+         if (cJSON_IsNumber(jcnt) && jcnt->valueint > 0)
+            cJSON_AddNumberToObject(req, "wait_ms", jcnt->valueint * 1000);
+      }
+   }
+
+   cJSON *reply = aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH, req,
+                                         PR_WATCH_CALL_MAX_BODY, PR_WATCH_CALL_TIMEOUT, NULL);
+   if (!reply)
+      return mcp_text("error: git module PR watch stage unavailable");
+
+   if (strcmp(op, "register") == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "ok")) &&
+       server_delegate_monitor_wake)
+      server_delegate_monitor_wake();
+
+   char *printed = cJSON_PrintUnformatted(reply);
+   cJSON_Delete(reply);
+   cJSON *res = mcp_text(printed ? printed : "error: out of memory");
+   free(printed);
+   return res;
+}
+
 /* --- git_pr --- */
 
 cJSON *handle_git_pr(cJSON *args)
@@ -745,15 +879,18 @@ cJSON *handle_git_pr(cJSON *args)
    cJSON *jaction = cJSON_GetObjectItemCaseSensitive(args, "action");
    if (!cJSON_IsString(jaction))
       return mcp_text("error: 'action' parameter is required "
-                      "(create/view/list/edit/checks/failures/job_logs/merge_status/merge)");
+                      "(create/view/list/edit/checks/failures/job_logs/merge_status/merge/"
+                      "watch/watch_status/watch_list/watch_cancel/watch_wait)");
 
    const char *action = jaction->valuestring;
+   if (strcmp(action, "watch") == 0 || strcmp(action, "watch_status") == 0 ||
+       strcmp(action, "watch_list") == 0 || strcmp(action, "watch_cancel") == 0 ||
+       strcmp(action, "watch_wait") == 0)
+      return handle_git_pr_watch(action, args);
+
    int watch_checks = 0;
 
-   if (strcmp(action, "watch") == 0)
-      watch_checks = 1;
-
-   if (strcmp(action, "checks") == 0 || strcmp(action, "watch") == 0)
+   if (strcmp(action, "checks") == 0)
    {
       cJSON *jnum = cJSON_GetObjectItemCaseSensitive(args, "number");
       cJSON *jwatch = cJSON_GetObjectItemCaseSensitive(args, "watch");

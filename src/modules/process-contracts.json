@@ -545,6 +545,13 @@
           "durability": "ledger",
           "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 7,
+          "name": "git-pr-watch",
+          "event_kind": 7431,
+          "durability": "capture",
+          "durability_reason": "in-memory PR watch state machine; actual CI verdicts and merges are ledgered at stages 3 and 4"
         }
       ]
     },

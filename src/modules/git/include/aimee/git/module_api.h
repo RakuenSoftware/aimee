@@ -14,7 +14,7 @@
 /* CI grading carries JSON rather than the fixed binary framing the other two
  * stages use: a forge's check-runs payload is arbitrarily large and its shape is
  * the forge's, not ours. */
-#define AIMEE_GIT_STAGE_CI_GRADE     3u
+#define AIMEE_GIT_STAGE_CI_GRADE 3u
 /* Stages 4-6 are the destination for the I/O that still lives in C: the forge
  * HTTP client, credential resolution, and the verify pipeline. They are declared
  * with the rest of the wire contract so the port lands one caller at a time
@@ -23,20 +23,22 @@
 #define AIMEE_GIT_EVENT_FORGE_REQUEST 7428u
 #define AIMEE_GIT_EVENT_CRED_RESOLVE  7429u
 #define AIMEE_GIT_EVENT_VERIFY_RUN    7430u
+#define AIMEE_GIT_EVENT_PR_WATCH      7431u
 #define AIMEE_GIT_STAGE_FORGE_REQUEST 4u
 #define AIMEE_GIT_STAGE_CRED_RESOLVE  5u
 #define AIMEE_GIT_STAGE_VERIFY_RUN    6u
-#define AIMEE_GIT_REQUEST_MAGIC      0x53504f47u /* "GOPS" */
-#define AIMEE_GIT_RESPONSE_MAGIC     0x534c4347u /* "GCLS" */
-#define AIMEE_GIT_REF_REQUEST_MAGIC  0x46455247u /* "GREF" */
-#define AIMEE_GIT_REF_RESPONSE_MAGIC 0x4c415647u /* "GVAL" */
-#define AIMEE_GIT_WIRE_VERSION       1u
-#define AIMEE_GIT_OP_MAX             15u
-#define AIMEE_GIT_REQUEST_LEN        24u
-#define AIMEE_GIT_RESPONSE_LEN       12u
-#define AIMEE_GIT_REF_MAX            200u
-#define AIMEE_GIT_REF_REQUEST_LEN    208u
-#define AIMEE_GIT_REF_RESPONSE_LEN   8u
+#define AIMEE_GIT_STAGE_PR_WATCH      7u
+#define AIMEE_GIT_REQUEST_MAGIC       0x53504f47u /* "GOPS" */
+#define AIMEE_GIT_RESPONSE_MAGIC      0x534c4347u /* "GCLS" */
+#define AIMEE_GIT_REF_REQUEST_MAGIC   0x46455247u /* "GREF" */
+#define AIMEE_GIT_REF_RESPONSE_MAGIC  0x4c415647u /* "GVAL" */
+#define AIMEE_GIT_WIRE_VERSION        1u
+#define AIMEE_GIT_OP_MAX              15u
+#define AIMEE_GIT_REQUEST_LEN         24u
+#define AIMEE_GIT_RESPONSE_LEN        12u
+#define AIMEE_GIT_REF_MAX             200u
+#define AIMEE_GIT_REF_REQUEST_LEN     208u
+#define AIMEE_GIT_REF_RESPONSE_LEN    8u
 
 typedef enum
 {
