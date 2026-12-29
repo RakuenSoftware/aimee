@@ -150,8 +150,8 @@ func TestEngineEscalatesStuckCIPendingAfterPollLimit(t *testing.T) {
 		if !res.Parked || res.PauseReason != "ci_pending" {
 			t.Fatalf("poll %d: res=%+v, want parked ci_pending", i, res)
 		}
-		if err := db.Resume(t.Context(), "wi_ci_timeout"); err != nil {
-			t.Fatalf("resume %d: %v", i, err)
+		if n, err := db.ResumeTransient(t.Context(), "ci_pending", 0); err != nil || n != 1 {
+			t.Fatalf("resume transient %d: n=%d err=%v", i, n, err)
 		}
 	}
 
@@ -162,5 +162,9 @@ func TestEngineEscalatesStuckCIPendingAfterPollLimit(t *testing.T) {
 	}
 	if !res.Parked || res.PauseReason != "ci_timeout" {
 		t.Fatalf("poll 3: res=%+v, want parked ci_timeout", res)
+	}
+	// Escalated ci_timeout must be resumable by an operator.
+	if err := db.Resume(t.Context(), "wi_ci_timeout"); err != nil {
+		t.Fatalf("operator resume after ci_timeout: %v", err)
 	}
 }

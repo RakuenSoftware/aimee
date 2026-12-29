@@ -105,7 +105,7 @@ func (s *Server) devCIEvent(w http.ResponseWriter, r *http.Request) {
 
 	woken := false
 	if payload.Status != "pending" && (matchedPause == "ci_pending" || matchedPause == "merge_pending") {
-		if err := s.db.Resume(r.Context(), matchedID); err == nil {
+		if n, err := s.db.ResumeTransient(r.Context(), matchedPause, 0); err == nil && n > 0 {
 			woken = true
 		}
 	}

@@ -54,6 +54,8 @@ var operatorResumable = map[string]bool{
 	// External conversation runners recheck the bound run and required input on
 	// retry. Releasing these waits never skips a gate or advances a stage.
 	"conversation_input": true, "binding_pending": true,
+	// Bounded pending-poll timeouts stop automatic polling and wait for an operator.
+	"ci_timeout": true, "merge_timeout": true,
 }
 
 // clearReservation is what every transition clears: the reservation is spent
