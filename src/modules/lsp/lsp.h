@@ -159,12 +159,6 @@ int lsp_render_context(const char *focus_file, const lsp_diag_t *diags, int ndia
 /*
  * lsp_severity_label() — return the human-readable label for a severity.
  */
-#include <stdint.h>
-
-typedef int (*lsp_bridge_call_fn)(const uint8_t *req, size_t req_len, uint8_t *resp,
-                                  size_t resp_cap, size_t *resp_len);
-void lsp_register_bridge_provider(lsp_bridge_call_fn fn);
-
 const char *lsp_severity_label(lsp_severity_t sev);
 
 #endif /* DEC_LSP_H */

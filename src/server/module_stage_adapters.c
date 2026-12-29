@@ -47,6 +47,7 @@
 #include <aimee/tools/lsp_api.h>
 #include <aimee/translation/module_api.h>
 #include "lsp.h"
+#include "lsp_bridge.h"
 #include "otel.h"
 #include <aimee/translation/module_api.h>
 #include "lsp.h"

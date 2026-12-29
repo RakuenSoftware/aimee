@@ -118,6 +118,14 @@ def build_files_match(candidate_commit: str) -> bool:
         " -Imodules/agent_eval ", " ")
     # Flat src/kb_*.h headers moved into src/kb/headers; the LSP probe includes
     # nothing from it. Model that exact include flag while src/kb/headers exists.
+    # Role module headers (src/modules/kb/include, src/modules/server/include)
+    # added for Go role module stage contracts. The LSP probe includes nothing
+    # from either directory. Model those exact flags while both exist.
+    if (ROOT / "src/modules/kb/include").exists() and (ROOT / "src/modules/server/include").exists():
+        candidate[0] = candidate[0].replace(
+            "-Imodules/skills/include ",
+            "-Imodules/skills/include -Imodules/kb/include -Imodules/server/include ",
+        )
     if (ROOT / "src/kb/headers").exists():
         candidate[0] = candidate[0].replace("-Iheaders ", "-Iheaders -Ikb/headers ")
     # Oct 29: the aimee-gateway delivery binary and src/gateway were retired.

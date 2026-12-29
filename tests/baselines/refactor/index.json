@@ -1307,7 +1307,7 @@
         },
         {
           "path": "src/headers/module_stage_adapters.h",
-          "sha256": "a5080ec0468c63ae17f2ff42f3f0db3790b59bb750983c3c5eda94c09dc5d74d"
+          "sha256": "264714fb1aa4bf7dc5641d44d6586f2597ee606e80405f9988e652e881437429"
         },
         {
           "path": "src/headers/mono_time.h",
@@ -2170,6 +2170,10 @@
           "sha256": "5f6aa5a6523bc1840d118287c2c810cae470f81367b29f96ff31168c35ec3c44"
         },
         {
+          "path": "src/modules/tools/include/aimee/tools/lsp_api.h",
+          "sha256": "ffda3ddbccf5f4563d1f81aec1791daf50a6d1f81d272fa22f062af9a917336a"
+        },
+        {
           "path": "src/modules/tools/include/aimee/tools/module_api.h",
           "sha256": "a1107367a6bf92e4db92be9d006ce41ab81c19c9b540d2262618c5f38ad743c5"
         },
@@ -2198,6 +2202,10 @@
           "sha256": "cd3b1db3807f81060a3eebefcb7b42cfddcbe68c0821cfcb2085392ad4c8ea2c"
         },
         {
+          "path": "src/modules/translation/include/aimee/translation/module_api.h",
+          "sha256": "0ba22a4edf532b5ecf71d5b2c5a8c8586e35c2465317cb97f2768694e3afcd54"
+        },
+        {
           "path": "src/modules/workflows/include/aimee/workflows/module_api.h",
           "sha256": "7ac281504ed73bc26f61c1f7aa5313eec6c77e4abaa36de4aec77a665f183706"
         },
@@ -2220,7 +2228,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "088e1d06231c19822e6983b5758a5c479b45da010f03666838c3f08ea997e993",
+      "sha256": "95d438ff0a46688219b92c467505540c78a1b166b52b7cc9c1df4539dca176be",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

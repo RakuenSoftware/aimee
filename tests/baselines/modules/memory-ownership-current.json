@@ -783,7 +783,7 @@
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "sha256": "2b0f3b020d70a24d3c05004a25919f86a71a11a7ba8cdf25ea8b3c980ea88252",
+      "sha256": "cefbcedc876e604feca22ddab2d82fe5e35feaa879f8fa5b7d8341d3c706bbee",
       "source_revisions": [
         {
           "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",
@@ -1287,7 +1287,7 @@
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "disposition": "protocol-catalog",
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
-      "sha256": "8843055786f1b30a59ff46678dd83e66f0fddd766a7a812455e6394d24f89e16",
+      "sha256": "54f10b70a9de0d92123c5c866536b8a34ea2be51ac1a11f53211d657baa4ff9b",
       "source_revisions": [
         {
           "boundary_review": " 2026-10-20 PR #3052: Reviewed canonical Git advert projection and its exact real-catalog tests. Existing memory schemas, handlers, arguments, admission and Go policy remain unchanged; reversing only the reviewed Git helper/caller/tests reproduces the previously pinned source exactly. This is boundary analysis, not independent production-promotion approval.",
@@ -1565,7 +1565,7 @@
       ],
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "sha256": "55ea9075f849d3aacb2b23878376138adb10ac992fb6c3e4038426f433bcc86b",
+      "sha256": "d38e083734a34186c6238e645e1895c31337e2c74294fa2539976ee93ff16490",
       "source_revisions": [
         {
           "boundary_change": " Tools-only adapter registration is extracted with its production initialization order preserved. Tool classification consumes the existing full-name metadata wire; legacy wire serving remains intact. Memory stage registrations, scoped request forwarding and eligibility remain unchanged and Go-owned. This is boundary analysis, not independent reviewer approval.",
@@ -2496,7 +2496,7 @@
       "boundary_change": "Adds Git family identity and output-capacity regressions. Existing memory recall catalog assertions are unchanged. This records boundary analysis, not independent approval. Catalog signature scratch arrays are initialized for the pinned static analyzer; schema assertions retain their existing meaning.",
       "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
       "disposition": "host-fixture",
-      "sha256": "01005958feebdeb6f88ffdccf30e6cb74e0cb8a54db4302f02f6c98a1158f668",
+      "sha256": "118d42118ce620df4b7050bd77b291604cff9016565b65d8239c73f2562dbe47",
       "source_revisions": [
         {
           "boundary_change": "Adds Git family identity and output-capacity regressions. Existing memory recall catalog assertions are unchanged. This records boundary analysis, not independent approval. Catalog signature scratch arrays are initialized for the pinned static analyzer; schema assertions retain their existing meaning.",

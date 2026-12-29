@@ -9,6 +9,7 @@
  */
 #include "aimee.h"
 #include "lsp.h"
+#include "lsp_bridge.h"
 #include "cJSON.h"
 #include <errno.h>
 #include <unistd.h>

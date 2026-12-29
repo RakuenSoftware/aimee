@@ -204,7 +204,8 @@ static int exact_extensions(X509 *cert)
    ASN1_OBJECT *marker_oid = OBJ_txt2obj(management_oid, 1);
    int marker_index = marker_oid ? X509_get_ext_by_OBJ(cert, marker_oid, -1) : -1;
    const X509_EXTENSION *marker = marker_index >= 0 ? X509_get_ext(cert, marker_index) : NULL;
-   const ASN1_OCTET_STRING *data = marker ? X509_EXTENSION_get_data(marker) : NULL;
+   const ASN1_OCTET_STRING *data =
+       marker ? X509_EXTENSION_get_data((X509_EXTENSION *)marker) : NULL;
    ok = ok && marker && X509_EXTENSION_get_critical(marker) == 0 && data &&
         (size_t)ASN1_STRING_length(data) == sizeof(management_marker) - 1 &&
         !memcmp(ASN1_STRING_get0_data(data), management_marker, sizeof(management_marker) - 1) &&

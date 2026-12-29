@@ -615,8 +615,8 @@ static void test_osv_offline_cache_miss_allows(void)
    "call_tool {arguments,name} req:arguments,name\n"                                               \
    "clarify {answer,command,description,session_id} req:command\n"                                 \
    "dashboard_metrics {} req:\n"                                                                   \
-   "delegate {branch,cwd,handoff_json,persona,prompt,role,scope,tools,via} "                       \
-   "req:persona,prompt,role\n"                                                                     \
+   "delegate {branch,cwd,handoff_json,max_turns,persona,prompt,role,scope,tools,via,wait,"         \
+   "wait_timeout_ms} req:persona,prompt,role\n"                                                    \
    "delegate_status {job_id} req:job_id\n"                                                         \
    "describe_tool {name} req:name\n"                                                               \
    "diagnose {command,content,diagnosis_id,hypothesis_id,rank,source,stance,symptom} "             \
