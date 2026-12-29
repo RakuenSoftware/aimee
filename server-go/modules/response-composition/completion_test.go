@@ -189,3 +189,88 @@ func TestCompletionTestFailureStubVerifyPuntSiblingsAndDelegate(t *testing.T) {
 		t.Fatalf("judge handoff: got %+v", evJudge)
 	}
 }
+
+func TestCompletionPendingPRChecksAndPassiveWait(t *testing.T) {
+	// 1. Synchronous pr checks showing pending rows -> wait gate prevents going idle all night
+	pendingMsgs := []CompletionMessage{
+		{Role: "user", Blocks: []CompletionBlock{{Type: "text", Text: "Push PR #3405 and merge it when green"}}},
+		{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "p1", Name: "bash", Input: rawJSON(`{"command":"aimee git pr checks number=3405"}`)}}},
+		{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "p1", Text: "build\tpending\t0\thttps://example/1\nlint\tpass\t1m\thttps://example/2\n"}}},
+	}
+	evWait, ok := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "PR #3405 is open and CI checks are running.",
+		Messages:     pendingMsgs,
+	})
+	if !ok || !evWait.Armed || evWait.ReasonTag != "wait" {
+		t.Fatalf("pending PR checks: got %+v ok=%v, want ReasonTag=wait", evWait, ok)
+	}
+
+	// Follow-up policy guides active polling instead of idling.
+	polWait, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "policy",
+		Messages: append(append([]CompletionMessage(nil), pendingMsgs...),
+			CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "call_aimee_completion_wait_1", Name: "bash"}}},
+		),
+	})
+	if !strings.Contains(polWait.Policy, "aimee git pr checks") || !strings.Contains(polWait.Policy, "sit unattended") {
+		t.Fatalf("wait policy missing guidance: %q", polWait.Policy)
+	}
+
+	// 2. Real background watcher launched -> harness wakes agent, do not falsely nag.
+	bgMsgs := append(append([]CompletionMessage(nil), pendingMsgs...),
+		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{
+			Type:  "tool_use",
+			ID:    "bg1",
+			Name:  "shell",
+			Input: rawJSON(`{"command":"sleep 30 && aimee git pr checks number=3405","background":true}`),
+		}}},
+		CompletionMessage{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "bg1", Text: "started in background"}}},
+	)
+	evBG, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "Waiting for the background CI watcher to finish.",
+		Messages:     bgMsgs,
+	})
+	if evBG.ReasonTag == "wait" {
+		t.Fatalf("background watcher should not trigger wait gate, got %+v", evBG)
+	}
+
+	// 3. Subsequent checks all pass / PR merged -> clears pending state.
+	mergedMsgs := append(append([]CompletionMessage(nil), pendingMsgs...),
+		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "p2", Name: "bash", Input: rawJSON(`{"command":"aimee git pr checks number=3405"}`)}}},
+		CompletionMessage{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "p2", Text: "build\tpass\t3m\thttps://example/1\nlint\tpass\t1m\thttps://example/2\n"}}},
+		CompletionMessage{Role: "assistant", Blocks: []CompletionBlock{{Type: "tool_use", ID: "m1", Name: "bash", Input: rawJSON(`{"command":"aimee git pr merge number=3405 merge_method=squash"}`)}}},
+		CompletionMessage{Role: "tool", Blocks: []CompletionBlock{{Type: "tool_result", ID: "m1", Text: `{"merged":true}`}}},
+	)
+	evMerged, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "PR #3405 passed all checks and is squash-merged.",
+		Messages:     mergedMsgs,
+	})
+	if evMerged.ReasonTag != "" {
+		t.Fatalf("merged PR should not trigger wait gate, got %+v", evMerged)
+	}
+
+	// 4. Passive-wait prose even without an explicit pr checks call -> wait gate.
+	evProse, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "Opened PR #3407. Waiting for CI to finish before merging.",
+		Messages: []CompletionMessage{
+			{Role: "user", Blocks: []CompletionBlock{{Type: "text", Text: "Open a PR and merge it once CI passes."}}},
+		},
+	})
+	if evProse.ReasonTag != "wait" {
+		t.Fatalf("passive wait prose: got %+v, want ReasonTag=wait", evProse)
+	}
+
+	// 5. Explicit human blocker still escapes cleanly.
+	evBlocked, _ := EvaluateCompletion(CompletionRequest{
+		Version: 1, Op: "evaluate", MaxContinuations: 5,
+		ResponseText: "Waiting for PR #3407 review: I am blocked by missing merge permissions and requires human approval.",
+		Messages:     pendingMsgs,
+	})
+	if evBlocked.ReasonTag != "" {
+		t.Fatalf("blocker should escape wait gate, got %+v", evBlocked)
+	}
+}

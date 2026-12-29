@@ -34,8 +34,8 @@ It evaluates canonical gateway IR transcripts (`armed`, `evaluate`, and `policy`
 operations) for universal completion-quality enforcement across OpenAI Chat,
 OpenAI Responses, and Anthropic Messages, covering deferred sibling defects,
 open todo items, failing build/test commands, failed cheap-delegate or blocking
-review results, leftover TODO/placeholder stubs, unverified edits, and premature
-punts. `src/modules/governance/gw_stage_completion.c` retains only the thin
+review results, leftover TODO/placeholder stubs, unverified edits, idle waits on
+pending PR/CI/delegate tasks, and premature punts. `src/modules/governance/gw_stage_completion.c` retains only the thin
 fail-open C IR framing and shell-tool adapter. Broader response finalization
 outside these stages remains a tracked relocation boundary.
 

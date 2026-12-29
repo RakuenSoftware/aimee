@@ -78,6 +78,8 @@ func TestClassifyLivenessUnexecutedPlanAndPrematureStop(t *testing.T) {
 		"I'll check the build output.\n```\nmake test\n```\n",
 		"I cleaned up 3 files. Let me know if you'd like me to continue.",
 		"I refactored part of auth.c. Would you like me to continue with the rest?",
+		"Opened PR #42. Waiting for CI to finish before merging.",
+		"Checks are still pending; I'll report back once they pass.",
 	}
 	for _, input := range premature {
 		if v := ClassifyLiveness(input); !v.PrematureStop {
