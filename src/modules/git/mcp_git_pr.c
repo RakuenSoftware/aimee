@@ -782,6 +782,8 @@ static cJSON *handle_git_pr_watch(const char *action, cJSON *args)
    cJSON_AddStringToObject(req, "op", op);
 
    cJSON *jwid = cJSON_GetObjectItemCaseSensitive(args, "watch_id");
+   if (!jwid)
+      jwid = cJSON_GetObjectItemCaseSensitive(args, "job_id");
    if (cJSON_IsString(jwid) && jwid->valuestring[0])
       cJSON_AddStringToObject(req, "watch_id", jwid->valuestring);
 
@@ -846,6 +848,12 @@ static cJSON *handle_git_pr_watch(const char *action, cJSON *args)
       cJSON *jwms = cJSON_GetObjectItemCaseSensitive(args, "wait_ms");
       if (cJSON_IsNumber(jwms) && jwms->valueint > 0)
          cJSON_AddNumberToObject(req, "wait_ms", jwms->valueint);
+      else
+      {
+         cJSON *jcnt = cJSON_GetObjectItemCaseSensitive(args, "count");
+         if (cJSON_IsNumber(jcnt) && jcnt->valueint > 0)
+            cJSON_AddNumberToObject(req, "wait_ms", jcnt->valueint * 1000);
+      }
    }
 
    cJSON *reply = aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH, req,
