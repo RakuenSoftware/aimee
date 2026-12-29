@@ -142,7 +142,17 @@ func (r *NativeRunner) gateCI(ctx context.Context, req StepRequest) (StepResult,
 	if err != nil {
 		return StepResult{}, err
 	}
-	state, err := r.forge.CI(ctx, workdir, prRef)
+	var (
+		state  CIState
+		detail string
+	)
+	if detailed, ok := r.forge.(interface {
+		CIDetail(context.Context, string, string) (CIState, string, error)
+	}); ok {
+		state, detail, err = detailed.CIDetail(ctx, workdir, prRef)
+	} else {
+		state, err = r.forge.CI(ctx, workdir, prRef)
+	}
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -150,7 +160,11 @@ func (r *NativeRunner) gateCI(ctx context.Context, req StepRequest) (StepResult,
 	case CIPassed:
 		return StepResult{Status: StepAdvanced, ArtifactType: "verdict", Artifact: "ci_passed"}, nil
 	case CIFailed:
-		return StepResult{Status: StepChanges, Detail: "CI failed"}, nil
+		msg := "CI failed"
+		if detail != "" {
+			msg = "CI failed: " + detail
+		}
+		return StepResult{Status: StepChanges, Detail: msg}, nil
 	default:
 		return StepResult{Status: StepPending, PauseReason: "ci_pending"}, nil
 	}

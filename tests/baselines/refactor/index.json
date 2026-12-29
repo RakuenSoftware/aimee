@@ -15,7 +15,7 @@
         },
         {
           "path": "src/server/server_main.c",
-          "sha256": "805da9e280156632b53b19375f80c89a29d5d8679751b73cbe15400cd354413f"
+          "sha256": "f62069acbf7266cdfc38d94ec4f88fd9db67efa50bc7055ca0e0a9fa4d1797d3"
         }
       ]
     },
@@ -23,7 +23,7 @@
       "files": [
         {
           "path": "docs/gen/configuration.md",
-          "sha256": "5de570552a2e3781aa337531f0a713a73ed97c35d4503fef3a74465f58146e47"
+          "sha256": "70f56d6c0b706a87add7793ff4160f6379ac95d53d70ac16a29753bdb3c29b1c"
         }
       ]
     },
@@ -307,7 +307,7 @@
       "files": [
         {
           "path": "Dockerfile",
-          "sha256": "5056db9e069165461aeee7f392f1683063384139f2448a6cb4b457940f2033a6"
+          "sha256": "c43a2c787f6ede11316c12832d2a296b1cad0dcdbc1fd7e22155739c33d5ae86"
         },
         {
           "path": "Dockerfile.authority-bootstrap",
@@ -331,7 +331,7 @@
         },
         {
           "path": "Dockerfile.server",
-          "sha256": "5056db9e069165461aeee7f392f1683063384139f2448a6cb4b457940f2033a6"
+          "sha256": "c43a2c787f6ede11316c12832d2a296b1cad0dcdbc1fd7e22155739c33d5ae86"
         },
         {
           "path": "Dockerfile.status-authority",
@@ -359,11 +359,11 @@
         },
         {
           "path": "install.sh",
-          "sha256": "1dba6bff89ed9a9a3d9f2f3fe5b468854f3b6da9690f936a40c00b8b1012ac19"
+          "sha256": "fd3a8df4d2f602cfced4349a9ca28736da3c864cb9b1e0c8c065f6a3b9a9e064"
         },
         {
           "path": "src/Makefile#install",
-          "sha256": "236803caa01eaa3f0a62df5e866a18a2f4b0d004bef65b56b81fde8dd84b853d"
+          "sha256": "52f9003552507749a5891a5c7e09d5937fd002da27da048459f656a762976adf"
         }
       ]
     },
@@ -455,7 +455,7 @@
         },
         {
           "path": "src/headers/aimee_client.h",
-          "sha256": "85fb06d9ff3030ca0f073db216c4402a50162b90f705fc9d01fe9b8617efcc3c"
+          "sha256": "3a8adb1ef5d9035e64651a88015a3383cd76187873ccdcc8a4fb62f2f1be6e8b"
         },
         {
           "path": "src/headers/aimee_errors.h",
@@ -486,10 +486,6 @@
           "sha256": "84d9d1aa6ee3a32ce2858d540840e1875621a0a861aab6bb2c5c55c530418a9b"
         },
         {
-          "path": "src/headers/aimee_tls.h",
-          "sha256": "ecc6a0f5d4aef7872d02b74da34dc3d68bc7486281ed5218d5854017cee43722"
-        },
-        {
           "path": "src/headers/aimee_version.h",
           "sha256": "cc74346f498ddf98569ccace0e9505bc31eb94225f2e5ba01624c242d4579495"
         },
@@ -508,6 +504,10 @@
         {
           "path": "src/headers/approach_store.h",
           "sha256": "40a18a5e5235cf04373c6c482b060cd137ad5edf131d191223811044dca19482"
+        },
+        {
+          "path": "src/headers/array_grow.h",
+          "sha256": "092d92c57a11fb9189bcd1d59a482b0c9ee0e0c532232dc3bb74873762bc8d2b"
         },
         {
           "path": "src/headers/artifact_trust.h",
@@ -651,7 +651,7 @@
         },
         {
           "path": "src/headers/cli_v1_routes_internal.h",
-          "sha256": "c09946d573e70874afd41c938459f8e7f418ec07e2e562345e6c50a9eb27d3d5"
+          "sha256": "2addfbddd66f1c0733194e2f915029462d517ef3d8cd5a3b1fae6b7054361f50"
         },
         {
           "path": "src/headers/client_config.h",
@@ -719,7 +719,7 @@
         },
         {
           "path": "src/headers/code_match.h",
-          "sha256": "f52a5b4519cb82bfe06a48b2b5c3a67c23ee11d83fcd5403fecd42e644598125"
+          "sha256": "62755bc0bd0daf5dc5354aaeece0376e43ba61278a9d4fddfd91ec210b459413"
         },
         {
           "path": "src/headers/code_outline.h",
@@ -887,7 +887,7 @@
         },
         {
           "path": "src/headers/gw_stage_completion.h",
-          "sha256": "de277101bcd897525f802dd300f133178a2cccc6217c717a31d3fb4f60e4fa00"
+          "sha256": "7ecc1f153b85bbed6ce3221ae10d3f6ea9b249e0f882dbd0f8b7171c7704b88f"
         },
         {
           "path": "src/headers/hardware_probe.h",
@@ -1243,7 +1243,7 @@
         },
         {
           "path": "src/headers/liveness.h",
-          "sha256": "633f63f35e18cebfe14bebfb4a82ea90b985afcc69eb161e0d8d6c7903d809a6"
+          "sha256": "b458a2ac16cd1e1b05ebf442fdbe26b7fce796975ead620e214c96ba944a1ac2"
         },
         {
           "path": "src/headers/log.h",
@@ -1307,7 +1307,7 @@
         },
         {
           "path": "src/headers/module_stage_adapters.h",
-          "sha256": "264714fb1aa4bf7dc5641d44d6586f2597ee606e80405f9988e652e881437429"
+          "sha256": "a5080ec0468c63ae17f2ff42f3f0db3790b59bb750983c3c5eda94c09dc5d74d"
         },
         {
           "path": "src/headers/mono_time.h",
@@ -1343,7 +1343,7 @@
         },
         {
           "path": "src/headers/otel.h",
-          "sha256": "fa4107959efcff90814c8284599084a450b3df5087630a3b56e49a048233e8f1"
+          "sha256": "24815abbee66320865c5b41e4c991af8f1f786fa7525eba382fa5cb3df8b37f8"
         },
         {
           "path": "src/headers/owned_feature.h",
@@ -1379,7 +1379,7 @@
         },
         {
           "path": "src/headers/platform_path.h",
-          "sha256": "ad3eaadc0f8a43bd443b78131d1c19a83875f4cef21d30ddd068b746aefba9cf"
+          "sha256": "60002cece6f93f5bd77924d3978464c770197f2b52f20cc60e38c319b7609916"
         },
         {
           "path": "src/headers/platform_process.h",
@@ -1432,10 +1432,6 @@
         {
           "path": "src/headers/proxy_bootstrap.h",
           "sha256": "53911de846f6fb9ccac9a28f2d39e16da40ee14828b0745e50fd32e830dead22"
-        },
-        {
-          "path": "src/headers/reasoning_cap.h",
-          "sha256": "29631c131361c40b45684658c2a3ba9e0b2e35e4e8f0eb1d07e4cd7540eb03cd"
         },
         {
           "path": "src/headers/rel_types.h",
@@ -1494,6 +1490,10 @@
           "sha256": "97a87dffbdd68ad5c984ef3b1538c5e98bdd610cda1f7706bdf3970b6d8c03ae"
         },
         {
+          "path": "src/headers/secure_zero.h",
+          "sha256": "42b13f231f0adad24c42bebd05d673891d389935656de26cd240099c2ab56f3e"
+        },
+        {
           "path": "src/headers/server.h",
           "sha256": "60f37d5405b479ea8d4c198bf1ceaf9023db307d971d6421501c465bf071269b"
         },
@@ -1503,7 +1503,7 @@
         },
         {
           "path": "src/headers/server_compute_impl.h",
-          "sha256": "51dbd94e3833fac67976764032faecf63cd791347fd924c30ec11b3f2da5bd63"
+          "sha256": "170ccac09fc83f00420434a1f612d2405b6fb986850d5c7f40b9037fde435c2c"
         },
         {
           "path": "src/headers/server_compute_internal.h",
@@ -1963,7 +1963,7 @@
         },
         {
           "path": "src/modules/delegates/include/aimee/delegates/delegate_launch_args.h",
-          "sha256": "3946d1692d2668af69d3790d1339edd9957b62ee9eed275d8bcd65af1333b32b"
+          "sha256": "b4b0e225060701a05410a9ff73be4fdb416764a65873749cc01f17be64a1c3c7"
         },
         {
           "path": "src/modules/delegates/include/aimee/delegates/delegate_patch_coordinator.h",
@@ -1999,7 +1999,7 @@
         },
         {
           "path": "src/modules/delegates/include/aimee/delegates/module_api.h",
-          "sha256": "0975b31c7fab09cd3f9bcf8a4533c202aa7d1048d123e7363f41f0d568cbd245"
+          "sha256": "af91bcfcd9266df1ebf37be8c3d9ce6f9cce5df90eef3b4fde19d0001ef951f1"
         },
         {
           "path": "src/modules/egress/include/aimee/egress/module_api.h",
@@ -2023,7 +2023,7 @@
         },
         {
           "path": "src/modules/git/include/aimee/git/module_api.h",
-          "sha256": "4d6a0ae542328f07c15e47e3d17759a04a55066f0fc186014bbf2af82c7cfb78"
+          "sha256": "5055c5320a3cd4cb04ab27d91d873a8795e859039cce7094998c09fd9ef6c059"
         },
         {
           "path": "src/modules/governance/include/aimee/governance/module_api.h",
@@ -2063,7 +2063,7 @@
         },
         {
           "path": "src/modules/kb/include/aimee/kb/module_api.h",
-          "sha256": "772f08367e3b1f0f6a829e7d4b4163e2cc72273d5a870250504b079526da038e"
+          "sha256": "12ce9069f03548f47dbb4f8efd952906c5080b6f3350082cc4e473cb0ff089ea"
         },
         {
           "path": "src/modules/learning/include/aimee/learning/approach_memory.h",
@@ -2131,11 +2131,11 @@
         },
         {
           "path": "src/modules/response-composition/include/aimee/response-composition/module_api.h",
-          "sha256": "5743e18c7775817814e44730badc5649fc49c60e44e3731e9dd16df2fda1c62f"
+          "sha256": "045fa3888fdbc2e4b733238c3455836a3f49bb78b555025bb5fbc5ce45cf51be"
         },
         {
           "path": "src/modules/roundtable/include/aimee/roundtable/module_api.h",
-          "sha256": "f1760e7f6e0e1b7955220bc630ec148bdd5ce3f0beb4640275159b1080be37e1"
+          "sha256": "dcbdf132932eec185feffc626706859c1445e7e17a3e669f719bcd2914366c6a"
         },
         {
           "path": "src/modules/roundtable/include/aimee/roundtable/review_panel.h",
@@ -2155,7 +2155,7 @@
         },
         {
           "path": "src/modules/server/include/aimee/server/module_api.h",
-          "sha256": "3b780c6568d86e0ec6b02e70945c5679ff119080463759c55864b25d64a49108"
+          "sha256": "453aa33835a15be823c57bcd6bcf64eb45ccd1d86f5d735de747683a4c59be15"
         },
         {
           "path": "src/modules/skills/include/aimee/skills/module_api.h",
@@ -2220,7 +2220,7 @@
       ]
     },
     "public-symbols": {
-      "sha256": "1d360482450278d0e9fc9a6a3724ef6ebdb65cc920c28a7b0b6dcbb134652958",
+      "sha256": "088e1d06231c19822e6983b5758a5c479b45da010f03666838c3f08ea997e993",
       "source": "complete normalized contents of public-headers"
     },
     "routes": {

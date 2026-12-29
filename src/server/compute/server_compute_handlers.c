@@ -438,6 +438,31 @@ int handle_delegate(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
                                     cJSON_IsString(work_item) ? work_item->valuestring : "", job_id,
                                     participant);
    }
+   cJSON *jwait = cJSON_GetObjectItemCaseSensitive(req, "wait");
+   if (cJSON_IsTrue(jwait))
+   {
+      cJSON *jwait_ms = cJSON_GetObjectItemCaseSensitive(req, "wait_timeout_ms");
+      int wait_ms = (cJSON_IsNumber(jwait_ms) && jwait_ms->valueint > 0) ? jwait_ms->valueint : 0;
+      db1_agent_job_t finished;
+      if (compute_wait_for_background_job(job_id, wait_ms, &finished) == 0)
+      {
+         cJSON_AddStringToObject(resp, "job_status", finished.status);
+         cJSON_AddBoolToObject(resp, "waited", 1);
+         if (finished.agent_name[0])
+            cJSON_AddStringToObject(resp, "agent", finished.agent_name);
+         if (finished.result && finished.result[0])
+            cJSON_AddStringToObject(resp, "response", finished.result);
+         if (finished.cost_known)
+            cJSON_AddNumberToObject(resp, "cost_usd", finished.cost_usd);
+         cJSON_AddNumberToObject(resp, "turns", finished.cursor_turn);
+         db1_agent_job_free(&finished);
+         return server_send_ok(conn, resp);
+      }
+      cJSON_AddBoolToObject(resp, "waited", 1);
+      cJSON_AddBoolToObject(resp, "timed_out", 1);
+      cJSON_AddStringToObject(resp, "job_status", "running");
+      return server_send_ok(conn, resp);
+   }
    cJSON_AddStringToObject(resp, "job_status", "pending");
    return server_send_ok(conn, resp);
 }

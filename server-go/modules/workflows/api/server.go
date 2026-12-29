@@ -32,6 +32,7 @@ type Server struct {
 	triggerMu       sync.Mutex
 	triggerErrorsMu sync.Mutex
 	triggerErrors   map[string]string
+	ciWebhookSecret string
 }
 
 func New(db *workflowstore.Store, artifacts *wfe.ArtifactStore, workflowDir ...string) (*Server, error) {
@@ -73,6 +74,7 @@ func New(db *workflowstore.Store, artifacts *wfe.ArtifactStore, workflowDir ...s
 	s.mux.HandleFunc("POST /v1/config/set", s.configSet)
 	s.mux.HandleFunc("POST /v1/trigger/fire", s.triggerFire)
 	s.mux.HandleFunc("POST /v1/dev/submit", s.devSubmit)
+	s.mux.HandleFunc("POST /v1/dev/ci-event", s.devCIEvent)
 	return s, nil
 }
 

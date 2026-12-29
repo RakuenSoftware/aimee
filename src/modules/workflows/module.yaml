@@ -42,6 +42,7 @@
     "src/modules/workflows/wfe_validate.c"
   ],
   "go_sources": [
+    "server-go/modules/workflows/api/ci_event.go",
     "server-go/modules/workflows/api/config.go",
     "server-go/modules/workflows/api/lifecycle.go",
     "server-go/modules/workflows/api/server.go",
@@ -59,8 +60,8 @@
     "server-go/modules/workflows/engine/native_runner.go",
     "server-go/modules/workflows/engine/native_runner_delegate.go",
     "server-go/modules/workflows/engine/native_runner_git.go",
-    "server-go/modules/workflows/engine/native_runner_pr.go",
     "server-go/modules/workflows/engine/native_runner_mutate.go",
+    "server-go/modules/workflows/engine/native_runner_pr.go",
     "server-go/modules/workflows/engine/native_runner_roundtable.go",
     "server-go/modules/workflows/engine/native_runner_validate.go",
     "server-go/modules/workflows/engine/panel_delegates.go",
@@ -85,6 +86,7 @@
     "server-go/modules/workflows/workflowstore/workflowstoretest/fixture.go"
   ],
   "go_tests": [
+    "server-go/modules/workflows/api/ci_event_test.go",
     "server-go/modules/workflows/api/config_unavailable_test.go",
     "server-go/modules/workflows/api/server_test.go",
     "server-go/modules/workflows/api/trigger_envelope_test.go",
@@ -103,6 +105,7 @@
     "server-go/modules/workflows/engine/native_runner_test.go",
     "server-go/modules/workflows/engine/packet_dependencies_test.go",
     "server-go/modules/workflows/engine/panel_delegates_test.go",
+    "server-go/modules/workflows/engine/pr_stall_test.go",
     "server-go/modules/workflows/engine/pull_request_handoff_test.go",
     "server-go/modules/workflows/engine/regression_selection_test.go",
     "server-go/modules/workflows/engine/roundtable_bus_test.go",

@@ -1334,6 +1334,8 @@ static const struct
     {6678u, "delegates.delegate-group-plan"},
     {6679u, "delegates.native-host-execute"},
     {6680u, "delegates.delegate-liveness"},
+    {6681u, "delegates.delegate-exit-classify"},
+    {6915u, "tools.tool-lsp-bridge"},
     {6913u, "tools.tool-dispatch"},
     {7170u, "workspace.workspace-runner"},
     {7425u, "git.git-operation"},

@@ -21,6 +21,10 @@ const HostExecutePrincipal uint32 = 76
 // NewProcessHandler attaches a request-only identity distinct from the serving
 // delegates principal. Both multicall and standalone exports use this path.
 func NewProcessHandler(ctx context.Context, socket string) (ring.ModuleHandler, error) {
+	return NewProcessHandlerWithHTTP(ctx, socket, nil)
+}
+
+func NewProcessHandlerWithHTTP(ctx context.Context, socket string, httpTransport HTTPTransport) (ring.ModuleHandler, error) {
 	if ctx == nil || socket == "" {
 		return nil, errors.New("native host execution requires the owned module bus")
 	}
@@ -32,6 +36,9 @@ func NewProcessHandler(ctx context.Context, socket string) (ring.ModuleHandler, 
 	if err != nil {
 		cleanup()
 		return nil, err
+	}
+	if httpTransport != nil {
+		executor.SetHTTPTransport(httpTransport)
 	}
 	go func() { <-ctx.Done(); cleanup() }()
 	return NewHandler(executor), nil

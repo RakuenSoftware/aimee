@@ -38,6 +38,7 @@ const (
 	PolicyRevision            = "module-egress-v1"
 
 	ProvidersClientRef  uint32 = 74
+	DelegatesClientRef  uint32 = 78
 	MemoryClientRef     uint32 = 70
 	GitClientRef        uint32 = 71
 	RoundtableClientRef uint32 = 72
@@ -235,7 +236,7 @@ func (p policy) resolveTarget(invocation ring.ModuleInvocation, request Request,
 func callerPurposeAllowed(ref uint32, request Request, target *url.URL) bool {
 	host := strings.ToLower(target.Hostname())
 	switch ref {
-	case ProvidersClientRef:
+	case ProvidersClientRef, DelegatesClientRef:
 		return request.Purpose == "provider" && (request.Method == "GET" || request.Method == "POST")
 	case MemoryClientRef:
 		return (request.Purpose == "embedding" && request.Method == "POST" &&

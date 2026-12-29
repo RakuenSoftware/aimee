@@ -27,10 +27,10 @@ const (
 	credentialMaxLifetime      = 60 * time.Second
 	mergeCredentialMaxLifetime = 180 * time.Second
 	credentialKeyIDBytes       = 16
-	credentialPublicBytes  = 32
-	credentialNonceBytes   = 12
-	credentialTagBytes     = 16
-	credentialMaxPlaintext = 4096
+	credentialPublicBytes      = 32
+	credentialNonceBytes       = 12
+	credentialTagBytes         = 16
+	credentialMaxPlaintext     = 4096
 )
 
 var (
@@ -89,7 +89,7 @@ func (b *credentialBroker) publicReply() ([]byte, ring.ModuleStatus) {
 
 func credentialAAD(envelope CredentialEnvelope) ([]byte, error) {
 	forge := envelope.Handle == credentialHandleForge && envelope.Host == credentialHostForge && envelope.PrincipalRef == GitClientRef && forgeOperation(envelope.Operation) && forgeResource(envelope.Resource)
-	provider := envelope.Handle == "provider" && envelope.PrincipalRef == ProvidersClientRef && envelope.Host != "" && envelope.Resource != "" && len(envelope.Resource) < 64 && (envelope.Operation == "bearer" || envelope.Operation == "x-api-key")
+	provider := envelope.Handle == "provider" && (envelope.PrincipalRef == ProvidersClientRef || envelope.PrincipalRef == DelegatesClientRef) && envelope.Host != "" && envelope.Resource != "" && len(envelope.Resource) < 64 && (envelope.Operation == "bearer" || envelope.Operation == "x-api-key")
 	if envelope.Version != credentialVersion || (!forge && !provider) || envelope.ExpiresAt <= 0 {
 		return nil, errors.New("invalid credential scope")
 	}
@@ -216,6 +216,10 @@ func validForgeName(name string) bool {
 // destination origin, account and authentication scheme. Only ciphertext crosses
 // the module transport to the network owner.
 func (a *BusAuthorizer) SealProviderCredential(ctx context.Context, trace uint64, target, account, auth string, secret []byte) (*CredentialEnvelope, error) {
+	return a.SealProviderCredentialForPrincipal(ctx, trace, ProvidersClientRef, target, account, auth, secret)
+}
+
+func (a *BusAuthorizer) SealProviderCredentialForPrincipal(ctx context.Context, trace uint64, principalRef uint32, target, account, auth string, secret []byte) (*CredentialEnvelope, error) {
 	raw, err := a.caller.Call(ctx, EventCredentialKey, StageCredentialKey, trace, 5*time.Second, nil)
 	if err != nil {
 		return nil, err
@@ -268,7 +272,7 @@ func (a *BusAuthorizer) SealProviderCredential(ctx context.Context, trace uint64
 	if err != nil {
 		return nil, err
 	}
-	envelope := CredentialEnvelope{Version: credentialVersion, KeyID: key.KeyID, ExpiresAt: time.Now().Add(30 * time.Second).Unix(), Handle: "provider", Host: destination.Scheme + "://" + destination.Host, Operation: auth, Resource: account, PrincipalRef: ProvidersClientRef}
+	envelope := CredentialEnvelope{Version: credentialVersion, KeyID: key.KeyID, ExpiresAt: time.Now().Add(30 * time.Second).Unix(), Handle: "provider", Host: destination.Scheme + "://" + destination.Host, Operation: auth, Resource: account, PrincipalRef: principalRef}
 	aad, err := credentialAAD(envelope)
 	if err != nil {
 		return nil, err

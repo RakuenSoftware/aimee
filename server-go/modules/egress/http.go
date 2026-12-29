@@ -182,7 +182,7 @@ func (p policy) handleHTTP(invocation ring.ModuleInvocation, body []byte) ([]byt
 			return encoded, ring.ModuleStatusOK
 		}
 	} else if request.Purpose == "provider" {
-		if invocation.PrincipalRef != ProvidersClientRef {
+		if invocation.PrincipalRef != ProvidersClientRef && invocation.PrincipalRef != DelegatesClientRef {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		if request.CredentialPresent {

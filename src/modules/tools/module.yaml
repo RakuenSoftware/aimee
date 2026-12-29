@@ -27,18 +27,22 @@
     "src/modules/tools/tool_schema_sanitizer.c"
   ],
   "go_sources": [
-    "server-go/modules/tools/tools.go",
-    "server-go/modules/tools/action_resource.go",
     "server-go/modules/tools/action_contract.go",
+    "server-go/modules/tools/action_resource.go",
     "server-go/modules/tools/action_verify.go",
-    "server-go/modules/tools/catalog.go"
+    "server-go/modules/tools/catalog.go",
+    "server-go/modules/tools/lsp.go",
+    "server-go/modules/tools/lsp_stage.go",
+    "server-go/modules/tools/tools.go"
   ],
   "go_tests": [
-    "server-go/modules/tools/tools_test.go",
-    "server-go/modules/tools/action_resource_test.go"
+    "server-go/modules/tools/action_resource_test.go",
+    "server-go/modules/tools/lsp_test.go",
+    "server-go/modules/tools/tools_test.go"
   ],
   "public_headers": [
     "src/modules/tools/include/aimee/tools/agent_tools.h",
+    "src/modules/tools/include/aimee/tools/lsp_api.h",
     "src/modules/tools/include/aimee/tools/module_api.h"
   ],
   "private_headers": [

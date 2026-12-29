@@ -134,6 +134,8 @@ finish:
    aimee_response_free(&ir);
 }
 
+void compute_signal_background_job_done(void);
+
 void compute_ctx_update_background_job(compute_ctx_t *cctx, cJSON *resp)
 {
    if (!cctx || cctx->background_job_id <= 0 || !resp)
@@ -163,6 +165,7 @@ void compute_ctx_update_background_job(compute_ctx_t *cctx, cJSON *resp)
       aimee_log(LOG_ERROR, "delegate", "background job %d terminal status/cost write failed",
                 cctx->background_job_id);
    free(outcome.display);
+   compute_signal_background_job_done();
 }
 
 void compute_ctx_update_coord_task(compute_ctx_t *cctx, cJSON *resp)
@@ -194,4 +197,71 @@ void compute_ctx_update_coord_task(compute_ctx_t *cctx, cJSON *resp)
       free(outcome.display);
    }
    server_coord_dispatcher_notify();
+}
+
+static pthread_mutex_t g_job_done_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_job_done_cv = PTHREAD_COND_INITIALIZER;
+static uint64_t g_job_done_gen = 0;
+
+void compute_signal_background_job_done(void)
+{
+   pthread_mutex_lock(&g_job_done_mu);
+   g_job_done_gen++;
+   pthread_cond_broadcast(&g_job_done_cv);
+   pthread_mutex_unlock(&g_job_done_mu);
+}
+
+static int bg_job_status_terminal(const char *status)
+{
+   if (!status || !status[0])
+      return 0;
+   return strcmp(status, "done") == 0 || strcmp(status, "failed") == 0 ||
+          strcmp(status, "partial") == 0 || strcmp(status, "cancelled") == 0;
+}
+
+int compute_wait_for_background_job(int job_id, int timeout_ms, db1_agent_job_t *out)
+{
+   if (job_id <= 0 || !out)
+      return -1;
+   if (timeout_ms <= 0)
+      timeout_ms = 300000;
+   if (timeout_ms > 1800000)
+      timeout_ms = 1800000;
+   struct timespec deadline;
+   clock_gettime(CLOCK_REALTIME, &deadline);
+   deadline.tv_sec += timeout_ms / 1000;
+   deadline.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+   if (deadline.tv_nsec >= 1000000000L)
+   {
+      deadline.tv_sec++;
+      deadline.tv_nsec -= 1000000000L;
+   }
+   for (;;)
+   {
+      pthread_mutex_lock(&g_job_done_mu);
+      uint64_t gen = g_job_done_gen;
+      pthread_mutex_unlock(&g_job_done_mu);
+
+      memset(out, 0, sizeof(*out));
+      if (db1_agent_job_get(job_id, out) != 0)
+         return -1;
+      if (bg_job_status_terminal(out->status))
+         return 0;
+      db1_agent_job_free(out);
+
+      struct timespec now;
+      clock_gettime(CLOCK_REALTIME, &now);
+      if (now.tv_sec > deadline.tv_sec ||
+          (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+         return 1;
+      struct timespec wake = now;
+      wake.tv_sec += 1;
+      if (wake.tv_sec > deadline.tv_sec ||
+          (wake.tv_sec == deadline.tv_sec && wake.tv_nsec > deadline.tv_nsec))
+         wake = deadline;
+      pthread_mutex_lock(&g_job_done_mu);
+      if (gen == g_job_done_gen)
+         (void)pthread_cond_timedwait(&g_job_done_cv, &g_job_done_mu, &wake);
+      pthread_mutex_unlock(&g_job_done_mu);
+   }
 }

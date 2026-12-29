@@ -150,7 +150,7 @@ int kb_management_cert_key_intent_verify(const uint8_t *key_der, size_t key_len,
 
 static int exact_cn(X509 *cert)
 {
-   X509_NAME *name = X509_get_subject_name(cert);
+   const X509_NAME *name = X509_get_subject_name(cert);
    int count = X509_NAME_entry_count(name), cn_count = 0;
    for (int i = 0; i < count; ++i)
       if (OBJ_obj2nid(X509_NAME_ENTRY_get_object(X509_NAME_get_entry(name, i))) == NID_commonName)
@@ -163,7 +163,7 @@ static int exact_cn(X509 *cert)
 
 static int exact_csr_cn(X509_REQ *csr)
 {
-   X509_NAME *name = X509_REQ_get_subject_name(csr);
+   const X509_NAME *name = X509_REQ_get_subject_name(csr);
    int count = X509_NAME_entry_count(name), cn_count = 0;
    for (int i = 0; i < count; ++i)
       if (OBJ_obj2nid(X509_NAME_ENTRY_get_object(X509_NAME_get_entry(name, i))) == NID_commonName)
@@ -184,8 +184,8 @@ static int exact_extensions(X509 *cert)
    int eku_index = X509_get_ext_by_NID(cert, NID_ext_key_usage, -1);
    int ski_index = X509_get_ext_by_NID(cert, NID_subject_key_identifier, -1);
    int aki_index = X509_get_ext_by_NID(cert, NID_authority_key_identifier, -1);
-   X509_EXTENSION *bc_ext = bc_index >= 0 ? X509_get_ext(cert, bc_index) : NULL;
-   X509_EXTENSION *ku_ext = ku_index >= 0 ? X509_get_ext(cert, ku_index) : NULL;
+   const X509_EXTENSION *bc_ext = bc_index >= 0 ? X509_get_ext(cert, bc_index) : NULL;
+   const X509_EXTENSION *ku_ext = ku_index >= 0 ? X509_get_ext(cert, ku_index) : NULL;
    int ok = X509_get_ext_count(cert) == 6 && bc && !bc->ca && !bc->pathlen && bc_ext &&
             X509_EXTENSION_get_critical(bc_ext) == 1 && ku && ku_ext &&
             X509_EXTENSION_get_critical(ku_ext) == 1 && ASN1_BIT_STRING_get_bit(ku, 0) == 1;
@@ -203,8 +203,8 @@ static int exact_extensions(X509 *cert)
 
    ASN1_OBJECT *marker_oid = OBJ_txt2obj(management_oid, 1);
    int marker_index = marker_oid ? X509_get_ext_by_OBJ(cert, marker_oid, -1) : -1;
-   X509_EXTENSION *marker = marker_index >= 0 ? X509_get_ext(cert, marker_index) : NULL;
-   ASN1_OCTET_STRING *data = marker ? X509_EXTENSION_get_data(marker) : NULL;
+   const X509_EXTENSION *marker = marker_index >= 0 ? X509_get_ext(cert, marker_index) : NULL;
+   const ASN1_OCTET_STRING *data = marker ? X509_EXTENSION_get_data(marker) : NULL;
    ok = ok && marker && X509_EXTENSION_get_critical(marker) == 0 && data &&
         (size_t)ASN1_STRING_length(data) == sizeof(management_marker) - 1 &&
         !memcmp(ASN1_STRING_get0_data(data), management_marker, sizeof(management_marker) - 1) &&
@@ -216,7 +216,7 @@ static int exact_extensions(X509 *cert)
    return ok;
 }
 
-static int name_text(X509_NAME *name, char *out, size_t cap)
+static int name_text(const X509_NAME *name, char *out, size_t cap)
 {
    if (!name || !out || cap > INT_MAX)
       return -1;

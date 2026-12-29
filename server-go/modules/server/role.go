@@ -15,7 +15,16 @@ const EventIdentity uint32 = 4096 + PrincipalRef*256 + 1
 const StageIdentity uint32 = 1
 
 func NewHandler(home string) (ring.ModuleHandler, error) {
-	return identity.NewRoleHandler(home, identity.Server, StageIdentity, "server role does not match the first-boot identity")
+	idHandler, err := identity.NewRoleHandler(home, identity.Server, StageIdentity, "server role does not match the first-boot identity")
+	if err != nil {
+		return nil, err
+	}
+	return func(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.ModuleStatus) {
+		if invocation.StageID == StageOtelExport {
+			return handleOtelExport(invocation, frame)
+		}
+		return idHandler(invocation, frame)
+	}, nil
 }
 
 // Supervise composes the enabled standardized modules under this immutable role.

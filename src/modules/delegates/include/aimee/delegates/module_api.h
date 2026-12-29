@@ -1445,6 +1445,8 @@ static inline int aimee_delegates_perms_response_grant(aimee_delegates_rd_t *r, 
  * premature-stop delegate responses owned by the Go delegates module. */
 #define AIMEE_DELEGATES_EVENT_LIVENESS          6680u
 #define AIMEE_DELEGATES_STAGE_LIVENESS          24u
+#define AIMEE_DELEGATES_EVENT_EXIT_CLASSIFY     6681u
+#define AIMEE_DELEGATES_STAGE_EXIT_CLASSIFY     25u
 #define AIMEE_DELEGATES_LIVENESS_REQUEST_MAGIC  0x51564c44u /* "DLVQ" */
 #define AIMEE_DELEGATES_LIVENESS_RESPONSE_MAGIC 0x53564c44u /* "DLVS" */
 #define AIMEE_DELEGATES_LIVENESS_HEADER_LEN     8u

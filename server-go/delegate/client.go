@@ -55,6 +55,8 @@ type DelegateRequest struct {
 	ArtifactHash         string
 	ProvidedTarget       bool
 	AcceptPartial        bool
+	Scope                string
+	RoutePremium         bool
 }
 
 type DelegateResult struct {
@@ -200,7 +202,9 @@ type Invocation struct {
 	MaxTurns  int                `json:"max_turns,omitempty"`
 	// ExecutionTimeoutMS is a delegate-owned run bound, not workflow state. It
 	// lets the producer terminate work at the same boundary as the bus caller.
-	ExecutionTimeoutMS int64 `json:"execution_timeout_ms,omitempty"`
+	ExecutionTimeoutMS int64  `json:"execution_timeout_ms,omitempty"`
+	Scope              string `json:"scope,omitempty"`
+	RoutePremium       bool   `json:"route_premium,omitempty"`
 }
 
 type InvocationResult struct {

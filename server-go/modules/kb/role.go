@@ -15,7 +15,22 @@ const EventIdentity uint32 = 4096 + PrincipalRef*256 + 1
 const StageIdentity uint32 = 1
 
 func NewHandler(home string) (ring.ModuleHandler, error) {
-	return identity.NewRoleHandler(home, identity.KB, StageIdentity, "KB role does not match the first-boot identity")
+	idHandler, err := identity.NewRoleHandler(home, identity.KB, StageIdentity, "KB role does not match the first-boot identity")
+	if err != nil {
+		return nil, err
+	}
+	return func(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.ModuleStatus) {
+		switch invocation.StageID {
+		case StageCSSAnalyze:
+			return handleCSSAnalyze(invocation, frame)
+		case StageCSSRenderCompare:
+			return handleCSSRenderCompare(invocation, frame)
+		case StageCodeExtract:
+			return handleCodeExtract(invocation, frame)
+		default:
+			return idHandler(invocation, frame)
+		}
+	}, nil
 }
 
 // Supervise composes the enabled standardized modules under this immutable role.

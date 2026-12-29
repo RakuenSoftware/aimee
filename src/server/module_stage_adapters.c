@@ -41,7 +41,16 @@
 #include <aimee/response-composition/module_api.h>
 #include <aimee/runtime-web/module_api.h>
 #include <aimee/skills/module_api.h>
+#include <aimee/server/module_api.h>
+#include <aimee/server/module_api.h>
 #include <aimee/tools/module_api.h>
+#include <aimee/tools/lsp_api.h>
+#include <aimee/translation/module_api.h>
+#include "lsp.h"
+#include "otel.h"
+#include <aimee/translation/module_api.h>
+#include "lsp.h"
+#include "otel.h"
 #include <aimee/workspace/module_api.h>
 #include <aimee/workflows/module_api.h>
 #include "cJSON.h"
@@ -979,6 +988,39 @@ static int tool_classify(const char *name, int *classification)
    return 0;
 }
 
+static int delegate_exit_classify(const uint8_t *request, size_t request_len, uint8_t *response,
+                                  size_t response_cap, size_t *response_len)
+{
+   uint32_t got = 0;
+   if (call_module(AIMEE_DELEGATES_EVENT_EXIT_CLASSIFY, AIMEE_DELEGATES_STAGE_EXIT_CLASSIFY,
+                   request, (uint32_t)request_len, response, (uint32_t)response_cap, &got) != 0)
+      return -1;
+   *response_len = got;
+   return 0;
+}
+
+static int tool_lsp_bridge(const uint8_t *request, size_t request_len, uint8_t *response,
+                           size_t response_cap, size_t *response_len)
+{
+   uint32_t got = 0;
+   if (call_module(AIMEE_TOOLS_EVENT_LSP_BRIDGE, AIMEE_TOOLS_STAGE_LSP_BRIDGE, request,
+                   (uint32_t)request_len, response, (uint32_t)response_cap, &got) != 0)
+      return -1;
+   *response_len = got;
+   return 0;
+}
+
+static int server_otel_export(const uint8_t *request, size_t request_len, uint8_t *response,
+                              size_t response_cap, size_t *response_len)
+{
+   uint32_t got = 0;
+   if (call_module(AIMEE_SERVER_EVENT_OTEL_EXPORT, AIMEE_SERVER_STAGE_OTEL_EXPORT, request,
+                   (uint32_t)request_len, response, (uint32_t)response_cap, &got) != 0)
+      return -1;
+   *response_len = got;
+   return 0;
+}
+
 static int workspace_validate(const char *ref, size_t ref_len, int *allowed)
 {
    uint8_t request[AIMEE_WORKSPACE_REQUEST_LEN], response[AIMEE_WORKSPACE_RESPONSE_LEN];
@@ -1172,6 +1214,7 @@ static int score_mdl(const char *candidate, const char *evidence, double *l_cand
 void server_module_tools_adapters_configure(void)
 {
    agent_tools_register_classifier(tool_classify);
+   lsp_register_bridge_provider(tool_lsp_bridge);
    agent_tools_register_metadata(tool_metadata);
 }
 
@@ -1199,6 +1242,8 @@ void server_module_stage_adapters_configure(void)
    delegate_register_review_evidence_provider(delegate_review_evidence);
    delegate_register_drift_provider(delegate_drift);
    delegate_register_permissions_provider(delegate_permissions);
+   delegate_register_exit_classify_provider(delegate_exit_classify);
+   otel_register_export_provider(server_otel_export);
    server_module_tools_adapters_configure();
    agent_tools_register_action_owner(policy_action_begin, policy_action_finish);
    ws_scope_register_ref_validator(workspace_validate);
@@ -1216,3 +1261,49 @@ void server_module_stage_adapters_configure(void)
 }
 
 /* Called only by the existing authenticated erasure coordinator. */
+
+char *server_module_translate_payload(uint32_t event_kind, uint32_t stage_id,
+                                      const char *source_wire, const char *target_wire,
+                                      const char *payload_json)
+{
+   if (!source_wire || !target_wire || !payload_json || !obs_bus_module_available(event_kind))
+      return NULL;
+   if (event_kind != AIMEE_TRANSLATION_EVENT_REQUEST &&
+       event_kind != AIMEE_TRANSLATION_EVENT_RESPONSE)
+      return NULL;
+   cJSON *parsed = cJSON_Parse(payload_json);
+   if (!parsed)
+      return NULL;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+   {
+      cJSON_Delete(parsed);
+      return NULL;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "source_wire", source_wire);
+   cJSON_AddStringToObject(req, "target_wire", target_wire);
+   cJSON_AddItemToObject(req, "payload", parsed);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return NULL;
+   uint8_t *resp_buf = malloc(131072);
+   uint32_t resp_len = 0;
+   char *out = NULL;
+   if (resp_buf &&
+       call_module(event_kind, stage_id, req_str, (uint32_t)strlen(req_str), resp_buf, 131071,
+                   &resp_len) == 0 &&
+       resp_len > 0)
+   {
+      resp_buf[resp_len] = '\0';
+      cJSON *resp = cJSON_Parse((const char *)resp_buf);
+      cJSON *pay = resp ? cJSON_GetObjectItemCaseSensitive(resp, "payload") : NULL;
+      if (pay)
+         out = cJSON_PrintUnformatted(pay);
+      cJSON_Delete(resp);
+   }
+   free(resp_buf);
+   free(req_str);
+   return out;
+}

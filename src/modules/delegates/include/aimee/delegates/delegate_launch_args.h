@@ -250,4 +250,10 @@ int delegate_permissions_allow(const delegate_permissions_t *p, const char *perm
  * the filter that advertises tools and the dispatch that runs them agree. */
 int delegate_permissions_denies_tool(const delegate_permissions_t *p, const char *tool);
 
+typedef int (*delegate_exit_classify_provider_fn)(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                                  size_t resp_cap, size_t *resp_len);
+void delegate_register_exit_classify_provider(delegate_exit_classify_provider_fn fn);
+int delegate_exit_classify_via_provider(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                        size_t resp_cap, size_t *resp_len);
+
 #endif

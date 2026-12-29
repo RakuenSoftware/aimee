@@ -1,7 +1,6 @@
 // Command aimee-module is a multicall executable for isolated Go module processes.
 package main
 
-
 import (
 	"context"
 	"errors"
@@ -41,6 +40,7 @@ import (
 	serverrole "github.com/RakuenSoftware/aimee/server-go/modules/server"
 	"github.com/RakuenSoftware/aimee/server-go/modules/skills"
 	moduletools "github.com/RakuenSoftware/aimee/server-go/modules/tools"
+	"github.com/RakuenSoftware/aimee/server-go/modules/translation"
 	"github.com/RakuenSoftware/aimee/server-go/modules/workspace"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -50,6 +50,14 @@ var errUsage = errors.New("usage: aimee-module-NAME DAEMON_MODULE_BUS_SOCKET")
 func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.ModuleProcessConfig, bool) {
 	config.ModuleName = name
 	switch name {
+	case "translation":
+		config.PrincipalRef = translation.PrincipalRef
+		config.Stages = []ring.ModuleStage{
+			{EventKind: translation.EventTranslateRequest, StageID: translation.StageTranslateRequest},
+			{EventKind: translation.EventTranslateResponse, StageID: translation.StageTranslateResponse},
+			{EventKind: translation.EventTranslateStreamDelta, StageID: translation.StageTranslateStreamDelta},
+		}
+		config.Handler = translation.Handle
 	case "learning":
 		config.PrincipalRef = 8
 		config.Stages = []ring.ModuleStage{{EventKind: learning.EventKind, StageID: learning.StageObserve}, {EventKind: learning.EventExperience, StageID: learning.StageExperience}, {EventKind: learning.EventExecution, StageID: learning.StageExecution}}
@@ -60,7 +68,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = routing.Handle
 	case "tools":
 		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}}
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}}
 		config.Handler = moduletools.Handle
 	case "workspace":
 		config.PrincipalRef = 12
@@ -172,8 +180,13 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: delegates.EventNamedFileDrift, StageID: delegates.StageNamedFileDrift},
 			{EventKind: delegates.EventGroupPlan, StageID: delegates.StageGroupPlan},
 			{EventKind: delegates.EventLiveness, StageID: delegates.StageLiveness},
+			{EventKind: delegates.EventExitClassify, StageID: delegates.StageExitClassify},
 		}
-		hostHandler, err := delegates.NewProcessHandler(ctx, moduleBusSocket)
+		var httpTransport delegates.HTTPTransport
+		if transport := moduleEgress(ctx, moduleBusSocket, egress.DelegatesClientRef); transport != nil {
+			httpTransport = delegateEgressAdapter{client: transport}
+		}
+		hostHandler, err := delegates.NewProcessHandlerWithHTTP(ctx, moduleBusSocket, httpTransport)
 		if err != nil {
 			log.Printf("delegate execution unavailable: %v", err)
 			config.Handler = delegates.NewHandler(nil)
@@ -264,11 +277,19 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 		var err error
 		if name == "server" {
 			config.PrincipalRef = serverrole.PrincipalRef
-			config.Stages = []ring.ModuleStage{{EventKind: serverrole.EventIdentity, StageID: serverrole.StageIdentity}}
+			config.Stages = []ring.ModuleStage{
+				{EventKind: serverrole.EventIdentity, StageID: serverrole.StageIdentity},
+				{EventKind: serverrole.EventOtelExport, StageID: serverrole.StageOtelExport},
+			}
 			config.Handler, err = serverrole.NewHandler(os.Getenv("AIMEE_HOME"))
 		} else {
 			config.PrincipalRef = kbrole.PrincipalRef
-			config.Stages = []ring.ModuleStage{{EventKind: kbrole.EventIdentity, StageID: kbrole.StageIdentity}}
+			config.Stages = []ring.ModuleStage{
+				{EventKind: kbrole.EventIdentity, StageID: kbrole.StageIdentity},
+				{EventKind: kbrole.EventCSSAnalyze, StageID: kbrole.StageCSSAnalyze},
+				{EventKind: kbrole.EventCSSRenderCompare, StageID: kbrole.StageCSSRenderCompare},
+				{EventKind: kbrole.EventCodeExtract, StageID: kbrole.StageCodeExtract},
+			}
 			config.Handler, err = kbrole.NewHandler(os.Getenv("AIMEE_HOME"))
 		}
 		if err != nil {

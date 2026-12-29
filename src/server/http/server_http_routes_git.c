@@ -763,6 +763,37 @@ int rh_internal_forge_execute(const route_req_t *rq, char *resp, int cap)
                              : ci == GIT_PR_CI_FAILURE ? "failed"
                                                        : "passed";
          cJSON_AddStringToObject(out, "state", state);
+         if (ci == GIT_PR_CI_FAILURE)
+         {
+            git_pr_failure_t rows[5];
+            int fcount = 0;
+            char ferr[128] = "";
+            if (git_pr_failures_via_api(principal, trusted_repo, number, 5, 0, 0, rows, &fcount,
+                                        ferr, sizeof(ferr)) == 0 &&
+                fcount > 0)
+            {
+               char detail[1024] = "";
+               size_t pos = 0;
+               for (int i = 0; i < fcount && pos + 8 < sizeof(detail); i++)
+               {
+                  int wrote =
+                      snprintf(detail + pos, sizeof(detail) - pos, "%s%s%s%s", i > 0 ? "; " : "",
+                               rows[i].name, rows[i].failed_step[0] ? " (" : "",
+                               rows[i].failed_step[0] ? rows[i].failed_step : "");
+                  if (wrote > 0)
+                     pos += (size_t)wrote < sizeof(detail) - pos ? (size_t)wrote
+                                                                 : sizeof(detail) - pos - 1;
+                  if (rows[i].failed_step[0] && pos + 2 < sizeof(detail))
+                  {
+                     detail[pos++] = ')';
+                     detail[pos] = '\0';
+                  }
+               }
+               git_pr_failures_free(rows, fcount);
+               if (detail[0])
+                  cJSON_AddStringToObject(out, "detail", detail);
+            }
+         }
       }
    }
    else if (strcmp(op, "merge") == 0 && number > 0 && base &&

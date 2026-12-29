@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS = ROOT / "src/modules/process-contracts.json"
 INVENTORY = ROOT / "tests/baselines/modules/canonical-inventory.yaml"
 CORE = {
-    "module-runtime", "ir", "translation", "protocols", "gateway",
+    "module-runtime", "ir", "protocols", "gateway",
     "vault", "audit", "observability",
 }
 PROCESS_REQUIRED = {
-    "config", "memory", "learning", "routing", "delegates", "tools", "workspace", "git",
+    "config", "translation", "memory", "learning", "routing", "delegates", "tools", "workspace", "git",
     "skills", "response-composition", "sandbox",
     # aimee is the core server module: everything specific to aimee-server,
     # including the nineteen store families it absorbed from db1 and the peer
@@ -32,7 +32,7 @@ PROCESS_REQUIRED = {
     "execution-policy", "server", "kb", "postgres",
 }
 GO_PROCESSES = {
-    "config", "memory", "learning", "routing", "delegates", "tools", "workspace", "git",
+    "config", "translation", "memory", "learning", "routing", "delegates", "tools", "workspace", "git",
     "skills", "response-composition", "governance", "workflows", "roundtable", "kb-synthesis",
     "runtime-web", "control-web", "benchmarks", "sandbox", "economizer", "postgres",
     # The core server module. Its code is server-go/modules/aimee, and it is

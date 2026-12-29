@@ -56,12 +56,20 @@
       "ref": "v0.3.0",
       "version": "0.3.0",
       "commit": "4738aa0583cb22ddff0bcc92383d98c1929ffb69",
-      "execution": "core",
+      "execution": "process",
       "placements": [
         "server",
         "kb"
       ],
-      "source_sha256": "21bf4b6b73f421ad2f0fde9cee795add8d6e92678391c1852948e85b3e31a46b"
+      "source_sha256": "21bf4b6b73f421ad2f0fde9cee795add8d6e92678391c1852948e85b3e31a46b",
+      "runtime": "go",
+      "principal_class": 1,
+      "principal_ref": 4,
+      "serve": [
+        5121,
+        5122,
+        5123
+      ]
     },
     {
       "id": "protocols",
@@ -198,7 +206,8 @@
         6676,
         6677,
         6678,
-        6680
+        6680,
+        6681
       ]
     },
     {
@@ -218,7 +227,8 @@
       "principal_ref": 11,
       "serve": [
         6913,
-        6914
+        6914,
+        6915
       ]
     },
     {
@@ -478,7 +488,8 @@
       "principal_class": 1,
       "principal_ref": 34,
       "serve": [
-        12801
+        12801,
+        12802
       ]
     },
     {
@@ -497,7 +508,10 @@
       "principal_class": 1,
       "principal_ref": 35,
       "serve": [
-        13057
+        13057,
+        13058,
+        13059,
+        13060
       ]
     },
     {

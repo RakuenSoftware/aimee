@@ -167,39 +167,66 @@ func (f *HTTPForge) Open(ctx context.Context, repo, workdir, head, base string, 
 	return PullRequest{Ref: result.URL, URL: result.URL, Base: base, Head: head}, nil
 }
 
-func (f *HTTPForge) Mergeable(ctx context.Context, workdir, ref string) (bool, error) {
+// MergeableState preserves GitHub's tri-state mergeability (-1=unknown/computing, 0=conflicting, 1=ready).
+type MergeableState int
+
+const (
+	MergeableUnknown     MergeableState = -1
+	MergeableConflicting MergeableState = 0
+	MergeableReady       MergeableState = 1
+)
+
+func (f *HTTPForge) MergeableStatus(ctx context.Context, workdir, ref string) (MergeableState, error) {
 	number, err := pullNumber(ref)
 	if err != nil {
-		return false, err
+		return MergeableConflicting, err
 	}
 	var result struct {
 		Mergeable int `json:"mergeable"`
 	}
 	if err := f.execute(ctx, map[string]any{"op": "info",
 		"workdir": workdir, "number": number}, &result); err != nil {
-		return false, err
+		return MergeableConflicting, err
 	}
-	return result.Mergeable == 1, nil
+	switch {
+	case result.Mergeable > 0:
+		return MergeableReady, nil
+	case result.Mergeable < 0:
+		return MergeableUnknown, nil
+	default:
+		return MergeableConflicting, nil
+	}
 }
 
-func (f *HTTPForge) CI(ctx context.Context, workdir, ref string) (CIState, error) {
+func (f *HTTPForge) Mergeable(ctx context.Context, workdir, ref string) (bool, error) {
+	state, err := f.MergeableStatus(ctx, workdir, ref)
+	return state == MergeableReady, err
+}
+
+func (f *HTTPForge) CIDetail(ctx context.Context, workdir, ref string) (CIState, string, error) {
 	number, err := pullNumber(ref)
 	if err != nil {
-		return CIPending, err
+		return CIPending, "", err
 	}
 	var result struct {
-		State CIState `json:"state"`
+		State  CIState `json:"state"`
+		Detail string  `json:"detail"`
 	}
 	if err := f.execute(ctx, map[string]any{"op": "ci",
 		"workdir": workdir, "number": number}, &result); err != nil {
-		return CIPending, err
+		return CIPending, "", err
 	}
 	switch result.State {
 	case CIPending, CIPassed, CIFailed:
-		return result.State, nil
+		return result.State, strings.TrimSpace(result.Detail), nil
 	default:
-		return CIPending, fmt.Errorf("forge returned invalid CI state %q", result.State)
+		return CIPending, "", fmt.Errorf("forge returned invalid CI state %q", result.State)
 	}
+}
+
+func (f *HTTPForge) CI(ctx context.Context, workdir, ref string) (CIState, error) {
+	state, _, err := f.CIDetail(ctx, workdir, ref)
+	return state, err
 }
 
 func (f *HTTPForge) Merge(ctx context.Context, workdir, ref, requiredBase string) error {

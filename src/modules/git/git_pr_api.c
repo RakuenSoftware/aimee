@@ -1075,6 +1075,17 @@ static char *gh_job_log_tail(const gh_ctx_t *cx, long long job_id, long tail_byt
    return gh_log_keep_tail(body, tail_bytes);
 }
 
+int git_pr_failures_via_api(const char *principal, const char *repo_dir, int number, int max,
+                            int include_logs, size_t log_tail_bytes, git_pr_failure_t *rows,
+                            int *count, char *err, size_t errlen)
+{
+   char slug[264];
+   if (gh_slug_from_repo_dir(repo_dir, slug, sizeof(slug), err, errlen) != 0)
+      return -1;
+   return git_pr_failures_via_api_slug(principal, slug, number, max, include_logs,
+                                       (long)log_tail_bytes, rows, count, err, errlen);
+}
+
 int git_pr_failures_via_api_slug(const char *principal, const char *slug, int number, int max,
                                  int logs_for, long tail_bytes, git_pr_failure_t *out, int *count,
                                  char *err, size_t errlen)

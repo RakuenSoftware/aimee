@@ -92,6 +92,24 @@ void git_pr_api_stub_set_ci(git_pr_ci_t verdict)
    stub_ci_verdict = verdict;
 }
 
+int git_pr_failures_via_api(const char *principal, const char *repo_dir, int number, int max,
+                            int include_logs, size_t log_tail_bytes, git_pr_failure_t *rows,
+                            int *count, char *err, size_t errlen)
+{
+   (void)principal;
+   (void)repo_dir;
+   (void)number;
+   (void)max;
+   (void)include_logs;
+   (void)log_tail_bytes;
+   (void)rows;
+   if (count)
+      *count = 0;
+   if (err && errlen)
+      err[0] = '\0';
+   return -1;
+}
+
 git_pr_ci_t git_pr_ci_via_api_slug(const char *principal, const char *slug, int number, char *err,
                                    size_t errlen)
 {

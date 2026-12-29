@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	aimeecontract "github.com/RakuenSoftware/aimee/server-go/aimee"
 	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
@@ -53,6 +54,47 @@ func economizerStore(ctx context.Context, moduleBusSocket string) economizer.Sta
 // moduleEgress attaches a second, request-only identity for outbound transport.
 // Serving rights never imply calling rights, so the module's serving principal
 // is deliberately not reused here.
+type delegateEgressAdapter struct {
+	client egress.Client
+}
+
+func (a delegateEgressAdapter) PostJSON(ctx context.Context, targetURL string, headers map[string]string, body []byte, timeout time.Duration) (int, []byte, error) {
+	return a.doPost(ctx, targetURL, nil, headers, body, timeout)
+}
+
+func (a delegateEgressAdapter) PostJSONWithCredential(ctx context.Context, targetURL, account, authMode string, secret []byte, headers map[string]string, body []byte, timeout time.Duration) (int, []byte, error) {
+	authorizer, ok := a.client.(*egress.BusAuthorizer)
+	if !ok {
+		return 0, nil, errors.New("egress client does not support credential sealing")
+	}
+	env, err := authorizer.SealProviderCredentialForPrincipal(ctx, 0, egress.DelegatesClientRef, targetURL, account, authMode, secret)
+	if err != nil {
+		return 0, nil, err
+	}
+	return a.doPost(ctx, targetURL, env, headers, body, timeout)
+}
+
+func (a delegateEgressAdapter) doPost(ctx context.Context, targetURL string, cred *egress.CredentialEnvelope, headers map[string]string, body []byte, timeout time.Duration) (int, []byte, error) {
+	req := egress.HTTPRequest{
+		Request: egress.Request{
+			TargetURL:     targetURL,
+			Purpose:       "provider",
+			Method:        "POST",
+			RequestSHA256: egress.RequestDigest("POST", targetURL, body, cred != nil),
+		},
+		Headers:          headers,
+		Body:             body,
+		Credential:       cred,
+		MaxResponseBytes: 4 << 20,
+		TimeoutMS:        timeout.Milliseconds(),
+	}
+	resp, err := a.client.Do(ctx, 0, req)
+	if err != nil {
+		return resp.Status, resp.Body, err
+	}
+	return resp.Status, resp.Body, nil
+}
+
 func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint32) egress.Client {
 	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
 		return nil
@@ -114,4 +156,3 @@ func sandboxHome() string {
 	}
 	return filepath.Join(userHome, ".config", "aimee")
 }
-

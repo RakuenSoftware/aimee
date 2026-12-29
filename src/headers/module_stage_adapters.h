@@ -10,7 +10,15 @@ typedef struct cJSON cJSON;
 /* Register every server-owned production seam with its separately supervised
  * process module. Calls fail closed; readiness keeps the listener out of
  * rotation until all required modules have attached to the local bus. */
+#include <stdint.h>
+#include <stdint.h>
 void server_module_stage_adapters_configure(void);
+char *server_module_translate_payload(uint32_t event_kind, uint32_t stage_id,
+                                      const char *source_wire, const char *target_wire,
+                                      const char *payload_json);
+char *server_module_translate_payload(uint32_t event_kind, uint32_t stage_id,
+                                      const char *source_wire, const char *target_wire,
+                                      const char *payload_json);
 void server_module_tools_adapters_configure(void);
 
 /* The skills nudge has no reusable monolith service object, so its call site
