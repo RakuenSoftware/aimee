@@ -130,6 +130,29 @@ func TestPRWatchFailureTimeoutAndChannelWake(t *testing.T) {
 	if len(due.Expired) != 1 || due.Expired[0].ID != reg4.Watch.ID || due.Expired[0].State != PRWatchTimeout {
 		t.Fatalf("expected timeout expiry, got %+v", due)
 	}
+
+	// 5. Startup grace on CINone right after push waits 1 cycle, then proceeds on poll #2.
+	reg5 := mgr.Register(PRWatchRequest{
+		Op: "register", Owner: "RakuenSoftware", Repo: "aimee", Number: 3413, AutoMerge: true, PollIntervalSec: 25,
+	})
+	repNone1 := mgr.Report(PRWatchRequest{Op: "report", WatchID: reg5.Watch.ID, CIVerdict: CINone})
+	if !repNone1.OK || repNone1.Action != "poll_later" || repNone1.WakeAgent || repNone1.Watch.State != PRWatchWatching {
+		t.Fatalf("first CINone inside grace should poll_later, got %+v", repNone1)
+	}
+	now = now.Add(15 * time.Second)
+	repNone2 := mgr.Report(PRWatchRequest{Op: "report", WatchID: reg5.Watch.ID, CIVerdict: CINone})
+	if !repNone2.OK || repNone2.Action != "merge" {
+		t.Fatalf("second CINone should proceed to merge, got %+v", repNone2)
+	}
+
+	// 6. Externally closed PR terminates cleanly and wakes agent.
+	reg6 := mgr.Register(PRWatchRequest{
+		Op: "register", Owner: "RakuenSoftware", Repo: "aimee", Number: 3414, AutoMerge: true,
+	})
+	repClosed := mgr.Report(PRWatchRequest{Op: "report", WatchID: reg6.Watch.ID, PRClosed: true})
+	if !repClosed.OK || !repClosed.WakeAgent || repClosed.Watch.State != PRWatchCancelled {
+		t.Fatalf("closed PR should cancel and wake, got %+v", repClosed)
+	}
 }
 
 func TestHandlePRWatchStageRoundtrip(t *testing.T) {

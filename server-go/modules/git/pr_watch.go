@@ -25,6 +25,7 @@ const (
 	prWatchMaxWaitMS      = 25000
 	prWatchMaxErrors      = 5
 	prWatchMaxMergeRetry  = 5
+	prWatchCINoneGraceSec = 25
 )
 
 // PRWatchState is the lifecycle state of an Aimee-managed PR watch.
@@ -89,6 +90,7 @@ type PRWatchRequest struct {
 	ActiveOnly      bool      `json:"active_only,omitempty"`
 	WaitMS          int       `json:"wait_ms,omitempty"`
 	CIVerdict       CIVerdict `json:"ci_verdict,omitempty"`
+	PRClosed        bool      `json:"pr_closed,omitempty"`
 	Merged          bool      `json:"merged,omitempty"`
 	MergeSHA        string    `json:"merge_sha,omitempty"`
 	MergeRetryable  bool      `json:"merge_retryable,omitempty"`
@@ -474,7 +476,7 @@ func (m *PRWatchManager) Report(req PRWatchRequest) PRWatchResponse {
 
 	e.rec.UpdatedAtUnix = now
 
-	// 1. Explicit merge outcome takes precedence.
+	// 1. Explicit merge or external close takes precedence.
 	if req.Merged {
 		e.rec.State = PRWatchMerged
 		e.rec.CIVerdict = CISuccess
@@ -486,6 +488,22 @@ func (m *PRWatchManager) Report(req PRWatchRequest) PRWatchResponse {
 		} else {
 			e.rec.Summary = fmt.Sprintf("PR #%d (%s/%s) passed CI and merged", e.rec.Number, e.rec.Owner, e.rec.Repo)
 		}
+		closeDone(e)
+		rec := e.rec
+		return PRWatchResponse{
+			OK:          true,
+			Action:      "done",
+			WakeAgent:   true,
+			Watch:       &rec,
+			ActiveCount: m.activeCountLocked(),
+			NextDueSec:  m.nextDueSecLocked(now),
+		}
+	}
+
+	if req.PRClosed {
+		e.rec.State = PRWatchCancelled
+		e.rec.Summary = fmt.Sprintf("PR #%d (%s/%s) was closed without merging", e.rec.Number, e.rec.Owner, e.rec.Repo)
+		e.rec.NextPollUnix = 0
 		closeDone(e)
 		rec := e.rec
 		return PRWatchResponse{
@@ -560,6 +578,26 @@ func (m *PRWatchManager) Report(req PRWatchRequest) PRWatchResponse {
 
 	case CISuccess, CINone:
 		e.rec.ConsecutiveErrors = 0
+		// Right after a push, GitHub Actions can take ~10-20s to create check runs.
+		// Require one grace poll before trusting CINone ("zero checks reported")
+		// so a freshly pushed PR is never merged before CI starts. Real CISuccess
+		// (actual passing checks) still acts immediately.
+		if req.CIVerdict == CINone && e.rec.Polls == 1 && (now-e.rec.CreatedAtUnix) < prWatchCINoneGraceSec {
+			grace := int64(e.rec.PollIntervalSec)
+			if grace > 15 {
+				grace = 15
+			}
+			e.rec.CIVerdict = CIPending
+			e.rec.NextPollUnix = now + grace
+			rec := e.rec
+			return PRWatchResponse{
+				OK:          true,
+				Action:      "poll_later",
+				Watch:       &rec,
+				ActiveCount: m.activeCountLocked(),
+				NextDueSec:  m.nextDueSecLocked(now),
+			}
+		}
 		if e.rec.AutoMerge {
 			rec := e.rec
 			return PRWatchResponse{

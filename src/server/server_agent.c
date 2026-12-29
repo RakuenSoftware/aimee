@@ -1014,6 +1014,40 @@ long server_pr_watch_pump(void)
       char slug[264];
       snprintf(slug, sizeof(slug), "%s/%s", owner, repo);
 
+      /* Detect externally merged or closed PRs before polling CI so watches
+       * terminate promptly instead of spinning until timeout. */
+      git_pr_info_t pr_info;
+      memset(&pr_info, 0, sizeof(pr_info));
+      char ierr[256] = "";
+      if (git_pr_info_via_api_slug(principal, slug, number, &pr_info, ierr, sizeof(ierr)) == 0 &&
+          (pr_info.merged || !pr_info.open))
+      {
+         cJSON *trep = cJSON_CreateObject();
+         if (trep)
+         {
+            cJSON_AddStringToObject(trep, "op", "report");
+            cJSON_AddStringToObject(trep, "watch_id", watch_id);
+            if (pr_info.merged)
+            {
+               cJSON_AddBoolToObject(trep, "merged", 1);
+               if (pr_info.head_sha[0])
+                  cJSON_AddStringToObject(trep, "merge_sha", pr_info.head_sha);
+            }
+            else
+               cJSON_AddBoolToObject(trep, "pr_closed", 1);
+            cJSON *treply =
+                aimee_module_json_call(AIMEE_GIT_EVENT_PR_WATCH, AIMEE_GIT_STAGE_PR_WATCH, trep,
+                                       PR_WATCH_MAX_BODY, PR_WATCH_TIMEOUT_MS, NULL);
+            if (treply)
+            {
+               if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(treply, "wake_agent")))
+                  pr_watch_notify_terminal(cJSON_GetObjectItemCaseSensitive(treply, "watch"));
+               cJSON_Delete(treply);
+            }
+         }
+         continue;
+      }
+
       char cerr[512] = "";
       git_pr_ci_t ci = git_pr_ci_via_api_slug(principal, slug, number, cerr, sizeof(cerr));
 
