@@ -463,6 +463,7 @@ The binaries read 274 `AIMEE_*` environment variables (scanned from native acces
 |----------|-------------|
 | `AIMEE_ALLOW_MAIN_CHECKOUT` | Allow an explicitly authorized delegate path to use the main checkout instead of a managed worktree. |
 | `AIMEE_CODEX_REFRESH_SKEW` | Seconds before Codex OAuth expiry at which the server refreshes the token. |
+| `AIMEE_DELEGATE_AUTO_WAKE` | Automatically wake an attached idle primary session when a background delegate finishes so it can review the delegate output. |
 | `AIMEE_DELEGATE_DEPTH` | Current delegation depth (recursion guard). |
 | `AIMEE_DELEGATE_HEARTBEAT_MONITOR` | Enable the delegate heartbeat monitor. |
 | `AIMEE_DELEGATE_MAX_INFLIGHT` | Process-wide maximum number of admitted delegate attempts. |
