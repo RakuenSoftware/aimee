@@ -1815,6 +1815,53 @@ static void delegate_worker_run(void *arg)
       snprintf(summary, sizeof(summary), "delegate %s done — %d turns, %d tool calls",
                role && role[0] ? role : "task", result.turns, result.tool_calls);
       (void)presence_route_event(effective_sid, PRESENCE_EV_DELEGATE, "delegate_done", summary);
+
+      /* Wake an idle primary session (or steer an active one) when a background
+       * delegate completes and the caller opted in via wake_on_done=true or
+       * server-wide AIMEE_DELEGATE_AUTO_WAKE=1, so the primary agent reviews
+       * the cheap delegate's output automatically instead of sitting idle.
+       * Skip detached sessions with no live attachments (persistent outbound
+       * targets already received the presence_route_event above). */
+      const cJSON *jwake =
+          cctx->req ? cJSON_GetObjectItemCaseSensitive(cctx->req, "wake_on_done") : NULL;
+      int want_wake = 0;
+      if (cJSON_IsBool(jwake))
+         want_wake = cJSON_IsTrue(jwake);
+      else
+      {
+         const char *env_wake = getenv("AIMEE_DELEGATE_AUTO_WAKE");
+         want_wake = env_wake && (strcmp(env_wake, "1") == 0 || strcasecmp(env_wake, "true") == 0 ||
+                                  strcasecmp(env_wake, "on") == 0);
+      }
+      if (want_wake && cctx->background_job_id > 0 && presence_attachment_count(effective_sid) > 0)
+      {
+         char wake_msg[768];
+         const char *agent_label =
+             (target_agent && target_agent->name[0]) ? target_agent->name : "delegate";
+         const char *role_label = (role && role[0]) ? role : "task";
+         if (rc == 0)
+            snprintf(wake_msg, sizeof(wake_msg),
+                     "[Delegate Done] Background delegate job #%d (role=%s, agent=%s, "
+                     "turns=%d, tool_calls=%d) completed.\n"
+                     "Inspect its output (`delegate_status job_id=%d`), review its diff against "
+                     "acceptance criteria, and run verification or a roundtable review before "
+                     "reporting complete.",
+                     cctx->background_job_id, role_label, agent_label, result.turns,
+                     result.tool_calls, cctx->background_job_id);
+         else
+            snprintf(wake_msg, sizeof(wake_msg),
+                     "[Delegate Failed] Background delegate job #%d (role=%s, agent=%s, "
+                     "turns=%d, tool_calls=%d) failed/blocked: %s\n"
+                     "Inspect its output (`delegate_status job_id=%d`), fix or re-delegate, "
+                     "and verify before finishing.",
+                     cctx->background_job_id, role_label, agent_label, result.turns,
+                     result.tool_calls,
+                     result.error[0] ? result.error : "non-zero delegate outcome",
+                     cctx->background_job_id);
+         int woke = server_session_wake(effective_sid, wake_msg);
+         LOG_INFO("delegate", "background job #%d finished (rc=%d); woke session %s (result=%d)",
+                  cctx->background_job_id, rc, effective_sid, woke);
+      }
    }
 
    /* Close the delegate_routing bandit decision (if one was sampled) with the run

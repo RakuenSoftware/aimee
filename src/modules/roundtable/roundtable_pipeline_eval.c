@@ -103,9 +103,20 @@ rtp_action_t rtp_checker_decide(rtp_checker_failure_mode_t failure_mode,
    return RTP_ACT_ESCALATE;
 }
 
+static rtp_loop_evaluator_fn g_loop_evaluator;
+
+void rtp_loop_register_evaluator(rtp_loop_evaluator_fn fn)
+{
+   g_loop_evaluator = fn;
+}
+
 rtp_action_t rtp_loop_decide(const rtp_loop_cfg_t *cfg, const rtp_loop_state_t *st,
                              const rtp_envelope_t *e)
 {
+   rtp_action_t module_action = RTP_ACT_ESCALATE;
+   if (g_loop_evaluator && g_loop_evaluator(cfg, st, e, &module_action) == 0)
+      return module_action;
+
    int max_attempts = (cfg && cfg->max_attempts_per_pass > 0) ? cfg->max_attempts_per_pass : 2;
 
    if (!roundtable_terminal_envelope_valid(e))

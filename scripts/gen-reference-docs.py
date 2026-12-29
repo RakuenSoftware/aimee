@@ -918,6 +918,7 @@ ENV_DESC = {
     "AIMEE_NO_CACHE": ("Memory", "Disable the memory-assembly cache."),
     "AIMEE_CONTEXT_NO_KB": ("Memory", "Skip KB lookups during context assembly."),
     # Delegates & backends
+    "AIMEE_DELEGATE_AUTO_WAKE": ("Delegates & backends", "Automatically wake an attached idle primary session when a background delegate finishes so it can review the delegate output."),
     "AIMEE_DELEGATE_DEPTH": ("Delegates & backends", "Current delegation depth (recursion guard)."),
     "AIMEE_PARENT_DELEGATION_ID": ("Delegates & backends", "Parent delegation id (threading)."),
     "AIMEE_DELEGATE_HEARTBEAT_MONITOR": ("Delegates & backends", "Enable the delegate heartbeat monitor."),

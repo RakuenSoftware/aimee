@@ -520,7 +520,8 @@ func toolIsBackgroundWatcher(name string, inputObj map[string]any) bool {
 		}
 		if nameIsShell(name) {
 			cmd := strings.ToLower(firstStringField(inputObj, []string{"command", "cmd"}))
-			if strings.Contains(cmd, "git pr watch") {
+			if strings.Contains(cmd, "git pr watch") ||
+				(strings.Contains(cmd, "aimee delegate") && strings.Contains(cmd, "--background")) {
 				return true
 			}
 		}

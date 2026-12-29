@@ -127,6 +127,12 @@ extern "C"
       int accepted_question_count;
    } rtp_loop_state_t;
 
+   /* Optional Go roundtable-module evaluator callback for rtp_loop_decide.
+    * Returns 0 and sets *action_out on success, or -1 to fall back locally. */
+   typedef int (*rtp_loop_evaluator_fn)(const rtp_loop_cfg_t *cfg, const rtp_loop_state_t *st,
+                                        const rtp_envelope_t *e, rtp_action_t *action_out);
+   void rtp_loop_register_evaluator(rtp_loop_evaluator_fn fn);
+
    /* Decide the next outer-loop action from the captured envelope + config.
     * A cost backstop never auto-passes a not-done artifact (proposal section 3). */
    rtp_action_t rtp_loop_decide(const rtp_loop_cfg_t *cfg, const rtp_loop_state_t *st,

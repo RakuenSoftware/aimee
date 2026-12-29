@@ -202,6 +202,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 		config.Stages = []ring.ModuleStage{
 			{EventKind: roundtable.EventDeliberate, StageID: roundtable.StageDeliberate},
 			{EventKind: roundtable.EventChunkPlan, StageID: roundtable.StageChunkPlan},
+			{EventKind: roundtable.EventPipelineEval, StageID: roundtable.StagePipelineEval},
 		}
 		config.Handler = roundtable.Handle
 		// Deliberate is a pure rubric and always available. Review convenes real

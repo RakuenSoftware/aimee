@@ -126,6 +126,7 @@ int server_delegate_launch_async(server_ctx_t *ctx, server_conn_t *conn, cJSON *
 void server_install_gateway_delegate_policy(void);
 void server_install_gw_completion_judge(void);
 void server_install_liveness_classifier(void);
+void server_install_roundtable_pipeline_eval(void);
 /* Wake an idle server-hosted session (or steer an active turn) with a system/user
  * continuation message (e.g., when an Aimee-managed PR watch merges or fails CI).
  * Returns 1 if woken/steered, 0 if no hosted anchor exists, -1 on error. */

@@ -60,6 +60,9 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StageChunkPlan {
 		return handleChunkPlan(invocation, request)
 	}
+	if invocation.StageID == StagePipelineEval {
+		return handlePipelineEval(invocation, request)
+	}
 	if invocation.StageID != StageDeliberate || len(request) != requestLen ||
 		binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
 		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
