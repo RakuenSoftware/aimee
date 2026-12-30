@@ -43,29 +43,98 @@ func (b *compatibleBool) UnmarshalJSON(data []byte) error {
 	}
 }
 
+type routingCompetenceEntry struct {
+	Role     string         `json:"role"`
+	Score    float64        `json:"score"`
+	Minimum  float64        `json:"minimum"`
+	Eligible compatibleBool `json:"eligible"`
+	Reason   string         `json:"reason"`
+}
+
+// routingCompetence accepts both the canonical per-role assessment array written
+// by the providers module (e.g. [] or [{"role":"code","score":85,"minimum":70,"eligible":true}])
+// and a legacy/shorthand scalar integer score.
+type routingCompetence struct {
+	Scalar  int
+	Entries []routingCompetenceEntry
+}
+
+func (c *routingCompetence) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*c = routingCompetence{}
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var entries []routingCompetenceEntry
+		if err := json.Unmarshal(trimmed, &entries); err != nil {
+			return fmt.Errorf("expected routing_competence array or integer: %w", err)
+		}
+		*c = routingCompetence{Entries: entries}
+		return nil
+	}
+	var scalar int
+	if err := json.Unmarshal(trimmed, &scalar); err != nil {
+		return fmt.Errorf("expected routing_competence array or integer, got %s", trimmed)
+	}
+	*c = routingCompetence{Scalar: scalar}
+	return nil
+}
+
+func (c routingCompetence) MarshalJSON() ([]byte, error) {
+	if c.Entries != nil {
+		return json.Marshal(c.Entries)
+	}
+	if c.Scalar != 0 {
+		return json.Marshal(c.Scalar)
+	}
+	return []byte("[]"), nil
+}
+
+func (c routingCompetence) scoreForRole(role string) int {
+	if len(c.Entries) > 0 {
+		for _, e := range c.Entries {
+			if e.Role == role {
+				return int(e.Score)
+			}
+		}
+		return 0
+	}
+	return c.Scalar
+}
+
+func (c routingCompetence) meetsRole(role string) bool {
+	for _, e := range c.Entries {
+		if e.Role == role {
+			return bool(e.Eligible)
+		}
+	}
+	return true
+}
+
 type agentEntry struct {
-	Name              string          `json:"name"`
-	Model             string          `json:"model"`
-	Backend           string          `json:"backend"`
-	Provider          string          `json:"provider"`
-	CLIKind           string          `json:"cli_kind"`
-	CLICmd            string          `json:"cli_cmd"`
-	Enabled           *compatibleBool `json:"enabled"`
-	PrimaryOnly       bool            `json:"primary_only"`
-	Roles             []string        `json:"roles"`
-	Personas          []string        `json:"personas"`
-	MaxParallel       *int            `json:"max_parallel"`
-	Available         *compatibleBool `json:"delegate_available"`
-	CostTier          *int            `json:"cost_tier"`
-	PriceInPerMtok    float64         `json:"price_in_per_mtok"`
-	PriceOutPerMtok   float64         `json:"price_out_per_mtok"`
-	RoutingCompetence int             `json:"routing_competence"`
-	MaxScope          string          `json:"max_scope"`
-	Local             bool            `json:"local"`
-	Endpoint          string          `json:"endpoint"`
-	BaseURL           string          `json:"base_url"`
-	APIKeyEnv         string          `json:"api_key_env"`
-	AuthMode          string          `json:"auth_mode"`
+	Name              string            `json:"name"`
+	Model             string            `json:"model"`
+	Backend           string            `json:"backend"`
+	Provider          string            `json:"provider"`
+	CLIKind           string            `json:"cli_kind"`
+	CLICmd            string            `json:"cli_cmd"`
+	Enabled           *compatibleBool   `json:"enabled"`
+	PrimaryOnly       bool              `json:"primary_only"`
+	Roles             []string          `json:"roles"`
+	Personas          []string          `json:"personas"`
+	MaxParallel       *int              `json:"max_parallel"`
+	Available         *compatibleBool   `json:"delegate_available"`
+	CostTier          *int              `json:"cost_tier"`
+	PriceInPerMtok    float64           `json:"price_in_per_mtok"`
+	PriceOutPerMtok   float64           `json:"price_out_per_mtok"`
+	RoutingCompetence routingCompetence `json:"routing_competence"`
+	MaxScope          string            `json:"max_scope"`
+	Local             bool              `json:"local"`
+	Endpoint          string            `json:"endpoint"`
+	BaseURL           string            `json:"base_url"`
+	APIKeyEnv         string            `json:"api_key_env"`
+	AuthMode          string            `json:"auth_mode"`
 }
 
 type agentRegistry struct {
@@ -162,10 +231,12 @@ func agentRunnable(a agentEntry, allowHTTP bool) bool {
 	return allowHTTP && agentSupportsHTTP(a)
 }
 
-func agentPreferCheaper(a, b agentEntry, defaultName string, premium bool) bool {
+func agentPreferCheaper(a, b agentEntry, role, defaultName string, premium bool) bool {
+	scoreA := a.RoutingCompetence.scoreForRole(role)
+	scoreB := b.RoutingCompetence.scoreForRole(role)
 	if premium {
-		if a.RoutingCompetence != b.RoutingCompetence {
-			return a.RoutingCompetence > b.RoutingCompetence
+		if scoreA != scoreB {
+			return scoreA > scoreB
 		}
 	}
 	ca, cb := agentEstimatedCostScore(a), agentEstimatedCostScore(b)
@@ -181,8 +252,8 @@ func agentPreferCheaper(a, b agentEntry, defaultName string, premium bool) bool 
 	if da != db {
 		return !da
 	}
-	if a.RoutingCompetence != b.RoutingCompetence {
-		return a.RoutingCompetence > b.RoutingCompetence
+	if scoreA != scoreB {
+		return scoreA > scoreB
 	}
 	return a.Name < b.Name
 }
@@ -283,7 +354,9 @@ func containsOrWildcard(values []string, wanted string, emptyMeansAll bool) bool
 }
 
 func eligible(a agentEntry, role, persona string) bool {
-	return containsOrWildcard(a.Roles, role, false) && containsOrWildcard(a.Personas, persona, true)
+	return a.RoutingCompetence.meetsRole(role) &&
+		containsOrWildcard(a.Roles, role, false) &&
+		containsOrWildcard(a.Personas, persona, true)
 }
 
 func agentMaxParallel(a agentEntry) int {
@@ -537,7 +610,7 @@ func selectAgentWithOptions(registry agentRegistry, model, role, persona, scope 
 
 	best := candidates[0]
 	for _, c := range candidates[1:] {
-		if agentPreferCheaper(c, best, defaultName, premium) {
+		if agentPreferCheaper(c, best, role, defaultName, premium) {
 			best = c
 		}
 	}

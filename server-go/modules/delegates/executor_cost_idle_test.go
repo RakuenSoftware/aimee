@@ -18,17 +18,24 @@ func TestSelectAgentPrefersCheapSecondaryOverDefaultPrimary(t *testing.T) {
 			{
 				Name: "opus-primary", Model: "claude-opus", CLIKind: "claude", CLICmd: "/bin/true",
 				Roles: []string{"code", "review"}, CostTier: intPtr(3),
-				PriceInPerMtok: 15.0, PriceOutPerMtok: 75.0, RoutingCompetence: 95,
+				PriceInPerMtok: 15.0, PriceOutPerMtok: 75.0,
+				RoutingCompetence: routingCompetence{Entries: []routingCompetenceEntry{
+					{Role: "code", Score: 95, Minimum: 70, Eligible: true, Reason: "qualified"},
+				}},
 			},
 			{
 				Name: "haiku-cheap", Model: "claude-haiku", CLIKind: "claude", CLICmd: "/bin/true",
 				Roles: []string{"code", "review"}, CostTier: intPtr(1),
-				PriceInPerMtok: 0.8, PriceOutPerMtok: 4.0, RoutingCompetence: 70, MaxScope: "bounded",
+				PriceInPerMtok: 0.8, PriceOutPerMtok: 4.0,
+				RoutingCompetence: routingCompetence{Entries: []routingCompetenceEntry{
+					{Role: "code", Score: 70, Minimum: 70, Eligible: true, Reason: "qualified"},
+				}},
+				MaxScope: "bounded",
 			},
 			{
 				Name: "local-qwen", Model: "qwen3-coder", CLIKind: "codex", CLICmd: "/bin/true",
 				Roles: []string{"code", "review"}, CostTier: intPtr(0), Local: true,
-				RoutingCompetence: 65, MaxScope: "bounded",
+				RoutingCompetence: routingCompetence{Scalar: 65}, MaxScope: "bounded",
 			},
 		},
 	}
