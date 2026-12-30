@@ -13,6 +13,7 @@ import (
 
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 const opSessionNativeOwnerClaim uint32 = 38
@@ -33,7 +34,7 @@ type nativeOwnerRequest struct {
 	Expected    string `json:"expected_token"`
 }
 
-func nativeHex(s string, n int) bool { return len(s) == n && strings.Trim(s, "0123456789abcdef") == "" }
+func nativeHex(s string, n int) bool { return wire.IsLowerHex(s, n) }
 func nativeToken(token string) (string, string, string, bool) {
 	p := strings.SplitN(token, ":", 3)
 	if len(p) != 3 || !nativeHex(p[1], 32) || p[2] == "" || len(p[2]) > 128 {

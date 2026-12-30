@@ -200,8 +200,11 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	return productionHandler(invocation, request)
 }
 
-// Close releases the process-local connection pool during graceful module
-// shutdown. Configuration rotation is applied by restarting this process.
+// Close releases the process-local connection pools and rolls back any open
+// transactions during graceful module shutdown. Configuration rotation is
+// applied by restarting this process.
 func Close() {
+	closeAllSQLTxs()
+	closeSQLPools()
 	productionProbe.close()
 }

@@ -1,11 +1,10 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"strconv"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -103,9 +102,7 @@ func handleOtelExport(invocation ring.ModuleInvocation, frame []byte) ([]byte, r
 		return nil, ring.ModuleStatusCancelled
 	}
 	var req OtelExportRequest
-	dec := json.NewDecoder(bytes.NewReader(frame))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 || len(req.Spans) > 256 {
+	if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 || len(req.Spans) > 256 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	otlpBytes, err := encodeOTLPBatch(req.ServiceName, req.Spans)

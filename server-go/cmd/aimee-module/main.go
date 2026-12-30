@@ -428,10 +428,17 @@ func run(ctx context.Context, args []string) error {
 
 func main() {
 	// Cap default scheduler width for lightweight multicall IPC modules on
-	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden.
+	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden,
+	// while giving heavy hub modules (postgres, aimee) up to 8 Ps for concurrent
+	// pool and DB1 family fan-out.
 	if os.Getenv("GOMAXPROCS") == "" {
-		if n := runtime.NumCPU(); n > 4 {
-			runtime.GOMAXPROCS(4)
+		maxProcs := 4
+		switch strings.TrimPrefix(filepath.Base(os.Args[0]), "aimee-module-") {
+		case "postgres", "aimee", "store", "db1":
+			maxProcs = 8
+		}
+		if n := runtime.NumCPU(); n > maxProcs {
+			runtime.GOMAXPROCS(maxProcs)
 		}
 	}
 	if handled, code := providers.ModelServicesBootstrap(os.Args); handled {

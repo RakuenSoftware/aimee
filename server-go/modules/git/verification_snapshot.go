@@ -20,6 +20,7 @@ import (
 
 	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -61,19 +62,12 @@ var verificationSnapshots = struct {
 }{leases: map[string]*verificationSnapshot{}}
 
 func snapshotHex(value string, lengths ...int) bool {
-	valid := false
 	for _, length := range lengths {
-		valid = valid || len(value) == length
-	}
-	if !valid {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
+		if wire.IsLowerHex(value, length) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // Git can spawn upload-pack. Cancellation must join the whole process group,

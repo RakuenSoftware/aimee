@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/memory"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -26,21 +27,14 @@ func main() {
 		os.Exit(2)
 	}
 	ctx := context.Background()
-	client, err := ring.ConnectClient(ctx, os.Args[1], 1, probePrincipalRef)
+	caller, cleanup, err := busclient.Connect(ctx, os.Args[1], 1, probePrincipalRef)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "attach: %v\n", err)
 		os.Exit(1)
 	}
-	caller, err := ring.NewConcurrentModuleCaller(ctx, client)
-	if err != nil {
-		client.Detach()
-		fmt.Fprintf(os.Stderr, "caller: %v\n", err)
-		os.Exit(1)
-	}
 	memoryClient, err := memory.NewClient(caller, 15*time.Second)
 	if err != nil {
-		caller.CloseAndWait()
-		client.Detach()
+		cleanup()
 		fmt.Fprintf(os.Stderr, "memory client: %v\n", err)
 		os.Exit(1)
 	}
@@ -51,8 +45,7 @@ func main() {
 	} else {
 		reply, err = memoryClient.DataJSON(ctx, 0, []byte(os.Args[2]))
 	}
-	caller.CloseAndWait()
-	client.Detach()
+	cleanup()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "call: %v\n", err)
 		os.Exit(1)
