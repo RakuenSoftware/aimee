@@ -1920,9 +1920,12 @@ int main(int argc, char **argv)
    /* Fall back to <aimee_home>/remote.conf when no flag/env override — except
     * when replacing or clearing remote.conf via `remote set` / `remote clear`,
     * where loading stale persisted state could auto-enroll against the old host. */
-   int skip_remote_load = cmd_start + 1 < argc && strcmp(argv[cmd_start], "remote") == 0 &&
-                          (strcmp(argv[cmd_start + 1], "set") == 0 ||
-                           strcmp(argv[cmd_start + 1], "clear") == 0);
+   int skip_remote_load = 0;
+   if (cmd_start + 1 < argc && strcmp(argv[cmd_start], "remote") == 0)
+   {
+      const char *sub = argv[cmd_start + 1];
+      skip_remote_load = (strcmp(sub, "set") == 0 || strcmp(sub, "clear") == 0);
+   }
    if (!skip_remote_load)
       cli_remote_load_persisted();
 

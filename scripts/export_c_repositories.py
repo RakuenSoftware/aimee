@@ -289,7 +289,7 @@ GO_SHARED_CONTRACTS = {
     "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "economizer", "egress", "git", "mcp", "postgres", "providers", "roundtable", "workflows"},
     "server-go/modules/module-runtime/fsx": {"economizer", "git", "kb", "postgres", "providers", "sandbox", "server", "workflows"},
     "server-go/modules/module-runtime/identity": {"server", "kb", "memory"},
-    "server-go/modules/module-runtime/jsonx": {"aimee", "delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "server", "tools", "workflows"},
+    "server-go/modules/module-runtime/jsonx": {"aimee", "delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "providers", "server", "tools", "translation", "workflows"},
     "server-go/modules/module-runtime/supervisor": {"server", "kb"},
     "server-go/modules/module-runtime/wire": {"aimee", "benchmarks", "control-web", "delegates", "egress", "execution-policy", "git", "kb-synthesis", "learning", "mcp", "memory", "providers", "roundtable", "runtime-web", "tools", "workflows"},
     "server-go/config": {"config", "providers", "memory", "workflows"},

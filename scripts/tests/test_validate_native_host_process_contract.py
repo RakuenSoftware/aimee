@@ -32,7 +32,7 @@ class NativeHostContracts(unittest.TestCase):
    bundle=Path(directory)/'bundle';exporter.export_runtime_bundle(bundle)
    go_grant=(bundle/'grants/server/delegates.grant').read_text()
    line=next(x for x in go_grant.splitlines() if x.startswith('serve='))
-   self.assertNotIn('6679',line.split('=')[1].split(','));self.assertNotIn('6682',line.split('=')[1].split(','))
+   self.assertNotIn('6679',line.split('=')[1].split(','));self.assertNotIn('6683',line.split('=')[1].split(','))
    grant=(bundle/'grants/server/delegates-host.grant').read_text()
    self.assertIn('principal_ref=76\n',grant);self.assertIn('request=6679\nserve=\n',grant)
    self.assertNotIn('6680',(bundle/'grants/server/wfe.grant').read_text())

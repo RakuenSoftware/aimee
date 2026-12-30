@@ -317,8 +317,8 @@ static int stream_event(compute_ctx_t *cctx, const char *event, const char *key,
 
    if (mirror.emit)
    {
-      db1_webchat_live_set(mirror.session, mirror.turn_id,
-                           mirror.text_copy ? mirror.text_copy : "", mirror.state);
+      const char *live_txt = mirror.text_copy ? mirror.text_copy : "";
+      db1_webchat_live_set(mirror.session, mirror.turn_id, live_txt, mirror.state);
       free(mirror.text_copy);
    }
    return (ring_active || alive) ? 0 : -1;

@@ -1496,14 +1496,14 @@ static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
 
 static int capture_skip_bulk_amod(uint32_t kind)
 {
-   /* Module-band AMOD payloads (kind >= 4096) saturate the capture file with
-    * hundreds of MiB of raw RPC blobs that audit_replay ignores (replay only
-    * consumes action records < 4096). Keep non-module audit/durability frames
-    * in capture by default; operators can opt into module AMOD capture via
-    * AIMEE_CAPTURE_AMOD=1. */
+   /* High-volume config/storage/response-composition AMOD frames saturate the
+    * capture file with hundreds of MiB of raw RPC blobs (response-completion
+    * alone accounts for >99% of capture volume on busy servers). Skip them by
+    * default while preserving governed ledger frames (e.g. 5890, 8449);
+    * operators can opt into capturing bulk AMOD frames via AIMEE_CAPTURE_AMOD=1. */
    if (g.capture_amod)
       return 0;
-   return kind >= 4096u;
+   return kind == 4609u || kind == 50177u || kind == 7937u || kind == 7938u || kind == 6143u;
 }
 
 /* Structural module audit seam. It sees C and Go callers alike, so a
