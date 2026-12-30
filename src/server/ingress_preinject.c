@@ -118,6 +118,15 @@ static int ingress_kind_is_unavailable(const char *kind)
    return !kind || !kind[0] || strcmp(kind, "unavailable") == 0;
 }
 
+static int ingress_release_is_transient(const char *kind, const char *msg)
+{
+   return kind && strcmp(kind, "source_release_refused") == 0 && msg &&
+          (strstr(msg, "capacity exceeded") != NULL || strstr(msg, "budget exceeded") != NULL ||
+           strstr(msg, "missing, changed or expired") != NULL || strstr(msg, "CANCELLED") != NULL ||
+           strstr(msg, "DEADLINE_EXCEEDED") != NULL || strstr(msg, "UNAVAILABLE") != NULL ||
+           strstr(msg, "timed out") != NULL);
+}
+
 void ingress_preinject_set_request_disabled(int disabled)
 {
    g_request_disabled = disabled ? 1 : 0;
@@ -247,10 +256,7 @@ static cJSON *ingress_command_result(cJSON *response, int handled, int required_
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
          const char *msg =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
-         int transient_release =
-             kind && strcmp(kind, "source_release_refused") == 0 && msg &&
-             (strstr(msg, "capacity exceeded") != NULL || strstr(msg, "budget exceeded") != NULL ||
-              strstr(msg, "missing, changed or expired") != NULL);
+         int transient_release = ingress_release_is_transient(kind, msg);
          if (!handled || ingress_kind_is_unavailable(kind) || transient_release)
          {
             if (transient_release)
@@ -651,10 +657,7 @@ static int ingress_revalidate_sources(void **guard_state)
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "kind"));
          const char *msg =
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "message"));
-         int transient_release =
-             kind && strcmp(kind, "source_release_refused") == 0 && msg &&
-             (strstr(msg, "capacity exceeded") != NULL || strstr(msg, "budget exceeded") != NULL ||
-              strstr(msg, "missing, changed or expired") != NULL);
+         int transient_release = ingress_release_is_transient(kind, msg);
          if (transient_release)
          {
             (void)request_context_set_source_release("");

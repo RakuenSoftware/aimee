@@ -1453,7 +1453,7 @@
       ]
     },
     "src/server/ingress_preinject.c": {
-      "boundary_review": "Raise receipt plan transport deadline from 500ms to 2500ms in ingress_remaining_ms() and ingress_receipt_plan() so provider-receipt-plan does not time out under concurrent recall load; no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "boundary_review": "Degrade gracefully on transient CANCELLED/DEADLINE_EXCEEDED/UNAVAILABLE/timed out source_release_refused RPC timeouts in ingress_release_is_transient(); no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
@@ -1479,10 +1479,15 @@
           "previous_sha256": "bf716bf76ef338cb099347dfdc105ed6e490608c50859ab7f38e52a64df5217b",
           "qualified_sha256": "ca2bf4a90d3d79b63bd0772ed8014444853f0992da088abcad84f3ee876b9135",
           "scope": "transport timeout adjustment in ingress_remaining_ms() and ingress_receipt_plan() from 500ms to 2500ms; no memory engine policy"
+        },
+        {
+          "previous_sha256": "60c1ff7482e1b573e38e57769db4a95b59c51bdcb17004e0ae64caff9c56b93e",
+          "qualified_sha256": "05e23e1eadb92f582ff09628a9dfcb0241d459f2d42f4677589e47994e6fb99f",
+          "scope": "degrade gracefully on transient CANCELLED/DEADLINE_EXCEEDED/UNAVAILABLE source_release_refused RPC timeouts; no memory engine policy"
         }
       ],
       "disposition": "host-context",
-      "sha256": "60c1ff7482e1b573e38e57769db4a95b59c51bdcb17004e0ae64caff9c56b93e",
+      "sha256": "05e23e1eadb92f582ff09628a9dfcb0241d459f2d42f4677589e47994e6fb99f",
       "source_revisions": [
         {
           "boundary_review": "2026-10-26 local extraction: generic opaque owner completion acknowledgement is retained and forwarded only after local/remote release responses. Status-only replies cannot satisfy a selected completion request; failed acknowledgement is retried under the captured host context. Signature/request/owner validation remains private. Actual retry-worker mixed/remote tests pass; full SDK qualification remains separate. The actual forwarding implementation now exports a strong retained generic capability marker; owner-enabled private packaging rejects older artifacts even when their ordinary symbol/hash/mode checks pass.",
