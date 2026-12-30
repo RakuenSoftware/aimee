@@ -260,6 +260,41 @@ int responses_frontend_parse(const cJSON *req, aimee_request_t *out, char *err, 
             b->thinking_id = dupstr(ostr(item, "id"));
             b->thinking_encrypted_content = dupstr(ostr(item, "encrypted_content"));
          }
+         else if (type && (strcmp(type, "mcp_call") == 0 || strcmp(type, "web_search_call") == 0 ||
+                           strcmp(type, "file_search_call") == 0 ||
+                           strcmp(type, "code_interpreter_call") == 0))
+         {
+            /* Server-executed hosted tool item replayed by a Responses client on
+             * subsequent turns. Admit as an assistant text summary with the raw
+             * item preserved so multi-turn IR admission succeeds cleanly across
+             * every backend. */
+            int mi = new_message(out, "assistant");
+            if (mi < 0)
+               goto oom;
+            aimee_message_t *m = &out->messages[mi];
+            aimee_block_t *b = grow1((void **)&m->blocks, &m->n_blocks, sizeof(aimee_block_t));
+            if (!b)
+               goto oom;
+            const char *srv = ostr(item, "server_label");
+            const char *name = ostr(item, "name");
+            const char *out_txt = ostr(item, "output");
+            const char *err_txt = ostr(item, "error");
+            char summary[512];
+            if (strcmp(type, "mcp_call") == 0)
+               snprintf(summary, sizeof summary, "[mcp_call %s/%s]%s%.*s",
+                        srv && srv[0] ? srv : "server", name && name[0] ? name : "tool",
+                        (err_txt && err_txt[0])   ? " error: "
+                        : (out_txt && out_txt[0]) ? ": "
+                                                  : "",
+                        256, (err_txt && err_txt[0]) ? err_txt : (out_txt ? out_txt : ""));
+            else
+               snprintf(summary, sizeof summary, "[%s]", type);
+            b->type = AIMEE_BLK_TEXT;
+            b->raw = cJSON_Duplicate(item, 1);
+            b->text = dupstr(summary);
+            if (!b->text)
+               goto oom;
+         }
          else /* "message" (default) */
          {
             int mi = new_message(out, ostr(item, "role"));

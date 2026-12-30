@@ -164,6 +164,14 @@ typedef struct
 {
    char text[256];
    char thinking[256];
+   int tool_starts;
+   int tool_dones;
+   int tool_errors;
+   char last_server[32];
+   char last_tool[64];
+   char last_args[256];
+   char last_output[256];
+   char last_error[128];
 } stream_cap_t;
 
 static void cap_on_text(const char *s, void *ud)
@@ -176,6 +184,22 @@ static void cap_on_thinking(const char *s, void *ud)
 {
    stream_cap_t *c = (stream_cap_t *)ud;
    strncat(c->thinking, s, sizeof(c->thinking) - strlen(c->thinking) - 1);
+}
+
+static void cap_on_tool(const gemini_headless_tool_event_t *ev, void *ud)
+{
+   stream_cap_t *c = (stream_cap_t *)ud;
+   if (ev->is_done)
+      c->tool_dones++;
+   else
+      c->tool_starts++;
+   if (ev->is_error)
+      c->tool_errors++;
+   snprintf(c->last_server, sizeof(c->last_server), "%s", ev->server_label ? ev->server_label : "");
+   snprintf(c->last_tool, sizeof(c->last_tool), "%s", ev->tool_name ? ev->tool_name : "");
+   snprintf(c->last_args, sizeof(c->last_args), "%s", ev->arguments_json ? ev->arguments_json : "");
+   snprintf(c->last_output, sizeof(c->last_output), "%s", ev->output ? ev->output : "");
+   snprintf(c->last_error, sizeof(c->last_error), "%s", ev->error ? ev->error : "");
 }
 
 static void test_gemini_token_and_stream_json(void)
@@ -394,6 +418,49 @@ static void test_gemini_token_and_stream_json(void)
    assert(strstr(think_cap.thinking, "[run_command] done (6.2s)\n") != NULL);
    assert(strcmp(think_cap.text, "hi") == 0);
    gemini_headless_state_free(&think_st);
+
+   /* Structured on_tool callback receives unwrapped server_label/tool_name/args/output
+    * without polluting on_text or on_thinking. */
+   stream_cap_t tool_cap = {0};
+   gemini_headless_state_t tool_st = {0};
+   tool_st.on_text = cap_on_text;
+   tool_st.on_thinking = cap_on_thinking;
+   tool_st.on_tool = cap_on_tool;
+   tool_st.stream_ctx = &tool_cap;
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":7,\"state\":\"ACTIVE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{"
+              "\"name\":\"call_mcp_tool\",\"parameters\":{\"ServerName\":\"host\","
+              "\"ToolName\":\"host_exec\",\"Arguments\":{\"command\":\"pytest -q\"}}}}}",
+              &tool_st) == 0);
+   /* Duplicate ACTIVE on same step_index must be deduplicated. */
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":7,\"state\":\"ACTIVE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{"
+              "\"name\":\"call_mcp_tool\",\"parameters\":{\"ServerName\":\"host\","
+              "\"ToolName\":\"host_exec\",\"Arguments\":{\"command\":\"pytest -q\"}}}}}",
+              &tool_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":7,\"state\":\"DONE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"duration_seconds\":1.4,"
+              "\"tool_info\":{\"name\":\"call_mcp_tool\",\"parameters\":{\"ServerName\":\"host\","
+              "\"ToolName\":\"host_exec\",\"Arguments\":{\"command\":\"pytest -q\"}},"
+              "\"output\":\"exit_code: 2\\n1 failed\"}}}",
+              &tool_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":8,\"state\":\"ACTIVE\","
+              "\"step_type\":\"agent_response\",\"text_delta\":\"Found a failure.\"}}",
+              &tool_st) == 0);
+   assert(tool_st.tool_calls == 1);
+   assert(tool_cap.tool_starts == 1 && tool_cap.tool_dones == 1 && tool_cap.tool_errors == 1);
+   assert(strcmp(tool_cap.last_server, "host") == 0);
+   assert(strcmp(tool_cap.last_tool, "host_exec") == 0);
+   assert(strstr(tool_cap.last_args, "pytest -q") != NULL);
+   assert(strstr(tool_cap.last_output, "1 failed") != NULL);
+   assert(strstr(tool_cap.last_error, "exited with code 2") != NULL);
+   assert(strcmp(tool_cap.text, "Found a failure.") == 0);
+   assert(tool_cap.thinking[0] == '\0');
+   gemini_headless_state_free(&tool_st);
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 

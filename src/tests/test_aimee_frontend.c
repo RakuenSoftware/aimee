@@ -399,6 +399,56 @@ int main(void)
       }
    }
 
+   /* Round-trip admission of server-executed tool items on Responses and Anthropic. */
+   {
+      const char *resp_rt =
+          "{\"model\":\"gemini:gemini-4-neon\",\"input\":["
+          "{\"type\":\"message\",\"role\":\"user\",\"content\":\"check status\"},"
+          "{\"type\":\"mcp_call\",\"id\":\"mcp_1\",\"status\":\"completed\","
+          "\"server_label\":\"host\",\"name\":\"host_exec\","
+          "\"arguments\":\"{\\\"command\\\":\\\"git status\\\"}\",\"output\":\"clean\"},"
+          "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\","
+          "\"text\":\"Repo is clean.\"}]},"
+          "{\"type\":\"message\",\"role\":\"user\",\"content\":\"next step\"}]}";
+      cJSON *rj = cJSON_Parse(resp_rt);
+      assert(rj != NULL);
+      aimee_request_t rir = {0};
+      assert(responses_frontend_parse(rj, &rir, err, sizeof err) == 0);
+      assert(aimee_ir_request_admit(&rir) == 0);
+      assert(rir.n_messages == 4);
+      assert(strcmp(rir.messages[1].role, "assistant") == 0);
+      assert(rir.messages[1].blocks[0].type == AIMEE_BLK_TEXT);
+      assert(strstr(rir.messages[1].blocks[0].text, "mcp_call host/host_exec") != NULL);
+      aimee_request_free(&rir);
+      cJSON_Delete(rj);
+
+      const char *anth_rt =
+          "{\"model\":\"gemini:gemini-4-neon\",\"max_tokens\":64,\"messages\":["
+          "{\"role\":\"user\",\"content\":\"check status\"},"
+          "{\"role\":\"assistant\",\"content\":["
+          "{\"type\":\"server_tool_use\",\"id\":\"srvtoolu_1\",\"name\":\"code_execution\","
+          "\"input\":{\"tool\":\"host_exec\",\"command\":\"git status\"}},"
+          "{\"type\":\"code_execution_tool_result\",\"tool_use_id\":\"srvtoolu_1\","
+          "\"content\":{\"type\":\"code_execution_result\",\"return_code\":0,\"stdout\":\"clean\"}}"
+          ","
+          "{\"type\":\"text\",\"text\":\"Repo is clean.\"}]},"
+          "{\"role\":\"user\",\"content\":\"next step\"}]}";
+      cJSON *aj = cJSON_Parse(anth_rt);
+      assert(aj != NULL);
+      aimee_request_t air = {0};
+      assert(anthropic_frontend_parse(aj, &air, err, sizeof err) == 0);
+      assert(aimee_ir_request_admit(&air) == 0);
+      assert(air.n_messages == 3);
+      assert(air.messages[1].n_blocks == 3);
+      assert(air.messages[1].blocks[0].type == AIMEE_BLK_TEXT);
+      assert(strstr(air.messages[1].blocks[0].text, "server_tool_use code_execution/host_exec") !=
+             NULL);
+      assert(air.messages[1].blocks[1].type == AIMEE_BLK_TEXT);
+      assert(strstr(air.messages[1].blocks[1].text, "code_execution_tool_result") != NULL);
+      aimee_request_free(&air);
+      cJSON_Delete(aj);
+   }
+
    printf("ok\n");
    return 0;
 }

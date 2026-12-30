@@ -47,6 +47,25 @@ static void chat_capture_emit(void *context, const char *json)
    }
    cap->count++;
 }
+typedef struct
+{
+   char buf[8192];
+   size_t len;
+   int count;
+} resp_capture_t;
+static void resp_capture_emit(void *context, const char *name, const char *json)
+{
+   resp_capture_t *cap = context;
+   cJSON *value = cJSON_Parse(json);
+   assert(value);
+   const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, "type"));
+   assert(ty && strcmp(ty, name) == 0);
+   cJSON_Delete(value);
+   int wrote = snprintf(cap->buf + cap->len, sizeof cap->buf - cap->len, "%s:%s\n", name, json);
+   if (wrote > 0 && cap->len + (size_t)wrote < sizeof cap->buf)
+      cap->len += (size_t)wrote;
+   cap->count++;
+}
 static void emit(void *context, const char *name, const char *json)
 {
    (void)context;
@@ -239,6 +258,57 @@ int main(void)
    assert(strstr(cap.buf, "\"name\":\"bash\"") != NULL);
    assert(strstr(cap.buf, "\"finish_reason\":\"tool_calls\"") != NULL);
    aimee_response_free(&synth);
+
+   /* Verify direct Responses streaming emits reasoning, mcp_call (in_progress ->
+    * completed/failed), message text, and response.completed with usage. */
+   resp_capture_t rcap = {0};
+   server_responses_stream_t dstream = {.emit = resp_capture_emit,
+                                        .context = &rcap,
+                                        .message_id = "resp_direct_1",
+                                        .model = "gemini:gemini-4-neon",
+                                        .created = 1700000000};
+   server_responses_direct_t *direct =
+       server_responses_direct_new(&dstream, dstream.message_id, dstream.model, dstream.created);
+   assert(direct != NULL);
+   dstream.direct = direct;
+   dstream.direct_streamed = 1;
+   server_responses_direct_on_thinking("checking tests", direct);
+   gemini_headless_tool_event_t tstart = {.step_index = 2,
+                                          .is_done = 0,
+                                          .call_id = "agy_step_2",
+                                          .server_label = "host",
+                                          .tool_name = "host_exec",
+                                          .arguments_json = "{\"command\":\"make test\"}"};
+   server_responses_direct_on_tool(&tstart, direct);
+   gemini_headless_tool_event_t tdone = {.step_index = 2,
+                                         .is_done = 1,
+                                         .is_error = 0,
+                                         .duration_seconds = 0.8,
+                                         .call_id = "agy_step_2",
+                                         .server_label = "host",
+                                         .tool_name = "host_exec",
+                                         .arguments_json = "{\"command\":\"make test\"}",
+                                         .output = "all green"};
+   server_responses_direct_on_tool(&tdone, direct);
+   server_responses_direct_on_text("Tests passed.", direct);
+   server_responses_direct_flush(direct);
+   aimee_response_t dresp = {.role = "assistant",
+                             .stop_reason = AIMEE_STOP_END_TURN,
+                             .usage_in = 120,
+                             .usage_out = 30,
+                             .usage_cache_read = 50};
+   assert(server_responses_direct_complete(&dstream, &dresp) == 0);
+   assert(strstr(rcap.buf, "response.reasoning_summary_text.delta:") != NULL);
+   assert(strstr(rcap.buf, "\"type\":\"mcp_call\"") != NULL);
+   assert(strstr(rcap.buf, "response.mcp_call.in_progress:") != NULL);
+   assert(strstr(rcap.buf, "response.mcp_call.completed:") != NULL);
+   assert(strstr(rcap.buf, "\"server_label\":\"host\"") != NULL);
+   assert(strstr(rcap.buf, "\"name\":\"host_exec\"") != NULL);
+   assert(strstr(rcap.buf, "\"output\":\"all green\"") != NULL);
+   assert(strstr(rcap.buf, "response.output_text.delta:") != NULL);
+   assert(strstr(rcap.buf, "response.completed:") != NULL);
+   assert(strstr(rcap.buf, "\"cached_tokens\":50") != NULL);
+   server_responses_direct_free(direct);
    puts("Responses transport: fragmentation, early deltas, truncation and persistence refusal "
         "passed");
    return 0;

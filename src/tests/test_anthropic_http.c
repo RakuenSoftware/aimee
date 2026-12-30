@@ -12,6 +12,7 @@
 #include "../headers/agent_exec.h"
 #include "../headers/agent_protocol.h"
 #include "../headers/provider_cli_adapter.h"
+#include "../headers/gemini_headless.h"
 #include <aimee/delegates/delegate_driver.h>
 #include "../headers/log.h"
 #include "../headers/server_http.h"
@@ -109,6 +110,31 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    out->canonical_response.n_content = 1;
    out->turns = 1;
    out->success = 1;
+   return 0;
+}
+
+int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
+                               const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+{
+   int rc = gemini_headless_run(cfg, out);
+   if (rc != 0 || !stream)
+      return rc;
+   if (stream->on_thinking)
+      stream->on_thinking("planning", stream->ctx);
+   if (stream->on_tool)
+   {
+      gemini_headless_tool_event_t ev = {.step_index = 2,
+                                         .call_id = "agy_step_2",
+                                         .server_label = "host",
+                                         .tool_name = "host_exec",
+                                         .arguments_json = "{\"command\":\"echo hi\"}"};
+      stream->on_tool(&ev, stream->ctx);
+      ev.is_done = 1;
+      ev.output = "hi\n";
+      stream->on_tool(&ev, stream->ctx);
+   }
+   if (stream->on_text)
+      stream->on_text("OK", stream->ctx);
    return 0;
 }
 
@@ -2260,15 +2286,23 @@ static void test_messages_gemini_oauth_uses_headless(void)
    assert(messages_stream(req, cap_emit, &cap) == 0);
    assert(g_gemini_headless_calls == 1);
    assert(g_post_count == 0);
-   int saw_text = 0, saw_stop = 0;
+   int saw_text = 0, saw_stop = 0, saw_srv_tool = 0, saw_srv_res = 0;
    for (int i = 0; i < cap.count; i++)
    {
+      if (!strcmp(cap.events[i], "content_block_start") &&
+          strstr(cap.data[i], "\"type\":\"server_tool_use\"") &&
+          strstr(cap.data[i], "\"name\":\"code_execution\""))
+         saw_srv_tool = 1;
+      if (!strcmp(cap.events[i], "content_block_start") &&
+          strstr(cap.data[i], "\"type\":\"code_execution_tool_result\"") &&
+          strstr(cap.data[i], "\"stdout\":\"hi\\n\""))
+         saw_srv_res = 1;
       if (!strcmp(cap.events[i], "content_block_delta") && strstr(cap.data[i], "\"text\":\"OK\""))
          saw_text = 1;
       if (!strcmp(cap.events[i], "message_stop"))
          saw_stop = 1;
    }
-   assert(saw_text && saw_stop);
+   assert(saw_srv_tool && saw_srv_res && saw_text && saw_stop);
 
    /* 3. Headless failure surfaces error and never falls back to unauthenticated HTTP. */
    reset_capture();
