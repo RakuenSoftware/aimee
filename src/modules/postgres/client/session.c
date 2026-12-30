@@ -636,6 +636,7 @@ aimee_postgres_result_t *aimee_postgres_session_query(aimee_postgres_session_t *
          abandon_result(session);
       return NULL;
    }
+   size_t cells_cap = result->rows * result->columns;
    while (result->more)
    {
       aimee_postgres_result_t *next = read_page(6, session, NULL, NULL, 0, state, error, cap);
@@ -655,16 +656,30 @@ aimee_postgres_result_t *aimee_postgres_session_query(aimee_postgres_session_t *
       size_t total = (result->rows + next->rows) * result->columns;
       if (next->rows && next->columns)
       {
-         struct cell *cells = realloc(result->cells, total * sizeof(*cells));
-         if (!cells)
+         if (total > cells_cap)
          {
-            aimee_postgres_result_free(next);
-            explain(error, cap, "out of memory reading PostgreSQL result");
-            goto failed;
+            size_t new_cap = cells_cap ? cells_cap : 64;
+            while (new_cap < total)
+            {
+               if (new_cap > SIZE_MAX / 2 / sizeof(struct cell))
+               {
+                  new_cap = total;
+                  break;
+               }
+               new_cap *= 2;
+            }
+            struct cell *cells = realloc(result->cells, new_cap * sizeof(*cells));
+            if (!cells)
+            {
+               aimee_postgres_result_free(next);
+               explain(error, cap, "out of memory reading PostgreSQL result");
+               goto failed;
+            }
+            result->cells = cells;
+            cells_cap = new_cap;
          }
-         result->cells = cells;
-         memcpy(cells + result->rows * result->columns, next->cells,
-                next->rows * next->columns * sizeof(*cells));
+         memcpy(result->cells + result->rows * result->columns, next->cells,
+                next->rows * next->columns * sizeof(*result->cells));
          free(next->cells);
          next->cells = NULL;
       }

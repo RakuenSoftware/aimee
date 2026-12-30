@@ -20,6 +20,7 @@ export AIMEE_SERVER_HTTP_BIND="${AIMEE_SERVER_HTTP_BIND:-1}"
 export AIMEE_API_REMOTE_WRITES="${AIMEE_API_REMOTE_WRITES:-off}"
 export AIMEE_API_MTLS="${AIMEE_API_MTLS:-optional}"
 export AIMEE_MEMORY_PROVISION="${AIMEE_MEMORY_PROVISION:-on}"
+export AIMEE_CAPTURE_MAX_BYTES="${AIMEE_CAPTURE_MAX_BYTES:-33554432}"
 
 _self_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 _prefix_dir=$(CDPATH= cd "$_self_dir/.." && pwd)
@@ -27,6 +28,15 @@ case ":${PATH:-}:" in
     *":$_self_dir:"*) ;;
     *) PATH="$_self_dir${PATH:+:$PATH}"; export PATH ;;
 esac
+# When aims-memory installs its launch-resource wrapper at /usr/local/bin/aimee-server
+# on a PREFIX=/usr host (e.g. SmoothLLM), ensure /usr/local/bin precedes /usr/bin so
+# `exec aimee-server` invokes the memory-wrapped binary rather than bypassing it.
+if [ -x /usr/local/bin/aimee-server ]; then
+    case ":${PATH:-}:" in
+        /usr/local/bin:*) ;;
+        *) PATH="/usr/local/bin${PATH:+:$PATH}"; export PATH ;;
+    esac
+fi
 
 if [ -z "${AIMEE_RESOURCE_BINARY:-}" ]; then
     if [ -x "$_self_dir/aimee-embedded" ]; then

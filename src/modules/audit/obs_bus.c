@@ -179,6 +179,7 @@ static struct
    int cap_fd; /* -1 when capture is off (no writable home / open failed) */
    uint64_t capture_bytes;
    uint64_t capture_limit;
+   uint64_t capture_last_flush_ns;
    atomic_int capture_state;
    atomic_uint_least64_t capture_last_seq; /* last seq successfully flushed to disk */
    char capture_session[128];
@@ -187,6 +188,7 @@ static struct
    atomic_uint durable_pending_count;
    uint64_t durable_retry_after_ns;
    module_fragment_tracker_t module_fragments[AB_MODULE_FRAGMENT_TRACKERS];
+   uint32_t module_fragments_active;
    obs_bus_module_service_t *services;
    int started;
    int terminated; /* set by stop; blocks lazy resurrection after shutdown */
@@ -676,23 +678,39 @@ static void capture_prune(const char *dir, int keep)
    DIR *d = opendir(dir);
    if (!d)
       return;
-   char *names[512];
+   char **names = NULL;
    int n = 0;
+   int cap = 0;
    struct dirent *e;
-   while ((e = readdir(d)) != NULL && n < (int)(sizeof names / sizeof names[0]))
+   const size_t plen = strlen(AB_CAP_PREFIX);
+   const size_t slen = strlen(AB_CAP_SUFFIX);
+   while ((e = readdir(d)) != NULL)
    {
-      size_t plen = strlen(AB_CAP_PREFIX);
       size_t nlen = strlen(e->d_name);
-      if (strncmp(e->d_name, AB_CAP_PREFIX, plen) == 0 && nlen > plen &&
-          strcmp(e->d_name + nlen - strlen(AB_CAP_SUFFIX), AB_CAP_SUFFIX) == 0)
+      if (strncmp(e->d_name, AB_CAP_PREFIX, plen) == 0 && nlen > plen + slen &&
+          strcmp(e->d_name + nlen - slen, AB_CAP_SUFFIX) == 0)
       {
          char *dup = strdup(e->d_name);
-         if (dup)
-            names[n++] = dup;
+         if (!dup)
+            break;
+         if (n == cap)
+         {
+            int new_cap = cap ? cap * 2 : 32;
+            char **grown = realloc(names, (size_t)new_cap * sizeof(*names));
+            if (!grown)
+            {
+               free(dup);
+               break;
+            }
+            names = grown;
+            cap = new_cap;
+         }
+         names[n++] = dup;
       }
    }
    closedir(d);
-   qsort(names, (size_t)n, sizeof names[0], cmp_str_desc); /* newest (largest) first */
+   if (n > 1)
+      qsort(names, (size_t)n, sizeof names[0], cmp_str_desc); /* newest (largest) first */
    for (int i = keep; i < n; i++)
    {
       char path[4096];
@@ -707,6 +725,7 @@ static void capture_prune(const char *dir, int keep)
    }
    for (int i = 0; i < n; i++)
       free(names[i]);
+   free(names);
 }
 
 /* Open this session's capture file under the home dir and register the tap that
@@ -718,14 +737,25 @@ static void capture_open(void)
 {
    g.cap_fd = -1;
    g.capture_bytes = 0;
-   g.capture_limit = 256u * 1024u * 1024u;
+   g.capture_last_flush_ns = 0;
+   g.capture_limit = 32u * 1024u * 1024u;
+   const uint64_t capture_max_allowed = 256u * 1024u * 1024u;
    const char *limit = getenv("AIMEE_CAPTURE_MAX_BYTES");
    if (limit && limit[0])
    {
       char *end = NULL;
       unsigned long long parsed = strtoull(limit, &end, 10);
-      if (end && !*end && parsed > 0 && parsed <= g.capture_limit)
-         g.capture_limit = parsed;
+      if (end && !*end)
+      {
+         if (parsed == 0)
+         {
+            ouro_capture_init(&g.capture, 1, 1, ouro_control_epoch(g.host.control));
+            aimee_log(LOG_INFO, "obs_bus", "audit capture disabled (AIMEE_CAPTURE_MAX_BYTES=0)");
+            return;
+         }
+         if (parsed <= capture_max_allowed)
+            g.capture_limit = parsed;
+      }
    }
    ouro_capture_init(&g.capture, 1, 1, ouro_control_epoch(g.host.control));
 
@@ -836,11 +866,16 @@ static void *consumer_main(void *arg)
       uint32_t routed = ouro_host_pump(&g.host);
       pthread_mutex_unlock(&g.host_lock);
       uint32_t n = drain();
-      /* Flush the capture stream on the threshold (bound memory during a burst)
-       * or when the flow goes idle (so a recorded row is not stranded in memory
-       * waiting for more traffic). */
-      if (g.capture.broken || g.capture.len >= AB_CAP_FLUSH_AT || (n == 0 && g.capture.len > 0))
+      /* Flush the capture stream on the threshold (bound memory during a burst),
+       * immediately before going idle on the doorbell (so no row is stranded), or
+       * at most every 250ms while module traffic is still flowing. */
+      if (g.capture.broken || g.capture.len >= AB_CAP_FLUSH_AT ||
+          (n == 0 && g.capture.len > 0 &&
+           (routed == 0 || now - g.capture_last_flush_ns >= 250000000ULL)))
+      {
          capture_flush();
+         g.capture_last_flush_ns = now;
+      }
       if (n == 0 && routed == 0)
       {
          /* Sleep on the host doorbell (ring D13) until a client publishes, a
@@ -1335,8 +1370,10 @@ static const struct
     {6679u, "delegates.native-host-execute"},
     {6680u, "delegates.delegate-liveness"},
     {6681u, "delegates.delegate-exit-classify"},
-    {6915u, "tools.tool-lsp-bridge"},
+    {6682u, "delegates.delegate-sweep-eval"},
     {6913u, "tools.tool-dispatch"},
+    {6915u, "tools.tool-lsp-bridge"},
+    {6916u, "tools.tool-osv-check"},
     {7170u, "workspace.workspace-runner"},
     {7425u, "git.git-operation"},
     {7426u, "git.git-ref-validation"},
@@ -1459,27 +1496,14 @@ static const char *durable_event_name(uint32_t kind, uint64_t call_seed)
 
 static int capture_skip_bulk_amod(uint32_t kind)
 {
-   /* Bulk config, code-index, storage, and telemetry AMOD payloads saturate the
-    * 256 MiB capture file within minutes while audit_replay only replays action
-    * records. Keep LEDGER_EVENT_KINDS and audit/guardrail frames in capture by
-    * default; operators can opt into bulk AMOD capture via AIMEE_CAPTURE_AMOD=1. */
+   /* High-volume config/storage/response-composition AMOD frames saturate the
+    * capture file with hundreds of MiB of raw RPC blobs (response-completion
+    * alone accounts for >99% of capture volume on busy servers). Skip them by
+    * default while preserving governed ledger frames (e.g. 5890, 8449);
+    * operators can opt into capturing bulk AMOD frames via AIMEE_CAPTURE_AMOD=1. */
    if (g.capture_amod)
       return 0;
-   if (kind == 50177u) /* aims-db storage module */
-      return 1;
-   size_t lo = 0;
-   size_t hi = sizeof SAMPLED_EVENT_KINDS / sizeof SAMPLED_EVENT_KINDS[0];
-   while (lo < hi)
-   {
-      size_t mid = lo + (hi - lo) / 2;
-      if (SAMPLED_EVENT_KINDS[mid].kind == kind)
-         return 1;
-      if (SAMPLED_EVENT_KINDS[mid].kind < kind)
-         lo = mid + 1;
-      else
-         hi = mid;
-   }
-   return 0;
+   return kind == 4609u || kind == 50177u || kind == 7937u || kind == 7938u || kind == 6143u;
 }
 
 /* Structural module audit seam. It sees C and Go callers alike, so a
@@ -1531,22 +1555,26 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
 
    module_fragment_tracker_t *tracker = NULL;
    module_fragment_tracker_t *free_slot = NULL;
-   for (size_t i = 0; i < AB_MODULE_FRAGMENT_TRACKERS; ++i)
+   const int is_more = (frame->hdr_flags & OURO_F_MORE) != 0;
+   if (g.module_fragments_active > 0 || is_more)
    {
-      module_fragment_tracker_t *candidate = &g.module_fragments[i];
-      if (!candidate->active && !free_slot)
-         free_slot = candidate;
-      if (candidate->active && candidate->principal_ref == frame->principal_ref &&
-          candidate->event_kind == frame->event_kind &&
-          candidate->correlation_id == frame->correlation_id && candidate->pattern == pattern)
+      for (size_t i = 0; i < AB_MODULE_FRAGMENT_TRACKERS; ++i)
       {
-         tracker = candidate;
-         break;
+         module_fragment_tracker_t *candidate = &g.module_fragments[i];
+         if (!candidate->active && !free_slot)
+            free_slot = candidate;
+         if (candidate->active && candidate->principal_ref == frame->principal_ref &&
+             candidate->event_kind == frame->event_kind &&
+             candidate->correlation_id == frame->correlation_id && candidate->pattern == pattern)
+         {
+            tracker = candidate;
+            break;
+         }
       }
    }
 
    int first = tracker == NULL;
-   if (first && (frame->hdr_flags & OURO_F_MORE) != 0 && free_slot)
+   if (first && is_more && free_slot)
    {
       tracker = free_slot;
       *tracker = (module_fragment_tracker_t){.principal_ref = frame->principal_ref,
@@ -1558,6 +1586,7 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
                                              .trace_id = message.trace_id,
                                              .body_len = message.body_len,
                                              .active = 1};
+      g.module_fragments_active++;
    }
    else if (!first)
    {
@@ -1599,7 +1628,11 @@ static void governance_tap(void *ctx, const ouro_frame_t *frame, const uint8_t *
             atomic_fetch_add_explicit(&g.written, 1, memory_order_relaxed);
       }
       if (tracker)
+      {
          memset(tracker, 0, sizeof *tracker);
+         if (g.module_fragments_active > 0)
+            g.module_fragments_active--;
+      }
    }
 }
 

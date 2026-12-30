@@ -1,10 +1,9 @@
 package kb
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -34,9 +33,7 @@ func handleCodeExtract(invocation ring.ModuleInvocation, frame []byte) ([]byte, 
 		return nil, ring.ModuleStatusCancelled
 	}
 	var req CodeExtractRequest
-	dec := json.NewDecoder(bytes.NewReader(frame))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 {
+	if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	var resp CodeExtractResponse

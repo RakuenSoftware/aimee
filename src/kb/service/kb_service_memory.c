@@ -217,9 +217,12 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
       return kb_send_error(fd, "audit.provenance turn_id too long");
 
    char ev_id[64] = "";
-   char payload[8192] = "";
+   const size_t payload_cap = 8192;
+   char *payload = calloc(1, payload_cap);
+   if (!payload)
+      return kb_send_error(fd, "out of memory");
    int rc = kb_store_demotion_retrieval_event_by_turn(turn_j->valuestring, ev_id, sizeof(ev_id),
-                                                      payload, sizeof(payload));
+                                                      payload, payload_cap);
 
    cJSON *resp = cJSON_CreateObject();
    cJSON_AddStringToObject(resp, "status", "ok");
@@ -231,9 +234,10 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
       /* P5 extends the established audit/CLI export rather than creating a
        * parallel reporting path.  An empty array means computed-and-empty;
        * lookup failure is explicit and never masquerades as no outcomes. */
-      char outcomes_json[16384] = "";
-      if (kb_store_work_outcomes_for_retrieval_json(ev_id, outcomes_json,
-                                                    (int)sizeof(outcomes_json)) == 0)
+      const size_t outcomes_cap = 16384;
+      char *outcomes_json = calloc(1, outcomes_cap);
+      if (outcomes_json &&
+          kb_store_work_outcomes_for_retrieval_json(ev_id, outcomes_json, (int)outcomes_cap) == 0)
       {
          cJSON *outcomes = cJSON_Parse(outcomes_json);
          if (cJSON_IsArray(outcomes))
@@ -246,8 +250,11 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
       }
       else
          cJSON_AddStringToObject(resp, "outcomes", "not-computed");
+      free(outcomes_json);
       cJSON *sources = cJSON_AddArrayToObject(resp, "sources");
       cJSON *ev = payload[0] ? cJSON_Parse(payload) : NULL;
+      free(payload);
+      payload = NULL;
       cJSON *ids = ev ? cJSON_GetObjectItemCaseSensitive(ev, "surfaced_ids") : NULL;
       /* surfaced_items = [{id, v}] carries each source's point-in-time version
        * (memories.updated_at at emit). Absent on legacy events (pre emit-capture);
@@ -432,6 +439,7 @@ int kb_handle_evidence_provenance(int fd, cJSON *req)
       cJSON_AddStringToObject(resp, "detail",
                               rc < 0 ? "lookup error" : "no durable retrieval_event for this turn");
    }
+   free(payload);
    return kb_reply_or_error(fd, resp, "failed to read provenance");
 }
 

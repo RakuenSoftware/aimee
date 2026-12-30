@@ -60,14 +60,17 @@ static int decode_row(const uint8_t *p, uint32_t len, char *actor, char *tool, c
    return 1;
 }
 
-/* Read a whole file into a malloc'd buffer. Returns NULL on any error. */
+/* Read a whole file into a malloc'd buffer, bounded at 64 MiB to avoid
+ * unbounded heap spikes on huge capture files. Returns NULL on any error. */
+#define AUDIT_REPLAY_MAX_BYTES (64u * 1024u * 1024u)
+
 static uint8_t *read_all(const char *path, size_t *out_size)
 {
    int fd = open(path, O_RDONLY);
    if (fd < 0)
       return NULL;
    struct stat st;
-   if (fstat(fd, &st) != 0 || st.st_size < 0)
+   if (fstat(fd, &st) != 0 || st.st_size < 0 || (uint64_t)st.st_size > AUDIT_REPLAY_MAX_BYTES)
    {
       close(fd);
       return NULL;

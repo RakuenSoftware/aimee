@@ -29,11 +29,17 @@ type server struct {
 	identity              webchatIdentityStore
 	authMode              *authModeResolver
 	trustedProxy          *trustedProxyAuth
+	spaBody               []byte
+	spaETag               string
 	spaCSP                string
 	loginCSP              string
 }
 
 func run(cfg *config) error {
+	if cfg.noTLS && !isLoopbackListenAddr(cfg.listenAddr()) {
+		return fmt.Errorf("AIMEE_WEB_NO_TLS=1 requires a loopback bind address (got %q)", cfg.listenAddr())
+	}
+
 	if err := initSPA(cfg); err != nil {
 		return fmt.Errorf("spa: %w", err)
 	}
@@ -86,6 +92,7 @@ func run(cfg *config) error {
 	}
 	rl := auth.NewRateLimiter(db, 10, 15*time.Minute)
 
+	body, etag := buildSPAWithETag(spaHTML, cfg.basePath)
 	s := &server{
 		originalInputMode: cfg.requireOriginalInput,
 		cfg:               cfg,
@@ -96,7 +103,9 @@ func run(cfg *config) error {
 		trustedProxy:      trustedProxy,
 		accounts:          accountSys,
 		identity:          identStore,
-		spaCSP:            contentSecurityPolicy(spaHTML),
+		spaBody:           body,
+		spaETag:           etag,
+		spaCSP:            contentSecurityPolicy(body),
 		loginCSP:          contentSecurityPolicy([]byte(loginHTML)),
 	}
 
@@ -373,6 +382,7 @@ func (s *server) handleDeploymentProfile(w http.ResponseWriter, r *http.Request)
 		"disabled_features": disabled,
 		"upstream_mode":     upstreamMode,
 		"upstream_url":      s.cfg.upstreamURL,
+		"upstream_proxied":  s.usesUpstreamV1(),
 		"auth_mode":         s.effectiveAuthMode(r.Context()),
 		"trusted_proxy":     s.trustedProxy != nil,
 	})

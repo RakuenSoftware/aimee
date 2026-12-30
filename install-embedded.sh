@@ -1086,6 +1086,7 @@ extract_from_oci_image() {
   # Copy ONLY the embedded subset from the image
   local item
   for item in \
+    /usr/local/bin/aimee-embedded \
     /usr/local/bin/aimee \
     /usr/local/bin/aimee-server \
     /usr/local/bin/aimee-runtime-web \
@@ -1119,15 +1120,26 @@ extract_from_oci_image() {
 
   ensure_embedded_stage_dirs "${dst_root}"
 
-  # Core binaries
-  local req_bin
-  for req_bin in aimee aimee-server aimee-runtime-web; do
-    if [[ ! -f "${tmp_extract}/usr/local/bin/${req_bin}" ]]; then
-      log_err "image ${image} is missing required embedded binary /usr/local/bin/${req_bin}"
+  # Core binaries (prefer single multicall aimee-embedded when shipped in image)
+  if [[ -f "${tmp_extract}/usr/local/bin/aimee-embedded" ]]; then
+    install -m 0755 "${tmp_extract}/usr/local/bin/aimee-embedded" "${dst_root}${BIN_DIR}/aimee-embedded"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee"
+    ln -sfn aimee-embedded "${dst_root}${BIN_DIR}/aimee-server"
+    if [[ ! -f "${tmp_extract}/usr/local/bin/aimee-runtime-web" ]]; then
+      log_err "image ${image} is missing required embedded binary /usr/local/bin/aimee-runtime-web"
       exit 1
     fi
-    install -m 0755 "${tmp_extract}/usr/local/bin/${req_bin}" "${dst_root}${BIN_DIR}/${req_bin}"
-  done
+    install -m 0755 "${tmp_extract}/usr/local/bin/aimee-runtime-web" "${dst_root}${BIN_DIR}/aimee-runtime-web"
+  else
+    local req_bin
+    for req_bin in aimee aimee-server aimee-runtime-web; do
+      if [[ ! -f "${tmp_extract}/usr/local/bin/${req_bin}" ]]; then
+        log_err "image ${image} is missing required embedded binary /usr/local/bin/${req_bin}"
+        exit 1
+      fi
+      install -m 0755 "${tmp_extract}/usr/local/bin/${req_bin}" "${dst_root}${BIN_DIR}/${req_bin}"
+    done
+  fi
 
   # Helper scripts from image (overridden by local repo embedded entrypoint if present)
   for item in \
@@ -1486,7 +1498,7 @@ write_embedded_env_file() {
   local tmp_file
   tmp_file="$(mktemp "$(dirname "${target_file}")/.aimee-env.XXXXXX")"
 
-  local existing_upstream="" existing_kb="" existing_store="" existing_tp_secret=""
+  local existing_upstream="" existing_upstream_prof="" existing_kb="" existing_store="" existing_tp_secret=""
   local existing_tp_hdr="" existing_tp_admin="" existing_mem_accts=""
   local existing_qdrant="" existing_embedder="" existing_synth_ep=""
   local existing_synth_model="" existing_typed_facts=""
@@ -1495,6 +1507,7 @@ write_embedded_env_file() {
       sed -n "s/^${1}=//p" "${target_file}" | tail -n 1
     }
     existing_upstream="$(_read_env_val AIMEE_UPSTREAM_URL)"
+    existing_upstream_prof="$(_read_env_val AIMEE_UPSTREAM_PROFILE_DIR)"
     existing_kb="$(_read_env_val AIMEE_KB_API_URL)"
     existing_store="$(_read_env_val AIMEE_STORE_URL)"
     existing_tp_secret="$(_read_env_val AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE)"
@@ -1508,11 +1521,15 @@ write_embedded_env_file() {
     existing_typed_facts="$(_read_env_val AIMEE_MEMORY_TYPED_FACTS)"
 
     # Preserve unrelated non-secret lines if file already exists, replacing managed keys
-    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
+    grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_UPSTREAM_PROFILE_DIR|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
       "${target_file}" > "${tmp_file}" 2>/dev/null || true
   fi
 
   local eff_upstream="${UPSTREAM_URL:-${existing_upstream}}"
+  local eff_upstream_prof="${existing_upstream_prof}"
+  if [[ -n "${eff_upstream}" && -z "${eff_upstream_prof}" && -n "${PROFILE_DIR}" ]]; then
+    eff_upstream_prof="${PROFILE_DIR}"
+  fi
   local eff_kb="${KB_URL:-${existing_kb}}"
   local eff_store="${STORE_URL:-${existing_store}}"
   local eff_tp_secret="${TRUSTED_PROXY_SECRET_FILE:-${existing_tp_secret}}"
@@ -1537,6 +1554,9 @@ write_embedded_env_file() {
     printf 'AIMEE_MEMORY_PROVISION=%s\n' "${MEMORY_PROVISION}"
     if [[ -n "${eff_upstream}" ]]; then
       printf 'AIMEE_UPSTREAM_URL=%s\n' "${eff_upstream}"
+      if [[ -n "${eff_upstream_prof}" ]]; then
+        printf 'AIMEE_UPSTREAM_PROFILE_DIR=%s\n' "${eff_upstream_prof}"
+      fi
     fi
     if [[ -n "${eff_kb}" ]]; then
       printf 'AIMEE_KB_API_URL=%s\n' "${eff_kb}"
@@ -1603,14 +1623,17 @@ update_embedded_env_upstream() {
   local tmp_file
   tmp_file="$(mktemp "$(dirname "${target_file}")/.aimee-env.XXXXXX")"
 
-  local strip_re='^AIMEE_UPSTREAM_URL='
+  local strip_re='^(AIMEE_UPSTREAM_URL|AIMEE_UPSTREAM_PROFILE_DIR)='
   if [[ -n "${KB_URL}" || "${mode}" == "local" ]]; then
-    strip_re='^(AIMEE_UPSTREAM_URL|AIMEE_KB_API_URL)='
+    strip_re='^(AIMEE_UPSTREAM_URL|AIMEE_UPSTREAM_PROFILE_DIR|AIMEE_KB_API_URL)='
   fi
   grep -vE "${strip_re}" "${target_file}" > "${tmp_file}" 2>/dev/null || true
 
   if [[ "${mode}" == "remote" && -n "${UPSTREAM_URL}" ]]; then
     printf 'AIMEE_UPSTREAM_URL=%s\n' "${UPSTREAM_URL}" >> "${tmp_file}"
+    if [[ -n "${PROFILE_DIR}" ]]; then
+      printf 'AIMEE_UPSTREAM_PROFILE_DIR=%s\n' "${PROFILE_DIR}" >> "${tmp_file}"
+    fi
   fi
   if [[ -n "${KB_URL}" ]]; then
     printf 'AIMEE_KB_API_URL=%s\n' "${KB_URL}" >> "${tmp_file}"
@@ -1958,11 +1981,11 @@ do_hookup() {
     # against this invitation instead of reusing an old/unbound cert (restoring
     # the backup if pairing fails).
     local stash_dir=""
-    if [[ -f "${PROFILE_DIR}/tls/client.crt" || -f "${PROFILE_DIR}/tls/client.key" || -f "${PROFILE_DIR}/remote.conf" ]]; then
+    if [[ -f "${PROFILE_DIR}/tls/client.crt" || -f "${PROFILE_DIR}/tls/client.key" || -f "${PROFILE_DIR}/remote.conf" || -f "${PROFILE_DIR}/remote-ca.pem" ]]; then
       stash_dir="$(mktemp -d "${PROFILE_DIR}/.hookup-stash.XXXXXX")"
       chmod 0700 "${stash_dir}"
-      [[ -f "${PROFILE_DIR}/remote.conf" ]] && cp -p "${PROFILE_DIR}/remote.conf" "${stash_dir}/remote.conf"
-      [[ -f "${PROFILE_DIR}/remote-ca.pem" ]] && cp -p "${PROFILE_DIR}/remote-ca.pem" "${stash_dir}/remote-ca.pem"
+      [[ -f "${PROFILE_DIR}/remote.conf" ]] && mv -f "${PROFILE_DIR}/remote.conf" "${stash_dir}/remote.conf"
+      [[ -f "${PROFILE_DIR}/remote-ca.pem" ]] && mv -f "${PROFILE_DIR}/remote-ca.pem" "${stash_dir}/remote-ca.pem"
       [[ -f "${PROFILE_DIR}/tls/client.crt" ]] && mv -f "${PROFILE_DIR}/tls/client.crt" "${stash_dir}/client.crt"
       [[ -f "${PROFILE_DIR}/tls/client.key" ]] && mv -f "${PROFILE_DIR}/tls/client.key" "${stash_dir}/client.key"
     fi
@@ -1980,6 +2003,8 @@ do_hookup() {
 
     if [[ -n "${stash_dir}" ]]; then
       if [[ "${rc}" -ne 0 ]]; then
+        rm -f "${PROFILE_DIR}/remote.conf" "${PROFILE_DIR}/remote-ca.pem" \
+              "${PROFILE_DIR}/tls/client.crt" "${PROFILE_DIR}/tls/client.key" 2>/dev/null || true
         [[ -f "${stash_dir}/remote.conf" ]] && mv -f "${stash_dir}/remote.conf" "${PROFILE_DIR}/remote.conf"
         [[ -f "${stash_dir}/remote-ca.pem" ]] && mv -f "${stash_dir}/remote-ca.pem" "${PROFILE_DIR}/remote-ca.pem"
         [[ -f "${stash_dir}/client.crt" ]] && mv -f "${stash_dir}/client.crt" "${PROFILE_DIR}/tls/client.crt"
@@ -2245,6 +2270,10 @@ do_uninstall() {
     "${INCLUDE_CLIENT_DIR}" /opt/aimee/module-grants/embedded /opt/aimee/module-grants/embedded.modules
   rm -f "${LIB_DIR}/libaimee-client.so" "${PKGCONFIG_DIR}/aimee-client.pc" \
     "${SYSTEMD_USER_DIR}/aimee-proxy.service" /etc/pam.d/aimee
+  if [[ "${BIN_DIR}" != "/usr/local/bin" && -f /usr/local/bin/aimee-server ]] && \
+     grep -q '/opt/aims-memory/server/bin/aimee-server' /usr/local/bin/aimee-server 2>/dev/null; then
+    rm -f /usr/local/bin/aimee-server
+  fi
 
   if [[ "${PURGE}" == "1" ]]; then
     rm -f "${ENV_FILE}"

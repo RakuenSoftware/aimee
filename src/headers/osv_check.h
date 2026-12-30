@@ -34,6 +34,14 @@ extern "C"
       char advisory_ids[OSV_ADVISORY_LEN];
    } osv_result_t;
 
+   /* Optional provider hook used by aimee-server to delegate OSV target
+    * inference onto the Go tools module (stage 4 / kind 6916) without coupling
+    * standalone unit tests or aimee-kb to the module bus. Returns 0 when the
+    * provider answered (*matched set to 1 or 0), or -1 to fall back locally. */
+   typedef int (*osv_infer_provider_fn)(int argc, const char *const argv[], osv_target_t *out,
+                                        int *matched);
+   void osv_register_infer_provider(osv_infer_provider_fn fn);
+
    int osv_infer_target_from_argv(int argc, const char *const argv[], osv_target_t *out);
    int osv_response_has_malware(const char *json, char *advisory_ids, size_t advisory_cap);
    osv_result_t osv_query_target(const char *endpoint, const osv_target_t *target, int timeout_ms);

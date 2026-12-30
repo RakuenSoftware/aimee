@@ -77,17 +77,19 @@ static int bedrock_json_array(const char *json, size_t json_cap, char *out, size
       cJSON_Delete(root);
       return -1;
    }
-   for (int i = 0; i < n; i++)
+   size_t idx = 0;
+   cJSON *v = NULL;
+   cJSON_ArrayForEach(v, root)
    {
-      cJSON *v = cJSON_GetArrayItem(root, i);
       if (!cJSON_IsString(v) || !v->valuestring ||
-          bedrock_copy(out + (size_t)i * stride, elem_cap, v->valuestring, 0) != 0)
+          bedrock_copy(out + idx * stride, elem_cap, v->valuestring, 0) != 0)
       {
          cJSON_Delete(root);
          return -1;
       }
+      idx++;
    }
-   *out_n = (size_t)n;
+   *out_n = idx;
    cJSON_Delete(root);
    return 0;
 }

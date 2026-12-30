@@ -2,6 +2,7 @@
 
 #include "kb_store_internal.h"
 #include "db_postgres.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/evp.h>
 #include <string.h>
@@ -26,12 +27,7 @@ static int printable(const char *value, size_t min, size_t max)
 
 static int lower_hex(const char *value, size_t min, size_t max)
 {
-   if (!bounded(value, min, max))
-      return 0;
-   for (const unsigned char *p = (const unsigned char *)value; *p; ++p)
-      if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_range(value, min, max);
 }
 
 static int copy_digest(aimee_pg_stmt_t *stmt, int column, unsigned char out[32])

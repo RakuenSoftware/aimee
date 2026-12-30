@@ -73,6 +73,12 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 				if ctx.Err() != nil {
 					return
 				}
+				// Give foundational storage/memory modules a short head start before
+				// background operators attach so they do not flood startup logs with
+				// transient CAPABILITY_ABSENT probes.
+				if mod.ID == "processing-operator" && !delay(ctx, 2*time.Second) {
+					return
+				}
 				log.Printf("%s starting %s", label, mod.ID)
 				started := time.Now()
 				err := runChild(ctx, mod.Executable, cfg.Socket, cfg.EnvOverrides)

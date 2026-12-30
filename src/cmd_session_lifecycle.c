@@ -958,12 +958,87 @@ static void session_emit_brief(FILE *out, const char *sid, const char *client_cw
    free(brief);
 }
 
+typedef struct
+{
+   char name[256];
+   time_t mtime;
+} session_brief_entry_t;
+
+static int cmp_brief_mtime_desc(const void *a, const void *b)
+{
+   const session_brief_entry_t *ea = a;
+   const session_brief_entry_t *eb = b;
+   if (eb->mtime > ea->mtime)
+      return 1;
+   if (eb->mtime < ea->mtime)
+      return -1;
+   return strcmp(eb->name, ea->name);
+}
+
+/* Keep at most `keep` newest session-*.brief.md files in `dir` so long-lived
+ * servers do not accumulate unbounded per-session brief files. */
+static void session_prune_briefs(const char *dir, int keep)
+{
+   if (!dir || !dir[0] || keep < 0)
+      return;
+   DIR *d = opendir(dir);
+   if (!d)
+      return;
+   session_brief_entry_t *entries = NULL;
+   int n = 0;
+   int cap = 0;
+   const char *prefix = "session-";
+   const char *suffix = ".brief.md";
+   const size_t plen = strlen(prefix);
+   const size_t slen = strlen(suffix);
+   struct dirent *de;
+   while ((de = readdir(d)) != NULL)
+   {
+      size_t nlen = strlen(de->d_name);
+      if (nlen <= plen + slen || strncmp(de->d_name, prefix, plen) != 0 ||
+          strcmp(de->d_name + nlen - slen, suffix) != 0)
+         continue;
+      if (nlen >= sizeof(entries[0].name))
+         continue;
+      char full[MAX_PATH_LEN];
+      snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
+      struct stat st;
+      if (stat(full, &st) != 0)
+         continue;
+      if (n == cap)
+      {
+         int new_cap = cap ? cap * 2 : 64;
+         session_brief_entry_t *grown = realloc(entries, (size_t)new_cap * sizeof(*entries));
+         if (!grown)
+            break;
+         entries = grown;
+         cap = new_cap;
+      }
+      snprintf(entries[n].name, sizeof(entries[n].name), "%s", de->d_name);
+      entries[n].mtime = st.st_mtime;
+      n++;
+   }
+   closedir(d);
+   if (n > keep)
+   {
+      qsort(entries, (size_t)n, sizeof(*entries), cmp_brief_mtime_desc);
+      for (int i = keep; i < n; i++)
+      {
+         char full[MAX_PATH_LEN];
+         snprintf(full, sizeof(full), "%s/%s", dir, entries[i].name);
+         (void)unlink(full);
+      }
+   }
+   free(entries);
+}
+
 /* Background janitor: throttle via a timestamp file and touch it at most once
- * every 6 hours. (Worktree GC itself is now handled at session end.) */
+ * every 6 hours, pruning stale session-*.brief.md files. */
 static void session_run_janitor(void)
 {
+   const char *out_dir = config_output_dir();
    char janitor_ts[MAX_PATH_LEN];
-   snprintf(janitor_ts, sizeof(janitor_ts), "%s/janitor.ts", config_output_dir());
+   snprintf(janitor_ts, sizeof(janitor_ts), "%s/janitor.ts", out_dir);
    int should_run = 0;
    struct stat jst;
    if (stat(janitor_ts, &jst) != 0)
@@ -978,8 +1053,7 @@ static void session_run_janitor(void)
       if (tf)
          fclose(tf);
 
-      /* Worktree GC is no longer needed — sibling worktrees are visible to
-       * users and cleaned up on session end via worktree_cleanup(). */
+      session_prune_briefs(out_dir, 32);
    }
 }
 

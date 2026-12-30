@@ -9,6 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+static osv_infer_provider_fn g_osv_infer_provider = NULL;
+
+void osv_register_infer_provider(osv_infer_provider_fn fn)
+{
+   g_osv_infer_provider = fn;
+}
+
 static const char *skip_flags(const char *const argv[], int argc, int *idx)
 {
    while (*idx < argc)
@@ -69,6 +76,16 @@ int osv_infer_target_from_argv(int argc, const char *const argv[], osv_target_t 
 {
    if (!argv || argc <= 0 || !argv[0] || !out)
       return -1;
+
+   /* Delegate target inference to the Go tools module (stage 4 / kind 6916)
+    * when aimee-server has registered the bus provider; fall back locally for
+    * bus-less unit tests and standalone binaries. */
+   if (g_osv_infer_provider)
+   {
+      int matched = 0;
+      if (g_osv_infer_provider(argc, argv, out, &matched) == 0)
+         return matched ? 0 : -1;
+   }
 
    const char *cmd = strrchr(argv[0], '/');
    cmd = cmd ? cmd + 1 : argv[0];

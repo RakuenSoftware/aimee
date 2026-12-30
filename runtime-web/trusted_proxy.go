@@ -26,6 +26,7 @@ var trustedProxyUsernameRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 // reservedTrustedProxyUsers lists host system accounts that a reverse proxy
 // must never impersonate inside Aimee.
 var reservedTrustedProxyUsers = map[string]bool{
+	"aimee":           true,
 	"root":            true,
 	"nobody":          true,
 	"daemon":          true,

@@ -346,6 +346,19 @@ static int write_blocks_and_reload(cJSON *arr, char *err_buf, size_t errlen)
    return wfe_custom_registry_load(path, err_buf, errlen);
 }
 
+static void remove_named_blocks(cJSON *arr, const char *name)
+{
+   if (!cJSON_IsArray(arr) || !name)
+      return;
+   for (cJSON *b = arr->child, *next = NULL; b; b = next)
+   {
+      next = b->next;
+      const cJSON *n = cJSON_GetObjectItemCaseSensitive(b, "name");
+      if (cJSON_IsString(n) && strcmp(n->valuestring, name) == 0)
+         cJSON_Delete(cJSON_DetachItemViaPointer(arr, b));
+   }
+}
+
 int wf_api_block_put(const char *name, const char *body, char *resp, int cap)
 {
    if (!name || !name[0] || !safe_name(name))
@@ -389,13 +402,7 @@ int wf_api_block_put(const char *name, const char *body, char *resp, int cap)
    }
 
    cJSON *arr = registry_blocks_json();
-   for (int i = cJSON_GetArraySize(arr) - 1; i >= 0; i--)
-   {
-      cJSON *b = cJSON_GetArrayItem(arr, i);
-      const cJSON *n = cJSON_GetObjectItemCaseSensitive(b, "name");
-      if (cJSON_IsString(n) && strcmp(n->valuestring, name) == 0)
-         cJSON_DeleteItemFromArray(arr, i);
-   }
+   remove_named_blocks(arr, name);
    cJSON *nb = cJSON_CreateObject();
    cJSON_AddStringToObject(nb, "name", name);
    cJSON_AddStringToObject(nb, "consumes", consumes);
@@ -423,13 +430,7 @@ int wf_api_block_delete(const char *name, char *resp, int cap)
       return err(resp, cap, 403, "command blocks are operator-managed (edit blocks.yaml)");
 
    cJSON *arr = registry_blocks_json();
-   for (int i = cJSON_GetArraySize(arr) - 1; i >= 0; i--)
-   {
-      cJSON *b = cJSON_GetArrayItem(arr, i);
-      const cJSON *n = cJSON_GetObjectItemCaseSensitive(b, "name");
-      if (cJSON_IsString(n) && strcmp(n->valuestring, name) == 0)
-         cJSON_DeleteItemFromArray(arr, i);
-   }
+   remove_named_blocks(arr, name);
    char e[256] = "";
    if (write_blocks_and_reload(arr, e, sizeof e) != 0)
       return err(resp, cap, 500, e[0] ? e : "could not delete block");

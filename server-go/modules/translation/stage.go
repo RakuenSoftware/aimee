@@ -1,11 +1,10 @@
 package translation
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -151,9 +150,7 @@ func Handle(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.Module
 	switch invocation.StageID {
 	case StageTranslateRequest:
 		var req TranslateRequestPayload
-		dec := json.NewDecoder(bytes.NewReader(frame))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 || len(req.Payload) == 0 {
+		if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 || len(req.Payload) == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		reply, err := TranslateRequest(req.SourceWire, req.TargetWire, req.Payload)
@@ -168,9 +165,7 @@ func Handle(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.Module
 
 	case StageTranslateResponse:
 		var req TranslateResponsePayload
-		dec := json.NewDecoder(bytes.NewReader(frame))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 || len(req.Payload) == 0 {
+		if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 || len(req.Payload) == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		reply, err := TranslateResponse(req.SourceWire, req.TargetWire, req.Payload)
@@ -185,9 +180,7 @@ func Handle(invocation ring.ModuleInvocation, frame []byte) ([]byte, ring.Module
 
 	case StageTranslateStreamDelta:
 		var req TranslateStreamPayload
-		dec := json.NewDecoder(bytes.NewReader(frame))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 || len(req.Payload) == 0 {
+		if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 || len(req.Payload) == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		var reply TranslateStreamReply

@@ -2,19 +2,21 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 type config struct {
-	requireOriginalInput bool
-	port                 int
-	bindAddr             string
-	noTLS                bool
+	requireOriginalInput   bool
+	port                   int
+	bindAddr               string
+	noTLS                  bool
 	profile                string
 	basePath               string
 	upstreamURL            string
+	upstreamProfileDir     string
 	trustedProxySecretFile string
 	trustedProxyUserHeader string
 	trustedProxyAdminUser  string
@@ -125,6 +127,7 @@ func newConfig(port int, certFile, keyFile, socketPath, dbPath, spaPath string) 
 		profile:                normalizeDeploymentProfile(os.Getenv("AIMEE_DEPLOYMENT_PROFILE")),
 		basePath:               normalizeBasePath(os.Getenv("AIMEE_WEB_BASE_PATH")),
 		upstreamURL:            strings.TrimSpace(os.Getenv("AIMEE_UPSTREAM_URL")),
+		upstreamProfileDir:     strings.TrimSpace(os.Getenv("AIMEE_UPSTREAM_PROFILE_DIR")),
 		trustedProxySecretFile: strings.TrimSpace(os.Getenv("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE")),
 		trustedProxyUserHeader: trustedProxyUserHeader,
 		trustedProxyAdminUser:  trustedProxyAdminUser,
@@ -149,6 +152,26 @@ func (c *config) tlsEnabled() bool {
 		return false
 	}
 	return c.port != 8080 && c.port != 80
+}
+
+// isLoopbackListenAddr returns true only when addr explicitly binds a loopback
+// interface (127.0.0.0/8, ::1, or localhost). Wildcard binds like ":8444" or
+// "0.0.0.0:8444" return false so AIMEE_WEB_NO_TLS=1 cannot expose cleartext
+// HTTP on non-loopback interfaces.
+func isLoopbackListenAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // pamServiceFromEnv resolves the PAM service backing dashboard logins.

@@ -1,10 +1,9 @@
 package delegates
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -22,14 +21,8 @@ func handleExitClassify(invocation ring.ModuleInvocation, request []byte) ([]byt
 	if len(request) == 0 || len(request) > exitClassifyMaxRequest {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	decoder := json.NewDecoder(bytes.NewReader(request))
-	decoder.DisallowUnknownFields()
 	var req ExitClassifyRequest
-	if err := decoder.Decode(&req); err != nil || req.Version != 1 {
-		return nil, ring.ModuleStatusInvalidRequest
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
+	if err := jsonx.DecodeStrict(request, &req); err != nil || req.Version != 1 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if req.Turns < 0 || req.ToolCalls < 0 || req.MaxTurnsLimit < 0 {

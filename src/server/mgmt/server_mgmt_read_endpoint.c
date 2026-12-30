@@ -1,16 +1,12 @@
 #include "../server_mgmt_read_endpoint.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/crypto.h>
 #include <string.h>
 
 static int lower_hex_64(const char *s)
 {
-   if (!s || strlen(s) != 64)
-      return 0;
-   for (size_t i = 0; i < 64; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, 64);
 }
 
 static server_mgmt_read_result_t closed_result(server_mgmt_read_result_t result)

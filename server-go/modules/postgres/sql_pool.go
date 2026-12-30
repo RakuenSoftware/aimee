@@ -92,6 +92,26 @@ func SQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 	return initializeSQLPool(ctx)
 }
 
+// closeSQLPools releases the runtime SQL and migration pools during graceful
+// module shutdown.
+func closeSQLPools() {
+	sqlPoolMu.Lock()
+	if sqlPool != nil {
+		sqlPool.Close()
+		sqlPool = nil
+		sqlPoolPtr.Store(nil)
+	}
+	sqlPoolMu.Unlock()
+
+	migrationPoolMu.Lock()
+	if migrationPool != nil {
+		migrationPool.Close()
+		migrationPool = nil
+		migrationPoolPtr.Store(nil)
+	}
+	migrationPoolMu.Unlock()
+}
+
 func initializeSQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 	dsn, credentialErr := storeDSN(ctx, "AIMEE_STORE_URL")
 	if credentialErr != nil || dsn == "" {

@@ -1,10 +1,9 @@
 package kb
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -38,9 +37,7 @@ func handleCSSAnalyze(invocation ring.ModuleInvocation, frame []byte) ([]byte, r
 		return nil, ring.ModuleStatusCancelled
 	}
 	var req CSSAnalyzeRequest
-	dec := json.NewDecoder(bytes.NewReader(frame))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 {
+	if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	var resp CSSAnalyzeResponse
@@ -65,9 +62,7 @@ func handleCSSRenderCompare(invocation ring.ModuleInvocation, frame []byte) ([]b
 		return nil, ring.ModuleStatusCancelled
 	}
 	var req CSSRenderCompareRequest
-	dec := json.NewDecoder(bytes.NewReader(frame))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF || req.Version != 1 {
+	if err := jsonx.DecodeStrict(frame, &req); err != nil || req.Version != 1 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	before, err := ParseRenderSnapshot(req.BeforeJSON)

@@ -224,6 +224,40 @@ func (r *txRegistry) detachExpiredLocked() []*openTx {
 	return expired
 }
 
+func (r *txRegistry) detachAllLocked() []*openTx {
+	if len(r.open) == 0 {
+		return nil
+	}
+	all := make([]*openTx, 0, len(r.open))
+	for id, t := range r.open {
+		delete(r.open, id)
+		all = append(all, t)
+	}
+	return all
+}
+
+func (r *txRegistry) closeAll() {
+	r.mu.Lock()
+	all := r.detachAllLocked()
+	r.mu.Unlock()
+	rollbackExpired(all)
+}
+
+var (
+	activeTxRegistriesMu sync.Mutex
+	activeTxRegistries   []*txRegistry
+)
+
+func closeAllSQLTxs() {
+	activeTxRegistriesMu.Lock()
+	regs := activeTxRegistries
+	activeTxRegistries = nil
+	activeTxRegistriesMu.Unlock()
+	for _, r := range regs {
+		r.closeAll()
+	}
+}
+
 // rollbackExpired rolls back and releases abandoned transactions outside r.mu.
 //
 // ROLLBACK, never commit. An abandoned transaction's writes were never
@@ -261,7 +295,11 @@ type sqlHandler struct {
 
 // NewSQLHandler builds the stage's bus handler against the module's pool.
 func NewSQLHandler() ring.ModuleHandler {
-	return (&sqlHandler{txs: newTxRegistry(), poolFn: SQLPool,
+	txs := newTxRegistry()
+	activeTxRegistriesMu.Lock()
+	activeTxRegistries = append(activeTxRegistries, txs)
+	activeTxRegistriesMu.Unlock()
+	return (&sqlHandler{txs: txs, poolFn: SQLPool,
 		migrationPoolFn: MigrationPool}).handle
 }
 

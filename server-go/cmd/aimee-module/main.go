@@ -68,7 +68,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = routing.Handle
 	case "tools":
 		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}}
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}}
 		config.Handler = moduletools.Handle
 	case "workspace":
 		config.PrincipalRef = 12
@@ -181,6 +181,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: delegates.EventGroupPlan, StageID: delegates.StageGroupPlan},
 			{EventKind: delegates.EventLiveness, StageID: delegates.StageLiveness},
 			{EventKind: delegates.EventExitClassify, StageID: delegates.StageExitClassify},
+			{EventKind: delegates.EventSweepEval, StageID: delegates.StageSweepEval},
 		}
 		var httpTransport delegates.HTTPTransport
 		if transport := moduleEgress(ctx, moduleBusSocket, egress.DelegatesClientRef); transport != nil {
@@ -428,10 +429,17 @@ func run(ctx context.Context, args []string) error {
 
 func main() {
 	// Cap default scheduler width for lightweight multicall IPC modules on
-	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden.
+	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden,
+	// while giving heavy hub modules (postgres, aimee) up to 8 Ps for concurrent
+	// pool and DB1 family fan-out.
 	if os.Getenv("GOMAXPROCS") == "" {
-		if n := runtime.NumCPU(); n > 4 {
-			runtime.GOMAXPROCS(4)
+		maxProcs := 4
+		switch strings.TrimPrefix(filepath.Base(os.Args[0]), "aimee-module-") {
+		case "postgres", "aimee", "store", "db1":
+			maxProcs = 8
+		}
+		if n := runtime.NumCPU(); n > maxProcs {
+			runtime.GOMAXPROCS(maxProcs)
 		}
 	}
 	if handled, code := providers.ModelServicesBootstrap(os.Args); handled {

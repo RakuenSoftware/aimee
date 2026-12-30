@@ -512,17 +512,28 @@ static int code_collect_from_git(const char *root, const char *ref, code_collect
       return -1;
 
    /* (1) Enumerate. ls-tree -z: NUL-terminated records "<mode> <type> <oid>\t<path>". */
-   char lscmd[10240];
-   snprintf(lscmd, sizeof(lscmd), GIT_SAFE_ENV "git -C %s ls-tree -r -z %s 2>/dev/null", qroot,
-            qref);
-   FILE *ls = popen(lscmd, "r");
-   if (!ls)
+   const size_t lscmd_cap = 10240;
+   const size_t chunk_cap = 8192;
+   char *lscmd = malloc(lscmd_cap);
+   char *chunk = malloc(chunk_cap);
+   if (!lscmd || !chunk)
+   {
+      free(lscmd);
+      free(chunk);
       return -1;
+   }
+   snprintf(lscmd, lscmd_cap, GIT_SAFE_ENV "git -C %s ls-tree -r -z %s 2>/dev/null", qroot, qref);
+   FILE *ls = popen(lscmd, "r");
+   free(lscmd);
+   if (!ls)
+   {
+      free(chunk);
+      return -1;
+   }
    char *blob = NULL;
    size_t blen = 0, bcap = 0;
-   char chunk[8192];
    size_t r;
-   while ((r = fread(chunk, 1, sizeof(chunk), ls)) > 0)
+   while ((r = fread(chunk, 1, chunk_cap, ls)) > 0)
    {
       if (blen + r + 1 > bcap)
       {
@@ -533,6 +544,7 @@ static int code_collect_from_git(const char *root, const char *ref, code_collect
          if (!nb)
          {
             free(blob);
+            free(chunk);
             pclose(ls);
             return -1;
          }
@@ -542,6 +554,7 @@ static int code_collect_from_git(const char *root, const char *ref, code_collect
       memcpy(blob + blen, chunk, r);
       blen += r;
    }
+   free(chunk);
    int lsrc = pclose(ls);
    if (lsrc != 0)
    {

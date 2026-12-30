@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './app.css';
 import { Routes, Route, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Toast, ThemeToggle } from '@rakuensoftware/smoothgui';
@@ -40,6 +40,7 @@ interface DeploymentProfile {
   disabled_features: string[];
   upstream_mode: 'standalone' | 'full_fat';
   upstream_url: string;
+  upstream_proxied?: boolean;
   auth_mode?: 'pam' | 'oidc' | 'trusted_proxy';
   trusted_proxy?: boolean;
 }
@@ -165,14 +166,14 @@ export default function App({ basePath = '' }: { basePath?: string }) {
     trusted_proxy: false,
   });
   const location = useLocation();
-  const inHostFrame = (() => {
+  const inHostFrame = useMemo(() => {
     try {
       const qs = new URLSearchParams(window.location.search);
       return qs.get('chrome') === 'embedded' || window.self !== window.top;
     } catch {
       return true;
     }
-  })();
+  }, []);
 
   const isEmbedded = deployment.embedded || deployment.profile === 'embedded';
 

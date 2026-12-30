@@ -57,6 +57,10 @@
 #include "obs_bus_adapter.h"              /* bind shared bus events to server-owned durable sinks */
 #include "module_routing_adapter.h"       /* route selection through the local routing process */
 #include "module_stage_adapters.h"        /* process-owned stage decisions */
+#include "osv_check.h"
+#include "cJSON.h"
+#include "mono_time.h"
+#include <aimee/tools/osv_api.h>
 #include <aimee/audit/obs_bus.h>
 #include <aimee/audit/audit_replay.h> /* --audit-replay: inspect a governed-action capture file */
 #include <signal.h>
@@ -91,6 +95,63 @@ static int presence_deliver_via_notify(const delivery_target_t *target, const ch
    nt.is_delivery = 1;
    nt.target = *target;
    return notify_deliver_target(&nt, "delegate_done", text);
+}
+
+/* Delegate OSV target inference to the Go tools module (stage 4 / kind 6916). */
+static int server_osv_infer_via_tools_module(int argc, const char *const argv[], osv_target_t *out,
+                                             int *matched)
+{
+   if (!argv || argc <= 0 || !out || !matched)
+      return -1;
+   *matched = 0;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *arr = req ? cJSON_AddArrayToObject(req, "argv") : NULL;
+   if (!req || !arr)
+   {
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "op", "infer_target");
+   for (int i = 0; i < argc; i++)
+      cJSON_AddItemToArray(arr, cJSON_CreateString(argv[i] ? argv[i] : ""));
+   char *wire = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!wire)
+      return -1;
+
+   char reply[2048];
+   uint32_t rlen = 0;
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t rc = obs_bus_module_call(
+       AIMEE_TOOLS_EVENT_OSV_CHECK, AIMEE_TOOLS_STAGE_OSV_CHECK, 0, deadline, wire,
+       (uint32_t)strlen(wire), reply, sizeof(reply) - 1, &rlen, NULL, NULL);
+   free(wire);
+   if (rc != OURO_MODULE_CALL_OK || rlen == 0)
+      return -1;
+   reply[rlen] = '\0';
+   cJSON *resp = cJSON_Parse(reply);
+   if (!resp)
+      return -1;
+   const cJSON *m = cJSON_GetObjectItemCaseSensitive(resp, "matched");
+   const cJSON *tgt = cJSON_GetObjectItemCaseSensitive(resp, "target");
+   if (cJSON_IsTrue(m) && cJSON_IsObject(tgt))
+   {
+      const char *eco = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "ecosystem"));
+      const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "name"));
+      const char *ver = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "version"));
+      if (eco && eco[0] && name && name[0])
+      {
+         memset(out, 0, sizeof(*out));
+         snprintf(out->ecosystem, sizeof(out->ecosystem), "%s", eco);
+         snprintf(out->name, sizeof(out->name), "%s", name);
+         if (ver && ver[0])
+            snprintf(out->version, sizeof(out->version), "%s", ver);
+         *matched = 1;
+      }
+   }
+   cJSON_Delete(resp);
+   return 0;
 }
 
 /* The process-wide server context, for first-class /v1 route handlers that
@@ -393,6 +454,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    }
    server_module_routing_configure();
    server_module_stage_adapters_configure();
+   osv_register_infer_provider(server_osv_infer_via_tools_module);
 
    /* Initialize server first — creates the Unix socket so clients can connect
     * (and queue in the listen backlog) while HTTP/SSL initializes. */

@@ -4,6 +4,7 @@
 #include "kb_mgmt_status.h"
 #include "../server_runtime_identity.h"
 #include "runtime_secret.h"
+#include "lib/hex_codec.h"
 #include <aimee/core/connection/auth.h>
 
 #include <arpa/inet.h>
@@ -152,12 +153,7 @@ static int management_token(const char *value, size_t max)
 
 static int management_lower_hex(const char *value, size_t length)
 {
-   if (!value || strnlen(value, length + 1) != length)
-      return 0;
-   for (size_t i = 0; i < length; i++)
-      if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(value, length);
 }
 
 static int management_absolute_path(const char *path)
