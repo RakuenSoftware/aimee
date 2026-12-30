@@ -318,6 +318,82 @@ static void test_gemini_token_and_stream_json(void)
    assert(step_u.cached_tokens == 10000);
    assert(step_u.completion_tokens == 64);
    gemini_headless_state_free(&step_u);
+
+   /* Host-bridged live progress unwraps agy step_update.tool_info (including
+    * call_mcp_tool -> host_exec), deduplicates ACTIVE/DONE per step_index,
+    * reports slow or failed DONE steps, streams via on_text for OpenCode live
+    * visibility, and keeps st.response strictly limited to real model text. */
+   stream_cap_t prog_cap = {0};
+   gemini_headless_state_t prog = {0};
+   prog.on_text = cap_on_text;
+   prog.on_thinking = cap_on_thinking;
+   prog.stream_ctx = &prog_cap;
+   prog.emit_progress_text = 1;
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"ACTIVE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{"
+              "\"name\":\"call_mcp_tool\",\"parameters\":{\"ServerName\":\"host\","
+              "\"ToolName\":\"host_exec\",\"Arguments\":{\"command\":\"make test\\n\"}}}}}",
+              &prog) == 0);
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"DONE\","
+           "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"duration_seconds\":0.4,"
+           "\"tool_info\":{\"name\":\"call_mcp_tool\",\"parameters\":{\"ToolName\":\"host_exec\"},"
+           "\"output\":\"exit_code: 0\\nok\"}}}",
+           &prog) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":4,\"state\":\"ACTIVE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{"
+              "\"name\":\"call_mcp_tool\",\"parameters\":{\"ToolName\":\"host_exec\","
+              "\"Arguments\":{\"command\":\"bench --all\"}}}}}",
+              &prog) == 0);
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"step_update\",\"step_update\":{\"step_index\":4,\"state\":\"DONE\","
+           "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"duration_seconds\":12.5,"
+           "\"tool_info\":{\"name\":\"call_mcp_tool\",\"parameters\":{\"ToolName\":\"host_exec\"},"
+           "\"output\":\"exit_code: 1\\nfail\"}}}",
+           &prog) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":5,\"state\":\"ACTIVE\","
+              "\"step_type\":\"agent_response\",\"text_delta\":\"All done.\"}}",
+              &prog) == 0);
+   assert(prog.tool_calls == 2);
+   assert(prog_cap.thinking[0] == '\0');
+   assert(strstr(prog_cap.text, "> `host_exec`: `make test`\n") != NULL);
+   assert(strstr(prog_cap.text, "> `host_exec`: `bench --all`\n") != NULL);
+   assert(strstr(prog_cap.text, "> `host_exec`: failed (exit 1, 12.5s)\n") != NULL);
+   assert(strstr(prog_cap.text, "\nAll done.") != NULL);
+   assert(prog.response && strcmp(prog.response, "All done.") == 0);
+   gemini_headless_state_free(&prog);
+
+   /* Non-bridged streams emit unwrapped tool_info progress to on_thinking only. */
+   stream_cap_t think_cap = {0};
+   gemini_headless_state_t think_st = {0};
+   think_st.on_text = cap_on_text;
+   think_st.on_thinking = cap_on_thinking;
+   think_st.stream_ctx = &think_cap;
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"ACTIVE\","
+              "\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{"
+              "\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo hi\"}}}}",
+              &think_st) == 0);
+   assert(
+       gemini_headless_parse_line(
+           "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"DONE\","
+           "\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":6.2,"
+           "\"tool_info\":{\"name\":\"run_command\",\"output\":\"Command exited with code 0.\"}}}",
+           &think_st) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":3,\"state\":\"ACTIVE\","
+              "\"step_type\":\"agent_response\",\"text_delta\":\"hi\"}}",
+              &think_st) == 0);
+   assert(think_st.tool_calls == 1);
+   assert(strstr(think_cap.thinking, "[run_command] echo hi\n") != NULL);
+   assert(strstr(think_cap.thinking, "[run_command] done (6.2s)\n") != NULL);
+   assert(strcmp(think_cap.text, "hi") == 0);
+   gemini_headless_state_free(&think_st);
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 

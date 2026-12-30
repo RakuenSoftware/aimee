@@ -466,7 +466,14 @@ static int gemini_append_text(gemini_headless_state_t *st, const char *text)
    st->response_len += add;
    st->response[st->response_len] = '\0';
    if (st->on_text)
+   {
+      if (st->progress_text_emitted)
+      {
+         st->on_text("\n", st->stream_ctx);
+         st->progress_text_emitted = 0;
+      }
       st->on_text(text, st->stream_ctx);
+   }
    return 0;
 }
 
@@ -564,6 +571,176 @@ static void gemini_extract_step_usage(const cJSON *obj, gemini_headless_state_t 
       st->completion_tokens += out_tok;
 }
 
+static const char *gemini_pick_str(const cJSON *obj, const char *const *keys)
+{
+   if (!cJSON_IsObject(obj))
+      return NULL;
+   for (size_t i = 0; keys[i]; i++)
+   {
+      const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, keys[i]));
+      if (v && v[0])
+         return v;
+   }
+   return NULL;
+}
+
+static void gemini_clean_detail(const char *src, char *out, size_t cap)
+{
+   size_t n = 0;
+   if (src)
+   {
+      while (*src == ' ' || *src == '\t' || *src == '\r' || *src == '\n')
+         src++;
+      for (; *src && n + 4 < cap; src++)
+      {
+         char c = (*src == '\n' || *src == '\r' || *src == '\t' || *src == '`') ? ' ' : *src;
+         if (c == ' ' && n > 0 && out[n - 1] == ' ')
+            continue;
+         out[n++] = c;
+      }
+      while (n > 0 && out[n - 1] == ' ')
+         n--;
+      if (*src)
+      {
+         out[n++] = '.';
+         out[n++] = '.';
+         out[n++] = '.';
+      }
+   }
+   out[n] = '\0';
+}
+
+static void gemini_emit_progress_line(gemini_headless_state_t *st, const char *tname,
+                                      const char *detail, const char *status_note)
+{
+   char line[256];
+   if (st->emit_progress_text && st->on_text)
+   {
+      if (!st->progress_text_emitted && st->response_len > 0 &&
+          st->response[st->response_len - 1] != '\n')
+         st->on_text("\n", st->stream_ctx);
+      if (status_note && status_note[0])
+         snprintf(line, sizeof(line), "> `%s`: %s\n", tname, status_note);
+      else if (detail && detail[0])
+         snprintf(line, sizeof(line), "> `%s`: `%s`\n", tname, detail);
+      else
+         snprintf(line, sizeof(line), "> `%s`\n", tname);
+      st->on_text(line, st->stream_ctx);
+      st->progress_text_emitted = 1;
+      return;
+   }
+   if (!st->on_thinking)
+      return;
+   if (status_note && status_note[0])
+      snprintf(line, sizeof(line), "[%s] %s\n", tname, status_note);
+   else if (detail && detail[0])
+      snprintf(line, sizeof(line), "[%s] %s\n", tname, detail);
+   else
+      snprintf(line, sizeof(line), "[%s]\n", tname);
+   st->on_thinking(line, st->stream_ctx);
+}
+
+static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char *step_type,
+                                    gemini_headless_state_t *st)
+{
+   const cJSON *ti = cJSON_GetObjectItemCaseSensitive(su, "tool_info");
+   const char *tname = cJSON_IsObject(ti)
+                           ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ti, "name"))
+                           : NULL;
+   if ((!tname || !tname[0]) && cJSON_IsObject(tc))
+      tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "name"));
+   if ((!tname || !tname[0]) && cJSON_IsObject(tc))
+      tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "tool_name"));
+   if (!tname || !tname[0])
+      tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "tool_name"));
+   if (!tname || !tname[0])
+      tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "name"));
+   if (!tname || !tname[0])
+      tname = step_type;
+   if (!tname || !tname[0])
+      return;
+
+   const cJSON *params =
+       cJSON_IsObject(ti) ? cJSON_GetObjectItemCaseSensitive(ti, "parameters") : NULL;
+   if (!cJSON_IsObject(params) && cJSON_IsObject(tc))
+      params = cJSON_GetObjectItemCaseSensitive(tc, "arguments");
+   const cJSON *args = params;
+   if (strcmp(tname, "call_mcp_tool") == 0 && cJSON_IsObject(params))
+   {
+      const char *mcp_tool =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "ToolName"));
+      if (mcp_tool && mcp_tool[0])
+         tname = mcp_tool;
+      const cJSON *mcp_args = cJSON_GetObjectItemCaseSensitive(params, "Arguments");
+      if (!cJSON_IsObject(mcp_args))
+         mcp_args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
+      if (cJSON_IsObject(mcp_args))
+         args = mcp_args;
+   }
+
+   const cJSON *jidx = cJSON_GetObjectItemCaseSensitive(su, "step_index");
+   int step_idx = cJSON_IsNumber(jidx) ? (int)jidx->valuedouble : -1;
+   const char *state = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "state"));
+   int is_done = (state && strcasecmp(state, "DONE") == 0);
+   int already_started = (step_idx >= 0 && st->last_tool_step_plus1 == step_idx + 1);
+
+   if (is_done && already_started)
+   {
+      const cJSON *jdur = cJSON_GetObjectItemCaseSensitive(su, "duration_seconds");
+      double dur = cJSON_IsNumber(jdur) ? jdur->valuedouble : 0.0;
+      const char *out = cJSON_IsObject(ti)
+                            ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ti, "output"))
+                            : NULL;
+      const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "error"));
+      int exit_rc = 0;
+      int failed = (err && err[0]) ? 1 : 0;
+      if (!failed && out)
+      {
+         const char *p = NULL;
+         if (strncmp(out, "exit_code: ", 11) == 0)
+            p = out + 11;
+         else if (strncmp(out, "Command exited with code ", 25) == 0)
+            p = out + 25;
+         if (p && (isdigit((unsigned char)*p) || *p == '-'))
+         {
+            exit_rc = atoi(p);
+            if (exit_rc != 0)
+               failed = 1;
+         }
+         else if (strstr(out, " failed:") != NULL && (strstr(out, " failed:") - out) < 32)
+            failed = 1;
+      }
+      if (failed || dur >= 5.0)
+      {
+         char note[96];
+         if (failed && exit_rc != 0 && dur > 0.05)
+            snprintf(note, sizeof(note), "failed (exit %d, %.1fs)", exit_rc, dur);
+         else if (failed && exit_rc != 0)
+            snprintf(note, sizeof(note), "failed (exit %d)", exit_rc);
+         else if (failed && dur > 0.05)
+            snprintf(note, sizeof(note), "failed (%.1fs)", dur);
+         else if (failed)
+            snprintf(note, sizeof(note), "failed");
+         else
+            snprintf(note, sizeof(note), "done (%.1fs)", dur);
+         gemini_emit_progress_line(st, tname, NULL, note);
+      }
+      return;
+   }
+
+   st->tool_calls++;
+   if (step_idx >= 0)
+      st->last_tool_step_plus1 = step_idx + 1;
+   static const char *const detail_keys[] = {
+       "toolSummary", "command",      "CommandLine",   "cmd",   "path",        "Path",
+       "file_path",   "AbsolutePath", "DirectoryPath", "query", "Query",       "pattern",
+       "Pattern",     "url",          "Url",           "title", "Description", NULL};
+   const char *raw_detail = gemini_pick_str(args, detail_keys);
+   char clean[112];
+   gemini_clean_detail(raw_detail, clean, sizeof(clean));
+   gemini_emit_progress_line(st, tname, clean, NULL);
+}
+
 int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
 {
    if (!line || !st)
@@ -624,32 +801,11 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
       const char *step_type =
           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "step_type"));
       const cJSON *tc = cJSON_GetObjectItemCaseSensitive(su, "tool_call");
-      if (tc != NULL || (step_type && (strstr(step_type, "tool") || strstr(step_type, "command") ||
-                                       strstr(step_type, "mcp"))))
-      {
-         st->tool_calls++;
-         if (st->on_thinking)
-         {
-            const char *tname =
-                cJSON_IsObject(tc)
-                    ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "name"))
-                    : NULL;
-            if ((!tname || !tname[0]) && cJSON_IsObject(tc))
-               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tc, "tool_name"));
-            if (!tname || !tname[0])
-               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "tool_name"));
-            if (!tname || !tname[0])
-               tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "name"));
-            if (!tname || !tname[0])
-               tname = step_type;
-            if (tname && tname[0])
-            {
-               char note[160];
-               snprintf(note, sizeof(note), "[%s]\n", tname);
-               st->on_thinking(note, st->stream_ctx);
-            }
-         }
-      }
+      const cJSON *ti = cJSON_GetObjectItemCaseSensitive(su, "tool_info");
+      if (tc != NULL || cJSON_IsObject(ti) ||
+          (step_type &&
+           (strstr(step_type, "tool") || strstr(step_type, "command") || strstr(step_type, "mcp"))))
+         gemini_handle_step_tool(su, tc, step_type, st);
       gemini_extract_step_usage(cJSON_GetObjectItemCaseSensitive(su, "usage"), st);
       gemini_extract_step_usage(cJSON_GetObjectItemCaseSensitive(su, "stats"), st);
    }
@@ -1599,6 +1755,10 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
       st.on_text = stream->on_text;
       st.on_thinking = stream->on_thinking;
       st.stream_ctx = stream->ctx;
+      /* Interactive host-bridged turns (e.g. OpenCode) keep live progress
+       * visible and persisted across refreshes by streaming concise tool
+       * progress lines via on_text (without polluting st.response). */
+      st.emit_progress_text = host_bridge.active ? 1 : 0;
    }
    uint64_t last_keepalive = gemini_mono_ms();
    char err_hint[512] = "";
