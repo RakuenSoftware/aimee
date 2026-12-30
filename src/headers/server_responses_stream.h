@@ -1,6 +1,9 @@
 #ifndef AIMEE_SERVER_RESPONSES_STREAM_H
 #define AIMEE_SERVER_RESPONSES_STREAM_H
 #include <aimee/translation/aimee_ir_stream.h>
+#include "gemini_headless.h"
+
+typedef struct server_responses_direct server_responses_direct_t;
 
 typedef struct
 {
@@ -8,7 +11,10 @@ typedef struct
    aimee_sse_emit_fn emit;
    void *context;
    const char *message_id;
-   int used, terminal;
+   const char *model;
+   long created;
+   int used, terminal, direct_streamed;
+   server_responses_direct_t *direct;
 } server_responses_stream_t;
 
 /* One admitted fenced transport attempt. No retry after partial output. */
@@ -17,6 +23,21 @@ int server_responses_stream_post(server_responses_stream_t *stream, const char *
                                  const char *headers, const char *provider, const char *model,
                                  int timeout_ms, aimee_response_t *response);
 int server_responses_stream_publish(server_responses_stream_t *stream, const aimee_delta_t *delta);
+
+/* Direct incremental Responses streaming for headless providers that execute
+ * server-side tools (e.g. gemini_headless / agy) and project reasoning,
+ * mcp_call, and output_text items live as standard Responses SSE events. */
+server_responses_direct_t *server_responses_direct_new(server_responses_stream_t *stream,
+                                                       const char *id, const char *model,
+                                                       long created);
+void server_responses_direct_free(server_responses_direct_t *direct);
+void server_responses_direct_on_text(const char *delta, void *ctx);
+void server_responses_direct_on_thinking(const char *delta, void *ctx);
+void server_responses_direct_on_tool(const gemini_headless_tool_event_t *ev, void *ctx);
+void server_responses_direct_on_keepalive(void *ctx);
+void server_responses_direct_flush(server_responses_direct_t *direct);
+int server_responses_direct_complete(server_responses_stream_t *stream,
+                                     const aimee_response_t *response);
 
 typedef struct
 {

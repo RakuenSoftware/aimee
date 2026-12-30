@@ -7,8 +7,23 @@
 
 typedef struct
 {
+   int step_index;
+   int is_done;
+   int is_error;
+   double duration_seconds;
+   const char *call_id;
+   const char *server_label;
+   const char *tool_name;
+   const char *arguments_json;
+   const char *output;
+   const char *error;
+} gemini_headless_tool_event_t;
+
+typedef struct
+{
    void (*on_text)(const char *delta, void *ctx);
    void (*on_thinking)(const char *delta, void *ctx);
+   void (*on_tool)(const gemini_headless_tool_event_t *ev, void *ctx);
    void (*on_keepalive)(void *ctx);
    void *ctx;
 } gemini_headless_stream_cb_t;
@@ -27,6 +42,7 @@ typedef struct
    int saw_step_usage;
    int tool_calls;
    int last_tool_step_plus1;
+   int last_tool_done_step_plus1;
    int emit_progress_text;
    int progress_text_emitted;
    int prompt_tokens;
@@ -34,6 +50,7 @@ typedef struct
    int cached_tokens;
    void (*on_text)(const char *delta, void *ctx);
    void (*on_thinking)(const char *delta, void *ctx);
+   void (*on_tool)(const gemini_headless_tool_event_t *ev, void *ctx);
    void *stream_ctx;
 } gemini_headless_state_t;
 

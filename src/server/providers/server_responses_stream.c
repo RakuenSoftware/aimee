@@ -784,3 +784,481 @@ int server_chat_stream_post(server_chat_stream_t *stream, aimee_wire_t wire, con
    aimee_ir_response_builder_free(&transport.assembled);
    return status;
 }
+
+struct server_responses_direct
+{
+   server_responses_stream_t *stream;
+   char *id;
+   char *model;
+   long created;
+   int output_index;
+   int open_kind; /* 0 = none, 1 = reasoning, 2 = message */
+   int open_index;
+   char open_item_id[96];
+   char *open_text;
+   size_t open_len;
+   size_t open_cap;
+   int active_mcp_step; /* -1 when none */
+   int active_mcp_index;
+   char active_mcp_id[96];
+   cJSON *output_items;
+   int streamed;
+};
+
+static void direct_emit_event(server_responses_direct_t *d, const char *name, cJSON *payload)
+{
+   if (!d || !d->stream || !d->stream->emit || !payload)
+   {
+      cJSON_Delete(payload);
+      return;
+   }
+   cJSON_AddStringToObject(payload, "type", name);
+   char *json = cJSON_PrintUnformatted(payload);
+   cJSON_Delete(payload);
+   if (json)
+   {
+      d->stream->emit(d->stream->context, name, json);
+      d->streamed = 1;
+      free(json);
+   }
+}
+
+static int direct_buf_append(server_responses_direct_t *d, const char *text)
+{
+   if (!d || !text || !text[0])
+      return 0;
+   size_t add = strlen(text);
+   if (d->open_len + add + 1 > d->open_cap)
+   {
+      size_t ncap = d->open_cap ? d->open_cap * 2 : 256;
+      while (ncap < d->open_len + add + 1)
+         ncap *= 2;
+      char *grown = realloc(d->open_text, ncap);
+      if (!grown)
+         return -1;
+      d->open_text = grown;
+      d->open_cap = ncap;
+   }
+   memcpy(d->open_text + d->open_len, text, add + 1);
+   d->open_len += add;
+   return 0;
+}
+
+static void direct_close_open(server_responses_direct_t *d)
+{
+   if (!d || d->open_kind == 0)
+      return;
+   const char *text = d->open_text ? d->open_text : "";
+   if (d->open_kind == 1)
+   {
+      cJSON *tdone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(tdone, "output_index", d->open_index);
+      cJSON_AddNumberToObject(tdone, "summary_index", 0);
+      cJSON_AddStringToObject(tdone, "item_id", d->open_item_id);
+      cJSON_AddStringToObject(tdone, "text", text);
+      direct_emit_event(d, "response.reasoning_summary_text.done", tdone);
+
+      cJSON *part = cJSON_CreateObject();
+      cJSON_AddStringToObject(part, "type", "summary_text");
+      cJSON_AddStringToObject(part, "text", text);
+      cJSON *pdone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(pdone, "output_index", d->open_index);
+      cJSON_AddNumberToObject(pdone, "summary_index", 0);
+      cJSON_AddStringToObject(pdone, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(pdone, "part", cJSON_Duplicate(part, 1));
+      direct_emit_event(d, "response.reasoning_summary_part.done", pdone);
+
+      cJSON *item = cJSON_CreateObject();
+      cJSON_AddStringToObject(item, "type", "reasoning");
+      cJSON_AddStringToObject(item, "id", d->open_item_id);
+      cJSON_AddStringToObject(item, "status", "completed");
+      cJSON *summary = cJSON_AddArrayToObject(item, "summary");
+      cJSON_AddItemToArray(summary, part);
+      if (d->output_items)
+         cJSON_AddItemToArray(d->output_items, cJSON_Duplicate(item, 1));
+
+      cJSON *idone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(idone, "output_index", d->open_index);
+      cJSON_AddStringToObject(idone, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(idone, "item", item);
+      direct_emit_event(d, "response.output_item.done", idone);
+   }
+   else if (d->open_kind == 2)
+   {
+      cJSON *tdone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(tdone, "output_index", d->open_index);
+      cJSON_AddNumberToObject(tdone, "content_index", 0);
+      cJSON_AddStringToObject(tdone, "item_id", d->open_item_id);
+      cJSON_AddStringToObject(tdone, "text", text);
+      direct_emit_event(d, "response.output_text.done", tdone);
+
+      cJSON *part = cJSON_CreateObject();
+      cJSON_AddStringToObject(part, "type", "output_text");
+      cJSON_AddStringToObject(part, "text", text);
+      cJSON_AddArrayToObject(part, "annotations");
+      cJSON *pdone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(pdone, "output_index", d->open_index);
+      cJSON_AddNumberToObject(pdone, "content_index", 0);
+      cJSON_AddStringToObject(pdone, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(pdone, "part", cJSON_Duplicate(part, 1));
+      direct_emit_event(d, "response.content_part.done", pdone);
+
+      cJSON *item = cJSON_CreateObject();
+      cJSON_AddStringToObject(item, "type", "message");
+      cJSON_AddStringToObject(item, "id", d->open_item_id);
+      cJSON_AddStringToObject(item, "role", "assistant");
+      cJSON_AddStringToObject(item, "status", "completed");
+      cJSON *content = cJSON_AddArrayToObject(item, "content");
+      cJSON_AddItemToArray(content, part);
+      if (d->output_items)
+         cJSON_AddItemToArray(d->output_items, cJSON_Duplicate(item, 1));
+
+      cJSON *idone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(idone, "output_index", d->open_index);
+      cJSON_AddStringToObject(idone, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(idone, "item", item);
+      direct_emit_event(d, "response.output_item.done", idone);
+   }
+   d->open_kind = 0;
+   d->open_len = 0;
+   if (d->open_text)
+      d->open_text[0] = '\0';
+}
+
+server_responses_direct_t *server_responses_direct_new(server_responses_stream_t *stream,
+                                                       const char *id, const char *model,
+                                                       long created)
+{
+   if (!stream || !stream->emit || !id)
+      return NULL;
+   server_responses_direct_t *d = calloc(1, sizeof *d);
+   if (!d)
+      return NULL;
+   d->stream = stream;
+   d->id = strdup(id);
+   d->model = strdup(model ? model : "");
+   d->created = created;
+   d->active_mcp_step = -1;
+   d->output_items = cJSON_CreateArray();
+   if (!d->id || !d->model || !d->output_items)
+   {
+      server_responses_direct_free(d);
+      return NULL;
+   }
+   return d;
+}
+
+void server_responses_direct_free(server_responses_direct_t *d)
+{
+   if (!d)
+      return;
+   free(d->id);
+   free(d->model);
+   free(d->open_text);
+   cJSON_Delete(d->output_items);
+   free(d);
+}
+
+void server_responses_direct_on_thinking(const char *delta, void *ctx)
+{
+   server_responses_direct_t *d = (server_responses_direct_t *)ctx;
+   if (!d || !delta || !delta[0])
+      return;
+   if (d->open_kind != 1)
+   {
+      direct_close_open(d);
+      d->open_index = d->output_index++;
+      snprintf(d->open_item_id, sizeof d->open_item_id, "%s-item-%d", d->id, d->open_index);
+      cJSON *item = cJSON_CreateObject();
+      cJSON_AddStringToObject(item, "type", "reasoning");
+      cJSON_AddStringToObject(item, "id", d->open_item_id);
+      cJSON_AddStringToObject(item, "status", "in_progress");
+      cJSON_AddArrayToObject(item, "summary");
+      cJSON *added = cJSON_CreateObject();
+      cJSON_AddNumberToObject(added, "output_index", d->open_index);
+      cJSON_AddStringToObject(added, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(added, "item", item);
+      direct_emit_event(d, "response.output_item.added", added);
+
+      cJSON *part = cJSON_CreateObject();
+      cJSON_AddStringToObject(part, "type", "summary_text");
+      cJSON_AddStringToObject(part, "text", "");
+      cJSON *padd = cJSON_CreateObject();
+      cJSON_AddNumberToObject(padd, "output_index", d->open_index);
+      cJSON_AddNumberToObject(padd, "summary_index", 0);
+      cJSON_AddStringToObject(padd, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(padd, "part", part);
+      direct_emit_event(d, "response.reasoning_summary_part.added", padd);
+      d->open_kind = 1;
+      d->open_len = 0;
+   }
+   (void)direct_buf_append(d, delta);
+   cJSON *ev = cJSON_CreateObject();
+   cJSON_AddNumberToObject(ev, "output_index", d->open_index);
+   cJSON_AddNumberToObject(ev, "summary_index", 0);
+   cJSON_AddStringToObject(ev, "item_id", d->open_item_id);
+   cJSON_AddStringToObject(ev, "delta", delta);
+   direct_emit_event(d, "response.reasoning_summary_text.delta", ev);
+}
+
+void server_responses_direct_on_text(const char *delta, void *ctx)
+{
+   server_responses_direct_t *d = (server_responses_direct_t *)ctx;
+   if (!d || !delta || !delta[0])
+      return;
+   if (d->open_kind != 2)
+   {
+      direct_close_open(d);
+      d->open_index = d->output_index++;
+      snprintf(d->open_item_id, sizeof d->open_item_id, "%s-item-%d", d->id, d->open_index);
+      cJSON *item = cJSON_CreateObject();
+      cJSON_AddStringToObject(item, "type", "message");
+      cJSON_AddStringToObject(item, "id", d->open_item_id);
+      cJSON_AddStringToObject(item, "role", "assistant");
+      cJSON_AddStringToObject(item, "status", "in_progress");
+      cJSON_AddArrayToObject(item, "content");
+      cJSON *added = cJSON_CreateObject();
+      cJSON_AddNumberToObject(added, "output_index", d->open_index);
+      cJSON_AddStringToObject(added, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(added, "item", item);
+      direct_emit_event(d, "response.output_item.added", added);
+
+      cJSON *part = cJSON_CreateObject();
+      cJSON_AddStringToObject(part, "type", "output_text");
+      cJSON_AddStringToObject(part, "text", "");
+      cJSON_AddArrayToObject(part, "annotations");
+      cJSON *padd = cJSON_CreateObject();
+      cJSON_AddNumberToObject(padd, "output_index", d->open_index);
+      cJSON_AddNumberToObject(padd, "content_index", 0);
+      cJSON_AddStringToObject(padd, "item_id", d->open_item_id);
+      cJSON_AddItemToObject(padd, "part", part);
+      direct_emit_event(d, "response.content_part.added", padd);
+      d->open_kind = 2;
+      d->open_len = 0;
+   }
+   (void)direct_buf_append(d, delta);
+   cJSON *ev = cJSON_CreateObject();
+   cJSON_AddNumberToObject(ev, "output_index", d->open_index);
+   cJSON_AddNumberToObject(ev, "content_index", 0);
+   cJSON_AddStringToObject(ev, "item_id", d->open_item_id);
+   cJSON_AddStringToObject(ev, "delta", delta);
+   direct_emit_event(d, "response.output_text.delta", ev);
+}
+
+void server_responses_direct_on_tool(const gemini_headless_tool_event_t *ev, void *ctx)
+{
+   server_responses_direct_t *d = (server_responses_direct_t *)ctx;
+   if (!d || !ev || !ev->tool_name || !ev->tool_name[0])
+      return;
+   direct_close_open(d);
+   const char *srv = (ev->server_label && ev->server_label[0]) ? ev->server_label : "antigravity";
+   const char *args = (ev->arguments_json && ev->arguments_json[0]) ? ev->arguments_json : "{}";
+
+   if (!ev->is_done)
+   {
+      int idx = d->output_index++;
+      d->active_mcp_index = idx;
+      d->active_mcp_step = ev->step_index;
+      snprintf(d->active_mcp_id, sizeof d->active_mcp_id, "mcp_%s_%d",
+               (ev->call_id && ev->call_id[0]) ? ev->call_id : "call", idx);
+
+      cJSON *item = cJSON_CreateObject();
+      cJSON_AddStringToObject(item, "type", "mcp_call");
+      cJSON_AddStringToObject(item, "id", d->active_mcp_id);
+      cJSON_AddStringToObject(item, "status", "in_progress");
+      cJSON_AddStringToObject(item, "server_label", srv);
+      cJSON_AddStringToObject(item, "name", ev->tool_name);
+      cJSON_AddStringToObject(item, "arguments", args);
+      cJSON *added = cJSON_CreateObject();
+      cJSON_AddNumberToObject(added, "output_index", idx);
+      cJSON_AddStringToObject(added, "item_id", d->active_mcp_id);
+      cJSON_AddItemToObject(added, "item", item);
+      direct_emit_event(d, "response.output_item.added", added);
+
+      cJSON *prog = cJSON_CreateObject();
+      cJSON_AddNumberToObject(prog, "output_index", idx);
+      cJSON_AddStringToObject(prog, "item_id", d->active_mcp_id);
+      direct_emit_event(d, "response.mcp_call.in_progress", prog);
+      return;
+   }
+
+   int idx;
+   char item_id[96];
+   if (d->active_mcp_id[0] && (ev->step_index < 0 || d->active_mcp_step == ev->step_index))
+   {
+      idx = d->active_mcp_index;
+      snprintf(item_id, sizeof item_id, "%s", d->active_mcp_id);
+      d->active_mcp_id[0] = '\0';
+      d->active_mcp_step = -1;
+   }
+   else
+   {
+      idx = d->output_index++;
+      snprintf(item_id, sizeof item_id, "mcp_%s_%d",
+               (ev->call_id && ev->call_id[0]) ? ev->call_id : "call", idx);
+      cJSON *start_item = cJSON_CreateObject();
+      cJSON_AddStringToObject(start_item, "type", "mcp_call");
+      cJSON_AddStringToObject(start_item, "id", item_id);
+      cJSON_AddStringToObject(start_item, "status", "in_progress");
+      cJSON_AddStringToObject(start_item, "server_label", srv);
+      cJSON_AddStringToObject(start_item, "name", ev->tool_name);
+      cJSON_AddStringToObject(start_item, "arguments", args);
+      cJSON *added = cJSON_CreateObject();
+      cJSON_AddNumberToObject(added, "output_index", idx);
+      cJSON_AddStringToObject(added, "item_id", item_id);
+      cJSON_AddItemToObject(added, "item", start_item);
+      direct_emit_event(d, "response.output_item.added", added);
+   }
+
+   cJSON *status_ev = cJSON_CreateObject();
+   cJSON_AddNumberToObject(status_ev, "output_index", idx);
+   cJSON_AddStringToObject(status_ev, "item_id", item_id);
+   direct_emit_event(d, ev->is_error ? "response.mcp_call.failed" : "response.mcp_call.completed",
+                     status_ev);
+
+   cJSON *item = cJSON_CreateObject();
+   cJSON_AddStringToObject(item, "type", "mcp_call");
+   cJSON_AddStringToObject(item, "id", item_id);
+   cJSON_AddStringToObject(item, "status", ev->is_error ? "failed" : "completed");
+   cJSON_AddStringToObject(item, "server_label", srv);
+   cJSON_AddStringToObject(item, "name", ev->tool_name);
+   cJSON_AddStringToObject(item, "arguments", args);
+   if (ev->output)
+      cJSON_AddStringToObject(item, "output", ev->output);
+   else
+      cJSON_AddNullToObject(item, "output");
+   if (ev->is_error)
+      cJSON_AddStringToObject(item, "error",
+                              (ev->error && ev->error[0]) ? ev->error : "tool execution failed");
+   else
+      cJSON_AddNullToObject(item, "error");
+   if (d->output_items)
+      cJSON_AddItemToArray(d->output_items, cJSON_Duplicate(item, 1));
+
+   cJSON *done_ev = cJSON_CreateObject();
+   cJSON_AddNumberToObject(done_ev, "output_index", idx);
+   cJSON_AddStringToObject(done_ev, "item_id", item_id);
+   cJSON_AddItemToObject(done_ev, "item", item);
+   direct_emit_event(d, "response.output_item.done", done_ev);
+}
+
+void server_responses_direct_on_keepalive(void *ctx)
+{
+   server_responses_direct_t *d = (server_responses_direct_t *)ctx;
+   if (!d)
+      return;
+   cJSON *resp = cJSON_CreateObject();
+   cJSON_AddStringToObject(resp, "id", d->id);
+   cJSON_AddStringToObject(resp, "object", "response");
+   cJSON_AddNumberToObject(resp, "created_at", (double)d->created);
+   cJSON_AddStringToObject(resp, "model", d->model);
+   cJSON_AddStringToObject(resp, "status", "in_progress");
+   cJSON_AddArrayToObject(resp, "output");
+   cJSON *ev = cJSON_CreateObject();
+   cJSON_AddItemToObject(ev, "response", resp);
+   direct_emit_event(d, "response.in_progress", ev);
+}
+
+void server_responses_direct_flush(server_responses_direct_t *d)
+{
+   direct_close_open(d);
+}
+
+int server_responses_direct_complete(server_responses_stream_t *stream,
+                                     const aimee_response_t *response)
+{
+   if (!stream || !stream->direct || !stream->emit || !response)
+      return -1;
+   server_responses_direct_t *d = stream->direct;
+   direct_close_open(d);
+   /* Emit any trailing client-side function_call blocks (e.g. completion gate). */
+   for (int i = 0; i < response->n_content; i++)
+   {
+      const aimee_block_t *b = &response->content[i];
+      if (b->type != AIMEE_BLK_TOOL_USE)
+         continue;
+      int idx = d->output_index++;
+      char item_id[96];
+      snprintf(item_id, sizeof item_id, "%s-item-%d", d->id, idx);
+      char *args = b->tool_input ? cJSON_PrintUnformatted(b->tool_input) : strdup("{}");
+      if (!args)
+         return -1;
+      cJSON *start_item = cJSON_CreateObject();
+      cJSON_AddStringToObject(start_item, "type", "function_call");
+      cJSON_AddStringToObject(start_item, "id", item_id);
+      cJSON_AddStringToObject(start_item, "call_id", b->tool_id ? b->tool_id : "");
+      cJSON_AddStringToObject(start_item, "name", b->tool_name ? b->tool_name : "");
+      cJSON_AddStringToObject(start_item, "arguments", "");
+      cJSON_AddStringToObject(start_item, "status", "in_progress");
+      cJSON *added = cJSON_CreateObject();
+      cJSON_AddNumberToObject(added, "output_index", idx);
+      cJSON_AddStringToObject(added, "item_id", item_id);
+      cJSON_AddItemToObject(added, "item", start_item);
+      direct_emit_event(d, "response.output_item.added", added);
+
+      cJSON *ad = cJSON_CreateObject();
+      cJSON_AddNumberToObject(ad, "output_index", idx);
+      cJSON_AddStringToObject(ad, "item_id", item_id);
+      cJSON_AddStringToObject(ad, "delta", args);
+      direct_emit_event(d, "response.function_call_arguments.delta", ad);
+
+      cJSON *adone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(adone, "output_index", idx);
+      cJSON_AddStringToObject(adone, "item_id", item_id);
+      cJSON_AddStringToObject(adone, "arguments", args);
+      direct_emit_event(d, "response.function_call_arguments.done", adone);
+
+      cJSON *done_item = cJSON_CreateObject();
+      cJSON_AddStringToObject(done_item, "type", "function_call");
+      cJSON_AddStringToObject(done_item, "id", item_id);
+      cJSON_AddStringToObject(done_item, "call_id", b->tool_id ? b->tool_id : "");
+      cJSON_AddStringToObject(done_item, "name", b->tool_name ? b->tool_name : "");
+      cJSON_AddStringToObject(done_item, "arguments", args);
+      cJSON_AddStringToObject(done_item, "status", "completed");
+      free(args);
+      if (d->output_items)
+         cJSON_AddItemToArray(d->output_items, cJSON_Duplicate(done_item, 1));
+
+      cJSON *idone = cJSON_CreateObject();
+      cJSON_AddNumberToObject(idone, "output_index", idx);
+      cJSON_AddStringToObject(idone, "item_id", item_id);
+      cJSON_AddItemToObject(idone, "item", done_item);
+      direct_emit_event(d, "response.output_item.done", idone);
+   }
+
+   cJSON *root = cJSON_CreateObject();
+   if (!root)
+      return -1;
+   cJSON_AddStringToObject(root, "id", d->id);
+   cJSON_AddStringToObject(root, "object", "response");
+   cJSON_AddNumberToObject(root, "created_at", (double)d->created);
+   cJSON_AddStringToObject(root, "model", d->model);
+   cJSON_AddStringToObject(
+       root, "status", response->stop_reason == AIMEE_STOP_MAX_TOKENS ? "incomplete" : "completed");
+   if (response->stop_reason == AIMEE_STOP_MAX_TOKENS)
+      cJSON_AddStringToObject(cJSON_AddObjectToObject(root, "incomplete_details"), "reason",
+                              "max_output_tokens");
+   cJSON_AddItemToObject(
+       root, "output", d->output_items ? cJSON_Duplicate(d->output_items, 1) : cJSON_CreateArray());
+   if (response->usage_unobserved)
+      cJSON_AddNullToObject(root, "usage");
+   else
+   {
+      cJSON *usage = cJSON_AddObjectToObject(root, "usage");
+      cJSON_AddNumberToObject(usage, "input_tokens", (double)response->usage_in);
+      cJSON_AddNumberToObject(usage, "output_tokens", (double)response->usage_out);
+      cJSON_AddNumberToObject(usage, "total_tokens",
+                              (double)(response->usage_in + response->usage_out));
+      cJSON *cached = cJSON_AddObjectToObject(usage, "input_tokens_details");
+      cJSON_AddNumberToObject(cached, "cached_tokens", (double)response->usage_cache_read);
+      cJSON *reasoning = cJSON_AddObjectToObject(usage, "output_tokens_details");
+      cJSON_AddNumberToObject(reasoning, "reasoning_tokens", (double)response->usage_reasoning);
+   }
+   cJSON *terminal = cJSON_CreateObject();
+   cJSON_AddItemToObject(terminal, "response", root);
+   direct_emit_event(d,
+                     response->stop_reason == AIMEE_STOP_MAX_TOKENS ? "response.incomplete"
+                                                                    : "response.completed",
+                     terminal);
+   return 0;
+}

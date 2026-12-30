@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 
 /* Standalone unit tests may link server_model_execution.o without gemini_headless.o
@@ -34,6 +35,15 @@ extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *ou
 extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
+extern server_responses_direct_t *server_responses_direct_new(server_responses_stream_t *stream,
+                                                              const char *id, const char *model,
+                                                              long created) __attribute__((weak));
+extern void server_responses_direct_on_text(const char *delta, void *ctx) __attribute__((weak));
+extern void server_responses_direct_on_thinking(const char *delta, void *ctx) __attribute__((weak));
+extern void server_responses_direct_on_tool(const gemini_headless_tool_event_t *ev, void *ctx)
+    __attribute__((weak));
+extern void server_responses_direct_on_keepalive(void *ctx) __attribute__((weak));
+extern void server_responses_direct_flush(server_responses_direct_t *direct) __attribute__((weak));
 extern int agent_uses_native_memory(const void *agent) __attribute__((weak));
 extern const char *agent_reasoning_effort(const void *agent) __attribute__((weak));
 extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *persona,
@@ -333,8 +343,38 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       cli_cfg.agent = agent;
       cli_cfg.canonical_request = request;
       int run_rc;
-      if (options && (options->on_keepalive || options->on_text || options->on_thinking) &&
-          run_stream_fn)
+      server_responses_direct_t *(*const direct_new_fn)(server_responses_stream_t *, const char *,
+                                                        const char *, long) =
+          server_responses_direct_new;
+      void (*const direct_flush_fn)(server_responses_direct_t *) = server_responses_direct_flush;
+      if (stream && stream->emit && stream->message_id && run_stream_fn && direct_new_fn &&
+          direct_flush_fn)
+      {
+         const char *resp_model =
+             (stream->model && stream->model[0])
+                 ? stream->model
+                 : (request->model && request->model[0] ? request->model : agent->model);
+         server_responses_direct_t *direct =
+             direct_new_fn(stream, stream->message_id, resp_model,
+                           stream->created ? stream->created : (long)time(NULL));
+         if (direct)
+         {
+            gemini_headless_stream_cb_t gstream = {0};
+            gstream.on_text = server_responses_direct_on_text;
+            gstream.on_thinking = server_responses_direct_on_thinking;
+            gstream.on_tool = server_responses_direct_on_tool;
+            gstream.on_keepalive = server_responses_direct_on_keepalive;
+            gstream.ctx = direct;
+            run_rc = run_stream_fn(&cli_cfg, &gstream, &cli_out);
+            direct_flush_fn(direct);
+            stream->direct = direct;
+            stream->direct_streamed = 1;
+         }
+         else
+            run_rc = run_stream_fn(&cli_cfg, NULL, &cli_out);
+      }
+      else if (options && (options->on_keepalive || options->on_text || options->on_thinking) &&
+               run_stream_fn)
       {
          gemini_headless_stream_cb_t gstream = {0};
          gstream.on_text = options->on_text;

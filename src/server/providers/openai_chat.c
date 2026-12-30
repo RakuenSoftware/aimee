@@ -1368,6 +1368,8 @@ static int responses_stream_handler(const char *body, server_http_sse_event_emit
       goto failed;
    model = model_copy;
    stream.message_id = id;
+   stream.model = model;
+   stream.created = created;
    stream.frontend = aimee_responses_frontend_new(id, model, created);
    if (!stream.frontend || openai_prepare_ir_request(&request, &agent, 0, -1, 0) ||
        agent_execute_prepared_ir_request(&agent, &request, &response, error, sizeof error, 0, NULL,
@@ -1393,8 +1395,10 @@ static int responses_stream_handler(const char *body, server_http_sse_event_emit
       snprintf(error, sizeof error, "canonical stream completion persistence failed");
       goto failed;
    }
-   if (stream.used ? aimee_responses_frontend_complete(stream.frontend, &response, emit, context)
-                   : aimee_openai_emit_responses_tail(&response, id, model, created, emit, context))
+   if (stream.direct_streamed ? server_responses_direct_complete(&stream, &response)
+       : stream.used
+           ? aimee_responses_frontend_complete(stream.frontend, &response, emit, context)
+           : aimee_openai_emit_responses_tail(&response, id, model, created, emit, context))
    {
       snprintf(error, sizeof error, "canonical response rendering failed");
       goto failed;
@@ -1411,6 +1415,7 @@ failed:
                                       frame, sizeof frame) > 0)
       emit(context, "response.failed", frame);
 done:
+   server_responses_direct_free(stream.direct);
    aimee_responses_frontend_free(stream.frontend);
    free(model_copy);
    aimee_response_free(&response);

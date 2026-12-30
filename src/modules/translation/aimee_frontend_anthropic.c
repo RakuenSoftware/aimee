@@ -153,6 +153,40 @@ void anthropic_ir_parse_block(const cJSON *el, aimee_block_t *b)
          b->media_ref = dupstr(data ? data : ostr(src, "url"));
       }
    }
+   else if (strcmp(type, "server_tool_use") == 0)
+   {
+      /* Provider-executed server tool call replayed by an Anthropic client on
+       * subsequent turns. Admit as assistant text summary (with raw retained)
+       * so multi-turn IR admission succeeds cleanly across every backend. */
+      const char *name = ostr(el, "name");
+      const cJSON *input = cJSON_GetObjectItemCaseSensitive((cJSON *)el, "input");
+      const char *sub_tool = cJSON_IsObject(input) ? ostr(input, "tool") : NULL;
+      char summary[256];
+      snprintf(summary, sizeof summary, "[server_tool_use %s%s%s]", name && name[0] ? name : "tool",
+               sub_tool && sub_tool[0] ? "/" : "", sub_tool && sub_tool[0] ? sub_tool : "");
+      b->type = AIMEE_BLK_TEXT;
+      b->text = dupstr(summary);
+   }
+   else if (strcmp(type, "code_execution_tool_result") == 0 ||
+            strcmp(type, "web_search_tool_result") == 0 ||
+            strcmp(type, "web_fetch_tool_result") == 0)
+   {
+      const cJSON *content = cJSON_GetObjectItemCaseSensitive((cJSON *)el, "content");
+      const char *snippet = NULL;
+      if (cJSON_IsObject(content))
+      {
+         snippet = ostr(content, "message");
+         if (!snippet || !snippet[0])
+            snippet = ostr(content, "stdout");
+         if (!snippet || !snippet[0])
+            snippet = ostr(content, "text");
+      }
+      char summary[384];
+      snprintf(summary, sizeof summary, "[%s]%s%.*s", type, (snippet && snippet[0]) ? ": " : "",
+               256, snippet ? snippet : "");
+      b->type = AIMEE_BLK_TEXT;
+      b->text = dupstr(summary);
+   }
    else
    {
       b->type = AIMEE_BLK_UNKNOWN;

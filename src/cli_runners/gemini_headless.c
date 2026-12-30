@@ -640,6 +640,32 @@ static void gemini_emit_progress_line(gemini_headless_state_t *st, const char *t
    st->on_thinking(line, st->stream_ctx);
 }
 
+static int gemini_tool_output_failed(const char *err, const char *out, int *exit_rc_out)
+{
+   if (exit_rc_out)
+      *exit_rc_out = 0;
+   if (err && err[0])
+      return 1;
+   if (!out)
+      return 0;
+   const char *p = NULL;
+   if (strncmp(out, "exit_code: ", 11) == 0)
+      p = out + 11;
+   else if (strncmp(out, "Command exited with code ", 25) == 0)
+      p = out + 25;
+   if (p && (isdigit((unsigned char)*p) || *p == '-'))
+   {
+      int rc = atoi(p);
+      if (exit_rc_out)
+         *exit_rc_out = rc;
+      return rc != 0 ? 1 : 0;
+   }
+   const char *f = strstr(out, " failed:");
+   if (f && (f - out) < 32)
+      return 1;
+   return 0;
+}
+
 static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char *step_type,
                                     gemini_headless_state_t *st)
 {
@@ -665,8 +691,13 @@ static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char
    if (!cJSON_IsObject(params) && cJSON_IsObject(tc))
       params = cJSON_GetObjectItemCaseSensitive(tc, "arguments");
    const cJSON *args = params;
+   const char *server_label = "antigravity";
    if (strcmp(tname, "call_mcp_tool") == 0 && cJSON_IsObject(params))
    {
+      const char *mcp_srv =
+          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "ServerName"));
+      if (mcp_srv && mcp_srv[0])
+         server_label = mcp_srv;
       const char *mcp_tool =
           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "ToolName"));
       if (mcp_tool && mcp_tool[0])
@@ -683,9 +714,101 @@ static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char
    const char *state = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "state"));
    int is_done = (state && strcasecmp(state, "DONE") == 0);
    int already_started = (step_idx >= 0 && st->last_tool_step_plus1 == step_idx + 1);
+   int already_done = (step_idx >= 0 && st->last_tool_done_step_plus1 == step_idx + 1);
+
+   if (st->on_tool)
+   {
+      if (!is_done && already_started)
+         return;
+      if (is_done && already_done)
+         return;
+      char call_id[64];
+      if (step_idx >= 0)
+         snprintf(call_id, sizeof(call_id), "agy_step_%d", step_idx);
+      else
+         snprintf(call_id, sizeof(call_id), "agy_call_%d", st->tool_calls + 1);
+      char *args_json = cJSON_IsObject(args) ? cJSON_PrintUnformatted(args) : strdup("{}");
+      if (!args_json)
+         return;
+      if (!already_started)
+      {
+         st->tool_calls++;
+         if (step_idx >= 0)
+            st->last_tool_step_plus1 = step_idx + 1;
+         gemini_headless_tool_event_t start_ev = {.step_index = step_idx,
+                                                  .is_done = 0,
+                                                  .is_error = 0,
+                                                  .duration_seconds = 0.0,
+                                                  .call_id = call_id,
+                                                  .server_label = server_label,
+                                                  .tool_name = tname,
+                                                  .arguments_json = args_json,
+                                                  .output = NULL,
+                                                  .error = NULL};
+         st->on_tool(&start_ev, st->stream_ctx);
+      }
+      if (is_done)
+      {
+         if (step_idx >= 0)
+            st->last_tool_done_step_plus1 = step_idx + 1;
+         const cJSON *jdur = cJSON_GetObjectItemCaseSensitive(su, "duration_seconds");
+         double dur = cJSON_IsNumber(jdur) ? jdur->valuedouble : 0.0;
+         const char *raw_out =
+             cJSON_IsObject(ti)
+                 ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ti, "output"))
+                 : NULL;
+         const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "error"));
+         int exit_rc = 0;
+         int failed = gemini_tool_output_failed(err, raw_out, &exit_rc);
+         char err_buf[160] = "";
+         const char *err_str = NULL;
+         if (failed)
+         {
+            if (err && err[0])
+               err_str = err;
+            else if (exit_rc != 0)
+            {
+               snprintf(err_buf, sizeof(err_buf), "%s exited with code %d", tname, exit_rc);
+               err_str = err_buf;
+            }
+            else
+               err_str = "tool execution failed";
+         }
+         char *trunc_out = NULL;
+         const char *out_str = raw_out;
+         if (raw_out && strlen(raw_out) > 16384u)
+         {
+            trunc_out = malloc(16416u);
+            if (trunc_out)
+            {
+               memcpy(trunc_out, raw_out, 16384u);
+               memcpy(trunc_out + 16384u, "\n...[truncated]", 16u);
+               out_str = trunc_out;
+            }
+         }
+         gemini_headless_tool_event_t done_ev = {.step_index = step_idx,
+                                                 .is_done = 1,
+                                                 .is_error = failed,
+                                                 .duration_seconds = dur,
+                                                 .call_id = call_id,
+                                                 .server_label = server_label,
+                                                 .tool_name = tname,
+                                                 .arguments_json = args_json,
+                                                 .output = out_str,
+                                                 .error = err_str};
+         st->on_tool(&done_ev, st->stream_ctx);
+         free(trunc_out);
+      }
+      free(args_json);
+      return;
+   }
 
    if (is_done && already_started)
    {
+      if (already_done)
+         return;
+      if (step_idx >= 0)
+         st->last_tool_done_step_plus1 = step_idx + 1;
       const cJSON *jdur = cJSON_GetObjectItemCaseSensitive(su, "duration_seconds");
       double dur = cJSON_IsNumber(jdur) ? jdur->valuedouble : 0.0;
       const char *out = cJSON_IsObject(ti)
@@ -693,23 +816,7 @@ static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char
                             : NULL;
       const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(su, "error"));
       int exit_rc = 0;
-      int failed = (err && err[0]) ? 1 : 0;
-      if (!failed && out)
-      {
-         const char *p = NULL;
-         if (strncmp(out, "exit_code: ", 11) == 0)
-            p = out + 11;
-         else if (strncmp(out, "Command exited with code ", 25) == 0)
-            p = out + 25;
-         if (p && (isdigit((unsigned char)*p) || *p == '-'))
-         {
-            exit_rc = atoi(p);
-            if (exit_rc != 0)
-               failed = 1;
-         }
-         else if (strstr(out, " failed:") != NULL && (strstr(out, " failed:") - out) < 32)
-            failed = 1;
-      }
+      int failed = gemini_tool_output_failed(err, out, &exit_rc);
       if (failed || dur >= 5.0)
       {
          char note[96];
@@ -727,6 +834,8 @@ static void gemini_handle_step_tool(const cJSON *su, const cJSON *tc, const char
       }
       return;
    }
+   if (!is_done && already_started)
+      return;
 
    st->tool_calls++;
    if (step_idx >= 0)
@@ -1754,11 +1863,13 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
    {
       st.on_text = stream->on_text;
       st.on_thinking = stream->on_thinking;
+      st.on_tool = stream->on_tool;
       st.stream_ctx = stream->ctx;
-      /* Interactive host-bridged turns (e.g. OpenCode) keep live progress
-       * visible and persisted across refreshes by streaming concise tool
-       * progress lines via on_text (without polluting st.response). */
-      st.emit_progress_text = host_bridge.active ? 1 : 0;
+      /* Interactive host-bridged turns on Chat Completions (which has no
+       * provider-executed tool wire type) stream concise tool progress via
+       * on_text; frontends that wire on_tool (/v1/responses, /v1/messages)
+       * project structured server-tool events directly. */
+      st.emit_progress_text = (host_bridge.active && !stream->on_tool) ? 1 : 0;
    }
    uint64_t last_keepalive = gemini_mono_ms();
    char err_hint[512] = "";
