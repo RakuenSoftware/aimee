@@ -60,7 +60,7 @@ extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__(
 #define GEMINI_RESUME_TTL_MS        (2u * 60u * 60u * 1000u)
 #define GEMINI_YIELD_BRIDGE_WAIT_MS 5000u
 #define GEMINI_YIELD_TERM_WAIT_MS   2000u
-#define GEMINI_YIELD_SELF_GRACE_MS  500u
+#define GEMINI_YIELD_SELF_GRACE_MS  2000u
 
 typedef struct
 {
@@ -75,6 +75,7 @@ typedef struct
 typedef struct
 {
    int in_use;
+   int last_yielded;
    char principal[128];
    char session_id[128];
    char conversation_id[128];
@@ -253,8 +254,11 @@ static void gemini_turn_unregister(gemini_active_turn_t *slot)
 }
 
 static int gemini_resume_lookup(const char *principal, const char *session_id, char *conv_out,
-                                size_t conv_cap, char *home_out, size_t home_cap)
+                                size_t conv_cap, char *home_out, size_t home_cap,
+                                int *was_yielded_out)
 {
+   if (was_yielded_out)
+      *was_yielded_out = 0;
    if (!session_id || !session_id[0])
       return 0;
    int found = 0;
@@ -282,6 +286,8 @@ static int gemini_resume_lookup(const char *principal, const char *session_id, c
                snprintf(conv_out, conv_cap, "%s", e->conversation_id);
             if (home_out && home_cap > 0)
                snprintf(home_out, home_cap, "%s", e->home_dir);
+            if (was_yielded_out)
+               *was_yielded_out = e->last_yielded;
             found = 1;
          }
          break;
@@ -294,7 +300,7 @@ static int gemini_resume_lookup(const char *principal, const char *session_id, c
 }
 
 static void gemini_resume_store(const char *principal, const char *session_id,
-                                const char *conversation_id, const char *home_dir)
+                                const char *conversation_id, const char *home_dir, int was_yielded)
 {
    if (!session_id || !session_id[0] || !conversation_id || !conversation_id[0] || !home_dir ||
        !home_dir[0])
@@ -333,6 +339,7 @@ static void gemini_resume_store(const char *principal, const char *session_id,
    }
    gemini_resume_entry_t *dst = &g_gemini_resume_cache[idx];
    dst->in_use = 1;
+   dst->last_yielded = was_yielded ? 1 : 0;
    snprintf(dst->principal, sizeof(dst->principal), "%s", principal ? principal : "");
    snprintf(dst->session_id, sizeof(dst->session_id), "%s", session_id);
    snprintf(dst->conversation_id, sizeof(dst->conversation_id), "%s", conversation_id);
@@ -418,9 +425,11 @@ int gemini_headless_on_recall_request(const char *principal, const char *header_
    if (!sid || !sid[0])
       sid = header_sid;
    const char *hint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "task_hint"));
+   if (!hint || !hint[0])
+      hint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "prompt"));
    int yielded = 0;
    if (sid && gemini_safe_session_id(sid))
-      yielded = gemini_headless_request_yield(principal, sid, yield_only ? NULL : hint);
+      yielded = gemini_headless_request_yield(principal, sid, (hint && hint[0]) ? hint : NULL);
    cJSON_Delete(j);
    if (yield_only && handled_out)
    {
@@ -495,17 +504,64 @@ static void gemini_extract_usage(const cJSON *obj, gemini_headless_state_t *st)
    int out_tok = json_int_field(obj, "output_tokens");
    if (out_tok <= 0)
       out_tok = json_int_field(obj, "completion_tokens");
-   int cached = json_int_field(obj, "cached_tokens");
+   int cache_read = json_int_field(obj, "cache_read_tokens");
+   int cached = cache_read;
+   if (cached <= 0)
+      cached = json_int_field(obj, "cached_tokens");
    if (cached <= 0)
       cached = json_int_field(obj, "cached");
    if (cached <= 0)
       cached = json_int_field(obj, "cache_read_input_tokens");
+   int total_tok = json_int_field(obj, "total_tokens");
+   /* agy reports `input_tokens` excluding `cache_read_tokens` (total_tokens ==
+    * input_tokens + output_tokens). Canonical IR / OpenAI Chat expect
+    * prompt_tokens to include cached input tokens. */
+   if (in_tok > 0 && cache_read > 0 && (total_tok <= 0 || total_tok < in_tok + cache_read))
+      in_tok += cache_read;
    if (in_tok > 0)
       st->prompt_tokens = in_tok;
    if (out_tok > 0)
       st->completion_tokens = out_tok;
    if (cached > 0)
       st->cached_tokens = cached;
+}
+
+/* Extract per-step usage from `agy` `step_update` frames. Unlike `result.usage`
+ * (which accumulates lifetime tokens across all resumed turns and tool steps,
+ * quickly inflating to millions and triggering client auto-compaction on every
+ * turn), the latest `step_update.usage` reflects the true current context window
+ * occupancy for this turn, while output tokens are summed across this turn's steps. */
+static void gemini_extract_step_usage(const cJSON *obj, gemini_headless_state_t *st)
+{
+   if (!cJSON_IsObject(obj) || !st)
+      return;
+   int in_tok = json_int_field(obj, "input_tokens");
+   if (in_tok <= 0)
+      in_tok = json_int_field(obj, "prompt_tokens");
+   int out_tok = json_int_field(obj, "output_tokens");
+   if (out_tok <= 0)
+      out_tok = json_int_field(obj, "completion_tokens");
+   int cache_read = json_int_field(obj, "cache_read_tokens");
+   int cached = cache_read;
+   if (cached <= 0)
+      cached = json_int_field(obj, "cached_tokens");
+   if (cached <= 0)
+      cached = json_int_field(obj, "cached");
+   if (cached <= 0)
+      cached = json_int_field(obj, "cache_read_input_tokens");
+   if (in_tok <= 0 && out_tok <= 0 && cached <= 0)
+      return;
+   int total_tok = json_int_field(obj, "total_tokens");
+   if (cache_read > 0 && (total_tok <= 0 || total_tok < in_tok + cache_read))
+      in_tok += cache_read;
+   if (!st->saw_step_usage)
+      st->completion_tokens = 0;
+   st->saw_step_usage = 1;
+   if (in_tok > 0)
+      st->prompt_tokens = in_tok;
+   st->cached_tokens = cached > 0 ? cached : 0;
+   if (out_tok > 0)
+      st->completion_tokens += out_tok;
 }
 
 int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
@@ -594,6 +650,8 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             }
          }
       }
+      gemini_extract_step_usage(cJSON_GetObjectItemCaseSensitive(su, "usage"), st);
+      gemini_extract_step_usage(cJSON_GetObjectItemCaseSensitive(su, "stats"), st);
    }
    else if (strcmp(kind, "message") == 0 || strcmp(kind, "assistant") == 0)
    {
@@ -751,12 +809,15 @@ int gemini_headless_parse_line(const char *line, gemini_headless_state_t *st)
             }
          }
       }
-      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "usage"), st);
-      gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "stats"), st);
-      if (res != ev)
+      if (!st->saw_step_usage)
       {
-         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "usage"), st);
-         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "stats"), st);
+         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "usage"), st);
+         gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(res, "stats"), st);
+         if (res != ev)
+         {
+            gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "usage"), st);
+            gemini_extract_usage(cJSON_GetObjectItemCaseSensitive(ev, "stats"), st);
+         }
       }
    }
    cJSON_Delete(ev);
@@ -962,17 +1023,177 @@ static char *gemini_prompt_from_request(const aimee_request_t *req)
    return buf;
 }
 
+static int gemini_buf_append_slice(char **buf, size_t *len, size_t *cap, const char *text,
+                                   size_t tlen, const char *sep)
+{
+   if (!text || tlen == 0)
+      return 0;
+   size_t slen = (*len > 0 && sep) ? strlen(sep) : 0;
+   if (*len + slen + tlen + 1 > *cap)
+   {
+      size_t ncap = *cap ? *cap * 2 : 4096;
+      while (ncap < *len + slen + tlen + 1)
+         ncap *= 2;
+      char *tmp = realloc(*buf, ncap);
+      if (!tmp)
+         return -1;
+      *buf = tmp;
+      *cap = ncap;
+   }
+   if (slen > 0)
+   {
+      memcpy(*buf + *len, sep, slen);
+      *len += slen;
+   }
+   memcpy(*buf + *len, text, tlen);
+   *len += tlen;
+   (*buf)[*len] = '\0';
+   return 0;
+}
+
+/* OpenCode wraps compacted history + newly queued user prompts inside
+ * `<conversation-checkpoint> ... <recent-context>User: ...</recent-context>
+ * </conversation-checkpoint>` with the preamble "Treat it as historical context,
+ * not as new instructions." Extract all trailing unanswered `User:` entries
+ * after the last `Assistant:` entry inside `<recent-context>`, plus any trailing
+ * non-whitespace text after `</conversation-checkpoint>`. Caller frees. */
+static char *gemini_extract_checkpoint_user_tail(const char *src, int *has_trailing_after_out)
+{
+   if (has_trailing_after_out)
+      *has_trailing_after_out = 0;
+   if (!src)
+      return NULL;
+   static const char cp_open[] = "<conversation-checkpoint>";
+   static const char cp_close[] = "</conversation-checkpoint>";
+   static const char rc_open[] = "<recent-context>";
+   static const char rc_close[] = "</recent-context>";
+
+   const char *cp_start = strstr(src, cp_open);
+   if (!cp_start)
+      return NULL;
+   const char *cp_end = strstr(cp_start + sizeof(cp_open) - 1, cp_close);
+   if (!cp_end)
+      return NULL;
+   const char *after_cp = cp_end + sizeof(cp_close) - 1;
+   while (*after_cp == ' ' || *after_cp == '\t' || *after_cp == '\r' || *after_cp == '\n')
+      after_cp++;
+   if (has_trailing_after_out && *after_cp)
+      *has_trailing_after_out = 1;
+
+   const char *rc_start = strstr(cp_start + sizeof(cp_open) - 1, rc_open);
+   if (!rc_start || rc_start >= cp_end)
+      return NULL;
+   rc_start += sizeof(rc_open) - 1;
+   const char *rc_end = strstr(rc_start, rc_close);
+   if (!rc_end || rc_end > cp_end)
+      return NULL;
+
+   char *tail = NULL;
+   size_t tlen = 0, tcap = 0;
+   int in_user = 0;
+   const char *p = rc_start;
+   while (p < rc_end)
+   {
+      const char *nl = memchr(p, '\n', (size_t)(rc_end - p));
+      const char *line_end = nl ? nl : rc_end;
+      size_t llen = (size_t)(line_end - p);
+      while (llen > 0 && p[llen - 1] == '\r')
+         llen--;
+
+      if (llen >= 10 && strncmp(p, "Assistant:", 10) == 0)
+      {
+         in_user = 0;
+         tlen = 0;
+         if (tail)
+            tail[0] = '\0';
+      }
+      else if (llen >= 5 && strncmp(p, "User:", 5) == 0)
+      {
+         in_user = 1;
+         const char *val = p + 5;
+         size_t vlen = llen - 5;
+         if (vlen > 0 && (*val == ' ' || *val == '\t'))
+         {
+            val++;
+            vlen--;
+         }
+         while (tlen > 0 && (tail[tlen - 1] == '\n' || tail[tlen - 1] == '\r' ||
+                             tail[tlen - 1] == ' ' || tail[tlen - 1] == '\t'))
+            tail[--tlen] = '\0';
+         if (vlen > 0)
+         {
+            if (gemini_buf_append_slice(&tail, &tlen, &tcap, val, vlen, "\n\n") != 0)
+            {
+               free(tail);
+               return NULL;
+            }
+         }
+      }
+      else if (in_user)
+      {
+         if (llen == 0)
+         {
+            if (tlen > 0 && gemini_buf_append_slice(&tail, &tlen, &tcap, "\n", 1, NULL) != 0)
+            {
+               free(tail);
+               return NULL;
+            }
+         }
+         else if (gemini_buf_append_slice(&tail, &tlen, &tcap, p, llen, "\n") != 0)
+         {
+            free(tail);
+            return NULL;
+         }
+      }
+      p = nl ? (nl + 1) : rc_end;
+   }
+
+   while (tlen > 0 && (tail[tlen - 1] == '\n' || tail[tlen - 1] == '\r' || tail[tlen - 1] == ' ' ||
+                       tail[tlen - 1] == '\t'))
+      tail[--tlen] = '\0';
+
+   if (*after_cp)
+   {
+      if (gemini_buf_append(&tail, &tlen, &tcap, after_cp) != 0)
+      {
+         free(tail);
+         return NULL;
+      }
+   }
+
+   if (!tail || !tail[0])
+   {
+      free(tail);
+      return NULL;
+   }
+   return tail;
+}
+
 static char *gemini_latest_user_prompt(const aimee_request_t *req)
 {
    if (!req || req->n_messages <= 0)
       return NULL;
+   /* Collect the entire trailing run of consecutive `user` messages after the
+    * last non-`user` (e.g. `assistant`) message in chronological order. Walking
+    * backward past an `assistant` message would re-send an older turn's prompt
+    * (e.g. on a tool_result-only follow-up), while stopping at only the final
+    * `user` message drops queued user prompts followed by synthetic reminders. */
+   int first_tail = req->n_messages;
    for (int i = req->n_messages - 1; i >= 0; i--)
    {
       const aimee_message_t *m = &req->messages[i];
       if (!m->role || strcmp(m->role, "user") != 0)
-         continue;
-      char *buf = NULL;
-      size_t len = 0, cap = 0;
+         break;
+      first_tail = i;
+   }
+   if (first_tail >= req->n_messages)
+      return NULL;
+
+   char *buf = NULL;
+   size_t len = 0, cap = 0;
+   for (int i = first_tail; i < req->n_messages; i++)
+   {
+      const aimee_message_t *m = &req->messages[i];
       for (int j = 0; j < m->n_blocks; j++)
       {
          if (m->blocks[j].type == AIMEE_BLK_TEXT && m->blocks[j].text && m->blocks[j].text[0])
@@ -984,10 +1205,55 @@ static char *gemini_latest_user_prompt(const aimee_request_t *req)
             }
          }
       }
-      if (buf && buf[0])
-         return buf;
-      free(buf);
    }
+   if (buf && buf[0])
+      return buf;
+   free(buf);
+   buf = NULL;
+   len = cap = 0;
+
+   /* Trailing user message(s) contain only tool results (e.g. after a client
+    * tool call or completion gate). Summarize the tool results rather than
+    * walking backward past the last assistant turn. */
+   int saw_tool_result = 0;
+   for (int i = first_tail; i < req->n_messages && len < 16384u; i++)
+   {
+      const aimee_message_t *m = &req->messages[i];
+      for (int j = 0; j < m->n_blocks && len < 16384u; j++)
+      {
+         const aimee_block_t *b = &m->blocks[j];
+         if (b->type != AIMEE_BLK_TOOL_RESULT)
+            continue;
+         saw_tool_result = 1;
+         char *rendered = NULL;
+         const char *txt = NULL;
+         if (cJSON_IsString(b->tool_result))
+            txt = b->tool_result->valuestring;
+         else if (b->tool_result)
+         {
+            rendered = cJSON_PrintUnformatted(b->tool_result);
+            txt = rendered;
+         }
+         if (txt && txt[0])
+         {
+            size_t tlen = strlen(txt);
+            if (tlen > 4096u)
+               tlen = 4096u;
+            if (gemini_buf_append_slice(&buf, &len, &cap, txt, tlen, "\n\n") != 0)
+            {
+               free(rendered);
+               free(buf);
+               return NULL;
+            }
+         }
+         free(rendered);
+      }
+   }
+   if (buf && buf[0])
+      return buf;
+   free(buf);
+   if (saw_tool_result)
+      return strdup("Tool results received. Continue.");
    return NULL;
 }
 
@@ -1063,7 +1329,7 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
                                        const char *prompt, const char *principal,
                                        const char *session_id, uint64_t prompt_hash,
                                        const char *resume_id, const char *reuse_home,
-                                       int *yielded_out, agent_result_t *out)
+                                       int prev_yielded, int *yielded_out, agent_result_t *out)
 {
    if (yielded_out)
       *yielded_out = 0;
@@ -1140,6 +1406,26 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
       }
       else if (gemini_host_bridge_stop)
          gemini_host_bridge_stop(&host_bridge);
+   }
+
+   const char *effective_resume_hint =
+       (resume_id && resume_id[0]) ? resume_id
+                                   : (cfg->resume_id && cfg->resume_id[0] ? cfg->resume_id : NULL);
+   if (effective_resume_hint && prev_yielded)
+   {
+      static const char yield_note[] =
+          "[Aimee Turn Interrupt] Your previous turn was paused to deliver this new message "
+          "from the user. Ignore any server-restart notice and respond directly to the user's "
+          "new message below first:\n\n";
+      size_t need = sizeof(yield_note) + strlen(prompt);
+      char *with_yield = malloc(need);
+      if (with_yield)
+      {
+         snprintf(with_yield, need, "%s%s", yield_note, prompt);
+         free(bridged_prompt);
+         bridged_prompt = with_yield;
+         prompt = bridged_prompt;
+      }
    }
 
    char exe[512];
@@ -1413,7 +1699,7 @@ static int gemini_headless_run_attempt(const provider_cli_cfg_t *cfg,
    int keep_home = (persistent_home && session_id && session_id[0] && saved_conv && saved_conv[0]);
    if (keep_home)
    {
-      gemini_resume_store(principal, session_id, saved_conv, tmp_home);
+      gemini_resume_store(principal, session_id, saved_conv, tmp_home, yielded);
    }
    else if (own_home)
    {
@@ -1575,37 +1861,77 @@ int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
    char *raw_latest = gemini_latest_user_prompt(cfg->canonical_request);
    char *latest_user = raw_latest ? gemini_strip_session_tags(raw_latest, NULL, 0) : NULL;
    free(raw_latest);
+
+   /* If OpenCode compacted right before this turn, unwrap the active user
+    * prompt(s) from `<conversation-checkpoint>...<recent-context>` so:
+    * 1) resumed `agy` turns receive the user's actual message directly (not the
+    *    12 KB "Treat it as historical context, not as new instructions" wrapper),
+    * 2) `prompt_hash` matches the raw user prompt from `user-prompt-submit`, and
+    * 3) fresh `agy` turns explicitly surface the active user message after the
+    *    historical checkpoint so Gemini never treats it as passive history. */
+   char *unwrapped_latest = NULL;
+   if (latest_user && latest_user[0])
+   {
+      int has_after = 0;
+      unwrapped_latest = gemini_extract_checkpoint_user_tail(latest_user, &has_after);
+   }
+   const char *resume_prompt =
+       (unwrapped_latest && unwrapped_latest[0]) ? unwrapped_latest : latest_user;
+
+   char *fresh_prompt_buf = NULL;
+   if (clean_prompt && strstr(clean_prompt, "<conversation-checkpoint>"))
+   {
+      int has_after = 0;
+      char *cp_user = gemini_extract_checkpoint_user_tail(clean_prompt, &has_after);
+      if (cp_user && cp_user[0] && !has_after)
+      {
+         static const char active_hdr[] =
+             "\n\n[Active User Message]\nRespond directly to this latest message from the user "
+             "(do not treat it as passive historical context):\n\n";
+         size_t need = strlen(clean_prompt) + sizeof(active_hdr) + strlen(cp_user);
+         fresh_prompt_buf = malloc(need);
+         if (fresh_prompt_buf)
+            snprintf(fresh_prompt_buf, need, "%s%s%s", clean_prompt, active_hdr, cp_user);
+      }
+      free(cp_user);
+   }
+   const char *fresh_prompt = fresh_prompt_buf ? fresh_prompt_buf : clean_prompt;
+
    uint64_t prompt_hash =
-       gemini_fnv1a((latest_user && latest_user[0]) ? latest_user : clean_prompt);
+       gemini_fnv1a((resume_prompt && resume_prompt[0]) ? resume_prompt : clean_prompt);
 
    char cached_conv[128] = "";
    char cached_home[256] = "";
+   int prev_yielded = 0;
    int have_resume = (!cfg->resume_id || !cfg->resume_id[0]) && session_id[0] &&
                      gemini_resume_lookup(principal, session_id, cached_conv, sizeof(cached_conv),
-                                          cached_home, sizeof(cached_home));
+                                          cached_home, sizeof(cached_home), &prev_yielded);
 
    int yielded = 0;
    int rc = 0;
-   if (have_resume && latest_user && latest_user[0])
+   if (have_resume && resume_prompt && resume_prompt[0])
    {
-      rc = gemini_headless_run_attempt(cfg, stream, latest_user, principal, session_id, prompt_hash,
-                                       cached_conv, cached_home, &yielded, out);
+      rc = gemini_headless_run_attempt(cfg, stream, resume_prompt, principal, session_id,
+                                       prompt_hash, cached_conv, cached_home, prev_yielded,
+                                       &yielded, out);
       if (rc != 0 && !yielded && out->canonical_response.n_content == 0)
       {
          /* Cached conversation could not be resumed; evict and fall back cleanly
           * to a fresh full-transcript turn. */
          gemini_headless_clear_session(principal, session_id);
          gemini_clear_canonical_response(&out->canonical_response);
-         rc = gemini_headless_run_attempt(cfg, stream, clean_prompt, principal, session_id,
-                                          prompt_hash, NULL, NULL, &yielded, out);
+         rc = gemini_headless_run_attempt(cfg, stream, fresh_prompt, principal, session_id,
+                                          prompt_hash, NULL, NULL, 0, &yielded, out);
       }
    }
    else
    {
-      rc = gemini_headless_run_attempt(cfg, stream, clean_prompt, principal, session_id,
-                                       prompt_hash, NULL, NULL, &yielded, out);
+      rc = gemini_headless_run_attempt(cfg, stream, fresh_prompt, principal, session_id,
+                                       prompt_hash, NULL, NULL, 0, &yielded, out);
    }
 
+   free(fresh_prompt_buf);
+   free(unwrapped_latest);
    free(latest_user);
    free(clean_prompt);
    return rc;

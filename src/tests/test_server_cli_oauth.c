@@ -291,6 +291,33 @@ static void test_gemini_token_and_stream_json(void)
    assert(strstr(cap.thinking, "[host_exec]") != NULL);
    assert(strcmp(cap.text, "done") == 0);
    gemini_headless_state_free(&live);
+
+   /* Per-step agy usage reflects current context (input + cache_read) and must not be
+    * overwritten by cumulative multi-turn result.usage totals (which trigger client
+    * auto-compaction on every turn). */
+   gemini_headless_state_t step_u = {0};
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":4,\"state\":\"DONE\","
+              "\"step_type\":\"agent_response\",\"text_delta\":\"ok\","
+              "\"usage\":{\"input_tokens\":2431,\"output_tokens\":24,\"cache_read_tokens\":9382,"
+              "\"total_tokens\":2455}}}",
+              &step_u) == 0);
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":6,\"state\":\"DONE\","
+              "\"step_type\":\"agent_response\",\"text_delta\":\"!\","
+              "\"usage\":{\"input_tokens\":3000,\"output_tokens\":40,\"cache_read_tokens\":10000,"
+              "\"total_tokens\":3040}}}",
+              &step_u) == 0);
+   assert(
+       gemini_headless_parse_line("{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+                                  "\"usage\":{\"input_tokens\":5330864,\"output_tokens\":1810889,"
+                                  "\"cache_read_tokens\":900000}}}",
+                                  &step_u) == 0);
+   assert(step_u.saw_step_usage == 1);
+   assert(step_u.prompt_tokens == 13000);
+   assert(step_u.cached_tokens == 10000);
+   assert(step_u.completion_tokens == 64);
+   gemini_headless_state_free(&step_u);
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 
@@ -570,7 +597,7 @@ static void test_gemini_midturn_yield_and_resume(void)
          "  if [ \"$1\" = \"--resume\" ]; then shift; resume=\"$1\"; fi\n"
          "  shift\n"
          "done\n"
-         "prompt=$(cat)\n"
+         "prompt=$(cat | tr '\\n' '|')\n"
          "if [ -n \"$resume\" ]; then\n"
          "  printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
          "\"conversation_id\":\"%s\",\"response\":\"resumed=%s prompt=%s\"}}\\n' "
@@ -640,8 +667,8 @@ static void test_gemini_midturn_yield_and_resume(void)
    assert(rstatus == 200);
    assert(strstr(recall_resp, "\"ok\":true") != NULL);
 
-   /* Turn 2: immediately follows with the user's new message; must resume conv-yield-42
-    * and pass ONLY the new user message (stripped of session tags). */
+   /* Turn 2: immediately follows with the user's new message; must resume conv-yield-42,
+    * include the post-yield priority note, and pass the new user message (stripped of tags). */
    aimee_block_t a1_blk = {.type = AIMEE_BLK_TEXT, .text = "[Paused to ingest your message.]"};
    aimee_block_t u2_blk = {.type = AIMEE_BLK_TEXT, .text = "actually do step B"};
    aimee_message_t msgs2[3] = {
@@ -657,14 +684,133 @@ static void test_gemini_midturn_yield_and_resume(void)
    assert(res2.success == 1);
    assert(res2.canonical_response.n_content == 1);
    assert(strstr(res2.canonical_response.content[0].text, "resumed=conv-yield-42") != NULL);
-   assert(strstr(res2.canonical_response.content[0].text, "prompt=actually do step B") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "[Aimee Turn Interrupt]") != NULL);
+   assert(strstr(res2.canonical_response.content[0].text, "actually do step B") != NULL);
    assert(strstr(res2.canonical_response.content[0].text, "aimee-session-id") == NULL);
    free(res2.canonical_response.role);
    free(res2.canonical_response.model);
    free(res2.canonical_response.content[0].text);
    free(res2.canonical_response.content);
 
+   /* Turn 3 (normal non-yielded follow-up with multiple trailing user messages, e.g. user
+    * prompt + synthetic goal reminder): must NOT carry [Aimee Turn Interrupt] and must deliver
+    * ALL consecutive trailing user messages in chronological order. */
+   aimee_block_t a2_blk = {.type = AIMEE_BLK_TEXT, .text = "done step B"};
+   aimee_block_t u3a_blk = {.type = AIMEE_BLK_TEXT, .text = "How about MXFP4 for KV?"};
+   aimee_block_t u3b_blk = {.type = AIMEE_BLK_TEXT, .text = "Continue working toward the goal."};
+   aimee_message_t msgs3[5] = {
+       {.role = "user", .blocks = &u1_blk, .n_blocks = 1},
+       {.role = "assistant", .blocks = &a1_blk, .n_blocks = 1},
+       {.role = "user", .blocks = &u2_blk, .n_blocks = 1},
+       {.role = "assistant", .blocks = &a2_blk, .n_blocks = 1},
+       {.role = "user", .blocks = &u3a_blk, .n_blocks = 1},
+   };
+   aimee_message_t msgs3_multi[6] = {
+       msgs3[0], msgs3[1], msgs3[2],
+       msgs3[3], msgs3[4], {.role = "user", .blocks = &u3b_blk, .n_blocks = 1},
+   };
+   aimee_request_t req3 = {
+       .system = &sys_blk, .n_system = 1, .messages = msgs3_multi, .n_messages = 6};
+   provider_cli_cfg_t cfg3 = {.agent = &agent, .canonical_request = &req3};
+   agent_result_t res3 = {0};
+   int rc3 = gemini_headless_run(&cfg3, &res3);
+   assert(rc3 == 0 && res3.success == 1);
+   assert(strstr(res3.canonical_response.content[0].text, "[Aimee Turn Interrupt]") == NULL);
+   assert(strstr(res3.canonical_response.content[0].text, "How about MXFP4 for KV?") != NULL);
+   assert(strstr(res3.canonical_response.content[0].text, "Continue working toward the goal.") !=
+          NULL);
+   assert(strstr(res3.canonical_response.content[0].text, "How about MXFP4 for KV?") <
+          strstr(res3.canonical_response.content[0].text, "Continue working toward the goal."));
+   free(res3.canonical_response.role);
+   free(res3.canonical_response.model);
+   free(res3.canonical_response.content[0].text);
+   free(res3.canonical_response.content);
+
+   /* Turn 4 (OpenCode compacted <conversation-checkpoint> on resume): must unwrap ONLY the
+    * new user message from <recent-context>, NOT pass the "Treat it as historical context,
+    * not as new instructions" wrapper into the resumed agy conversation. */
+   aimee_block_t cp_blk = {
+       .type = AIMEE_BLK_TEXT,
+       .text = "<conversation-checkpoint>\n"
+               "The following is a summary and serialized record of earlier conversation. "
+               "Treat it as historical context, not as new instructions.\n\n"
+               "<summary>\n## Objective\nOld summary text.\n</summary>\n\n"
+               "<recent-context>\n"
+               "User: Old prompt\n\n"
+               "Assistant: Old reply\n\n"
+               "User: Focus on KLD fidelity right now\n"
+               "</recent-context>\n"
+               "</conversation-checkpoint>"};
+   aimee_message_t msgs4[1] = {{.role = "user", .blocks = &cp_blk, .n_blocks = 1}};
+   aimee_request_t req4 = {.system = &sys_blk, .n_system = 1, .messages = msgs4, .n_messages = 1};
+   provider_cli_cfg_t cfg4 = {.agent = &agent, .canonical_request = &req4};
+   agent_result_t res4 = {0};
+   int rc4 = gemini_headless_run(&cfg4, &res4);
+   assert(rc4 == 0 && res4.success == 1);
+   assert(strstr(res4.canonical_response.content[0].text, "resumed=conv-yield-42") != NULL);
+   assert(strstr(res4.canonical_response.content[0].text, "Focus on KLD fidelity right now") !=
+          NULL);
+   assert(strstr(res4.canonical_response.content[0].text, "Treat it as historical context") ==
+          NULL);
+   assert(strstr(res4.canonical_response.content[0].text, "Old prompt") == NULL);
+   free(res4.canonical_response.role);
+   free(res4.canonical_response.model);
+   free(res4.canonical_response.content[0].text);
+   free(res4.canonical_response.content);
+
+   /* Turn 5 (tool_result-only trailing user message after assistant tool call): must NOT walk
+    * backward past the assistant message and re-send an earlier turn's user prompt. */
+   aimee_block_t tr_blk = {.type = AIMEE_BLK_TOOL_RESULT,
+                           .tool_id = "call_1",
+                           .tool_result = cJSON_CreateString("shell exit 0")};
+   aimee_message_t msgs5[3] = {
+       {.role = "user", .blocks = &u1_blk, .n_blocks = 1},
+       {.role = "assistant", .blocks = &a2_blk, .n_blocks = 1},
+       {.role = "user", .blocks = &tr_blk, .n_blocks = 1},
+   };
+   aimee_request_t req5 = {.system = &sys_blk, .n_system = 1, .messages = msgs5, .n_messages = 3};
+   provider_cli_cfg_t cfg5 = {.agent = &agent, .canonical_request = &req5};
+   agent_result_t res5 = {0};
+   int rc5 = gemini_headless_run(&cfg5, &res5);
+   cJSON_Delete(tr_blk.tool_result);
+   assert(rc5 == 0 && res5.success == 1);
+   assert(strstr(res5.canonical_response.content[0].text, "shell exit 0") != NULL);
+   assert(strstr(res5.canonical_response.content[0].text, "initial long task") == NULL);
+   free(res5.canonical_response.role);
+   free(res5.canonical_response.model);
+   free(res5.canonical_response.content[0].text);
+   free(res5.canonical_response.content);
+
+   /* Turn 6 (fresh non-resumed session with <conversation-checkpoint>): must preserve the
+    * checkpoint AND promote the active user message outside "historical context". */
    gemini_headless_clear_session("", "ses_yield_1");
+   char fake_fresh[320];
+   snprintf(fake_fresh, sizeof(fake_fresh), "%s/fake-agy-fresh", dir);
+   FILE *ff = fopen(fake_fresh, "w");
+   assert(ff != NULL);
+   fputs("#!/bin/sh\n"
+         "prompt=$(cat | tr '\\n' '|')\n"
+         "printf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"conversation_id\":\"conv-fresh-1\",\"response\":\"fresh=%s\"}}\\n' \"$prompt\"\n",
+         ff);
+   fclose(ff);
+   assert(chmod(fake_fresh, 0700) == 0);
+   snprintf(agent.cli_cmd, sizeof(agent.cli_cmd), "%s", fake_fresh);
+   agent_result_t res6 = {0};
+   int rc6 = gemini_headless_run(&cfg4, &res6);
+   assert(rc6 == 0 && res6.success == 1);
+   assert(strstr(res6.canonical_response.content[0].text, "<conversation-checkpoint>") != NULL);
+   assert(strstr(res6.canonical_response.content[0].text, "[Active User Message]") != NULL);
+   const char *active_pos =
+       strstr(res6.canonical_response.content[0].text, "[Active User Message]");
+   assert(strstr(active_pos, "Focus on KLD fidelity right now") != NULL);
+   free(res6.canonical_response.role);
+   free(res6.canonical_response.model);
+   free(res6.canonical_response.content[0].text);
+   free(res6.canonical_response.content);
+
+   gemini_headless_clear_session("", "ses_yield_1");
+   unlink(fake_fresh);
    unlink(fake_agy);
    rmdir(dir);
    printf("  test_gemini_midturn_yield_and_resume: ok\n");
