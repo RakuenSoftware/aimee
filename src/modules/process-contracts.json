@@ -456,6 +456,14 @@
           "durability": "ledger",
           "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 26,
+          "name": "delegate-sweep-eval",
+          "event_kind": 6682,
+          "durability": "ledger",
+          "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
+          "emitter": "obs_bus_emit_durable_event"
         }
       ]
     },
@@ -489,6 +497,14 @@
           "event_kind": 6915,
           "durability": "ledger",
           "durability_reason": "LSP diagnostics and context queries crossing the module boundary require durable audit",
+          "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 4,
+          "name": "tool-osv-check",
+          "event_kind": 6916,
+          "durability": "ledger",
+          "durability_reason": "OSV malware gate target inference and response verdicts require durable audit",
           "emitter": "obs_bus_emit_durable_event"
         }
       ]

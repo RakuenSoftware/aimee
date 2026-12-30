@@ -595,9 +595,9 @@
   },
   "external_files": {
     "src/cmd_session_lifecycle.c": {
-      "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+      "boundary_review": "2026-12-30: prune stale session-*.brief.md files (keep newest 32) in session_run_janitor(); no memory symbol, policy, or fallback changed.",
       "disposition": "host-context",
-      "sha256": "9c0013070ed1fb622bb0cd5d9fb4e0bf3e7da10a3f3e3d88681ff818af550a5f",
+      "sha256": "a5fb507b7b206bc80c4e9ff751208bb35227fc445069272ee64499cac25939a0",
       "source_revisions": [
         {
           "disposition": "host-context",
@@ -621,6 +621,10 @@
             "kb_client_memory_scope_context_clear",
             "kb_client_memory_scope_context_set"
           ]
+        },
+        {
+          "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
+          "sha256": "9c0013070ed1fb622bb0cd5d9fb4e0bf3e7da10a3f3e3d88681ff818af550a5f"
         }
       ],
       "symbols": [
@@ -1364,7 +1368,7 @@
       ]
     },
     "src/modules/vault/vault_env_bootstrap.c": {
-      "boundary_review": "PR #3098: credential-resolution failures now report their reason; no memory symbol, policy or fallback changed.",
+      "boundary_review": "2026-12-30: exclude non-secret file-path pointer AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE from name_span_is_credential() scrubbing; no memory symbol, policy, or fallback changed.",
       "disposition": "credential-custody",
       "evidence": [
         "src/tests/test_agent.c",
@@ -1372,7 +1376,7 @@
         "docs/validation/deployment-repair-1.0.2-2026-10-17.md"
       ],
       "reason": "Reviewed 2026-10-18: the existing attested private Vault helper returns the selected Codex token, account and source lineage together using serving's refresh-aware resolver. The computed response remains pipe-only. AIMEE_MEMORY_BACKEND_TOKEN import/custody, grants and the Go memory owner are unchanged. This records source-boundary reasoning, not independent reviewer approval.",
-      "sha256": "7c9f7f980c91321757f3d71d90cfd4bbac592126ebc5ca5b3ad3df60f7f39a17",
+      "sha256": "6a0ea7da95a3021162b4b58414c35a4b1415a3b252a072cfaae0aee3e9976d35",
       "source_revisions": [
         {
           "disposition": "credential-custody",
@@ -1400,6 +1404,10 @@
           "symbols": [
             "AIMEE_MEMORY_BACKEND_TOKEN"
           ]
+        },
+        {
+          "boundary_review": "PR #3098: credential-resolution failures now report their reason; no memory symbol, policy or fallback changed.",
+          "sha256": "7c9f7f980c91321757f3d71d90cfd4bbac592126ebc5ca5b3ad3df60f7f39a17"
         }
       ],
       "symbols": [
@@ -1681,10 +1689,10 @@
       ]
     },
     "src/server/server.c": {
-      "boundary_review": "2026-12-25: removed client worktree provisioning and worktree_cwd from handle_launch_run() (launch.run RPC) and removed unused hooks_ensure_cwd_worktree extern. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
+      "boundary_review": "2026-12-30: add round-robin ring eviction to hook_identity_warn_first() dedup table; no memory symbol, policy, or fallback changed.",
       "disposition": "host-transport",
       "format_review": "clang-format 19 mechanical formatting after reviewed upstream merge; current pin refreshed, prior semantic-review source retained in source_revisions.",
-      "sha256": "db5099f77aca64dd1534235ffbfdf96f11f72cceaf4af1ec5f3cc80e191c3809",
+      "sha256": "7e6ccb603566abd20c7cb1fcbe235c2679add13f69bf44b80fd4da78d35a1c09",
       "source_revisions": [
         {
           "boundary_review": "2026-12-25 PR #3330: handle_hooks_pre skips client-side worktree provisioning while keeping pre_tool_check_client_workspace hook-identity and guardrail enforcement intact. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
@@ -1759,6 +1767,10 @@
             "kb_client_memory_scope_context_clear",
             "server_module_memory_data"
           ]
+        },
+        {
+          "boundary_review": "2026-12-25: removed client worktree provisioning and worktree_cwd from handle_launch_run() (launch.run RPC) and removed unused hooks_ensure_cwd_worktree extern. Server-side worktrees, memory symbols, hook identity verification, transport and Go memory ownership are unchanged.",
+          "sha256": "db5099f77aca64dd1534235ffbfdf96f11f72cceaf4af1ec5f3cc80e191c3809"
         }
       ],
       "symbols": [

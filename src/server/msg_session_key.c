@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "harness_memory_common.h" /* hmem_sha256_hex — vendored SHA-256, no OpenSSL */
+#include "lib/hex_codec.h"
 
 /* The session key is the first 16 hex of a SHA-256 digest; bind that assumption to
  * the vendored helper's output width so a silent migration to a different digest
@@ -22,17 +23,7 @@ _Static_assert(HMEM_HASH_HEX_LEN >= 17, "session key needs >= 16 hex chars + NUL
 
 static int is_16_lower_hex(const char *s)
 {
-   if (!s)
-      return 0;
-   for (int i = 0; i < 16; i++)
-   {
-      char c = s[i];
-      if (c == '\0') /* shorter than 16 — stop before reading past the NUL */
-         return 0;
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-         return 0;
-   }
-   return s[16] == '\0'; /* exactly 16 chars, no trailing garbage */
+   return aimee_hex_is_lower_exact(s, 16);
 }
 
 msg_session_key_status_t msg_session_key_resolve(const char *hdr_session_id, const char *bearer,

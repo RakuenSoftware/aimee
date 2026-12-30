@@ -229,10 +229,12 @@ static int server_model_count_media_blocks(const aimee_request_t *request)
             total++;
          else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
          {
-            int n = cJSON_GetArraySize(b->tool_result);
-            for (int k = 0; k < n; ++k)
-               if (tool_result_array_item_is_media(cJSON_GetArrayItem(b->tool_result, k)))
+            const cJSON *el = NULL;
+            cJSON_ArrayForEach(el, b->tool_result)
+            {
+               if (tool_result_array_item_is_media(el))
                   total++;
+            }
          }
          else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsObject(b->tool_result))
          {
@@ -240,10 +242,12 @@ static int server_model_count_media_blocks(const aimee_request_t *request)
                 cJSON_GetObjectItemCaseSensitive(b->tool_result, "$aimee_ir_blocks");
             if (cJSON_IsArray(ir_arr))
             {
-               int n = cJSON_GetArraySize(ir_arr);
-               for (int k = 0; k < n; ++k)
-                  if (tool_result_ir_item_is_media(cJSON_GetArrayItem(ir_arr, k)))
+               const cJSON *el = NULL;
+               cJSON_ArrayForEach(el, ir_arr)
+               {
+                  if (tool_result_ir_item_is_media(el))
                      total++;
+               }
             }
          }
       }
@@ -286,10 +290,10 @@ int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
          }
          else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
          {
-            int n = cJSON_GetArraySize(b->tool_result);
-            for (int k = 0; k < n && replaced < to_drop; ++k)
+            for (cJSON *el = b->tool_result->child, *next = NULL; el && replaced < to_drop;
+                 el = next)
             {
-               cJSON *el = cJSON_GetArrayItem(b->tool_result, k);
+               next = el->next;
                if (!tool_result_array_item_is_media(el))
                   continue;
                cJSON *note = cJSON_CreateObject();
@@ -297,7 +301,7 @@ int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
                   continue;
                cJSON_AddStringToObject(note, "type", "text");
                cJSON_AddStringToObject(note, "text", note_text);
-               cJSON_ReplaceItemInArray(b->tool_result, k, note);
+               cJSON_ReplaceItemViaPointer(b->tool_result, el, note);
                cJSON_Delete(b->raw);
                b->raw = NULL;
                replaced++;
@@ -309,10 +313,9 @@ int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
             cJSON *ir_arr = cJSON_GetObjectItemCaseSensitive(b->tool_result, "$aimee_ir_blocks");
             if (cJSON_IsArray(ir_arr))
             {
-               int n = cJSON_GetArraySize(ir_arr);
-               for (int k = 0; k < n && replaced < to_drop; ++k)
+               for (cJSON *el = ir_arr->child, *next = NULL; el && replaced < to_drop; el = next)
                {
-                  cJSON *el = cJSON_GetArrayItem(ir_arr, k);
+                  next = el->next;
                   if (!tool_result_ir_item_is_media(el))
                      continue;
                   cJSON *note = cJSON_CreateObject();
@@ -320,7 +323,7 @@ int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
                      continue;
                   cJSON_AddStringToObject(note, "kind", "text");
                   cJSON_AddStringToObject(note, "text", note_text);
-                  cJSON_ReplaceItemInArray(ir_arr, k, note);
+                  cJSON_ReplaceItemViaPointer(ir_arr, el, note);
                   cJSON_Delete(b->raw);
                   b->raw = NULL;
                   replaced++;

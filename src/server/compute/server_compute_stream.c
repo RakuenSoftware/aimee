@@ -154,8 +154,22 @@ static void ring_publish_event_locked(compute_ctx_t *cctx, const char *event, co
  * always written promptly. db1 is SQLITE_OPEN_FULLMUTEX, so concurrent workers
  * are safe. Best-effort: a db hiccup never breaks the turn (the SSE path still
  * runs). */
-static void live_mirror_locked(compute_ctx_t *cctx, const char *event, const char *value)
+typedef struct
 {
+   int emit;
+   char session[128];
+   char turn_id[128];
+   const char *state;
+   char *text_copy; /* heap-owned when non-NULL */
+} live_mirror_snap_t;
+
+/* Update live_text buffer under write_mutex and capture a snapshot to write to
+ * DB1 after write_mutex is released (avoiding holding write_mutex across a
+ * synchronous bus RPC to Postgres). */
+static void live_mirror_prepare_locked(compute_ctx_t *cctx, const char *event, const char *value,
+                                       live_mirror_snap_t *snap)
+{
+   memset(snap, 0, sizeof(*snap));
    if (!cctx->presence_session[0] || !event)
       return;
    if (strcmp(event, "turn_start") == 0)
@@ -164,7 +178,8 @@ static void live_mirror_locked(compute_ctx_t *cctx, const char *event, const cha
       if (cctx->live_text)
          cctx->live_text[0] = '\0';
       cctx->live_last_ms = 0;
-      db1_webchat_live_set(cctx->presence_session, cctx->presence_turn_id, "", "active");
+      snap->emit = 1;
+      snap->state = "active";
    }
    else if (strcmp(event, "text") == 0 && value && value[0])
    {
@@ -188,19 +203,28 @@ static void live_mirror_locked(compute_ctx_t *cctx, const char *event, const cha
       if (now - cctx->live_last_ms >= 250)
       {
          cctx->live_last_ms = now;
-         db1_webchat_live_set(cctx->presence_session, cctx->presence_turn_id, cctx->live_text,
-                              "active");
+         snap->emit = 1;
+         snap->state = "active";
+         snap->text_copy = strdup(cctx->live_text);
       }
    }
    else if (strcmp(event, "turn_end") == 0)
    {
-      db1_webchat_live_set(cctx->presence_session, cctx->presence_turn_id,
-                           cctx->live_text ? cctx->live_text : "", "done");
+      snap->emit = 1;
+      snap->state = "done";
+      if (cctx->live_text)
+         snap->text_copy = strdup(cctx->live_text);
    }
    else if (strcmp(event, "error") == 0)
    {
-      db1_webchat_live_set(cctx->presence_session, cctx->presence_turn_id, value ? value : "error",
-                           "error");
+      snap->emit = 1;
+      snap->state = "error";
+      snap->text_copy = strdup(value ? value : "error");
+   }
+   if (snap->emit)
+   {
+      snprintf(snap->session, sizeof(snap->session), "%s", cctx->presence_session);
+      snprintf(snap->turn_id, sizeof(snap->turn_id), "%s", cctx->presence_turn_id);
    }
 }
 
@@ -226,10 +250,42 @@ static int stream_event(compute_ctx_t *cctx, const char *event, const char *key,
       if (cctx->ir_delivery || cctx->ir_failed)
          return cctx->ir_failed ? -1 : 0;
    }
+
+   /* Pre-format the NDJSON line (including trailing '\n') outside write_mutex
+    * so JSON serialization never blocks sibling threads and socket delivery
+    * takes a single write_all() syscall instead of two. */
+   char *line_buf = NULL;
+   size_t line_len = 0;
+   {
+      cJSON *evt = cJSON_CreateObject();
+      if (evt)
+      {
+         cJSON_AddStringToObject(evt, "event", event);
+         if (key && value)
+            cJSON_AddStringToObject(evt, key, value);
+         char *json_str = cJSON_PrintUnformatted(evt);
+         cJSON_Delete(evt);
+         if (json_str)
+         {
+            size_t jlen = strlen(json_str);
+            line_buf = malloc(jlen + 2);
+            if (line_buf)
+            {
+               memcpy(line_buf, json_str, jlen);
+               line_buf[jlen] = '\n';
+               line_buf[jlen + 1] = '\0';
+               line_len = jlen + 1;
+            }
+            free(json_str);
+         }
+      }
+   }
+
+   live_mirror_snap_t mirror;
    pthread_mutex_lock(cctx->write_mutex);
 
-   /* 0) Live-turn db1 mirror — the browser's polling source of truth. */
-   live_mirror_locked(cctx, event, value);
+   /* 0) Live-turn db1 mirror snapshot (actual bus RPC runs after unlock). */
+   live_mirror_prepare_locked(cctx, event, value, &mirror);
 
    /* 1) Ring publish — unconditional, coalesced, never gated on conn_alive. */
    if (cctx->presence_emit_deltas && cctx->presence_session[0])
@@ -244,23 +300,10 @@ static int stream_event(compute_ctx_t *cctx, const char *event, const char *key,
    }
 
    /* 2) Socket write — best effort, only while the connection is alive. */
-   if (cctx->conn_alive)
+   if (cctx->conn_alive && line_buf && line_len > 0)
    {
-      cJSON *evt = cJSON_CreateObject();
-      cJSON_AddStringToObject(evt, "event", event);
-      if (key && value)
-         cJSON_AddStringToObject(evt, key, value);
-      char *json_str = cJSON_PrintUnformatted(evt);
-      cJSON_Delete(evt);
-      if (json_str)
-      {
-         int r = write_all(cctx->conn_fd, json_str, strlen(json_str));
-         if (r == 0)
-            r = write_all(cctx->conn_fd, "\n", 1);
-         free(json_str);
-         if (r != 0)
-            cctx->conn_alive = 0;
-      }
+      if (write_all(cctx->conn_fd, line_buf, line_len) != 0)
+         cctx->conn_alive = 0;
    }
 
    /* The ring is the unconditional sink, so a dead socket is NOT a turn-ending
@@ -270,6 +313,14 @@ static int stream_event(compute_ctx_t *cctx, const char *event, const char *key,
    int ring_active = cctx->presence_emit_deltas && cctx->presence_session[0];
    int alive = cctx->conn_alive;
    pthread_mutex_unlock(cctx->write_mutex);
+   free(line_buf);
+
+   if (mirror.emit)
+   {
+      db1_webchat_live_set(mirror.session, mirror.turn_id,
+                           mirror.text_copy ? mirror.text_copy : "", mirror.state);
+      free(mirror.text_copy);
+   }
    return (ring_active || alive) ? 0 : -1;
 }
 

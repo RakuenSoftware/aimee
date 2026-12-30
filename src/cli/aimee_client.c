@@ -374,23 +374,25 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
    char runner_hdr[192] = "";
    if (runner_ch && runner_ch[0] && (!headers || !strstr(headers, "X-Aimee-Runner:")))
       snprintf(runner_hdr, sizeof(runner_hdr), "X-Aimee-Runner: %s\r\n", runner_ch);
-   char head[16384];
-   int hlen = snprintf(head, sizeof(head),
+   const size_t io_buf_cap = 16384;
+   char *io_buf = malloc(io_buf_cap);
+   if (!io_buf)
+      goto done;
+   int hlen = snprintf(io_buf, io_buf_cap,
                        "%s %s HTTP/1.1\r\nHost: %s%s%s:%s\r\nAuthorization: %s\r\n"
                        "Content-Length: %lu\r\nConnection: close\r\n%s%s\r\n",
                        method, path, strchr(endpoint.host, ':') ? "[" : "", endpoint.host,
                        strchr(endpoint.host, ':') ? "]" : "", endpoint.port, authorization,
                        body_len, runner_hdr, headers ? headers : "");
-   if (hlen <= 0 || hlen >= (int)sizeof(head) || io_write_all(fd, tls, head, (size_t)hlen) != 0 ||
+   if (hlen <= 0 || hlen >= (int)io_buf_cap || io_write_all(fd, tls, io_buf, (size_t)hlen) != 0 ||
        (body_len && io_write_all(fd, tls, body, body_len) != 0))
       goto done;
-   char buffer[16384];
    long count;
    unsigned long relayed = 0;
-   while ((count = io_read(fd, tls, buffer, sizeof(buffer))) > 0)
+   while ((count = io_read(fd, tls, io_buf, io_buf_cap)) > 0)
    {
       relayed += (unsigned long)count;
-      if (write_response(buffer, (unsigned long)count, context) != 0)
+      if (write_response(io_buf, (unsigned long)count, context) != 0)
          goto done;
    }
    if (count < 0)
@@ -398,6 +400,7 @@ int aimee_client_proxy_request(const char *method, const char *path, const char 
               method ? method : "?", path ? path : "?");
    rc = count == 0 ? 0 : -1;
 done:
+   free(io_buf);
    if (on_socket)
       on_socket(-1, context);
 #ifdef WITH_TLS

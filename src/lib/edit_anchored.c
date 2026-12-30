@@ -228,21 +228,25 @@ int edit_anchored_plan(const char *cur_bytes, size_t cur_len, const anchor_snaps
    }
 
    /* --- pass 1: parse + shape validation --- */
-   for (int i = 0; i < nedits; i++)
    {
-      cJSON *e = cJSON_GetArrayItem(edits, i);
-      const char *err = parse_op(e, i, &ops[i]);
-      if (err)
+      int i = 0;
+      cJSON *e = NULL;
+      cJSON_ArrayForEach(e, edits)
       {
-         cJSON *rej = reject_new("invalid_edit");
-         cJSON *failed = cJSON_AddArrayToObject(rej, "failed");
-         cJSON_AddItemToArray(failed, fail_row(i, NULL, err));
-         cJSON_AddStringToObject(rej, "hint",
-                                 "fix the edit and retry against the same snapshot_id");
-         free(ops);
-         free(lines);
-         res->reject = rej;
-         return 1;
+         const char *err = parse_op(e, i, &ops[i]);
+         if (err)
+         {
+            cJSON *rej = reject_new("invalid_edit");
+            cJSON *failed = cJSON_AddArrayToObject(rej, "failed");
+            cJSON_AddItemToArray(failed, fail_row(i, NULL, err));
+            cJSON_AddStringToObject(rej, "hint",
+                                    "fix the edit and retry against the same snapshot_id");
+            free(ops);
+            free(lines);
+            res->reject = rej;
+            return 1;
+         }
+         i++;
       }
    }
 

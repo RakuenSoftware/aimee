@@ -32,7 +32,8 @@
     "src/modules/delegates/include/aimee/delegates/delegate_source_authority.h",
     "src/modules/delegates/include/aimee/delegates/delegate_xml_fallback.h",
     "src/modules/delegates/include/aimee/delegates/gw_orch_delegates.h",
-    "src/modules/delegates/include/aimee/delegates/module_api.h"
+    "src/modules/delegates/include/aimee/delegates/module_api.h",
+    "src/modules/delegates/include/aimee/delegates/sweep_api.h"
   ],
   "runtime_toggle": {
     "supported": false
@@ -111,6 +112,8 @@
     "server-go/modules/delegates/sandbox.go",
     "server-go/modules/delegates/sandboximage.go",
     "server-go/modules/delegates/sandboximage_stage.go",
+    "server-go/modules/delegates/sweep.go",
+    "server-go/modules/delegates/sweep_stage.go",
     "server-go/modules/delegates/toolpermissions.go",
     "server-go/modules/delegates/verification_executor.go",
     "server-go/modules/delegates/verification_owner_linux.go",
@@ -170,6 +173,7 @@
     "server-go/modules/delegates/sandboxenv_test.go",
     "server-go/modules/delegates/sandboximage_stage_test.go",
     "server-go/modules/delegates/sandboximage_test.go",
+    "server-go/modules/delegates/sweep_test.go",
     "server-go/modules/delegates/toolpermissions_test.go",
     "server-go/modules/delegates/verification_executor_contract_linux_test.go",
     "server-go/modules/delegates/verification_executor_docker_linux_test.go",

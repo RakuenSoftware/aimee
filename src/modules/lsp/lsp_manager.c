@@ -732,63 +732,83 @@ void lsp_manager_init(void)
 
 void lsp_manager_shutdown_all(void)
 {
+   /* Detach active server descriptors under g_lock, then run blocking shutdown
+    * I/O, nanosleep, waitpid, and pthread_join outside g_lock so lookups never
+    * stall and reader threads cannot deadlock against g_lock. */
+   typedef struct
+   {
+      lsp_server_t *slot;
+      int stdin_fd;
+      int stdout_fd;
+      int next_id;
+      pid_t pid;
+      int reader_started;
+      pthread_t reader_tid;
+   } lsp_shutdown_item_t;
+
+   lsp_shutdown_item_t items[LSP_MAX_SERVERS];
+   int n_items = 0;
+
    pthread_mutex_lock(&g_lock);
    for (int i = 0; i < LSP_MAX_SERVERS; i++)
    {
       lsp_server_t *srv = &g_servers[i];
       if (!srv->active)
          continue;
-
       srv->active = 0;
+      items[n_items++] = (lsp_shutdown_item_t){
+          .slot = srv,
+          .stdin_fd = srv->stdin_fd,
+          .stdout_fd = srv->stdout_fd,
+          .next_id = srv->next_id++,
+          .pid = srv->pid,
+          .reader_started = srv->reader_started,
+          .reader_tid = srv->reader_tid,
+      };
+      srv->stdin_fd = -1;
+      srv->stdout_fd = -1;
+      srv->pid = 0;
+      srv->reader_started = 0;
+   }
+   pthread_mutex_unlock(&g_lock);
 
-      /* Send shutdown request then exit notification */
-      if (srv->stdin_fd >= 0)
+   for (int k = 0; k < n_items; k++)
+   {
+      lsp_shutdown_item_t *it = &items[k];
+      if (it->stdin_fd >= 0)
       {
-         /* shutdown */
          cJSON *p = cJSON_CreateObject();
-         char *json = build_request(srv->next_id++, "shutdown", p);
+         char *json = build_request(it->next_id, "shutdown", p);
          if (json)
          {
-            lsp_frame_write(srv->stdin_fd, json);
+            lsp_frame_write(it->stdin_fd, json);
             free(json);
          }
-         /* exit notification */
          json = build_notification("exit", NULL);
          if (json)
          {
-            lsp_frame_write(srv->stdin_fd, json);
+            lsp_frame_write(it->stdin_fd, json);
             free(json);
          }
-         close(srv->stdin_fd);
-         srv->stdin_fd = -1;
+         close(it->stdin_fd);
       }
-
-      if (srv->stdout_fd >= 0)
+      if (it->stdout_fd >= 0)
+         close(it->stdout_fd);
+      if (it->pid > 0)
       {
-         close(srv->stdout_fd);
-         srv->stdout_fd = -1;
-      }
-
-      if (srv->pid > 0)
-      {
-         /* Give the server 500ms to exit cleanly before SIGTERM */
          struct timespec ts = {0, 500 * 1000 * 1000};
          nanosleep(&ts, NULL);
          int status;
-         if (waitpid(srv->pid, &status, WNOHANG) == 0)
+         if (waitpid(it->pid, &status, WNOHANG) == 0)
          {
-            kill(srv->pid, SIGTERM);
-            waitpid(srv->pid, NULL, 0);
+            kill(it->pid, SIGTERM);
+            waitpid(it->pid, NULL, 0);
          }
-         srv->pid = 0;
       }
+      if (it->reader_started)
+         pthread_join(it->reader_tid, NULL);
 
-      if (srv->reader_started)
-      {
-         pthread_join(srv->reader_tid, NULL);
-         srv->reader_started = 0;
-      }
-
+      lsp_server_t *srv = it->slot;
       for (int di = 0; di < srv->nsynced_docs; di++)
       {
          free(srv->synced_docs[di].path);
@@ -796,11 +816,9 @@ void lsp_manager_shutdown_all(void)
          srv->synced_docs[di].version = 0;
       }
       srv->nsynced_docs = 0;
-
       pthread_mutex_destroy(&srv->io_lock);
       pthread_mutex_destroy(&srv->diag_lock);
    }
-   pthread_mutex_unlock(&g_lock);
 }
 
 int lsp_manager_diagnostics(const char *workspace, const char *file, lsp_diag_t *out, int max)

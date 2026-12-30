@@ -1,6 +1,7 @@
 #include "management_token_authority.h"
 
 #include "db_postgres.h"
+#include "lib/hex_codec.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -57,12 +58,7 @@ int kb_store_management_identity_authority_record_validate(
 
 static int exact_hex_input(const char *s, size_t n)
 {
-   if (!s || strnlen(s, n + 1) != n)
-      return 0;
-   for (size_t i = 0; i < n; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, n);
 }
 
 static kb_store_management_token_authority_result_t classify(const char *sqlstate,

@@ -68,7 +68,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = routing.Handle
 	case "tools":
 		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}}
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}}
 		config.Handler = moduletools.Handle
 	case "workspace":
 		config.PrincipalRef = 12
@@ -181,6 +181,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: delegates.EventGroupPlan, StageID: delegates.StageGroupPlan},
 			{EventKind: delegates.EventLiveness, StageID: delegates.StageLiveness},
 			{EventKind: delegates.EventExitClassify, StageID: delegates.StageExitClassify},
+			{EventKind: delegates.EventSweepEval, StageID: delegates.StageSweepEval},
 		}
 		var httpTransport delegates.HTTPTransport
 		if transport := moduleEgress(ctx, moduleBusSocket, egress.DelegatesClientRef); transport != nil {
