@@ -8,10 +8,63 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
+
+// enrolledProfileReady returns true when dir contains a non-symlink mTLS client
+// certificate, private key, and pinned CA bundle suitable for thinclient.Transport.
+func enrolledProfileReady(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	for _, rel := range []string{"tls/client.crt", "tls/client.key", "remote-ca.pem"} {
+		info, err := os.Lstat(filepath.Join(dir, rel))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+// readRemoteConfBearer extracts the optional line-2 bearer token from an
+// enrolled thin-client profile's remote.conf (if present).
+func readRemoteConfBearer(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, "remote.conf"))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	if len(lines) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(lines[1])
+}
+
+// usesUpstreamV1 reports whether this embedded runtime-web instance is actively
+// forwarding /v1 API traffic to a paired full-fat Aimee server over mTLS.
+func (s *server) usesUpstreamV1() bool {
+	return s != nil && s.cfg != nil && s.cfg.isEmbedded() &&
+		strings.HasPrefix(s.cfg.upstreamURL, "https://") &&
+		enrolledProfileReady(s.cfg.upstreamProfileDir)
+}
+
+// v1EndpointTransport returns the thinclient.Transport, request base URL, and
+// whether traffic is routed to a remote full-fat upstream server.
+func (s *server) v1EndpointTransport() (*thinclient.Transport, string, bool) {
+	if s.usesUpstreamV1() {
+		ep := strings.TrimRight(s.cfg.upstreamURL, "/")
+		return &thinclient.Transport{
+			Endpoint: ep,
+			Bearer:   readRemoteConfBearer(s.cfg.upstreamProfileDir),
+			TLSHome:  s.cfg.upstreamProfileDir,
+		}, ep, true
+	}
+	sock := s.aimeeHTTPSockPath()
+	return &thinclient.Transport{Endpoint: "unix:" + sock}, "http://aimee", false
+}
 
 // aimeeHTTPSockPath returns the path to aimee-server's /v1 HTTP-over-UDS socket,
 // which lives alongside the RPC socket in the aimee config dir.
@@ -57,19 +110,20 @@ func readBoundedBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byt
 const maxV1ResponseBytes = 64 << 20
 
 // v1RequestDo performs an HTTP request against aimee-server's /v1 API over its
-// Unix socket with optional extra headers and a bounded response body read.
+// Unix socket (or paired full-fat upstream mTLS endpoint in embedded mode) with
+// optional extra headers and a bounded response body read.
 func (s *server) v1RequestDo(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string) (int, []byte, http.Header, error) {
-	sock := s.aimeeHTTPSockPathFor(path)
+	transport, baseURL, isUpstream := s.v1EndpointTransport()
 	client := &http.Client{
 		Timeout:   timeout,
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
+		Transport: transport,
 	}
 	defer client.CloseIdleConnections()
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://aimee"+path, rdr)
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, rdr)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -77,6 +131,13 @@ func (s *server) v1RequestDo(ctx context.Context, method, path string, body []by
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for k, v := range headers {
+		// Do not forward local-UDS-only root-attested headers over remote mTLS;
+		// the upstream full-fat server authenticates the mTLS client certificate.
+		if isUpstream && (strings.EqualFold(k, "X-Aimee-Webuser") ||
+			strings.EqualFold(k, "X-Aimee-Principal") ||
+			strings.EqualFold(k, "X-Aimee-Workflow-Operator")) {
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	resp, err := client.Do(req)

@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 )
 
@@ -83,7 +83,14 @@ func (s *server) sessionUsername(r *http.Request) string {
 }
 
 func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath string) {
-	sock := s.aimeeHTTPSockPath()
+	transport, baseURL, isUpstream := s.v1EndpointTransport()
+	parsedTarget, _ := url.Parse(baseURL)
+	targetScheme := "http"
+	targetHost := "aimee"
+	if parsedTarget != nil && parsedTarget.Host != "" {
+		targetScheme = parsedTarget.Scheme
+		targetHost = parsedTarget.Host
+	}
 	// All stamped identity is server-derived (never client-supplied): the Vault
 	// username from a server-validated webchat session gives a TRUSTED per-user
 	// principal/session so distinct webchat users do not collapse; an external
@@ -93,26 +100,24 @@ func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath st
 	// own audit identity, which is not trusted.
 	webUser := s.sessionUsername(r)
 	proxy := &httputil.ReverseProxy{
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
+		Transport: transport,
 		Director: func(req *http.Request) {
-			req.URL.Scheme = "http"
-			req.URL.Host = "aimee"
+			req.URL.Scheme = targetScheme
+			req.URL.Host = targetHost
 			req.URL.Path = upstreamPath
-			req.Host = "aimee"
-			// Strip the webchat bearer (the UDS is a trusted local channel). CRITICAL:
-			// also strip any client-supplied X-Aimee-* identity headers BEFORE
-			// stamping our own — otherwise an external OpenAI client could send
-			// X-Aimee-Principal: victim and, because we add the trusted proxy
-			// secret, aimee-server would attribute the request to victim. All stamped
-			// identity is server-derived: a validated webchat Vault session, or the
-			// constant "webchat" account. The Idempotency-Key (not an identity header)
-			// is forwarded unchanged.
+			req.Host = targetHost
+			// Strip the webchat bearer and reverse-proxy shared secret before
+			// forwarding. CRITICAL: also strip any client-supplied X-Aimee-*
+			// identity headers BEFORE stamping our own so an external client can
+			// never spoof another principal.
 			req.Header.Del("Authorization")
+			req.Header.Del(trustedProxySecretHeader)
 			req.Header.Del("X-Aimee-Proxy-Authorization")
 			req.Header.Del("X-Aimee-Principal")
 			req.Header.Del("X-Aimee-Source")
 			req.Header.Del("X-Aimee-Session-Key")
-			if webUser != "" {
+			req.Header.Del("X-Aimee-Webuser")
+			if !isUpstream && webUser != "" {
 				req.Header.Set("X-Aimee-Source", "webchat")
 				req.Header.Set("X-Aimee-Webuser", webUser)
 				req.Header.Set("X-Aimee-Principal", "webchat:"+webUser)

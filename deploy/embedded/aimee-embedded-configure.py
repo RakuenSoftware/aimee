@@ -23,6 +23,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -899,7 +900,7 @@ def _build_native_serve_args(
     ]
     if native_tools:
         parts.append("--native-tools")
-    return " ".join(parts)
+    return " ".join(shlex.quote(p).replace("%", "%%") for p in parts)
 
 
 def _native_supports_embedded_uds(native_bin: Path) -> bool:
@@ -954,6 +955,7 @@ def configure_aimee_native(
     native_limit_tokens: int = DEFAULT_NATIVE_LIMIT_TOKENS,
     native_budget_tokens: int = DEFAULT_NATIVE_BUDGET_TOKENS,
     native_tools: bool = True,
+    wait_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Connect aimee-native directly over local embedded UDS (preferred on same box) or mTLS."""
     if native_bin is None or not native_bin.is_file():
@@ -999,6 +1001,10 @@ def configure_aimee_native(
     )
 
     sock_path = aimee_home / "aimee-http.sock"
+    if prefer_local_uds and not remote_mtls_active and wait_seconds > 0 and not sock_path.exists():
+        deadline = time.monotonic() + wait_seconds
+        while not sock_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.25)
     connected = False
     transport = ""
     connect_err = ""
@@ -1352,6 +1358,7 @@ def _cmd_configure(args: argparse.Namespace) -> int:
                 native_limit_tokens=args.native_limit_tokens,
                 native_budget_tokens=args.native_budget_tokens,
                 native_tools=not args.no_native_tools,
+                wait_seconds=args.wait_seconds,
             )
 
     summary = {

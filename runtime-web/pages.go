@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net/http"
@@ -161,21 +163,38 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.cfg.withBasePath("/login"), http.StatusFound)
 }
 
-// handleSPA serves the React SPA. The dist is a single inlined index.html (all
-// JS/CSS embedded), so the browser caches THIS document — and without no-cache it
-// kept serving a stale bundle after a deploy (e.g. a fixed page still looked
-// broken until the cache was manually cleared). Force revalidation so a redeploy
-// is always picked up on the next navigation.
-func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
-	body := spaHTML
-	if s.cfg != nil && s.cfg.basePath != "" {
-		meta := fmt.Sprintf(`<meta name="aimee-base-path" content="%s">`, s.cfg.basePath)
+func buildSPAWithETag(raw []byte, basePath string) ([]byte, string) {
+	body := raw
+	if basePath != "" {
+		meta := fmt.Sprintf(`<meta name="aimee-base-path" content="%s">`, basePath)
 		body = []byte(strings.Replace(string(body), "<head>", "<head>"+meta, 1))
+	}
+	sum := sha256.Sum256(body)
+	return body, `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// handleSPA serves the React SPA with strong ETag revalidation so browsers
+// validate freshness after redeploys while avoiding 750+ KiB re-downloads when
+// the bundle has not changed.
+func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
+	body := s.spaBody
+	etag := s.spaETag
+	if len(body) == 0 {
+		basePath := ""
+		if s.cfg != nil {
+			basePath = s.cfg.basePath
+		}
+		body, etag = buildSPAWithETag(spaHTML, basePath)
 	}
 	w.Header().Set("Content-Security-Policy", s.spaCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("Expires", "0")
+	w.Header().Set("Cache-Control", "no-cache")
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+		if strings.TrimSpace(r.Header.Get("If-None-Match")) == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
 	w.Write(body)
 }

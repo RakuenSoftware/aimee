@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -175,5 +177,97 @@ func TestSessionUsernameSupportsTrustedProxy(t *testing.T) {
 	bad.RemoteAddr = "127.0.0.1:42311"
 	if got := s.sessionUsername(bad); got != "" {
 		t.Fatalf("unauthenticated trustedProxy sessionUsername=%q, want empty", got)
+	}
+
+	// Service account "aimee" must be rejected by trusted proxy auth.
+	svcReq := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	svcReq.RemoteAddr = "127.0.0.1:42311"
+	svcReq.Header.Set(trustedProxySecretHeader, secret)
+	svcReq.Header.Set(defaultTrustedProxyUserHeader, "aimee")
+	if got := s.sessionUsername(svcReq); got != "" {
+		t.Fatalf("reserved account 'aimee' must be rejected, got %q", got)
+	}
+}
+
+func TestNoTLSRequiresLoopbackBind(t *testing.T) {
+	for _, okAddr := range []string{"127.0.0.1:8444", "localhost:8444", "[::1]:8444"} {
+		if !isLoopbackListenAddr(okAddr) {
+			t.Errorf("isLoopbackListenAddr(%q) = false, want true", okAddr)
+		}
+	}
+	for _, badAddr := range []string{":8444", "0.0.0.0:8444", "[::]:8444", "192.168.1.100:8444", ""} {
+		if isLoopbackListenAddr(badAddr) {
+			t.Errorf("isLoopbackListenAddr(%q) = true, want false", badAddr)
+		}
+	}
+}
+
+func TestEmbeddedUpstreamV1TransportSelection(t *testing.T) {
+	profDir := t.TempDir()
+	tlsDir := filepath.Join(profDir, "tls")
+	if err := os.MkdirAll(tlsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{
+		filepath.Join(tlsDir, "client.crt"),
+		filepath.Join(tlsDir, "client.key"),
+		filepath.Join(profDir, "remote-ca.pem"),
+	} {
+		if err := os.WriteFile(f, []byte("dummy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(profDir, "remote.conf"), []byte("https://192.168.1.100:8743\ntok-abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &server{
+		cfg: &config{
+			profile:            deploymentProfileEmbedded,
+			upstreamURL:        "https://192.168.1.100:8743",
+			upstreamProfileDir: profDir,
+			socketPath:         filepath.Join(t.TempDir(), "aimee-server.sock"),
+		},
+	}
+	if !s.usesUpstreamV1() {
+		t.Fatal("expected usesUpstreamV1() == true when embedded profile has enrolled upstream")
+	}
+	tr, base, up := s.v1EndpointTransport()
+	if !up || base != "https://192.168.1.100:8743" || tr.TLSHome != profDir || tr.Bearer != "tok-abc" {
+		t.Fatalf("unexpected upstream transport: up=%v base=%q tr=%+v", up, base, tr)
+	}
+
+	// Without enrolled profile dir, must fall back to local UDS.
+	s.cfg.upstreamProfileDir = ""
+	if s.usesUpstreamV1() {
+		t.Fatal("expected usesUpstreamV1() == false without upstreamProfileDir")
+	}
+	trLocal, baseLocal, upLocal := s.v1EndpointTransport()
+	if upLocal || baseLocal != "http://aimee" || !strings.HasPrefix(trLocal.Endpoint, "unix:") {
+		t.Fatalf("unexpected local transport: up=%v base=%q tr=%+v", upLocal, baseLocal, trLocal)
+	}
+}
+
+func TestHandleSPAETagNotModified(t *testing.T) {
+	body, etag := buildSPAWithETag([]byte("<html><head></head><body>ok</body></html>"), "/aimee-app")
+	s := &server{
+		spaBody: body,
+		spaETag: etag,
+		spaCSP:  contentSecurityPolicy(body),
+	}
+	first := httptest.NewRecorder()
+	s.handleSPA(first, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if first.Code != http.StatusOK {
+		t.Fatalf("first SPA status=%d, want 200", first.Code)
+	}
+	if got := first.Header().Get("ETag"); got != etag {
+		t.Fatalf("ETag=%q, want %q", got, etag)
+	}
+	second := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
+	req.Header.Set("If-None-Match", etag)
+	s.handleSPA(second, req)
+	if second.Code != http.StatusNotModified {
+		t.Fatalf("conditional SPA status=%d, want 304", second.Code)
 	}
 }

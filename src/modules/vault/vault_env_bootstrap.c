@@ -65,6 +65,11 @@ static int name_span_is_credential(const char *name, size_t len, int include_del
 {
    if (!name || !len)
       return 0;
+   /* File-path pointers for host reverse-proxy verification are non-secret
+    * runtime configuration consumed by aimee-runtime-web, never Vault values. */
+   if (len == strlen("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE") &&
+       memcmp(name, "AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE", len) == 0)
+      return 0;
    /* Delegate keys have an agent-aware canonical bootstrap of their own. */
    if (len >= 19 && memcmp(name, "AIMEE_DELEGATE_KEY_", 19) == 0)
       return include_delegate;

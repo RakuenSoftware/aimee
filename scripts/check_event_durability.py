@@ -132,20 +132,34 @@ def analyse(root: Path = ROOT) -> tuple[dict[str, int], list[str]]:
     ledger_declared = {kind for kind, (_, stage) in declared.items() if stage.get("durability") == "ledger"}
     sampled_declared = {kind for kind, (_, stage) in declared.items() if stage.get("durability") == "sampled"}
     match = LEDGER_BLOCK_RE.search(obs_text)
-    runtime_ledger = set(map(int, re.findall(r"\{\s*(\d+)u?\s*,", match.group(1)))) if match else set()
+    runtime_ledger_list = list(map(int, re.findall(r"\{\s*(\d+)u?\s*,", match.group(1)))) if match else []
+    runtime_ledger = set(runtime_ledger_list)
     if not match:
         errors.append("obs_bus.c has no LEDGER_EVENT_KINDS runtime table")
+    for prev, curr in zip(runtime_ledger_list, runtime_ledger_list[1:]):
+        if prev >= curr:
+            errors.append(
+                f"obs_bus.c LEDGER_EVENT_KINDS is not strictly ascending ({prev} followed by {curr}); "
+                "binary search in durable_event_name() requires sorted kinds"
+            )
     for kind in sorted(ledger_declared - runtime_ledger):
         errors.append(f"ledger kind {kind} is absent from the runtime emitter table")
     for kind in sorted(runtime_ledger - ledger_declared):
         errors.append(f"runtime emitter kind {kind} is not declared ledger")
     sampled_match = SAMPLED_BLOCK_RE.search(obs_text)
-    runtime_sampled = {
-        int(kind): int(rate)
+    runtime_sampled_pairs = [
+        (int(kind), int(rate))
         for kind, rate in re.findall(
             r'\{\s*(\d+)u?\s*,\s*"[^"]+"\s*,\s*(\d+)u?\s*\}',
             sampled_match.group(1) if sampled_match else "")
-    }
+    ]
+    for (prev, _), (curr, _) in zip(runtime_sampled_pairs, runtime_sampled_pairs[1:]):
+        if prev >= curr:
+            errors.append(
+                f"obs_bus.c SAMPLED_EVENT_KINDS is not strictly ascending ({prev} followed by {curr}); "
+                "binary search in durable_event_name() requires sorted kinds"
+            )
+    runtime_sampled = dict(runtime_sampled_pairs)
     sampled_rates = {
         kind: round(float(stage.get("sample_rate", 0)) * 1_000_000)
         for kind, (_, stage) in declared.items()

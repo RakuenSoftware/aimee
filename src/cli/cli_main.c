@@ -1917,8 +1917,14 @@ int main(int argc, char **argv)
 
    /* Apply any --server / --server-token override (env fallback inside). */
    aimee_client_apply_override(server_url, server_token);
-   /* Fall back to <aimee_home>/remote.conf when no flag/env override. */
-   cli_remote_load_persisted();
+   /* Fall back to <aimee_home>/remote.conf when no flag/env override — except
+    * when replacing or clearing remote.conf via `remote set` / `remote clear`,
+    * where loading stale persisted state could auto-enroll against the old host. */
+   int skip_remote_load = cmd_start + 1 < argc && strcmp(argv[cmd_start], "remote") == 0 &&
+                          (strcmp(argv[cmd_start + 1], "set") == 0 ||
+                           strcmp(argv[cmd_start + 1], "clear") == 0);
+   if (!skip_remote_load)
+      cli_remote_load_persisted();
 
    /* Model-proxy use does not register tool integrations or query the command
     * catalogue. In particular, do not re-enable the CLI plugin before launch. */

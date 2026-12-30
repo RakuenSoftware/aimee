@@ -22,10 +22,9 @@ if command -v aimee-runtime-web >/dev/null 2>&1; then
             curl -fsS --max-time 2 -o /dev/null "http://${_web_bind}/login"
             ;;
         *)
-            # The local browser has a deployment-owned certificate and redirects an
-            # unauthenticated visitor to login. A listener with a failed Vault startup
-            # cannot complete this TLS/HTTP check.
-            curl -kfsS --max-time 2 -o /dev/null "https://${_web_bind}/"
+            # Hit /login so health checks succeed regardless of whether local
+            # PAM login or trusted-proxy auth (which returns 401 on /) is active.
+            curl -kfsS --max-time 2 -o /dev/null "https://${_web_bind}/login"
             ;;
     esac
 fi

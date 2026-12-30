@@ -872,6 +872,7 @@ static int hook_identity_warn_first(const char *sid, const char *client)
    };
    static char seen[SLOTS][160];
    static int used;
+   static int next_evict;
    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
    char key[160];
    snprintf(key, sizeof key, "%s|%s", sid ? sid : "", client ? client : "");
@@ -883,8 +884,11 @@ static int hook_identity_warn_first(const char *sid, const char *client)
          first = 0;
          break;
       }
-   if (first && used < SLOTS)
-      snprintf(seen[used++], sizeof seen[0], "%s", key);
+   if (first)
+   {
+      int slot = used < SLOTS ? used++ : (next_evict++ % SLOTS);
+      snprintf(seen[slot], sizeof seen[0], "%s", key);
+   }
    pthread_mutex_unlock(&lock);
    return first;
 }

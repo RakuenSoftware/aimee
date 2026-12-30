@@ -95,6 +95,15 @@ static void test_env_source(void)
 
    /* The plaintext env var is unset after ingestion. */
    assert(getenv("AIMEE_DELEGATE_KEY_CLAUDE") == NULL);
+
+   /* Non-secret runtime file-path pointer must NOT be treated as a credential
+    * or scrubbed before aimee-runtime-web starts. */
+   setenv("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE", "/etc/smoothllm/aimee-proxy.secret", 1);
+   assert(vault_env_name_is_credential("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE") == 0);
+   assert(vault_env_has_credential_environment() == 0);
+   assert(server_vault_bootstrap() == 0);
+   assert(getenv("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE") != NULL);
+   unsetenv("AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE");
    printf("  PASS: test_env_source\n");
 }
 
