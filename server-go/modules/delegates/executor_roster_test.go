@@ -129,3 +129,81 @@ func TestModelsJSONWinsOverALegacyAgentsFile(t *testing.T) {
 		t.Errorf("roster = %+v, want the models.json entry", got)
 	}
 }
+
+func TestRegistryReadsArrayAndScalarRoutingCompetence(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	body := `{
+  "default_agent": "codex",
+  "models": [
+    {
+      "name": "codex",
+      "model": "gpt-6.2-sol",
+      "enabled": true,
+      "roles": ["code", "review", "explain"],
+      "routing_competence": []
+    },
+    {
+      "name": "assessed",
+      "model": "claude-sonnet",
+      "enabled": true,
+      "roles": ["code", "review", "explain"],
+      "routing_competence": [
+        {"role": "code", "score": 85, "minimum": 70, "eligible": true, "reason": "qualified"},
+        {"role": "review", "score": 40, "minimum": 70, "eligible": false, "reason": "competence_below_threshold"}
+      ]
+    },
+    {
+      "name": "legacy-scalar",
+      "model": "legacy-model",
+      "enabled": true,
+      "roles": ["code"],
+      "routing_competence": 90
+    }
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(home, "models.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executor, err := NewRegistryExecutor(home)
+	if err != nil {
+		t.Fatalf("models.json with array routing_competence failed to load: %v", err)
+	}
+	roster := executor.registry.roster()
+	if len(roster) != 3 {
+		t.Fatalf("roster length = %d, want 3", len(roster))
+	}
+	if got := roster[0].RoutingCompetence.scoreForRole("code"); got != 0 {
+		t.Errorf("empty array scoreForRole(code) = %d, want 0", got)
+	}
+	if !eligible(roster[0], "code", "engineer") {
+		t.Errorf("empty array should retain declared role eligibility")
+	}
+	if got := roster[1].RoutingCompetence.scoreForRole("code"); got != 85 {
+		t.Errorf("assessed scoreForRole(code) = %d, want 85", got)
+	}
+	if !eligible(roster[1], "code", "engineer") {
+		t.Errorf("assessed should be eligible for code")
+	}
+	if eligible(roster[1], "review", "engineer") {
+		t.Errorf("assessed should be ineligible for review when routing_competence.eligible is false")
+	}
+	if !eligible(roster[1], "explain", "engineer") {
+		t.Errorf("assessed should retain declared eligibility for roles without a contract")
+	}
+	if got := roster[2].RoutingCompetence.scoreForRole("code"); got != 90 {
+		t.Errorf("legacy scalar scoreForRole(code) = %d, want 90", got)
+	}
+}
+
+func TestRegistryRejectsInvalidRoutingCompetence(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	body := `{"models":[{"name":"bad","model":"m","roles":["code"],"routing_competence":"high"}]}`
+	if err := os.WriteFile(filepath.Join(home, "models.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewRegistryExecutor(home); err == nil {
+		t.Fatal("invalid routing_competence loaded successfully")
+	}
+}
