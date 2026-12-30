@@ -26,6 +26,9 @@ typedef struct
    int result_ok;
    int saw_step_usage;
    int tool_calls;
+   int last_tool_step_plus1;
+   int emit_progress_text;
+   int progress_text_emitted;
    int prompt_tokens;
    int completion_tokens;
    int cached_tokens;
