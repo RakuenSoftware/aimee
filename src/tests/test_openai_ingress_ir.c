@@ -794,6 +794,61 @@ int main(void)
       free(openai_body);
       aimee_request_free(&req);
    }
+   /* Media count limit pruning handles direct IMAGE blocks, raw tool_result arrays,
+    * and $aimee_ir_blocks multimodal tool_result envelopes, keeping the newest N. */
+   {
+      assert(server_model_error_is_media_limit(
+          "invalid params, the num of image is larger than the limit: 200 (2013)"));
+      assert(server_model_error_is_media_limit("too many images in request"));
+      assert(!server_model_error_is_media_limit("context_length_exceeded"));
+
+      const char *multi_media =
+          "{\"model\":\"MiniMax-M3.1-Flash\",\"max_tokens\":64,\"messages\":["
+          "{\"role\":\"user\",\"content\":["
+          "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\","
+          "\"data\":\"AA==\"}},"
+          "{\"type\":\"text\",\"text\":\"first\"}]},"
+          "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\","
+          "\"name\":\"read\",\"input\":{}}]},"
+          "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\","
+          "\"content\":["
+          "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\","
+          "\"data\":\"BB==\"}},"
+          "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\","
+          "\"data\":\"CC==\"}}]}]},"
+          "{\"role\":\"user\",\"content\":["
+          "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\","
+          "\"data\":\"DD==\"}}]}]}";
+      cJSON *mj = cJSON_Parse(multi_media);
+      assert(mj);
+      aimee_request_t mreq = {0};
+      char merr[128] = {0};
+      assert(anthropic_frontend_parse(mj, &mreq, merr, sizeof merr) == 0);
+      cJSON_Delete(mj);
+      /* 4 total images (1 direct + 2 inside $aimee_ir_blocks tool_result + 1 direct).
+       * Keep newest 2 -> drops oldest 2 (first direct + first tool_result image). */
+      int dropped = server_model_prune_media_blocks(&mreq, 2, "[older media attachment omitted]");
+      assert(dropped == 2);
+      assert(mreq.mutated == 1 && mreq.raw == NULL);
+      assert(mreq.messages[0].blocks[0].type == AIMEE_BLK_TEXT);
+      assert(strstr(mreq.messages[0].blocks[0].text, "older media attachment omitted") != NULL);
+      const cJSON *ir_arr = cJSON_GetObjectItemCaseSensitive(mreq.messages[2].blocks[0].tool_result,
+                                                             "$aimee_ir_blocks");
+      assert(cJSON_IsArray(ir_arr) && cJSON_GetArraySize(ir_arr) == 2);
+      assert(!strcmp(cJSON_GetStringValue(
+                         cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(ir_arr, 0), "kind")),
+                     "text"));
+      assert(!strcmp(cJSON_GetStringValue(
+                         cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(ir_arr, 1), "kind")),
+                     "image"));
+      assert(mreq.messages[3].blocks[0].type == AIMEE_BLK_IMAGE);
+      assert(aimee_ir_request_admit(&mreq) == 0);
+      /* Second pass with keep_newest=0 strips remaining 2 images cleanly. */
+      assert(server_model_prune_media_blocks(&mreq, 0, "[older media attachment omitted]") == 2);
+      assert(mreq.messages[3].blocks[0].type == AIMEE_BLK_TEXT);
+      assert(aimee_ir_request_admit(&mreq) == 0);
+      aimee_request_free(&mreq);
+   }
    puts("OpenAI ingress canonical admission and independent host-edit policy passed");
    return 0;
 }

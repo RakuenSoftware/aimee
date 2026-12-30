@@ -151,6 +151,7 @@ static int server_model_post_ir(const agent_t *agent, aimee_request_t *request, 
                                             bytes.len, headers, agent->provider, agent->model,
                                             agent->timeout_ms, streamed_response);
          int retryable =
+             status != HTTP_RETRY_ADMISSION_REFUSED &&
              (status <= 0 || status == 429 || status == 502 || status == 503 || status == 504);
          if (!retryable || options->chat_stream->used)
             break;
@@ -178,16 +179,95 @@ static int server_model_error_is_unreadable_media(const char *reply)
           strstr(reply, "invalid_image") != NULL || strstr(reply, "image data is invalid") != NULL;
 }
 
-static int server_model_strip_media_blocks(aimee_request_t *request)
+int server_model_error_is_media_limit(const char *reply)
+{
+   if (!reply || !reply[0])
+      return 0;
+   return strstr(reply, "num of image is larger than the limit") != NULL ||
+          strstr(reply, "too many images") != NULL ||
+          strstr(reply, "maximum number of images") != NULL ||
+          strstr(reply, "exceeds the maximum number of images") != NULL ||
+          strstr(reply, "exceeded the maximum number of images") != NULL ||
+          strstr(reply, "image count exceeds") != NULL ||
+          (strstr(reply, "number of images") != NULL &&
+           (strstr(reply, "limit") != NULL || strstr(reply, "maximum") != NULL ||
+            strstr(reply, "exceed") != NULL));
+}
+
+static int tool_result_array_item_is_media(const cJSON *el)
+{
+   if (!cJSON_IsObject(el))
+      return 0;
+   const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(el, "type"));
+   if (!t)
+      return 0;
+   return strcmp(t, "image") == 0 || strcmp(t, "image_url") == 0 || strcmp(t, "file") == 0 ||
+          strcmp(t, "document") == 0 || strcmp(t, "input_image") == 0 ||
+          strcmp(t, "input_audio") == 0;
+}
+
+static int tool_result_ir_item_is_media(const cJSON *el)
+{
+   if (!cJSON_IsObject(el))
+      return 0;
+   const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(el, "kind"));
+   return k && (strcmp(k, "image") == 0 || strcmp(k, "document") == 0);
+}
+
+static int server_model_count_media_blocks(const aimee_request_t *request)
 {
    if (!request || !request->messages || request->n_messages <= 0)
       return 0;
-   int replaced = 0;
+   int total = 0;
    for (int i = 0; i < request->n_messages; ++i)
+   {
+      const aimee_message_t *m = &request->messages[i];
+      for (int j = 0; j < m->n_blocks; ++j)
+      {
+         const aimee_block_t *b = &m->blocks[j];
+         if (b->type == AIMEE_BLK_IMAGE || b->type == AIMEE_BLK_DOCUMENT)
+            total++;
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
+         {
+            int n = cJSON_GetArraySize(b->tool_result);
+            for (int k = 0; k < n; ++k)
+               if (tool_result_array_item_is_media(cJSON_GetArrayItem(b->tool_result, k)))
+                  total++;
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsObject(b->tool_result))
+         {
+            const cJSON *ir_arr =
+                cJSON_GetObjectItemCaseSensitive(b->tool_result, "$aimee_ir_blocks");
+            if (cJSON_IsArray(ir_arr))
+            {
+               int n = cJSON_GetArraySize(ir_arr);
+               for (int k = 0; k < n; ++k)
+                  if (tool_result_ir_item_is_media(cJSON_GetArrayItem(ir_arr, k)))
+                     total++;
+            }
+         }
+      }
+   }
+   return total;
+}
+
+int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
+                                    const char *placeholder)
+{
+   if (!request || !request->messages || request->n_messages <= 0)
+      return 0;
+   int total = server_model_count_media_blocks(request);
+   if (total <= 0)
+      return 0;
+   int to_drop = (keep_newest > 0 && total > keep_newest) ? (total - keep_newest) : total;
+   const char *note_text =
+       (placeholder && placeholder[0]) ? placeholder : "[unreadable media attachment omitted]";
+   int replaced = 0;
+   for (int i = 0; i < request->n_messages && replaced < to_drop; ++i)
    {
       aimee_message_t *m = &request->messages[i];
       int msg_changed = 0;
-      for (int j = 0; j < m->n_blocks; ++j)
+      for (int j = 0; j < m->n_blocks && replaced < to_drop; ++j)
       {
          aimee_block_t *b = &m->blocks[j];
          if (b->type == AIMEE_BLK_IMAGE || b->type == AIMEE_BLK_DOCUMENT)
@@ -199,7 +279,7 @@ static int server_model_strip_media_blocks(aimee_request_t *request)
             cJSON_Delete(b->raw);
             b->raw = NULL;
             free(b->text);
-            b->text = strdup("[unreadable media attachment omitted]");
+            b->text = strdup(note_text);
             b->type = AIMEE_BLK_TEXT;
             replaced++;
             msg_changed = 1;
@@ -207,24 +287,40 @@ static int server_model_strip_media_blocks(aimee_request_t *request)
          else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsArray(b->tool_result))
          {
             int n = cJSON_GetArraySize(b->tool_result);
-            for (int k = 0; k < n; ++k)
+            for (int k = 0; k < n && replaced < to_drop; ++k)
             {
                cJSON *el = cJSON_GetArrayItem(b->tool_result, k);
-               if (!cJSON_IsObject(el))
+               if (!tool_result_array_item_is_media(el))
                   continue;
-               const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(el, "type"));
-               if (!t)
+               cJSON *note = cJSON_CreateObject();
+               if (!note)
                   continue;
-               if (strcmp(t, "image") == 0 || strcmp(t, "image_url") == 0 ||
-                   strcmp(t, "file") == 0 || strcmp(t, "document") == 0 ||
-                   strcmp(t, "input_image") == 0 || strcmp(t, "input_audio") == 0)
+               cJSON_AddStringToObject(note, "type", "text");
+               cJSON_AddStringToObject(note, "text", note_text);
+               cJSON_ReplaceItemInArray(b->tool_result, k, note);
+               cJSON_Delete(b->raw);
+               b->raw = NULL;
+               replaced++;
+               msg_changed = 1;
+            }
+         }
+         else if (b->type == AIMEE_BLK_TOOL_RESULT && cJSON_IsObject(b->tool_result))
+         {
+            cJSON *ir_arr = cJSON_GetObjectItemCaseSensitive(b->tool_result, "$aimee_ir_blocks");
+            if (cJSON_IsArray(ir_arr))
+            {
+               int n = cJSON_GetArraySize(ir_arr);
+               for (int k = 0; k < n && replaced < to_drop; ++k)
                {
+                  cJSON *el = cJSON_GetArrayItem(ir_arr, k);
+                  if (!tool_result_ir_item_is_media(el))
+                     continue;
                   cJSON *note = cJSON_CreateObject();
                   if (!note)
                      continue;
-                  cJSON_AddStringToObject(note, "type", "text");
-                  cJSON_AddStringToObject(note, "text", "[unreadable media attachment omitted]");
-                  cJSON_ReplaceItemInArray(b->tool_result, k, note);
+                  cJSON_AddStringToObject(note, "kind", "text");
+                  cJSON_AddStringToObject(note, "text", note_text);
+                  cJSON_ReplaceItemInArray(ir_arr, k, note);
                   cJSON_Delete(b->raw);
                   b->raw = NULL;
                   replaced++;
@@ -238,6 +334,15 @@ static int server_model_strip_media_blocks(aimee_request_t *request)
          cJSON_Delete(m->raw);
          m->raw = NULL;
       }
+   }
+   if (replaced > 0)
+   {
+      cJSON_Delete(request->raw);
+      request->raw = NULL;
+      free(request->raw_bytes);
+      request->raw_bytes = NULL;
+      request->raw_length = 0;
+      request->mutated = 1;
    }
    return replaced;
 }
@@ -412,10 +517,18 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          chat_stream->fallback_body = NULL;
       }
       int streamed_post = (stream && stream->used) || (chat_stream && chat_stream->used);
-      if (!streamed_post && status == 400 && reply &&
-          server_model_error_is_unreadable_media(reply) &&
-          server_model_strip_media_blocks(request) > 0)
+      for (int media_retry = 0; media_retry < 2 && !streamed_post && status == 400 && reply;
+           ++media_retry)
       {
+         int is_limit = server_model_error_is_media_limit(reply);
+         int is_unreadable = !is_limit && server_model_error_is_unreadable_media(reply);
+         if (!is_limit && !is_unreadable)
+            break;
+         int keep_newest = (is_limit && media_retry == 0) ? 16 : 0;
+         const char *placeholder = is_limit ? "[older media attachment omitted]"
+                                            : "[unreadable media attachment omitted]";
+         if (server_model_prune_media_blocks(request, keep_newest, placeholder) <= 0)
+            break;
          if (options && options->cache_invalidate)
             options->cache_invalidate(options->cache_context);
          free(reply);

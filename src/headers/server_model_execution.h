@@ -47,6 +47,9 @@ enum
 };
 int server_model_uses_gemini_headless(const agent_t *agent);
 int server_model_governance_enabled(void);
+int server_model_error_is_media_limit(const char *reply);
+int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,
+                                    const char *placeholder);
 int server_model_execute_prepared(const agent_t *, aimee_request_t *, aimee_response_t *, char *,
                                   size_t, const server_model_execution_options_t *);
 #endif
