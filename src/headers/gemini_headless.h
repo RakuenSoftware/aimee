@@ -24,6 +24,7 @@ typedef struct
    int saw_init;
    int saw_result;
    int result_ok;
+   int saw_step_usage;
    int tool_calls;
    int prompt_tokens;
    int completion_tokens;

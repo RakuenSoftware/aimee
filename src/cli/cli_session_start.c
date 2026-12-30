@@ -306,6 +306,8 @@ int handle_user_prompt_submit(void)
          cJSON_AddStringToObject(body, "session_id", rec_sid);
          cJSON_AddBoolToObject(body, "user_prompt_submit", 1);
          cJSON_AddBoolToObject(body, "yield_only", 1);
+         if (prompt && prompt[0])
+            cJSON_AddStringToObject(body, "task_hint", prompt);
          char *body_s = cJSON_PrintUnformatted(body);
          cJSON_Delete(body);
          int st = 0;

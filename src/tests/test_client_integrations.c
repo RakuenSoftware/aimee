@@ -1626,6 +1626,9 @@ static void test_opencode_and_hermes_worktree_adapters(void)
    assert(strstr(dstr_cstr(&text), "<aimee-session-id>") != NULL);
    assert(strstr(dstr_cstr(&text), "'session.inbox.enqueued'") != NULL);
    assert(strstr(dstr_cstr(&text), "yield_only: true") != NULL);
+   assert(strstr(dstr_cstr(&text), "item.type !== 'user'") != NULL);
+   assert(strstr(dstr_cstr(&text), "finally {") != NULL);
+   assert(strstr(dstr_cstr(&text), "payload.prompt = itemText") != NULL);
    dstr_free(&text);
 
    /* Verify the OpenCode session worktree lifecycle plugin is generated. */
