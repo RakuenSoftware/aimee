@@ -16,12 +16,12 @@ package postgres
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"log"
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -136,15 +136,17 @@ func defaultProbe(ctx context.Context) (healthEvidence, error) {
 }
 
 func requestValid(request []byte) bool {
-	return len(request) == requestLen &&
-		binary.LittleEndian.Uint32(request[0:4]) == requestMagic &&
-		binary.LittleEndian.Uint32(request[4:8]) == wireVersion
+	if len(request) != requestLen {
+		return false
+	}
+	rd := wire.NewReader(request, 0)
+	return rd.U32() == requestMagic && rd.U32() == wireVersion && rd.Done()
 }
 
 func healthResponse(evidence healthEvidence) []byte {
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
 	var flags uint32
 	if evidence.schemaOK {
 		flags |= flagSchema
@@ -155,8 +157,9 @@ func healthResponse(evidence healthEvidence) []byte {
 	if evidence.kbTablesOK {
 		flags |= flagKBTables
 	}
-	binary.LittleEndian.PutUint32(response[8:12], flags)
-	return response
+	w.U32(flags)
+	w.U32(0)
+	return w.Buf
 }
 
 // newHandler builds the health stage around a bounded probe. Production uses

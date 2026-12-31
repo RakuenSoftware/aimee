@@ -66,6 +66,7 @@
 #include <aimee/tools/osv_api.h>
 #include <aimee/tools/schema_api.h>
 #include <aimee/git/module_api.h>
+#include <aimee/workspace/module_api.h>
 #include <aimee/delegates/sweep_api.h>
 #include <aimee/audit/obs_bus.h>
 #include <aimee/audit/audit_replay.h> /* --audit-replay: inspect a governed-action capture file */
@@ -255,23 +256,24 @@ static cJSON *server_args_canonicalize_via_tools_module(const cJSON *declared_sc
                                            131072);
 }
 
-/* Delegate incremental verify step selection to Go git stage 8 (kind 7432). */
-static int server_verify_select_via_git_module(const char *req_json, char **resp_json_out)
+/* Shared helper for synchronous JSON request/reply calls to a Go module stage. */
+static int server_bus_json_call(uint32_t event_kind, uint32_t stage_id, const char *req_json,
+                                uint32_t reply_cap, char **resp_json_out)
 {
-   if (!req_json || !resp_json_out)
+   if (!req_json || !resp_json_out || reply_cap < 2u)
       return -1;
    *resp_json_out = NULL;
-   if (!obs_bus_module_available(AIMEE_GIT_EVENT_VERIFY_SELECT))
+   if (!obs_bus_module_available(event_kind))
       return -1;
    size_t req_len = strlen(req_json);
-   char *reply = malloc(65536u);
+   char *reply = malloc((size_t)reply_cap);
    if (!reply)
       return -1;
    uint32_t reply_len = 0;
    uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
-   ouro_module_call_result_t r = obs_bus_module_call(
-       AIMEE_GIT_EVENT_VERIFY_SELECT, AIMEE_GIT_STAGE_VERIFY_SELECT, 0, deadline, req_json,
-       (uint32_t)req_len, reply, 65535u, &reply_len, NULL, NULL);
+   ouro_module_call_result_t r =
+       obs_bus_module_call(event_kind, stage_id, 0, deadline, req_json, (uint32_t)req_len, reply,
+                           reply_cap - 1u, &reply_len, NULL, NULL);
    if (r != OURO_MODULE_CALL_OK || reply_len == 0)
    {
       free(reply);
@@ -280,6 +282,21 @@ static int server_verify_select_via_git_module(const char *req_json, char **resp
    reply[reply_len] = '\0';
    *resp_json_out = reply;
    return 0;
+}
+
+/* Delegate incremental verify step selection to Go git stage 8 (kind 7432). */
+static int server_verify_select_via_git_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_GIT_EVENT_VERIFY_SELECT, AIMEE_GIT_STAGE_VERIFY_SELECT,
+                               req_json, 65536u, resp_json_out);
+}
+
+/* Delegate workspace manifest YAML parsing to Go workspace stage 4 (kind 7172). */
+static int server_manifest_parse_via_workspace_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_WORKSPACE_EVENT_MANIFEST_PARSE,
+                               AIMEE_WORKSPACE_STAGE_MANIFEST_PARSE, req_json, 65536u,
+                               resp_json_out);
 }
 
 /* Delegate deterministic sweep scoring to Go delegates stage 26 (kind 6682). */
@@ -652,6 +669,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    tool_schema_register_sanitize_provider(server_schema_sanitize_via_tools_module);
    tool_args_register_canonicalize_provider(server_args_canonicalize_via_tools_module);
    aimee_git_verify_select_register_provider(server_verify_select_via_git_module);
+   workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema

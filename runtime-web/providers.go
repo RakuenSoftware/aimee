@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/http"
 )
 
@@ -18,24 +17,8 @@ func (s *server) proxyProviderConnection(w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
-	defer cancel()
-	var status int
-	var data []byte
-	var err error
-	if r.Method == http.MethodPost {
-		// Provider credentials use the same attested webuser hop as model.add --key.
-		status, data, err = s.v1RequestWebuser(ctx, currentUser(r), r.Method, path, body)
-	} else {
-		status, data, err = s.v1Request(ctx, r.Method, path, body)
-	}
-	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, "provider service unreachable")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(data)
+	// Provider credentials use the same attested webuser hop as model.add --key.
+	s.proxyV1JSON(w, r, r.Method, path, body, r.Method == http.MethodPost, "provider service unreachable")
 }
 
 func (s *server) handleProviderConnections(w http.ResponseWriter, r *http.Request) {

@@ -1,10 +1,10 @@
 package workspace
 
 import (
-	"encoding/binary"
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -372,24 +372,29 @@ func (r *rendezvous) respond(payload []byte, final bool) bool {
 }
 
 func ioResponse(payload []byte, more bool) []byte {
-	response := make([]byte, ioRespHeaderLen+len(payload))
-	binary.LittleEndian.PutUint32(response[0:4], ioResponseMagic)
+	w := wire.NewWriter(ioRespHeaderLen + len(payload))
+	w.U32(ioResponseMagic)
 	if more {
-		binary.LittleEndian.PutUint32(response[4:8], ioMore)
+		w.U32(ioMore)
+	} else {
+		w.U32(0)
 	}
-	binary.LittleEndian.PutUint32(response[8:12], uint32(len(payload)))
-	copy(response[ioRespHeaderLen:], payload)
-	return response
+	w.U32(uint32(len(payload)))
+	w.Bytes(payload)
+	return w.Buf
 }
 
 func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < ioHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != ioRequestMagic || request[4] != wireVersion {
+	if len(request) < ioHeaderLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	op := request[5]
-	idLen := int(binary.LittleEndian.Uint16(request[6:8]))
-	payloadLen := int(binary.LittleEndian.Uint32(request[8:12]))
+	rd := wire.NewReader(request, 0)
+	if rd.U32() != ioRequestMagic || rd.U8() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	op := rd.U8()
+	idLen := int(rd.U16())
+	payloadLen := int(rd.U32())
 	if idLen == 0 || idLen > runnerIDMax || payloadLen > ioPayloadMax ||
 		len(request) != ioHeaderLen+idLen+payloadLen {
 		return nil, ring.ModuleStatusInvalidRequest
@@ -403,8 +408,8 @@ func handleRunnerIO(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	id := string(request[ioHeaderLen : ioHeaderLen+idLen])
-	payload := request[ioHeaderLen+idLen:]
+	id := rd.FixedStr(idLen)
+	payload := rd.Slice(payloadLen)
 
 	// A channel that has already been closed must not be reopened by a late
 	// poll racing shutdown (which would park for the full long-poll window and

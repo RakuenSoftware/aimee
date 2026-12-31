@@ -39,6 +39,7 @@
 #include <unistd.h>
 
 #include "workspace_manifest.h"
+#include <aimee/workspace/module_api.h>
 #include "headers/yaml.h"
 #include "vendor/headers/cJSON.h"
 
@@ -177,6 +178,138 @@ static void parse_lang_deps(const cJSON *lang_obj, workspace_manifest_t *out)
    }
 }
 
+static workspace_manifest_parse_provider_fn g_manifest_parse_provider = NULL;
+
+void workspace_manifest_register_parse_provider(workspace_manifest_parse_provider_fn fn)
+{
+   g_manifest_parse_provider = fn;
+}
+
+/* Parse via the Go workspace module stage 4 when available.
+ * Returns  0 on valid parsed manifest,
+ *         -2 when the module definitively rejected the manifest,
+ *         -1 when the provider is unavailable or transport failed (fallback). */
+static int workspace_manifest_parse_via_provider(const char *raw_yaml, workspace_manifest_t *out)
+{
+   if (!g_manifest_parse_provider || !raw_yaml || !out)
+      return -1;
+
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return -1;
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "yaml", raw_yaml);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+
+   char *resp_str = NULL;
+   int rc = g_manifest_parse_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   const cJSON *valid = cJSON_GetObjectItemCaseSensitive(resp, "valid");
+   if (!cJSON_IsBool(valid))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   if (!cJSON_IsTrue(valid))
+   {
+      cJSON_Delete(resp);
+      return -2;
+   }
+
+   memset(out, 0, sizeof(*out));
+   out->index = 1;
+   out->generate_rules = 1;
+
+   const cJSON *id = cJSON_GetObjectItemCaseSensitive(resp, "id");
+   if (cJSON_IsString(id) && id->valuestring[0])
+      snprintf(out->id, sizeof(out->id), "%s", id->valuestring);
+
+   const cJSON *repos = cJSON_GetObjectItemCaseSensitive(resp, "repos");
+   if (cJSON_IsArray(repos))
+   {
+      const cJSON *entry = NULL;
+      cJSON_ArrayForEach(entry, repos)
+      {
+         if (out->repo_count >= MANIFEST_MAX_REPOS)
+            break;
+         if (!cJSON_IsObject(entry))
+            continue;
+         const cJSON *url_item = cJSON_GetObjectItemCaseSensitive(entry, "url");
+         if (!cJSON_IsString(url_item) || !url_item->valuestring[0])
+            continue;
+         manifest_repo_t *r = &out->repos[out->repo_count++];
+         snprintf(r->url, sizeof(r->url), "%s", url_item->valuestring);
+         const cJSON *rid = cJSON_GetObjectItemCaseSensitive(entry, "id");
+         if (cJSON_IsString(rid) && rid->valuestring[0])
+            snprintf(r->id, sizeof(r->id), "%s", rid->valuestring);
+         const cJSON *rpath = cJSON_GetObjectItemCaseSensitive(entry, "path");
+         if (cJSON_IsString(rpath) && rpath->valuestring[0])
+            snprintf(r->path, sizeof(r->path), "%s", rpath->valuestring);
+      }
+   }
+
+   const cJSON *deps = cJSON_GetObjectItemCaseSensitive(resp, "dep_cmds");
+   if (cJSON_IsArray(deps))
+   {
+      const cJSON *cmd = NULL;
+      cJSON_ArrayForEach(cmd, deps)
+      {
+         if (out->dep_cmd_count >= MANIFEST_MAX_DEP_CMDS)
+            break;
+         if (cJSON_IsString(cmd) && cmd->valuestring[0])
+            snprintf(out->dep_cmds[out->dep_cmd_count++].cmd, sizeof(out->dep_cmds[0].cmd), "%s",
+                     cmd->valuestring);
+      }
+   }
+
+   const cJSON *secrets = cJSON_GetObjectItemCaseSensitive(resp, "secrets");
+   if (cJSON_IsArray(secrets))
+   {
+      const cJSON *entry = NULL;
+      cJSON_ArrayForEach(entry, secrets)
+      {
+         if (out->secret_count >= MANIFEST_MAX_SECRETS)
+            break;
+         if (!cJSON_IsObject(entry))
+            continue;
+         const cJSON *name_item = cJSON_GetObjectItemCaseSensitive(entry, "name");
+         if (!cJSON_IsString(name_item) || !name_item->valuestring[0])
+            continue;
+         manifest_secret_t *s = &out->secrets[out->secret_count++];
+         snprintf(s->name, sizeof(s->name), "%s", name_item->valuestring);
+         const cJSON *desc_item = cJSON_GetObjectItemCaseSensitive(entry, "description");
+         if (cJSON_IsString(desc_item) && desc_item->valuestring[0])
+            snprintf(s->description, sizeof(s->description), "%s", desc_item->valuestring);
+      }
+   }
+
+   const cJSON *idx = cJSON_GetObjectItemCaseSensitive(resp, "index");
+   if (cJSON_IsBool(idx))
+      out->index = cJSON_IsTrue(idx) ? 1 : 0;
+   const cJSON *gr = cJSON_GetObjectItemCaseSensitive(resp, "generate_rules");
+   if (cJSON_IsBool(gr))
+      out->generate_rules = cJSON_IsTrue(gr) ? 1 : 0;
+
+   cJSON_Delete(resp);
+   return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
@@ -200,6 +333,13 @@ int workspace_manifest_load(const char *dir_or_path, workspace_manifest_t *out)
    char *buf = read_file(path);
    if (!buf)
       return -1;
+
+   int mod_rc = workspace_manifest_parse_via_provider(buf, out);
+   if (mod_rc == 0 || mod_rc == -2)
+   {
+      free(buf);
+      return mod_rc;
+   }
 
    cJSON *root = yaml_parse(buf);
    free(buf);

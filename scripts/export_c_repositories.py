@@ -289,9 +289,9 @@ GO_SHARED_CONTRACTS = {
     "server-go/modules/module-runtime/busclient": {"aimee", "delegates", "economizer", "egress", "git", "mcp", "postgres", "providers", "roundtable", "workflows"},
     "server-go/modules/module-runtime/fsx": {"economizer", "git", "kb", "postgres", "providers", "sandbox", "server", "workflows"},
     "server-go/modules/module-runtime/identity": {"server", "kb", "memory"},
-    "server-go/modules/module-runtime/jsonx": {"aimee", "delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "providers", "server", "tools", "translation", "workflows"},
+    "server-go/modules/module-runtime/jsonx": {"aimee", "delegates", "economizer", "execution-policy", "git", "kb", "learning", "memory", "postgres", "providers", "server", "tools", "translation", "workflows", "workspace"},
     "server-go/modules/module-runtime/supervisor": {"server", "kb"},
-    "server-go/modules/module-runtime/wire": {"aimee", "benchmarks", "control-web", "delegates", "egress", "execution-policy", "git", "kb-synthesis", "learning", "mcp", "memory", "providers", "roundtable", "runtime-web", "tools", "workflows"},
+    "server-go/modules/module-runtime/wire": {"aimee", "benchmarks", "control-web", "delegates", "economizer", "egress", "execution-policy", "git", "kb-synthesis", "learning", "mcp", "memory", "postgres", "providers", "roundtable", "runtime-web", "sandbox", "tools", "workflows", "workspace"},
     "server-go/config": {"config", "providers", "memory", "workflows"},
     "server-go/modules/egress": {"providers", "memory", "git", "mcp", "roundtable", "delegates"},
     "server-go/modules/audit": {"memory"},
@@ -382,7 +382,7 @@ def go_module_requirements(module_id: str) -> tuple[list[str], list[str]]:
     """Return direct and indirect requirements for an isolated Go export."""
     direct = ["golang.org/x/sys", "github.com/RakuenSoftware/ouroboros-ring/go"]
     indirect: list[str] = []
-    if module_id == "config":
+    if module_id in {"config", "workspace"}:
         direct.append("go.yaml.in/yaml/v3")
     # Only the PostgreSQL owner needs the database driver; the memory export
     # carries the generic ring SDK and an explicitly unavailable adapter.

@@ -362,7 +362,7 @@ func (s *server) handleChatSession(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		s.handleChatSessionDelete(w, r)
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 

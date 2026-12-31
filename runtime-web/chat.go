@@ -85,7 +85,7 @@ func sseWrite(w http.ResponseWriter, eventType string, data any) {
 func (s *server) handleChatLive(w http.ResponseWriter, r *http.Request) {
 	sid := r.URL.Query().Get("sid")
 	if sid == "" {
-		http.Error(w, `{"error":"sid required"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
 	since := 0
@@ -98,7 +98,7 @@ func (s *server) handleChatLive(w http.ResponseWriter, r *http.Request) {
 	st, data, err := s.v1RequestWebuser(r.Context(), currentUser(r), http.MethodPost,
 		"/v1/chat/live", body)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadGateway)
+		writeJSONError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -109,7 +109,7 @@ func (s *server) handleChatLive(w http.ResponseWriter, r *http.Request) {
 // handleChatSend streams a chat response from aimee-server as SSE.
 func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -139,14 +139,14 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 		decodeErr = decodeBoundedChatJSON(r, &req)
 	}
 	if decodeErr != nil {
-		http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "bad request")
 		return
 	}
 	var original *originalInputMetadata
 	var legacyText string
 	legacySource2 := strictInput && canonical.Decode(req.Message, &legacyText)
 	if !legacySource2 && !canonical.ValidMessage(req.Message) {
-		http.Error(w, `{"error":"canonical user message required"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "canonical user message required")
 		return
 	}
 	var message canonical.Message
@@ -154,14 +154,14 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 		message.Role = "user"
 		message.Blocks = []canonical.Block{{Type: "text", Text: &legacyText}}
 	} else if !canonical.Decode(req.Message, &message) || message.Role != "user" || len(message.Blocks) == 0 {
-		http.Error(w, `{"error":"a canonical user message is required"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "a canonical user message is required")
 		return
 	}
 	title := ""
 	hasContent := false
 	for _, block := range message.Blocks {
 		if block.Type != "text" && block.Type != "image" && block.Type != "document" {
-			http.Error(w, `{"error":"unsupported user content"}`, http.StatusBadRequest)
+			writeJSONError(w, http.StatusBadRequest, "unsupported user content")
 			return
 		}
 		hasContent = hasContent || block.Type != "text" || (block.Text != nil && *block.Text != "")
@@ -170,7 +170,7 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !hasContent {
-		http.Error(w, `{"error":"message content required"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "message content required")
 		return
 	}
 	if strictInput {
@@ -188,7 +188,7 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 
 	cwd, err := resolveProjectRoot(req.Cwd)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// cwd containment: the agent runs server-side with file/exec tools, and cwd
@@ -200,11 +200,11 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 		if req.Cwd == "" {
 			cwd = root
 		} else if !pathWithin(cwd, root) {
-			http.Error(w, `{"error":"project must be within your workspace"}`, http.StatusForbidden)
+			writeJSONError(w, http.StatusForbidden, "project must be within your workspace")
 			return
 		}
 	} else if req.Cwd != "" {
-		http.Error(w, `{"error":"could not verify your workspace"}`, http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "could not verify your workspace")
 		return
 	}
 

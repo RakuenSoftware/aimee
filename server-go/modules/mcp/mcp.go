@@ -17,7 +17,6 @@
 package mcp
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -415,19 +415,22 @@ func handshake(transport Transport) (*Client, error) {
 // The body is the plugin's MCP result object, passed through unchanged: this
 // module translates addressing, not payloads.
 func (m *Module) handleInvoke(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < invokeRequestHeader ||
-		binary.LittleEndian.Uint32(request[0:4]) != invokeRequestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion {
+	if len(request) < invokeRequestHeader {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	verbLen := int(binary.LittleEndian.Uint16(request[8:10]))
-	argsLen := int(binary.LittleEndian.Uint32(request[12:16]))
+	rd := wire.NewReader(request, 0)
+	if rd.U32() != invokeRequestMagic || rd.U32() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	verbLen := int(rd.U16())
+	rd.Skip(2)
+	argsLen := int(rd.U32())
 	if verbLen == 0 || verbLen > verbMax || argsLen > argsMax ||
 		invokeRequestHeader+verbLen+argsLen != len(request) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	verb := string(request[invokeRequestHeader : invokeRequestHeader+verbLen])
-	args := request[invokeRequestHeader+verbLen:]
+	verb := rd.FixedStr(verbLen)
+	args := rd.Slice(argsLen)
 	if argsLen > 0 && !json.Valid(args) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -463,12 +466,12 @@ func (m *Module) handleInvoke(invocation ring.ModuleInvocation, request []byte) 
 		return nil, ring.ModuleStatusInternal
 	}
 
-	out := make([]byte, invokeResponseHeader+len(result))
-	binary.LittleEndian.PutUint32(out[0:4], invokeResponseMagic)
-	binary.LittleEndian.PutUint32(out[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(out[8:12], uint32(len(result)))
-	copy(out[invokeResponseHeader:], result)
-	return out, ring.ModuleStatusOK
+	w := wire.NewWriter(invokeResponseHeader + len(result))
+	w.U32(invokeResponseMagic)
+	w.U32(wireVersion)
+	w.U32(uint32(len(result)))
+	w.Bytes(result)
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // resolveTool maps a normalized registry verb back to the plugin's tool name.
@@ -511,21 +514,21 @@ func (m *Module) resolveTool(client *Client, verb string) (string, bool) {
 // EncodeInvokeRequest builds an invoke request. Exported for the callers that
 // drive this stage and for conformance tests.
 func EncodeInvokeRequest(verb string, args []byte) []byte {
-	out := make([]byte, invokeRequestHeader+len(verb)+len(args))
-	binary.LittleEndian.PutUint32(out[0:4], invokeRequestMagic)
-	binary.LittleEndian.PutUint32(out[4:8], wireVersion)
-	binary.LittleEndian.PutUint16(out[8:10], uint16(len(verb)))
-	binary.LittleEndian.PutUint16(out[10:12], 0)
-	binary.LittleEndian.PutUint32(out[12:16], uint32(len(args)))
-	copy(out[invokeRequestHeader:], verb)
-	copy(out[invokeRequestHeader+len(verb):], args)
-	return out
+	w := wire.NewWriter(invokeRequestHeader + len(verb) + len(args))
+	w.U32(invokeRequestMagic)
+	w.U32(wireVersion)
+	w.U16(uint16(len(verb)))
+	w.U16(0)
+	w.U32(uint32(len(args)))
+	w.Bytes([]byte(verb))
+	w.Bytes(args)
+	return w.Buf
 }
 
 // EncodeDeclareRequest builds the fixed declaration request envelope.
 func EncodeDeclareRequest() []byte {
-	out := make([]byte, commandsRequestLen)
-	binary.LittleEndian.PutUint32(out[0:4], commandsRequestMagic)
-	binary.LittleEndian.PutUint32(out[4:8], wireVersion)
-	return out
+	w := wire.NewWriter(commandsRequestLen)
+	w.U32(commandsRequestMagic)
+	w.U32(wireVersion)
+	return w.Buf
 }

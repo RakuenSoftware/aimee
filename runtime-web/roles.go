@@ -33,40 +33,5 @@ func (s *server) handleRoles(w http.ResponseWriter, r *http.Request) {
 //	PUT    /api/roles/<name>  -> create or edit (body {"content": "..."})
 //	DELETE /api/roles/<name>  -> remove (built-ins reset to the bundled default)
 func (s *server) handleRoleItem(w http.ResponseWriter, r *http.Request) {
-	seg, ok := safeSingleSegment(r.URL.Path, "/api/roles/")
-	if !ok {
-		writeJSONError(w, http.StatusBadRequest, "bad role name")
-		return
-	}
-	v1path := "/v1/role_templates/" + seg
-
-	var method string
-	var body []byte
-	switch r.Method {
-	case http.MethodGet:
-		method = http.MethodGet
-	case http.MethodPut:
-		method = http.MethodPut
-		var ok bool
-		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
-		if !ok {
-			return
-		}
-	case http.MethodDelete:
-		method = http.MethodDelete
-	default:
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
-	defer cancel()
-	st, data, err := s.v1Request(ctx, method, v1path, body)
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, "role service unreachable")
-		return
-	}
-	w.WriteHeader(st)
-	w.Write(data)
+	s.proxyNamedV1Item(w, r, "/api/roles/", "/v1/role_templates/", "bad role name", "role service unreachable")
 }

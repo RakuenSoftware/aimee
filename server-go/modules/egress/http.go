@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -99,38 +99,41 @@ func encodeHTTPResponse(response HTTPResponse) ([]byte, error) {
 		httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Link)+len(response.Body) > int(ring.ModuleMessageMaxBody) {
 		return nil, errors.New("egress HTTP response exceeds the module body limit")
 	}
-	out := make([]byte, httpHeaderBytes+len(response.Location)+len(response.Error)+len(response.Link)+len(response.Body))
-	binary.LittleEndian.PutUint32(out[0:4], httpResponseMagic)
-	binary.LittleEndian.PutUint16(out[4:6], uint16(response.Status))
-	binary.LittleEndian.PutUint16(out[6:8], uint16(len(response.Location)))
-	binary.LittleEndian.PutUint16(out[8:10], uint16(len(response.Error)))
-	binary.LittleEndian.PutUint16(out[10:12], uint16(len(response.Link)))
-	offset := copy(out[httpHeaderBytes:], response.Location) + httpHeaderBytes
-	offset += copy(out[offset:], response.Error)
-	offset += copy(out[offset:], response.Link)
-	copy(out[offset:], response.Body)
-	return out, nil
+	w := wire.NewWriter(httpHeaderBytes + len(response.Location) + len(response.Error) + len(response.Link) + len(response.Body))
+	w.U32(httpResponseMagic)
+	w.U16(uint16(response.Status))
+	w.U16(uint16(len(response.Location)))
+	w.U16(uint16(len(response.Error)))
+	w.U16(uint16(len(response.Link)))
+	w.Bytes([]byte(response.Location))
+	w.Bytes([]byte(response.Error))
+	w.Bytes([]byte(response.Link))
+	w.Bytes(response.Body)
+	return w.Buf, nil
 }
 
 func decodeHTTPResponse(encoded []byte) (HTTPResponse, error) {
-	if len(encoded) < httpHeaderBytes || binary.LittleEndian.Uint32(encoded[0:4]) != httpResponseMagic {
+	if len(encoded) < httpHeaderBytes {
 		return HTTPResponse{}, errors.New("egress transport returned an invalid response")
 	}
-	locationLen := int(binary.LittleEndian.Uint16(encoded[6:8]))
-	errorLen := int(binary.LittleEndian.Uint16(encoded[8:10]))
-	linkLen := int(binary.LittleEndian.Uint16(encoded[10:12]))
+	rd := wire.NewReader(encoded, 0)
+	if rd.U32() != httpResponseMagic {
+		return HTTPResponse{}, errors.New("egress transport returned an invalid response")
+	}
+	status := int(rd.U16())
+	locationLen := int(rd.U16())
+	errorLen := int(rd.U16())
+	linkLen := int(rd.U16())
 	if httpHeaderBytes+locationLen+errorLen+linkLen > len(encoded) {
 		return HTTPResponse{}, errors.New("egress transport returned a truncated response")
 	}
-	offset := httpHeaderBytes
-	response := HTTPResponse{Status: int(binary.LittleEndian.Uint16(encoded[4:6])),
-		Location: string(encoded[offset : offset+locationLen])}
-	offset += locationLen
-	response.Error = string(encoded[offset : offset+errorLen])
-	offset += errorLen
-	response.Link = string(encoded[offset : offset+linkLen])
-	offset += linkLen
-	response.Body = append([]byte(nil), encoded[offset:]...)
+	response := HTTPResponse{
+		Status:   status,
+		Location: rd.FixedStr(locationLen),
+		Error:    rd.FixedStr(errorLen),
+		Link:     rd.FixedStr(linkLen),
+	}
+	response.Body = append([]byte(nil), rd.Slice(rd.Remaining())...)
 	return response, nil
 }
 
