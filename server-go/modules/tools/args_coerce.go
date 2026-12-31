@@ -183,30 +183,38 @@ func coerceOne(val any, propSchema map[string]any) (any, bool) {
 // CoerceToolArgs performs best-effort schema-driven coercion of rawArgs against
 // declaredSchema without mutating inputs.
 func CoerceToolArgs(declaredSchema map[string]any, rawArgs any) any {
+	out, _ := coerceToolArgsTracked(declaredSchema, rawArgs)
+	return out
+}
+
+func coerceToolArgsTracked(declaredSchema map[string]any, rawArgs any) (any, bool) {
 	if declaredSchema == nil {
-		return deepCopyJSON(rawArgs)
+		return deepCopyJSON(rawArgs), false
 	}
 	rawObj, ok := rawArgs.(map[string]any)
 	if !ok || !schemaDeclaresType(declaredSchema, "object") {
-		return deepCopyJSON(rawArgs)
+		return deepCopyJSON(rawArgs), false
 	}
 	props, ok := declaredSchema["properties"].(map[string]any)
 	if !ok {
-		return deepCopyJSON(rawArgs)
+		return deepCopyJSON(rawArgs), false
 	}
+	changed := false
 	result := make(map[string]any, len(rawObj))
 	for k, val := range rawObj {
 		propSchema, _ := props[k].(map[string]any)
 		if coerced, ok := coerceOne(val, propSchema); ok {
 			result[k] = coerced
+			changed = true
 		} else {
 			result[k] = deepCopyJSON(val)
 		}
 	}
-	return result
+	return result, changed
 }
 
-func applyAliases(args map[string]any, properties map[string]any) {
+func applyAliases(args map[string]any, properties map[string]any) bool {
+	changed := false
 	for _, a := range argAliases {
 		aliasKey, hasAlias := findKeyCI(args, a.alias)
 		if !hasAlias {
@@ -226,10 +234,13 @@ func applyAliases(args map[string]any, properties map[string]any) {
 		val := args[aliasKey]
 		delete(args, aliasKey)
 		args[a.canonical] = val
+		changed = true
 	}
+	return changed
 }
 
-func coerceNamedIntFields(args map[string]any) {
+func coerceNamedIntFields(args map[string]any) bool {
+	changed := false
 	for _, name := range namedIntFields {
 		key, ok := findKeyCI(args, name)
 		if !ok {
@@ -246,23 +257,31 @@ func coerceNamedIntFields(args map[string]any) {
 		}
 		if v, err := strconv.ParseInt(leadingTrimmed, 10, 64); err == nil {
 			args[key] = float64(v)
+			changed = true
 		}
 	}
+	return changed
 }
 
 // CanonicalizeToolArgs applies parameter alias resolution, named integer field
 // coercion, and schema-driven coercion in one idempotent pass.
 func CanonicalizeToolArgs(declaredSchema map[string]any, rawArgs any) any {
+	out, _ := canonicalizeToolArgsTracked(declaredSchema, rawArgs)
+	return out
+}
+
+func canonicalizeToolArgsTracked(declaredSchema map[string]any, rawArgs any) (any, bool) {
 	rawObj, ok := rawArgs.(map[string]any)
 	if !ok {
-		return deepCopyJSON(rawArgs)
+		return deepCopyJSON(rawArgs), false
 	}
 	work, _ := deepCopyJSON(rawObj).(map[string]any)
 	var props map[string]any
 	if declaredSchema != nil {
 		props, _ = declaredSchema["properties"].(map[string]any)
 	}
-	applyAliases(work, props)
-	coerceNamedIntFields(work)
-	return CoerceToolArgs(declaredSchema, work)
+	aliasChanged := applyAliases(work, props)
+	intChanged := coerceNamedIntFields(work)
+	out, coerceChanged := coerceToolArgsTracked(declaredSchema, work)
+	return out, aliasChanged || intChanged || coerceChanged
 }

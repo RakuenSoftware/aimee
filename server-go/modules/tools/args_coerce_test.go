@@ -19,17 +19,18 @@ func TestArgsCanonicalizeStage(t *testing.T) {
 			"meta":    map[string]any{"type": "object"},
 		},
 	}
+	argsJSON, _ := json.Marshal(map[string]any{
+		"filepath": "/tmp/a.txt",
+		"limit":    "42",
+		"ratio":    "3.5",
+		"verbose":  "true",
+		"tags":     "7",
+		"meta":     `{"k":"v"}`,
+	})
 	reqBytes, _ := json.Marshal(ArgsCanonicalizeRequest{
 		Version: 1,
 		Schema:  schema,
-		Args: map[string]any{
-			"filepath": "/tmp/a.txt",
-			"limit":    "42",
-			"ratio":    "3.5",
-			"verbose":  "true",
-			"tags":     "7",
-			"meta":     `{"k":"v"}`,
-		},
+		Args:    json.RawMessage(argsJSON),
 	})
 	reply, status := Handle(ring.ModuleInvocation{StageID: StageArgsCanonicalize}, reqBytes)
 	if status != ring.ModuleStatusOK {
@@ -77,5 +78,23 @@ func TestArgsCanonicalizeStage(t *testing.T) {
 	// Invalid request version rejected.
 	if _, st := Handle(ring.ModuleInvocation{StageID: StageArgsCanonicalize}, []byte(`{"version":2,"args":{}}`)); st != ring.ModuleStatusInvalidRequest {
 		t.Fatalf("expected InvalidRequest for bad version, got %v", st)
+	}
+}
+
+func TestArgsCanonicalizePreservesUnchangedKeyOrder(t *testing.T) {
+	rawArgs := `{"role":"diagnose","persona":"engineer","via":"native-delegate-child","tools":true,"prompt":"Read README.md"}`
+	req := `{"version":1,"schema":{"type":"object","properties":{"role":{"type":"string"},"persona":{"type":"string"},"via":{"type":"string"},"tools":{"type":"boolean"},"prompt":{"type":"string"}}},"args":` + rawArgs + `}`
+	reply, status := Handle(ring.ModuleInvocation{StageID: StageArgsCanonicalize}, []byte(req))
+	if status != ring.ModuleStatusOK {
+		t.Fatalf("status=%v, want OK", status)
+	}
+	var resp struct {
+		Args json.RawMessage `json:"args"`
+	}
+	if err := json.Unmarshal(reply, &resp); err != nil {
+		t.Fatalf("unmarshal reply: %v", err)
+	}
+	if string(resp.Args) != rawArgs {
+		t.Fatalf("unchanged args altered:\n got: %s\nwant: %s", string(resp.Args), rawArgs)
 	}
 }
