@@ -226,8 +226,6 @@ static int kb_vault_operator_status_equal(const kb_store_vault_operator_status_t
           kb_store_vault_operator_snapshot_equal(&a->snapshot, &b->snapshot);
 }
 
-static int kb_cmd_tenancy_init_kb_store(void);
-
 /* Org-vault credential rotation requests: filed here, performed by the daemon. */
 static int kb_cmd_vault_rotation(int argc, char **argv)
 {
