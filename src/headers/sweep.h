@@ -62,6 +62,13 @@ extern "C"
     * shared_state = blast_deps. Pure. */
    sweep_edges_t sweep_edges_from_callers(const caller_hit_t *callers, int n, int blast_deps);
 
+   /* Optional provider hook used by aimee-server to delegate deterministic
+    * seam scoring onto the Go delegates module (stage 26 / kind 6682) without
+    * coupling standalone tests to the module bus. Returns 0 when handled. */
+   typedef int (*sweep_score_provider_fn)(const sweep_edges_t *e, const sweep_score_cfg_t *cfg,
+                                          sweep_rank_t *rank_out, char *reason, size_t rcap);
+   void sweep_register_score_provider(sweep_score_provider_fn fn);
+
    /* The mechanical deletion test. STRONG only when the count clears the threshold
     * AND the callers are distributed (>= min_distinct_files) AND independent
     * (no common caller) AND shared state is within tolerance; a candidate that

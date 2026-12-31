@@ -162,15 +162,23 @@ static void sse_event_emit(void *ctx, const char *event, const char *data_json)
    sse_live_ctx_t *live = (sse_live_ctx_t *)ctx;
    if (!data_json)
       return;
-   int need = server_http_sse_event_format(event, data_json, NULL, 0);
-   char *frame = malloc((size_t)need + 1);
-   if (!frame)
+   char stack_buf[4096];
+   int need = server_http_sse_event_format(event, data_json, stack_buf, sizeof(stack_buf));
+   if (need < 0)
       return;
-   server_http_sse_event_format(event, data_json, frame, (size_t)need + 1);
+   char *frame = stack_buf;
+   if ((size_t)need >= sizeof(stack_buf))
+   {
+      frame = malloc((size_t)need + 1);
+      if (!frame)
+         return;
+      server_http_sse_event_format(event, data_json, frame, (size_t)need + 1);
+   }
    pthread_mutex_lock(&live->mu);
    (void)write_all_fd(live->fd, frame, need);
    pthread_mutex_unlock(&live->mu);
-   free(frame);
+   if (frame != stack_buf)
+      free(frame);
 }
 
 static void *sse_keepalive_main(void *arg)
@@ -233,10 +241,29 @@ static void sse_chat_emit(void *ctx, const char *frame_json)
    sse_live_ctx_t *live = (sse_live_ctx_t *)ctx;
    if (!frame_json)
       return;
+   size_t jlen = strlen(frame_json);
+   size_t plen = (frame_json[0] != ':') ? 6 : 0;
+   size_t total = plen + jlen + 2;
+   char stack_buf[4096];
+   char *buf = (total <= sizeof(stack_buf)) ? stack_buf : malloc(total);
+   if (buf)
+   {
+      if (plen)
+         memcpy(buf, "data: ", 6);
+      memcpy(buf + plen, frame_json, jlen);
+      buf[plen + jlen] = '\n';
+      buf[plen + jlen + 1] = '\n';
+      pthread_mutex_lock(&live->mu);
+      (void)write_all_fd(live->fd, buf, (int)total);
+      pthread_mutex_unlock(&live->mu);
+      if (buf != stack_buf)
+         free(buf);
+      return;
+   }
    pthread_mutex_lock(&live->mu);
-   if (frame_json[0] != ':')
+   if (plen)
       (void)write_all_fd(live->fd, "data: ", 6);
-   (void)write_all_fd(live->fd, frame_json, (int)strlen(frame_json));
+   (void)write_all_fd(live->fd, frame_json, (int)jlen);
    (void)write_all_fd(live->fd, "\n\n", 2);
    pthread_mutex_unlock(&live->mu);
 }

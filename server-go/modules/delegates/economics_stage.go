@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -25,42 +26,6 @@ const (
 	economicsMaxAgents = 4096
 )
 
-type economicsCursor struct {
-	buf []byte
-	at  int
-	bad bool
-}
-
-func (c *economicsCursor) u16() int {
-	if c.bad || c.at+2 > len(c.buf) {
-		c.bad = true
-		return 0
-	}
-	v := int(binary.LittleEndian.Uint16(c.buf[c.at : c.at+2]))
-	c.at += 2
-	return v
-}
-
-func (c *economicsCursor) u32() int {
-	if c.bad || c.at+4 > len(c.buf) {
-		c.bad = true
-		return 0
-	}
-	v := int(binary.LittleEndian.Uint32(c.buf[c.at : c.at+4]))
-	c.at += 4
-	return v
-}
-
-func (c *economicsCursor) str(n int) string {
-	if c.bad || n < 0 || c.at+n > len(c.buf) {
-		c.bad = true
-		return ""
-	}
-	s := string(c.buf[c.at : c.at+n])
-	c.at += n
-	return s
-}
-
 // handleEconomics aggregates a coordinated run's cost to the supervisor.
 //
 // Tasks arrive as content: the four fields the rule reads, nothing else from
@@ -78,33 +43,33 @@ func handleEconomics(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	c := &economicsCursor{buf: request, at: economicsReqHeaderLen}
+	c := wire.NewReader(request, economicsReqHeaderLen)
 	tasks := make([]EconomicsTask, 0, taskCount)
 	for i := 0; i < taskCount; i++ {
-		statusLen, claimedLen := c.u16(), c.u16()
-		filesLen, resultLen := c.u32(), c.u32()
+		statusLen, claimedLen := int(c.U16()), int(c.U16())
+		filesLen, resultLen := int(c.U32()), int(c.U32())
 		task := EconomicsTask{
-			Status:    c.str(statusLen),
-			ClaimedBy: c.str(claimedLen),
-			Files:     c.str(filesLen),
-			Result:    c.str(resultLen),
+			Status:    c.FixedStr(statusLen),
+			ClaimedBy: c.FixedStr(claimedLen),
+			Files:     c.FixedStr(filesLen),
+			Result:    c.FixedStr(resultLen),
 		}
-		if c.bad {
+		if c.Bad() {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		tasks = append(tasks, task)
 	}
 	agents := make([]AgentTier, 0, agentCount)
 	for i := 0; i < agentCount; i++ {
-		nameLen := c.u16()
-		name := c.str(nameLen)
-		tier := int(int32(c.u32()))
-		if c.bad {
+		nameLen := int(c.U16())
+		name := c.FixedStr(nameLen)
+		tier := int(int32(c.U32()))
+		if c.Bad() {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		agents = append(agents, AgentTier{Name: name, Tier: tier})
 	}
-	if c.bad || c.at != len(request) {
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {

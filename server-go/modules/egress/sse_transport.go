@@ -58,9 +58,6 @@ func pooledPinnedTransport(target string, ips []string, tlsConfig *tls.Config, t
 			port = "80"
 		}
 	}
-	if tlsKey == "" {
-		return pinnedTransport(target, ips, maxHTTPTimeout, tlsConfig, false)
-	}
 	key := parsed.Scheme + "|" + strings.ToLower(parsed.Hostname()) + "|" + port + "|" + strings.Join(ips, ",") + "|" + tlsKey
 	tick := pinnedPoolClock.Add(1)
 

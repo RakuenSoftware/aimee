@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #endif
 #include "server_http_internal.h"
+#include "lib/hex_codec.h"
 #include "appliance_admin.h"
 #include "cli_command_defs.h"  /* the command catalogue served in the CLI manifest */
 #include "cli_dispatch_defs.h" /* cmd/verb -> method rows, served alongside it */
@@ -562,18 +563,6 @@ long rh_query_long(const char *key, long dflt)
    return dflt;
 }
 
-/* One hex digit → value, or -1. */
-static int rh_hex(char c)
-{
-   if (c >= '0' && c <= '9')
-      return c - '0';
-   if (c >= 'a' && c <= 'f')
-      return c - 'a' + 10;
-   if (c >= 'A' && c <= 'F')
-      return c - 'A' + 10;
-   return -1;
-}
-
 /* Read a percent-decoded string query param into `out` ("" if absent). A path may
  * arrive percent-encoded (encodeURIComponent turns '/' into %2F), so %XX escapes
  * are decoded; a malformed escape is copied literally. */
@@ -594,7 +583,8 @@ void rh_query_str(const char *key, char *out, size_t cap)
          for (const char *s = v; s < end && cap && o + 1 < cap; s++)
          {
             int hi, lo;
-            if (*s == '%' && s + 2 < end && (hi = rh_hex(s[1])) >= 0 && (lo = rh_hex(s[2])) >= 0)
+            if (*s == '%' && s + 2 < end && (hi = aimee_hex_nibble(s[1])) >= 0 &&
+                (lo = aimee_hex_nibble(s[2])) >= 0)
             {
                out[o++] = (char)((hi << 4) | lo);
                s += 2;

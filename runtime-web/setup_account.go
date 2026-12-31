@@ -435,15 +435,7 @@ func (s *server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(os.Stderr, "setup account: could not remove retired bootstrap credentials: %v\n", err)
 	}
 
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    newToken,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   s.cfg.tlsEnabled(),
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int((24 * time.Hour) / time.Second),
-	})
+	s.setSessionCookie(w, r, newToken, int((24*time.Hour)/time.Second))
 	cleanupSession = false
 	cleanupUser = false
 	_ = json.NewEncoder(w).Encode(map[string]any{

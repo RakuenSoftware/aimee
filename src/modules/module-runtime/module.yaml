@@ -27,12 +27,14 @@
     "server-go/modules/module-runtime/supervisor/child_windows.go",
     "server-go/modules/module-runtime/supervisor/runner.go",
     "server-go/modules/module-runtime/supervisor/supervisor.go",
+    "server-go/modules/module-runtime/wire/codec.go",
     "server-go/modules/module-runtime/wire/fields.go"
   ],
   "go_tests": [
     "server-go/modules/module-runtime/fsx/fsx_test.go",
     "server-go/modules/module-runtime/identity/identity_test.go",
     "server-go/modules/module-runtime/jsonx/jsonx_test.go",
-    "server-go/modules/module-runtime/supervisor/supervisor_test.go"
+    "server-go/modules/module-runtime/supervisor/supervisor_test.go",
+    "server-go/modules/module-runtime/wire/codec_test.go"
   ]
 }

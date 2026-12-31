@@ -11,6 +11,14 @@ extern "C"
 {
 #endif
 
+   /* Optional provider hook used by aimee-server to delegate schema
+    * sanitization onto the Go tools module (stage 5 / kind 6917) without
+    * coupling standalone unit tests to the module bus. Returns a newly
+    * allocated cJSON value on success, or NULL to fall back locally. */
+   typedef cJSON *(*tool_schema_sanitize_provider_fn)(const char *provider_name,
+                                                      const cJSON *original_schema);
+   void tool_schema_register_sanitize_provider(tool_schema_sanitize_provider_fn fn);
+
    /* Returns a NEWLY-ALLOCATED cJSON value the caller must cJSON_Delete.
     * Never modifies the input. `provider_name` is the lowercase provider id
     * (openai, anthropic, openrouter, gemini, ollama, llama_native, codex).

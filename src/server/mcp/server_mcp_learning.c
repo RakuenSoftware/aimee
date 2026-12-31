@@ -2,42 +2,33 @@
 #include "aimee.h"
 #include "db1_client/db1.h"
 #include "kb_client.h"
+#include "mcp_reply.h"
 #include <stdlib.h>
 #include <string.h>
-
-static cJSON *text_content(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
 
 cJSON *server_mcp_tool_rules_propose(cJSON *args)
 {
    cJSON *jtext = cJSON_GetObjectItemCaseSensitive(args, "text");
    cJSON *jreason = cJSON_GetObjectItemCaseSensitive(args, "reason");
    if (!cJSON_IsString(jtext) || !jtext->valuestring[0])
-      return text_content("error: missing 'text' parameter");
+      return mcp_text("error: missing 'text' parameter");
 
    int id = kb_client_collab_rules_propose(
        jtext->valuestring, cJSON_IsString(jreason) ? jreason->valuestring : "", "agent");
    if (id < 0)
-      return text_content("error: could not propose rule");
+      return mcp_text("error: could not propose rule");
 
    char buf[128];
    snprintf(buf, sizeof(buf), "Rule proposed as #%d", id);
-   return text_content(buf);
+   return mcp_text(buf);
 }
 
 cJSON *server_mcp_tool_rules_list(void)
 {
    char *json = kb_client_collab_rules_list_json();
    if (!json)
-      return text_content("[]");
-   cJSON *content = text_content(json);
+      return mcp_text("[]");
+   cJSON *content = mcp_text(json);
    free(json);
    return content;
 }
@@ -46,7 +37,7 @@ cJSON *server_mcp_tool_learning_propose(cJSON *args)
 {
    cJSON *jsig = cJSON_GetObjectItemCaseSensitive(args, "signal_type");
    if (!cJSON_IsString(jsig) || !jsig->valuestring[0])
-      return text_content("error: missing 'signal_type' parameter");
+      return mcp_text("error: missing 'signal_type' parameter");
 
    char *envelope = kb_client_learning_propose_signal_json(args);
    cJSON *resp = envelope ? cJSON_Parse(envelope) : NULL;
@@ -55,7 +46,7 @@ cJSON *server_mcp_tool_learning_propose(cJSON *args)
    if (!cJSON_IsString(status) || strcmp(status->valuestring, "ok") != 0)
    {
       cJSON_Delete(resp);
-      return text_content("error: failed to record learning signal");
+      return mcp_text("error: failed to record learning signal");
    }
    cJSON *dispatch = cJSON_GetObjectItemCaseSensitive(resp, "dispatch");
    char *json = NULL;
@@ -66,7 +57,7 @@ cJSON *server_mcp_tool_learning_propose(cJSON *args)
       cJSON_Delete(detached);
    }
    cJSON_Delete(resp);
-   cJSON *content = text_content(json ? json : "{\"signal_id\":0}");
+   cJSON *content = mcp_text(json ? json : "{\"signal_id\":0}");
    free(json);
    return content;
 }
@@ -85,19 +76,19 @@ cJSON *server_mcp_tool_learning_review(cJSON *args)
    cJSON *resp = json ? cJSON_Parse(json) : NULL;
    free(json);
    if (!resp)
-      return text_content("error: failed to list learning proposals");
+      return mcp_text("error: failed to list learning proposals");
 
    cJSON *proposals = cJSON_GetObjectItemCaseSensitive(resp, "proposals");
    if (!cJSON_IsArray(proposals))
    {
       cJSON_Delete(resp);
-      return text_content("[]");
+      return mcp_text("[]");
    }
    cJSON *detached = cJSON_DetachItemViaPointer(resp, proposals);
    char *out = detached ? cJSON_PrintUnformatted(detached) : NULL;
    cJSON_Delete(detached);
    cJSON_Delete(resp);
-   cJSON *content = text_content(out ? out : "[]");
+   cJSON *content = mcp_text(out ? out : "[]");
    free(out);
    return content;
 }

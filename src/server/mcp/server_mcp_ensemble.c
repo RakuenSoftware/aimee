@@ -12,20 +12,11 @@
 #include "role_templates.h"
 #include "util.h" /* safe_strdup */
 #include "cJSON.h"
+#include "mcp_reply.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-static cJSON *ensemble_text_content(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
 
 static cJSON *ensemble_summary_content(const ensemble_info_t *info, const char *prompt,
                                        const char *context)
@@ -52,7 +43,7 @@ static cJSON *ensemble_summary_content(const ensemble_info_t *info, const char *
       pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos, "\nrecent context:\n%s", context);
    if (prompt && prompt[0] && pos < (int)sizeof(buf) - 64)
       pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos, "\nnext prompt:\n%s\n", prompt);
-   return ensemble_text_content(buf);
+   return mcp_text(buf);
 }
 
 static cJSON *ensemble_assignments_from_args(cJSON *args, char *err, size_t errlen)
@@ -329,7 +320,7 @@ int server_mcp_handle_ensemble_tool(server_conn_t *conn, const char *tool, cJSON
       cJSON_AddNumberToObject(structured, "count", limit);
       char summary[128];
       snprintf(summary, sizeof(summary), "ensembles: %d", limit);
-      content = ensemble_text_content(summary);
+      content = mcp_text(summary);
    }
 
    if (!content)
@@ -343,7 +334,7 @@ int server_mcp_handle_ensemble_tool(server_conn_t *conn, const char *tool, cJSON
 cJSON *server_mcp_compact_context(const char *session_id)
 {
    if (!session_id || !session_id[0])
-      return ensemble_text_content("error: compact_context requires an active primary session");
+      return mcp_text("error: compact_context requires an active primary session");
 
    session_compact_result_t sc_result;
    char errbuf[256] = {0};
@@ -354,35 +345,35 @@ cJSON *server_mcp_compact_context(const char *session_id)
       char out[512];
       snprintf(out, sizeof(out), "compact_context failed: %s",
                errbuf[0] ? errbuf : "unknown error");
-      return ensemble_text_content(out);
+      return mcp_text(out);
    }
    if (!sc_result.compacted)
-      return ensemble_text_content("compact_context: context is not near the limit");
+      return mcp_text("compact_context: context is not near the limit");
 
    char out[SESSION_COMPACT_SUMMARY_MAX + 512];
    snprintf(out, sizeof(out), "compact_context: %d→%d messages (%d removed)\n\n%s",
             sc_result.messages_before, sc_result.messages_after, sc_result.messages_removed,
             sc_result.summary);
-   return ensemble_text_content(out);
+   return mcp_text(out);
 }
 
 cJSON *server_mcp_set_primary_agent(const char *session_id, cJSON *args)
 {
    if (!session_id || !session_id[0])
-      return ensemble_text_content("error: set_primary_agent requires an active session");
+      return mcp_text("error: set_primary_agent requires an active session");
 
    cJSON *jclear = args ? cJSON_GetObjectItemCaseSensitive(args, "clear") : NULL;
    if (cJSON_IsTrue(jclear))
    {
       if (session_primary_clear(session_id) != 0)
-         return ensemble_text_content("error: session primary selection unavailable");
-      return ensemble_text_content(
+         return mcp_text("error: session primary selection unavailable");
+      return mcp_text(
           "primary agent cleared; this session reverts to the default provider");
    }
 
    cJSON *jagent = args ? cJSON_GetObjectItemCaseSensitive(args, "agent") : NULL;
    if (!cJSON_IsString(jagent) || !jagent->valuestring[0])
-      return ensemble_text_content(
+      return mcp_text(
           "error: set_primary_agent requires an 'agent' name (or clear:true)");
 
    const char *name = jagent->valuestring;
@@ -391,21 +382,21 @@ cJSON *server_mcp_set_primary_agent(const char *session_id, cJSON *args)
    {
       char out[256];
       snprintf(out, sizeof(out), "error: no such agent '%s' (see 'aimee agent list')", name);
-      return ensemble_text_content(out);
+      return mcp_text(out);
    }
 
    if (session_primary_set(session_id, name) != 0)
-      return ensemble_text_content("error: session primary selection unavailable");
+      return mcp_text("error: session primary selection unavailable");
    char out[256];
    snprintf(out, sizeof(out), "primary agent set to '%s' for this session", name);
-   return ensemble_text_content(out);
+   return mcp_text(out);
 }
 
 cJSON *server_mcp_upsert_persona(cJSON *args)
 {
    cJSON *jname = args ? cJSON_GetObjectItemCaseSensitive(args, "name") : NULL;
    if (!cJSON_IsString(jname) || !persona_name_valid(jname->valuestring))
-      return ensemble_text_content("error: upsert_persona requires a valid 'name' "
+      return mcp_text("error: upsert_persona requires a valid 'name' "
                                    "(letters, digits, '.', '_', '-')");
 
    persona_t p;
@@ -451,33 +442,33 @@ cJSON *server_mcp_upsert_persona(cJSON *args)
    snprintf(saved_name, sizeof(saved_name), "%s", p.name);
    persona_free(&p);
    if (rc != 0)
-      return ensemble_text_content("error: failed to write persona file");
+      return mcp_text("error: failed to write persona file");
 
    char out[256];
    snprintf(out, sizeof(out),
             "persona '%s' written to user config; it is the source of truth on the next load",
             saved_name);
-   return ensemble_text_content(out);
+   return mcp_text(out);
 }
 
 cJSON *server_mcp_upsert_role_template(cJSON *args)
 {
    cJSON *jrole = args ? cJSON_GetObjectItemCaseSensitive(args, "role") : NULL;
    if (!cJSON_IsString(jrole) || !role_template_name_valid(jrole->valuestring))
-      return ensemble_text_content("error: upsert_role_template requires a valid 'role' name "
+      return mcp_text("error: upsert_role_template requires a valid 'role' name "
                                    "(letters, digits, '.', '_', '-')");
    cJSON *jc = args ? cJSON_GetObjectItemCaseSensitive(args, "content") : NULL;
    if (!cJSON_IsString(jc))
-      return ensemble_text_content(
+      return mcp_text(
           "error: upsert_role_template requires 'content' (the template body, with optional "
           "{{TASK}} and {{CONTEXT}} placeholders)");
 
    if (role_template_write(jrole->valuestring, jc->valuestring) != 0)
-      return ensemble_text_content("error: failed to write role template (bad name or too large)");
+      return mcp_text("error: failed to write role template (bad name or too large)");
 
    char out[256];
    snprintf(out, sizeof(out),
             "role template '%s' written; delegates of that role use it on the next run",
             jrole->valuestring);
-   return ensemble_text_content(out);
+   return mcp_text(out);
 }

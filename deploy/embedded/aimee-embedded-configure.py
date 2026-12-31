@@ -115,7 +115,9 @@ def _atomic_write_text(
     if path.is_symlink():
         raise ValueError(f"refusing to write through symlink: {path}")
     existing = ""
+    existing_stat: os.stat_result | None = None
     if path.is_file():
+        existing_stat = path.stat()
         existing = path.read_text(encoding="utf-8", errors="replace")
     changed = existing != content
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,8 +128,15 @@ def _atomic_write_text(
                 handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.chmod(tmp_name, mode)
-            _chown_path(Path(tmp_name), owner)
+            eff_mode = (existing_stat.st_mode & 0o7777) if (existing_stat and owner is None) else mode
+            os.chmod(tmp_name, eff_mode)
+            if owner is not None:
+                _chown_path(Path(tmp_name), owner)
+            elif existing_stat is not None and os.geteuid() == 0:
+                try:
+                    os.chown(tmp_name, existing_stat.st_uid, existing_stat.st_gid)
+                except OSError:
+                    pass
             os.replace(tmp_name, path)
         except Exception:
             try:

@@ -5,6 +5,13 @@
 #include <stdio.h>
 #include <string.h>
 
+static sweep_score_provider_fn g_sweep_score_provider = NULL;
+
+void sweep_register_score_provider(sweep_score_provider_fn fn)
+{
+   g_sweep_score_provider = fn;
+}
+
 sweep_edges_t sweep_edges_from_callers(const caller_hit_t *callers, int n, int blast_deps)
 {
    sweep_edges_t e = {0, 0, blast_deps < 0 ? 0 : blast_deps, 0};
@@ -63,6 +70,12 @@ sweep_rank_t sweep_score(const sweep_edges_t *e, const sweep_score_cfg_t *cfg, c
       if (reason)
          snprintf(reason, rcap, "no edges");
       return SWEEP_REJECT;
+   }
+   if (g_sweep_score_provider)
+   {
+      sweep_rank_t delegated_rank = SWEEP_REJECT;
+      if (g_sweep_score_provider(e, cfg, &delegated_rank, reason, rcap) == 0)
+         return delegated_rank;
    }
 
    /* Below the count is not a seam at all. */

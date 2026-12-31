@@ -7,6 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+static tool_schema_sanitize_provider_fn g_sanitize_provider = NULL;
+
+void tool_schema_register_sanitize_provider(tool_schema_sanitize_provider_fn fn)
+{
+   g_sanitize_provider = fn;
+}
+
 /* Per-provider rewrite flags. Combined into a bitmask passed to walk(). */
 enum
 {
@@ -150,6 +157,12 @@ cJSON *tool_schema_sanitize(const char *provider_name, const cJSON *original_sch
 {
    if (!original_schema)
       return NULL;
+   if (g_sanitize_provider && provider_name && provider_name[0])
+   {
+      cJSON *delegated = g_sanitize_provider(provider_name, original_schema);
+      if (delegated)
+         return delegated;
+   }
    cJSON *out = cJSON_Duplicate(original_schema, 1);
    if (!out)
       return NULL;

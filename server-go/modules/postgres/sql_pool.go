@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -130,6 +131,7 @@ func initializeSQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 		config.MaxConns = maxOpenTx + 8
 	}
 	config.MinConns = 0
+	config.MaxConnIdleTime = 2 * time.Minute
 	if err := validateRuntimeTLS(config); err != nil {
 		return nil, err
 	}

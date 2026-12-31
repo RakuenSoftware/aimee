@@ -83,13 +83,13 @@ static int mcp_filter_tool_allowlist(cJSON *tools)
    if (!cJSON_IsArray(tools) || !getenv("AIMEE_MCP_TOOL_ALLOWLIST"))
       return 0;
    int removed = 0;
-   for (int i = cJSON_GetArraySize(tools) - 1; i >= 0; i--)
+   for (cJSON *tool = tools->child, *next = NULL; tool; tool = next)
    {
-      cJSON *tool = cJSON_GetArrayItem(tools, i);
+      next = tool->next;
       cJSON *name = cJSON_GetObjectItemCaseSensitive(tool, "name");
       if (!cJSON_IsString(name) || !mcp_tool_allowlisted(name->valuestring))
       {
-         cJSON_DeleteItemFromArray(tools, i);
+         cJSON_Delete(cJSON_DetachItemViaPointer(tools, tool));
          removed++;
       }
    }

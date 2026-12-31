@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -68,7 +69,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = routing.Handle
 	case "tools":
 		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}}
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}, {EventKind: moduletools.EventSchemaSanitize, StageID: moduletools.StageSchemaSanitize}}
 		config.Handler = moduletools.Handle
 	case "workspace":
 		config.PrincipalRef = 12
@@ -428,19 +429,31 @@ func run(ctx context.Context, args []string) error {
 }
 
 func main() {
-	// Cap default scheduler width for lightweight multicall IPC modules on
-	// high-core hosts (e.g. 28+ vCPUs × 24 module processes) unless overridden,
-	// while giving heavy hub modules (postgres, aimee) up to 8 Ps for concurrent
-	// pool and DB1 family fan-out.
+	// Tune scheduler width, GC aggressiveness, and soft memory ceiling per
+	// module tier unless operator env overrides them. With ~18–24 isolated Go
+	// module processes sharing a host, default GOGC=100 and unbounded heaps
+	// waste hundreds of MiB across lightweight pure-IPC modules.
+	modName := strings.TrimPrefix(filepath.Base(os.Args[0]), "aimee-module-")
+	maxProcs := 2
+	memLimit := int64(32 << 20)
+	switch modName {
+	case "postgres", "aimee", "store", "db1":
+		maxProcs = 8
+		memLimit = 128 << 20
+	case "providers", "delegates", "egress", "workflows", "server", "kb":
+		maxProcs = 4
+		memLimit = 64 << 20
+	}
 	if os.Getenv("GOMAXPROCS") == "" {
-		maxProcs := 4
-		switch strings.TrimPrefix(filepath.Base(os.Args[0]), "aimee-module-") {
-		case "postgres", "aimee", "store", "db1":
-			maxProcs = 8
-		}
 		if n := runtime.NumCPU(); n > maxProcs {
 			runtime.GOMAXPROCS(maxProcs)
 		}
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(memLimit)
 	}
 	if handled, code := providers.ModelServicesBootstrap(os.Args); handled {
 		os.Exit(code)

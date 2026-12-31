@@ -94,6 +94,13 @@ func (c *config) landingPath() string {
 	return c.withBasePath("/chat")
 }
 
+func (c *config) cookiePath() string {
+	if c != nil && c.basePath != "" {
+		return c.basePath
+	}
+	return "/"
+}
+
 func newConfig(port int, certFile, keyFile, socketPath, dbPath, spaPath string) (*config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -108,8 +115,8 @@ func newConfig(port int, certFile, keyFile, socketPath, dbPath, spaPath string) 
 		dbPath = filepath.Join(aimeeDir, "webchat.db")
 	}
 
-	noTLS := strings.TrimSpace(os.Getenv("AIMEE_WEB_NO_TLS")) == "1" ||
-		strings.EqualFold(strings.TrimSpace(os.Getenv("AIMEE_WEB_NO_TLS")), "true")
+	noTLSRaw := strings.ToLower(strings.TrimSpace(os.Getenv("AIMEE_WEB_NO_TLS")))
+	noTLS := noTLSRaw == "1" || noTLSRaw == "true" || noTLSRaw == "yes" || noTLSRaw == "on"
 
 	trustedProxyUserHeader := strings.TrimSpace(os.Getenv("AIMEE_WEB_TRUSTED_PROXY_USER_HEADER"))
 	if trustedProxyUserHeader == "" {

@@ -9,6 +9,7 @@
 #include "kb_identity.h" /* kb_identity_key: the actor's canonical identity */
 #include "kb_identity_token.h"
 #include "kb_reqctx.h" /* kb_reqctx_actor: the VERIFIED per-request principal */
+#include "lib/hex_codec.h"
 #include "log.h"
 
 #include <stdio.h>
@@ -180,17 +181,6 @@ static int tier_from_wire(const char *s, kb_identity_tier_t *out)
  * intent is unknown, and guessing at an identity is not something to do quietly. '+' is left
  * alone — this is a query parameter carrying an identity, not an HTML form field, and the
  * escaper emits %20 for a space, so treating '+' as a space would corrupt a subject. */
-static int hexval(char c)
-{
-   if (c >= '0' && c <= '9')
-      return c - '0';
-   if (c >= 'a' && c <= 'f')
-      return c - 'a' + 10;
-   if (c >= 'A' && c <= 'F')
-      return c - 'A' + 10;
-   return -1;
-}
-
 static int pct_decode_inplace(char *s)
 {
    char *w = s;
@@ -201,7 +191,7 @@ static int pct_decode_inplace(char *s)
          *w++ = *r;
          continue;
       }
-      int hi = hexval(r[1]), lo = r[1] ? hexval(r[2]) : -1;
+      int hi = aimee_hex_nibble(r[1]), lo = r[1] ? aimee_hex_nibble(r[2]) : -1;
       if (hi < 0 || lo < 0)
          return -1;
       unsigned char c = (unsigned char)((hi << 4) | lo);

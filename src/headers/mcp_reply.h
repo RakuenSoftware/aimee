@@ -12,7 +12,7 @@ static inline cJSON *mcp_text(const char *text)
    cJSON *arr = cJSON_CreateArray();
    cJSON *item = cJSON_CreateObject();
    cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text);
+   cJSON_AddStringToObject(item, "text", text ? text : "");
    cJSON_AddItemToArray(arr, item);
    return arr;
 }

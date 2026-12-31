@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,6 +23,21 @@ type runnerConfig struct {
 	EnvOverrides map[string]string
 	RestartDelay time.Duration
 	PollInterval time.Duration
+}
+
+func otlpLogsConfigured(overrides map[string]string) bool {
+	for _, key := range []string{"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"} {
+		if v, ok := overrides[key]; ok {
+			if strings.TrimSpace(v) != "" {
+				return true
+			}
+			continue
+		}
+		if strings.TrimSpace(os.Getenv(key)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func delay(ctx context.Context, duration time.Duration) bool {
@@ -55,6 +71,9 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 	var workers sync.WaitGroup
 	for _, module := range modules {
 		mod := module
+		if mod.ID == "ring-telemetry" && !otlpLogsConfigured(cfg.EnvOverrides) {
+			continue
+		}
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
