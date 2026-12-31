@@ -10,6 +10,7 @@
  * it links into a minimal unit-test binary; the gateway delivery callback is
  * injected (presence_set_delivery_fn), keeping link dependencies out. */
 #include "presence.h"
+#include "json_escape.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -188,30 +189,9 @@ static void teardown_locked(int idx)
    pthread_cond_broadcast(&g_cond); /* wake its event waiters with GONE */
 }
 
-/* Minimal JSON string escaping for the controlled identifiers we emit. */
 static void json_append_escaped(char *buf, size_t n, size_t *off, const char *s)
 {
-   if (!s)
-      s = "";
-   for (; *s && *off + 2 < n; s++)
-   {
-      char c = *s;
-      if (c == '"' || c == '\\')
-      {
-         buf[(*off)++] = '\\';
-         buf[(*off)++] = c;
-      }
-      else if ((unsigned char)c < 0x20)
-      {
-         *off += (size_t)snprintf(buf + *off, n - *off, "\\u%04x", (unsigned char)c);
-      }
-      else
-      {
-         buf[(*off)++] = c;
-      }
-   }
-   if (*off < n)
-      buf[*off] = '\0';
+   aimee_json_escape_append(buf, n, off, s);
 }
 
 #define J_PUT(...)                                                                                 \

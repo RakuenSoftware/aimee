@@ -130,6 +130,10 @@ func NewWriter(capHint int) Writer {
 	return Writer{Buf: make([]byte, 0, capHint)}
 }
 
+func (w *Writer) U8(v byte) {
+	w.Buf = append(w.Buf, v)
+}
+
 func (w *Writer) U16(v uint16) {
 	var b [2]byte
 	binary.LittleEndian.PutUint16(b[:], v)
@@ -168,11 +172,19 @@ func (w *Writer) FixedStr(s string, width int) {
 		return
 	}
 	start := len(w.Buf)
-	w.Buf = append(w.Buf, make([]byte, width)...)
+	end := start + width
+	if cap(w.Buf) >= end {
+		w.Buf = w.Buf[:end]
+		clear(w.Buf[start:end])
+	} else {
+		grown := make([]byte, end, max(end, cap(w.Buf)*2))
+		copy(grown, w.Buf)
+		w.Buf = grown
+	}
 	if len(s) > width-1 {
 		s = s[:width-1]
 	}
-	copy(w.Buf[start:start+width], s)
+	copy(w.Buf[start:end], s)
 }
 
 func (w *Writer) Strings(items []string) {

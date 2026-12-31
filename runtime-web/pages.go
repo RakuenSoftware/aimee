@@ -198,12 +198,18 @@ func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Add("Vary", "Accept-Encoding")
 	if etag != "" {
 		w.Header().Set("ETag", etag)
 		if etagMatches(r.Header.Get("If-None-Match"), etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
+	}
+	if acceptsGzip(r) && len(s.spaBodyGzip) > 0 {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write(s.spaBodyGzip)
+		return
 	}
 	w.Write(body)
 }

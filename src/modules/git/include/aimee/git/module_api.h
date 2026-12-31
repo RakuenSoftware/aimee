@@ -24,10 +24,12 @@
 #define AIMEE_GIT_EVENT_CRED_RESOLVE  7429u
 #define AIMEE_GIT_EVENT_VERIFY_RUN    7430u
 #define AIMEE_GIT_EVENT_PR_WATCH      7431u
+#define AIMEE_GIT_EVENT_VERIFY_SELECT 7432u
 #define AIMEE_GIT_STAGE_FORGE_REQUEST 4u
 #define AIMEE_GIT_STAGE_CRED_RESOLVE  5u
 #define AIMEE_GIT_STAGE_VERIFY_RUN    6u
 #define AIMEE_GIT_STAGE_PR_WATCH      7u
+#define AIMEE_GIT_STAGE_VERIFY_SELECT 8u
 #define AIMEE_GIT_REQUEST_MAGIC       0x53504f47u /* "GOPS" */
 #define AIMEE_GIT_RESPONSE_MAGIC      0x534c4347u /* "GCLS" */
 #define AIMEE_GIT_REF_REQUEST_MAGIC   0x46455247u /* "GREF" */
@@ -159,5 +161,8 @@ static inline int aimee_git_ref_response_decode(const uint8_t *in, size_t len, i
    *allowed = (int)aimee_git_get_u32(in + 4);
    return 0;
 }
+
+typedef int (*aimee_git_verify_select_provider_fn)(const char *req_json, char **resp_json_out);
+void aimee_git_verify_select_register_provider(aimee_git_verify_select_provider_fn fn);
 
 #endif

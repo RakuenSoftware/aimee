@@ -623,6 +623,13 @@
           "event_kind": 7431,
           "durability": "capture",
           "durability_reason": "in-memory PR watch state machine; actual CI verdicts and merges are ledgered at stages 3 and 4"
+        },
+        {
+          "id": 8,
+          "name": "git-verify-select",
+          "event_kind": 7432,
+          "durability": "capture",
+          "durability_reason": "pure deterministic verify step path-matching selection; actual verify executions are ledgered at stage 6"
         }
       ]
     },
@@ -1382,6 +1389,13 @@
           "durability": "ledger",
           "durability_reason": "provider and model decisions have one module authority",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 4,
+          "name": "provider-bedrock-policy",
+          "event_kind": 12548,
+          "durability": "capture",
+          "durability_reason": "pure deterministic AWS Bedrock IAM session policy derivation without external side effects"
         }
       ]
     },

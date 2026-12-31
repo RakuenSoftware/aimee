@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"sync"
 )
 
 // Curated, safe-to-toggle aimee runtime settings exposed in the webchat Settings
@@ -92,17 +93,31 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			settingField
 			Value interface{} `json:"value"`
 		}
-		// Fetch the full config snapshot in a single GET /v1/config instead of
-		// issuing an N+1 loop of sequential POST /v1/config/get calls.
-		var cfg map[string]interface{}
-		if st, data, err := s.v1Request(ctx, http.MethodGet, "/v1/config", nil); err == nil && st == http.StatusOK {
-			var d struct {
-				Config map[string]interface{} `json:"config"`
+		// Fetch the full config snapshot and persona list concurrently instead of
+		// issuing sequential upstream round-trips.
+		var (
+			cfg         map[string]interface{}
+			personaOpts []string
+			wg          sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if st, data, err := s.v1Request(ctx, http.MethodGet, "/v1/config", nil); err == nil && st == http.StatusOK {
+				var d struct {
+					Config map[string]interface{} `json:"config"`
+				}
+				if json.Unmarshal(data, &d) == nil {
+					cfg = d.Config
+				}
 			}
-			if json.Unmarshal(data, &d) == nil {
-				cfg = d.Config
-			}
-		}
+		}()
+		go func() {
+			defer wg.Done()
+			personaOpts, _ = s.personaNames(ctx)
+		}()
+		wg.Wait()
+
 		out := make([]outField, 0, len(settingsAllow))
 		for _, f := range settingsAllow {
 			var val interface{}
@@ -110,7 +125,7 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				val = cfg[f.Key]
 			}
 			if f.Key == "default_persona" {
-				f.Options, _ = s.personaNames(ctx)
+				f.Options = append([]string(nil), personaOpts...)
 				// Always keep the currently-saved value selectable, even if the
 				// persona list is a fallback or has since dropped it — otherwise
 				// the dropdown would render an invalid selection or silently

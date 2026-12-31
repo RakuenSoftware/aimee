@@ -35,6 +35,9 @@ const (
 // implementation out of the retired C adapter. The event allocation belongs to
 // providers; the old unregistered allocation overlapped economizer.
 func Rules(inv ring.ModuleInvocation, body []byte) ([]byte, ring.ModuleStatus) {
+	if inv.StageID == StageBedrockPolicy {
+		return handleBedrockPolicy(inv, body)
+	}
 	length := 8 + recordLen
 	if inv.StageID == StageResolve {
 		length += recordLen

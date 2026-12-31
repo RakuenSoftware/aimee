@@ -1,5 +1,8 @@
 #include "git_verify_select.h"
 
+#include <aimee/git/module_api.h>
+
+#include "cJSON.h"
 #include "dstr.h"
 #include "platform_process.h"
 #include "util.h"
@@ -216,6 +219,102 @@ static void write_changed_file(char *out, size_t out_len, const char *changed)
    snprintf(out, out_len, "%s", tmpl);
 }
 
+static aimee_git_verify_select_provider_fn g_verify_select_provider = NULL;
+
+void aimee_git_verify_select_register_provider(aimee_git_verify_select_provider_fn fn)
+{
+   g_verify_select_provider = fn;
+}
+
+static int verify_incremental_via_provider(const verify_baseline_t *base, const char *changed,
+                                           const char *changed_file, const verify_config_t *cfg,
+                                           verify_thread_ctx_t *contexts, int *step_state,
+                                           int *remaining)
+{
+   if (!g_verify_select_provider)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *paths_arr = req ? cJSON_CreateArray() : NULL;
+   cJSON *steps_arr = paths_arr ? cJSON_CreateArray() : NULL;
+   if (!req || !paths_arr || !steps_arr)
+   {
+      cJSON_Delete(steps_arr);
+      cJSON_Delete(paths_arr);
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "always_run_globs", cfg->always_run_globs);
+   cJSON_AddStringToObject(req, "step_results", base->step_results);
+   if (changed && changed[0])
+   {
+      char *copy = safe_strdup(changed);
+      if (copy)
+      {
+         char *save = NULL;
+         for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
+            cJSON_AddItemToArray(paths_arr, cJSON_CreateString(line));
+         free(copy);
+      }
+   }
+   for (int i = 0; i < cfg->count; i++)
+   {
+      cJSON *st = cJSON_CreateObject();
+      if (!st)
+         continue;
+      cJSON_AddStringToObject(st, "name", cfg->steps[i].name);
+      cJSON_AddStringToObject(st, "paths", cfg->steps[i].paths);
+      cJSON_AddItemToArray(steps_arr, st);
+   }
+   cJSON_AddItemToObject(req, "changed_paths", paths_arr);
+   cJSON_AddItemToObject(req, "steps", steps_arr);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+   char *resp_str = NULL;
+   int rc = g_verify_select_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   const cJSON *rsteps = resp ? cJSON_GetObjectItemCaseSensitive(resp, "steps") : NULL;
+   if (!cJSON_IsArray(rsteps) || cJSON_GetArraySize(rsteps) != cfg->count)
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   for (int i = 0; i < cfg->count; i++)
+   {
+      const cJSON *entry = cJSON_GetArrayItem(rsteps, i);
+      const cJSON *mp = entry ? cJSON_GetObjectItemCaseSensitive(entry, "matched_paths") : NULL;
+      const cJSON *sk = entry ? cJSON_GetObjectItemCaseSensitive(entry, "skip") : NULL;
+      snprintf(contexts[i].baseline_ref, sizeof(contexts[i].baseline_ref), "%s", base->hash);
+      snprintf(contexts[i].changed_files_path, sizeof(contexts[i].changed_files_path), "%s",
+               changed_file);
+      snprintf(contexts[i].changed_matched, sizeof(contexts[i].changed_matched), "%s",
+               cJSON_IsString(mp) && mp->valuestring ? mp->valuestring : "");
+      if (cJSON_IsTrue(sk))
+      {
+         contexts[i].rc = 0;
+         contexts[i].skipped = 1;
+         snprintf(contexts[i].skip_reason, sizeof(contexts[i].skip_reason),
+                  "no changes since %.12s", base->hash);
+         if (step_state && remaining && step_state[i] == 0)
+         {
+            step_state[i] = 2;
+            (*remaining)--;
+         }
+      }
+   }
+   cJSON_Delete(resp);
+   return 0;
+}
+
 void verify_incremental_apply(const char *project_root, verify_config_t *cfg,
                               verify_thread_ctx_t *contexts, int *step_state, int *remaining)
 {
@@ -237,6 +336,12 @@ void verify_incremental_apply(const char *project_root, verify_config_t *cfg,
    char *changed = changed_paths(project_root, base.hash);
    char changed_file[MAX_PATH_LEN] = "";
    write_changed_file(changed_file, sizeof(changed_file), changed);
+   if (verify_incremental_via_provider(&base, changed, changed_file, cfg, contexts, step_state,
+                                       remaining) == 0)
+   {
+      free(changed);
+      return;
+   }
    int run_all = changed_any_match(changed, cfg->always_run_globs);
 
    for (int i = 0; i < cfg->count; i++)

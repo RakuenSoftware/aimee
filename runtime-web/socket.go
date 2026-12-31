@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"path/filepath"
 	"time"
@@ -104,14 +103,14 @@ func chatIRHTTPInput(ctx context.Context, socketPath, username string, message j
 		return err
 	}
 	sock := filepath.Join(filepath.Dir(socketPath), "aimee-http.sock")
-	transport := &thinclient.Transport{Endpoint: "unix:" + sock}
+	transport := cachedV1Transport(v1TransportKey{endpoint: "unix:" + sock})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aimee/v1/chat/stream", bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Aimee-Webuser", username)
-	response, err := (&http.Client{Transport: transport}).Do(req)
+	response, err := cachedV1HTTPClient(transport).Do(req)
 	if err != nil {
 		return err
 	}

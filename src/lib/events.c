@@ -3,6 +3,7 @@
 #include "platform_path.h"
 #include "config.h"
 #include "events.h"
+#include "json_escape.h"
 #include "log.h"
 #include "cJSON.h"
 #include <ctype.h>
@@ -17,72 +18,9 @@
 #define LOCAL_NOTIFY_REL_DIR  ".cache/aimee/notifications"
 #define LOCAL_NOTIFY_FILE     "events.jsonl"
 
-static void append_str(char *dst, size_t dst_len, size_t *pos, const char *src)
-{
-   size_t rem;
-   int n;
-
-   if (!dst || !dst_len || !pos || !src)
-      return;
-   if (*pos >= dst_len)
-      return;
-
-   rem = dst_len - *pos;
-   n = snprintf(dst + *pos, rem, "%s", src);
-   if (n < 0)
-      return;
-   if ((size_t)n >= rem)
-      *pos = dst_len - 1;
-   else
-      *pos += (size_t)n;
-}
-
 static void json_escape(char *dst, size_t dst_len, const char *src)
 {
-   size_t pos = 0;
-   const unsigned char *p = (const unsigned char *)(src ? src : "");
-
-   if (!dst || dst_len == 0)
-      return;
-
-   while (*p && pos + 1 < dst_len)
-   {
-      switch (*p)
-      {
-      case '\\':
-         append_str(dst, dst_len, &pos, "\\\\");
-         break;
-      case '"':
-         append_str(dst, dst_len, &pos, "\\\"");
-         break;
-      case '\n':
-         append_str(dst, dst_len, &pos, "\\n");
-         break;
-      case '\r':
-         append_str(dst, dst_len, &pos, "\\r");
-         break;
-      case '\t':
-         append_str(dst, dst_len, &pos, "\\t");
-         break;
-      default:
-         if (*p < 0x20)
-         {
-            char tmp[8];
-            snprintf(tmp, sizeof(tmp), "\\u%04x", (unsigned int)*p);
-            append_str(dst, dst_len, &pos, tmp);
-         }
-         else
-         {
-            dst[pos++] = (char)*p;
-         }
-         break;
-      }
-      p++;
-   }
-
-   if (pos >= dst_len)
-      pos = dst_len - 1;
-   dst[pos] = '\0';
+   aimee_json_escape(dst, dst_len, src);
 }
 
 static int ntfy_topic_valid(const char *topic)

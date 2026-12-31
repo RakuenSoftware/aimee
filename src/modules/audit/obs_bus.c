@@ -59,7 +59,6 @@ typedef struct durable_pending
    char subject[AB_DUR_SUBJECT];
    char verdict[AB_VERDICT];
    char detail[AB_DUR_DETAIL];
-   struct durable_pending *next;
 } durable_pending_t;
 
 /* The host admits 128 module endpoints and each runtime permits 16 concurrent
@@ -183,8 +182,9 @@ static struct
    atomic_int capture_state;
    atomic_uint_least64_t capture_last_seq; /* last seq successfully flushed to disk */
    char capture_session[128];
-   durable_pending_t *durable_head;
-   durable_pending_t *durable_tail;
+   durable_pending_t *durable_q;
+   unsigned durable_head;
+   unsigned durable_cap;
    atomic_uint durable_pending_count;
    uint64_t durable_retry_after_ns;
    module_fragment_tracker_t module_fragments[AB_MODULE_FRAGMENT_TRACKERS];
@@ -261,35 +261,62 @@ static int persist_durable(const char *action, const char *subject, const char *
                         : 0;
 }
 
+static int durable_ring_ensure_locked(unsigned needed)
+{
+   if (needed <= g.durable_cap)
+      return 1;
+   unsigned new_cap = g.durable_cap ? g.durable_cap * 2u : 64u;
+   if (new_cap > AB_DUR_PENDING_MAX)
+      new_cap = AB_DUR_PENDING_MAX;
+   if (new_cap < needed)
+      return 0;
+   durable_pending_t *nq = calloc(new_cap, sizeof *nq);
+   if (!nq)
+      return 0;
+   unsigned count = atomic_load_explicit(&g.durable_pending_count, memory_order_relaxed);
+   if (g.durable_q && count > 0)
+   {
+      unsigned first = g.durable_cap - g.durable_head;
+      if (first > count)
+         first = count;
+      memcpy(nq, g.durable_q + g.durable_head, first * sizeof *nq);
+      if (count > first)
+         memcpy(nq + first, g.durable_q, (count - first) * sizeof *nq);
+   }
+   free(g.durable_q);
+   g.durable_q = nq;
+   g.durable_head = 0;
+   g.durable_cap = new_cap;
+   return 1;
+}
+
 static int queue_durable(const char *action, const char *subject, const char *verdict,
                          const char *detail)
 {
-   durable_pending_t *p = calloc(1, sizeof *p);
-   if (!p)
+   pthread_mutex_lock(&durable_lock);
+   unsigned count = atomic_load_explicit(&g.durable_pending_count, memory_order_relaxed);
+   if (count >= AB_DUR_PENDING_MAX || !durable_ring_ensure_locked(count + 1u))
+   {
+      pthread_mutex_unlock(&durable_lock);
       return 0;
+   }
+   unsigned slot = (g.durable_head + count) % g.durable_cap;
+   durable_pending_t *p = &g.durable_q[slot];
    snprintf(p->action, sizeof p->action, "%s", action ? action : "");
    snprintf(p->subject, sizeof p->subject, "%s", subject ? subject : "");
    snprintf(p->verdict, sizeof p->verdict, "%s", verdict ? verdict : "");
    snprintf(p->detail, sizeof p->detail, "%s", detail ? detail : "");
-   pthread_mutex_lock(&durable_lock);
-   if (atomic_load(&g.durable_pending_count) >= AB_DUR_PENDING_MAX)
-   {
-      pthread_mutex_unlock(&durable_lock);
-      free(p);
-      return 0;
-   }
-   if (g.durable_tail)
-      g.durable_tail->next = p;
-   else
-      g.durable_head = p;
-   g.durable_tail = p;
-   atomic_fetch_add(&g.durable_pending_count, 1);
+   atomic_store_explicit(&g.durable_pending_count, count + 1u, memory_order_release);
    pthread_mutex_unlock(&durable_lock);
-   /* The writer sleeps until told there is work; tell it. Signalled under
-    * writer_lock so a writer that has just found the count zero cannot miss it. */
-   pthread_mutex_lock(&g.writer_lock);
-   pthread_cond_signal(&g.writer_ready);
-   pthread_mutex_unlock(&g.writer_lock);
+   /* The writer sleeps only when durable_pending_count was zero; signal on the
+    * 0 -> 1 transition under writer_lock so a writer that just observed zero
+    * cannot miss the wakeup. */
+   if (count == 0)
+   {
+      pthread_mutex_lock(&g.writer_lock);
+      pthread_cond_signal(&g.writer_ready);
+      pthread_mutex_unlock(&g.writer_lock);
+   }
    return 1;
 }
 
@@ -315,14 +342,13 @@ static int persist_or_queue_durable(const char *action, const char *subject, con
 
 static void discard_pending_durable(void)
 {
-   while (g.durable_head)
-   {
-      durable_pending_t *next = g.durable_head->next;
-      free(g.durable_head);
-      g.durable_head = next;
-   }
-   g.durable_tail = NULL;
-   g.durable_pending_count = 0;
+   pthread_mutex_lock(&durable_lock);
+   free(g.durable_q);
+   g.durable_q = NULL;
+   g.durable_head = 0;
+   g.durable_cap = 0;
+   atomic_store_explicit(&g.durable_pending_count, 0u, memory_order_release);
+   pthread_mutex_unlock(&durable_lock);
 }
 
 static uint32_t flush_pending_durable(void)
@@ -333,10 +359,17 @@ static uint32_t flush_pending_durable(void)
    uint32_t n = 0;
    while (atomic_load(&g.durable_pending_count))
    {
+      durable_pending_t item;
       pthread_mutex_lock(&durable_lock);
-      durable_pending_t *p = g.durable_head;
+      unsigned count = atomic_load_explicit(&g.durable_pending_count, memory_order_relaxed);
+      if (count == 0 || !g.durable_q)
+      {
+         pthread_mutex_unlock(&durable_lock);
+         break;
+      }
+      item = g.durable_q[g.durable_head];
       pthread_mutex_unlock(&durable_lock);
-      if (!persist_durable(p->action, p->subject, p->verdict, p->detail))
+      if (!persist_durable(item.action, item.subject, item.verdict, item.detail))
       {
          /* PostgreSQL may not be ready when the KB daemon starts. Retry the
           * retained row without turning the audit sink into a 5 kHz poller. */
@@ -344,12 +377,9 @@ static uint32_t flush_pending_durable(void)
          break;
       }
       pthread_mutex_lock(&durable_lock);
-      g.durable_head = p->next;
-      if (!g.durable_head)
-         g.durable_tail = NULL;
+      g.durable_head = (g.durable_head + 1u) % g.durable_cap;
       atomic_fetch_sub(&g.durable_pending_count, 1);
       pthread_mutex_unlock(&durable_lock);
-      free(p);
       atomic_fetch_add_explicit(&g.written, 1, memory_order_relaxed);
       n++;
    }
@@ -2310,14 +2340,14 @@ void obs_bus_stop(void)
    module_clients_destroy();
    ouro_host_destroy(&g.host);
    ouro_runtime_policy_free(&g.runtime_policy);
-   if (g.durable_head)
+   if (atomic_load(&g.durable_pending_count))
    {
-      uint64_t pending = g.durable_pending_count;
+      uint64_t pending = atomic_load(&g.durable_pending_count);
       atomic_fetch_add_explicit(&g.dropped, pending, memory_order_relaxed);
       aimee_log(LOG_ERROR, "obs_bus", "%llu durable records remained unwritten at shutdown",
                 (unsigned long long)pending);
-      discard_pending_durable();
    }
+   discard_pending_durable();
    pthread_cond_destroy(&g.writer_drained);
    pthread_cond_destroy(&g.writer_ready);
    pthread_mutex_destroy(&g.writer_lock);

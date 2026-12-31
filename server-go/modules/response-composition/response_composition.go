@@ -3,9 +3,9 @@ package responsecomposition
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -45,29 +45,28 @@ func fnvField(hash uint64, seed uint64, value []byte) uint64 {
 
 func decodeRequest(request []byte) ([fieldCount][]byte, bool, bool) {
 	var fields [fieldCount][]byte
-	if len(request) < requestHeaderLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
+	if len(request) < requestHeaderLen ||
 		request[4] != wireVersion || request[5] != 0 || request[6] != fieldCount ||
 		request[7] != 0 {
 		return fields, false, false
 	}
-	streamValue := binary.LittleEndian.Uint32(request[8:12])
+	r := wire.NewReader(request, 0)
+	if r.U32() != requestMagic {
+		return fields, false, false
+	}
+	r.Skip(4)
+	streamValue := r.U32()
 	if streamValue > 1 {
 		return fields, false, false
 	}
-	offset := requestHeaderLen
 	for index := range fields {
-		if len(request)-offset < 4 {
+		length := r.U32()
+		if r.Bad() || uint64(length) > uint64(r.Remaining()) {
 			return fields, false, false
 		}
-		length := binary.LittleEndian.Uint32(request[offset : offset+4])
-		offset += 4
-		if uint64(length) > uint64(len(request)-offset) {
-			return fields, false, false
-		}
-		fields[index] = request[offset : offset+int(length)]
-		offset += int(length)
+		fields[index] = []byte(r.FixedStr(int(length)))
 	}
-	if offset != len(request) || len(fields[0]) > 128 {
+	if !r.Done() || len(fields[0]) > 128 {
 		return fields, false, false
 	}
 	return fields, streamValue != 0, true
@@ -118,8 +117,8 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if len(key) > keyMax {
 		return nil, ring.ModuleStatusInternal
 	}
-	response := make([]byte, 4+len(key))
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	copy(response[4:], key)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(4 + len(key))
+	w.U32(responseMagic)
+	w.Buf = append(w.Buf, key...)
+	return w.Buf, ring.ModuleStatusOK
 }

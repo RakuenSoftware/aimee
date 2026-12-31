@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/webcommon"
 )
@@ -216,7 +217,27 @@ func (s *server) dataObjectHandler(method string) http.HandlerFunc {
 }
 
 func (s *server) handleDashboardAll(w http.ResponseWriter, r *http.Request) {
+	embedded := s.cfg != nil && s.cfg.isEmbedded()
+	var (
+		sessionsRaw json.RawMessage
+		sessionsOK  bool
+		wg          sync.WaitGroup
+	)
+	if !embedded {
+		user := currentUser(r)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if sessions, serr := s.listChatSessions(user); serr == nil {
+				if raw, merr := json.Marshal(sessions); merr == nil {
+					sessionsRaw = raw
+					sessionsOK = true
+				}
+			}
+		}()
+	}
 	resp, err := s.socketCallForRequest(r, map[string]any{"method": "dashboard.all"})
+	wg.Wait()
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil || resp == nil {
 		fmt.Fprintf(w, "{}")
@@ -232,12 +253,10 @@ func (s *server) handleDashboardAll(w http.ResponseWriter, r *http.Request) {
 	// Active sessions are webchat-owned (not in the aimee-server dashboard.all),
 	// so inject the current user's sessions for the dashboard's Sessions panel
 	// unless webchat is disabled in embedded profile.
-	if s.cfg != nil && s.cfg.isEmbedded() {
+	if embedded {
 		out["sessions"] = json.RawMessage(`[]`)
-	} else if sessions, serr := s.listChatSessions(currentUser(r)); serr == nil {
-		if raw, merr := json.Marshal(sessions); merr == nil {
-			out["sessions"] = raw
-		}
+	} else if sessionsOK {
+		out["sessions"] = sessionsRaw
 	}
 	json.NewEncoder(w).Encode(out)
 }

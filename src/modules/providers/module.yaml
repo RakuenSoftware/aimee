@@ -30,6 +30,7 @@
   ],
   "go_sources": [
     "server-go/modules/providers/auth.go",
+    "server-go/modules/providers/bedrock_policy.go",
     "server-go/modules/providers/bootstrap.go",
     "server-go/modules/providers/catalog.go",
     "server-go/modules/providers/concurrency.go",
@@ -58,6 +59,7 @@
     "server-go/modules/providers/connection_transport.go"
   ],
   "go_tests": [
+    "server-go/modules/providers/bedrock_policy_test.go",
     "server-go/modules/providers/codex_catalog_test.go",
     "server-go/modules/providers/compatibility_test.go",
     "server-go/modules/providers/concurrency_test.go",

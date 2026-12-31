@@ -30,6 +30,7 @@ type server struct {
 	authMode              *authModeResolver
 	trustedProxy          *trustedProxyAuth
 	spaBody               []byte
+	spaBodyGzip           []byte
 	spaETag               string
 	spaCSP                string
 	loginCSP              string
@@ -104,6 +105,7 @@ func run(cfg *config) error {
 		accounts:          accountSys,
 		identity:          identStore,
 		spaBody:           body,
+		spaBodyGzip:       gzipBytes(body),
 		spaETag:           etag,
 		spaCSP:            contentSecurityPolicy(body),
 		loginCSP:          contentSecurityPolicy([]byte(loginHTML)),
@@ -111,7 +113,7 @@ func run(cfg *config) error {
 
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
-	handler := s.securityHeaders(mux)
+	handler := s.securityHeaders(gzipMiddleware(mux))
 
 	addr := cfg.listenAddr()
 

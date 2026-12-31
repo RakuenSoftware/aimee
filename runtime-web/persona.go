@@ -22,8 +22,9 @@ type upstreamProfileCacheEntry struct {
 }
 
 var (
-	upstreamProfileCacheMu sync.Mutex
-	upstreamProfileCache   = map[string]upstreamProfileCacheEntry{}
+	upstreamProfileCacheMu   sync.Mutex
+	upstreamProfileRefreshMu sync.Mutex
+	upstreamProfileCache     = map[string]upstreamProfileCacheEntry{}
 )
 
 const upstreamProfileCacheTTL = 5 * time.Second
@@ -70,13 +71,23 @@ func cachedUpstreamProfile(dir string) (bool, string) {
 	}
 	upstreamProfileCacheMu.Unlock()
 
+	upstreamProfileRefreshMu.Lock()
+	defer upstreamProfileRefreshMu.Unlock()
+	now = time.Now()
+	upstreamProfileCacheMu.Lock()
+	if entry, ok := upstreamProfileCache[dir]; ok && now.Sub(entry.checkedAt) < upstreamProfileCacheTTL {
+		upstreamProfileCacheMu.Unlock()
+		return entry.ready, entry.bearer
+	}
+	upstreamProfileCacheMu.Unlock()
+
 	ready := enrolledProfileReady(dir)
 	bearer := ""
 	if ready {
 		bearer = readRemoteConfBearer(dir)
 	}
 	upstreamProfileCacheMu.Lock()
-	upstreamProfileCache[dir] = upstreamProfileCacheEntry{ready: ready, bearer: bearer, checkedAt: now}
+	upstreamProfileCache[dir] = upstreamProfileCacheEntry{ready: ready, bearer: bearer, checkedAt: time.Now()}
 	upstreamProfileCacheMu.Unlock()
 	return ready, bearer
 }
@@ -102,6 +113,7 @@ type v1TransportKey struct {
 var (
 	v1TransportCacheMu sync.Mutex
 	v1TransportCache   = map[v1TransportKey]*thinclient.Transport{}
+	v1HTTPClientCache  = map[*thinclient.Transport]*http.Client{}
 )
 
 func cachedV1Transport(key v1TransportKey) *thinclient.Transport {
@@ -112,6 +124,7 @@ func cachedV1Transport(key v1TransportKey) *thinclient.Transport {
 	}
 	if len(v1TransportCache) >= 16 {
 		v1TransportCache = map[v1TransportKey]*thinclient.Transport{}
+		v1HTTPClientCache = map[*thinclient.Transport]*http.Client{}
 	}
 	tr := &thinclient.Transport{
 		Endpoint:       key.endpoint,
@@ -120,7 +133,21 @@ func cachedV1Transport(key v1TransportKey) *thinclient.Transport {
 		ConnectTimeout: key.connectTimeout,
 	}
 	v1TransportCache[key] = tr
+	v1HTTPClientCache[tr] = &http.Client{Transport: tr}
 	return tr
+}
+
+func cachedV1HTTPClient(tr *thinclient.Transport) *http.Client {
+	v1TransportCacheMu.Lock()
+	defer v1TransportCacheMu.Unlock()
+	if c, ok := v1HTTPClientCache[tr]; ok {
+		return c
+	}
+	c := &http.Client{Transport: tr}
+	if len(v1HTTPClientCache) < 32 {
+		v1HTTPClientCache[tr] = c
+	}
+	return c
 }
 
 // v1EndpointTransport returns the thinclient.Transport, request base URL, and
@@ -210,16 +237,23 @@ const maxV1ResponseBytes = 64 << 20
 // Unix socket (or paired full-fat upstream mTLS endpoint in embedded mode) with
 // optional extra headers and a bounded response body read.
 func (s *server) v1RequestDo(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string) (int, []byte, http.Header, error) {
+	return s.v1RequestDoInternal(ctx, method, path, body, timeout, headers, true)
+}
+
+func (s *server) v1RequestDoInternal(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string, wantHeaders bool) (int, []byte, http.Header, error) {
 	transport, baseURL, isUpstream := s.v1EndpointTransport()
-	client := &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
+	client := cachedV1HTTPClient(transport)
+	reqCtx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		reqCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
 	}
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, rdr)
+	req, err := http.NewRequestWithContext(reqCtx, method, baseURL+path, rdr)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -241,14 +275,18 @@ func (s *server) v1RequestDo(ctx context.Context, method, path string, body []by
 		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
+	var respHdr http.Header
+	if wantHeaders {
+		respHdr = resp.Header.Clone()
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxV1ResponseBytes+1))
 	if err != nil {
-		return resp.StatusCode, nil, resp.Header.Clone(), err
+		return resp.StatusCode, nil, respHdr, err
 	}
 	if len(data) > maxV1ResponseBytes {
-		return resp.StatusCode, nil, resp.Header.Clone(), fmt.Errorf("aimee /v1 response exceeded %d bytes", maxV1ResponseBytes)
+		return resp.StatusCode, nil, respHdr, fmt.Errorf("aimee /v1 response exceeded %d bytes", maxV1ResponseBytes)
 	}
-	return resp.StatusCode, data, resp.Header.Clone(), nil
+	return resp.StatusCode, data, respHdr, nil
 }
 
 // v1Request performs an HTTP request against aimee-server's /v1 API over its
@@ -265,7 +303,7 @@ func (s *server) v1Request(ctx context.Context, method, path string, body []byte
 			timeout = d
 		}
 	}
-	status, data, _, err := s.v1RequestDo(ctx, method, path, body, timeout, nil)
+	status, data, _, err := s.v1RequestDoInternal(ctx, method, path, body, timeout, nil, false)
 	return status, data, err
 }
 
@@ -274,7 +312,7 @@ func (s *server) v1Request(ctx context.Context, method, path string, body []byte
 // unreachable rather than erroring the page.
 func (s *server) handleChatPersonas(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
@@ -391,7 +429,7 @@ func (s *server) handleChatPersona(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Write(data)
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -451,6 +489,6 @@ func (s *server) handleChatPrimary(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Write(data)
 	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }

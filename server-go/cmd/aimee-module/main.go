@@ -149,7 +149,12 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 	case "providers":
 		config.ModuleName = name
 		config.PrincipalRef = providers.PrincipalRef
-		config.Stages = []ring.ModuleStage{{EventKind: providers.EventResolve, StageID: providers.StageResolve}, {EventKind: providers.EventValidate, StageID: providers.StageValidate}, {EventKind: providers.EventManage, StageID: providers.StageManage}}
+		config.Stages = []ring.ModuleStage{
+			{EventKind: providers.EventResolve, StageID: providers.StageResolve},
+			{EventKind: providers.EventValidate, StageID: providers.StageValidate},
+			{EventKind: providers.EventManage, StageID: providers.StageManage},
+			{EventKind: providers.EventBedrockPolicy, StageID: providers.StageBedrockPolicy},
+		}
 		handler, err := providers.NewProcessHandler(ctx, moduleBusSocket, sandboxHome())
 		if err != nil {
 			log.Printf("providers unavailable: %v", err)
@@ -208,6 +213,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: modulegit.EventCredResolve, StageID: modulegit.StageCredResolve},
 			{EventKind: modulegit.EventVerifyRun, StageID: modulegit.StageVerifyRun},
 			{EventKind: modulegit.EventPRWatch, StageID: modulegit.StagePRWatch},
+			{EventKind: modulegit.EventVerifySelect, StageID: modulegit.StageVerifySelect},
 		}
 		config.Handler = modulegit.NewHandler(moduleEgress(ctx, moduleBusSocket, egress.GitClientRef))
 	case "roundtable":
