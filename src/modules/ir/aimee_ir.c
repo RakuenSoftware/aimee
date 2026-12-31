@@ -3,7 +3,6 @@
 #include <aimee/ir/aimee_ir.h>
 
 #include "cJSON.h"
-#include "utf8_valid.h"
 
 #include <stdlib.h>
 #include <limits.h>
@@ -298,9 +297,43 @@ int aimee_ir_json_unique(const cJSON *json)
 {
    return json_compare_view((cJSON *)json, 0, 0) == 0;
 }
+static int ir_utf8_valid(const unsigned char *text, size_t length, int allow_nul)
+{
+   for (size_t i = 0; i < length; i++)
+   {
+      unsigned int cp = text[i];
+      if (!cp && !allow_nul)
+         return 0;
+      if (cp < 0x80)
+         continue;
+      unsigned int minimum;
+      size_t extra;
+      if (cp >= 0xc2 && cp <= 0xdf)
+         minimum = 0x80, extra = 1, cp &= 0x1f;
+      else if (cp >= 0xe0 && cp <= 0xef)
+         minimum = 0x800, extra = 2, cp &= 0x0f;
+      else if (cp >= 0xf0 && cp <= 0xf4)
+         minimum = 0x10000, extra = 3, cp &= 7;
+      else
+         return 0;
+      if (extra >= length - i)
+         return 0;
+      for (size_t j = 0; j < extra; j++)
+      {
+         unsigned int next = text[++i];
+         if ((next & 0xc0) != 0x80)
+            return 0;
+         cp = (cp << 6) | (next & 0x3f);
+      }
+      if (cp < minimum || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+         return 0;
+   }
+   return 1;
+}
+
 static int json_frame_text_valid(const unsigned char *text, size_t length)
 {
-   if (!aimee_utf8_valid_nonul(text, length))
+   if (!ir_utf8_valid(text, length, 0))
       return 0;
    int in_string = 0;
    for (size_t i = 0; i < length; i++)
@@ -344,7 +377,7 @@ static int refusal_text_valid(const char *text, size_t maximum)
    size_t length = strnlen(text, maximum + 1);
    if (length > maximum)
       return 0;
-   return aimee_utf8_valid((const unsigned char *)text, length);
+   return ir_utf8_valid((const unsigned char *)text, length, 1);
 }
 int aimee_refusal_details_valid(const aimee_refusal_details_t *details)
 {
