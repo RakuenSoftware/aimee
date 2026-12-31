@@ -7,14 +7,10 @@
 #include <aimee/tools/agent_tools.h>
 #include "log.h"
 #include "agent_tools_internal.h"
-#include "agent_source_authority.h"
 #include "agent_exec.h"
 #include "config.h"
-#include "notes.h"
-#include "kb_client.h"
 #include <aimee/core/connection/socket.h>
 #include <aimee/core/connection/tls_openssl.h>
-#include "modules/workspace/workspace_provider.h"
 #include "dstr.h"
 #include "cJSON.h"
 #include <ctype.h>
@@ -336,9 +332,8 @@ char *tool_git_diff(const char *repo_path, const char *ref)
       argv[ai++] = ref;
    argv[ai] = NULL;
 
-   const workspace_provider_t *ws = workspace_provider_active();
    char *output = NULL;
-   int rc = ws->exec(ws, argv, &output, agent_tool_output_cap());
+   int rc = agent_tools_ws_exec(argv, &output, agent_tool_output_cap());
    if (rc != 0 && (!output || !output[0]))
    {
       free(output);
@@ -361,9 +356,8 @@ char *tool_git_status(const char *repo_path)
       return safe_strdup("error: repo path is not a directory");
 
    const char *argv[] = {"git", "-C", actual_path, "status", "--porcelain", NULL};
-   const workspace_provider_t *ws = workspace_provider_active();
    char *output = NULL;
-   int rc = ws->exec(ws, argv, &output, agent_tool_output_cap());
+   int rc = agent_tools_ws_exec(argv, &output, agent_tool_output_cap());
    if (rc != 0 && (!output || !output[0]))
    {
       free(output);
@@ -502,159 +496,4 @@ char *tool_request_input(const char *question)
       return safe_strdup("error: request_input is only available during delegated execution");
 
    return reply;
-}
-
-char *tool_code_search(const char *query, const char *project, int max_results)
-{
-   if (!query || !query[0])
-      return safe_strdup("error: missing query");
-
-   if (max_results <= 0)
-      max_results = 50;
-   if (max_results > 200)
-      max_results = 200;
-
-   char *local = agent_source_code_search(query, project, max_results);
-   if (local)
-      return local;
-
-   /* Another project, or no checkout: the server's default-branch index. */
-   code_search_hit_t *hits = calloc((size_t)max_results, sizeof(code_search_hit_t));
-   if (!hits)
-      return safe_strdup("error: out of memory");
-   int count = kb_client_index_code_search(query, project, hits, max_results);
-   cJSON *arr = cJSON_CreateArray();
-   for (int i = 0; i < count; i++)
-   {
-      cJSON *h = cJSON_CreateObject();
-      cJSON_AddStringToObject(h, "project", hits[i].project);
-      cJSON_AddStringToObject(h, "file", hits[i].file_path);
-      cJSON_AddStringToObject(h, "snippet", hits[i].snippet);
-      cJSON_AddNumberToObject(h, "rank", hits[i].rank);
-      cJSON_AddStringToObject(h, "source", "default_branch");
-      cJSON_AddItemToArray(arr, h);
-   }
-   free(hits);
-
-   char *json = cJSON_PrintUnformatted(arr);
-   cJSON_Delete(arr);
-   return json ? json : safe_strdup("[]");
-}
-
-/* --- Investigation note tools (delegate-facing) ---
- * Shared knowledge lives behind the knowledge service; server-side delegates
- * reach it via the kb_client RPC bridge. */
-
-static char *render_notes_json_to_text(const char *json, const char *empty_msg, int include_content)
-{
-   if (!json)
-      return safe_strdup("error: knowledge service unavailable for notes");
-   cJSON *resp = cJSON_Parse(json);
-   if (!resp)
-      return safe_strdup("error: invalid response from knowledge service");
-   cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
-   if (!cJSON_IsString(status) || strcmp(status->valuestring, "ok") != 0)
-   {
-      cJSON *msg = cJSON_GetObjectItemCaseSensitive(resp, "message");
-      char err[256];
-      snprintf(err, sizeof(err), "error: %s",
-               cJSON_IsString(msg) ? msg->valuestring : "notes lookup failed");
-      cJSON_Delete(resp);
-      return safe_strdup(err);
-   }
-   cJSON *notes = cJSON_GetObjectItemCaseSensitive(resp, "notes");
-   int count = cJSON_IsArray(notes) ? cJSON_GetArraySize(notes) : 0;
-   if (count == 0)
-   {
-      char *out = safe_strdup(empty_msg);
-      cJSON_Delete(resp);
-      return out;
-   }
-   char buf[8192];
-   int pos = include_content ? snprintf(buf, sizeof(buf), "Found %d note(s):\n\n", count)
-                             : snprintf(buf, sizeof(buf), "Investigation notes (%d):\n\n", count);
-   cJSON *n = NULL;
-   cJSON_ArrayForEach(n, notes)
-   {
-      if (pos >= (int)sizeof(buf) - 1024)
-         break;
-      cJSON *t = cJSON_GetObjectItemCaseSensitive(n, "title");
-      cJSON *tg = cJSON_GetObjectItemCaseSensitive(n, "tags");
-      cJSON *u = cJSON_GetObjectItemCaseSensitive(n, "updated_at");
-      cJSON *c = cJSON_GetObjectItemCaseSensitive(n, "content");
-      const char *title = cJSON_IsString(t) ? t->valuestring : "";
-      const char *tags = cJSON_IsString(tg) ? tg->valuestring : "";
-      const char *updated = cJSON_IsString(u) ? u->valuestring : "";
-      if (include_content)
-      {
-         const char *content = cJSON_IsString(c) ? c->valuestring : "";
-         pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos,
-                         "### %s\nTags: %s | Updated: %s\n\n%s\n\n---\n\n", title, tags, updated,
-                         content);
-      }
-      else
-         pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos, "- %s [%s] (updated: %s)\n", title,
-                         tags, updated);
-   }
-   cJSON_Delete(resp);
-   return safe_strdup(buf);
-}
-
-char *tool_create_note(const char *title, const char *content, const char *tags)
-{
-   if (!title || !title[0])
-      return safe_strdup("error: missing 'title'");
-   if (!content || !content[0])
-      return safe_strdup("error: missing 'content'");
-
-   char *json = kb_client_note_create_json(title, content, tags, "delegate");
-   if (!json)
-      return safe_strdup("error: knowledge service unavailable for note create");
-   cJSON *resp = cJSON_Parse(json);
-   free(json);
-   if (!resp)
-      return safe_strdup("error: invalid response from knowledge service");
-   cJSON *status = cJSON_GetObjectItemCaseSensitive(resp, "status");
-   if (!cJSON_IsString(status) || strcmp(status->valuestring, "ok") != 0)
-   {
-      cJSON *msg = cJSON_GetObjectItemCaseSensitive(resp, "message");
-      char err[256];
-      snprintf(err, sizeof(err), "error: failed to create note: %s",
-               cJSON_IsString(msg) ? msg->valuestring : "unknown");
-      cJSON_Delete(resp);
-      return safe_strdup(err);
-   }
-   cJSON *note = cJSON_GetObjectItemCaseSensitive(resp, "note");
-   cJSON *nt = note ? cJSON_GetObjectItemCaseSensitive(note, "title") : NULL;
-   cJSON *slug = note ? cJSON_GetObjectItemCaseSensitive(note, "slug") : NULL;
-   cJSON *id = note ? cJSON_GetObjectItemCaseSensitive(note, "id") : NULL;
-   char buf[512];
-   snprintf(buf, sizeof(buf), "Note saved: %s (slug: %s, id: %lld)",
-            cJSON_IsString(nt) ? nt->valuestring : "",
-            cJSON_IsString(slug) ? slug->valuestring : "",
-            cJSON_IsNumber(id) ? (long long)id->valuedouble : 0LL);
-   cJSON_Delete(resp);
-   return safe_strdup(buf);
-}
-
-char *tool_list_notes(const char *tag, int limit)
-{
-   if (limit <= 0 || limit > 20)
-      limit = 20;
-   char *json = kb_client_note_list_json((tag && tag[0]) ? tag : NULL, limit);
-   char *out = render_notes_json_to_text(json, "No investigation notes found.", 0);
-   free(json);
-   return out;
-}
-
-char *tool_search_notes(const char *query)
-{
-   if (!query || !query[0])
-      return safe_strdup("error: missing 'query'");
-   char *json = kb_client_note_search_json(query, 10);
-   char none[256];
-   snprintf(none, sizeof(none), "No notes matching '%s'.", query);
-   char *out = render_notes_json_to_text(json, none, 1);
-   free(json);
-   return out;
 }

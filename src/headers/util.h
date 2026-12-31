@@ -65,6 +65,17 @@ static inline int util_b64_encode(const char *in, size_t in_len, char *out, size
    return (int)written;
 }
 
+/* Lowercase-copy `src` into `dst` (<= dst_len, always NUL-terminated). */
+static inline void util_lower_copy(const char *src, char *dst, size_t dst_len)
+{
+   if (!dst || dst_len == 0)
+      return;
+   size_t o = 0;
+   for (size_t i = 0; src && src[i] && o + 1 < dst_len; i++)
+      dst[o++] = (char)tolower((unsigned char)src[i]);
+   dst[o] = '\0';
+}
+
 /* Trim leading/trailing whitespace in place; returns the new start (NULL-safe). */
 static inline char *util_trim(char *s)
 {
@@ -189,8 +200,51 @@ int is_likely_path(const char *tok);
  * Tokens written to out array. Caller frees each token. */
 int tokenize_for_search(const char *text, char **out, int max_tokens);
 
+/* Conservative detector for low-information acknowledgement chatter. */
+int is_noise_utterance(const char *text);
+
 /* Split camelCase into parts. Returns part count. */
 int split_camel_case(const char *s, char **out, int max_parts);
+
+/* --- Option parsing --- */
+
+#define OPT_MAX_POSITIONAL 16
+#define OPT_MAX_FLAGS      32
+
+typedef struct
+{
+   const char *name;  /* e.g., "weight" for --weight=N */
+   const char *value; /* points into argv, NULL if not found */
+   int is_bool;       /* 1 if flag-only (no value), 0 if key=value */
+} opt_flag_t;
+
+typedef struct
+{
+   opt_flag_t flags[OPT_MAX_FLAGS];
+   int flag_count;
+   const char *positional[OPT_MAX_POSITIONAL];
+   int pos_count;
+} opt_parsed_t;
+
+/* Parse argc/argv into structured flags and positional args.
+ * Handles --flag=value, --flag value, --bool-flag, and positionals.
+ * bool_flags is a NULL-terminated list of flags that take no value. */
+void opt_parse(int argc, char **argv, const char **bool_flags, opt_parsed_t *out);
+
+/* Get a flag value by name. Returns NULL if not found. */
+const char *opt_get(const opt_parsed_t *opts, const char *name);
+
+/* Check if a boolean flag is set. */
+int opt_has(const opt_parsed_t *opts, const char *name);
+
+/* Get positional arg by index. Returns NULL if out of range. */
+const char *opt_pos(const opt_parsed_t *opts, int index);
+
+/* Get flag value as int. Returns default_val if not found. */
+int opt_get_int(const opt_parsed_t *opts, const char *name, int default_val);
+
+/* Get boolean flag: returns 1 if the flag was present, 0 otherwise. */
+int opt_get_flag(const opt_parsed_t *opts, const char *name);
 
 /* --- Command execution --- */
 
@@ -356,6 +410,10 @@ char *strip_llm_private_scaffold(const char *text);
  * number of lines removed. */
 int strip_ai_attribution(char *text);
 
+/* Sanitize a string to only contain safe characters (alphanumeric, dash, underscore, dot).
+ * Replaces all other characters with underscores in-place. */
+void sanitize_shell_token(char *s);
+
 /* Returns 1 if string contains only [A-Za-z0-9_-] and length 1-128. */
 int is_safe_id(const char *s);
 
@@ -379,6 +437,10 @@ size_t aimee_base64_decode(const char *in, unsigned char *out, size_t out_cap);
  * AIMEE_ALLOW_MAIN_CHECKOUT=1 or a .git/aimee-allow-main-edits marker up the tree. */
 int aimee_path_is_main_clone(const char *path);
 int aimee_main_clone_edits_allowed(const char *repo_cwd);
+/* Resolve the mutation target (file_path relative to cwd; falls back to cwd) and
+ * return aimee_path_is_main_clone for it — the guard keys on the file being
+ * edited, not just the session cwd. */
+int aimee_edit_target_in_main_clone(const char *file_path, const char *cwd);
 
 /* Return the largest prefix of `remaining` bytes that is at most `max_bytes`
  * and ends on a UTF-8 character boundary. The input must be valid UTF-8.
