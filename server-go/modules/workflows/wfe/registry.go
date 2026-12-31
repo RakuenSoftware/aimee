@@ -39,7 +39,15 @@ func (e *VersionConflictError) Error() string { return "workflow version conflic
 // Registry is the single definition authority shared by the GUI API, trigger
 // admission, and execution. It reads definitions on every operation, so an
 // atomic GUI save becomes live without a second cache or reload signal.
-type Registry struct{ dir string }
+type Registry struct {
+	dir          string
+	catalogMu    sync.RWMutex
+	catalogValid bool
+	catalogExist bool
+	catalogMod   int64
+	catalogSize  int64
+	catalogCache map[string]BlockDefinition
+}
 
 var registryWriteMu sync.Mutex
 

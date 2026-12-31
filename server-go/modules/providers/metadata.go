@@ -11,21 +11,36 @@ import (
 	"sync"
 )
 
+type windowRule struct {
+	prefix string
+	tokens int
+}
+
 type Metadata struct {
-	mu                       sync.RWMutex
-	home                     string
-	loaded                   bool
-	entries                  []object
-	byKey                    map[string]int
-	byModelLower             map[string]int
-	aliases, detect, windows [][]string
+	mu              sync.RWMutex
+	home            string
+	loaded          bool
+	entries         []object
+	byKey           map[string]int
+	byModelLower    map[string]int
+	aliases, detect [][]string
+	windows         []windowRule
 }
 
 func newMetadata(home string) *Metadata {
 	m := &Metadata{home: home}
 	var seed map[string][][]string
 	_ = json.Unmarshal([]byte(metadataSeed), &seed)
-	m.aliases, m.detect, m.windows = seed["aliases"], seed["detect"], seed["windows"]
+	m.aliases, m.detect = seed["aliases"], seed["detect"]
+	rawWindows := seed["windows"]
+	m.windows = make([]windowRule, 0, len(rawWindows))
+	for _, row := range rawWindows {
+		if len(row) < 2 {
+			continue
+		}
+		n, _ := strconv.Atoi(row[1])
+		m.windows = append(m.windows, windowRule{prefix: strings.ToLower(row[0]), tokens: n})
+	}
 	return m
 }
 func (m *Metadata) detectProvider(id string) string {
@@ -153,18 +168,13 @@ func (m *Metadata) load() error {
 	return nil
 }
 func (m *Metadata) contextWindow(id string) int {
-	if idx, ok := m.byModelLower[strings.ToLower(id)]; ok {
+	low := strings.ToLower(id)
+	if idx, ok := m.byModelLower[low]; ok {
 		return int(number(m.entries[idx], "context_window"))
 	}
-	for _, entry := range m.entries {
-		if strings.EqualFold(str(entry, "model"), id) && number(entry, "context_window") > 0 {
-			return int(number(entry, "context_window"))
-		}
-	}
-	for _, row := range m.windows {
-		if strings.HasPrefix(strings.ToLower(id), strings.ToLower(row[0])) {
-			n, _ := strconv.Atoi(row[1])
-			return n
+	for _, rule := range m.windows {
+		if strings.HasPrefix(low, rule.prefix) {
+			return rule.tokens
 		}
 	}
 	return 0

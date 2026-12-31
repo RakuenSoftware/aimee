@@ -24,6 +24,12 @@
 #define AIMEE_SKILLS_TRIGGER_SUBJECT_MAX    (1024u * 1024u)
 #define AIMEE_SKILLS_TRIGGER_RESPONSE_LEN   12u
 
+#define AIMEE_SKILLS_EVENT_LINT 7683u
+#define AIMEE_SKILLS_STAGE_LINT 3u
+
+typedef int (*skill_lint_provider_fn)(const char *req_json, char **resp_json_out);
+void skill_lint_register_provider(skill_lint_provider_fn fn);
+
 static inline void aimee_skills_put_u32(uint8_t *p, uint32_t v)
 {
    for (unsigned i = 0; i < 4; ++i)

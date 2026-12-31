@@ -85,6 +85,9 @@ char *append_write_slop_advisory(const char *result, const slop_finding_t *slop,
  * Returns `path` or `buf`. Defined in agent_tools.c. */
 const char *path_in_thread_cwd(const char *path, char *buf, size_t buf_len);
 
+/* Execute argv via the active workspace provider (defined in agent_tools.c). */
+int agent_tools_ws_exec(const char *const *argv, char **output, size_t max_bytes);
+
 /* Workflow/notes/background/diagnose dispatch handlers (agent_tools_workflow_handlers.c). */
 char *td_create_note(struct cJSON *args, const char *name, const char *dispatch_cwd,
                      const char *dispatch_sid, int timeout_ms);

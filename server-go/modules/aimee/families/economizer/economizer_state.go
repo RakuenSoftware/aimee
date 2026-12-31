@@ -27,13 +27,13 @@ package economizer
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"log"
 	"strings"
 	"time"
 
 	store "github.com/RakuenSoftware/aimee/server-go/modules/aimee"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -91,27 +91,22 @@ func decodeRequest(frame []byte) (request, bool) {
 	if len(frame) < 12 {
 		return request{}, false
 	}
-	op := binary.LittleEndian.Uint32(frame[0:4])
-	keyLen := binary.LittleEndian.Uint32(frame[4:8])
-	if uint64(len(frame)) < uint64(8)+uint64(keyLen)+4 {
+	rd := wire.NewReader(frame, 0)
+	op := rd.U32()
+	key := rd.Str(len(frame))
+	payload := rd.Str(len(frame))
+	if rd.Bad() || !rd.Done() {
 		return request{}, false
 	}
-	key := string(frame[8 : 8+keyLen])
-	rest := frame[8+keyLen:]
-	payloadLen := binary.LittleEndian.Uint32(rest[0:4])
-	if uint64(len(rest)-4) != uint64(payloadLen) {
-		return request{}, false
-	}
-	return request{op: op, key: key, payload: string(rest[4:])}, true
+	return request{op: op, key: key, payload: payload}, true
 }
 
 // reply builds the status/length/payload frame the client's decode expects.
 func reply(status uint32, payload string) []byte {
-	frame := make([]byte, 8+len(payload))
-	binary.LittleEndian.PutUint32(frame[0:4], status)
-	binary.LittleEndian.PutUint32(frame[4:8], uint32(len(payload)))
-	copy(frame[8:], payload)
-	return frame
+	w := wire.NewWriter(8 + len(payload))
+	w.U32(status)
+	w.Str(payload)
+	return w.Buf
 }
 
 // validKey mirrors the caller-side check. An embedded NUL is refused because a

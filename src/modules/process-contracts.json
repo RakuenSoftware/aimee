@@ -663,6 +663,13 @@
           "durability": "ledger",
           "durability_reason": "decision, access, or state-transition seam requiring one durable row per occurrence",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 3,
+          "name": "skill-lint",
+          "event_kind": 7683,
+          "durability": "capture",
+          "durability_reason": "pure deterministic skill name, frontmatter, budget, and injection-pattern linting without external side effects"
         }
       ]
     },

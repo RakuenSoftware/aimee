@@ -5,6 +5,7 @@
 #include "aimee.h"
 #include "lib/hex_codec.h"
 #include <aimee/skills/skill.h>
+#include <aimee/skills/module_api.h>
 #include "skill_internal.h"
 #include "skill_trigger_policy.h"
 #include "config.h"
@@ -182,23 +183,7 @@ fail:
 
 static int skill_hex_decode(const char *s, size_t n, unsigned char *out, size_t out_n)
 {
-   if (!s || n != out_n * 2)
-      return -1;
-   for (size_t i = 0; i < out_n; i++)
-   {
-      int hi = isdigit((unsigned char)s[i * 2])       ? s[i * 2] - '0'
-               : (s[i * 2] >= 'a' && s[i * 2] <= 'f') ? s[i * 2] - 'a' + 10
-               : (s[i * 2] >= 'A' && s[i * 2] <= 'F') ? s[i * 2] - 'A' + 10
-                                                      : -1;
-      int lo = isdigit((unsigned char)s[i * 2 + 1])           ? s[i * 2 + 1] - '0'
-               : (s[i * 2 + 1] >= 'a' && s[i * 2 + 1] <= 'f') ? s[i * 2 + 1] - 'a' + 10
-               : (s[i * 2 + 1] >= 'A' && s[i * 2 + 1] <= 'F') ? s[i * 2 + 1] - 'A' + 10
-                                                              : -1;
-      if (hi < 0 || lo < 0)
-         return -1;
-      out[i] = (unsigned char)((hi << 4) | lo);
-   }
-   return 0;
+   return aimee_hex_decode(s, n, out, out_n);
 }
 
 static char *skill_read_approval_file(const char *path, size_t max_size)
@@ -718,14 +703,56 @@ static int skill_lint_has_injection_pattern(const char *body)
       return 0;
    for (int i = 0; patterns[i]; i++)
    {
-      const char *pat = patterns[i];
-      size_t plen = strlen(pat);
-      for (const char *p = body; *p; p++)
-      {
-         if (strncasecmp(p, pat, plen) == 0)
-            return 1;
-      }
+      if (strcasestr(body, patterns[i]) != NULL)
+         return 1;
    }
+   return 0;
+}
+
+static skill_lint_provider_fn g_skill_lint_provider = NULL;
+
+void skill_lint_register_provider(skill_lint_provider_fn fn)
+{
+   g_skill_lint_provider = fn;
+}
+
+static int skill_lint_via_provider(const char *name, const char *content, char *report,
+                                   size_t report_len, int *issues_out)
+{
+   if (!g_skill_lint_provider || !issues_out)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return -1;
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "name", name ? name : "");
+   cJSON_AddStringToObject(req, "content", content ? content : "");
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+   char *resp_str = NULL;
+   int rc = g_skill_lint_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   const cJSON *j_issues = resp ? cJSON_GetObjectItemCaseSensitive(resp, "issues") : NULL;
+   const cJSON *j_report = resp ? cJSON_GetObjectItemCaseSensitive(resp, "report") : NULL;
+   if (!cJSON_IsNumber(j_issues))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   *issues_out = (int)j_issues->valuedouble;
+   if (report && report_len > 0)
+      snprintf(report, report_len, "%s",
+               cJSON_IsString(j_report) && j_report->valuestring ? j_report->valuestring : "");
+   cJSON_Delete(resp);
    return 0;
 }
 
@@ -733,6 +760,9 @@ int skill_lint_content(const char *name, const char *content, char *report, size
 {
    if (report && report_len > 0)
       report[0] = '\0';
+   int mod_issues = 0;
+   if (skill_lint_via_provider(name, content, report, report_len, &mod_issues) == 0)
+      return mod_issues;
    int issues = 0;
    const char *label = name ? name : "";
    if (!skill_name_is_valid(name))

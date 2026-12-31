@@ -284,8 +284,13 @@ func contains(list []string, want string) bool {
 // across processes sharing one AIMEE_HOME. Only this module writes the file now,
 // so the mutex is the whole story -- which is the point of moving ownership.
 type Store struct {
-	path string
-	mu   sync.Mutex
+	path        string
+	mu          sync.RWMutex
+	cacheValid  bool
+	cacheExists bool
+	cacheMod    int64
+	cacheSize   int64
+	cacheDoc    map[string][]string
 }
 
 // NewStore roots the sidecar at home.
@@ -296,13 +301,32 @@ func NewStore(home string) (*Store, error) {
 	return &Store{path: filepath.Join(home, storeName)}, nil
 }
 
-// read returns the whole document. A missing, oversized or unparseable store is
-// an empty one: this is best-effort, and a broken sidecar must never fail a
-// delegate turn.
-func (s *Store) read() map[string][]string {
+func cloneStoreDoc(doc map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(doc))
+	for k, v := range doc {
+		cp := make([]string, len(v))
+		copy(cp, v)
+		out[k] = cp
+	}
+	return out
+}
+
+// readLocked returns the cached document if the file's (modTime, size) matches,
+// otherwise parses from disk. Caller must hold s.mu.Lock().
+func (s *Store) readLocked() map[string][]string {
 	info, err := os.Stat(s.path)
 	if err != nil || info.Size() <= 0 || info.Size() > maxStoreBytes {
+		s.cacheValid = true
+		s.cacheExists = false
+		s.cacheMod = 0
+		s.cacheSize = 0
+		s.cacheDoc = map[string][]string{}
 		return map[string][]string{}
+	}
+	mod := info.ModTime().UnixNano()
+	size := info.Size()
+	if s.cacheValid && s.cacheExists && s.cacheMod == mod && s.cacheSize == size {
+		return cloneStoreDoc(s.cacheDoc)
 	}
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
@@ -312,6 +336,11 @@ func (s *Store) read() map[string][]string {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return map[string][]string{}
 	}
+	s.cacheValid = true
+	s.cacheExists = true
+	s.cacheMod = mod
+	s.cacheSize = size
+	s.cacheDoc = cloneStoreDoc(doc)
 	return doc
 }
 
@@ -320,12 +349,27 @@ func (s *Store) Load(gitRoot string, max int) []string {
 	if gitRoot == "" || max <= 0 {
 		return nil
 	}
-	s.mu.Lock()
-	doc := s.read()
-	s.mu.Unlock()
+	var names []string
+	info, err := os.Stat(s.path)
+	missing := err != nil || info.Size() <= 0 || info.Size() > maxStoreBytes
+	s.mu.RLock()
+	cacheHit := s.cacheValid && ((!missing && s.cacheExists && s.cacheMod == info.ModTime().UnixNano() && s.cacheSize == info.Size()) || (missing && !s.cacheExists))
+	if cacheHit {
+		if src := s.cacheDoc[gitRoot]; len(src) > 0 {
+			names = make([]string, len(src))
+			copy(names, src)
+		}
+		s.mu.RUnlock()
+	} else {
+		s.mu.RUnlock()
+		s.mu.Lock()
+		doc := s.readLocked()
+		names = doc[gitRoot]
+		s.mu.Unlock()
+	}
 
 	var out []string
-	for _, name := range doc[gitRoot] {
+	for _, name := range names {
 		if len(out) >= max {
 			break
 		}
@@ -349,7 +393,7 @@ func (s *Store) Record(gitRoot string, pkgs []string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	doc := s.read()
+	doc := s.readLocked()
 	existing := doc[gitRoot]
 	added := 0
 	for _, name := range pkgs {
@@ -376,6 +420,15 @@ func (s *Store) Record(gitRoot string, pkgs []string) (int, error) {
 	}
 	if err := fsx.WriteFileAtomic(s.path, encoded, 0, storeName+".tmp.*", false); err != nil {
 		return 0, err
+	}
+	if info, err := os.Stat(s.path); err == nil {
+		s.cacheValid = true
+		s.cacheExists = true
+		s.cacheMod = info.ModTime().UnixNano()
+		s.cacheSize = info.Size()
+		s.cacheDoc = cloneStoreDoc(doc)
+	} else {
+		s.cacheValid = false
 	}
 	return added, nil
 }

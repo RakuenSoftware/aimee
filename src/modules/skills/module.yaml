@@ -17,10 +17,12 @@
     "src/modules/skills/skill_eval.c"
   ],
   "go_sources": [
-    "server-go/modules/skills/skills.go"
+    "server-go/modules/skills/skills.go",
+    "server-go/modules/skills/lint.go"
   ],
   "go_tests": [
-    "server-go/modules/skills/skills_test.go"
+    "server-go/modules/skills/skills_test.go",
+    "server-go/modules/skills/lint_test.go"
   ],
   "private_headers": [
     "src/modules/skills/skill_internal.h",

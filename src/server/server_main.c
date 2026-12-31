@@ -67,6 +67,7 @@
 #include <aimee/tools/schema_api.h>
 #include <aimee/git/module_api.h>
 #include <aimee/workspace/module_api.h>
+#include <aimee/skills/module_api.h>
 #include <aimee/delegates/sweep_api.h>
 #include <aimee/audit/obs_bus.h>
 #include <aimee/audit/audit_replay.h> /* --audit-replay: inspect a governed-action capture file */
@@ -296,6 +297,13 @@ static int server_manifest_parse_via_workspace_module(const char *req_json, char
 {
    return server_bus_json_call(AIMEE_WORKSPACE_EVENT_MANIFEST_PARSE,
                                AIMEE_WORKSPACE_STAGE_MANIFEST_PARSE, req_json, 65536u,
+                               resp_json_out);
+}
+
+/* Delegate skill frontmatter/content linting to Go skills stage 3 (kind 7683). */
+static int server_skill_lint_via_skills_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_SKILLS_EVENT_LINT, AIMEE_SKILLS_STAGE_LINT, req_json, 65536u,
                                resp_json_out);
 }
 
@@ -670,6 +678,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    tool_args_register_canonicalize_provider(server_args_canonicalize_via_tools_module);
    aimee_git_verify_select_register_provider(server_verify_select_via_git_module);
    workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
+   skill_lint_register_provider(server_skill_lint_via_skills_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema

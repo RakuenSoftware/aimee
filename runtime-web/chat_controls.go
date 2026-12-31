@@ -38,43 +38,55 @@ func (s *server) handleChatClear(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"status":"ok"}`)
 }
 
-// handleChatCancel requests an exact turn stop. It never submits user text.
-func (s *server) handleChatCancel(w http.ResponseWriter, r *http.Request) {
+// forwardChatControlPost validates a same-origin authenticated JSON control
+// frame and proxies the untouched raw body to aimee-server under the verified
+// webuser identity.
+func (s *server) forwardChatControlPost(w http.ResponseWriter, r *http.Request, label, v1Path string, maxBody int64, validate func(body []byte) string) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if !sameOriginRequest(r) {
-		http.Error(w, "cross-origin cancellation refused", http.StatusForbidden)
+		http.Error(w, "cross-origin "+label+" refused", http.StatusForbidden)
 		return
 	}
 	if currentUser(r) == "" {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil || !canonical.ValidJSON(body) {
-		http.Error(w, "invalid cancellation frame", http.StatusBadRequest)
+		http.Error(w, "invalid "+label+" frame", http.StatusBadRequest)
 		return
 	}
-	var req struct {
-		SessionID string `json:"session_id"`
-		TurnID    string `json:"turn_id"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil || req.SessionID == "" || len(req.SessionID) > 128 || req.TurnID == "" || len(req.TurnID) > 128 {
-		http.Error(w, "exact session_id and turn_id required", http.StatusBadRequest)
+	if msg := validate(body); msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
-	status, data, err := s.v1RequestWebuser(r.Context(), currentUser(r), http.MethodPost, "/v1/chat/graceful_cancel", body)
+	status, data, err := s.v1RequestWebuser(r.Context(), currentUser(r), http.MethodPost, v1Path, body)
 	if err != nil {
-		http.Error(w, "cancellation service unavailable", http.StatusBadGateway)
+		http.Error(w, label+" service unavailable", http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	w.Write(data)
+}
+
+// handleChatCancel requests an exact turn stop. It never submits user text.
+func (s *server) handleChatCancel(w http.ResponseWriter, r *http.Request) {
+	s.forwardChatControlPost(w, r, "cancellation", "/v1/chat/graceful_cancel", 4096, func(body []byte) string {
+		var req struct {
+			SessionID string `json:"session_id"`
+			TurnID    string `json:"turn_id"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil || req.SessionID == "" || len(req.SessionID) > 128 || req.TurnID == "" || len(req.TurnID) > 128 {
+			return "exact session_id and turn_id required"
+		}
+		return ""
+	})
 }
 
 // handleChatInterrupt handles POST /api/chat/interrupt: stop the in-flight turn
@@ -146,43 +158,20 @@ func (s *server) handleChatRewind(w http.ResponseWriter, r *http.Request) {
 // A browser decision is forwarded with the verified webuser identity. Runtime
 // owns pending IDs and checks the session/turn owner again before enqueueing it.
 func (s *server) handleChatControlReply(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if !sameOriginRequest(r) {
-		http.Error(w, "cross-origin control reply refused", http.StatusForbidden)
-		return
-	}
-	if currentUser(r) == "" {
-		http.Error(w, "authentication required", http.StatusUnauthorized)
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
-	if err != nil || !canonical.ValidJSON(body) {
-		http.Error(w, "invalid control reply frame", http.StatusBadRequest)
-		return
-	}
-	var req struct {
-		SessionID string          `json:"session_id"`
-		RequestID string          `json:"request_id"`
-		Reply     json.RawMessage `json:"reply"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil || req.SessionID == "" || req.RequestID == "" || len(req.Reply) == 0 {
-		http.Error(w, "session_id, request_id and reply required", http.StatusBadRequest)
-		return
-	}
 	// Preserve the validated frame, including opaque answer numbers and Unicode.
 	// The canonical runtime owner validates its pending control schema; this
 	// transport must not collapse duplicate keys or discard trailing documents.
-	status, data, err := s.v1RequestWebuser(r.Context(), currentUser(r), http.MethodPost, "/v1/chat/control-reply", body)
-	if err != nil {
-		http.Error(w, "control reply service unavailable", http.StatusBadGateway)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	w.Write(data)
+	s.forwardChatControlPost(w, r, "control reply", "/v1/chat/control-reply", 128<<10, func(body []byte) string {
+		var req struct {
+			SessionID string          `json:"session_id"`
+			RequestID string          `json:"request_id"`
+			Reply     json.RawMessage `json:"reply"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil || req.SessionID == "" || req.RequestID == "" || len(req.Reply) == 0 {
+			return "session_id, request_id and reply required"
+		}
+		return ""
+	})
 }

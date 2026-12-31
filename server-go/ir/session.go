@@ -51,10 +51,6 @@ type RefusalDetails struct {
 	Explanation *string `json:"explanation"`
 }
 
-func validRefusalDetails(raw json.RawMessage) bool {
-	return ValidJSON(raw) && validRefusalDetailsValidated(raw)
-}
-
 func validRefusalDetailsStruct(details *RefusalDetails) bool {
 	if details == nil {
 		return false
