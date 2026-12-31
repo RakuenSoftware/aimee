@@ -3,7 +3,7 @@
 #endif
 #include "vault_operator_rewrap_runtime.h"
 #include "lib/hex_codec.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include "mono_time.h"
 
 #include <aimee/postgres/client.h>

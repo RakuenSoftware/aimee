@@ -1,5 +1,5 @@
 #include "host_original_text.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>

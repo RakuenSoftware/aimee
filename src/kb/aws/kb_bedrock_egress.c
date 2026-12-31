@@ -2,7 +2,7 @@
 #include "../http/kb_http_client.h"
 
 #include "cJSON.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include "modules/providers/aws/bedrock_policy.h"
 
 #include <limits.h>

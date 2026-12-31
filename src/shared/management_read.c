@@ -1,6 +1,6 @@
 #include "management_read.h"
 #include "lib/hex_codec.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include "cJSON.h"
 
 #include <openssl/sha.h>

@@ -2,7 +2,7 @@
 
 #include "kb_store_bounded_text.h"
 #include "kb_store_internal.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include "db_postgres.h"
 
 #include <openssl/crypto.h>

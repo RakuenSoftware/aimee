@@ -3,7 +3,7 @@
 #include <aimee/ir/aimee_ir.h>
 
 #include "cJSON.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 
 #include <stdlib.h>
 #include <limits.h>

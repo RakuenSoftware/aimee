@@ -32,7 +32,7 @@
 #include "webchat_live.h"
 
 #include "db1_module_api.h"
-#include "lib/utf8_valid.h"
+#include "utf8_valid.h"
 #include "result_helpers.h"
 #include "transport.h"
 
