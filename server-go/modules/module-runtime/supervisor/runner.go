@@ -51,6 +51,69 @@ func delay(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
+func baselineReceiptPresent(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+			return true
+		}
+	}
+	return false
+}
+
+func processingBaselineDirFor(executable string) string {
+	// Native memory bundles place processing-operator under .../libexec/ or .../bin/
+	// alongside .../run/processing-baselines/.
+	clean := filepath.Clean(executable)
+	parent := filepath.Dir(clean)
+	grandparent := filepath.Dir(parent)
+	if grandparent != "" && grandparent != "." && grandparent != "/" {
+		cand := filepath.Join(grandparent, "run", "processing-baselines")
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			return cand
+		}
+	}
+	if info, err := os.Stat("/opt/aims-memory/server/run/processing-baselines"); err == nil && info.IsDir() {
+		return "/opt/aims-memory/server/run/processing-baselines"
+	}
+	return ""
+}
+
+// waitForModuleDependencies staggers startup of background memory schema and
+// processing operators behind aims-db so cold starts (especially large native
+// stores) do not emit a burst of transient CAPABILITY_ABSENT retries.
+func waitForModuleDependencies(ctx context.Context, mod Module, hasAimsDB bool) bool {
+	if !hasAimsDB {
+		return true
+	}
+	if strings.HasPrefix(mod.ID, "schema-") {
+		return delay(ctx, 750*time.Millisecond)
+	}
+	if mod.ID == "processing-operator" {
+		if !delay(ctx, 2*time.Second) {
+			return false
+		}
+		baselineDir := processingBaselineDirFor(mod.Executable)
+		if baselineDir == "" {
+			return true
+		}
+		deadline := time.Now().Add(13 * time.Second)
+		for ctx.Err() == nil && time.Now().Before(deadline) {
+			if baselineReceiptPresent(baselineDir) {
+				return true
+			}
+			if !delay(ctx, 250*time.Millisecond) {
+				return false
+			}
+		}
+		return ctx.Err() == nil
+	}
+	return true
+}
+
 func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 	if !filepath.IsAbs(cfg.Socket) {
 		return errors.New("module bus socket must be absolute")
@@ -66,6 +129,14 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 	label := cfg.Label
 	if label == "" {
 		label = "supervisor"
+	}
+
+	hasAimsDB := false
+	for _, m := range modules {
+		if m.ID == "aims-db" {
+			hasAimsDB = true
+			break
+		}
 	}
 
 	var workers sync.WaitGroup
@@ -92,10 +163,7 @@ func runModules(ctx context.Context, cfg runnerConfig, modules []Module) error {
 				if ctx.Err() != nil {
 					return
 				}
-				// Give foundational storage/memory modules a short head start before
-				// background operators attach so they do not flood startup logs with
-				// transient CAPABILITY_ABSENT probes.
-				if mod.ID == "processing-operator" && !delay(ctx, 2*time.Second) {
+				if !waitForModuleDependencies(ctx, mod, hasAimsDB) {
 					return
 				}
 				log.Printf("%s starting %s", label, mod.ID)

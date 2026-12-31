@@ -2,6 +2,7 @@
 #include "../http/kb_http_client.h"
 
 #include "cJSON.h"
+#include "lib/utf8_valid.h"
 #include "modules/providers/aws/bedrock_policy.h"
 
 #include <limits.h>
@@ -98,42 +99,7 @@ static int node_budget_add(size_t *nodes, size_t add)
 
 static int utf8_valid(const unsigned char *p, size_t n)
 {
-   size_t i = 0;
-   while (i < n)
-   {
-      unsigned char lead = p[i++];
-      if (lead < 0x80)
-         continue;
-      size_t need;
-      unsigned char second_min = 0x80, second_max = 0xbf;
-      if (lead >= 0xc2 && lead <= 0xdf)
-         need = 1;
-      else if (lead >= 0xe0 && lead <= 0xef)
-      {
-         need = 2;
-         if (lead == 0xe0)
-            second_min = 0xa0;
-         else if (lead == 0xed)
-            second_max = 0x9f;
-      }
-      else if (lead >= 0xf0 && lead <= 0xf4)
-      {
-         need = 3;
-         if (lead == 0xf0)
-            second_min = 0x90;
-         else if (lead == 0xf4)
-            second_max = 0x8f;
-      }
-      else
-         return 0;
-      if (need > n - i || p[i] < second_min || p[i] > second_max)
-         return 0;
-      for (size_t j = 1; j < need; j++)
-         if (p[i + j] < 0x80 || p[i + j] > 0xbf)
-            return 0;
-      i += need;
-   }
-   return 1;
+   return aimee_utf8_valid(p, n);
 }
 
 static int bedrock_identifier(const char *s)

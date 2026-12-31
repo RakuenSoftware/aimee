@@ -3,8 +3,8 @@ package skills
 
 import (
 	"bytes"
-	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -29,21 +29,19 @@ const (
 )
 
 func handleContext(request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion {
+	if len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	count := int32(binary.LittleEndian.Uint32(request[8:12]))
-	interval := int32(binary.LittleEndian.Uint32(request[12:16]))
-	var fire uint32
-	if interval > 0 && count > 0 && count%interval == 0 {
-		fire = 1
+	r := wire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], fire)
-	return response, ring.ModuleStatusOK
+	count := r.I32()
+	interval := r.I32()
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.BoolU32(interval > 0 && count > 0 && count%interval == 0)
+	return w.Buf, ring.ModuleStatusOK
 }
 
 func triggerTokenByte(value byte) bool {
@@ -162,32 +160,28 @@ func triggerMatches(content, toolName, subject string) bool {
 }
 
 func handleTrigger(request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < triggerHeaderLen || binary.LittleEndian.Uint32(request[0:4]) != triggerRequestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion {
+	if len(request) < triggerHeaderLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	contentLen := uint64(binary.LittleEndian.Uint32(request[8:12]))
-	toolLen := uint64(binary.LittleEndian.Uint32(request[12:16]))
-	subjectLen := uint64(binary.LittleEndian.Uint32(request[16:20]))
-	total := uint64(triggerHeaderLen) + contentLen + toolLen + subjectLen
-	if contentLen > triggerContentMax || toolLen == 0 || toolLen > triggerToolMax ||
-		subjectLen > triggerSubjectMax || total != uint64(len(request)) {
+	r := wire.NewReader(request, 0)
+	if r.U32() != triggerRequestMagic || r.U32() != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	contentEnd := uint64(triggerHeaderLen) + contentLen
-	toolEnd := contentEnd + toolLen
-	if bytes.IndexByte(request[triggerHeaderLen:total], 0) >= 0 {
+	contentLen := r.Count(triggerContentMax)
+	toolLen := r.Count(triggerToolMax)
+	subjectLen := r.Count(triggerSubjectMax)
+	if r.Bad() || toolLen == 0 || r.Remaining() != contentLen+toolLen+subjectLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	match := triggerMatches(string(request[triggerHeaderLen:contentEnd]),
-		string(request[contentEnd:toolEnd]), string(request[toolEnd:total]))
-	response := make([]byte, triggerResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], triggerResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	if match {
-		binary.LittleEndian.PutUint32(response[8:12], 1)
+	if !wire.NonzeroText(request[triggerHeaderLen:]) {
+		return nil, ring.ModuleStatusInvalidRequest
 	}
-	return response, ring.ModuleStatusOK
+	match := triggerMatches(r.FixedStr(contentLen), r.FixedStr(toolLen), r.FixedStr(subjectLen))
+	w := wire.NewWriter(triggerResponseLen)
+	w.U32(triggerResponseMagic)
+	w.U32(wireVersion)
+	w.BoolU32(match)
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // Handle serves the bounded review-nudge and trigger-match decisions.

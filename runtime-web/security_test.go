@@ -236,6 +236,25 @@ func TestEmbeddedUpstreamV1TransportSelection(t *testing.T) {
 	if !up || base != "https://192.168.1.100:8743" || tr.TLSHome != profDir || tr.Bearer != "tok-abc" {
 		t.Fatalf("unexpected upstream transport: up=%v base=%q tr=%+v", up, base, tr)
 	}
+	if tr2, _, _ := s.v1EndpointTransport(); tr2 != tr {
+		t.Fatal("expected v1EndpointTransport to reuse cached transport for identical upstream config")
+	}
+
+	// Upstream-only embedded server without socketPath should still authorize OpenAI requests.
+	s.cfg.socketPath = ""
+	s.trustedProxy = &trustedProxyAuth{
+		secret:       []byte(strings.Repeat("k", 40)),
+		userHeader:   defaultTrustedProxyUserHeader,
+		secretHeader: trustedProxySecretHeader,
+	}
+	upReq := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	upReq.RemoteAddr = "127.0.0.1:42312"
+	upReq.Header.Set(trustedProxySecretHeader, strings.Repeat("k", 40))
+	upReq.Header.Set(defaultTrustedProxyUserHeader, "admin")
+	if !s.openAIBearerOK(upReq) {
+		t.Fatal("expected openAIBearerOK == true for embedded upstream-proxied request without local socketPath")
+	}
+	s.cfg.socketPath = filepath.Join(t.TempDir(), "aimee-server.sock")
 
 	// Without enrolled profile dir, must fall back to local UDS.
 	s.cfg.upstreamProfileDir = ""

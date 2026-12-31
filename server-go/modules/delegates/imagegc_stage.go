@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -28,28 +26,27 @@ const (
 
 // handleImageGC returns one verdict per image, in the order they were sent.
 func handleImageGC(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < imageGCReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != imageGCRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < imageGCReqHeaderLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	count := int(binary.LittleEndian.Uint32(request[8:12]))
-	if count > imageGCMaxImages {
+	c := wire.NewReader(request, 0)
+	if c.U32() != imageGCRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	keepMin := int(int32(binary.LittleEndian.Uint32(request[12:16])))
-	now := int64(binary.LittleEndian.Uint64(request[16:24]))
-	maxAge := int64(binary.LittleEndian.Uint64(request[24:32]))
+	c.Skip(4)
+	count := c.Count(imageGCMaxImages)
+	keepMin := int(c.I32())
+	now := int64(c.U64())
+	maxAge := int64(c.U64())
+	if c.Bad() {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
 
-	c := wire.NewReader(request, imageGCReqHeaderLen)
 	images := make([]SandboxImage, 0, count)
 	for i := 0; i < count; i++ {
 		inUse := c.U32() == 1
-		tagLen := int(c.U32())
-		createdLen := int(c.U32())
-		if tagLen > imageGCStringMax || createdLen > imageGCStringMax {
-			return nil, ring.ModuleStatusInvalidRequest
-		}
+		tagLen := c.Count(imageGCStringMax)
+		createdLen := c.Count(imageGCStringMax)
 		images = append(images, SandboxImage{
 			Tag:       c.FixedStr(tagLen),
 			CreatedAt: c.FixedStr(createdLen),
@@ -69,17 +66,12 @@ func handleImageGC(invocation ring.ModuleInvocation, request []byte) ([]byte, ri
 	for _, v := range verdicts {
 		total += 8 + len(v.Reason)
 	}
-	response := make([]byte, 8, total)
-	binary.LittleEndian.PutUint32(response[0:4], imageGCResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(len(verdicts)))
+	w := wire.NewWriter(total)
+	w.U32(imageGCResponseMagic)
+	w.U32(uint32(len(verdicts)))
 	for _, v := range verdicts {
-		var hdr [8]byte
-		if v.Remove {
-			binary.LittleEndian.PutUint32(hdr[0:4], 1)
-		}
-		binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(v.Reason)))
-		response = append(response, hdr[:]...)
-		response = append(response, v.Reason...)
+		w.BoolU32(v.Remove)
+		w.Str(v.Reason)
 	}
-	return response, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }

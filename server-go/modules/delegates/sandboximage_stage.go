@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -41,17 +39,19 @@ const (
 // delegate missing a tool with nothing to say why -- and quietly accepting the
 // name is how the injection lands.
 func handleImageSpec(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < imageSpecReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != imageSpecRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < imageSpecReqHeaderLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	count := int(binary.LittleEndian.Uint32(request[8:12]))
-	if count > imageSpecMaxPackages {
+	c := wire.NewReader(request, 0)
+	if c.U32() != imageSpecRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-
-	c := wire.NewReader(request, imageSpecReqHeaderLen)
+	c.Skip(4)
+	count := c.Count(imageSpecMaxPackages)
+	c.Skip(4)
+	if c.Bad() {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
 
 	base := c.Str(imageSpecBaseMax)
 	packages := make([]string, 0, count)
@@ -85,11 +85,11 @@ func handleImageSpec(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 	}
 	tag := SandboxContentTag(dockerfile)
 
-	response := make([]byte, 12, 12+len(tag)+len(dockerfile))
-	binary.LittleEndian.PutUint32(response[0:4], imageSpecResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(len(tag)))
-	binary.LittleEndian.PutUint32(response[8:12], uint32(len(dockerfile)))
-	response = append(response, tag...)
-	response = append(response, dockerfile...)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(12 + len(tag) + len(dockerfile))
+	w.U32(imageSpecResponseMagic)
+	w.U32(uint32(len(tag)))
+	w.U32(uint32(len(dockerfile)))
+	w.Buf = append(w.Buf, tag...)
+	w.Buf = append(w.Buf, dockerfile...)
+	return w.Buf, ring.ModuleStatusOK
 }

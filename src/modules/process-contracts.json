@@ -513,6 +513,13 @@
           "event_kind": 6917,
           "durability": "capture",
           "durability_reason": "pure provider tool-schema normalization; tool calls are audited at dispatch"
+        },
+        {
+          "id": 6,
+          "name": "tool-args-canonicalize",
+          "event_kind": 6918,
+          "durability": "capture",
+          "durability_reason": "pure tool-argument alias resolution and schema coercion; tool calls are audited at dispatch"
         }
       ]
     },

@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -31,18 +29,18 @@ const (
 //
 // The report arrives as content: the module never runs a container runtime.
 func handleIsolation(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < isolationReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != isolationRequestMagic ||
-		request[4] != wireVersion || request[5] > 3 {
+	if len(request) < isolationReqHeaderLen || request[4] != wireVersion || request[5] > 3 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	probeFailed := request[5]&isolationFlagProbeFailed != 0
 
-	reportLen := int(binary.LittleEndian.Uint32(request[8:12]))
-	if reportLen > isolationReportMax {
+	c := wire.NewReader(request, 0)
+	if c.U32() != isolationRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	c := wire.NewReader(request, isolationReqHeaderLen)
+	c.Skip(4)
+	reportLen := c.Count(isolationReportMax)
+	c.Skip(4)
 	report := c.FixedStr(reportLen)
 	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
@@ -56,11 +54,11 @@ func handleIsolation(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 	// The reason travels with the verdict. A caller that logged its own wording
 	// would describe a judgement it did not make, and the wording is the part an
 	// operator acts on.
-	response := make([]byte, 16, 16+len(verdict.Reason))
-	binary.LittleEndian.PutUint32(response[0:4], isolationResponseMagic)
-	putBool(response[4:8], verdict.Refuse)
-	putBool(response[8:12], false)
-	putBool(response[12:16], verdict.Refuse)
-	response = append(response, verdict.Reason...)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(16 + len(verdict.Reason))
+	w.U32(isolationResponseMagic)
+	w.BoolU32(verdict.Refuse)
+	w.BoolU32(false)
+	w.BoolU32(verdict.Refuse)
+	w.Buf = append(w.Buf, verdict.Reason...)
+	return w.Buf, ring.ModuleStatusOK
 }

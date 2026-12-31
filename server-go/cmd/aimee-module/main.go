@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -69,7 +71,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = routing.Handle
 	case "tools":
 		config.PrincipalRef = 11
-		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}, {EventKind: moduletools.EventSchemaSanitize, StageID: moduletools.StageSchemaSanitize}}
+		config.Stages = []ring.ModuleStage{{EventKind: moduletools.EventKind, StageID: moduletools.StageDispatch}, {EventKind: moduletools.EventActionResource, StageID: moduletools.StageActionResource}, {EventKind: moduletools.EventLSPBridge, StageID: moduletools.StageLSPBridge}, {EventKind: moduletools.EventOSVCheck, StageID: moduletools.StageOSVCheck}, {EventKind: moduletools.EventSchemaSanitize, StageID: moduletools.StageSchemaSanitize}, {EventKind: moduletools.EventArgsCanonicalize, StageID: moduletools.StageArgsCanonicalize}}
 		config.Handler = moduletools.Handle
 	case "workspace":
 		config.PrincipalRef = 12
@@ -428,31 +430,103 @@ func run(ctx context.Context, args []string) error {
 	return ring.RunModuleProcess(ctx, config)
 }
 
+func parseModuleGOGC(raw string) (int, bool) {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.EqualFold(v, "inherit") {
+		return 0, false
+	}
+	if strings.EqualFold(v, "off") {
+		return -1, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func parseModuleMemLimit(raw string) (int64, bool) {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.EqualFold(v, "inherit") {
+		return 0, false
+	}
+	if strings.EqualFold(v, "off") {
+		return math.MaxInt64, true
+	}
+	mult := int64(1)
+	lower := strings.ToLower(v)
+	switch {
+	case strings.HasSuffix(lower, "gib"):
+		mult = 1 << 30
+		v = strings.TrimSpace(v[:len(v)-3])
+	case strings.HasSuffix(lower, "mib"):
+		mult = 1 << 20
+		v = strings.TrimSpace(v[:len(v)-3])
+	case strings.HasSuffix(lower, "kib"):
+		mult = 1 << 10
+		v = strings.TrimSpace(v[:len(v)-3])
+	case strings.HasSuffix(lower, "b"):
+		v = strings.TrimSpace(v[:len(v)-1])
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 || n > math.MaxInt64/mult {
+		return 0, false
+	}
+	return n * mult, true
+}
+
+func resolveModuleGCTuning(modName, profile, modGOGC, hostGOGC, modMem, hostMem string) (maxProcs int, gogc int, setGOGC bool, memLimit int64, setMemLimit bool) {
+	maxProcs = 2
+	defaultMem := int64(32 << 20)
+	switch modName {
+	case "postgres", "aimee", "store", "db1":
+		maxProcs = 8
+		defaultMem = 128 << 20
+	case "providers", "delegates", "egress", "workflows", "server", "kb":
+		maxProcs = 4
+		defaultMem = 64 << 20
+	}
+	embeddedProfile := strings.EqualFold(strings.TrimSpace(profile), "embedded")
+
+	modGOGC = strings.TrimSpace(modGOGC)
+	if n, ok := parseModuleGOGC(modGOGC); ok {
+		gogc, setGOGC = n, true
+	} else if modGOGC == "" && (embeddedProfile || strings.TrimSpace(hostGOGC) == "") {
+		gogc, setGOGC = 50, true
+	}
+
+	modMem = strings.TrimSpace(modMem)
+	if lim, ok := parseModuleMemLimit(modMem); ok {
+		memLimit, setMemLimit = lim, true
+	} else if modMem == "" && (embeddedProfile || strings.TrimSpace(hostMem) == "") {
+		memLimit, setMemLimit = defaultMem, true
+	}
+	return maxProcs, gogc, setGOGC, memLimit, setMemLimit
+}
+
 func main() {
 	// Tune scheduler width, GC aggressiveness, and soft memory ceiling per
 	// module tier unless operator env overrides them. With ~18–24 isolated Go
 	// module processes sharing a host, default GOGC=100 and unbounded heaps
 	// waste hundreds of MiB across lightweight pure-IPC modules.
 	modName := strings.TrimPrefix(filepath.Base(os.Args[0]), "aimee-module-")
-	maxProcs := 2
-	memLimit := int64(32 << 20)
-	switch modName {
-	case "postgres", "aimee", "store", "db1":
-		maxProcs = 8
-		memLimit = 128 << 20
-	case "providers", "delegates", "egress", "workflows", "server", "kb":
-		maxProcs = 4
-		memLimit = 64 << 20
-	}
+	maxProcs, gogc, setGOGC, memLimit, setMemLimit := resolveModuleGCTuning(
+		modName,
+		os.Getenv("AIMEE_DEPLOYMENT_PROFILE"),
+		os.Getenv("AIMEE_MODULE_GOGC"),
+		os.Getenv("GOGC"),
+		os.Getenv("AIMEE_MODULE_GOMEMLIMIT"),
+		os.Getenv("GOMEMLIMIT"),
+	)
 	if os.Getenv("GOMAXPROCS") == "" {
 		if n := runtime.NumCPU(); n > maxProcs {
 			runtime.GOMAXPROCS(maxProcs)
 		}
 	}
-	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(50)
+	if setGOGC {
+		debug.SetGCPercent(gogc)
 	}
-	if os.Getenv("GOMEMLIMIT") == "" {
+	if setMemLimit {
 		debug.SetMemoryLimit(memLimit)
 	}
 	if handled, code := providers.ModelServicesBootstrap(os.Args); handled {

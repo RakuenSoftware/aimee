@@ -2,10 +2,8 @@
 package controlweb
 
 import (
-	"encoding/binary"
-	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/control-web/policy"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -29,24 +27,25 @@ const (
 )
 
 func decodeRequest(request []byte) (uint32, string, string, bool) {
-	if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[20:24]) != 0 ||
-		binary.LittleEndian.Uint32(request[24:28]) != 0 ||
-		binary.LittleEndian.Uint32(request[28:32]) != 0 {
+	if len(request) != requestLen {
 		return 0, "", "", false
 	}
-	target := binary.LittleEndian.Uint32(request[8:12])
-	if target != TargetConsoleAdmin && target != TargetFleet {
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
 		return 0, "", "", false
 	}
-	method, valid := modulewire.DecodeFixedText(request[requestMethodOff:requestPathOff],
-		binary.LittleEndian.Uint32(request[12:16]), methodMax)
+	target := r.U32()
+	methodLen := r.U32()
+	pathLen := r.U32()
+	if r.U32() != 0 || r.U32() != 0 || r.U32() != 0 ||
+		(target != TargetConsoleAdmin && target != TargetFleet) {
+		return 0, "", "", false
+	}
+	method, valid := modulewire.DecodeFixedText(request[requestMethodOff:requestPathOff], methodLen, methodMax)
 	if !valid {
 		return 0, "", "", false
 	}
-	path, valid := modulewire.DecodeFixedText(request[requestPathOff:],
-		binary.LittleEndian.Uint32(request[16:20]), pathMax)
+	path, valid := modulewire.DecodeFixedText(request[requestPathOff:], pathLen, pathMax)
 	if !valid {
 		return 0, "", "", false
 	}
@@ -67,11 +66,10 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if target == TargetFleet {
 		allowed = policy.FleetAllows(method, path)
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	if allowed {
-		binary.LittleEndian.PutUint32(response[8:12], 1)
-	}
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.BoolU32(allowed)
+	w.U32(0)
+	return w.Buf, ring.ModuleStatusOK
 }

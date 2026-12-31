@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -21,20 +19,23 @@ const (
 )
 
 func handlePatchCoord(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < patchReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != patchRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < patchReqHeaderLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	taskCount := int(binary.LittleEndian.Uint32(request[8:12]))
-	if taskCount > patchMaxTasks {
+	c := wire.NewReader(request, 0)
+	if c.U32() != patchRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	c.Skip(4)
+	taskCount := c.Count(patchMaxTasks)
+	c.Skip(4)
+	if c.Bad() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	c := wire.NewReader(request, patchReqHeaderLen)
 	tasks := make([]PatchTask, 0, taskCount)
 	for i := 0; i < taskCount; i++ {
-		id, stepID := int(int32(c.U32())), int(int32(c.U32()))
+		id, stepID := int(c.I32()), int(c.I32())
 		statusLen := int(c.U16())
 		errorLen := int(c.U16())
 		filesLen, resultLen := int(c.U32()), int(c.U32())
@@ -60,9 +61,9 @@ func handlePatchCoord(invocation ring.ModuleInvocation, request []byte) ([]byte,
 
 	report := BuildPatchReport(tasks)
 
-	response := make([]byte, patchRespHeaderLen, patchRespHeaderLen+len(report.Tasks)*patchTaskRecordLen)
-	binary.LittleEndian.PutUint32(response[0:4], patchResponseMagic)
-	fields := []int{
+	w := wire.NewWriter(patchRespHeaderLen + len(report.Tasks)*patchTaskRecordLen)
+	w.U32(patchResponseMagic)
+	for _, v := range [...]int{
 		len(report.Tasks), report.ImplementationPackets,
 		report.Planned, report.Running, report.Returned, report.Verified,
 		report.Reviewable, report.Accepted, report.Failed, report.NeedsSupervisor,
@@ -70,37 +71,26 @@ func handlePatchCoord(invocation ring.ModuleInvocation, request []byte) ([]byte,
 		report.StaleWorktrees, report.FocusedTestsPassed,
 		report.ReviewerPackets, report.ReviewerBlockingFindings,
 		report.ReviewerOwnerPacketRoutes,
+	} {
+		w.I32(int32(v))
 	}
-	for i, v := range fields {
-		binary.LittleEndian.PutUint32(response[4+i*4:8+i*4], uint32(int32(v)))
-	}
-	at := 4 + len(fields)*4
-	putFixed(response[at:at+patchStateLen], report.ReviewerStatus)
-	putFixed(response[at+patchStateLen:], report.RecommendedNextCommand)
+	w.FixedStr(report.ReviewerStatus, patchStateLen)
+	w.FixedStr(report.RecommendedNextCommand, patchNextCmdLen)
 
 	for _, tr := range report.Tasks {
-		rec := make([]byte, patchTaskRecordLen)
-		nums := []int{
-			tr.TaskID, tr.StepID, boolInt(tr.HandoffValid), tr.ChangedFilesCount,
-			tr.PassedTests, tr.OutsideOwnershipCount, tr.OverlapTaskID,
-			boolInt(tr.StaleBase), tr.SupervisorActions,
-		}
-		for i, v := range nums {
-			binary.LittleEndian.PutUint32(rec[i*4:i*4+4], uint32(int32(v)))
-		}
-		off := len(nums) * 4
-		putFixed(rec[off:off+patchStateLen], tr.TaskStatus)
-		putFixed(rec[off+patchStateLen:off+2*patchStateLen], tr.PatchState)
-		putFixed(rec[off+2*patchStateLen:off+3*patchStateLen], tr.HandoffStatus)
-		putFixed(rec[off+3*patchStateLen:], tr.Note)
-		response = append(response, rec...)
+		w.I32(int32(tr.TaskID))
+		w.I32(int32(tr.StepID))
+		w.BoolU32(tr.HandoffValid)
+		w.I32(int32(tr.ChangedFilesCount))
+		w.I32(int32(tr.PassedTests))
+		w.I32(int32(tr.OutsideOwnershipCount))
+		w.I32(int32(tr.OverlapTaskID))
+		w.BoolU32(tr.StaleBase)
+		w.I32(int32(tr.SupervisorActions))
+		w.FixedStr(tr.TaskStatus, patchStateLen)
+		w.FixedStr(tr.PatchState, patchStateLen)
+		w.FixedStr(tr.HandoffStatus, patchStateLen)
+		w.FixedStr(tr.Note, patchNoteLen)
 	}
-	return response, ring.ModuleStatusOK
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
+	return w.Buf, ring.ModuleStatusOK
 }

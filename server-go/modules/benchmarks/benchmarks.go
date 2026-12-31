@@ -2,12 +2,11 @@
 package benchmarks
 
 import (
-	"encoding/binary"
-	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"math"
 	"sort"
 
 	"github.com/RakuenSoftware/aimee/server-go/internal/retrievalmetrics"
+	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -34,20 +33,18 @@ const (
 )
 
 func handleScore(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[8:12]) == 0 ||
-		binary.LittleEndian.Uint32(request[8:12]) > maxResults ||
-		binary.LittleEndian.Uint32(request[12:16]) > maxResults ||
-		binary.LittleEndian.Uint32(request[16:20]) > maxResults ||
-		binary.LittleEndian.Uint32(request[20:24]) != 0 {
+	if len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	k := int(binary.LittleEndian.Uint32(request[8:12]))
-	retrievedCount := int(binary.LittleEndian.Uint32(request[12:16]))
-	relevantCount := int(binary.LittleEndian.Uint32(request[16:20]))
-	if !modulewire.ZeroPadding(request[requestRetrievedOff+retrievedCount*8:requestRelevantOff]) ||
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	k := r.Count(maxResults)
+	retrievedCount := r.Count(maxResults)
+	relevantCount := r.Count(maxResults)
+	if r.Bad() || k == 0 || r.U32() != 0 ||
+		!modulewire.ZeroPadding(request[requestRetrievedOff+retrievedCount*8:requestRelevantOff]) ||
 		!modulewire.ZeroPadding(request[requestRelevantOff+relevantCount*8:]) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -57,22 +54,21 @@ func handleScore(invocation ring.ModuleInvocation, request []byte) ([]byte, ring
 
 	retrieved := make([]int64, retrievedCount)
 	for index := range retrieved {
-		offset := requestRetrievedOff + index*8
-		retrieved[index] = int64(binary.LittleEndian.Uint64(request[offset : offset+8]))
+		retrieved[index] = int64(r.U64())
 	}
+	r = modulewire.NewReader(request, requestRelevantOff)
 	relevant := make([]int64, relevantCount)
 	for index := range relevant {
-		offset := requestRelevantOff + index*8
-		relevant[index] = int64(binary.LittleEndian.Uint64(request[offset : offset+8]))
+		relevant[index] = int64(r.U64())
 	}
 	mrr, ndcg, recall := retrievalmetrics.Score(retrieved, relevant, k)
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	binary.LittleEndian.PutUint64(response[8:16], math.Float64bits(mrr))
-	binary.LittleEndian.PutUint64(response[16:24], math.Float64bits(ndcg))
-	binary.LittleEndian.PutUint64(response[24:32], math.Float64bits(recall))
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.U64(math.Float64bits(mrr))
+	w.U64(math.Float64bits(ndcg))
+	w.U64(math.Float64bits(recall))
+	return w.Buf, ring.ModuleStatusOK
 }
 
 func nearestRank(sorted []float64, percentile float64) float64 {
@@ -81,22 +77,20 @@ func nearestRank(sorted []float64, percentile float64) float64 {
 }
 
 func handleLatency(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != latencyRequestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != latencyRequestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[8:12]) == 0 ||
-		binary.LittleEndian.Uint32(request[8:12]) > maxLatencies ||
-		binary.LittleEndian.Uint32(request[12:16]) != 0 {
+	if len(request) != latencyRequestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	count := int(binary.LittleEndian.Uint32(request[8:12]))
-	if !modulewire.ZeroPadding(request[latencyValuesOff+count*8:]) {
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != latencyRequestMagic || r.U32() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	count := r.Count(maxLatencies)
+	if r.Bad() || count == 0 || r.U32() != 0 || !modulewire.ZeroPadding(request[latencyValuesOff+count*8:]) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	latencies := make([]float64, count)
 	for index := range latencies {
-		offset := latencyValuesOff + index*8
-		latencies[index] = math.Float64frombits(binary.LittleEndian.Uint64(request[offset : offset+8]))
+		latencies[index] = math.Float64frombits(r.U64())
 		if math.IsNaN(latencies[index]) || math.IsInf(latencies[index], 0) || latencies[index] < 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
@@ -113,15 +107,15 @@ func handleLatency(invocation ring.ModuleInvocation, request []byte) ([]byte, ri
 		latencies[0],
 		latencies[len(latencies)-1],
 	}
-	response := make([]byte, latencyResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], latencyResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(response[8:12], uint32(count))
-	for index, value := range values {
-		offset := 16 + index*8
-		binary.LittleEndian.PutUint64(response[offset:offset+8], math.Float64bits(value))
+	w := modulewire.NewWriter(latencyResponseLen)
+	w.U32(latencyResponseMagic)
+	w.U32(wireVersion)
+	w.U32(uint32(count))
+	w.U32(0)
+	for _, value := range values {
+		w.U64(math.Float64bits(value))
 	}
-	return response, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // Handle calculates deterministic benchmark summaries for bounded inputs.

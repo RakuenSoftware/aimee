@@ -90,7 +90,7 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
-	transport, baseURL, _ := s.v1EndpointTransport()
+	transport, baseURL, isUpstream := s.v1EndpointTransport()
 	client := &http.Client{Transport: transport}
 	// Forward a resume cursor so the browser resumes after a reconnect/remount
 	// instead of replaying the whole ring from 0. Validated as a uint to keep it
@@ -113,7 +113,9 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusInternalServerError, "request build failed")
 		return
 	}
-	req.Header.Set("X-Aimee-Webuser", currentUser(r))
+	if !isUpstream {
+		req.Header.Set("X-Aimee-Webuser", currentUser(r))
+	}
 	// Forward the EventSource auto-reconnect cursor so the upstream resumes from
 	// the last delivered event instead of replaying the ring from 0.
 	if leid := r.Header.Get("Last-Event-ID"); leid != "" {

@@ -1,5 +1,6 @@
 #include "management_read.h"
 #include "lib/hex_codec.h"
+#include "lib/utf8_valid.h"
 #include "cJSON.h"
 
 #include <openssl/sha.h>
@@ -46,26 +47,7 @@ static int model_identifier(const char *s)
 
 static int utf8_valid(const unsigned char *s, size_t n)
 {
-   for (size_t i = 0; i < n;)
-   {
-      unsigned c = s[i++];
-      if (c < 0x80)
-         continue;
-      unsigned need = c >= 0xc2 && c <= 0xdf   ? 1
-                      : c >= 0xe0 && c <= 0xef ? 2
-                      : c >= 0xf0 && c <= 0xf4 ? 3
-                                               : 99;
-      if (need == 99 || need > n - i)
-         return 0;
-      if ((s[i] & 0xc0) != 0x80 || (need >= 2 && (s[i + 1] & 0xc0) != 0x80) ||
-          (need == 3 && (s[i + 2] & 0xc0) != 0x80))
-         return 0;
-      if ((c == 0xe0 && s[i] < 0xa0) || (c == 0xed && s[i] >= 0xa0) || (c == 0xf0 && s[i] < 0x90) ||
-          (c == 0xf4 && s[i] >= 0x90))
-         return 0;
-      i += need;
-   }
-   return 1;
+   return aimee_utf8_valid(s, n);
 }
 
 static int canonical_text(const char *s, size_t max)

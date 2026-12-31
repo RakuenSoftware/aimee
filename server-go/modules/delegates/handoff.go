@@ -1,10 +1,10 @@
 package delegates
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -197,53 +197,40 @@ func ValidateHandoff(text, ownedFilesJSON string, requireVerification bool) (v H
 	return v, true
 }
 
-func putBool(dst []byte, b bool) {
-	if b {
-		binary.LittleEndian.PutUint32(dst, 1)
-	}
-}
-
-func putFixed(dst []byte, s string) {
-	if len(s) >= len(dst) {
-		s = s[:len(dst)-1]
-	}
-	copy(dst, s)
-}
-
 func handleHandoff(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < handoffHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != handoffRequestMagic ||
-		request[4] != wireVersion || request[5] > 1 {
+	if len(request) < handoffHeaderLen || request[4] != wireVersion || request[5] > 1 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	textLen := int(binary.LittleEndian.Uint32(request[8:12]))
-	ownedLen := int(binary.LittleEndian.Uint32(request[12:16]))
-	if textLen > handoffTextMax || ownedLen > handoffTextMax ||
-		len(request) != handoffHeaderLen+textLen+ownedLen {
+	r := wire.NewReader(request, 0)
+	if r.U32() != handoffRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r.Skip(4)
+	textLen := r.Count(handoffTextMax)
+	ownedLen := r.Count(handoffTextMax)
+	if r.Bad() || r.Remaining() != textLen+ownedLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	text := string(request[handoffHeaderLen : handoffHeaderLen+textLen])
-	owned := string(request[handoffHeaderLen+textLen:])
-	verdict, _ := ValidateHandoff(text, owned, request[5] == 1)
+	verdict, _ := ValidateHandoff(r.FixedStr(textLen), r.FixedStr(ownedLen), request[5] == 1)
 
 	// A malformed handoff is a verdict, not a transport failure: the caller
 	// needs the reason, and the reason travels in the body.
-	response := make([]byte, handoffResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], handoffResponseMagic)
-	putBool(response[4:8], verdict.Valid)
-	putBool(response[8:12], verdict.RepairAttempted)
-	putBool(response[12:16], verdict.DoneWithoutVerification)
-	putBool(response[16:20], verdict.NeedsSupervisorReview)
-	binary.LittleEndian.PutUint32(response[20:24], uint32(verdict.ChangedFilesCount))
-	binary.LittleEndian.PutUint32(response[24:28], uint32(verdict.OutsideOwnershipCount))
-	binary.LittleEndian.PutUint32(response[28:32], uint32(verdict.PassedTests))
-	binary.LittleEndian.PutUint32(response[32:36], uint32(verdict.CommandsRun))
-	putFixed(response[36:36+handoffStatusLen], verdict.Status)
-	putFixed(response[36+handoffStatusLen:36+2*handoffStatusLen], verdict.RawStatus)
-	putFixed(response[36+2*handoffStatusLen:], verdict.Error)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(handoffResponseLen)
+	w.U32(handoffResponseMagic)
+	w.BoolU32(verdict.Valid)
+	w.BoolU32(verdict.RepairAttempted)
+	w.BoolU32(verdict.DoneWithoutVerification)
+	w.BoolU32(verdict.NeedsSupervisorReview)
+	w.U32(uint32(verdict.ChangedFilesCount))
+	w.U32(uint32(verdict.OutsideOwnershipCount))
+	w.U32(uint32(verdict.PassedTests))
+	w.U32(uint32(verdict.CommandsRun))
+	w.FixedStr(verdict.Status, handoffStatusLen)
+	w.FixedStr(verdict.RawStatus, handoffStatusLen)
+	w.FixedStr(verdict.Error, handoffResponseLen-36-2*handoffStatusLen)
+	return w.Buf, ring.ModuleStatusOK
 }

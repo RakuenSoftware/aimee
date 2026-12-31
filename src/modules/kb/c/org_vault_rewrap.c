@@ -2,6 +2,7 @@
 
 #include "kb_store_bounded_text.h"
 #include "kb_store_internal.h"
+#include "lib/utf8_valid.h"
 #include "db_postgres.h"
 
 #include <openssl/crypto.h>
@@ -1223,38 +1224,7 @@ kb_store_vault_rewrap_result_t kb_store_vault_rewrap_verify_secret_page(
 
 static int utf8_valid(const uint8_t *s, size_t n)
 {
-   size_t i = 0;
-   while (i < n)
-   {
-      uint8_t c = s[i++];
-      if (c == 0)
-         return 0;
-      if (c < 0x80)
-         continue;
-      unsigned need;
-      uint32_t cp;
-      if (c >= 0xc2 && c <= 0xdf)
-         need = 1, cp = c & 0x1f;
-      else if (c >= 0xe0 && c <= 0xef)
-         need = 2, cp = c & 0x0f;
-      else if (c >= 0xf0 && c <= 0xf4)
-         need = 3, cp = c & 0x07;
-      else
-         return 0;
-      if (n - i < need)
-         return 0;
-      for (unsigned j = 0; j < need; j++)
-      {
-         uint8_t d = s[i++];
-         if ((d & 0xc0) != 0x80)
-            return 0;
-         cp = (cp << 6) | (d & 0x3f);
-      }
-      if ((need == 2 && cp < 0x800) || (need == 3 && cp < 0x10000) ||
-          (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff)
-         return 0;
-   }
-   return 1;
+   return aimee_utf8_valid_nonul(s, n);
 }
 
 static int cursor_cmp(const uint8_t *a, size_t an, const uint8_t *b, size_t bn)
