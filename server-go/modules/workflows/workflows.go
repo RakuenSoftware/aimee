@@ -2,9 +2,7 @@
 package workflows
 
 import (
-	"encoding/binary"
 	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
-
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -67,19 +65,24 @@ func decodeSlot(request []byte, offset, slotSize, length int) (string, bool) {
 }
 
 func decodeRequest(request []byte) (advanceRequest, bool) {
-	if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[8:12]) > 1 ||
-		binary.LittleEndian.Uint32(request[40:44]) != 0 {
+	if len(request) != requestLen {
+		return advanceRequest{}, false
+	}
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return advanceRequest{}, false
+	}
+	haveNonceRaw := r.U32()
+	if haveNonceRaw > 1 {
 		return advanceRequest{}, false
 	}
 	lengths := [7]int{}
 	maxima := [...]int{workItemMax, workItemMax, stageMax, stageMax, stateMax, nonceMax, nonceMax}
 	for index := range lengths {
-		lengths[index] = int(binary.LittleEndian.Uint32(request[12+index*4 : 16+index*4]))
-		if lengths[index] > maxima[index] {
-			return advanceRequest{}, false
-		}
+		lengths[index] = r.Count(maxima[index])
+	}
+	if r.U32() != 0 || r.Bad() {
+		return advanceRequest{}, false
 	}
 	offsets := [...]int{requestBoundOff, requestWorkItemOff, requestObservedOff,
 		requestActualStageOff, requestActualStateOff, requestNonceOff, requestLastNonceOff}
@@ -92,7 +95,7 @@ func decodeRequest(request []byte) (advanceRequest, bool) {
 			return advanceRequest{}, false
 		}
 	}
-	haveNonce := binary.LittleEndian.Uint32(request[8:12]) == 1
+	haveNonce := haveNonceRaw == 1
 	if haveNonce != (values[5] != "") {
 		return advanceRequest{}, false
 	}
@@ -137,9 +140,10 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(response[8:12], uint32(decide(decoded)))
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.U32(uint32(decide(decoded)))
+	w.U32(0)
+	return w.Buf, ring.ModuleStatusOK
 }

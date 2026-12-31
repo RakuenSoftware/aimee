@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -23,8 +22,11 @@ const (
 
 func handleLiveness(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
 	if len(request) < livenessHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != livenessRequestMagic ||
 		request[4] != wireVersion || request[5] != 0 || request[6] != 0 || request[7] != 0 {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != livenessRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
@@ -46,8 +48,8 @@ func handleLiveness(invocation ring.ModuleInvocation, request []byte) ([]byte, r
 		flags |= LivenessFlagPrematureStop
 	}
 
-	out := make([]byte, livenessResponseLen)
-	binary.LittleEndian.PutUint32(out[0:4], livenessResponseMagic)
-	binary.LittleEndian.PutUint32(out[4:8], flags)
-	return out, ring.ModuleStatusOK
+	w := wire.NewWriter(livenessResponseLen)
+	w.U32(livenessResponseMagic)
+	w.U32(flags)
+	return w.Buf, ring.ModuleStatusOK
 }

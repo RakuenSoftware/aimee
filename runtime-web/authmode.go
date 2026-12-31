@@ -37,10 +37,11 @@ const authModeTTL = 30 * time.Second
 type authModeResolver struct {
 	fetch func(ctx context.Context) (string, error)
 
-	mu       sync.Mutex
-	cached   string
-	cachedAt time.Time
-	now      func() time.Time
+	mu        sync.Mutex
+	refreshMu sync.Mutex
+	cached    string
+	cachedAt  time.Time
+	now       func() time.Time
 }
 
 func newAuthModeResolver() *authModeResolver {
@@ -57,6 +58,16 @@ func (r *authModeResolver) Mode(ctx context.Context) string {
 	if r.now == nil {
 		r.now = time.Now
 	}
+	r.mu.Lock()
+	if r.cached != "" && r.now().Sub(r.cachedAt) < authModeTTL {
+		mode := r.cached
+		r.mu.Unlock()
+		return mode
+	}
+	r.mu.Unlock()
+
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 	r.mu.Lock()
 	if r.cached != "" && r.now().Sub(r.cachedAt) < authModeTTL {
 		mode := r.cached

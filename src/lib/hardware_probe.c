@@ -25,8 +25,8 @@ const char *const HARDWARE_GPU_PROBE_CMD =
     "printf \"%s, %s, %s, amd\\n\" \"$i\" \"$n\" \"$((b/1048576))\"; "
     "i=$((i+1)); done; fi";
 
-int hardware_probe_parse_gpu_csv_list(const char *csv, const char *vendor_hint,
-                                      hardware_gpu_list_t *out)
+static int hardware_probe_parse_gpu_csv_list(const char *csv, const char *vendor_hint,
+                                             hardware_gpu_list_t *out)
 {
    if (!out)
       return 0;

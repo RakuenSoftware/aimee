@@ -2,8 +2,7 @@
 package learning
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -38,7 +37,7 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		return handleExperience(invocation, request)
 	}
 	if invocation.StageID != StageObserve || len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic || request[4] != wireVersion ||
+		wire.NewReader(request, 0).U32() != requestMagic || request[4] != wireVersion ||
 		request[5] != 0 || request[7] != 0 || request[6] == 0 || request[6] > signalMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -57,8 +56,8 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	case "workflow_repetition":
 		mask = SinkWorkflow
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], mask)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(mask)
+	return w.Buf, ring.ModuleStatusOK
 }

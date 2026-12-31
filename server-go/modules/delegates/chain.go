@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -62,12 +61,15 @@ func boolByte(v bool) byte {
 }
 
 func handleChain(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != chainRequestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != chainRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) != chainRequestLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	op := request[5]
+	r := wire.NewReader(request, 0)
+	if r.U32() != chainRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r.Skip(1)
+	op := r.U8()
 	if op != ChainOpShouldClear && op != ChainOpCheckDepth {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -80,19 +82,25 @@ func handleChain(invocation ring.ModuleInvocation, request []byte) ([]byte, ring
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	response := make([]byte, chainResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], chainResponseMagic)
+	w := wire.NewWriter(chainResponseLen)
+	w.U32(chainResponseMagic)
 	switch op {
 	case ChainOpShouldClear:
 		clear := ChainEnvShouldClear(request[6] == 1, request[7] == 1, request[8] == 1,
 			request[9] == 1)
-		response[4] = boolByte(clear)
+		w.U8(boolByte(clear))
+		w.U8(0)
+		w.U16(0)
+		w.U32(0)
 	default: // ChainOpCheckDepth
-		parent := int32(binary.LittleEndian.Uint32(request[12:16]))
-		max := int32(binary.LittleEndian.Uint32(request[16:20]))
+		r.Skip(6)
+		parent := r.I32()
+		max := r.I32()
 		current, allowed := ChainDepthAllows(parent, max)
-		response[4] = boolByte(allowed)
-		binary.LittleEndian.PutUint32(response[8:12], uint32(current))
+		w.U8(boolByte(allowed))
+		w.U8(0)
+		w.U16(0)
+		w.I32(current)
 	}
-	return response, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }

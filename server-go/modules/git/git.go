@@ -3,11 +3,11 @@ package git
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/egress"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -91,6 +91,8 @@ func NewHandler(executor egress.Executor) ring.ModuleHandler {
 		switch invocation.StageID {
 		case StagePRWatch:
 			return handlePRWatch(defaultPRWatchManager, invocation, request)
+		case StageVerifySelect:
+			return handleVerifySelect(invocation, request)
 		case StageForgeRequest:
 			return handleForgeRequest(executor, invocation, request)
 		case StageCredResolve:
@@ -115,28 +117,33 @@ func NewHandler(executor egress.Executor) ring.ModuleHandler {
 			}
 			return encoded, ring.ModuleStatusOK
 		case StageOperation:
-			if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-				request[4] != wireVersion || request[5] != 0 || request[7] != 0 ||
-				request[6] == 0 || request[6] > opMax {
+			if len(request) != requestLen || request[4] != wireVersion || request[5] != 0 ||
+				request[7] != 0 || request[6] == 0 || request[6] > opMax {
+				return nil, ring.ModuleStatusInvalidRequest
+			}
+			r := wire.NewReader(request, 0)
+			if r.U32() != requestMagic {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
 			if invocation.Cancelled() {
 				return nil, ring.ModuleStatusCancelled
 			}
 			operation := operations[string(request[8:8+int(request[6])])]
-			response := make([]byte, responseLen)
-			binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-			binary.LittleEndian.PutUint32(response[4:8], operation)
-			if operation == OperationFetch || operation == OperationPull || operation == OperationPush {
-				binary.LittleEndian.PutUint32(response[8:12], 1)
-			}
-			return response, ring.ModuleStatusOK
+			w := wire.NewWriter(responseLen)
+			w.U32(responseMagic)
+			w.U32(operation)
+			w.BoolU32(operation == OperationFetch || operation == OperationPull || operation == OperationPush)
+			return w.Buf, ring.ModuleStatusOK
 		case StageRefValidate:
-			if len(request) != refRequestLen || binary.LittleEndian.Uint32(request[0:4]) != refRequestMagic ||
-				request[4] != wireVersion || request[5] != 0 {
+			if len(request) != refRequestLen || request[4] != wireVersion || request[5] != 0 {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
-			refLen := int(binary.LittleEndian.Uint16(request[6:8]))
+			r := wire.NewReader(request, 0)
+			if r.U32() != refRequestMagic {
+				return nil, ring.ModuleStatusInvalidRequest
+			}
+			r.Skip(2)
+			refLen := int(r.U16())
 			if refLen == 0 || refLen > refMax {
 				return nil, ring.ModuleStatusInvalidRequest
 			}
@@ -147,12 +154,10 @@ func NewHandler(executor egress.Executor) ring.ModuleHandler {
 			if invocation.Cancelled() {
 				return nil, ring.ModuleStatusCancelled
 			}
-			response := make([]byte, refResponseLen)
-			binary.LittleEndian.PutUint32(response[0:4], refResponseMagic)
-			if validRef(string(ref)) {
-				binary.LittleEndian.PutUint32(response[4:8], 1)
-			}
-			return response, ring.ModuleStatusOK
+			w := wire.NewWriter(refResponseLen)
+			w.U32(refResponseMagic)
+			w.BoolU32(validRef(string(ref)))
+			return w.Buf, ring.ModuleStatusOK
 		default:
 			return nil, ring.ModuleStatusInvalidRequest
 		}

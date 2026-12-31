@@ -4,7 +4,6 @@ package delegates
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"log"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	delegatecontract "github.com/RakuenSoftware/aimee/server-go/delegate"
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -111,7 +111,7 @@ func NewHandler(executor Executor) ring.ModuleHandler {
 		}
 		// DROL v1 begins with its fixed little-endian magic (bytes "DROL"), so
 		// discriminate it structurally before considering the variable JSON wire.
-		if len(request) == messageLen && binary.LittleEndian.Uint32(request[:4]) == requestMagic {
+		if len(request) == messageLen && wire.NewReader(request, 0).U32() == requestMagic {
 			return Handle(invocation, request)
 		}
 		if len(bytes.TrimSpace(request)) == 0 || bytes.TrimSpace(request)[0] != '{' {
@@ -232,7 +232,7 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		return handleSweepEval(invocation, request)
 	}
 	if invocation.StageID != StageInvoke || len(request) != messageLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic || request[4] != wireVersion ||
+		wire.NewReader(request, 0).U32() != requestMagic || request[4] != wireVersion ||
 		request[5] != 0 || request[7] != 0 || request[6] == 0 || request[6] > roleMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -243,10 +243,12 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if canonical, ok := aliases[role]; ok {
 		role = canonical
 	}
-	response := make([]byte, messageLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	response[4] = wireVersion
-	response[6] = byte(len(role))
-	copy(response[8:], role)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(messageLen)
+	w.U32(responseMagic)
+	w.U8(wireVersion)
+	w.U8(0)
+	w.U8(byte(len(role)))
+	w.U8(0)
+	w.FixedStr(role, messageLen-8)
+	return w.Buf, ring.ModuleStatusOK
 }

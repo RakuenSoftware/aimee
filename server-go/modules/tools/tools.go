@@ -3,8 +3,8 @@ package tools
 
 import (
 	"bytes"
-	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -52,14 +52,18 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StageArgsCanonicalize {
 		return handleArgsCanonicalize(invocation, request)
 	}
-	if invocation.StageID != StageDispatch || len(request) < 8 ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic || request[5] != 0 {
+	if invocation.StageID != StageDispatch || len(request) < 8 || request[5] != 0 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != requestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r.Skip(2)
 	enriched := request[4] == metadataVersion
 	nameLength := int(request[6])
 	if enriched {
-		nameLength = int(binary.LittleEndian.Uint16(request[6:8]))
+		nameLength = int(r.U16())
 		if nameLength == 0 || nameLength > 4095 || len(request) != nameLength+8 || bytes.IndexByte(request[8:], 0) >= 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
@@ -75,15 +79,15 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 			return nil, ring.ModuleStatusInternal
 		}
 		value := metadata(name)
-		response := make([]byte, metadataLen)
-		binary.LittleEndian.PutUint32(response[0:4], metadataMagic)
-		binary.LittleEndian.PutUint32(response[4:8], value.Class)
-		binary.LittleEndian.PutUint32(response[8:12], value.Primary)
-		binary.LittleEndian.PutUint32(response[12:16], value.Categories)
-		return response, ring.ModuleStatusOK
+		w := wire.NewWriter(metadataLen)
+		w.U32(metadataMagic)
+		w.U32(value.Class)
+		w.U32(value.Primary)
+		w.U32(value.Categories)
+		return w.Buf, ring.ModuleStatusOK
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], classify(name))
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(classify(name))
+	return w.Buf, ring.ModuleStatusOK
 }

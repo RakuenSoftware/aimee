@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -35,12 +34,15 @@ const (
 
 func handleReviewEvidence(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
 	if len(request) < reviewEvidenceHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != reviewEvidenceRequestMagic ||
 		request[4] != wireVersion || request[5] != 0 || request[6] != 0 || request[7] != 0 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-
-	flags := binary.LittleEndian.Uint32(request[8:12])
+	r := wire.NewReader(request, 0)
+	if r.U32() != reviewEvidenceRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r.Skip(4)
+	flags := r.U32()
 	if flags&^reviewFlagsKnown != 0 {
 		// An unknown flag means the caller believes it is sending a fact this
 		// module reads. Judging the evidence while ignoring part of it is worse
@@ -48,12 +50,12 @@ func handleReviewEvidence(invocation ring.ModuleInvocation, request []byte) ([]b
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	roleLen := int(binary.LittleEndian.Uint32(request[12:16]))
-	if roleLen < 0 || roleLen > reviewRoleMax || reviewEvidenceHeaderLen+roleLen > len(request) {
+	roleLen := r.Count(reviewRoleMax)
+	role := r.FixedStr(roleLen)
+	if r.Bad() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	role := string(request[reviewEvidenceHeaderLen : reviewEvidenceHeaderLen+roleLen])
-	response := string(request[reviewEvidenceHeaderLen+roleLen:])
+	response := r.FixedStr(r.Remaining())
 
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
@@ -84,9 +86,9 @@ func handleReviewEvidence(invocation ring.ModuleInvocation, request []byte) ([]b
 		verdict |= reviewVerdictContradiction
 	}
 
-	out := make([]byte, 8+len(v.Error))
-	binary.LittleEndian.PutUint32(out[0:4], reviewEvidenceResponseMagic)
-	binary.LittleEndian.PutUint32(out[4:8], verdict)
-	copy(out[8:], v.Error)
-	return out, ring.ModuleStatusOK
+	w := wire.NewWriter(8 + len(v.Error))
+	w.U32(reviewEvidenceResponseMagic)
+	w.U32(verdict)
+	w.Buf = append(w.Buf, v.Error...)
+	return w.Buf, ring.ModuleStatusOK
 }

@@ -3,6 +3,7 @@
  * unmasked on read; ping → pong; close ends the stream. */
 #include "aimee.h"
 #include "kb_http_ws.h"
+#include "json_escape.h"
 #include "kb_http_jobs.h"
 #include "log.h"
 #include <ouroboros/connection/ws.h>
@@ -94,14 +95,7 @@ static void subs_remove(int fd)
 
 static void json_escape_into(const char *s, char *out, size_t cap)
 {
-   size_t o = 0;
-   for (const char *p = s ? s : ""; *p && o + 2 < cap; p++)
-   {
-      if (*p == '"' || *p == '\\')
-         out[o++] = '\\';
-      out[o++] = *p;
-   }
-   out[o] = '\0';
+   aimee_json_escape(out, cap, s);
 }
 
 void kb_ws_publish_invalidation(const char *kind, const char *scope_kind, const char *scope_id)

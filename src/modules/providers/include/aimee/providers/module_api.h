@@ -60,13 +60,15 @@
  *
  * Event-kind block 43; blocks 23-31 and 35-42 are taken (see the other
  * module_api.h headers). One stage per event kind, numbered from 1. */
-#define AIMEE_PROVIDERS_EVENT_RESOLVE  12545u
-#define AIMEE_PROVIDERS_EVENT_VALIDATE 12546u
-#define AIMEE_PROVIDERS_EVENT_MANAGE   12547u
+#define AIMEE_PROVIDERS_EVENT_RESOLVE        12545u
+#define AIMEE_PROVIDERS_EVENT_VALIDATE       12546u
+#define AIMEE_PROVIDERS_EVENT_MANAGE         12547u
+#define AIMEE_PROVIDERS_EVENT_BEDROCK_POLICY 12548u
 
-#define AIMEE_PROVIDERS_STAGE_RESOLVE  1u
-#define AIMEE_PROVIDERS_STAGE_VALIDATE 2u
-#define AIMEE_PROVIDERS_STAGE_MANAGE   3u
+#define AIMEE_PROVIDERS_STAGE_RESOLVE        1u
+#define AIMEE_PROVIDERS_STAGE_VALIDATE       2u
+#define AIMEE_PROVIDERS_STAGE_MANAGE         3u
+#define AIMEE_PROVIDERS_STAGE_BEDROCK_POLICY 4u
 
 #define AIMEE_PROVIDERS_WIRE_VERSION   1u
 #define AIMEE_PROVIDERS_REQUEST_MAGIC  0x51455250u /* "PREQ" */
@@ -174,7 +176,8 @@ _Static_assert(AIMEE_PROVIDERS_RECORD_LEN == AIMEE_PROVIDERS_OFF_PRICE_SRC + 1u,
  * normalized proposal (VALIDATE). The count is explicit anyway so the envelope
  * does not have to change if a later stage returns a set. */
 #define AIMEE_PROVIDERS_RESPONSE_HEADER_LEN 16u
-#define AIMEE_PROVIDERS_RESPONSE_LEN (AIMEE_PROVIDERS_RESPONSE_HEADER_LEN + AIMEE_PROVIDERS_RECORD_LEN)
+#define AIMEE_PROVIDERS_RESPONSE_LEN                                                               \
+   (AIMEE_PROVIDERS_RESPONSE_HEADER_LEN + AIMEE_PROVIDERS_RECORD_LEN)
 
 typedef enum
 {

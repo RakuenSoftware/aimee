@@ -3,19 +3,16 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "json_escape.h"
 #include <string.h>
 
 static int jobs_json_escape(const char *s, char *out, int pos, int cap)
 {
-   for (; s && *s && pos + 2 < cap; s++)
-   {
-      if (*s == '"' || *s == '\\')
-         out[pos++] = '\\';
-      out[pos++] = *s;
-   }
-   if (pos < cap)
-      out[pos] = '\0';
-   return pos;
+   if (pos < 0 || cap <= 0)
+      return pos;
+   size_t off = (size_t)pos;
+   aimee_json_escape_append(out, (size_t)cap, &off, s);
+   return (int)off;
 }
 
 int handle_get_job_status(const char *path, char *out_buf, int out_cap)

@@ -5,11 +5,11 @@ package audit
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"time"
 	"unicode/utf8"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -26,7 +26,7 @@ type Action struct {
 func EncodeAction(a Action) []byte {
 	fields := []string{a.Actor, a.Tool, a.ArgsHash, a.Command, a.Mode, a.Reason, a.Verdict}
 	caps := []int{128, 256, 96, 512, 64, 128, 32}
-	out := make([]byte, 0, 1252)
+	w := wire.NewWriter(1252)
 	for i, field := range fields {
 		if len(field) >= caps[i] {
 			end := caps[i] - 1
@@ -35,16 +35,17 @@ func EncodeAction(a Action) []byte {
 			}
 			field = field[:end]
 		}
-		out = binary.LittleEndian.AppendUint32(out, uint32(len(field)))
+		w.U32(uint32(len(field)))
 		for j := 0; j < len(field); j++ {
 			c := field[j]
 			if c < 0x20 || c == 0x7f {
 				c = '?'
 			}
-			out = append(out, c)
+			w.U8(c)
 		}
 	}
-	return binary.LittleEndian.AppendUint64(out, uint64(a.TaskID))
+	w.U64(uint64(a.TaskID))
+	return w.Buf
 }
 
 type Publisher interface{ Publish(uint32, []byte) error }

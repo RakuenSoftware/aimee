@@ -2,9 +2,9 @@
 package routing
 
 import (
-	"encoding/binary"
 	"sync/atomic"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -53,13 +53,15 @@ func (s *Selector) Handle(invocation ring.ModuleInvocation, request []byte) ([]b
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	if len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint16(request[4:6]) != wireVersion {
+	if len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	mode := binary.LittleEndian.Uint16(request[6:8])
-	candidateCount := binary.LittleEndian.Uint32(request[8:12])
+	r := wire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U16() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	mode := r.U16()
+	candidateCount := r.U32()
 	if candidateCount == 0 || (mode != selectBalanced && mode != selectRandomized) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -72,8 +74,8 @@ func (s *Selector) Handle(invocation ring.ModuleInvocation, request []byte) ([]b
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], selected)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(selected)
+	return w.Buf, ring.ModuleStatusOK
 }

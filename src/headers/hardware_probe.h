@@ -38,10 +38,6 @@ typedef struct
  * — NVIDIA via nvidia-smi, else AMD via /sys/class/drm. Empty output = no GPU. */
 extern const char *const HARDWARE_GPU_PROBE_CMD;
 
-/* Parse the uniform "<index>, <name>, <vram_mb>" CSV (one GPU per line) into a
- * list, ignoring blank/malformed lines. Returns the number of GPUs parsed. */
-int hardware_probe_parse_gpu_csv_list(const char *csv, const char *vendor_hint,
-                                      hardware_gpu_list_t *out);
 /* Enumerate the LOCAL host's GPUs by running HARDWARE_GPU_PROBE_CMD via popen. */
 int hardware_probe_list_local(hardware_gpu_list_t *out);
 /* Enumerate a REMOTE host's GPUs over ssh. `ssh_target` is "user@host" (or "host");
