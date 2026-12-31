@@ -2,8 +2,9 @@
 package governance
 
 import (
+	"encoding/binary"
+
 	"github.com/RakuenSoftware/aimee/server-go/ir"
-	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -93,13 +94,12 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	}
 
 	keepMask, drops, finalReason := evaluate(decoded)
-	w := wire.NewWriter(responseLen)
-	w.U32(responseMagic)
-	w.U32(wireVersion)
-	w.U32(keepMask)
-	w.U32(drops)
-	w.U32(uint32(len(finalReason)))
-	w.U32(0)
-	w.FixedStr(finalReason, responseLen-responseStopReasonOff)
-	return w.Buf, ring.ModuleStatusOK
+	response := make([]byte, responseLen)
+	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
+	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
+	binary.LittleEndian.PutUint32(response[8:12], keepMask)
+	binary.LittleEndian.PutUint32(response[12:16], drops)
+	binary.LittleEndian.PutUint32(response[16:20], uint32(len(finalReason)))
+	copy(response[responseStopReasonOff:], finalReason)
+	return response, ring.ModuleStatusOK
 }

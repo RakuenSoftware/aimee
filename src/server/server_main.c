@@ -264,20 +264,21 @@ static int server_verify_select_via_git_module(const char *req_json, char **resp
    if (!obs_bus_module_available(AIMEE_GIT_EVENT_VERIFY_SELECT))
       return -1;
    size_t req_len = strlen(req_json);
-   uint8_t *reply = malloc(65536u);
+   char *reply = malloc(65536u);
    if (!reply)
       return -1;
    uint32_t reply_len = 0;
-   obs_bus_module_call_result_t r = obs_bus_module_call(
-       AIMEE_GIT_EVENT_VERIFY_SELECT, AIMEE_GIT_STAGE_VERIFY_SELECT, (const uint8_t *)req_json,
-       (uint32_t)req_len, 2000u, reply, 65535u, &reply_len);
-   if (r != OBS_BUS_MODULE_CALL_OK || reply_len == 0)
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t r = obs_bus_module_call(
+       AIMEE_GIT_EVENT_VERIFY_SELECT, AIMEE_GIT_STAGE_VERIFY_SELECT, 0, deadline, req_json,
+       (uint32_t)req_len, reply, 65535u, &reply_len, NULL, NULL);
+   if (r != OURO_MODULE_CALL_OK || reply_len == 0)
    {
       free(reply);
       return -1;
    }
    reply[reply_len] = '\0';
-   *resp_json_out = (char *)reply;
+   *resp_json_out = reply;
    return 0;
 }
 
