@@ -33,8 +33,7 @@ func (s *server) handleRoundtables(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Write(data)
 	case http.MethodPost:
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 		body, ok := readBoundedBody(w, r, maxControlJSONBodyBytes)
@@ -61,8 +60,7 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 		body, ok := readBoundedBody(w, r, maxControlJSONBodyBytes)
@@ -77,8 +75,7 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPut:
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
@@ -86,8 +83,7 @@ func (s *server) handleRoundtableItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case http.MethodDelete:
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 	default:

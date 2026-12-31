@@ -3,6 +3,7 @@
  * See docs/proposals/pending/recursive-self-improvement-closing-the-loops.md */
 
 #include <aimee/learning/eval_synthesis.h>
+#include <aimee/learning/module_api.h>
 
 #include "cJSON.h"
 
@@ -88,10 +89,86 @@ static uint64_t fnv1a_seeded(uint64_t basis, const char *const *fields, int n)
    return h;
 }
 
+static learning_eval_synthesis_provider_fn g_eval_synthesis_provider = NULL;
+
+void learning_eval_synthesis_register_provider(learning_eval_synthesis_provider_fn fn)
+{
+   g_eval_synthesis_provider = fn;
+}
+
+static int learning_eval_call_provider(const char *op, const learning_eval_failure_t *f,
+                                       const char *task_name, cJSON **resp_out)
+{
+   if (!g_eval_synthesis_provider || !op || !f || !resp_out)
+      return -1;
+   *resp_out = NULL;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *jf = cJSON_CreateObject();
+   if (!req || !jf)
+   {
+      cJSON_Delete(req);
+      cJSON_Delete(jf);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "op", op);
+   if (task_name && task_name[0])
+      cJSON_AddStringToObject(req, "task_name", task_name);
+   cJSON_AddStringToObject(jf, "origin", f->origin ? f->origin : "");
+   cJSON_AddStringToObject(jf, "origin_ref", f->origin_ref ? f->origin_ref : "");
+   cJSON_AddStringToObject(jf, "role", f->role ? f->role : "");
+   cJSON_AddStringToObject(jf, "prompt", f->prompt ? f->prompt : "");
+   cJSON_AddStringToObject(jf, "failure_mode", f->failure_mode ? f->failure_mode : "");
+   cJSON_AddStringToObject(jf, "check_type", f->check_type ? f->check_type : "");
+   cJSON_AddStringToObject(jf, "check_value", f->check_value ? f->check_value : "");
+   cJSON_AddItemToObject(req, "failure", jf);
+
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+   char *resp_str = NULL;
+   int rc = g_eval_synthesis_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   *resp_out = resp;
+   return 0;
+}
+
 int learning_eval_signature(const learning_eval_failure_t *f, char *out, size_t out_len)
 {
    if (!f || !out || out_len < LEARNING_EVAL_SIGNATURE_LEN)
       return -1;
+   cJSON *resp = NULL;
+   if (learning_eval_call_provider("signature", f, NULL, &resp) == 0)
+   {
+      const cJSON *adm = cJSON_GetObjectItemCaseSensitive(resp, "admissible");
+      const cJSON *sig = cJSON_GetObjectItemCaseSensitive(resp, "signature");
+      if (cJSON_IsBool(adm) && !cJSON_IsTrue(adm))
+      {
+         cJSON_Delete(resp);
+         return -2;
+      }
+      if (cJSON_IsTrue(adm) && cJSON_IsString(sig) && sig->valuestring &&
+          strlen(sig->valuestring) == LEARNING_EVAL_SIGNATURE_LEN - 1)
+      {
+         snprintf(out, out_len, "%s", sig->valuestring);
+         cJSON_Delete(resp);
+         return 0;
+      }
+      cJSON_Delete(resp);
+   }
    if (!learning_eval_failure_admissible(f))
       return -2;
 
@@ -123,6 +200,35 @@ int learning_eval_build_task(const learning_eval_failure_t *f, const char *task_
 {
    if (!f || !task_name || !task_name[0] || !out || out_len == 0)
       return -1;
+   cJSON *resp = NULL;
+   if (learning_eval_call_provider("build_task", f, task_name, &resp) == 0)
+   {
+      const cJSON *adm = cJSON_GetObjectItemCaseSensitive(resp, "admissible");
+      const cJSON *valid = cJSON_GetObjectItemCaseSensitive(resp, "valid");
+      const cJSON *task_json = cJSON_GetObjectItemCaseSensitive(resp, "task_json");
+      if (cJSON_IsBool(adm) && !cJSON_IsTrue(adm))
+      {
+         cJSON_Delete(resp);
+         return -2;
+      }
+      if (cJSON_IsTrue(adm) && cJSON_IsBool(valid))
+      {
+         if (!cJSON_IsTrue(valid))
+         {
+            cJSON_Delete(resp);
+            return -1;
+         }
+         if (cJSON_IsString(task_json) && task_json->valuestring)
+         {
+            int rc = strlen(task_json->valuestring) + 1 > out_len ? -1 : 0;
+            if (rc == 0)
+               snprintf(out, out_len, "%s", task_json->valuestring);
+            cJSON_Delete(resp);
+            return rc;
+         }
+      }
+      cJSON_Delete(resp);
+   }
    if (!learning_eval_failure_admissible(f))
       return -2;
    /* Nothing to replay is not a task. */

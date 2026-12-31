@@ -14,12 +14,19 @@
 /* Host-only observation of a persisted canonical execution terminal. */
 #define AIMEE_LEARNING_EVENT_EXECUTION 6147u
 #define AIMEE_LEARNING_STAGE_EXECUTION 3u
-#define AIMEE_LEARNING_REQUEST_MAGIC   0x53424f4cu /* "LOBS" */
-#define AIMEE_LEARNING_RESPONSE_MAGIC  0x4b53414cu /* "LASK" */
-#define AIMEE_LEARNING_WIRE_VERSION    1u
-#define AIMEE_LEARNING_SIGNAL_MAX      31u
-#define AIMEE_LEARNING_REQUEST_LEN     40u
-#define AIMEE_LEARNING_RESPONSE_LEN    8u
+/* Pure deterministic failure -> regression eval synthesis stage. */
+#define AIMEE_LEARNING_EVENT_EVAL_SYNTHESIS 6148u
+#define AIMEE_LEARNING_STAGE_EVAL_SYNTHESIS 4u
+
+typedef int (*learning_eval_synthesis_provider_fn)(const char *req_json, char **resp_json_out);
+void learning_eval_synthesis_register_provider(learning_eval_synthesis_provider_fn fn);
+
+#define AIMEE_LEARNING_REQUEST_MAGIC  0x53424f4cu /* "LOBS" */
+#define AIMEE_LEARNING_RESPONSE_MAGIC 0x4b53414cu /* "LASK" */
+#define AIMEE_LEARNING_WIRE_VERSION   1u
+#define AIMEE_LEARNING_SIGNAL_MAX     31u
+#define AIMEE_LEARNING_REQUEST_LEN    40u
+#define AIMEE_LEARNING_RESPONSE_LEN   8u
 
 #define AIMEE_LEARNING_SINK_RERANKER  0x01u
 #define AIMEE_LEARNING_SINK_SUPERSEDE 0x02u

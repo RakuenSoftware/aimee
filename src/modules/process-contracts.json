@@ -217,6 +217,13 @@
           "event_kind": 6147,
           "durability": "capture",
           "durability_reason": "pure projection of an already persisted canonical terminal; host records the observation in the existing local interaction ledger"
+        },
+        {
+          "id": 4,
+          "name": "learning-eval-synthesis",
+          "event_kind": 6148,
+          "durability": "capture",
+          "durability_reason": "pure deterministic failure admissibility, signature hashing, and regression eval task JSON synthesis without external side effects"
         }
       ]
     },

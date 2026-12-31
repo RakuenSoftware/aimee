@@ -12,6 +12,7 @@
 #include "modules/git/git_cred_inject.h"
 #include "log.h"
 #include "platform_path.h"
+#include "lib/hex_codec.h"
 #include "util.h"
 #include "low_disk.h"
 #include "workspace_mirror.h"
@@ -330,15 +331,7 @@ static int idle_work_is_reapable(const char *work, time_t now)
 
 static int is_hex_hash_dir(const char *name)
 {
-   if (!name || strlen(name) != 8)
-      return 0;
-   for (int i = 0; i < 8; i++)
-   {
-      char c = name[i];
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-         return 0;
-   }
-   return 1;
+   return aimee_hex_is_lower_exact(name, 8);
 }
 
 static void workspace_turn_gc_idle_workspaces(const char *workspaces_root)
