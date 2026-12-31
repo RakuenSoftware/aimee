@@ -99,6 +99,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Stages = []ring.ModuleStage{
 			{EventKind: skills.EventKind, StageID: skills.StageContext},
 			{EventKind: skills.EventTrigger, StageID: skills.StageTrigger},
+			{EventKind: skills.EventLint, StageID: skills.StageLint},
 		}
 		config.Handler = skills.Handle
 	case "response-composition":

@@ -86,9 +86,44 @@ func BuiltinCatalog() map[string]BlockDefinition {
 	return out
 }
 
+func cloneCatalog(src map[string]BlockDefinition) map[string]BlockDefinition {
+	out := make(map[string]BlockDefinition, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
 func (r *Registry) Catalog() (map[string]BlockDefinition, error) {
+	blocksPath := filepath.Join(r.dir, "blocks.yaml")
+	info, statErr := os.Stat(blocksPath)
+	missing := errors.Is(statErr, os.ErrNotExist)
+	var mod, size int64
+	if statErr == nil {
+		mod = info.ModTime().UnixNano()
+		size = info.Size()
+	}
+
+	r.catalogMu.RLock()
+	if r.catalogValid && ((missing && !r.catalogExist) || (!missing && statErr == nil && r.catalogExist && r.catalogMod == mod && r.catalogSize == size)) {
+		out := cloneCatalog(r.catalogCache)
+		r.catalogMu.RUnlock()
+		return out, nil
+	}
+	r.catalogMu.RUnlock()
+
 	catalog := BuiltinCatalog()
-	content, err := os.ReadFile(filepath.Join(r.dir, "blocks.yaml"))
+	if missing {
+		r.catalogMu.Lock()
+		r.catalogValid = true
+		r.catalogExist = false
+		r.catalogMod = 0
+		r.catalogSize = 0
+		r.catalogCache = cloneCatalog(catalog)
+		r.catalogMu.Unlock()
+		return catalog, nil
+	}
+	content, err := os.ReadFile(blocksPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return catalog, nil
 	}
@@ -99,6 +134,7 @@ func (r *Registry) Catalog() (map[string]BlockDefinition, error) {
 	if err := yaml.Unmarshal(content, &file); err != nil {
 		return nil, fmt.Errorf("parse custom blocks: %w", err)
 	}
+	hasCommand := false
 	for _, block := range file.Blocks {
 		if !SafeName(block.Name) {
 			return nil, fmt.Errorf("invalid custom block name %q", block.Name)
@@ -130,6 +166,7 @@ func (r *Registry) Catalog() (map[string]BlockDefinition, error) {
 			return nil, fmt.Errorf("delegate block %q requires persona and prompt", block.Name)
 		}
 		if block.Executor == "command" {
+			hasCommand = true
 			if !file.AllowCommand {
 				return nil, fmt.Errorf("command block %q is disabled", block.Name)
 			}
@@ -149,6 +186,15 @@ func (r *Registry) Catalog() (map[string]BlockDefinition, error) {
 			block.CommandTimeoutMS = file.CommandTimeoutMS
 		}
 		catalog[block.Name] = block
+	}
+	if !hasCommand && statErr == nil {
+		r.catalogMu.Lock()
+		r.catalogValid = true
+		r.catalogExist = true
+		r.catalogMod = mod
+		r.catalogSize = size
+		r.catalogCache = cloneCatalog(catalog)
+		r.catalogMu.Unlock()
 	}
 	return catalog, nil
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -512,6 +513,32 @@ func (s *server) retireBootstrapLogin(w http.ResponseWriter, r *http.Request, bo
 //
 // Falls back to "admin" when no record exists at all, which preserves the
 // previous behaviour for an appliance that has neither marker.
+type fileStatStamp struct {
+	exists bool
+	mod    int64
+	size   int64
+}
+
+func statStamp(path string) fileStatStamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStatStamp{}
+	}
+	return fileStatStamp{exists: true, mod: info.ModTime().UnixNano(), size: info.Size()}
+}
+
+type adminUserCacheKey struct {
+	dir           string
+	marker        fileStatStamp
+	credentials   fileStatStamp
+	bootstrapUser fileStatStamp
+}
+
+var (
+	adminUserCacheMu sync.RWMutex
+	adminUserCache   = map[adminUserCacheKey]string{}
+)
+
 func (s *server) adminUsername() string {
 	// The gate this backs runs on every policy mutation, including paths whose
 	// callers hold no config (setupAccountDir dereferences cfg). Never panic a
@@ -519,16 +546,38 @@ func (s *server) adminUsername() string {
 	if s == nil || s.cfg == nil {
 		return "admin"
 	}
-	if username, ok := readReplacementUsername(s.setupAccountMarker()); ok {
-		return username
+	markerPath := s.setupAccountMarker()
+	credPath := s.setupAccountCredentials()
+	bootPath := s.setupAccountBootstrapUser()
+	key := adminUserCacheKey{
+		dir:           s.setupAccountDir(),
+		marker:        statStamp(markerPath),
+		credentials:   statStamp(credPath),
+		bootstrapUser: statStamp(bootPath),
 	}
-	if username, ok := s.pendingBootstrapUsername(); ok {
-		return username
+	adminUserCacheMu.RLock()
+	if cached, ok := adminUserCache[key]; ok {
+		adminUserCacheMu.RUnlock()
+		return cached
 	}
-	if _, username, ok := readBootstrapUser(s.setupAccountBootstrapUser()); ok && username != "" {
-		return username
+	adminUserCacheMu.RUnlock()
+
+	resolved := "admin"
+	if username, ok := readReplacementUsername(markerPath); ok {
+		resolved = username
+	} else if username, ok := s.pendingBootstrapUsername(); ok {
+		resolved = username
+	} else if _, username, ok := readBootstrapUser(bootPath); ok && username != "" {
+		resolved = username
 	}
-	return "admin"
+
+	adminUserCacheMu.Lock()
+	if len(adminUserCache) >= 32 {
+		adminUserCache = map[adminUserCacheKey]string{}
+	}
+	adminUserCache[key] = resolved
+	adminUserCacheMu.Unlock()
+	return resolved
 }
 
 // isAdmin reports whether the authenticated browser identity is the appliance

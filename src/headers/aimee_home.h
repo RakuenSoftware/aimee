@@ -28,10 +28,6 @@ extern "C"
    /* Pure per-call variant; no environment mutation. */
    const char *aimee_home_profile(const char *profile);
 
-   /* Resolve the profiles container directory (parent of all named
-    * profiles). Honours AIMEE_HOME. NULL on env failure. */
-   const char *aimee_profiles_dir(void);
-
 #ifdef __cplusplus
 }
 #endif

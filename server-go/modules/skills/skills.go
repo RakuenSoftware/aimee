@@ -184,16 +184,21 @@ func handleTrigger(request []byte) ([]byte, ring.ModuleStatus) {
 	return w.Buf, ring.ModuleStatusOK
 }
 
-// Handle serves the bounded review-nudge and trigger-match decisions.
+// Handle serves the bounded review-nudge, trigger-match, and skill-lint decisions.
 func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if invocation.StageID != StageContext && invocation.StageID != StageTrigger {
+	if invocation.StageID != StageContext && invocation.StageID != StageTrigger &&
+		invocation.StageID != StageLint {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	if invocation.StageID == StageContext {
+	switch invocation.StageID {
+	case StageContext:
 		return handleContext(request)
+	case StageTrigger:
+		return handleTrigger(request)
+	default:
+		return handleLint(request)
 	}
-	return handleTrigger(request)
 }

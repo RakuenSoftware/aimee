@@ -1,6 +1,9 @@
 package translation
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // WireProtocol identifies the external LLM wire protocol being translated to or from IR.
 type WireProtocol string
@@ -148,15 +151,20 @@ func rawResultToText(raw json.RawMessage) string {
 		Text string `json:"text"`
 	}
 	if err := json.Unmarshal(raw, &blocks); err == nil && len(blocks) > 0 {
-		out := ""
+		total := 0
+		for _, b := range blocks {
+			total += len(b.Text) + 1
+		}
+		var sb strings.Builder
+		sb.Grow(total)
 		for i, b := range blocks {
 			if i > 0 && b.Text != "" {
-				out += "\n"
+				sb.WriteByte('\n')
 			}
-			out += b.Text
+			sb.WriteString(b.Text)
 		}
-		if out != "" {
-			return out
+		if sb.Len() > 0 {
+			return sb.String()
 		}
 	}
 	return string(raw)
