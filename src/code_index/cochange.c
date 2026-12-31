@@ -7,6 +7,7 @@
  * on their own. */
 #include "aimee.h"
 #include "index.h"
+#include "lib/hex_codec.h"
 
 static int cochange_name_cmp(const void *a, const void *b)
 {
@@ -21,16 +22,7 @@ int cochange_is_hex_sha(const char *s)
     * interpolates it into a `git` command — so a value that is not a plain object
     * id must never reach the shell. Reject everything else (empty, mixed case,
     * shell metacharacters). */
-   if (!s || !s[0])
-      return 0;
-   size_t n = 0;
-   for (; s[n]; n++)
-   {
-      char c = s[n];
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-         return 0;
-   }
-   return n >= 4 && n <= 64;
+   return aimee_hex_is_lower_range(s, 4, 64);
 }
 
 int cochange_pairs_for_commit(char names[][128], int n, int max_files, cochange_pair_t *out,

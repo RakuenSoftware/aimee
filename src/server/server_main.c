@@ -68,6 +68,7 @@
 #include <aimee/git/module_api.h>
 #include <aimee/workspace/module_api.h>
 #include <aimee/skills/module_api.h>
+#include <aimee/learning/module_api.h>
 #include <aimee/delegates/sweep_api.h>
 #include <aimee/audit/obs_bus.h>
 #include <aimee/audit/audit_replay.h> /* --audit-replay: inspect a governed-action capture file */
@@ -304,6 +305,14 @@ static int server_manifest_parse_via_workspace_module(const char *req_json, char
 static int server_skill_lint_via_skills_module(const char *req_json, char **resp_json_out)
 {
    return server_bus_json_call(AIMEE_SKILLS_EVENT_LINT, AIMEE_SKILLS_STAGE_LINT, req_json, 65536u,
+                               resp_json_out);
+}
+
+/* Delegate learning eval synthesis to Go learning stage 4 (kind 6148). */
+static int server_eval_synthesis_via_learning_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_LEARNING_EVENT_EVAL_SYNTHESIS,
+                               AIMEE_LEARNING_STAGE_EVAL_SYNTHESIS, req_json, 65536u,
                                resp_json_out);
 }
 
@@ -679,6 +688,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    aimee_git_verify_select_register_provider(server_verify_select_via_git_module);
    workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
    skill_lint_register_provider(server_skill_lint_via_skills_module);
+   learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema

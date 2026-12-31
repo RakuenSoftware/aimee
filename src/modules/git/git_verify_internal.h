@@ -53,6 +53,7 @@ void verify_config_prefer_verify_local(const char *project_root, verify_config_t
 /* Resolve dir to the canonical main-repo root (worktrees collapse to the shared
  * repo). Defined in git_verify.c; used by the scope gate in git_verify_ops.c. */
 int resolve_main_repo_root(const char *dir, char *out, size_t out_len);
+int resolve_verify_root(const char *dir, char *out, size_t out_len);
 
 /* Read the global verify master switch (config verify_enabled). Defined in
  * git_verify_ops.c; used by generate_project_yaml in git_verify.c. */

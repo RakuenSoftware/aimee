@@ -21,17 +21,6 @@ typedef struct
    char step_results[256];
 } verify_baseline_t;
 
-static void trim(char *s)
-{
-   if (!s)
-      return;
-   while (isspace((unsigned char)*s))
-      memmove(s, s + 1, strlen(s));
-   char *e = s + strlen(s);
-   while (e > s && isspace((unsigned char)e[-1]))
-      *--e = '\0';
-}
-
 int verify_path_match(const char *pattern, const char *path)
 {
    if (!pattern || !pattern[0] || !path || !path[0])
@@ -69,8 +58,7 @@ int verify_path_list_matches(const char *patterns, const char *path)
       char *comma = strchr(p, ',');
       if (comma)
          *comma = '\0';
-      trim(p);
-      if (verify_path_match(p, path))
+      if (verify_path_match(util_trim(p), path))
          return 1;
       p = comma ? comma + 1 : NULL;
    }
@@ -121,7 +109,9 @@ static int read_passing_baseline(const char *project_root, verify_baseline_t *ou
          if (sp)
          {
             snprintf(out->step_results, sizeof(out->step_results), "%s", sp + 7);
-            trim(out->step_results);
+            char *trimmed = util_trim(out->step_results);
+            if (trimmed != out->step_results)
+               memmove(out->step_results, trimmed, strlen(trimmed) + 1);
          }
          fclose(f);
          return out->step_results[0] != '\0';

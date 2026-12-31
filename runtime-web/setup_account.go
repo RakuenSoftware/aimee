@@ -586,3 +586,13 @@ func (s *server) isAdmin(r *http.Request) bool {
 	user := currentUser(r)
 	return user != "" && user == s.adminUsername()
 }
+
+// requireAdmin writes a 403 JSON error and returns false when the caller is not
+// the appliance administrator.
+func (s *server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if !s.isAdmin(r) {
+		writeJSONError(w, http.StatusForbidden, "administrator access required")
+		return false
+	}
+	return true
+}

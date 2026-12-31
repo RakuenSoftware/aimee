@@ -66,8 +66,7 @@ func (s *server) handleWorkflowBlocks(w http.ResponseWriter, r *http.Request) {
 // handler forwards PUT bodies itself; seg-validated + body-capped, then handed
 // to the admin-gated /v1 route (which refuses command executors).
 func (s *server) handleWorkflowBlockItem(w http.ResponseWriter, r *http.Request) {
-	if !s.isAdmin(r) {
-		writeJSONError(w, http.StatusForbidden, "administrator access required")
+	if !s.requireAdmin(w, r) {
 		return
 	}
 	seg, ok := safeSingleSegment(r.URL.Path, "/api/workflow/blocks/")
@@ -121,23 +120,26 @@ func (s *server) handleWorkflowConfig(w http.ResponseWriter, r *http.Request) {
 	s.proxyWorkflow(w, r, http.MethodGet, "/v1/workflow/config", "")
 }
 
-func (s *server) handleWorkflowConfigSet(w http.ResponseWriter, r *http.Request) {
+func (s *server) adminPostWorkflow(w http.ResponseWriter, r *http.Request, v1Path string) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	// Global run policy affects every user's autonomous work. The appliance's
-	// bootstrap administrator is the only web identity allowed to mutate it;
-	// per-user submission and lifecycle endpoints remain available to all users.
-	if !s.isAdmin(r) {
-		writeJSONError(w, http.StatusForbidden, "administrator access required")
+	if !s.requireAdmin(w, r) {
 		return
 	}
 	body, ok := readBoundedBody(w, r, 1<<20)
 	if !ok {
 		return
 	}
-	s.webuserPassAuthorized(w, r, true, http.MethodPost, "/v1/workflow/config/set", body)
+	s.webuserPassAuthorized(w, r, true, http.MethodPost, v1Path, body)
+}
+
+func (s *server) handleWorkflowConfigSet(w http.ResponseWriter, r *http.Request) {
+	// Global run policy affects every user's autonomous work. The appliance's
+	// bootstrap administrator is the only web identity allowed to mutate it;
+	// per-user submission and lifecycle endpoints remain available to all users.
+	s.adminPostWorkflow(w, r, "/v1/workflow/config/set")
 }
 
 // POST /api/workflow/validate — validate posted YAML without saving.
@@ -147,19 +149,7 @@ func (s *server) handleWorkflowValidate(w http.ResponseWriter, r *http.Request) 
 
 // POST /api/workflow/save — canonical-normalize + save (optimistic lock).
 func (s *server) handleWorkflowSave(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !s.isAdmin(r) {
-		writeJSONError(w, http.StatusForbidden, "administrator access required")
-		return
-	}
-	body, ok := readBoundedBody(w, r, 1<<20)
-	if !ok {
-		return
-	}
-	s.webuserPassAuthorized(w, r, true, http.MethodPost, "/v1/workflow/save", body)
+	s.adminPostWorkflow(w, r, "/v1/workflow/save")
 }
 
 // Work-item run-state surface. Every call goes through v1RequestWebuser so the
@@ -183,8 +173,7 @@ func (s *server) handleWorkflowItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/workflow/items/all" && r.Method == http.MethodGet {
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 		s.webuserPassAuthorized(w, r, true, http.MethodGet, "/v1/workflow/items/all", nil)
@@ -211,8 +200,7 @@ func (s *server) handleWorkflowItems(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case suffix == "/gate" && r.Method == http.MethodPost:
-		if !s.isAdmin(r) {
-			writeJSONError(w, http.StatusForbidden, "administrator access required")
+		if !s.requireAdmin(w, r) {
 			return
 		}
 		body, ok := readBoundedBody(w, r, 64<<10)
