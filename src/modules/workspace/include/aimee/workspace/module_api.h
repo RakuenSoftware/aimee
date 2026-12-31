@@ -57,10 +57,15 @@ static inline int aimee_workspace_request_encode(const char *ref, size_t ref_len
 /* Runner stages. The module owns which client is serving which tree and the
  * handoff of work to it; these only frame the question. Kinds are one per stage
  * because the bus maps a kind to exactly one stage. */
-#define AIMEE_WORKSPACE_EVENT_RUNNER    7170u
-#define AIMEE_WORKSPACE_STAGE_RUNNER    2u
-#define AIMEE_WORKSPACE_EVENT_RUNNER_IO 7171u
-#define AIMEE_WORKSPACE_STAGE_RUNNER_IO 3u
+#define AIMEE_WORKSPACE_EVENT_RUNNER         7170u
+#define AIMEE_WORKSPACE_STAGE_RUNNER         2u
+#define AIMEE_WORKSPACE_EVENT_RUNNER_IO      7171u
+#define AIMEE_WORKSPACE_STAGE_RUNNER_IO      3u
+#define AIMEE_WORKSPACE_EVENT_MANIFEST_PARSE 7172u
+#define AIMEE_WORKSPACE_STAGE_MANIFEST_PARSE 4u
+
+typedef int (*workspace_manifest_parse_provider_fn)(const char *req_json, char **resp_json_out);
+void workspace_manifest_register_parse_provider(workspace_manifest_parse_provider_fn fn);
 
 #define AIMEE_WS_RUNNER_REQUEST_MAGIC  0x4e555257u /* "WRUN" */
 #define AIMEE_WS_RUNNER_RESPONSE_MAGIC 0x56535257u /* "WRSV" */

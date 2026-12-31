@@ -84,14 +84,22 @@ func (r *Reader) Count(max int) int {
 	return n
 }
 
-func (r *Reader) FixedStr(n int) string {
+func (r *Reader) Slice(n int) []byte {
 	if r.bad || n < 0 || r.at+n > len(r.buf) {
 		r.bad = true
+		return nil
+	}
+	b := r.buf[r.at : r.at+n]
+	r.at += n
+	return b
+}
+
+func (r *Reader) FixedStr(n int) string {
+	b := r.Slice(n)
+	if r.bad {
 		return ""
 	}
-	s := string(r.buf[r.at : r.at+n])
-	r.at += n
-	return s
+	return string(b)
 }
 
 func (r *Reader) Str(maxLen int) string {
@@ -160,6 +168,30 @@ func (w *Writer) BoolU32(b bool) {
 	} else {
 		w.U32(0)
 	}
+}
+
+func (w *Writer) Bytes(p []byte) {
+	w.Buf = append(w.Buf, p...)
+}
+
+func (w *Writer) FixedBytes(p []byte, width int) {
+	if width <= 0 {
+		return
+	}
+	start := len(w.Buf)
+	end := start + width
+	if cap(w.Buf) >= end {
+		w.Buf = w.Buf[:end]
+		clear(w.Buf[start:end])
+	} else {
+		grown := make([]byte, end, max(end, cap(w.Buf)*2))
+		copy(grown, w.Buf)
+		w.Buf = grown
+	}
+	if len(p) > width {
+		p = p[:width]
+	}
+	copy(w.Buf[start:end], p)
 }
 
 func (w *Writer) Str(s string) {

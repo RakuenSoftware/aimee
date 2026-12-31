@@ -10,6 +10,7 @@
 #include "config.h"
 #include "cJSON.h"
 #include "dstr.h"
+#include "platform_path.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -837,32 +838,7 @@ static int skill_project_path(const char *project_root, const char *name, char *
 
 static int skill_mkdir_p(const char *path)
 {
-   char tmp[SKILL_PATH_MAX];
-   snprintf(tmp, sizeof(tmp), "%s", path ? path : "");
-   for (char *p = tmp + 1; *p; p++)
-   {
-      if (*p == '/')
-      {
-         *p = '\0';
-         if (mkdir(tmp, 0700) != 0)
-         {
-            if (errno != EEXIST)
-               return -1;
-            struct stat st;
-            if (stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode))
-               return -1;
-         }
-         *p = '/';
-      }
-   }
-   if (mkdir(tmp, 0700) == 0)
-      return 0;
-   if (errno == EEXIST)
-   {
-      struct stat st;
-      return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : -1;
-   }
-   return -1;
+   return path && path[0] ? platform_mkdir_p(path, 0700) : -1;
 }
 
 static int skill_write_text_file(const char *path, const char *content, size_t max_size)

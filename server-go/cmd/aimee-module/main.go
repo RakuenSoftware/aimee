@@ -79,6 +79,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 			{EventKind: workspace.EventKind, StageID: workspace.StageAccess},
 			{EventKind: workspace.EventRunner, StageID: workspace.StageRunner},
 			{EventKind: workspace.EventRunnerIO, StageID: workspace.StageRunnerIO},
+			{EventKind: workspace.EventManifestParse, StageID: workspace.StageManifestParse},
 		}
 		config.Handler = workspace.Handle
 	case "egress":

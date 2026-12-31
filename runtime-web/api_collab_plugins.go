@@ -96,34 +96,45 @@ func (s *server) handlePluginToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := s.socketCallForRequest(r, map[string]any{"method": "plugin.list"})
-	if err != nil || resp == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "failed to load plugins")
-		return
+	var reqBody struct {
+		Enabled *bool `json:"enabled"`
 	}
-	var plugins []pluginInfo
-	if data, ok := resp["data"]; ok {
-		_ = json.Unmarshal(data, &plugins)
-	}
-	found := false
-	enabled := false
-	for _, plugin := range plugins {
-		if plugin.Name == name {
-			found = true
-			enabled = plugin.Enabled
-			break
+	_ = decodeBoundedJSON(r, &reqBody)
+
+	var targetEnabled bool
+	if reqBody.Enabled != nil {
+		targetEnabled = *reqBody.Enabled
+	} else {
+		resp, err := s.socketCallForRequest(r, map[string]any{"method": "plugin.list"})
+		if err != nil || resp == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "failed to load plugins")
+			return
 		}
-	}
-	if !found {
-		writeJSONError(w, http.StatusNotFound, "plugin not found")
-		return
+		var plugins []pluginInfo
+		if data, ok := resp["data"]; ok {
+			_ = json.Unmarshal(data, &plugins)
+		}
+		found := false
+		enabled := false
+		for _, plugin := range plugins {
+			if plugin.Name == name {
+				found = true
+				enabled = plugin.Enabled
+				break
+			}
+		}
+		if !found {
+			writeJSONError(w, http.StatusNotFound, "plugin not found")
+			return
+		}
+		targetEnabled = !enabled
 	}
 
 	method := "plugin.enable"
-	if enabled {
+	if !targetEnabled {
 		method = "plugin.disable"
 	}
-	resp, err = s.socketCallForRequest(r, map[string]any{"method": method, "name": name})
+	resp, err := s.socketCallForRequest(r, map[string]any{"method": method, "name": name})
 	if err != nil || resp == nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to toggle plugin")
 		return
@@ -132,7 +143,7 @@ func (s *server) handlePluginToggle(w http.ResponseWriter, r *http.Request) {
 	if data, ok := resp["data"]; ok {
 		w.Write(data)
 	} else {
-		_ = json.NewEncoder(w).Encode(map[string]any{"name": name, "enabled": !enabled})
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": name, "enabled": targetEnabled})
 	}
 }
 

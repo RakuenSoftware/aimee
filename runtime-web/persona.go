@@ -307,6 +307,53 @@ func (s *server) v1Request(ctx context.Context, method, path string, body []byte
 	return status, data, err
 }
 
+// proxyV1JSON forwards a bounded request to aimee-server's /v1 API and writes
+// the upstream JSON status + payload verbatim (or a 502 JSON error on transport failure).
+func (s *server) proxyV1JSON(w http.ResponseWriter, r *http.Request, method, v1path string, body []byte, withWebuser bool, unavailableMsg string) {
+	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
+	defer cancel()
+	var (
+		st   int
+		data []byte
+		err  error
+	)
+	if withWebuser {
+		st, data, err = s.v1RequestWebuser(ctx, currentUser(r), method, v1path, body)
+	} else {
+		st, data, err = s.v1Request(ctx, method, v1path, body)
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, unavailableMsg)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(st)
+	_, _ = w.Write(data)
+}
+
+// proxyNamedV1Item handles GET/PUT/DELETE for single-segment /api/<res>/<name>
+// routes backed by aimee-server's /v1/<res>/<name> routes.
+func (s *server) proxyNamedV1Item(w http.ResponseWriter, r *http.Request, apiPrefix, v1Prefix, badNameMsg, unavailableMsg string) {
+	seg, ok := safeSingleSegment(r.URL.Path, apiPrefix)
+	if !ok {
+		writeJSONError(w, http.StatusBadRequest, badNameMsg)
+		return
+	}
+	var body []byte
+	switch r.Method {
+	case http.MethodGet, http.MethodDelete:
+	case http.MethodPut:
+		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
+		if !ok {
+			return
+		}
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.proxyV1JSON(w, r, r.Method, v1Prefix+seg, body, false, unavailableMsg)
+}
+
 // handleChatPersonas proxies GET /v1/personas — the list the UI selector renders.
 // Degrades to an empty list so the selector can hide itself when aimee-server is
 // unreachable rather than erroring the page.
@@ -336,42 +383,7 @@ func (s *server) handleChatPersonas(w http.ResponseWriter, r *http.Request) {
 //	PUT    /api/chat/personas/<name>  -> create or edit (upsert from JSON body)
 //	DELETE /api/chat/personas/<name>  -> remove (built-ins reset to the default)
 func (s *server) handleChatPersonaItem(w http.ResponseWriter, r *http.Request) {
-	seg, ok := safeSingleSegment(r.URL.Path, "/api/chat/personas/")
-	if !ok {
-		writeJSONError(w, http.StatusBadRequest, "bad persona name")
-		return
-	}
-	v1path := "/v1/personas/" + seg
-
-	var method string
-	var body []byte
-	switch r.Method {
-	case http.MethodGet:
-		method = http.MethodGet
-	case http.MethodPut:
-		method = http.MethodPut
-		var ok bool
-		body, ok = readBoundedBody(w, r, maxControlJSONBodyBytes)
-		if !ok {
-			return
-		}
-	case http.MethodDelete:
-		method = http.MethodDelete
-	default:
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), socketCallTimeout)
-	defer cancel()
-	st, data, err := s.v1Request(ctx, method, v1path, body)
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, "persona service unreachable")
-		return
-	}
-	w.WriteHeader(st)
-	w.Write(data)
+	s.proxyNamedV1Item(w, r, "/api/chat/personas/", "/v1/personas/", "bad persona name", "persona service unreachable")
 }
 
 // handleChatPersona reads or sets the active persona for a browser session:

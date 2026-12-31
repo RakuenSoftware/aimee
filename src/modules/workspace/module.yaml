@@ -15,6 +15,7 @@
   "sources": [
     "src/modules/workspace/cli_workspace_serve.c",
     "src/modules/workspace/workspace.c",
+    "src/modules/workspace/worktree_apply.c",
     "src/modules/workspace/workspace_identity.c",
     "src/modules/workspace/workspace_session_lookup.c",
     "src/modules/workspace/workspace_client_diff.c",
@@ -31,12 +32,14 @@
   ],
   "go_sources": [
     "server-go/modules/workspace/workspace.go",
-    "server-go/modules/workspace/runner_io.go"
+    "server-go/modules/workspace/runner_io.go",
+    "server-go/modules/workspace/manifest_parse.go"
   ],
   "go_tests": [
     "server-go/modules/workspace/workspace_test.go",
     "server-go/modules/workspace/runner_test.go",
-    "server-go/modules/workspace/runner_io_test.go"
+    "server-go/modules/workspace/runner_io_test.go",
+    "server-go/modules/workspace/manifest_parse_test.go"
   ],
   "public_headers": [
     "src/modules/workspace/include/aimee/workspace/module_api.h",

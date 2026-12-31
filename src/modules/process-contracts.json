@@ -557,6 +557,13 @@
           "durability_reason": "high-volume storage/transport seam (every DB1 or runner call); decisions on this data are ledgered at their own seams, so 1 call in 100 keeps a durable request/reply pair",
           "emitter": "obs_bus_emit_durable_event",
           "sample_rate": 0.01
+        },
+        {
+          "id": 4,
+          "name": "workspace-manifest-parse",
+          "event_kind": 7172,
+          "durability": "capture",
+          "durability_reason": "pure deterministic workspace manifest YAML parsing and validation without external side effects"
         }
       ]
     },

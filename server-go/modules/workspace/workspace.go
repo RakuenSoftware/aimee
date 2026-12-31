@@ -2,10 +2,10 @@
 package workspace
 
 import (
-	"encoding/binary"
 	"sync"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -231,13 +231,15 @@ func runnerFor(id string) *rendezvous {
 }
 
 func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != runnerRequestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != runnerRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) != runnerRequestLen {
 		return []byte("invalid runner frame"), ring.ModuleStatusInvalidRequest
 	}
-	op := request[5]
-	length := int(binary.LittleEndian.Uint16(request[6:8]))
+	rd := wire.NewReader(request, 0)
+	if rd.U32() != runnerRequestMagic || rd.U8() != wireVersion {
+		return []byte("invalid runner frame"), ring.ModuleStatusInvalidRequest
+	}
+	op := rd.U8()
+	length := int(rd.U16())
 	if length == 0 || length > runnerPathMax {
 		return []byte("invalid runner path length"), ring.ModuleStatusInvalidRequest
 	}
@@ -253,10 +255,11 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	value := string(request[8 : 8+length])
-	response := make([]byte, runnerRespLen)
-	binary.LittleEndian.PutUint32(response[0:4], runnerResponseMagic)
+	value := rd.FixedStr(length)
+	w := wire.NewWriter(runnerRespLen)
+	w.U32(runnerResponseMagic)
 
+	var resolvedID string
 	switch op {
 	case RunnerOpRegister:
 		if isRunnerChannel(value) {
@@ -278,12 +281,11 @@ func handleRunner(invocation ring.ModuleInvocation, request []byte) ([]byte, rin
 			runnerUnregister(value)
 		}
 	case RunnerOpResolve:
-		if id := serverFor(value); id != "" {
-			binary.LittleEndian.PutUint32(response[4:8], uint32(len(id)))
-			copy(response[8:], id)
-		}
+		resolvedID = serverFor(value)
 	}
-	return response, ring.ModuleStatusOK
+	w.U32(uint32(len(resolvedID)))
+	w.FixedBytes([]byte(resolvedID), runnerIDMax)
+	return w.Buf, ring.ModuleStatusOK
 }
 
 func asciiAlphanumeric(value byte) bool {
@@ -326,8 +328,8 @@ func refValid(ref []byte) bool {
 	return nameValid(ref[:slash]) && nameValid(ref[slash+1:])
 }
 
-// Handle validates a bounded project or owner/project reference, or answers
-// which client is serving a tree.
+// Handle validates a bounded project or owner/project reference, answers
+// which client is serving a tree, or parses a workspace manifest.
 func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
 	if invocation.StageID == StageRunner {
 		return handleRunner(invocation, request)
@@ -335,22 +337,25 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StageRunnerIO {
 		return handleRunnerIO(invocation, request)
 	}
-	if invocation.StageID != StageAccess || len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic || request[4] != wireVersion ||
-		request[5] != 0 {
+	if invocation.StageID == StageManifestParse {
+		return handleManifestParse(invocation, request)
+	}
+	if invocation.StageID != StageAccess || len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	length := int(binary.LittleEndian.Uint16(request[6:8]))
+	rd := wire.NewReader(request, 0)
+	if rd.U32() != requestMagic || rd.U8() != wireVersion || rd.U8() != 0 {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	length := int(rd.U16())
 	if length == 0 || length > refMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	if refValid(request[8 : 8+length]) {
-		binary.LittleEndian.PutUint32(response[4:8], 1)
-	}
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.BoolU32(refValid(rd.Slice(length)))
+	return w.Buf, ring.ModuleStatusOK
 }

@@ -13,6 +13,9 @@ func TestReaderWriterRoundTrip(t *testing.T) {
 	w.Str("hello")
 	w.Strings([]string{"a", "bb"})
 	w.FixedStr("abcdef", 5)
+	w.U8(0x7f)
+	w.Bytes([]byte("raw"))
+	w.FixedBytes([]byte("12345"), 4)
 
 	r := NewReader(w.Buf, 0)
 	if got := r.U32(); got != 0x12345678 {
@@ -37,8 +40,17 @@ func TestReaderWriterRoundTrip(t *testing.T) {
 	if len(list) != 2 || list[0] != "a" || list[1] != "bb" {
 		t.Fatalf("Strings = %v bad=%v", list, r.Bad())
 	}
-	if got := r.FixedStr(5); got != "abcd\x00" || !r.Done() {
-		t.Fatalf("FixedStr = %q done=%v bad=%v", got, r.Done(), r.Bad())
+	if got := r.FixedStr(5); got != "abcd\x00" {
+		t.Fatalf("FixedStr = %q bad=%v", got, r.Bad())
+	}
+	if got := r.U8(); got != 0x7f {
+		t.Fatalf("U8 = %x, want 7f", got)
+	}
+	if got := string(r.Slice(3)); got != "raw" {
+		t.Fatalf("Slice = %q, want raw", got)
+	}
+	if got := string(r.Slice(4)); got != "1234" || !r.Done() {
+		t.Fatalf("FixedBytes = %q done=%v bad=%v", got, r.Done(), r.Bad())
 	}
 
 	trunc := NewReader(w.Buf[:3], 0)

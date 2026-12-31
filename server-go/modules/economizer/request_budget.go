@@ -3,10 +3,10 @@ package economizer
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -117,14 +117,20 @@ func admitRequestBudgetPolicy(raw, policy []byte, requestBytes uint64) uint16 {
 // neither duplicated nor captured by the admission call. The response commitment
 // binds route, body digest, byte length and the exact requested limits together.
 func handleRequestBudget(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < requestBudgetHeader || len(request) > requestBudgetPolicyHeader+2*requestBudgetLimitsMax ||
-		binary.LittleEndian.Uint32(request[:4]) != requestBudgetMagic {
+	if len(request) < requestBudgetHeader || len(request) > requestBudgetPolicyHeader+2*requestBudgetLimitsMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	route := binary.LittleEndian.Uint16(request[6:8])
-	length := uint64(binary.LittleEndian.Uint32(request[48:52]))
+	rd := wire.NewReader(request, 0)
+	if rd.U32() != requestBudgetMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	version := rd.U16()
+	route := rd.U16()
+	requestBytes := rd.U64()
+	rd.Skip(32) // body SHA-256 digest (bound via full request hash below)
+	length := uint64(rd.U32())
 	header, policyLength := requestBudgetHeader, uint64(0)
-	switch binary.LittleEndian.Uint16(request[4:6]) {
+	switch version {
 	case auxWireVersion:
 		if length == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
@@ -134,7 +140,7 @@ func handleRequestBudget(invocation ring.ModuleInvocation, request []byte) ([]by
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		header = requestBudgetPolicyHeader
-		policyLength = uint64(binary.LittleEndian.Uint32(request[52:56]))
+		policyLength = uint64(rd.U32())
 		if policyLength == 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
@@ -144,7 +150,7 @@ func handleRequestBudget(invocation ring.ModuleInvocation, request []byte) ([]by
 	if route < 1 || route > 3 || length > requestBudgetLimitsMax || policyLength > requestBudgetLimitsMax || length+policyLength != uint64(len(request)-header) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	result := admitRequestBudgetPolicy(request[header:uint64(header)+length], request[uint64(header)+length:], binary.LittleEndian.Uint64(request[8:16]))
+	result := admitRequestBudgetPolicy(rd.Slice(int(length)), rd.Slice(int(policyLength)), requestBytes)
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}

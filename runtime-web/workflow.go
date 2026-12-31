@@ -107,7 +107,7 @@ func (s *server) handleWorkflowDefs(w http.ResponseWriter, r *http.Request) {
 // GET /api/workflow/triggers — the configured trigger rules that auto-start runs.
 func (s *server) handleWorkflowTriggers(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	// The Go registry response includes whether this principal may edit global
@@ -148,7 +148,7 @@ func (s *server) handleWorkflowValidate(w http.ResponseWriter, r *http.Request) 
 // POST /api/workflow/save — canonical-normalize + save (optimistic lock).
 func (s *server) handleWorkflowSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if !s.isAdmin(r) {
@@ -204,7 +204,7 @@ func (s *server) handleWorkflowItems(w http.ResponseWriter, r *http.Request) {
 	// which blocked approving a slice parked at a human gate. The server's matcher
 	// is authoritative for what resolves.
 	if id == "" || strings.ContainsAny(id, "/%") || strings.Contains(id, "..") {
-		http.Error(w, `{"error":"bad path"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "bad path")
 		return
 	}
 	operator := s.isAdmin(r)
@@ -237,7 +237,7 @@ func (s *server) handleWorkflowItems(w http.ResponseWriter, r *http.Request) {
 	case suffix == "" && r.Method == http.MethodGet:
 		s.webuserPassAuthorized(w, r, operator, http.MethodGet, "/v1/workflow/items/"+id, nil)
 	default:
-		http.Error(w, `{"error":"bad path"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "bad path")
 	}
 }
 

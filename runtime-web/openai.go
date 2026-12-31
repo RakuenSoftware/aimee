@@ -7,7 +7,40 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 )
+
+type parsedV1Target struct {
+	scheme string
+	host   string
+}
+
+var (
+	v1TargetCacheMu sync.RWMutex
+	v1TargetCache   = map[string]parsedV1Target{}
+)
+
+func parseV1Target(baseURL string) (string, string) {
+	v1TargetCacheMu.RLock()
+	if cached, ok := v1TargetCache[baseURL]; ok {
+		v1TargetCacheMu.RUnlock()
+		return cached.scheme, cached.host
+	}
+	v1TargetCacheMu.RUnlock()
+
+	target := parsedV1Target{scheme: "http", host: "aimee"}
+	if u, err := url.Parse(baseURL); err == nil && u != nil && u.Host != "" {
+		target.scheme = u.Scheme
+		target.host = u.Host
+	}
+	v1TargetCacheMu.Lock()
+	if len(v1TargetCache) >= 32 {
+		v1TargetCache = map[string]parsedV1Target{}
+	}
+	v1TargetCache[baseURL] = target
+	v1TargetCacheMu.Unlock()
+	return target.scheme, target.host
+}
 
 func (s *server) openAIBearerOK(r *http.Request) bool {
 	return s != nil && s.cfg != nil && (s.cfg.socketPath != "" || s.usesUpstreamV1()) && s.sessionUsername(r) != ""
@@ -84,13 +117,7 @@ func (s *server) sessionUsername(r *http.Request) string {
 
 func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath string) {
 	transport, baseURL, isUpstream := s.v1EndpointTransport()
-	parsedTarget, _ := url.Parse(baseURL)
-	targetScheme := "http"
-	targetHost := "aimee"
-	if parsedTarget != nil && parsedTarget.Host != "" {
-		targetScheme = parsedTarget.Scheme
-		targetHost = parsedTarget.Host
-	}
+	targetScheme, targetHost := parseV1Target(baseURL)
 	// All stamped identity is server-derived (never client-supplied): the Vault
 	// username from a server-validated webchat session gives a TRUSTED per-user
 	// principal/session so distinct webchat users do not collapse; an external

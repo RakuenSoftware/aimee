@@ -2,9 +2,10 @@ package mcp
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"strings"
+
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 )
 
 // Command declaration for a plugin module.
@@ -295,34 +296,32 @@ func utf8Boundary(s string, i int) bool {
 
 // EncodeCommands serialises commands in the DCMR response format.
 func EncodeCommands(commands []Command) []byte {
-	out := make([]byte, 0, 12+len(commands)*64)
-	var hdr [12]byte
-	binary.LittleEndian.PutUint32(hdr[0:4], commandsResponseMagic)
-	binary.LittleEndian.PutUint32(hdr[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(hdr[8:12], uint32(len(commands)))
-	out = append(out, hdr[:]...)
+	w := wire.NewWriter(12 + len(commands)*64)
+	w.U32(commandsResponseMagic)
+	w.U32(wireVersion)
+	w.U32(uint32(len(commands)))
 
 	for _, c := range commands {
-		var rec [16]byte
-		binary.LittleEndian.PutUint32(rec[0:4], c.Surfaces)
-		binary.LittleEndian.PutUint32(rec[4:8], c.Visibility)
-		binary.LittleEndian.PutUint16(rec[8:10], uint16(len(c.Group)))
-		binary.LittleEndian.PutUint16(rec[10:12], uint16(len(c.Verb)))
-		binary.LittleEndian.PutUint16(rec[12:14], uint16(len(c.Summary)))
-		binary.LittleEndian.PutUint16(rec[14:16], 0) // pad, keeps records 4-aligned
-		out = append(out, rec[:]...)
-		out = append(out, c.Group...)
-		out = append(out, c.Verb...)
-		out = append(out, c.Summary...)
+		w.U32(c.Surfaces)
+		w.U32(c.Visibility)
+		w.U16(uint16(len(c.Group)))
+		w.U16(uint16(len(c.Verb)))
+		w.U16(uint16(len(c.Summary)))
+		w.U16(0) // pad, keeps records 4-aligned
+		w.Bytes([]byte(c.Group))
+		w.Bytes([]byte(c.Verb))
+		w.Bytes([]byte(c.Summary))
 	}
-	return out
+	return w.Buf
 }
 
 // validDeclareRequest checks the fixed DCMD request envelope.
 func validDeclareRequest(request []byte) bool {
-	return len(request) >= commandsRequestLen &&
-		binary.LittleEndian.Uint32(request[0:4]) == commandsRequestMagic &&
-		binary.LittleEndian.Uint32(request[4:8]) == wireVersion
+	if len(request) < commandsRequestLen {
+		return false
+	}
+	rd := wire.NewReader(request, 0)
+	return rd.U32() == commandsRequestMagic && rd.U32() == wireVersion
 }
 
 // ArgvDigest is the canonical hash of a command line, computed identically in
@@ -337,23 +336,22 @@ func ArgvDigest(argv []string) [32]byte {
 // EncodePending builds the DCMP response asking for an admission verdict.
 func EncodePending(argv []string) []byte {
 	joined := strings.Join(argv, "\x00")
-	out := make([]byte, 12+len(joined))
-	binary.LittleEndian.PutUint32(out[0:4], commandsPendingMagic)
-	binary.LittleEndian.PutUint32(out[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(out[8:12], uint32(len(joined)))
-	copy(out[12:], joined)
-	return out
+	w := wire.NewWriter(12 + len(joined))
+	w.U32(commandsPendingMagic)
+	w.U32(wireVersion)
+	w.Str(joined)
+	return w.Buf
 }
 
 // EncodeAdmitRequest builds a declare request carrying an admission verdict.
 // Exported for the callers that drive this stage and for conformance tests.
 func EncodeAdmitRequest(verdict uint32, digest [32]byte) []byte {
-	out := make([]byte, admitRequestLen)
-	binary.LittleEndian.PutUint32(out[0:4], commandsRequestMagic)
-	binary.LittleEndian.PutUint32(out[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(out[8:12], verdict)
-	copy(out[12:], digest[:])
-	return out
+	w := wire.NewWriter(admitRequestLen)
+	w.U32(commandsRequestMagic)
+	w.U32(wireVersion)
+	w.U32(verdict)
+	w.Bytes(digest[:])
+	return w.Buf
 }
 
 // parseAdmission reads an admission record off a declare request. ok is false
@@ -362,7 +360,8 @@ func parseAdmission(request []byte) (verdict uint32, digest [32]byte, ok bool) {
 	if len(request) < admitRequestLen {
 		return 0, digest, false
 	}
-	verdict = binary.LittleEndian.Uint32(request[8:12])
-	copy(digest[:], request[12:44])
-	return verdict, digest, true
+	rd := wire.NewReader(request, 8)
+	verdict = rd.U32()
+	copy(digest[:], rd.Slice(32))
+	return verdict, digest, !rd.Bad()
 }
