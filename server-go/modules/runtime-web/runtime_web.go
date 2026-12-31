@@ -2,9 +2,7 @@
 package runtimeweb
 
 import (
-	"encoding/binary"
 	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/runtime-web/policy"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -23,12 +21,17 @@ const (
 )
 
 func decodeRequest(request []byte) (string, bool) {
-	if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[12:16]) != 0 {
+	if len(request) != requestLen {
 		return "", false
 	}
-	wireLen := binary.LittleEndian.Uint32(request[8:12])
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return "", false
+	}
+	wireLen := r.U32()
+	if r.U32() != 0 {
+		return "", false
+	}
 	return modulewire.DecodeFixedText(request[requestKindOff:], wireLen, kindMax)
 }
 
@@ -41,9 +44,10 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	binary.LittleEndian.PutUint32(response[8:12], uint32(policy.HTTPStatusForRPCFault(kind)))
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.U32(uint32(policy.HTTPStatusForRPCFault(kind)))
+	w.U32(0)
+	return w.Buf, ring.ModuleStatusOK
 }

@@ -2,9 +2,7 @@
 package roundtable
 
 import (
-	"encoding/binary"
 	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
-
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -63,26 +61,26 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StagePipelineEval {
 		return handlePipelineEval(invocation, request)
 	}
-	if invocation.StageID != StageDeliberate || len(request) != requestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[8:12]) > ReplayIndexUnavailable ||
-		binary.LittleEndian.Uint32(request[12:16]) > 1 ||
-		binary.LittleEndian.Uint32(request[16:20]) > severityMax ||
-		binary.LittleEndian.Uint32(request[20:24]) != 0 {
+	if invocation.StageID != StageDeliberate || len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	severityLen := int(binary.LittleEndian.Uint32(request[16:20]))
-	if !modulewire.ZeroPadding(request[requestSeverityOff+severityLen:]) {
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	status := r.U32()
+	factualWord := r.U32()
+	severityLen := r.Count(severityMax)
+	if r.Bad() || status > ReplayIndexUnavailable || factualWord > 1 || r.U32() != 0 ||
+		!modulewire.ZeroPadding(request[requestSeverityOff+severityLen:]) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	status := binary.LittleEndian.Uint32(request[8:12])
-	factual := binary.LittleEndian.Uint32(request[12:16]) == 1
-	claimed := string(request[requestSeverityOff : requestSeverityOff+severityLen])
+	factual := factualWord == 1
+	claimed := r.FixedStr(severityLen)
 	action := uint32(VerifyCap)
 	severity := ""
 	switch status {
@@ -102,10 +100,11 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		}
 	}
 
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], action)
-	binary.LittleEndian.PutUint32(response[8:12], uint32(len(severity)))
-	copy(response[responseSeverityOff:], severity)
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(action)
+	w.U32(uint32(len(severity)))
+	w.U32(0)
+	w.FixedStr(severity, responseLen-responseSeverityOff)
+	return w.Buf, ring.ModuleStatusOK
 }

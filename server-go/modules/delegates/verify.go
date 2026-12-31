@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -102,43 +101,39 @@ func VerifyEscalationWarranted(delegateRC int32, outcome VerifyOutcome) bool {
 }
 
 func handleVerify(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != verifyRequestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != verifyRequestMagic ||
-		request[4] != wireVersion || request[5] > verifyOpEscalate {
+	if len(request) != verifyRequestLen || request[4] != wireVersion || request[5] > verifyOpEscalate {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	c := wire.NewReader(request, 0)
+	if c.U32() != verifyRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	op := request[5]
-	first := int32(binary.LittleEndian.Uint32(request[8:12]))
-	delegateRC := int32(binary.LittleEndian.Uint32(request[12:16]))
-	maxSignalStatus := int32(binary.LittleEndian.Uint32(request[16:20]))
+	c.Skip(4)
+	first := c.I32()
+	delegateRC := c.I32()
+	maxSignalStatus := c.I32()
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	response := make([]byte, verifyResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], verifyResponseMagic)
-
+	var outcome VerifyOutcome
 	if op == verifyOpEscalate {
-		outcome := VerifyOutcome(first)
+		outcome = VerifyOutcome(first)
 		if outcome > VerifyInfraError {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
-		binary.LittleEndian.PutUint32(response[4:8], uint32(outcome))
-		if VerifyEscalationWarranted(delegateRC, outcome) {
-			binary.LittleEndian.PutUint32(response[8:12], 1)
+	} else {
+		// A ceiling below 128 cannot be a signal status; taking it would classify
+		// every killed verifier as a work-product failure.
+		if maxSignalStatus < 128 {
+			return nil, ring.ModuleStatusInvalidRequest
 		}
-		return response, ring.ModuleStatusOK
+		outcome = ClassifyVerify(first, maxSignalStatus)
 	}
-
-	// A ceiling below 128 cannot be a signal status; taking it would classify
-	// every killed verifier as a work-product failure.
-	if maxSignalStatus < 128 {
-		return nil, ring.ModuleStatusInvalidRequest
-	}
-	outcome := ClassifyVerify(first, maxSignalStatus)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(outcome))
-	if VerifyEscalationWarranted(delegateRC, outcome) {
-		binary.LittleEndian.PutUint32(response[8:12], 1)
-	}
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(verifyResponseLen)
+	w.U32(verifyResponseMagic)
+	w.U32(uint32(outcome))
+	w.BoolU32(VerifyEscalationWarranted(delegateRC, outcome))
+	return w.Buf, ring.ModuleStatusOK
 }

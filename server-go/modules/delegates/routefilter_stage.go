@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -33,36 +32,38 @@ const (
 
 // handleRouteFilter returns a keep decision per agent, in the order sent.
 func handleRouteFilter(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < routeFilterReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != routeFilterRequestMagic ||
-		request[4] != wireVersion || request[5] > 1 {
+	if len(request) < routeFilterReqHeaderLen || request[4] != wireVersion || request[5] > 1 {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != routeFilterRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	dropDeprecated := request[5] == 1
-	count := int(binary.LittleEndian.Uint32(request[8:12]))
-	requiredCaps := binary.LittleEndian.Uint32(request[12:16])
-	minContext := int(int32(binary.LittleEndian.Uint32(request[16:20])))
-
-	if count > routeFilterMaxAgents ||
-		len(request) != routeFilterReqHeaderLen+count*routeFilterAgentLen {
+	r.Skip(4)
+	count := r.Count(routeFilterMaxAgents)
+	requiredCaps := r.U32()
+	minContext := int(r.I32())
+	r.Skip(4)
+	if r.Bad() || r.Remaining() != count*routeFilterAgentLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
 	agents := make([]RouteAgent, count)
 	for i := 0; i < count; i++ {
-		at := routeFilterReqHeaderLen + i*routeFilterAgentLen
-		flags := binary.LittleEndian.Uint32(request[at : at+4])
+		flags := r.U32()
 		agents[i] = RouteAgent{
 			Enabled:         flags&routeFilterFlagEnabled != 0,
 			HasRole:         flags&routeFilterFlagHasRole != 0,
 			HaveCap:         flags&routeFilterFlagHaveCap != 0,
 			Deprecated:      flags&routeFilterFlagDeprecated != 0,
 			ToolsEnabled:    flags&routeFilterFlagTools != 0,
-			CapFlags:        binary.LittleEndian.Uint32(request[at+4 : at+8]),
-			OverrideContext: int(int32(binary.LittleEndian.Uint32(request[at+8 : at+12]))),
-			CatalogContext:  int(int32(binary.LittleEndian.Uint32(request[at+12 : at+16]))),
-			CLIContext:      int(int32(binary.LittleEndian.Uint32(request[at+16 : at+20]))),
+			CapFlags:        r.U32(),
+			OverrideContext: int(r.I32()),
+			CatalogContext:  int(r.I32()),
+			CLIContext:      int(r.I32()),
 		}
+		r.Skip(routeFilterAgentLen - 20)
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
@@ -70,13 +71,13 @@ func handleRouteFilter(invocation ring.ModuleInvocation, request []byte) ([]byte
 
 	result := RouteFilter(agents, requiredCaps, minContext, dropDeprecated)
 
-	response := make([]byte, 16+count*4)
-	binary.LittleEndian.PutUint32(response[0:4], routeFilterResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(result.Kept))
-	putBool(response[8:12], result.Relaxed)
-	binary.LittleEndian.PutUint32(response[12:16], result.EffectiveCaps)
-	for i, keep := range result.Keep {
-		putBool(response[16+i*4:20+i*4], keep)
+	w := wire.NewWriter(16 + count*4)
+	w.U32(routeFilterResponseMagic)
+	w.U32(uint32(result.Kept))
+	w.BoolU32(result.Relaxed)
+	w.U32(result.EffectiveCaps)
+	for _, keep := range result.Keep {
+		w.BoolU32(keep)
 	}
-	return response, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }

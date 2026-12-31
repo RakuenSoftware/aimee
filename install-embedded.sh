@@ -2150,9 +2150,10 @@ do_status() {
     [[ -z "${svc_state}" ]] && svc_state="inactive"
   fi
 
-  local env_upstream="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_web_no_tls="${WEB_NO_TLS}" env_profile="embedded" env_proxy_secret=""
+  local env_upstream="" env_upstream_prof="" env_base_path="${WEB_BASE_PATH}" env_web_bind="${WEB_BIND}" env_web_no_tls="${WEB_NO_TLS}" env_profile="embedded" env_proxy_secret=""
   if [[ -r "${ENV_FILE}" ]]; then
     env_upstream="$(sed -n 's/^AIMEE_UPSTREAM_URL=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
+    env_upstream_prof="$(sed -n 's/^AIMEE_UPSTREAM_PROFILE_DIR=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     env_proxy_secret="$(sed -n 's/^AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
     local bp wb dp nt
     bp="$(sed -n 's/^AIMEE_WEB_BASE_PATH=//p' "${ENV_FILE}" | tail -n 1 | tr -d '"')"
@@ -2164,6 +2165,10 @@ do_status() {
     [[ -n "${dp}" ]] && env_profile="${dp}"
     [[ -n "${nt}" ]] && env_web_no_tls="${nt}"
   fi
+  local eff_profile_dir="${PROFILE_DIR}"
+  if [[ -n "${env_upstream_prof}" ]]; then
+    eff_profile_dir="${env_upstream_prof}"
+  fi
 
   local mem_bundle_ok=false mem_provisioned=false trusted_proxy_ok=false
   [[ -f /opt/aimee/memory/provision/prepare.py ]] && mem_bundle_ok=true
@@ -2171,7 +2176,7 @@ do_status() {
   [[ -n "${env_proxy_secret}" && -f "${env_proxy_secret}" ]] && trusted_proxy_ok=true
 
   local mtls_json
-  mtls_json="$(verify_mtls_profile_json "${PROFILE_DIR}")"
+  mtls_json="$(verify_mtls_profile_json "${eff_profile_dir}")"
 
   local active_native_unit
   active_native_unit="$(resolve_native_service_unit)"
@@ -2204,13 +2209,18 @@ do_status() {
   # Local standalone embedded nodes communicate directly over unix:<home>/aimee-http.sock
   # and do not require an mTLS thin-client profile; reflect that cleanly when unenrolled.
   if [[ -z "${env_upstream}" && "${mtls_json}" == *'"enrolled":false'* && "${extras_json}" == *'"transport": "unix"'* ]]; then
-    mtls_json="$(printf '{"profile_dir":"%s","mode":"local_uds","required":false,"enrolled":false,"secure":true,"issues":[]}' "$(json_escape "${PROFILE_DIR}")")"
+    mtls_json="$(printf '{"profile_dir":"%s","mode":"local_uds","required":false,"enrolled":false,"secure":true,"issues":[]}' "$(json_escape "${eff_profile_dir}")")"
+  fi
+
+  local upstream_proxied=false
+  if [[ -n "${env_upstream}" && "${mtls_json}" == *'"enrolled":true'* ]]; then
+    upstream_proxied=true
   fi
 
   if [[ "${JSON_OUT}" == "1" ]]; then
     local extras_fields="${extras_json#\{}"
     extras_fields="${extras_fields%\}}"
-    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee_embedded":%s,"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s,%s}\n' \
+    printf '{"ok":true,"action":"status","profile":"%s","service":"%s","service_state":"%s","healthy":%s,"web_bind":"%s","web_base_path":"%s","trusted_proxy_auth":%s,"upstream_url":"%s","upstream_mode":"%s","upstream_proxied":%s,"aims_memory":{"bundle_installed":%s,"provisioned":%s},"binaries":{"aimee_embedded":%s,"aimee":%s,"aimee_server":%s,"aimee_runtime_web":%s},"mtls_profile":%s,%s}\n' \
       "$(json_escape "${env_profile}")" \
       "$(json_escape "${UNIT_NAME}")" \
       "$(json_escape "${svc_state}")" \
@@ -2220,6 +2230,7 @@ do_status() {
       "${trusted_proxy_ok}" \
       "$(json_escape "${env_upstream}")" \
       "$([[ -n "${env_upstream}" ]] && echo full_fat || echo standalone)" \
+      "${upstream_proxied}" \
       "${mem_bundle_ok}" \
       "${mem_provisioned}" \
       "${embedded_ok}" \
@@ -2230,7 +2241,7 @@ do_status() {
       "${extras_fields}"
   else
     printf 'Aimee Embedded Status\n'
-    printf '  Profile:      %s (%s)\n' "${env_profile}" "$([[ -n "${env_upstream}" ]] && echo "hooked up -> ${env_upstream}" || echo "standalone")"
+    printf '  Profile:      %s (%s)\n' "${env_profile}" "$([[ -n "${env_upstream}" ]] && echo "hooked up -> ${env_upstream}, proxied=${upstream_proxied}" || echo "standalone")"
     printf '  Service:      %s (%s)\n' "${UNIT_NAME}" "${svc_state}"
     printf '  Health:       %s\n' "${health_ok}"
     printf '  Web UI:       %s%s (trusted_proxy=%s)\n' "${env_web_bind}" "${env_base_path}/dashboard" "${trusted_proxy_ok}"
@@ -2241,7 +2252,7 @@ do_status() {
       "$([[ -f "${INCLUDE_CLIENT_DIR}/cli_client.h" ]] && echo true || echo false)" \
       "$([[ -f "${PKGCONFIG_DIR}/aimee-client.pc" ]] && echo true || echo false)" \
       "$([[ -f "${SYSTEMD_USER_DIR}/aimee-proxy.service" ]] && echo true || echo false)"
-    printf '  mTLS Profile: %s\n' "${PROFILE_DIR}"
+    printf '  mTLS Profile: %s\n' "${eff_profile_dir}"
     printf '  aimee-native: root=%s\n' "${AIMEE_NATIVE_ROOT}"
   fi
 }

@@ -25,6 +25,16 @@ func (r *Reader) Done() bool { return !r.bad && r.at == len(r.buf) }
 
 func (r *Reader) Remaining() int { return len(r.buf) - r.at }
 
+func (r *Reader) U8() byte {
+	if r.bad || r.at+1 > len(r.buf) {
+		r.bad = true
+		return 0
+	}
+	v := r.buf[r.at]
+	r.at++
+	return v
+}
+
 func (r *Reader) U16() uint16 {
 	if r.bad || r.at+2 > len(r.buf) {
 		r.bad = true
@@ -43,6 +53,26 @@ func (r *Reader) U32() uint32 {
 	v := binary.LittleEndian.Uint32(r.buf[r.at : r.at+4])
 	r.at += 4
 	return v
+}
+
+func (r *Reader) I32() int32 { return int32(r.U32()) }
+
+func (r *Reader) U64() uint64 {
+	if r.bad || r.at+8 > len(r.buf) {
+		r.bad = true
+		return 0
+	}
+	v := binary.LittleEndian.Uint64(r.buf[r.at : r.at+8])
+	r.at += 8
+	return v
+}
+
+func (r *Reader) Skip(n int) {
+	if r.bad || n < 0 || r.at+n > len(r.buf) {
+		r.bad = true
+		return
+	}
+	r.at += n
 }
 
 func (r *Reader) Count(max int) int {
@@ -92,15 +122,57 @@ type Writer struct {
 	Buf []byte
 }
 
+// NewWriter returns a Writer with preallocated capacity capHint.
+func NewWriter(capHint int) Writer {
+	if capHint <= 0 {
+		return Writer{}
+	}
+	return Writer{Buf: make([]byte, 0, capHint)}
+}
+
+func (w *Writer) U16(v uint16) {
+	var b [2]byte
+	binary.LittleEndian.PutUint16(b[:], v)
+	w.Buf = append(w.Buf, b[:]...)
+}
+
 func (w *Writer) U32(v uint32) {
 	var b [4]byte
 	binary.LittleEndian.PutUint32(b[:], v)
 	w.Buf = append(w.Buf, b[:]...)
 }
 
+func (w *Writer) I32(v int32) { w.U32(uint32(v)) }
+
+func (w *Writer) U64(v uint64) {
+	var b [8]byte
+	binary.LittleEndian.PutUint64(b[:], v)
+	w.Buf = append(w.Buf, b[:]...)
+}
+
+func (w *Writer) BoolU32(b bool) {
+	if b {
+		w.U32(1)
+	} else {
+		w.U32(0)
+	}
+}
+
 func (w *Writer) Str(s string) {
 	w.U32(uint32(len(s)))
 	w.Buf = append(w.Buf, s...)
+}
+
+func (w *Writer) FixedStr(s string, width int) {
+	if width <= 0 {
+		return
+	}
+	start := len(w.Buf)
+	w.Buf = append(w.Buf, make([]byte, width)...)
+	if len(s) > width-1 {
+		s = s[:width-1]
+	}
+	copy(w.Buf[start:start+width], s)
 }
 
 func (w *Writer) Strings(items []string) {

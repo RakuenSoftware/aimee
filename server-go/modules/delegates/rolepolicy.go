@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -175,31 +174,34 @@ func RoleFinalAfterTurns(role string) int {
 }
 
 func handleRolePolicy(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != rolePolicyRequestLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != rolePolicyRequestMagic ||
-		request[4] != wireVersion || request[5] > 1 || request[6] > 1 {
+	if len(request) != rolePolicyRequestLen || request[4] != wireVersion || request[5] > 1 || request[6] > 1 {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != rolePolicyRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	explicitTools := request[5] == 1
 	holdsTools := request[6] == 1
-	maxTurns := int(int32(binary.LittleEndian.Uint32(request[8:12])))
-	roleLen := int(binary.LittleEndian.Uint32(request[12:16]))
-	if roleLen > roleMax {
+	r.Skip(4)
+	maxTurns := int(r.I32())
+	roleLen := r.Count(roleMax)
+	if r.Bad() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	role := string(request[16 : 16+roleLen])
+	role := r.FixedStr(roleLen)
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	response := make([]byte, rolePolicyResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], rolePolicyResponseMagic)
-	putBool(response[4:8], RoleIsWrite(role))
-	putBool(response[8:12], RoleIsBuiltIn(role))
-	putBool(response[12:16], RoleResultCacheEnabled(role))
-	putBool(response[16:20], AutoToolsForInvocation(holdsTools, maxTurns, explicitTools))
-	binary.LittleEndian.PutUint32(response[20:24], uint32(int32(RoleFinalAfterTurns(role))))
-	putBool(response[24:28], RoleNeedsParentDiffEvidence(role))
-	binary.LittleEndian.PutUint32(response[28:32], uint32(RoleTaskShape(role)))
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(rolePolicyResponseLen)
+	w.U32(rolePolicyResponseMagic)
+	w.BoolU32(RoleIsWrite(role))
+	w.BoolU32(RoleIsBuiltIn(role))
+	w.BoolU32(RoleResultCacheEnabled(role))
+	w.BoolU32(AutoToolsForInvocation(holdsTools, maxTurns, explicitTools))
+	w.I32(int32(RoleFinalAfterTurns(role)))
+	w.BoolU32(RoleNeedsParentDiffEvidence(role))
+	w.U32(uint32(RoleTaskShape(role)))
+	return w.Buf, ring.ModuleStatusOK
 }

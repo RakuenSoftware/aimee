@@ -1100,6 +1100,8 @@ ENV_DESC.update({
     "AIMEE_MODULE_PLACEMENT": ("Server runtime", "Supervisor-provided module placement (`server` or `kb`), validated against the installed identity."),
     "AIMEE_MODULE_PRINCIPAL_REF": ("Server runtime", "Supervisor-provided admitted module principal reference; not a caller-selected authority."),
     "AIMEE_MODULE_EVENT_BASE": ("Server runtime", "Installed module event base used by the module runtime."),
+    "AIMEE_MODULE_GOGC": ("Server runtime", "Per-module Go GC target percentage override; in embedded profile defaults to 50 even when host-wide `GOGC` is set."),
+    "AIMEE_MODULE_GOMEMLIMIT": ("Server runtime", "Per-module Go soft memory limit override; in embedded profile defaults to tiered per-module caps (32/64/128 MiB) even when host-wide `GOMEMLIMIT` is set."),
     "AIMEE_CONTROL_WEB_ENABLED": ("Server runtime", "Enable the separately authenticated control-web administration service."),
     "AIMEE_EMBED_HTTP_TIMEOUT_MS": ("Models", "Embedding request timeout in milliseconds for the Go embedding owner."),
     "AIMEE_MEMORY_COREF_WINDOW": ("Memory", "Coreference context window; default 5, clamped to 1–12."),

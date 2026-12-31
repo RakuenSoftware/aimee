@@ -1,9 +1,9 @@
 package delegates
 
 import (
-	"encoding/binary"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -176,32 +176,32 @@ func ExtractNamedPaths(prompt string, max int) []string {
 }
 
 func handlePaths(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < pathsHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != pathsRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < pathsHeaderLen || request[4] != wireVersion {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != pathsRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	max := int(request[5])
-	length := int(binary.LittleEndian.Uint32(request[8:12]))
-	if max == 0 || max > pathsMax || length > pathsPromptMax ||
-		len(request) != pathsHeaderLen+length {
+	r.Skip(4)
+	length := r.Count(pathsPromptMax)
+	if max == 0 || max > pathsMax || r.Bad() || r.Remaining() != length {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	found := ExtractNamedPaths(string(request[pathsHeaderLen:]), max)
-	response := make([]byte, pathsRespHeaderLen, pathsRespHeaderLen+len(found)*32)
-	binary.LittleEndian.PutUint32(response[0:4], pathsResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(len(found)))
+	found := ExtractNamedPaths(r.FixedStr(length), max)
+	w := wire.NewWriter(pathsRespHeaderLen + len(found)*32)
+	w.U32(pathsResponseMagic)
+	w.U32(uint32(len(found)))
 	// Each path is length-prefixed rather than NUL-terminated: the caller reads
 	// a bounded count and never scans for a terminator it has to trust.
 	for _, p := range found {
-		var n [2]byte
-		binary.LittleEndian.PutUint16(n[:], uint16(len(p)))
-		response = append(response, n[0], n[1])
-		response = append(response, p...)
+		w.U16(uint16(len(p)))
+		w.Buf = append(w.Buf, p...)
 	}
-	return response, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }

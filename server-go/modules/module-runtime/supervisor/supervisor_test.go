@@ -133,3 +133,32 @@ func TestCancellationKillsStalledProcessGroup(t *testing.T) {
 		t.Fatal("process group failed to stop")
 	}
 }
+
+func TestProcessingBaselineReceiptDetection(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	binDir := filepath.Join(root, "libexec")
+	baselineDir := filepath.Join(root, "run", "processing-baselines")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(baselineDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(binDir, "memory-processing-operator")
+	if got := processingBaselineDirFor(exe); got != baselineDir {
+		t.Fatalf("processingBaselineDirFor = %q, want %q", got, baselineDir)
+	}
+	if baselineReceiptPresent(baselineDir) {
+		t.Fatal("expected empty baseline dir to report not present")
+	}
+	if err := os.WriteFile(filepath.Join(baselineDir, "receipt.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !baselineReceiptPresent(baselineDir) {
+		t.Fatal("expected json receipt to be detected")
+	}
+	if !waitForModuleDependencies(context.Background(), Module{ID: "processing-operator", Executable: exe}, false) {
+		t.Fatal("without aims-db, dependency wait should return immediately")
+	}
+}

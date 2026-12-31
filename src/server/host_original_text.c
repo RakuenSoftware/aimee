@@ -1,4 +1,5 @@
 #include "host_original_text.h"
+#include "utf8_valid.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,48 +41,7 @@ static int bounded(const char *s, size_t n)
 }
 static int utf8(const unsigned char *s, size_t n)
 {
-   size_t i = 0;
-   while (i < n)
-   {
-      unsigned a = s[i++];
-      if (!a)
-         return 0;
-      if (a < 128)
-         continue;
-      unsigned cp;
-      int k;
-      if (a >= 0xc2 && a <= 0xdf)
-      {
-         cp = a & 31;
-         k = 1;
-      }
-      else if (a >= 0xe0 && a <= 0xef)
-      {
-         cp = a & 15;
-         k = 2;
-      }
-      else if (a >= 0xf0 && a <= 0xf4)
-      {
-         cp = a & 7;
-         k = 3;
-      }
-      else
-         return 0;
-      if (i + (size_t)k > n)
-         return 0;
-      int total = k;
-      while (k--)
-      {
-         unsigned b = s[i++];
-         if ((b & 0xc0) != 0x80)
-            return 0;
-         cp = (cp << 6) | (b & 63);
-      }
-      if ((total == 1 && cp < 128) || (total == 2 && cp < 2048) || (total == 3 && cp < 65536) ||
-          cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-         return 0;
-   }
-   return 1;
+   return aimee_utf8_valid_nonul(s, n);
 }
 static host_text_status failure(host_text_status s)
 {

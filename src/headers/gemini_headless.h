@@ -58,6 +58,10 @@ typedef struct
 
 void gemini_headless_state_free(gemini_headless_state_t *st);
 
+/* Append response text into state and emit via on_text callback (internal
+ * helper shared between gemini_headless.c and gemini_headless_parse.c). */
+int gemini_headless_append_text(gemini_headless_state_t *st, const char *text);
+
 /* Parse one JSONL line emitted by `agy -p ... --output-format stream-json`
  * (also accepts legacy gemini-cli `type`-discriminated frames).
  * Returns 0 on recognized/ignored JSON event, -1 on malformed JSON. */

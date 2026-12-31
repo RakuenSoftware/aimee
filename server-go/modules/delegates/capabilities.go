@@ -1,9 +1,9 @@
 package delegates
 
 import (
-	"encoding/binary"
 	"strings"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -84,26 +84,27 @@ func InferCapabilities(prompt string, toolsEnabled bool) (required uint32, minCo
 }
 
 func handleCapabilities(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < capHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != capRequestMagic || request[4] != wireVersion {
+	if len(request) < capHeaderLen || request[4] != wireVersion || request[5] > 1 {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != capRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	tools := request[5]
-	if tools > 1 {
-		return nil, ring.ModuleStatusInvalidRequest
-	}
-	length := int(binary.LittleEndian.Uint32(request[8:12]))
-	if length > capPromptMax || len(request) != capHeaderLen+length {
+	r.Skip(4)
+	length := r.Count(capPromptMax)
+	if r.Bad() || r.Remaining() != length {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
 		return nil, ring.ModuleStatusCancelled
 	}
 
-	required, minContext := InferCapabilities(string(request[capHeaderLen:]), tools == 1)
-	response := make([]byte, capResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], capResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], required)
-	binary.LittleEndian.PutUint32(response[8:12], uint32(minContext))
-	return response, ring.ModuleStatusOK
+	required, minContext := InferCapabilities(r.FixedStr(length), tools == 1)
+	w := wire.NewWriter(capResponseLen)
+	w.U32(capResponseMagic)
+	w.U32(required)
+	w.U32(uint32(minContext))
+	return w.Buf, ring.ModuleStatusOK
 }

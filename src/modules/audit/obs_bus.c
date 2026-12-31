@@ -1323,9 +1323,12 @@ static void obs_bus_log_module_call_failure(uint32_t event_kind, uint32_t stage_
                                             ouro_module_call_result_t rc)
 {
    /* workspace.workspace-runner-io (7171) is probed when checking for an
-    * optional detached workspace runner; capability_absent is normal there. */
-   int level =
-       (event_kind == 7171u && rc == OURO_MODULE_CALL_CAPABILITY_ABSENT) ? LOG_DEBUG : LOG_WARN;
+    * optional detached workspace runner (capability_absent) and holds
+    * long-poll waits that cancel cleanly when a client or poll ends. */
+   int level = (event_kind == 7171u &&
+                (rc == OURO_MODULE_CALL_CAPABILITY_ABSENT || rc == OURO_MODULE_CALL_CANCELLED))
+                   ? LOG_DEBUG
+                   : LOG_WARN;
    aimee_log(level, "obs_bus", "module stage call failed: event=%u stage=%u result=%s", event_kind,
              stage_id, module_call_result_str(rc));
 }

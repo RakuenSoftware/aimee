@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -69,19 +67,21 @@ type launchArgsRequest struct {
 // command it was never going to run.
 func decodeLaunchArgsRequest(request []byte) (launchArgsRequest, bool) {
 	var req launchArgsRequest
-	if len(request) < launchArgsReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != launchArgsRequestMagic ||
-		request[4] != wireVersion || request[5] > 3 {
+	if len(request) < launchArgsReqHeaderLen || request[4] != wireVersion || request[5] > 3 {
 		return req, false
 	}
+	c := wire.NewReader(request, 0)
+	if c.U32() != launchArgsRequestMagic {
+		return req, false
+	}
+	c.Skip(4)
 	req.IsGitCheckout = request[5]&1 != 0
 	req.WritesAllowed = request[5]&2 != 0
-	commandCount := int(binary.LittleEndian.Uint32(request[8:12]))
-	if commandCount > launchArgsMaxCommand {
+	commandCount := c.Count(launchArgsMaxCommand)
+	c.Skip(4)
+	if c.Bad() {
 		return req, false
 	}
-
-	c := wire.NewReader(request, launchArgsReqHeaderLen)
 
 	req.RepoRoot = c.Str(launchArgsStringMax)
 	req.Worktree = c.Str(launchArgsStringMax)
@@ -169,18 +169,9 @@ func handleLaunchArgs(invocation ring.ModuleInvocation, request []byte) ([]byte,
 	// The container name travels back with the argv. The caller needs it to
 	// start, exec into and remove the container, and re-deriving it there would
 	// be a second copy of a rule whose entire job is not to have one.
-	response := make([]byte, 8, total)
-	binary.LittleEndian.PutUint32(response[0:4], launchArgsResponseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], uint32(len(name)))
-	response = append(response, name...)
-	var count [4]byte
-	binary.LittleEndian.PutUint32(count[:], uint32(len(args)))
-	response = append(response, count[:]...)
-	for _, a := range args {
-		var n [4]byte
-		binary.LittleEndian.PutUint32(n[:], uint32(len(a)))
-		response = append(response, n[:]...)
-		response = append(response, a...)
-	}
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(total)
+	w.U32(launchArgsResponseMagic)
+	w.Str(name)
+	w.Strings(args)
+	return w.Buf, ring.ModuleStatusOK
 }

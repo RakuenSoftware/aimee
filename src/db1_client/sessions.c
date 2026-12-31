@@ -32,6 +32,7 @@
 #include "webchat_live.h"
 
 #include "db1_module_api.h"
+#include "utf8_valid.h"
 #include "result_helpers.h"
 #include "transport.h"
 
@@ -1011,47 +1012,7 @@ static int original_input_sequence(const char *s, uint64_t *out)
 }
 static int original_input_utf8(const unsigned char *s, size_t n)
 {
-   size_t i = 0;
-   while (i < n)
-   {
-      unsigned a = s[i++], cp;
-      int k;
-      if (!a)
-         return 0;
-      if (a < 128)
-         continue;
-      if (a >= 0xc2 && a <= 0xdf)
-      {
-         cp = a & 31;
-         k = 1;
-      }
-      else if (a >= 0xe0 && a <= 0xef)
-      {
-         cp = a & 15;
-         k = 2;
-      }
-      else if (a >= 0xf0 && a <= 0xf4)
-      {
-         cp = a & 7;
-         k = 3;
-      }
-      else
-         return 0;
-      int count = k;
-      if (i + (size_t)k > n)
-         return 0;
-      while (k--)
-      {
-         unsigned b = s[i++];
-         if ((b & 0xc0) != 0x80)
-            return 0;
-         cp = (cp << 6) | (b & 63);
-      }
-      if ((count == 1 && cp < 128) || (count == 2 && cp < 2048) || (count == 3 && cp < 65536) ||
-          cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-         return 0;
-   }
-   return 1;
+   return aimee_utf8_valid_nonul(s, n);
 }
 __attribute__((used, externally_visible, retain)) int
 db1_session_original_input_begin(const char *session_id, const char *operation_uuid,

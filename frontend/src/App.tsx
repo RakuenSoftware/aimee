@@ -304,7 +304,12 @@ export default function App({ basePath = '' }: { basePath?: string }) {
               >
                 <div>Profile: <strong>embedded</strong></div>
                 <div>
-                  Upstream: <strong>{deployment.upstream_mode === 'full_fat' ? deployment.upstream_url : 'standalone'}</strong>
+                  Upstream:{' '}
+                  <strong>
+                    {deployment.upstream_mode === 'full_fat'
+                      ? `${deployment.upstream_url}${deployment.upstream_proxied ? ' (mTLS)' : ' (local fallback)'}`
+                      : 'standalone'}
+                  </strong>
                 </div>
               </div>
             )}

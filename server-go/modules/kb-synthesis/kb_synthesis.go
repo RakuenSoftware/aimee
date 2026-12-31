@@ -2,9 +2,7 @@
 package kbsynthesis
 
 import (
-	"encoding/binary"
 	modulewire "github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
-
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -77,8 +75,9 @@ func claimShapeValid(kind claimKind, count int) bool {
 
 func decodeTextArray(request []byte, count, maximum, lengthsOff, valuesOff int) ([]string, bool) {
 	values := make([]string, count)
+	lr := modulewire.NewReader(request, lengthsOff)
 	for index := range maximum {
-		wireLen := binary.LittleEndian.Uint32(request[lengthsOff+index*4 : lengthsOff+index*4+4])
+		wireLen := lr.U32()
 		if index >= count && wireLen != 0 {
 			return nil, false
 		}
@@ -95,17 +94,19 @@ func decodeTextArray(request []byte, count, maximum, lengthsOff, valuesOff int) 
 }
 
 func decodeRequest(request []byte) (groundingRequest, bool) {
-	if len(request) != requestLen || binary.LittleEndian.Uint32(request[0:4]) != requestMagic ||
-		binary.LittleEndian.Uint32(request[4:8]) != wireVersion ||
-		binary.LittleEndian.Uint32(request[8:12]) > uint32(claimNonString) ||
-		binary.LittleEndian.Uint32(request[12:16]) > claimCountMax ||
-		binary.LittleEndian.Uint32(request[16:20]) > calleeCountMax ||
-		binary.LittleEndian.Uint32(request[20:24]) != 0 {
+	if len(request) != requestLen {
 		return groundingRequest{}, false
 	}
-	kind := claimKind(binary.LittleEndian.Uint32(request[8:12]))
-	claimCount := int(binary.LittleEndian.Uint32(request[12:16]))
-	calleeCount := int(binary.LittleEndian.Uint32(request[16:20]))
+	r := modulewire.NewReader(request, 0)
+	if r.U32() != requestMagic || r.U32() != wireVersion {
+		return groundingRequest{}, false
+	}
+	kind := claimKind(r.U32())
+	claimCount := r.Count(claimCountMax)
+	calleeCount := r.Count(calleeCountMax)
+	if r.Bad() || kind > claimNonString || r.U32() != 0 {
+		return groundingRequest{}, false
+	}
 	if !claimShapeValid(kind, claimCount) {
 		return groundingRequest{}, false
 	}
@@ -187,13 +188,13 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		return nil, ring.ModuleStatusCancelled
 	}
 	contradicts, reason := decide(decoded)
-	response := make([]byte, responseLen)
-	binary.LittleEndian.PutUint32(response[0:4], responseMagic)
-	binary.LittleEndian.PutUint32(response[4:8], wireVersion)
-	if contradicts {
-		binary.LittleEndian.PutUint32(response[8:12], 1)
-	}
-	binary.LittleEndian.PutUint32(response[12:16], uint32(len(reason)))
-	copy(response[responseReasonOff:], reason)
-	return response, ring.ModuleStatusOK
+	w := modulewire.NewWriter(responseLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.BoolU32(contradicts)
+	w.U32(uint32(len(reason)))
+	w.U32(0)
+	w.U32(0)
+	w.FixedStr(reason, responseLen-responseReasonOff)
+	return w.Buf, ring.ModuleStatusOK
 }

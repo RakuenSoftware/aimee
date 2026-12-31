@@ -33,6 +33,13 @@ extern "C"
    cJSON *tool_args_canonicalize(const cJSON *declared_schema, const cJSON *raw_args);
    char *tool_args_canonicalize_json(const cJSON *declared_schema, const char *raw_args_json);
 
+   /* Optional module-backed canonicalizer registered by aimee-server to
+    * delegate argument canonicalization onto the Go tools module (stage 6 /
+    * kind 6918) without making standalone unit tests depend on obs_bus. */
+   typedef cJSON *(*tool_args_canonicalize_provider_fn)(const cJSON *declared_schema,
+                                                        const cJSON *raw_args);
+   void tool_args_register_canonicalize_provider(tool_args_canonicalize_provider_fn fn);
+
 #ifdef __cplusplus
 }
 #endif

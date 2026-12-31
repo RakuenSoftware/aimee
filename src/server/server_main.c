@@ -58,6 +58,7 @@
 #include "module_routing_adapter.h"       /* route selection through the local routing process */
 #include "module_stage_adapters.h"        /* process-owned stage decisions */
 #include "osv_check.h"
+#include "tool_args_coerce.h"
 #include "tool_schema_sanitizer.h"
 #include "sweep.h"
 #include "cJSON.h"
@@ -158,6 +159,44 @@ static int server_osv_infer_via_tools_module(int argc, const char *const argv[],
    return 0;
 }
 
+/* Shared JSON call helper for Go tools module pure-transform stages. */
+static cJSON *server_tools_module_json_extract(uint32_t event_kind, uint32_t stage_id, cJSON *req,
+                                               const char *reply_field, size_t reply_cap)
+{
+   if (!req)
+      return NULL;
+   char *wire = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!wire)
+      return NULL;
+
+   char *reply = malloc(reply_cap);
+   if (!reply)
+   {
+      free(wire);
+      return NULL;
+   }
+   uint32_t rlen = 0;
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t rc =
+       obs_bus_module_call(event_kind, stage_id, 0, deadline, wire, (uint32_t)strlen(wire), reply,
+                           (uint32_t)(reply_cap - 1), &rlen, NULL, NULL);
+   free(wire);
+   if (rc != OURO_MODULE_CALL_OK || rlen == 0)
+   {
+      free(reply);
+      return NULL;
+   }
+   reply[rlen] = '\0';
+   cJSON *resp = cJSON_Parse(reply);
+   free(reply);
+   if (!resp)
+      return NULL;
+   cJSON *out = cJSON_DetachItemFromObjectCaseSensitive(resp, reply_field);
+   cJSON_Delete(resp);
+   return out;
+}
+
 /* Delegate provider tool-schema sanitization to Go tools stage 5 (kind 6917). */
 static cJSON *server_schema_sanitize_via_tools_module(const char *provider_name,
                                                       const cJSON *original_schema)
@@ -177,37 +216,42 @@ static cJSON *server_schema_sanitize_via_tools_module(const char *provider_name,
    cJSON_AddNumberToObject(req, "version", 1);
    cJSON_AddStringToObject(req, "provider", provider_name);
    cJSON_AddItemToObject(req, "schema", dup);
-   char *wire = cJSON_PrintUnformatted(req);
-   cJSON_Delete(req);
-   if (!wire)
-      return NULL;
+   return server_tools_module_json_extract(AIMEE_TOOLS_EVENT_SCHEMA_SANITIZE,
+                                           AIMEE_TOOLS_STAGE_SCHEMA_SANITIZE, req, "schema", 65536);
+}
 
-   size_t reply_cap = 65536;
-   char *reply = malloc(reply_cap);
-   if (!reply)
+/* Delegate tool-argument canonicalization to Go tools stage 6 (kind 6918). */
+static cJSON *server_args_canonicalize_via_tools_module(const cJSON *declared_schema,
+                                                        const cJSON *raw_args)
+{
+   if (!raw_args || !cJSON_IsObject(raw_args))
+      return NULL;
+   if (!obs_bus_module_available(AIMEE_TOOLS_EVENT_ARGS_CANONICALIZE))
+      return NULL;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *args_dup = req ? cJSON_Duplicate(raw_args, 1) : NULL;
+   if (!req || !args_dup)
    {
-      free(wire);
+      cJSON_Delete(req);
+      cJSON_Delete(args_dup);
       return NULL;
    }
-   uint32_t rlen = 0;
-   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
-   ouro_module_call_result_t rc = obs_bus_module_call(
-       AIMEE_TOOLS_EVENT_SCHEMA_SANITIZE, AIMEE_TOOLS_STAGE_SCHEMA_SANITIZE, 0, deadline, wire,
-       (uint32_t)strlen(wire), reply, (uint32_t)(reply_cap - 1), &rlen, NULL, NULL);
-   free(wire);
-   if (rc != OURO_MODULE_CALL_OK || rlen == 0)
+   cJSON_AddNumberToObject(req, "version", 1);
+   if (declared_schema && cJSON_IsObject(declared_schema))
    {
-      free(reply);
-      return NULL;
+      cJSON *schema_dup = cJSON_Duplicate(declared_schema, 1);
+      if (!schema_dup)
+      {
+         cJSON_Delete(args_dup);
+         cJSON_Delete(req);
+         return NULL;
+      }
+      cJSON_AddItemToObject(req, "schema", schema_dup);
    }
-   reply[rlen] = '\0';
-   cJSON *resp = cJSON_Parse(reply);
-   free(reply);
-   if (!resp)
-      return NULL;
-   cJSON *out = cJSON_DetachItemFromObjectCaseSensitive(resp, "schema");
-   cJSON_Delete(resp);
-   return out;
+   cJSON_AddItemToObject(req, "args", args_dup);
+   return server_tools_module_json_extract(AIMEE_TOOLS_EVENT_ARGS_CANONICALIZE,
+                                           AIMEE_TOOLS_STAGE_ARGS_CANONICALIZE, req, "args",
+                                           131072);
 }
 
 /* Delegate deterministic sweep scoring to Go delegates stage 26 (kind 6682). */
@@ -578,6 +622,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    server_module_stage_adapters_configure();
    osv_register_infer_provider(server_osv_infer_via_tools_module);
    tool_schema_register_sanitize_provider(server_schema_sanitize_via_tools_module);
+   tool_args_register_canonicalize_provider(server_args_canonicalize_via_tools_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema

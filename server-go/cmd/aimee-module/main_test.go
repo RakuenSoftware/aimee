@@ -29,7 +29,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 		{"routing", 9, []uint32{6401, 6402}},
 		{"providers", 33, []uint32{12545, 12546, 12547}},
 		{"delegates", 10, []uint32{6657, 6658, 6659, 6660, 6661, 6662, 6663, 6664, 6665, 6666, 6667, 6668, 6669, 6670, 6671, 6672, 6673, 6674, 6675, 6676, 6677, 6678, 6680, 6681, 6682}},
-		{"tools", 11, []uint32{6913, 6914, 6915, 6916, 6917}},
+		{"tools", 11, []uint32{6913, 6914, 6915, 6916, 6917, 6918}},
 		{"workspace", 12, []uint32{7169, 7170, 7171}},
 		{"git", 13, []uint32{7425, 7426, 7427, 7428, 7429, 7430, 7431}},
 		{"skills", 14, []uint32{7681, 7682}},
@@ -289,5 +289,24 @@ func TestBundledMemoryIsUnavailableBeforeBusAttachment(t *testing.T) {
 	err := run(context.Background(), []string{"aimee-module-memory", "/nonexistent/memory-retirement-test.sock"})
 	if err == nil || !strings.Contains(err.Error(), "memory capability unavailable") {
 		t.Fatalf("missing explicit unavailable diagnostic: %v", err)
+	}
+}
+
+func TestResolveModuleGCTuning(t *testing.T) {
+	t.Parallel()
+	// Embedded profile enforces per-module caps even when host sets GOGC/GOMEMLIMIT.
+	procs, gogc, setGOGC, mem, setMem := resolveModuleGCTuning("tools", "embedded", "", "200", "", "1GiB")
+	if procs != 2 || !setGOGC || gogc != 50 || !setMem || mem != 32<<20 {
+		t.Fatalf("embedded default = (%d,%d,%v,%d,%v)", procs, gogc, setGOGC, mem, setMem)
+	}
+	// Explicit AIMEE_MODULE_* overrides take precedence in embedded mode.
+	_, gogc, setGOGC, mem, setMem = resolveModuleGCTuning("tools", "embedded", "75", "200", "48MiB", "1GiB")
+	if !setGOGC || gogc != 75 || !setMem || mem != 48<<20 {
+		t.Fatalf("explicit override = (%d,%v,%d,%v)", gogc, setGOGC, mem, setMem)
+	}
+	// Non-embedded respects host GOGC/GOMEMLIMIT when module overrides are unset.
+	_, _, setGOGC, _, setMem = resolveModuleGCTuning("postgres", "", "", "200", "", "512MiB")
+	if setGOGC || setMem {
+		t.Fatalf("full profile should respect host GOGC/GOMEMLIMIT: setGOGC=%v setMem=%v", setGOGC, setMem)
 	}
 }

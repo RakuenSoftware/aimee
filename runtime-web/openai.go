@@ -10,7 +10,7 @@ import (
 )
 
 func (s *server) openAIBearerOK(r *http.Request) bool {
-	return s != nil && s.cfg != nil && s.cfg.socketPath != "" && s.sessionUsername(r) != ""
+	return s != nil && s.cfg != nil && (s.cfg.socketPath != "" || s.usesUpstreamV1()) && s.sessionUsername(r) != ""
 }
 
 func (s *server) handleOpenAIModels(w http.ResponseWriter, r *http.Request) {

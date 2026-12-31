@@ -92,25 +92,56 @@ func (s *server) usesUpstreamV1() bool {
 	return ready
 }
 
+type v1TransportKey struct {
+	endpoint       string
+	bearer         string
+	tlsHome        string
+	connectTimeout time.Duration
+}
+
+var (
+	v1TransportCacheMu sync.Mutex
+	v1TransportCache   = map[v1TransportKey]*thinclient.Transport{}
+)
+
+func cachedV1Transport(key v1TransportKey) *thinclient.Transport {
+	v1TransportCacheMu.Lock()
+	defer v1TransportCacheMu.Unlock()
+	if tr, ok := v1TransportCache[key]; ok {
+		return tr
+	}
+	if len(v1TransportCache) >= 16 {
+		v1TransportCache = map[v1TransportKey]*thinclient.Transport{}
+	}
+	tr := &thinclient.Transport{
+		Endpoint:       key.endpoint,
+		Bearer:         key.bearer,
+		TLSHome:        key.tlsHome,
+		ConnectTimeout: key.connectTimeout,
+	}
+	v1TransportCache[key] = tr
+	return tr
+}
+
 // v1EndpointTransport returns the thinclient.Transport, request base URL, and
 // whether traffic is routed to a remote full-fat upstream server.
 func (s *server) v1EndpointTransport() (*thinclient.Transport, string, bool) {
 	if s != nil && s.cfg != nil && s.cfg.isEmbedded() && strings.HasPrefix(s.cfg.upstreamURL, "https://") {
 		if ready, bearer := cachedUpstreamProfile(s.cfg.upstreamProfileDir); ready {
 			ep := strings.TrimRight(s.cfg.upstreamURL, "/")
-			return &thinclient.Transport{
-				Endpoint:       ep,
-				Bearer:         bearer,
-				TLSHome:        s.cfg.upstreamProfileDir,
-				ConnectTimeout: 10 * time.Second,
-			}, ep, true
+			return cachedV1Transport(v1TransportKey{
+				endpoint:       ep,
+				bearer:         bearer,
+				tlsHome:        s.cfg.upstreamProfileDir,
+				connectTimeout: 10 * time.Second,
+			}), ep, true
 		}
 	}
 	sock := s.aimeeHTTPSockPath()
-	return &thinclient.Transport{
-		Endpoint:       "unix:" + sock,
-		ConnectTimeout: 5 * time.Second,
-	}, "http://aimee", false
+	return cachedV1Transport(v1TransportKey{
+		endpoint:       "unix:" + sock,
+		connectTimeout: 5 * time.Second,
+	}), "http://aimee", false
 }
 
 // setSessionCookie sets or clears the runtime-web session cookie scoped to
@@ -184,7 +215,6 @@ func (s *server) v1RequestDo(ctx context.Context, method, path string, body []by
 		Timeout:   timeout,
 		Transport: transport,
 	}
-	defer client.CloseIdleConnections()
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)

@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -42,9 +40,7 @@ const (
 // The module looks neither up: both are the caller's facts, and a module that
 // remembered them would be tracking someone else's state.
 func handleWorktreePlan(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < worktreePlanReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != worktreePlanRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < worktreePlanReqHeaderLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	// The caller's COMPOSED answer, not the role. A write role whose prompt does
@@ -54,12 +50,14 @@ func handleWorktreePlan(invocation ring.ModuleInvocation, request []byte) ([]byt
 	}
 	writesAllowed := request[5] == 1
 
-	// The length lives in the fixed header; the body starts after it.
-	idLen := int(binary.LittleEndian.Uint32(request[8:12]))
-	if idLen > worktreePlanDelegateIDMax {
+	c := wire.NewReader(request, 0)
+	if c.U32() != worktreePlanRequestMagic {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	c := wire.NewReader(request, worktreePlanReqHeaderLen)
+	c.Skip(4)
+	// The length lives in the fixed header; the body starts after it.
+	idLen := c.Count(worktreePlanDelegateIDMax)
+	c.Skip(4)
 	delegateID := c.FixedStr(idLen)
 	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
@@ -73,10 +71,10 @@ func handleWorktreePlan(invocation ring.ModuleInvocation, request []byte) ([]byt
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	response := make([]byte, worktreePlanResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], worktreePlanResponseMagic)
-	putBool(response[4:8], plan.Isolated)
-	putBool(response[8:12], plan.ReadOnlyMount)
-	putFixed(response[12:], plan.WorkName)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(worktreePlanResponseLen)
+	w.U32(worktreePlanResponseMagic)
+	w.BoolU32(plan.Isolated)
+	w.BoolU32(plan.ReadOnlyMount)
+	w.FixedStr(plan.WorkName, worktreePlanWorkNameLen)
+	return w.Buf, ring.ModuleStatusOK
 }

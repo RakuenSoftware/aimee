@@ -3,6 +3,7 @@
 #endif
 #include "vault_operator_rewrap_runtime.h"
 #include "lib/hex_codec.h"
+#include "utf8_valid.h"
 #include "mono_time.h"
 
 #include <aimee/postgres/client.h>
@@ -826,38 +827,7 @@ static kb_store_vault_rewrap_result_t source_secret_page(kb_store_vault_rewrap_t
 
 static int utf8_valid(const uint8_t *s, size_t n)
 {
-   size_t i = 0;
-   while (i < n)
-   {
-      uint8_t c = s[i++];
-      if (!c)
-         return 0;
-      if (c < 128)
-         continue;
-      unsigned q;
-      uint32_t cp;
-      if (c >= 0xc2 && c <= 0xdf)
-         q = 1, cp = c & 31;
-      else if (c >= 0xe0 && c <= 0xef)
-         q = 2, cp = c & 15;
-      else if (c >= 0xf0 && c <= 0xf4)
-         q = 3, cp = c & 7;
-      else
-         return 0;
-      if (n - i < q)
-         return 0;
-      for (unsigned j = 0; j < q; j++)
-      {
-         uint8_t d = s[i++];
-         if ((d & 0xc0) != 0x80)
-            return 0;
-         cp = (cp << 6) | (d & 63);
-      }
-      if ((q == 2 && cp < 0x800) || (q == 3 && cp < 0x10000) || (cp >= 0xd800 && cp <= 0xdfff) ||
-          cp > 0x10ffff)
-         return 0;
-   }
-   return 1;
+   return aimee_utf8_valid_nonul(s, n);
 }
 static int cursor_cmp(const uint8_t *a, size_t an, const uint8_t *b, size_t bn)
 {

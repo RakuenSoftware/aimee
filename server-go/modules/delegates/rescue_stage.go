@@ -1,12 +1,12 @@
 package delegates
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -36,43 +36,34 @@ type rescueRequest struct {
 func decodeRescueRequest(request []byte) (rescueRequest, bool) {
 	var out rescueRequest
 	if len(request) < rescueReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != rescueRequestMagic ||
 		request[4] != rescueWireVersion || request[5] > 1 || request[6] > rescueModeDetect || request[7] != 0 {
 		return out, false
 	}
+	r := wire.NewReader(request, 0)
+	if r.U32() != rescueRequestMagic {
+		return out, false
+	}
+	r.Skip(4)
 	out.allowJSON = request[5] == 1
 	out.mode = request[6]
 
-	textLen := int(binary.LittleEndian.Uint32(request[8:12]))
-	knownCount := int(binary.LittleEndian.Uint32(request[12:16]))
-	if textLen > rescueTextMax || knownCount > rescueKnownMax ||
-		len(request) < rescueReqHeaderLen+textLen {
-		return out, false
-	}
-	out.text = string(request[rescueReqHeaderLen : rescueReqHeaderLen+textLen])
-	if !utf8.ValidString(out.text) || strings.ContainsRune(out.text, 0) {
+	textLen := r.Count(rescueTextMax)
+	knownCount := r.Count(rescueKnownMax)
+	out.text = r.FixedStr(textLen)
+	if r.Bad() || !utf8.ValidString(out.text) || strings.ContainsRune(out.text, 0) {
 		return out, false
 	}
 
 	out.known = make([]string, 0, knownCount)
-	at := rescueReqHeaderLen + textLen
 	for i := 0; i < knownCount; i++ {
-		if at+2 > len(request) {
-			return out, false
-		}
-		n := int(binary.LittleEndian.Uint16(request[at : at+2]))
-		at += 2
-		if at+n > len(request) {
-			return out, false
-		}
-		name := string(request[at : at+n])
-		if !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
+		n := int(r.U16())
+		name := r.FixedStr(n)
+		if r.Bad() || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
 			return out, false
 		}
 		out.known = append(out.known, name)
-		at += n
 	}
-	if at != len(request) {
+	if !r.Done() {
 		return out, false
 	}
 	return out, true

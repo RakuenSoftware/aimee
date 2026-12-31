@@ -230,8 +230,11 @@ func (s *server) handleDashboardAll(w http.ResponseWriter, r *http.Request) {
 		out[k] = v
 	}
 	// Active sessions are webchat-owned (not in the aimee-server dashboard.all),
-	// so inject the current user's sessions for the dashboard's Sessions panel.
-	if sessions, serr := s.listChatSessions(currentUser(r)); serr == nil {
+	// so inject the current user's sessions for the dashboard's Sessions panel
+	// unless webchat is disabled in embedded profile.
+	if s.cfg != nil && s.cfg.isEmbedded() {
+		out["sessions"] = json.RawMessage(`[]`)
+	} else if sessions, serr := s.listChatSessions(currentUser(r)); serr == nil {
 		if raw, merr := json.Marshal(sessions); merr == nil {
 			out["sessions"] = raw
 		}

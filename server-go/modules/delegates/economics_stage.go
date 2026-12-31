@@ -1,8 +1,6 @@
 package delegates
 
 import (
-	"encoding/binary"
-
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
@@ -32,18 +30,20 @@ const (
 // the row. Agent tiers arrive the same way, because which seat is dear is the
 // caller's configuration, not this module's state.
 func handleEconomics(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) < economicsReqHeaderLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != economicsRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) < economicsReqHeaderLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	taskCount := int(binary.LittleEndian.Uint32(request[8:12]))
-	agentCount := int(binary.LittleEndian.Uint32(request[12:16]))
-	if taskCount > economicsMaxTasks || agentCount > economicsMaxAgents {
+	c := wire.NewReader(request, 0)
+	if c.U32() != economicsRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	c.Skip(4)
+	taskCount := c.Count(economicsMaxTasks)
+	agentCount := c.Count(economicsMaxAgents)
+	if c.Bad() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	c := wire.NewReader(request, economicsReqHeaderLen)
 	tasks := make([]EconomicsTask, 0, taskCount)
 	for i := 0; i < taskCount; i++ {
 		statusLen, claimedLen := int(c.U16()), int(c.U16())
@@ -63,7 +63,7 @@ func handleEconomics(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 	for i := 0; i < agentCount; i++ {
 		nameLen := int(c.U16())
 		name := c.FixedStr(nameLen)
-		tier := int(int32(c.U32()))
+		tier := int(c.I32())
 		if c.Bad() {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
@@ -78,8 +78,8 @@ func handleEconomics(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 
 	report := BuildEconomicsReport(tasks, agents)
 
-	response := make([]byte, economicsResponseLen)
-	binary.LittleEndian.PutUint32(response[0:4], economicsResponseMagic)
+	w := wire.NewWriter(economicsResponseLen)
+	w.U32(economicsResponseMagic)
 	fields := []int{
 		report.DelegateCount,
 		report.TierCounts[0], report.TierCounts[1], report.TierCounts[2], report.TierCounts[3],
@@ -92,15 +92,12 @@ func handleEconomics(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 		report.ManualIntegrationEvents, report.SupervisorActionsRequired,
 		report.ReviewerFindingsBlocking,
 	}
-	for i, v := range fields {
-		binary.LittleEndian.PutUint32(response[4+i*4:8+i*4], uint32(int32(v)))
+	for _, v := range fields {
+		w.I32(int32(v))
 	}
-	at := 4 + len(fields)*4
-	putFixed(response[at:at+economicsVerdictLen], report.Verdict)
-	at += economicsVerdictLen
-	putFixed(response[at:at+economicsAdviceLen], report.Recommendation)
-	at += economicsAdviceLen
-	putFixed(response[at:at+economicsLabelLen], EconomicsVerdictText(report.Verdict))
-	putFixed(response[at+economicsLabelLen:], EconomicsCostModelLabel())
-	return response, ring.ModuleStatusOK
+	w.FixedStr(report.Verdict, economicsVerdictLen)
+	w.FixedStr(report.Recommendation, economicsAdviceLen)
+	w.FixedStr(EconomicsVerdictText(report.Verdict), economicsLabelLen)
+	w.FixedStr(EconomicsCostModelLabel(), economicsLabelLen)
+	return w.Buf, ring.ModuleStatusOK
 }

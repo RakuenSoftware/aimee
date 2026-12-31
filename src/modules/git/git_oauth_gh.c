@@ -4,7 +4,8 @@
 #include "git_oauth_gh.h"
 
 #include "git_host_cred.h" /* git_host_cred_set */
-#include "util.h"          /* safe_exec_capture(_env) */
+#include "mono_time.h"
+#include "util.h" /* safe_exec_capture(_env) */
 
 #include <ctype.h>
 #include <errno.h>
@@ -222,9 +223,7 @@ static void remove_dir(const char *dir)
 
 static long long now_ms(void)
 {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+   return (long long)aimee_monotonic_ms();
 }
 
 /* Reader: pump the PTY until gh exits, playing just enough terminal to keep

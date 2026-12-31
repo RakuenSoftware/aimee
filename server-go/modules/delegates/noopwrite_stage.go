@@ -1,8 +1,7 @@
 package delegates
 
 import (
-	"encoding/binary"
-
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -35,19 +34,22 @@ const (
 )
 
 func handleNoopWrite(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	if len(request) != noopWriteReqLen ||
-		binary.LittleEndian.Uint32(request[0:4]) != noopWriteRequestMagic ||
-		request[4] != wireVersion {
+	if len(request) != noopWriteReqLen || request[4] != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	flags := binary.LittleEndian.Uint32(request[8:12])
+	r := wire.NewReader(request, 0)
+	if r.U32() != noopWriteRequestMagic {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	r.Skip(4)
+	flags := r.U32()
 	if flags&^noopFlagsKnown != 0 {
 		// An unknown flag means the caller believes it is sending something
 		// this module does not read, and a judgement made on a partial view of
 		// the evidence is worse than none.
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	namedCount := int(int32(binary.LittleEndian.Uint32(request[12:16])))
+	namedCount := int(r.I32())
 	if namedCount < 0 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
@@ -70,10 +72,10 @@ func handleNoopWrite(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 	// The message travels with the verdict: the benign cases are the ones an
 	// operator most needs the wording for, because nothing failed and the only
 	// evidence the guard ran at all is what it said.
-	response := make([]byte, 12, 12+len(verdict.Message))
-	binary.LittleEndian.PutUint32(response[0:4], noopWriteResponseMagic)
-	putBool(response[4:8], verdict.Noop)
-	putBool(response[8:12], verdict.Benign)
-	response = append(response, verdict.Message...)
-	return response, ring.ModuleStatusOK
+	w := wire.NewWriter(12 + len(verdict.Message))
+	w.U32(noopWriteResponseMagic)
+	w.BoolU32(verdict.Noop)
+	w.BoolU32(verdict.Benign)
+	w.Buf = append(w.Buf, verdict.Message...)
+	return w.Buf, ring.ModuleStatusOK
 }

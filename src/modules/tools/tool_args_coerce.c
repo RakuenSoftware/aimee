@@ -261,10 +261,23 @@ static void coerce_named_int_fields(cJSON *args)
    }
 }
 
+static tool_args_canonicalize_provider_fn g_canonicalize_provider = NULL;
+
+void tool_args_register_canonicalize_provider(tool_args_canonicalize_provider_fn fn)
+{
+   g_canonicalize_provider = fn;
+}
+
 cJSON *tool_args_canonicalize(const cJSON *declared_schema, const cJSON *raw_args)
 {
    if (!cJSON_IsObject(raw_args))
       return cJSON_Duplicate(raw_args, 1);
+   if (g_canonicalize_provider)
+   {
+      cJSON *delegated = g_canonicalize_provider(declared_schema, raw_args);
+      if (delegated)
+         return delegated;
+   }
 
    cJSON *work = cJSON_Duplicate(raw_args, 1);
    if (!work)
