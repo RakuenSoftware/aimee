@@ -4,32 +4,33 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
-type permReq struct{ w wireWriter }
+type permReq struct{ w wire.Writer }
 
 func newPermReq(role string, defined bool) *permReq {
 	r := &permReq{}
-	r.w.u32(permissionsRequestMagic)
-	r.w.u32(uint32(wireVersion))
+	r.w.U32(permissionsRequestMagic)
+	r.w.U32(uint32(wireVersion))
 	var flags uint32
 	if defined {
 		flags |= permFlagDefined
 	}
-	r.w.u32(flags)
-	r.w.str(role)
+	r.w.U32(flags)
+	r.w.Str(role)
 	return r
 }
 
 // definition appends role template frontmatter, which is what an operator wrote
 // and what the caller found on disk.
 func (r *permReq) definition(frontmatter string) *permReq {
-	r.w.str(frontmatter)
+	r.w.Str(frontmatter)
 	return r
 }
 
-func (r *permReq) bytes() []byte { return r.w.buf }
+func (r *permReq) bytes() []byte { return r.w.Buf }
 
 type decodedGrant struct {
 	enforcedAt string
@@ -43,18 +44,18 @@ func decodePermissions(t *testing.T, b []byte) (map[string]decodedGrant, []strin
 
 func decodePermissionsFull(t *testing.T, b []byte) (map[string]decodedGrant, []string, []string) {
 	t.Helper()
-	r := &wireReader{buf: b}
-	if r.u32() != permissionsResponseMagic {
+	r := wire.NewReader(b, 0)
+	if r.U32() != permissionsResponseMagic {
 		t.Fatalf("bad response magic")
 	}
 	out := map[string]decodedGrant{}
-	for n := r.count(roleDefinitionMaxGrants); n > 0; n-- {
-		name := r.str()
-		out[name] = decodedGrant{enforcedAt: r.str(), scopes: r.strings(permissionsMaxScopes)}
+	for n := r.Count(roleDefinitionMaxGrants); n > 0; n-- {
+		name := r.Str(launchPlanMaxStringLen)
+		out[name] = decodedGrant{enforcedAt: r.Str(launchPlanMaxStringLen), scopes: r.Strings(permissionsMaxScopes, launchPlanMaxStringLen)}
 	}
-	unenforced := r.strings(roleDefinitionMaxGrants)
-	denied := r.strings(64)
-	if !r.done() {
+	unenforced := r.Strings(roleDefinitionMaxGrants, launchPlanMaxStringLen)
+	denied := r.Strings(64, launchPlanMaxStringLen)
+	if !r.Done() {
 		t.Fatalf("response has unread bytes")
 	}
 	return out, unenforced, denied

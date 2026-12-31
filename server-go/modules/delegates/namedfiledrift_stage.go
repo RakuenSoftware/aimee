@@ -1,6 +1,9 @@
 package delegates
 
-import "github.com/RakuenSoftware/ouroboros-ring/go/ring"
+import (
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+)
 
 // Did the delegate touch the files its brief named?
 //
@@ -24,37 +27,37 @@ const (
 )
 
 func handleNamedFileDrift(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	r := &wireReader{buf: request}
-	if r.u32() != driftRequestMagic || r.u32() != uint32(wireVersion) {
+	r := wire.NewReader(request, 0)
+	if r.U32() != driftRequestMagic || r.U32() != uint32(wireVersion) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	flags := r.u32()
+	flags := r.U32()
 	if flags&^driftFlagWritesAllowed != 0 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
 	facts := DriftFacts{
-		Prompt:        r.str(),
-		Response:      r.str(),
-		WorktreePath:  r.str(),
+		Prompt:        r.Str(launchPlanMaxStringLen),
+		Response:      r.Str(launchPlanMaxStringLen),
+		WorktreePath:  r.Str(launchPlanMaxStringLen),
 		WritesAllowed: flags&driftFlagWritesAllowed != 0,
 	}
 
-	count := r.count(driftMaxPaths)
-	for i := 0; i < count && !r.bad; i++ {
-		p := NamedPath{Path: r.str()}
-		pathFlags := r.u32()
+	count := r.Count(driftMaxPaths)
+	for i := 0; i < count && !r.Bad(); i++ {
+		p := NamedPath{Path: r.Str(launchPlanMaxStringLen)}
+		pathFlags := r.U32()
 		if pathFlags&^(driftFlagPathExist|driftFlagPathDiff) != 0 {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		p.Exists = pathFlags&driftFlagPathExist != 0
 		p.InDiff = pathFlags&driftFlagPathDiff != 0
-		p.IndexHitFiles = r.strings(driftMaxIndexHits)
+		p.IndexHitFiles = r.Strings(driftMaxIndexHits, launchPlanMaxStringLen)
 		facts.Paths = append(facts.Paths, p)
 	}
 
-	if !r.done() {
+	if !r.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
@@ -63,9 +66,9 @@ func handleNamedFileDrift(invocation ring.ModuleInvocation, request []byte) ([]b
 
 	v := JudgeNamedFileDrift(facts)
 
-	w := &wireWriter{}
-	w.u32(driftResponseMagic)
-	w.u32(uint32(v.Severity))
-	w.str(v.Message)
-	return w.buf, ring.ModuleStatusOK
+	var w wire.Writer
+	w.U32(driftResponseMagic)
+	w.U32(uint32(v.Severity))
+	w.Str(v.Message)
+	return w.Buf, ring.ModuleStatusOK
 }

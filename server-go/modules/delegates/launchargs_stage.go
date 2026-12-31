@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -80,36 +81,28 @@ func decodeLaunchArgsRequest(request []byte) (launchArgsRequest, bool) {
 		return req, false
 	}
 
-	c := &economicsCursor{buf: request, at: launchArgsReqHeaderLen}
-	readString := func(max int) string {
-		n := c.u32()
-		if n > max {
-			c.bad = true
-			return ""
-		}
-		return c.str(n)
-	}
+	c := wire.NewReader(request, launchArgsReqHeaderLen)
 
-	req.RepoRoot = readString(launchArgsStringMax)
-	req.Worktree = readString(launchArgsStringMax)
-	req.GitDir = readString(launchArgsStringMax)
-	req.ParentSocketHost = readString(launchArgsStringMax)
-	req.ParentSocketTarget = readString(launchArgsStringMax)
-	req.EgressProxy = readString(launchArgsStringMax)
-	req.TaskID = readString(launchArgsStringMax)
-	req.Image = readString(launchArgsStringMax)
-	req.WorkDir = readString(launchArgsStringMax)
-	req.MountTable = readString(launchArgsMountTableMax)
-	req.RunAsUser = readString(launchArgsStringMax)
-	req.ScratchDir = readString(launchArgsStringMax)
-	req.ScratchTarget = readString(launchArgsStringMax)
+	req.RepoRoot = c.Str(launchArgsStringMax)
+	req.Worktree = c.Str(launchArgsStringMax)
+	req.GitDir = c.Str(launchArgsStringMax)
+	req.ParentSocketHost = c.Str(launchArgsStringMax)
+	req.ParentSocketTarget = c.Str(launchArgsStringMax)
+	req.EgressProxy = c.Str(launchArgsStringMax)
+	req.TaskID = c.Str(launchArgsStringMax)
+	req.Image = c.Str(launchArgsStringMax)
+	req.WorkDir = c.Str(launchArgsStringMax)
+	req.MountTable = c.Str(launchArgsMountTableMax)
+	req.RunAsUser = c.Str(launchArgsStringMax)
+	req.ScratchDir = c.Str(launchArgsStringMax)
+	req.ScratchTarget = c.Str(launchArgsStringMax)
 
 	req.Command = make([]string, 0, commandCount)
 	for i := 0; i < commandCount; i++ {
-		req.Command = append(req.Command, readString(launchArgsStringMax))
+		req.Command = append(req.Command, c.Str(launchArgsStringMax))
 	}
 
-	if c.bad || c.at != len(request) {
+	if !c.Done() {
 		return launchArgsRequest{}, false
 	}
 	return req, true

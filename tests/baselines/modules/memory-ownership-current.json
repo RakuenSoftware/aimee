@@ -780,14 +780,14 @@
       ]
     },
     "src/kb/kb_module_stage_adapters.c": {
-      "boundary_review": "2026-12-25 chore/wave-b-remove-niche-c-subsystems: reviewed only the removal of retired CSS migration assistant hooks/routes/stubs. Memory routes, symbols, and Go ownership are unchanged.",
+      "boundary_review": "2026-12-31 refactor/round2-deep-cleanup-dedup-perf-embedded: removed unused dead helper kb_module_translate_payload; memory routes, symbols, and Go ownership are unchanged.",
       "disposition": "host-transport",
       "evidence": [
         "server-go/modules/memory/personal_versions_test.go",
         "src/tests/test_module_json_call.c"
       ],
       "reason": "Authenticated owner lifecycle forwarding only. The current native storage owner retains canonical erasure authority; retired compatibility catalogs are exported with private offline tooling. Shared host protocol remains active.",
-      "sha256": "cefbcedc876e604feca22ddab2d82fe5e35feaa879f8fa5b7d8341d3c706bbee",
+      "sha256": "a1ffc6445345544e2e9195915d9fea84caf930c2e0ba1835bcffaf62e7d6995f",
       "source_revisions": [
         {
           "boundary_review": "Retire obsolete SQL subject-erasure command, HTTP coordinator, storage executors and fixture. Preserve stored payloads/history and retained native retirement; no replacement destructive workflow is introduced.",

@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -41,9 +42,9 @@ func handleIsolation(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 	if reportLen > isolationReportMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	c := &economicsCursor{buf: request, at: isolationReqHeaderLen}
-	report := c.str(reportLen)
-	if c.bad || c.at != len(request) {
+	c := wire.NewReader(request, isolationReqHeaderLen)
+	report := c.FixedStr(reportLen)
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {

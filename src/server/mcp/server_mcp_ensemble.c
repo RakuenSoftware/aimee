@@ -367,14 +367,12 @@ cJSON *server_mcp_set_primary_agent(const char *session_id, cJSON *args)
    {
       if (session_primary_clear(session_id) != 0)
          return mcp_text("error: session primary selection unavailable");
-      return mcp_text(
-          "primary agent cleared; this session reverts to the default provider");
+      return mcp_text("primary agent cleared; this session reverts to the default provider");
    }
 
    cJSON *jagent = args ? cJSON_GetObjectItemCaseSensitive(args, "agent") : NULL;
    if (!cJSON_IsString(jagent) || !jagent->valuestring[0])
-      return mcp_text(
-          "error: set_primary_agent requires an 'agent' name (or clear:true)");
+      return mcp_text("error: set_primary_agent requires an 'agent' name (or clear:true)");
 
    const char *name = jagent->valuestring;
    agent_t agbuf;
@@ -397,7 +395,7 @@ cJSON *server_mcp_upsert_persona(cJSON *args)
    cJSON *jname = args ? cJSON_GetObjectItemCaseSensitive(args, "name") : NULL;
    if (!cJSON_IsString(jname) || !persona_name_valid(jname->valuestring))
       return mcp_text("error: upsert_persona requires a valid 'name' "
-                                   "(letters, digits, '.', '_', '-')");
+                      "(letters, digits, '.', '_', '-')");
 
    persona_t p;
    memset(&p, 0, sizeof(p));
@@ -456,7 +454,7 @@ cJSON *server_mcp_upsert_role_template(cJSON *args)
    cJSON *jrole = args ? cJSON_GetObjectItemCaseSensitive(args, "role") : NULL;
    if (!cJSON_IsString(jrole) || !role_template_name_valid(jrole->valuestring))
       return mcp_text("error: upsert_role_template requires a valid 'role' name "
-                                   "(letters, digits, '.', '_', '-')");
+                      "(letters, digits, '.', '_', '-')");
    cJSON *jc = args ? cJSON_GetObjectItemCaseSensitive(args, "content") : NULL;
    if (!cJSON_IsString(jc))
       return mcp_text(

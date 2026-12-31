@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -50,28 +51,20 @@ func handleImageSpec(invocation ring.ModuleInvocation, request []byte) ([]byte, 
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	c := &economicsCursor{buf: request, at: imageSpecReqHeaderLen}
-	readString := func(max int) string {
-		n := c.u32()
-		if n > max {
-			c.bad = true
-			return ""
-		}
-		return c.str(n)
-	}
+	c := wire.NewReader(request, imageSpecReqHeaderLen)
 
-	base := readString(imageSpecBaseMax)
+	base := c.Str(imageSpecBaseMax)
 	packages := make([]string, 0, count)
 	for i := 0; i < count; i++ {
-		packages = append(packages, readString(imageSpecPackageMax))
+		packages = append(packages, c.Str(imageSpecPackageMax))
 	}
 	// A Dockerfile the operator wrote and committed, carried whole. It is not
 	// rendered from anything, so there is nothing here to validate -- but it
 	// still has to be NAMED here, or the tag's shape exists in two places and
 	// the same content resolves to two different names, which is precisely the
 	// reuse the content tag is for.
-	verbatim := readString(imageSpecDockerfileMax)
-	if c.bad || c.at != len(request) {
+	verbatim := c.Str(imageSpecDockerfileMax)
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if verbatim != "" && (base != "" || len(packages) > 0) {

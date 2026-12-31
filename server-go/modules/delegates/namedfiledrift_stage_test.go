@@ -4,33 +4,34 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
-type driftReq struct{ w wireWriter }
+type driftReq struct{ w wire.Writer }
 
 func newDriftReq(prompt, response, worktree string, roleIsWrite bool) *driftReq {
 	r := &driftReq{}
-	r.w.u32(driftRequestMagic)
-	r.w.u32(uint32(wireVersion))
+	r.w.U32(driftRequestMagic)
+	r.w.U32(uint32(wireVersion))
 	var flags uint32
 	if roleIsWrite {
 		flags |= driftFlagWritesAllowed
 	}
-	r.w.u32(flags)
-	r.w.str(prompt)
-	r.w.str(response)
-	r.w.str(worktree)
+	r.w.U32(flags)
+	r.w.Str(prompt)
+	r.w.Str(response)
+	r.w.Str(worktree)
 	return r
 }
 
 func (r *driftReq) paths(n int) *driftReq {
-	r.w.u32(uint32(n))
+	r.w.U32(uint32(n))
 	return r
 }
 
 func (r *driftReq) path(p string, exists, inDiff bool, hits ...string) *driftReq {
-	r.w.str(p)
+	r.w.Str(p)
 	var flags uint32
 	if exists {
 		flags |= driftFlagPathExist
@@ -38,22 +39,22 @@ func (r *driftReq) path(p string, exists, inDiff bool, hits ...string) *driftReq
 	if inDiff {
 		flags |= driftFlagPathDiff
 	}
-	r.w.u32(flags)
-	r.w.strings(hits)
+	r.w.U32(flags)
+	r.w.Strings(hits)
 	return r
 }
 
-func (r *driftReq) bytes() []byte { return r.w.buf }
+func (r *driftReq) bytes() []byte { return r.w.Buf }
 
 func decodeDrift(t *testing.T, b []byte) (DriftSeverity, string) {
 	t.Helper()
-	r := &wireReader{buf: b}
-	if r.u32() != driftResponseMagic {
+	r := wire.NewReader(b, 0)
+	if r.U32() != driftResponseMagic {
 		t.Fatalf("bad response magic")
 	}
-	severity := DriftSeverity(r.u32())
-	message := r.str()
-	if !r.done() {
+	severity := DriftSeverity(r.U32())
+	message := r.Str(launchPlanMaxStringLen)
+	if !r.Done() {
 		t.Fatalf("response has unread bytes")
 	}
 	return severity, message
@@ -153,10 +154,10 @@ func TestDriftStageRejectsMalformedRequests(t *testing.T) {
 func TestDriftStageRejectsAnUnknownPathFlag(t *testing.T) {
 	t.Parallel()
 	r := newDriftReq("p", "", "", true)
-	r.w.u32(1)
-	r.w.str("a.c")
-	r.w.u32(1 << 5)
-	r.w.strings(nil)
+	r.w.U32(1)
+	r.w.Str("a.c")
+	r.w.U32(1 << 5)
+	r.w.Strings(nil)
 	if _, status := handleNamedFileDrift(ring.ModuleInvocation{}, r.bytes()); status != ring.ModuleStatusInvalidRequest {
 		t.Errorf("want InvalidRequest, got %v", status)
 	}

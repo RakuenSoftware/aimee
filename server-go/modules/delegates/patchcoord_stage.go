@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -30,27 +31,27 @@ func handlePatchCoord(invocation ring.ModuleInvocation, request []byte) ([]byte,
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	c := &economicsCursor{buf: request, at: patchReqHeaderLen}
+	c := wire.NewReader(request, patchReqHeaderLen)
 	tasks := make([]PatchTask, 0, taskCount)
 	for i := 0; i < taskCount; i++ {
-		id, stepID := int(int32(c.u32())), int(int32(c.u32()))
-		statusLen := c.u16()
-		errorLen := c.u16()
-		filesLen, resultLen := c.u32(), c.u32()
+		id, stepID := int(int32(c.U32())), int(int32(c.U32()))
+		statusLen := int(c.U16())
+		errorLen := int(c.U16())
+		filesLen, resultLen := int(c.U32()), int(c.U32())
 		task := PatchTask{
 			ID:     id,
 			StepID: stepID,
-			Status: c.str(statusLen),
-			Error:  c.str(errorLen),
-			Files:  c.str(filesLen),
-			Result: c.str(resultLen),
+			Status: c.FixedStr(statusLen),
+			Error:  c.FixedStr(errorLen),
+			Files:  c.FixedStr(filesLen),
+			Result: c.FixedStr(resultLen),
 		}
-		if c.bad {
+		if c.Bad() {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		tasks = append(tasks, task)
 	}
-	if c.bad || c.at != len(request) {
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {

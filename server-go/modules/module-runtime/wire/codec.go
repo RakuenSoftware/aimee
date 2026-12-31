@@ -23,6 +23,8 @@ func (r *Reader) Bad() bool { return r.bad }
 
 func (r *Reader) Done() bool { return !r.bad && r.at == len(r.buf) }
 
+func (r *Reader) Remaining() int { return len(r.buf) - r.at }
+
 func (r *Reader) U16() uint16 {
 	if r.bad || r.at+2 > len(r.buf) {
 		r.bad = true

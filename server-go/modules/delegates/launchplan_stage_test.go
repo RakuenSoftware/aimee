@@ -3,55 +3,56 @@ package delegates
 import (
 	"encoding/binary"
 	"encoding/json"
-	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
 	"testing"
 
+	canonical "github.com/RakuenSoftware/aimee/server-go/ir"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
 // A request builder, mirroring what the C encoder writes.
-type launchReq struct{ w wireWriter }
+type launchReq struct{ w wire.Writer }
 
 func newLaunchReq(maxConcurrent int, schema, title string) *launchReq {
 	r := &launchReq{}
-	r.w.u32(launchPlanRequestMagic)
-	r.w.u32(uint32(wireVersion))
-	r.w.u32(uint32(maxConcurrent))
-	r.w.str(schema)
-	r.w.str(title)
+	r.w.U32(launchPlanRequestMagic)
+	r.w.U32(uint32(wireVersion))
+	r.w.U32(uint32(maxConcurrent))
+	r.w.Str(schema)
+	r.w.Str(title)
 	return r
 }
 
 func (r *launchReq) missing(files ...string) *launchReq {
-	r.w.strings(files)
+	r.w.Strings(files)
 	return r
 }
 
 func (r *launchReq) packets(n int) *launchReq {
-	r.w.u32(uint32(n))
+	r.w.U32(uint32(n))
 	return r
 }
 
 func (r *launchReq) packet(id, title, objective, role, schema string, files ...LaunchOwnedFile) *launchReq {
-	r.w.str(id)
-	r.w.str(title)
-	r.w.str(objective)
-	r.w.str(role)
-	r.w.str(schema)
-	r.w.u32(uint32(len(files)))
+	r.w.Str(id)
+	r.w.Str(title)
+	r.w.Str(objective)
+	r.w.Str(role)
+	r.w.Str(schema)
+	r.w.U32(uint32(len(files)))
 	for _, f := range files {
-		r.w.str(f.Path)
+		r.w.Str(f.Path)
 		if f.Exists {
-			r.w.u32(1)
+			r.w.U32(1)
 		} else {
-			r.w.u32(0)
+			r.w.U32(0)
 		}
-		r.w.strings(f.Candidates)
+		r.w.Strings(f.Candidates)
 	}
 	return r
 }
 
-func (r *launchReq) bytes() []byte { return r.w.buf }
+func (r *launchReq) bytes() []byte { return r.w.Buf }
 
 // A minimal reader for what the stage returns.
 type launchResp struct {
@@ -65,21 +66,22 @@ type launchResp struct {
 
 func decodeLaunchResponse(t *testing.T, b []byte) launchResp {
 	t.Helper()
-	r := &wireReader{buf: b}
-	if got := r.u32(); got != launchPlanResponseMagic {
+	r := wire.NewReader(b, 0)
+	if got := r.U32(); got != launchPlanResponseMagic {
 		t.Fatalf("bad response magic %#x", got)
 	}
-	out := launchResp{err: r.str()}
-	out.maxConcurrent = int(r.u32())
+	out := launchResp{err: r.Str(launchPlanMaxStringLen)}
+	out.maxConcurrent = int(r.U32())
 
-	for n := r.count(launchPlanMaxPackets); n > 0; n-- {
+	for n := r.Count(launchPlanMaxPackets); n > 0; n-- {
 		out.steps = append(out.steps, LaunchStep{
-			Action: r.str(), Precondition: r.str(), SuccessPredicate: r.str(), Rollback: r.str(),
+			Action: r.Str(launchPlanMaxStringLen), Precondition: r.Str(launchPlanMaxStringLen),
+			SuccessPredicate: r.Str(launchPlanMaxStringLen), Rollback: r.Str(launchPlanMaxStringLen),
 		})
 	}
-	for n := r.count(launchPlanMaxPackets); n > 0; n-- {
-		task := LaunchTask{OwnedFiles: r.strings(launchPlanMaxFiles), Role: r.str()}
-		raw := r.str()
+	for n := r.Count(launchPlanMaxPackets); n > 0; n-- {
+		task := LaunchTask{OwnedFiles: r.Strings(launchPlanMaxFiles, launchPlanMaxStringLen), Role: r.Str(launchPlanMaxStringLen)}
+		raw := r.Str(launchPlanMaxStringLen)
 		if !canonical.ValidMessage(json.RawMessage(raw)) {
 			t.Fatalf("launch task is not canonical message IR: %s", raw)
 		}
@@ -88,13 +90,13 @@ func decodeLaunchResponse(t *testing.T, b []byte) launchResp {
 		}
 		out.tasks = append(out.tasks, task)
 	}
-	for n := r.count(launchPlanMaxFiles); n > 0; n-- {
-		out.repairs = append(out.repairs, LaunchRepair{From: r.str(), To: r.str()})
+	for n := r.Count(launchPlanMaxFiles); n > 0; n-- {
+		out.repairs = append(out.repairs, LaunchRepair{From: r.Str(launchPlanMaxStringLen), To: r.Str(launchPlanMaxStringLen)})
 	}
-	out.warnings = r.strings(launchPlanMaxFiles)
+	out.warnings = r.Strings(launchPlanMaxFiles, launchPlanMaxStringLen)
 
-	if !r.done() {
-		t.Fatalf("response has %d unread bytes", len(b)-r.at)
+	if !r.Done() {
+		t.Fatalf("response has %d unread bytes", r.Remaining())
 	}
 	return out
 }

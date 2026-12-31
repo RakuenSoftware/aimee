@@ -139,6 +139,12 @@ func (s *server) aimeeHTTPSockPath() string {
 	return filepath.Join(filepath.Dir(s.cfg.socketPath), "aimee-http.sock")
 }
 
+// aimeeHTTPSockPathFor returns the canonical /v1 HTTP-over-UDS socket path for
+// all routes so workflow endpoints never bypass canonical admission.
+func (s *server) aimeeHTTPSockPathFor(_ string) string {
+	return s.aimeeHTTPSockPath()
+}
+
 // safeSingleSegment extracts a single path segment after prefix, rejecting
 // empty values, path separators, traversal sequences, and percent escapes.
 func safeSingleSegment(path, prefix string) (string, bool) {
