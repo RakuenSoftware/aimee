@@ -358,8 +358,9 @@ static int messages_emit_tool_use_block(const aimee_block_t *block, int block_id
    return ok ? 0 : -1;
 }
 
-static int messages_emit_terminal_events(const aimee_response_t *response,
-                                         server_http_sse_event_emit emit, void *context)
+static int messages_emit_terminal_events_ex(const aimee_response_t *response,
+                                            server_http_sse_event_emit emit, void *context,
+                                            int include_input_usage)
 {
    cJSON *last = cJSON_CreateObject(), *stop = last ? cJSON_AddObjectToObject(last, "delta") : NULL;
    cJSON *usage = last ? cJSON_AddObjectToObject(last, "usage") : NULL;
@@ -370,6 +371,23 @@ static int messages_emit_terminal_events(const aimee_response_t *response,
    {
       cJSON_Delete(last);
       return -1;
+   }
+   if (include_input_usage)
+   {
+      /* Live-streamed headless turns emit message_start before usage is known,
+       * so surface final input/cache usage on message_delta using Anthropic's
+       * non-overlapping semantics (input_tokens excludes cache_read_input_tokens). */
+      int64_t uncached_in = response->usage_in;
+      if (response->usage_cache_read > 0 && uncached_in >= response->usage_cache_read)
+         uncached_in -= response->usage_cache_read;
+      if (uncached_in > 0)
+         cJSON_AddNumberToObject(usage, "input_tokens", (double)uncached_in);
+      if (response->usage_cache_write > 0)
+         cJSON_AddNumberToObject(usage, "cache_creation_input_tokens",
+                                 (double)response->usage_cache_write);
+      if (response->usage_cache_read > 0)
+         cJSON_AddNumberToObject(usage, "cache_read_input_tokens",
+                                 (double)response->usage_cache_read);
    }
    if (response->refusal)
    {
@@ -391,6 +409,12 @@ static int messages_emit_terminal_events(const aimee_response_t *response,
       return -1;
    }
    return messages_emit_json(emit, context, "message_stop", last);
+}
+
+static int messages_emit_terminal_events(const aimee_response_t *response,
+                                         server_http_sse_event_emit emit, void *context)
+{
+   return messages_emit_terminal_events_ex(response, emit, context, 0);
 }
 
 /* Buffered native output is replayed from typed blocks, without a fixed tool
@@ -2004,7 +2028,7 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
             }
             else
             {
-               (void)messages_emit_terminal_events(&cli_out.canonical_response, emit, ctx);
+               (void)messages_emit_terminal_events_ex(&cli_out.canonical_response, emit, ctx, 1);
                stream_status = 200;
                if (cli_out.canonical_response.role)
                   messages_record_response_cost(ag, model, &cli_out.canonical_response);
