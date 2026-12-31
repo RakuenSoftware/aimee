@@ -43,6 +43,8 @@ typedef struct
    int tool_calls;
    int last_tool_step_plus1;
    int last_tool_done_step_plus1;
+   int last_usage_step_plus1;
+   int last_step_out_tokens;
    int emit_progress_text;
    int progress_text_emitted;
    int prompt_tokens;
@@ -85,6 +87,13 @@ int gemini_headless_request_yield(const char *principal, const char *session_id,
  * JSON response and sets *handled_out = 1 so the caller skips full recall. */
 int gemini_headless_on_recall_request(const char *principal, const char *header_sid,
                                       const char *body, char *resp, int cap, int *handled_out);
+
+/* Format a canonical request into a bounded stdin prompt for `agy`, keeping
+ * the system prompt, most recent history, and final user instruction intact
+ * within `agy`'s stdin truncation ceiling. When `no_tools` is non-zero (e.g.
+ * compaction/summarization turns), delineates the final instruction clearly.
+ * Caller frees. */
+char *gemini_headless_format_prompt(const aimee_request_t *req, int no_tools);
 
 /* Evict and clean up any cached agy resume home/conversation for a session. */
 void gemini_headless_clear_session(const char *principal, const char *session_id);

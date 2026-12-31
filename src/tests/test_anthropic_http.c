@@ -100,7 +100,8 @@ int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
    out->canonical_response.role = strdup("assistant");
    out->canonical_response.model = strdup(cfg->agent->model);
    out->canonical_response.stop_reason = AIMEE_STOP_END_TURN;
-   out->canonical_response.usage_in = 12;
+   out->canonical_response.usage_in = 100;
+   out->canonical_response.usage_cache_read = 88;
    out->canonical_response.usage_out = 3;
    aimee_block_t *blk = calloc(1, sizeof(*blk));
    assert(blk);
@@ -2286,7 +2287,7 @@ static void test_messages_gemini_oauth_uses_headless(void)
    assert(messages_stream(req, cap_emit, &cap) == 0);
    assert(g_gemini_headless_calls == 1);
    assert(g_post_count == 0);
-   int saw_text = 0, saw_stop = 0, saw_srv_tool = 0, saw_srv_res = 0;
+   int saw_text = 0, saw_stop = 0, saw_srv_tool = 0, saw_srv_res = 0, saw_delta_usage = 0;
    for (int i = 0; i < cap.count; i++)
    {
       if (!strcmp(cap.events[i], "content_block_start") &&
@@ -2299,21 +2300,23 @@ static void test_messages_gemini_oauth_uses_headless(void)
          saw_srv_res = 1;
       if (!strcmp(cap.events[i], "content_block_delta") && strstr(cap.data[i], "\"text\":\"OK\""))
          saw_text = 1;
+      if (!strcmp(cap.events[i], "message_delta"))
+         saw_delta_usage = strstr(cap.data[i], "\"input_tokens\":12") &&
+                           strstr(cap.data[i], "\"cache_read_input_tokens\":88") &&
+                           strstr(cap.data[i], "\"output_tokens\":3");
       if (!strcmp(cap.events[i], "message_stop"))
          saw_stop = 1;
    }
-   assert(saw_srv_tool && saw_srv_res && saw_text && saw_stop);
-
+   assert(saw_srv_tool && saw_srv_res && saw_text && saw_delta_usage && saw_stop);
    /* 3. Headless failure surfaces error and never falls back to unauthenticated HTTP. */
    reset_capture();
    snprintf(g_agent_auth_type, sizeof(g_agent_auth_type), "gemini-oauth");
    snprintf(g_agent_backend, sizeof(g_agent_backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
    snprintf(g_agent_cli_kind, sizeof(g_agent_cli_kind), "gemini");
    g_gemini_headless_fail = 1;
-   assert(messages_buffered(req, response, sizeof response) == 502);
-   assert(g_gemini_headless_calls == 1);
-   assert(g_post_count == 0);
-   assert(strstr(response, "gemini-oauth credential not found") != NULL);
+   assert(messages_buffered(req, response, sizeof response) == 502 &&
+          g_gemini_headless_calls == 1 && g_post_count == 0 &&
+          strstr(response, "gemini-oauth credential not found") != NULL);
    reset_capture();
    PASS("messages_gemini_oauth_uses_headless");
 }

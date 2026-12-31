@@ -169,8 +169,8 @@ typedef struct
    int tool_errors;
    char last_server[32];
    char last_tool[64];
-   char last_args[256];
-   char last_output[256];
+   char last_args[1024];
+   char last_output[2048];
    char last_error[128];
 } stream_cap_t;
 
@@ -332,6 +332,13 @@ static void test_gemini_token_and_stream_json(void)
               "\"usage\":{\"input_tokens\":3000,\"output_tokens\":40,\"cache_read_tokens\":10000,"
               "\"total_tokens\":3040}}}",
               &step_u) == 0);
+   /* Repeated step_update on the same step_index must not double-count output_tokens. */
+   assert(gemini_headless_parse_line(
+              "{\"event\":\"step_update\",\"step_update\":{\"step_index\":6,\"state\":\"DONE\","
+              "\"step_type\":\"agent_response\","
+              "\"usage\":{\"input_tokens\":3000,\"output_tokens\":40,\"cache_read_tokens\":10000,"
+              "\"total_tokens\":3040}}}",
+              &step_u) == 0);
    assert(
        gemini_headless_parse_line("{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
                                   "\"usage\":{\"input_tokens\":5330864,\"output_tokens\":1810889,"
@@ -461,6 +468,37 @@ static void test_gemini_token_and_stream_json(void)
    assert(strcmp(tool_cap.text, "Found a failure.") == 0);
    assert(tool_cap.thinking[0] == '\0');
    gemini_headless_state_free(&tool_st);
+
+   /* Oversized projected tool arguments and outputs must be bounded to prevent
+    * OpenCode/Responses history bloat and repeated auto-compactions. */
+   char big_arg[1200];
+   memset(big_arg, 'X', sizeof(big_arg) - 1);
+   big_arg[sizeof(big_arg) - 1] = '\0';
+   char big_out[3000];
+   memset(big_out, 'Y', sizeof(big_out) - 1);
+   big_out[sizeof(big_out) - 1] = '\0';
+   char *big_line = malloc(6000);
+   assert(big_line != NULL);
+   snprintf(
+       big_line, 6000,
+       "{\"event\":\"step_update\",\"step_update\":{\"step_index\":9,\"state\":\"DONE\","
+       "\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{"
+       "\"name\":\"call_mcp_tool\",\"parameters\":{\"ServerName\":\"host\","
+       "\"ToolName\":\"host_write_file\",\"Arguments\":{\"path\":\"/a.c\",\"content\":\"%s\"}},"
+       "\"output\":\"%s\"}}}",
+       big_arg, big_out);
+   stream_cap_t bound_cap = {0};
+   gemini_headless_state_t bound_st = {0};
+   bound_st.on_tool = cap_on_tool;
+   bound_st.stream_ctx = &bound_cap;
+   assert(gemini_headless_parse_line(big_line, &bound_st) == 0);
+   assert(bound_cap.tool_dones == 1);
+   assert(strlen(bound_cap.last_args) < 700);
+   assert(strstr(bound_cap.last_args, "bytes]") != NULL);
+   assert(strlen(bound_cap.last_output) < 1700);
+   assert(strstr(bound_cap.last_output, "...[truncated ") != NULL);
+   free(big_line);
+   gemini_headless_state_free(&bound_st);
    printf("  test_gemini_token_and_stream_json: ok\n");
 }
 
@@ -959,6 +997,52 @@ static void test_gemini_midturn_yield_and_resume(void)
    printf("  test_gemini_midturn_yield_and_resume: ok\n");
 }
 
+static void test_gemini_prompt_budget_and_compaction(void)
+{
+   /* Build a 240 KiB conversation (exceeding agy's ~192 KiB stdin truncation cliff)
+    * with a compaction instruction at the tail. The formatted prompt must stay within
+    * the 140 KiB budget while preserving system, newest turns, and final instruction. */
+   char chunk[12000];
+   memset(chunk, 'M', sizeof(chunk) - 1);
+   chunk[sizeof(chunk) - 1] = '\0';
+
+   aimee_block_t sys_blk = {.type = AIMEE_BLK_TEXT, .text = "SYSTEM_PROMPT_MARKER"};
+   aimee_block_t hist_blks[20];
+   char *hist_strs[20];
+   aimee_message_t msgs[21];
+   for (int i = 0; i < 20; i++)
+   {
+      hist_strs[i] = malloc(sizeof(chunk) + 64);
+      assert(hist_strs[i] != NULL);
+      snprintf(hist_strs[i], sizeof(chunk) + 64, "HIST_MSG_%02d %s", i, chunk);
+      hist_blks[i] = (aimee_block_t){.type = AIMEE_BLK_TEXT, .text = hist_strs[i]};
+      msgs[i] = (aimee_message_t){
+          .role = (i % 2 == 0) ? "user" : "assistant", .blocks = &hist_blks[i], .n_blocks = 1};
+   }
+   aimee_block_t final_blk = {
+       .type = AIMEE_BLK_TEXT,
+       .text = "Provide a detailed prompt for continuing our conversation above."};
+   msgs[20] = (aimee_message_t){.role = "user", .blocks = &final_blk, .n_blocks = 1};
+
+   aimee_request_t req = {
+       .system = &sys_blk, .n_system = 1, .messages = msgs, .n_messages = 21, .n_tools = 0};
+   char *formatted = gemini_headless_format_prompt(&req, 1);
+   assert(formatted != NULL);
+   size_t flen = strlen(formatted);
+   assert(flen <= 140u * 1024u);
+   assert(strstr(formatted, "SYSTEM_PROMPT_MARKER") != NULL);
+   assert(strstr(formatted, "earlier messages omitted") != NULL);
+   assert(strstr(formatted, "HIST_MSG_19") != NULL);
+   assert(strstr(formatted, "HIST_MSG_00") == NULL);
+   assert(strstr(formatted, "FINAL INSTRUCTION") != NULL);
+   assert(strstr(formatted, "Provide a detailed prompt for continuing our conversation above.") !=
+          NULL);
+   free(formatted);
+   for (int i = 0; i < 20; i++)
+      free(hist_strs[i]);
+   printf("  test_gemini_prompt_budget_and_compaction: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -971,6 +1055,7 @@ int main(void)
    test_gemini_host_bridge();
    test_gemini_large_prompt_via_stdin();
    test_gemini_midturn_yield_and_resume();
+   test_gemini_prompt_budget_and_compaction();
    printf("all tests passed\n");
    return 0;
 }

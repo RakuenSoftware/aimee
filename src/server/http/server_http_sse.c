@@ -155,7 +155,39 @@ typedef struct
    pthread_mutex_t mu;
    pthread_cond_t cv;
    int stop;
+   atomic_int broken;
 } sse_live_ctx_t;
+
+static _Thread_local sse_live_ctx_t *t_sse_live = NULL;
+
+int server_http_sse_client_disconnected(void)
+{
+   sse_live_ctx_t *live = t_sse_live;
+   if (!live)
+      return 0;
+   if (atomic_load(&live->broken))
+      return 1;
+   if (live->fd >= 0)
+   {
+      struct pollfd pfd = {.fd = live->fd,
+                           .events = POLLHUP | POLLERR
+#ifdef POLLRDHUP
+                                     | POLLRDHUP
+#endif
+      };
+      int pr = poll(&pfd, 1, 0);
+      if (pr > 0 && (pfd.revents & (POLLHUP | POLLERR | POLLNVAL
+#ifdef POLLRDHUP
+                                    | POLLRDHUP
+#endif
+                                    )))
+      {
+         atomic_store(&live->broken, 1);
+         return 1;
+      }
+   }
+   return 0;
+}
 
 static void sse_event_emit(void *ctx, const char *event, const char *data_json)
 {
@@ -175,7 +207,8 @@ static void sse_event_emit(void *ctx, const char *event, const char *data_json)
       server_http_sse_event_format(event, data_json, frame, (size_t)need + 1);
    }
    pthread_mutex_lock(&live->mu);
-   (void)write_all_fd(live->fd, frame, need);
+   if (write_all_fd(live->fd, frame, need) < 0)
+      atomic_store(&live->broken, 1);
    pthread_mutex_unlock(&live->mu);
    if (frame != stack_buf)
       free(frame);
@@ -192,7 +225,10 @@ static void *sse_keepalive_main(void *arg)
       until.tv_sec += 15;
       int rc = pthread_cond_timedwait(&live->cv, &live->mu, &until);
       if (!live->stop && rc == ETIMEDOUT)
-         (void)write_all_fd(live->fd, ": keep-alive\n\n", 14);
+      {
+         if (write_all_fd(live->fd, ": keep-alive\n\n", 14) < 0)
+            atomic_store(&live->broken, 1);
+      }
    }
    pthread_mutex_unlock(&live->mu);
    return NULL;
@@ -229,7 +265,10 @@ void server_http_sse_live_run(int fd, const char *body, server_http_responses_st
    pthread_cond_init(&live.cv, NULL);
    pthread_t keepalive;
    int started = sse_keepalive_start(&keepalive, &live);
+   sse_live_ctx_t *prev = t_sse_live;
+   t_sse_live = &live;
    handler(body ? body : "", sse_event_emit, &live);
+   t_sse_live = prev;
    if (started)
       sse_keepalive_stop(keepalive, &live);
    pthread_cond_destroy(&live.cv);
@@ -254,17 +293,20 @@ static void sse_chat_emit(void *ctx, const char *frame_json)
       buf[plen + jlen] = '\n';
       buf[plen + jlen + 1] = '\n';
       pthread_mutex_lock(&live->mu);
-      (void)write_all_fd(live->fd, buf, (int)total);
+      if (write_all_fd(live->fd, buf, (int)total) < 0)
+         atomic_store(&live->broken, 1);
       pthread_mutex_unlock(&live->mu);
       if (buf != stack_buf)
          free(buf);
       return;
    }
    pthread_mutex_lock(&live->mu);
-   if (plen)
-      (void)write_all_fd(live->fd, "data: ", 6);
-   (void)write_all_fd(live->fd, frame_json, (int)jlen);
-   (void)write_all_fd(live->fd, "\n\n", 2);
+   if (plen && write_all_fd(live->fd, "data: ", 6) < 0)
+      atomic_store(&live->broken, 1);
+   if (write_all_fd(live->fd, frame_json, (int)jlen) < 0)
+      atomic_store(&live->broken, 1);
+   if (write_all_fd(live->fd, "\n\n", 2) < 0)
+      atomic_store(&live->broken, 1);
    pthread_mutex_unlock(&live->mu);
 }
 
@@ -277,7 +319,10 @@ void server_http_sse_chat_live_run(int fd, const char *body, server_http_stream_
    pthread_cond_init(&live.cv, NULL);
    pthread_t keepalive;
    int started = sse_keepalive_start(&keepalive, &live);
+   sse_live_ctx_t *prev = t_sse_live;
+   t_sse_live = &live;
    handler(body ? body : "", sse_chat_emit, &live);
+   t_sse_live = prev;
    if (started)
       sse_keepalive_stop(keepalive, &live);
    pthread_cond_destroy(&live.cv);
