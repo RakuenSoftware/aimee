@@ -171,51 +171,49 @@ int code_request_project(const char *query_string, char *project, size_t project
    return 409;
 
 validate_generation:
+{
+   char generation_s[32] = "";
+   int has_generation =
+       code_qparam(query_string, "generation", generation_s, sizeof(generation_s)) &&
+       generation_s[0];
+   long long observed = 0;
+   if (has_generation)
    {
-      char generation_s[32] = "";
-      int has_generation =
-          code_qparam(query_string, "generation", generation_s, sizeof(generation_s)) &&
-          generation_s[0];
-      long long observed = 0;
-      if (has_generation)
-      {
-         char *end = NULL;
-         observed = strtoll(generation_s, &end, 10);
-         if (!end || *end || observed < 1)
-         {
-            snprintf(out_buf, (size_t)out_cap,
-                     "{\"error\":{\"type\":\"invalid_generation\",\"message\":\"generation must be "
-                     "a positive integer\"}}");
-            return 400;
-         }
-      }
-      int64_t current = 0;
-      int grc = kb_store_code_index_project_current_generation(project, &current);
-      if (grc == -2)
-      {
-         snprintf(
-             out_buf, (size_t)out_cap,
-             "{\"error\":{\"type\":\"project_not_current\",\"message\":\"project is unknown or "
-             "detached\"}}");
-         return 404;
-      }
-      if (grc != 0)
+      char *end = NULL;
+      observed = strtoll(generation_s, &end, 10);
+      if (!end || *end || observed < 1)
       {
          snprintf(out_buf, (size_t)out_cap,
-                  "{\"error\":{\"type\":\"index_unavailable\",\"message\":\"cannot verify project "
-                  "generation\"}}");
-         return 503;
-      }
-      if (has_generation && (int64_t)observed != current)
-      {
-         snprintf(
-             out_buf, (size_t)out_cap,
-             "{\"error\":{\"type\":\"stale_generation\",\"message\":\"observed generation is no "
-             "longer current\",\"current_generation\":%lld}}",
-             (long long)current);
-         return 409;
+                  "{\"error\":{\"type\":\"invalid_generation\",\"message\":\"generation must be "
+                  "a positive integer\"}}");
+         return 400;
       }
    }
+   int64_t current = 0;
+   int grc = kb_store_code_index_project_current_generation(project, &current);
+   if (grc == -2)
+   {
+      snprintf(out_buf, (size_t)out_cap,
+               "{\"error\":{\"type\":\"project_not_current\",\"message\":\"project is unknown or "
+               "detached\"}}");
+      return 404;
+   }
+   if (grc != 0)
+   {
+      snprintf(out_buf, (size_t)out_cap,
+               "{\"error\":{\"type\":\"index_unavailable\",\"message\":\"cannot verify project "
+               "generation\"}}");
+      return 503;
+   }
+   if (has_generation && (int64_t)observed != current)
+   {
+      snprintf(out_buf, (size_t)out_cap,
+               "{\"error\":{\"type\":\"stale_generation\",\"message\":\"observed generation is no "
+               "longer current\",\"current_generation\":%lld}}",
+               (long long)current);
+      return 409;
+   }
+}
 
    return 0;
 }
@@ -1084,7 +1082,7 @@ int handle_get_code_hybrid(const char *query_string, char *out_buf, int out_cap)
    kb_rrf_item_t *graph_items = calloc(HYBRID_PER_SIGNAL, sizeof(*graph_items));
    kb_rrf_item_t *vector_items = calloc(HYBRID_PER_SIGNAL, sizeof(*vector_items));
    kb_rrf_item_t *memory_items = calloc(HYBRID_PER_SIGNAL, sizeof(*memory_items));
-   char (*vpaths)[256] = calloc(HYBRID_PER_SIGNAL, sizeof(*vpaths));
+   char(*vpaths)[256] = calloc(HYBRID_PER_SIGNAL, sizeof(*vpaths));
    double *vscores = calloc(HYBRID_PER_SIGNAL, sizeof(*vscores));
    kb_rrf_result_t *fused = calloc(HYBRID_PER_SIGNAL * 4, sizeof(*fused));
    hybrid_candidate_t *candidates = calloc(HYBRID_PER_SIGNAL * 4, sizeof(*candidates));
