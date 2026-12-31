@@ -93,6 +93,8 @@ func NewHandler(executor egress.Executor) ring.ModuleHandler {
 			return handlePRWatch(defaultPRWatchManager, invocation, request)
 		case StageVerifySelect:
 			return handleVerifySelect(invocation, request)
+		case StageVerifyConfigParse:
+			return handleVerifyConfigParse(invocation, request)
 		case StageForgeRequest:
 			return handleForgeRequest(executor, invocation, request)
 		case StageCredResolve:

@@ -3,16 +3,6 @@
 
 #include <stddef.h>
 
-typedef struct
-{
-   int detected;
-   int vram_mb;
-   char name[128];
-   char vendor[32];
-   char memory_kind[32];
-   char error[256];
-} hardware_probe_result_t;
-
 /* One discrete GPU on a host (an entry in an enumerated inventory). */
 typedef struct
 {

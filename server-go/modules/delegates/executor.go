@@ -169,7 +169,7 @@ type RegistryExecutor struct {
 	path          string
 	fileInfo      os.FileInfo
 	digest        [sha256.Size]byte
-	mu            sync.Mutex
+	mu            sync.RWMutex
 	registry      agentRegistry
 	stamp         int64
 	limitMu       sync.Mutex
@@ -270,11 +270,11 @@ func NewRegistryExecutor(home string) (*RegistryExecutor, error) {
 }
 
 func (r *RegistryExecutor) load() (agentRegistry, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	// Setup may create models.json after this long-lived executor starts. Resolve
 	// the authoritative owner on every load; only an absent canonical entry may
 	// select the legacy file. A broken symlink is an error, not legacy authority.
+	// File I/O and SHA-256 hashing run outside r.mu so concurrent delegate
+	// dispatches do not serialize on disk reads.
 	path := filepath.Join(r.home, "models.json")
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -305,11 +305,17 @@ func (r *RegistryExecutor) load() (agentRegistry, error) {
 	// Bind the cache to the selected owner and actual file bytes. Atomic owner
 	// writes and in-place rewrites can preserve timestamps and file sizes.
 	digest := sha256.Sum256(body)
+	stamp := info.ModTime().UnixNano()
+	r.mu.RLock()
 	if r.path == path && r.fileInfo != nil && os.SameFile(r.fileInfo, info) &&
-		r.stamp == info.ModTime().UnixNano() && r.fileInfo.Size() == info.Size() &&
+		r.stamp == stamp && r.fileInfo.Size() == info.Size() &&
 		r.digest == digest && len(r.registry.roster()) > 0 {
-		return r.registry, nil
+		cached := r.registry
+		r.mu.RUnlock()
+		return cached, nil
 	}
+	r.mu.RUnlock()
+
 	var registry agentRegistry
 	if err := json.Unmarshal(body, &registry); err != nil {
 		return agentRegistry{}, fmt.Errorf("decode agent registry: %w", err)
@@ -322,7 +328,9 @@ func (r *RegistryExecutor) load() (agentRegistry, error) {
 			return agentRegistry{}, fmt.Errorf("agent %q has negative max_parallel", agent.Name)
 		}
 	}
-	r.registry, r.path, r.fileInfo, r.stamp, r.digest = registry, path, info, info.ModTime().UnixNano(), digest
+	r.mu.Lock()
+	r.registry, r.path, r.fileInfo, r.stamp, r.digest = registry, path, info, stamp, digest
+	r.mu.Unlock()
 	return registry, nil
 }
 
@@ -469,9 +477,9 @@ func (r *RegistryExecutor) PlanGroup(ctx context.Context,
 	}
 	candidates := make([]groupCandidate, 0, len(registry.roster()))
 	bySelector := make(map[string]groupCandidate)
-	r.mu.Lock()
+	r.mu.RLock()
 	allowHTTP := r.httpTransport != nil
-	r.mu.Unlock()
+	r.mu.RUnlock()
 	for _, agent := range registry.roster() {
 		if !enabled(agent) || !available(agent) || agent.PrimaryOnly || !agentRunnable(agent, allowHTTP) {
 			continue
@@ -627,9 +635,9 @@ func (r *RegistryExecutor) Execute(ctx context.Context, request delegatecontract
 		result.Error = err.Error()
 		return result
 	}
-	r.mu.Lock()
+	r.mu.RLock()
 	allowHTTP := r.httpTransport != nil && !request.Tools && !RoleIsWrite(request.Role)
-	r.mu.Unlock()
+	r.mu.RUnlock()
 	agent, err := selectAgentWithOptions(registry, request.Model, request.Role, request.Persona,
 		request.Scope, request.RoutePremium, allowHTTP)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 type WireProtocol string
 
 const (
-	WireUnknown         WireProtocol = "unknown"
 	WireAnthropic       WireProtocol = "anthropic"
 	WireOpenAIChat      WireProtocol = "openai_chat"
 	WireResponses       WireProtocol = "responses"

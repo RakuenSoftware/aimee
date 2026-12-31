@@ -1,5 +1,7 @@
 #include "git_verify_internal.h"
 
+#include <aimee/git/module_api.h>
+
 #include "aimee_home.h"
 #include "config.h"
 #include "dstr.h"
@@ -516,6 +518,131 @@ static void verify_normalize_step_order(verify_config_t *cfg)
          snprintf(cfg->steps[i].after, MAX_STEP_NAME, "%s", test_step);
 }
 
+static aimee_git_verify_config_parse_provider_fn g_verify_config_parse_provider = NULL;
+
+void aimee_git_verify_config_parse_register_provider(aimee_git_verify_config_parse_provider_fn fn)
+{
+   g_verify_config_parse_provider = fn;
+}
+
+static int verify_load_config_via_provider(FILE *f, verify_config_t *cfg, int *configured_out)
+{
+   if (!g_verify_config_parse_provider || !f || !cfg || !configured_out)
+      return -1;
+   if (fseek(f, 0, SEEK_END) != 0)
+      return -1;
+   long sz = ftell(f);
+   if (sz < 0 || sz > 256 * 1024 || fseek(f, 0, SEEK_SET) != 0)
+      return -1;
+   char *buf = malloc((size_t)sz + 1);
+   if (!buf)
+      return -1;
+   size_t nread = fread(buf, 1, (size_t)sz, f);
+   if (ferror(f))
+   {
+      free(buf);
+      return -1;
+   }
+   buf[nread] = '\0';
+
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+   {
+      free(buf);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "yaml", buf);
+   free(buf);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+
+   char *resp_str = NULL;
+   int rc = g_verify_config_parse_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+
+   const cJSON *j_cfg = cJSON_GetObjectItemCaseSensitive(resp, "configured");
+   const cJSON *j_enf = cJSON_GetObjectItemCaseSensitive(resp, "enforce");
+   const cJSON *j_inc = cJSON_GetObjectItemCaseSensitive(resp, "incremental");
+   const cJSON *j_globs = cJSON_GetObjectItemCaseSensitive(resp, "always_run_globs");
+   const cJSON *j_incomp = cJSON_GetObjectItemCaseSensitive(resp, "incomplete");
+   const cJSON *j_steps = cJSON_GetObjectItemCaseSensitive(resp, "steps");
+   const cJSON *j_env = cJSON_GetObjectItemCaseSensitive(resp, "env_checks");
+   if (!cJSON_IsBool(j_cfg))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+
+   memset(cfg, 0, sizeof(*cfg));
+   cfg->enforce = cJSON_IsTrue(j_enf) ? 1 : 0;
+   cfg->incremental = cJSON_IsTrue(j_inc) ? 1 : 0;
+   cfg->incomplete = cJSON_IsTrue(j_incomp) ? 1 : 0;
+   if (cJSON_IsString(j_globs) && j_globs->valuestring)
+      snprintf(cfg->always_run_globs, sizeof(cfg->always_run_globs), "%s", j_globs->valuestring);
+
+   if (cJSON_IsArray(j_steps))
+   {
+      const cJSON *it = NULL;
+      cJSON_ArrayForEach(it, j_steps)
+      {
+         if (cfg->count >= MAX_VERIFY_STEPS || !cJSON_IsObject(it))
+            break;
+         verify_step_t *st = &cfg->steps[cfg->count];
+         const cJSON *jn = cJSON_GetObjectItemCaseSensitive(it, "name");
+         const cJSON *jr = cJSON_GetObjectItemCaseSensitive(it, "run");
+         const cJSON *ja = cJSON_GetObjectItemCaseSensitive(it, "after");
+         const cJSON *jp = cJSON_GetObjectItemCaseSensitive(it, "paths");
+         const cJSON *js = cJSON_GetObjectItemCaseSensitive(it, "scope_changed");
+         const cJSON *jt = cJSON_GetObjectItemCaseSensitive(it, "tier");
+         if (cJSON_IsString(jn) && jn->valuestring)
+            snprintf(st->name, MAX_STEP_NAME, "%s", jn->valuestring);
+         if (cJSON_IsString(jr) && jr->valuestring)
+            snprintf(st->run, MAX_STEP_CMD, "%s", jr->valuestring);
+         if (cJSON_IsString(ja) && ja->valuestring)
+            snprintf(st->after, MAX_STEP_NAME, "%s", ja->valuestring);
+         if (cJSON_IsString(jp) && jp->valuestring)
+            snprintf(st->paths, sizeof(st->paths), "%s", jp->valuestring);
+         st->scope_changed = cJSON_IsTrue(js) ? 1 : 0;
+         if (cJSON_IsString(jt) && jt->valuestring)
+            snprintf(st->tier, MAX_STEP_NAME, "%s", jt->valuestring);
+         cfg->count++;
+      }
+   }
+   if (cJSON_IsArray(j_env))
+   {
+      const cJSON *it = NULL;
+      cJSON_ArrayForEach(it, j_env)
+      {
+         if (cfg->env_count >= MAX_ENV_CHECKS)
+            break;
+         if (cJSON_IsString(it) && it->valuestring)
+         {
+            snprintf(cfg->env_checks[cfg->env_count], MAX_STEP_NAME, "%s", it->valuestring);
+            cfg->env_count++;
+         }
+      }
+   }
+
+   *configured_out = cJSON_IsTrue(j_cfg) ? 1 : 0;
+   cJSON_Delete(resp);
+   return 0;
+}
+
 int verify_load_config(const char *project_root, verify_config_t *cfg)
 {
    memset(cfg, 0, sizeof(*cfg));
@@ -523,6 +650,15 @@ int verify_load_config(const char *project_root, verify_config_t *cfg)
    FILE *f = open_project_yaml(project_root);
    if (!f)
       return -1;
+
+   int configured = 0;
+   if (verify_load_config_via_provider(f, cfg, &configured) == 0)
+   {
+      fclose(f);
+      verify_config_prefer_verify_local(project_root, cfg);
+      return configured ? 0 : -1;
+   }
+   rewind(f);
 
    int in_verify = 0;
    int in_steps = 0; /* inside the nested steps: sub-key */

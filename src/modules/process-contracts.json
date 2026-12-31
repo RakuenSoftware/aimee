@@ -644,6 +644,13 @@
           "event_kind": 7432,
           "durability": "capture",
           "durability_reason": "pure deterministic verify step path-matching selection; actual verify executions are ledgered at stage 6"
+        },
+        {
+          "id": 9,
+          "name": "git-verify-config-parse",
+          "event_kind": 7433,
+          "durability": "capture",
+          "durability_reason": "pure deterministic project.yaml verify config parsing; actual verify executions are ledgered at stage 6"
         }
       ]
     },

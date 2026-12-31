@@ -18,7 +18,6 @@ const (
 	Stat4xxRestoreResend      = "4xx_restore_resend"
 	Stat5xxDisable            = "5xx_disable"
 	StatStreamErrorDisable    = "stream_error_disable"
-	StatHardBypass            = "hard_bypass"
 
 	// Reducer state is an optimization, so a store failure degrades silently by
 	// design -- the reduction still runs, it just never warms up. That is

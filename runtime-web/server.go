@@ -33,6 +33,7 @@ type server struct {
 	spaBodyGzip           []byte
 	spaETag               string
 	spaCSP                string
+	loginPage             string
 	loginCSP              string
 }
 
@@ -94,6 +95,7 @@ func run(cfg *config) error {
 	rl := auth.NewRateLimiter(db, 10, 15*time.Minute)
 
 	body, etag := buildSPAWithETag(spaHTML, cfg.basePath)
+	loginPage := buildLoginPage(cfg)
 	s := &server{
 		originalInputMode: cfg.requireOriginalInput,
 		cfg:               cfg,
@@ -108,7 +110,8 @@ func run(cfg *config) error {
 		spaBodyGzip:       gzipBytes(body),
 		spaETag:           etag,
 		spaCSP:            contentSecurityPolicy(body),
-		loginCSP:          contentSecurityPolicy([]byte(loginHTML)),
+		loginPage:         loginPage,
+		loginCSP:          contentSecurityPolicy([]byte(loginPage)),
 	}
 
 	mux := http.NewServeMux()

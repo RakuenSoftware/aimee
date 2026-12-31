@@ -74,16 +74,6 @@ typedef struct
    int embeddings_added;
 } kb_stats_t;
 
-typedef struct
-{
-   int pending;
-   int running;
-   int done;
-   int failed;
-   int total;
-   int processed;
-} kb_async_queue_stats_t;
-
 /* Build (or rebuild) the knowledge base for a project.
  *
  * root_path:      directory to scan (or NULL for cwd)

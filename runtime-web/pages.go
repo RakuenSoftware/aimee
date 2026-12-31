@@ -112,13 +112,26 @@ p{font-size:14px;color:#bbb;line-height:1.5}
 <p>Authentication is managed by the host reverse proxy. Sign in through the host portal to access this dashboard.</p>
 </div></body></html>`
 
+var trustedProxyLoginCSP = contentSecurityPolicy([]byte(trustedProxyLoginHTML))
+
+func buildLoginPage(cfg *config) string {
+	page := loginHTML
+	if cfg != nil && cfg.basePath != "" {
+		page = strings.ReplaceAll(page, "'/api/auth/login'", fmt.Sprintf("'%s'", cfg.withBasePath("/api/auth/login")))
+	}
+	if cfg != nil && (cfg.isEmbedded() || cfg.basePath != "") {
+		page = strings.ReplaceAll(page, "location.href='/chat'", fmt.Sprintf("location.href='%s'", cfg.landingPath()))
+	}
+	return page
+}
+
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if s.trustedProxy != nil {
 		if _, ok := s.trustedProxy.Authenticate(r); ok {
 			http.Redirect(w, r, s.cfg.landingPath(), http.StatusFound)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", contentSecurityPolicy([]byte(trustedProxyLoginHTML)))
+		w.Header().Set("Content-Security-Policy", trustedProxyLoginCSP)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, trustedProxyLoginHTML)
 		return
@@ -132,14 +145,15 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page := loginHTML
-	if s.cfg != nil && s.cfg.basePath != "" {
-		page = strings.ReplaceAll(page, "'/api/auth/login'", fmt.Sprintf("'%s'", s.cfg.withBasePath("/api/auth/login")))
+	page := s.loginPage
+	csp := s.loginCSP
+	if page == "" {
+		page = buildLoginPage(s.cfg)
+		csp = contentSecurityPolicy([]byte(page))
+	} else if csp == "" {
+		csp = contentSecurityPolicy([]byte(page))
 	}
-	if s.cfg != nil && (s.cfg.isEmbedded() || s.cfg.basePath != "") {
-		page = strings.ReplaceAll(page, "location.href='/chat'", fmt.Sprintf("location.href='%s'", s.cfg.landingPath()))
-	}
-	w.Header().Set("Content-Security-Policy", contentSecurityPolicy([]byte(page)))
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, page)
 }

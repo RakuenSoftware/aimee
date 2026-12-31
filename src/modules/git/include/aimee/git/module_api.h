@@ -20,27 +20,29 @@
  * with the rest of the wire contract so the port lands one caller at a time
  * against a fixed stage table rather than renumbering as it goes. Each carries
  * JSON, for the same reason CI grading does: the payload shape is the forge's. */
-#define AIMEE_GIT_EVENT_FORGE_REQUEST 7428u
-#define AIMEE_GIT_EVENT_CRED_RESOLVE  7429u
-#define AIMEE_GIT_EVENT_VERIFY_RUN    7430u
-#define AIMEE_GIT_EVENT_PR_WATCH      7431u
-#define AIMEE_GIT_EVENT_VERIFY_SELECT 7432u
-#define AIMEE_GIT_STAGE_FORGE_REQUEST 4u
-#define AIMEE_GIT_STAGE_CRED_RESOLVE  5u
-#define AIMEE_GIT_STAGE_VERIFY_RUN    6u
-#define AIMEE_GIT_STAGE_PR_WATCH      7u
-#define AIMEE_GIT_STAGE_VERIFY_SELECT 8u
-#define AIMEE_GIT_REQUEST_MAGIC       0x53504f47u /* "GOPS" */
-#define AIMEE_GIT_RESPONSE_MAGIC      0x534c4347u /* "GCLS" */
-#define AIMEE_GIT_REF_REQUEST_MAGIC   0x46455247u /* "GREF" */
-#define AIMEE_GIT_REF_RESPONSE_MAGIC  0x4c415647u /* "GVAL" */
-#define AIMEE_GIT_WIRE_VERSION        1u
-#define AIMEE_GIT_OP_MAX              15u
-#define AIMEE_GIT_REQUEST_LEN         24u
-#define AIMEE_GIT_RESPONSE_LEN        12u
-#define AIMEE_GIT_REF_MAX             200u
-#define AIMEE_GIT_REF_REQUEST_LEN     208u
-#define AIMEE_GIT_REF_RESPONSE_LEN    8u
+#define AIMEE_GIT_EVENT_FORGE_REQUEST    7428u
+#define AIMEE_GIT_EVENT_CRED_RESOLVE     7429u
+#define AIMEE_GIT_EVENT_VERIFY_RUN       7430u
+#define AIMEE_GIT_EVENT_PR_WATCH         7431u
+#define AIMEE_GIT_EVENT_VERIFY_SELECT    7432u
+#define AIMEE_GIT_EVENT_VERIFY_CFG_PARSE 7433u
+#define AIMEE_GIT_STAGE_FORGE_REQUEST    4u
+#define AIMEE_GIT_STAGE_CRED_RESOLVE     5u
+#define AIMEE_GIT_STAGE_VERIFY_RUN       6u
+#define AIMEE_GIT_STAGE_PR_WATCH         7u
+#define AIMEE_GIT_STAGE_VERIFY_SELECT    8u
+#define AIMEE_GIT_STAGE_VERIFY_CFG_PARSE 9u
+#define AIMEE_GIT_REQUEST_MAGIC          0x53504f47u /* "GOPS" */
+#define AIMEE_GIT_RESPONSE_MAGIC         0x534c4347u /* "GCLS" */
+#define AIMEE_GIT_REF_REQUEST_MAGIC      0x46455247u /* "GREF" */
+#define AIMEE_GIT_REF_RESPONSE_MAGIC     0x4c415647u /* "GVAL" */
+#define AIMEE_GIT_WIRE_VERSION           1u
+#define AIMEE_GIT_OP_MAX                 15u
+#define AIMEE_GIT_REQUEST_LEN            24u
+#define AIMEE_GIT_RESPONSE_LEN           12u
+#define AIMEE_GIT_REF_MAX                200u
+#define AIMEE_GIT_REF_REQUEST_LEN        208u
+#define AIMEE_GIT_REF_RESPONSE_LEN       8u
 
 typedef enum
 {
@@ -164,5 +166,9 @@ static inline int aimee_git_ref_response_decode(const uint8_t *in, size_t len, i
 
 typedef int (*aimee_git_verify_select_provider_fn)(const char *req_json, char **resp_json_out);
 void aimee_git_verify_select_register_provider(aimee_git_verify_select_provider_fn fn);
+
+typedef int (*aimee_git_verify_config_parse_provider_fn)(const char *req_json,
+                                                         char **resp_json_out);
+void aimee_git_verify_config_parse_register_provider(aimee_git_verify_config_parse_provider_fn fn);
 
 #endif

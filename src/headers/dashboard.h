@@ -4,9 +4,6 @@
 #include "aimee_features.h"
 #include <stddef.h>
 
-#define CORS_ORIGIN_LEN  256
-#define CORS_MAX_ORIGINS 32
-
 /* Dashboard JSON API handlers (return malloc'd JSON strings, caller frees) */
 char *api_delegations(void);
 char *api_metrics(void);

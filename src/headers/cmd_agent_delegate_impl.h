@@ -41,13 +41,6 @@ typedef int (*delegate_chain_provider_fn)(unsigned op, int has_depth, int has_pa
                                           int max_depth, int *flag, int32_t *current_depth);
 void delegate_register_chain_provider(delegate_chain_provider_fn provider);
 
-typedef struct
-{
-   const char *task_prompt;
-   const char *user_prompt;
-   char *owned_user_prompt;
-} delegate_prompt_plan_t;
-
 #define DELEGATE_HANDOFF_STATUS_LEN 32
 #define DELEGATE_HANDOFF_ERROR_LEN  256
 

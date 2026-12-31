@@ -293,6 +293,13 @@ static int server_verify_select_via_git_module(const char *req_json, char **resp
                                req_json, 65536u, resp_json_out);
 }
 
+/* Delegate project.yaml verify config parsing to Go git stage 9 (kind 7433). */
+static int server_verify_config_parse_via_git_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_GIT_EVENT_VERIFY_CFG_PARSE, AIMEE_GIT_STAGE_VERIFY_CFG_PARSE,
+                               req_json, 65536u, resp_json_out);
+}
+
 /* Delegate workspace manifest YAML parsing to Go workspace stage 4 (kind 7172). */
 static int server_manifest_parse_via_workspace_module(const char *req_json, char **resp_json_out)
 {
@@ -686,6 +693,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    tool_schema_register_sanitize_provider(server_schema_sanitize_via_tools_module);
    tool_args_register_canonicalize_provider(server_args_canonicalize_via_tools_module);
    aimee_git_verify_select_register_provider(server_verify_select_via_git_module);
+   aimee_git_verify_config_parse_register_provider(server_verify_config_parse_via_git_module);
    workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
    skill_lint_register_provider(server_skill_lint_via_skills_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);

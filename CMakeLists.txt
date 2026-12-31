@@ -260,6 +260,7 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c
     ${AIMEE_SRC_DIR}/cli/cli_local_index.c
     ${AIMEE_SRC_DIR}/code_index/code_local_index.c
+    ${AIMEE_SRC_DIR}/code_index/code_local_index_query.c
     ${AIMEE_SRC_DIR}/code_index/code_local_tools.c
     ${AIMEE_SRC_DIR}/code_index/extractors.c
     ${AIMEE_SRC_DIR}/code_index/extractors_extra.c
