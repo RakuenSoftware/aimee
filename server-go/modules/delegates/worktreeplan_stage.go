@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -58,9 +59,9 @@ func handleWorktreePlan(invocation ring.ModuleInvocation, request []byte) ([]byt
 	if idLen > worktreePlanDelegateIDMax {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	c := &economicsCursor{buf: request, at: worktreePlanReqHeaderLen}
-	delegateID := c.str(idLen)
-	if c.bad || c.at != len(request) {
+	c := wire.NewReader(request, worktreePlanReqHeaderLen)
+	delegateID := c.FixedStr(idLen)
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {

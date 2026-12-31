@@ -208,8 +208,13 @@ int handle_get_reflections(const char *query_string, char *out_buf, int out_cap)
    if (limit <= 0 || limit > 100)
       limit = 20;
 
-   kb_store_artifact_proposed_t rows[100];
-   int n = kb_store_artifact_list_proposed(NULL, limit, rows, limit < 100 ? limit : 100);
+   kb_store_artifact_proposed_t *rows = calloc((size_t)limit, sizeof(*rows));
+   if (!rows)
+   {
+      snprintf(out_buf, (size_t)out_cap, "{\"items\":[]}");
+      return 500;
+   }
+   int n = kb_store_artifact_list_proposed(NULL, limit, rows, limit);
    if (n < 0)
       n = 0;
 
@@ -230,6 +235,7 @@ int handle_get_reflections(const char *query_string, char *out_buf, int out_cap)
                       rows[i].id, rows[i].kind, rows[i].confidence, rows[i].created_at,
                       rows[i].payload_json[0] ? rows[i].payload_json : "{}");
    }
+   free(rows);
    pos += snprintf(out_buf + pos, (size_t)(out_cap - pos), "]}");
    return 200;
 }

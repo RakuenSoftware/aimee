@@ -156,12 +156,13 @@ runuser -u aimee -- "$AIMEE_MODULES_DIR/aimee-module-$_instance_role" \
 export AIMEE_INSTANCE_ROLE="$_instance_role"
 unset _identity_reader _identity_status _instance_role _had_instance_vault
 
-# Resolve entrypoint helper libraries: installed path first, then alongside this
-# script for a source checkout.
+# Resolve entrypoint helper libraries: alongside this entrypoint first (so
+# prefix=/usr embedded installs are never shadowed by stale /usr/local/bin
+# copies), then /usr/local/bin fallback.
 entrypoint_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 source_entrypoint_lib() {
-    _lib_path="/usr/local/bin/$1"
-    [ -r "$_lib_path" ] || _lib_path="$entrypoint_dir/$1"
+    _lib_path="$entrypoint_dir/$1"
+    [ -r "$_lib_path" ] || _lib_path="/usr/local/bin/$1"
     if [ ! -r "$_lib_path" ]; then
         printf '[server-entrypoint] fatal: %s helper is unavailable\n' "$2" >&2
         exit 2

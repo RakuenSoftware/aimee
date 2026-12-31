@@ -34,13 +34,13 @@ int server_mcp_filter_unavailable_tools(cJSON *tools)
    if (!cJSON_IsArray(tools))
       return 0;
    int removed = 0;
-   for (int i = cJSON_GetArraySize(tools) - 1; i >= 0; i--)
+   for (cJSON *item = tools->child, *next = NULL; item; item = next)
    {
-      cJSON *item = cJSON_GetArrayItem(tools, i);
+      next = item->next;
       cJSON *name = cJSON_GetObjectItemCaseSensitive(item, "name");
       if (cJSON_IsString(name) && !server_mcp_tool_available(name->valuestring))
       {
-         cJSON_DeleteItemFromArray(tools, i);
+         cJSON_Delete(cJSON_DetachItemViaPointer(tools, item));
          removed++;
       }
    }

@@ -1,21 +1,12 @@
 #include "server_mcp_skill.h"
 #include "aimee.h"
+#include "mcp_reply.h"
 #include <aimee/skills/skill.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-static cJSON *skill_text_content(const char *text)
-{
-   cJSON *arr = cJSON_CreateArray();
-   cJSON *item = cJSON_CreateObject();
-   cJSON_AddStringToObject(item, "type", "text");
-   cJSON_AddStringToObject(item, "text", text ? text : "");
-   cJSON_AddItemToArray(arr, item);
-   return arr;
-}
 
 static cJSON *skill_result(int ok, const char *action, const char *name, const char *err)
 {
@@ -27,7 +18,7 @@ static cJSON *skill_result(int ok, const char *action, const char *name, const c
       cJSON_AddStringToObject(obj, "error", err);
    char *json = cJSON_PrintUnformatted(obj);
    cJSON_Delete(obj);
-   cJSON *content = skill_text_content(json ? json : "{}");
+   cJSON *content = mcp_text(json ? json : "{}");
    free(json);
    return content;
 }

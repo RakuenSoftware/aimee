@@ -3,6 +3,7 @@ package delegates
 import (
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -40,22 +41,22 @@ func handleImageGC(invocation ring.ModuleInvocation, request []byte) ([]byte, ri
 	now := int64(binary.LittleEndian.Uint64(request[16:24]))
 	maxAge := int64(binary.LittleEndian.Uint64(request[24:32]))
 
-	c := &economicsCursor{buf: request, at: imageGCReqHeaderLen}
+	c := wire.NewReader(request, imageGCReqHeaderLen)
 	images := make([]SandboxImage, 0, count)
 	for i := 0; i < count; i++ {
-		inUse := c.u32() == 1
-		tagLen := c.u32()
-		createdLen := c.u32()
+		inUse := c.U32() == 1
+		tagLen := int(c.U32())
+		createdLen := int(c.U32())
 		if tagLen > imageGCStringMax || createdLen > imageGCStringMax {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
 		images = append(images, SandboxImage{
-			Tag:       c.str(tagLen),
-			CreatedAt: c.str(createdLen),
+			Tag:       c.FixedStr(tagLen),
+			CreatedAt: c.FixedStr(createdLen),
 			InUse:     inUse,
 		})
 	}
-	if c.bad || c.at != len(request) {
+	if !c.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {

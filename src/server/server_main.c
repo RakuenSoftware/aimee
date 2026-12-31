@@ -58,9 +58,13 @@
 #include "module_routing_adapter.h"       /* route selection through the local routing process */
 #include "module_stage_adapters.h"        /* process-owned stage decisions */
 #include "osv_check.h"
+#include "tool_schema_sanitizer.h"
+#include "sweep.h"
 #include "cJSON.h"
 #include "mono_time.h"
 #include <aimee/tools/osv_api.h>
+#include <aimee/tools/schema_api.h>
+#include <aimee/delegates/sweep_api.h>
 #include <aimee/audit/obs_bus.h>
 #include <aimee/audit/audit_replay.h> /* --audit-replay: inspect a governed-action capture file */
 #include <signal.h>
@@ -150,6 +154,132 @@ static int server_osv_infer_via_tools_module(int argc, const char *const argv[],
          *matched = 1;
       }
    }
+   cJSON_Delete(resp);
+   return 0;
+}
+
+/* Delegate provider tool-schema sanitization to Go tools stage 5 (kind 6917). */
+static cJSON *server_schema_sanitize_via_tools_module(const char *provider_name,
+                                                      const cJSON *original_schema)
+{
+   if (!provider_name || !provider_name[0] || !original_schema)
+      return NULL;
+   if (!obs_bus_module_available(AIMEE_TOOLS_EVENT_SCHEMA_SANITIZE))
+      return NULL;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *dup = req ? cJSON_Duplicate(original_schema, 1) : NULL;
+   if (!req || !dup)
+   {
+      cJSON_Delete(req);
+      cJSON_Delete(dup);
+      return NULL;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "provider", provider_name);
+   cJSON_AddItemToObject(req, "schema", dup);
+   char *wire = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!wire)
+      return NULL;
+
+   size_t reply_cap = 65536;
+   char *reply = malloc(reply_cap);
+   if (!reply)
+   {
+      free(wire);
+      return NULL;
+   }
+   uint32_t rlen = 0;
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t rc = obs_bus_module_call(
+       AIMEE_TOOLS_EVENT_SCHEMA_SANITIZE, AIMEE_TOOLS_STAGE_SCHEMA_SANITIZE, 0, deadline, wire,
+       (uint32_t)strlen(wire), reply, (uint32_t)(reply_cap - 1), &rlen, NULL, NULL);
+   free(wire);
+   if (rc != OURO_MODULE_CALL_OK || rlen == 0)
+   {
+      free(reply);
+      return NULL;
+   }
+   reply[rlen] = '\0';
+   cJSON *resp = cJSON_Parse(reply);
+   free(reply);
+   if (!resp)
+      return NULL;
+   cJSON *out = cJSON_DetachItemFromObjectCaseSensitive(resp, "schema");
+   cJSON_Delete(resp);
+   return out;
+}
+
+/* Delegate deterministic sweep scoring to Go delegates stage 26 (kind 6682). */
+static int server_sweep_score_via_delegates_module(const sweep_edges_t *e,
+                                                   const sweep_score_cfg_t *cfg,
+                                                   sweep_rank_t *rank_out, char *reason,
+                                                   size_t rcap)
+{
+   if (!e || !cfg || !rank_out || !obs_bus_module_available(AIMEE_DELEGATES_EVENT_SWEEP_EVAL))
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *callers = req ? cJSON_AddArrayToObject(req, "callers") : NULL;
+   cJSON *scfg = req ? cJSON_AddObjectToObject(req, "score_cfg") : NULL;
+   if (!req || !callers || !scfg)
+   {
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "op", "score");
+   cJSON_AddNumberToObject(req, "blast_deps", e->shared_state);
+   cJSON_AddNumberToObject(scfg, "min_callers", cfg->min_callers);
+   cJSON_AddNumberToObject(scfg, "min_distinct_files", cfg->min_distinct_files);
+   cJSON_AddNumberToObject(scfg, "shared_state_tolerance", cfg->shared_state_tolerance);
+   for (int i = 0; i < e->caller_count; i++)
+   {
+      cJSON *hit = cJSON_CreateObject();
+      char fp[32];
+      char cn[32];
+      int fidx = (e->distinct_files > 0) ? (i % e->distinct_files) : 0;
+      snprintf(fp, sizeof(fp), "f%d.c", fidx);
+      if (e->common_caller)
+         snprintf(cn, sizeof(cn), "common");
+      else
+         snprintf(cn, sizeof(cn), "fn%d", i);
+      cJSON_AddStringToObject(hit, "file_path", fp);
+      cJSON_AddStringToObject(hit, "caller", cn);
+      cJSON_AddItemToArray(callers, hit);
+   }
+   char *wire = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!wire)
+      return -1;
+
+   char reply[2048];
+   uint32_t rlen = 0;
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t rc = obs_bus_module_call(
+       AIMEE_DELEGATES_EVENT_SWEEP_EVAL, AIMEE_DELEGATES_STAGE_SWEEP_EVAL, 0, deadline, wire,
+       (uint32_t)strlen(wire), reply, sizeof(reply) - 1, &rlen, NULL, NULL);
+   free(wire);
+   if (rc != OURO_MODULE_CALL_OK || rlen == 0)
+      return -1;
+   reply[rlen] = '\0';
+   cJSON *resp = cJSON_Parse(reply);
+   if (!resp)
+      return -1;
+   const char *rk = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "rank"));
+   const char *rs = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "reason"));
+   if (!rk || !rk[0])
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   if (strcmp(rk, "strong") == 0)
+      *rank_out = SWEEP_STRONG;
+   else if (strcmp(rk, "worth") == 0)
+      *rank_out = SWEEP_WORTH;
+   else
+      *rank_out = SWEEP_REJECT;
+   if (reason && rcap > 0)
+      snprintf(reason, rcap, "%s", rs ? rs : "");
    cJSON_Delete(resp);
    return 0;
 }
@@ -444,17 +574,21 @@ static int run_server(const char *socket_path, log_level_t log_level)
    if (!socket_path)
       socket_path = cli_default_socket_path();
 
-   if (obs_bus_start() != 0)
-   {
-      startup_notify(notify_fd, "error: server module bus failed to start\n");
-      agent_http_cleanup();
-      mcp_client_registry_shutdown();
-      audit_log_close();
-      return 1;
-   }
    server_module_routing_configure();
    server_module_stage_adapters_configure();
    osv_register_infer_provider(server_osv_infer_via_tools_module);
+   tool_schema_register_sanitize_provider(server_schema_sanitize_via_tools_module);
+   sweep_register_score_provider(server_sweep_score_via_delegates_module);
+
+   /* Give the supervised DB1 store module a bounded window to finish schema
+    * bootstrap and attach before server_init() runs delegate reconciliation,
+    * management nonce cleanup, and coordinator boot recovery. */
+   if (obs_bus_module_available(4609u) && !db1_store_ready())
+   {
+      uint64_t db1_deadline = aimee_monotonic_ns() + 5000000000ULL;
+      while (!db1_store_ready() && aimee_monotonic_ns() < db1_deadline)
+         usleep(50000);
+   }
 
    /* Initialize server first — creates the Unix socket so clients can connect
     * (and queue in the listen backlog) while HTTP/SSL initializes. */

@@ -4,12 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 var spaHTML []byte
@@ -149,16 +149,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		s.sessions.DeleteSession(cookie.Value)
 	}
 
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   s.cfg.tlsEnabled(),
-		SameSite: http.SameSiteStrictMode,
-		Expires:  time.Unix(0, 0),
-		MaxAge:   -1,
-	})
+	s.setSessionCookie(w, r, "", -1)
 
 	http.Redirect(w, r, s.cfg.withBasePath("/login"), http.StatusFound)
 }
@@ -166,11 +157,27 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func buildSPAWithETag(raw []byte, basePath string) ([]byte, string) {
 	body := raw
 	if basePath != "" {
-		meta := fmt.Sprintf(`<meta name="aimee-base-path" content="%s">`, basePath)
+		meta := fmt.Sprintf(`<meta name="aimee-base-path" content="%s">`, html.EscapeString(basePath))
 		body = []byte(strings.Replace(string(body), "<head>", "<head>"+meta, 1))
 	}
 	sum := sha256.Sum256(body)
 	return body, `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// etagMatches checks RFC 9110 §13.1.2 If-None-Match weak comparison across
+// comma-separated tags (nginx gzip commonly weakens ETags to W/"...").
+func etagMatches(header, etag string) bool {
+	if etag == "" || strings.TrimSpace(header) == "" {
+		return false
+	}
+	want := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, part := range strings.Split(header, ",") {
+		cand := strings.TrimSpace(part)
+		if cand == "*" || strings.TrimPrefix(cand, "W/") == want {
+			return true
+		}
+	}
+	return false
 }
 
 // handleSPA serves the React SPA with strong ETag revalidation so browsers
@@ -179,19 +186,21 @@ func buildSPAWithETag(raw []byte, basePath string) ([]byte, string) {
 func (s *server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	body := s.spaBody
 	etag := s.spaETag
+	csp := s.spaCSP
 	if len(body) == 0 {
 		basePath := ""
 		if s.cfg != nil {
 			basePath = s.cfg.basePath
 		}
 		body, etag = buildSPAWithETag(spaHTML, basePath)
+		csp = contentSecurityPolicy(body)
 	}
-	w.Header().Set("Content-Security-Policy", s.spaCSP)
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	if etag != "" {
 		w.Header().Set("ETag", etag)
-		if strings.TrimSpace(r.Header.Get("If-None-Match")) == etag {
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}

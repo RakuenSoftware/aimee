@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -91,14 +90,12 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "sid required")
 		return
 	}
-	sock := s.aimeeHTTPSockPath()
-	client := &http.Client{
-		Transport: &thinclient.Transport{Endpoint: "unix:" + sock},
-	}
+	transport, baseURL, _ := s.v1EndpointTransport()
+	client := &http.Client{Transport: transport}
 	// Forward a resume cursor so the browser resumes after a reconnect/remount
 	// instead of replaying the whole ring from 0. Validated as a uint to keep it
 	// out of the upstream URL if malformed.
-	upstream := "http://aimee/v1/sessions/" + url.PathEscape(sid) + "/events"
+	upstream := baseURL + "/v1/sessions/" + url.PathEscape(sid) + "/events"
 	if cur := r.URL.Query().Get("cursor"); cur != "" {
 		if _, perr := strconv.ParseUint(cur, 10, 64); perr == nil {
 			upstream += "?cursor=" + cur

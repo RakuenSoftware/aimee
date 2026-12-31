@@ -1222,12 +1222,13 @@ static int kb_cmd_tenancy(int argc, char **argv)
       rc_http = kb_tenancy_cli_project_attribute(argv[3], argv[4]);
    else if (strcmp(group, "models") == 0 && strcmp(sub, "list") == 0)
    {
-      kb_store_model_catalog_row_t rows[512];
-      int n = kb_store_model_catalog_list(rows, 512);
+      kb_store_model_catalog_row_t *rows = calloc(512, sizeof(*rows));
+      int n = rows ? kb_store_model_catalog_list(rows, 512) : -1;
       for (int i = 0; i < n; i++)
          printf("%s\t%s\t%s\t%s\t%s\t%s\n", rows[i].model_id,
                 rows[i].enabled ? "enabled" : "disabled", rows[i].provider, rows[i].wire,
                 rows[i].endpoint, rows[i].display_name);
+      free(rows);
       rc_http = (n < 0) ? 1 : 0;
    }
    else if (strcmp(group, "models") == 0 && strcmp(sub, "org") == 0 && argc >= 4 &&

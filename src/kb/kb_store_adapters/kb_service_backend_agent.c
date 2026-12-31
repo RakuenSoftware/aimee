@@ -933,18 +933,25 @@ cJSON *kb_store_kb_service_decision_log_list_json(const char *outcome, int limit
    }
    cJSON_AddStringToObject(resp, "status", "ok");
 
-   kb_store_decision_log_row_t rows[256];
+   kb_store_decision_log_row_t *rows = calloc((size_t)limit, sizeof(*rows));
+   if (!rows)
+   {
+      cJSON_Delete(resp);
+      return NULL;
+   }
    int n = kb_store_decision_log_list((outcome && outcome[0]) ? outcome : NULL, limit, rows, limit);
    for (int i = 0; i < n; i++)
    {
       cJSON *obj = kbs_decision_row_to_json(&rows[i]);
       if (!obj)
       {
+         free(rows);
          cJSON_Delete(resp);
          return NULL;
       }
       cJSON_AddItemToArray(arr, obj);
    }
+   free(rows);
    return resp;
 }
 
@@ -979,18 +986,25 @@ cJSON *kb_store_kb_service_anti_pattern_list_json(int max)
    }
    cJSON_AddStringToObject(resp, "status", "ok");
 
-   anti_pattern_t rows[256];
+   anti_pattern_t *rows = calloc((size_t)max, sizeof(*rows));
+   if (!rows)
+   {
+      cJSON_Delete(resp);
+      return NULL;
+   }
    int n = kb_store_anti_pattern_list(rows, max);
    for (int i = 0; i < n; i++)
    {
       cJSON *obj = kbs_anti_pattern_row_to_json(&rows[i]);
       if (!obj)
       {
+         free(rows);
          cJSON_Delete(resp);
          return NULL;
       }
       cJSON_AddItemToArray(arr, obj);
    }
+   free(rows);
    return resp;
 }
 

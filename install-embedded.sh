@@ -115,6 +115,7 @@ SET_AIMEE_HOME=0
 SET_WEB_BIND=0
 SET_WEB_BASE_PATH=0
 SET_WEB_NO_TLS=0
+SET_MEMORY_PROVISION=0
 SET_API_PORT=0
 SET_PROFILE_DIR=0
 SET_PROFILE_OWNER=0
@@ -532,6 +533,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --memory-provision)
       MEMORY_PROVISION="${2:?--memory-provision requires on or off}"
+      SET_MEMORY_PROVISION=1
       shift 2
       ;;
     --memory-accounts)
@@ -949,13 +951,24 @@ stage_embedded_modules() {
   local src_modules_dir="$1"
   local dst_root="$2"
   [[ -d "${src_modules_dir}" ]] || return 0
-  local mpath mbase mid
+  local mpath mbase mid dst digest
+  local -A digest_target=()
   for mpath in "${src_modules_dir}"/aimee-module-*; do
     [[ -f "${mpath}" ]] || continue
     mbase="$(basename "${mpath}")"
     mid="${mbase#aimee-module-}"
     is_excluded_module "${mid}" && continue
-    install -m 0755 "${mpath}" "${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
+    dst="${dst_root}${LIBEXEC_MODULES_DIR}/${mbase}"
+    # Preserve multicall hardlinks across identical Go module binaries so Linux
+    # shares one read-only ELF page-cache mapping across processes while keeping
+    # distinct /proc/<pid>/exe paths required for module grant verification.
+    digest="$(sha256sum "${mpath}" 2>/dev/null | awk '{print $1}')"
+    if [[ -n "${digest}" && -n "${digest_target[${digest}]:-}" ]]; then
+      ln -f "${digest_target[${digest}]}" "${dst}"
+    else
+      install -m 0755 "${mpath}" "${dst}"
+      [[ -n "${digest}" ]] && digest_target["${digest}"]="${dst}"
+    fi
   done
 }
 
@@ -1506,6 +1519,11 @@ write_embedded_env_file() {
     _read_env_val() {
       sed -n "s/^${1}=//p" "${target_file}" | tail -n 1
     }
+    local existing_web_bind existing_web_no_tls existing_web_base_path existing_mem_prov
+    existing_web_bind="$(_read_env_val AIMEE_WEB_BIND)"
+    existing_web_no_tls="$(_read_env_val AIMEE_WEB_NO_TLS)"
+    existing_web_base_path="$(_read_env_val AIMEE_WEB_BASE_PATH)"
+    existing_mem_prov="$(_read_env_val AIMEE_MEMORY_PROVISION)"
     existing_upstream="$(_read_env_val AIMEE_UPSTREAM_URL)"
     existing_upstream_prof="$(_read_env_val AIMEE_UPSTREAM_PROFILE_DIR)"
     existing_kb="$(_read_env_val AIMEE_KB_API_URL)"
@@ -1524,6 +1542,15 @@ write_embedded_env_file() {
     grep -vE '^(AIMEE_DEPLOYMENT_PROFILE|AIMEE_WFE_ENGINE|AIMEE_MODULE_ROUNDTABLE|AIMEE_NO_TINI|AIMEE_HOME|AIMEE_MODULES_DIR|AIMEE_WEB_BIND|AIMEE_WEB_NO_TLS|AIMEE_WEB_BASE_PATH|AIMEE_UPSTREAM_URL|AIMEE_UPSTREAM_PROFILE_DIR|AIMEE_KB_API_URL|AIMEE_STORE_URL|AIMEE_WEB_TRUSTED_PROXY_SECRET_FILE|AIMEE_WEB_TRUSTED_PROXY_USER_HEADER|AIMEE_WEB_TRUSTED_PROXY_ADMIN_USER|AIMEE_MEMORY_PROVISION|AIMEE_MEMORY_ACCOUNTS|AIMEE_QDRANT_URL|EMBEDDER_URL|SYNTHESIS_ENDPOINT|SYNTHESIS_MODEL|AIMEE_MEMORY_TYPED_FACTS)=' \
       "${target_file}" > "${tmp_file}" 2>/dev/null || true
   fi
+
+  local eff_web_bind="${WEB_BIND}"
+  [[ "${SET_WEB_BIND}" == "0" && -n "${existing_web_bind:-}" ]] && eff_web_bind="${existing_web_bind}"
+  local eff_web_no_tls="${WEB_NO_TLS}"
+  [[ "${SET_WEB_NO_TLS}" == "0" && -n "${existing_web_no_tls:-}" ]] && eff_web_no_tls="${existing_web_no_tls}"
+  local eff_web_base_path="${WEB_BASE_PATH}"
+  [[ "${SET_WEB_BASE_PATH}" == "0" && -n "${existing_web_base_path:-}" ]] && eff_web_base_path="${existing_web_base_path}"
+  local eff_mem_prov="${MEMORY_PROVISION}"
+  [[ "${SET_MEMORY_PROVISION}" == "0" && -n "${existing_mem_prov:-}" ]] && eff_mem_prov="${existing_mem_prov}"
 
   local eff_upstream="${UPSTREAM_URL:-${existing_upstream}}"
   local eff_upstream_prof="${existing_upstream_prof}"
@@ -1548,10 +1575,10 @@ write_embedded_env_file() {
     printf 'AIMEE_NO_TINI=1\n'
     printf 'AIMEE_HOME=%s\n' "${AIMEE_HOME_DIR}"
     printf 'AIMEE_MODULES_DIR=%s\n' "${LIBEXEC_MODULES_DIR}"
-    printf 'AIMEE_WEB_BIND=%s\n' "${WEB_BIND}"
-    printf 'AIMEE_WEB_NO_TLS=%s\n' "${WEB_NO_TLS}"
-    printf 'AIMEE_WEB_BASE_PATH=%s\n' "${WEB_BASE_PATH}"
-    printf 'AIMEE_MEMORY_PROVISION=%s\n' "${MEMORY_PROVISION}"
+    printf 'AIMEE_WEB_BIND=%s\n' "${eff_web_bind}"
+    printf 'AIMEE_WEB_NO_TLS=%s\n' "${eff_web_no_tls}"
+    printf 'AIMEE_WEB_BASE_PATH=%s\n' "${eff_web_base_path}"
+    printf 'AIMEE_MEMORY_PROVISION=%s\n' "${eff_mem_prov}"
     if [[ -n "${eff_upstream}" ]]; then
       printf 'AIMEE_UPSTREAM_URL=%s\n' "${eff_upstream}"
       if [[ -n "${eff_upstream_prof}" ]]; then
@@ -2399,25 +2426,9 @@ do_install() {
     run_embedded_configure_helper "${pre_cmd[@]}" >/dev/null 2>&1 || true
   fi
 
-  # Provision aims-db + Aimee native memory ahead of service startup when bundled.
-  if [[ "${MEMORY_PROVISION}" != "off" && -x "${BIN_DIR}/aimee-memory-provision" && -f /opt/aimee/memory/provision/prepare.py ]]; then
-    local prov_accounts="${MEMORY_ACCOUNTS}"
-    if [[ -z "${prov_accounts}" && -n "${TRUSTED_PROXY_SECRET_FILE}" ]]; then
-      prov_accounts="aimee,${TRUSTED_PROXY_ADMIN_USER:-admin}"
-    fi
-    local prov_res_bin="${BIN_DIR}/aimee-embedded"
-    [[ -x "${prov_res_bin}" ]] || prov_res_bin="${BIN_DIR}/aimee-server"
-    AIMEE_HOME="${AIMEE_HOME_DIR}" \
-    AIMEE_RESOURCE_BINARY="${prov_res_bin}" \
-    AIMEE_MODULE_MANIFEST="/opt/aimee/module-grants/embedded.modules" \
-    AIMEE_MODULE_GRANT_SRC="/opt/aimee/module-grants/embedded" \
-    AIMEE_MEMORY_PROVISION="${MEMORY_PROVISION}" \
-    AIMEE_MEMORY_ACCOUNTS="${prov_accounts}" \
-    AIMEE_QDRANT_URL="${QDRANT_URL}" \
-    SYNTHESIS_ENDPOINT="${SYNTHESIS_ENDPOINT}" \
-    SYNTHESIS_MODEL="${SYNTHESIS_MODEL}" \
-      "${BIN_DIR}/aimee-memory-provision" </dev/null || log_info "warning: initial aims-db provisioning deferred to service startup"
-  fi
+  # Host memory provisioning is owned exclusively by aimee-embedded-entrypoint
+  # (running under AIMEE_DEPLOYMENT_PROFILE=embedded with full embedder/synthesis
+  # env after systemd stops any previous instance cleanly).
 
   if [[ "${NO_SYSTEMD}" == "0" ]]; then
     render_systemd_unit "${SYSTEMD_DIR}/${UNIT_NAME}"

@@ -11,8 +11,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+type upstreamProfileCacheEntry struct {
+	ready     bool
+	bearer    string
+	checkedAt time.Time
+}
+
+var (
+	upstreamProfileCacheMu sync.Mutex
+	upstreamProfileCache   = map[string]upstreamProfileCacheEntry{}
+)
+
+const upstreamProfileCacheTTL = 5 * time.Second
 
 // enrolledProfileReady returns true when dir contains a non-symlink mTLS client
 // certificate, private key, and pinned CA bundle suitable for thinclient.Transport.
@@ -43,27 +57,80 @@ func readRemoteConfBearer(dir string) string {
 	return strings.TrimSpace(lines[1])
 }
 
+func cachedUpstreamProfile(dir string) (bool, string) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return false, ""
+	}
+	now := time.Now()
+	upstreamProfileCacheMu.Lock()
+	if entry, ok := upstreamProfileCache[dir]; ok && now.Sub(entry.checkedAt) < upstreamProfileCacheTTL {
+		upstreamProfileCacheMu.Unlock()
+		return entry.ready, entry.bearer
+	}
+	upstreamProfileCacheMu.Unlock()
+
+	ready := enrolledProfileReady(dir)
+	bearer := ""
+	if ready {
+		bearer = readRemoteConfBearer(dir)
+	}
+	upstreamProfileCacheMu.Lock()
+	upstreamProfileCache[dir] = upstreamProfileCacheEntry{ready: ready, bearer: bearer, checkedAt: now}
+	upstreamProfileCacheMu.Unlock()
+	return ready, bearer
+}
+
 // usesUpstreamV1 reports whether this embedded runtime-web instance is actively
 // forwarding /v1 API traffic to a paired full-fat Aimee server over mTLS.
 func (s *server) usesUpstreamV1() bool {
-	return s != nil && s.cfg != nil && s.cfg.isEmbedded() &&
-		strings.HasPrefix(s.cfg.upstreamURL, "https://") &&
-		enrolledProfileReady(s.cfg.upstreamProfileDir)
+	if s == nil || s.cfg == nil || !s.cfg.isEmbedded() ||
+		!strings.HasPrefix(s.cfg.upstreamURL, "https://") {
+		return false
+	}
+	ready, _ := cachedUpstreamProfile(s.cfg.upstreamProfileDir)
+	return ready
 }
 
 // v1EndpointTransport returns the thinclient.Transport, request base URL, and
 // whether traffic is routed to a remote full-fat upstream server.
 func (s *server) v1EndpointTransport() (*thinclient.Transport, string, bool) {
-	if s.usesUpstreamV1() {
-		ep := strings.TrimRight(s.cfg.upstreamURL, "/")
-		return &thinclient.Transport{
-			Endpoint: ep,
-			Bearer:   readRemoteConfBearer(s.cfg.upstreamProfileDir),
-			TLSHome:  s.cfg.upstreamProfileDir,
-		}, ep, true
+	if s != nil && s.cfg != nil && s.cfg.isEmbedded() && strings.HasPrefix(s.cfg.upstreamURL, "https://") {
+		if ready, bearer := cachedUpstreamProfile(s.cfg.upstreamProfileDir); ready {
+			ep := strings.TrimRight(s.cfg.upstreamURL, "/")
+			return &thinclient.Transport{
+				Endpoint:       ep,
+				Bearer:         bearer,
+				TLSHome:        s.cfg.upstreamProfileDir,
+				ConnectTimeout: 10 * time.Second,
+			}, ep, true
+		}
 	}
 	sock := s.aimeeHTTPSockPath()
-	return &thinclient.Transport{Endpoint: "unix:" + sock}, "http://aimee", false
+	return &thinclient.Transport{
+		Endpoint:       "unix:" + sock,
+		ConnectTimeout: 5 * time.Second,
+	}, "http://aimee", false
+}
+
+// setSessionCookie sets or clears the runtime-web session cookie scoped to
+// cfg.cookiePath() and marked Secure when either direct TLS or an HTTPS
+// reverse proxy is terminating the connection.
+func (s *server) setSessionCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	secure := (s.cfg != nil && s.cfg.tlsEnabled()) || (r != nil && forwardedProto(r) == "https")
+	cookie := &http.Cookie{
+		Name:     "session",
+		Value:    value,
+		Path:     s.cfg.cookiePath(),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   maxAge,
+	}
+	if maxAge < 0 {
+		cookie.Expires = time.Unix(0, 0)
+	}
+	http.SetCookie(w, cookie)
 }
 
 // aimeeHTTPSockPath returns the path to aimee-server's /v1 HTTP-over-UDS socket,
@@ -72,9 +139,8 @@ func (s *server) aimeeHTTPSockPath() string {
 	return filepath.Join(filepath.Dir(s.cfg.socketPath), "aimee-http.sock")
 }
 
-// Workflow storage and execution remain Go-owned, reached through the C
-// facade's authenticated bus adapter. A private engine socket is never an
-// alternate public ingress: it would bypass capability checks and source minting.
+// aimeeHTTPSockPathFor returns the canonical /v1 HTTP-over-UDS socket path for
+// all routes so workflow endpoints never bypass canonical admission.
 func (s *server) aimeeHTTPSockPathFor(_ string) string {
 	return s.aimeeHTTPSockPath()
 }

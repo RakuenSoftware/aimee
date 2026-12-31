@@ -111,7 +111,11 @@ func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath st
 			// identity headers BEFORE stamping our own so an external client can
 			// never spoof another principal.
 			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
 			req.Header.Del(trustedProxySecretHeader)
+			if s.trustedProxy != nil && s.trustedProxy.userHeader != "" {
+				req.Header.Del(s.trustedProxy.userHeader)
+			}
 			req.Header.Del("X-Aimee-Proxy-Authorization")
 			req.Header.Del("X-Aimee-Principal")
 			req.Header.Del("X-Aimee-Source")
@@ -123,6 +127,13 @@ func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath st
 				req.Header.Set("X-Aimee-Principal", "webchat:"+webUser)
 				req.Header.Set("X-Aimee-Session-Key", "webchat:"+webUser)
 			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+				resp.Header.Set("X-Accel-Buffering", "no")
+				resp.Header.Set("Cache-Control", "no-cache")
+			}
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
 			writeJSONError(w, http.StatusBadGateway, "aimee-server unavailable")

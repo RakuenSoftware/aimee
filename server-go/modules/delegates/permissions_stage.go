@@ -1,6 +1,9 @@
 package delegates
 
-import "github.com/RakuenSoftware/ouroboros-ring/go/ring"
+import (
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
+)
 
 // Resolving what a delegate may do, once.
 //
@@ -41,26 +44,23 @@ const (
 )
 
 func handlePermissions(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	r := &wireReader{buf: request}
-	if r.u32() != permissionsRequestMagic || r.u32() != uint32(wireVersion) {
+	r := wire.NewReader(request, 0)
+	if r.U32() != permissionsRequestMagic || r.U32() != uint32(wireVersion) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	flags := r.u32()
+	flags := r.U32()
 	if flags&^permFlagsKnown != 0 {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	role := r.str()
+	role := r.Str(launchPlanMaxStringLen)
 
 	var frontmatter string
 	if flags&permFlagDefined != 0 {
-		frontmatter = r.str()
-		if len(frontmatter) > permissionsMaxDefinition {
-			return nil, ring.ModuleStatusInvalidRequest
-		}
+		frontmatter = r.Str(permissionsMaxDefinition)
 	}
 
-	if !r.done() {
+	if !r.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
@@ -84,15 +84,15 @@ func handlePermissions(invocation ring.ModuleInvocation, request []byte) ([]byte
 	names := permissions.Names()
 	unenforced := permissions.Unenforced()
 
-	w := &wireWriter{}
-	w.u32(permissionsResponseMagic)
-	w.u32(uint32(len(names)))
+	var w wire.Writer
+	w.U32(permissionsResponseMagic)
+	w.U32(uint32(len(names)))
 	for _, name := range names {
-		w.str(name)
-		w.str(string(permissions.EnforcedAt(name)))
-		w.strings(permissions.Scopes(name))
+		w.Str(name)
+		w.Str(string(permissions.EnforcedAt(name)))
+		w.Strings(permissions.Scopes(name))
 	}
-	w.strings(unenforced)
-	w.strings(DeniedTools(permissions))
-	return w.buf, ring.ModuleStatusOK
+	w.Strings(unenforced)
+	w.Strings(DeniedTools(permissions))
+	return w.Buf, ring.ModuleStatusOK
 }

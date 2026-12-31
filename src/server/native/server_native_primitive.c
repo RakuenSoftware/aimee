@@ -427,11 +427,11 @@ void server_native_primitive_filter_project(cJSON *rows, const char *project)
 {
    if (!cJSON_IsArray(rows))
       return;
-   for (int i = cJSON_GetArraySize(rows) - 1; i >= 0; --i)
+   for (cJSON *row = rows->child, *next = NULL; row; row = next)
    {
-      const cJSON *row = cJSON_GetArrayItem(rows, i);
+      next = row->next;
       if (row_belongs_to_other_project(row, project))
-         cJSON_DeleteItemFromArray(rows, i);
+         cJSON_Delete(cJSON_DetachItemViaPointer(rows, row));
    }
 }
 

@@ -318,8 +318,8 @@ func (s *server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/rules/{id}/{action}", s.requireAuth(s.handleCollabRuleAction))
 	mux.HandleFunc("/api/delegations", s.requireAuth(s.handleDelegations))
 	mux.HandleFunc("/api/metrics", s.requireAuth(s.handleMetrics))
-	mux.HandleFunc("GET /api/sessions/workflows/channel/{channel}", s.requireAuth(s.handleWorkflowByChannel))
-	mux.HandleFunc("POST /api/sessions/workflows/{id}/pause", s.requireAuth(s.handleWorkflowPause))
+	s.registerRouteOrDisable(mux, "GET /api/sessions/workflows/channel/{channel}", "workflows", s.requireAuth(s.handleWorkflowByChannel))
+	s.registerRouteOrDisable(mux, "POST /api/sessions/workflows/{id}/pause", "workflows", s.requireAuth(s.handleWorkflowPause))
 
 	// Live endpoints backed by aimee-server socket (extended dashboard)
 	mux.HandleFunc("/api/traces", s.requireAuth(s.dataArrayHandler("dashboard.traces")))

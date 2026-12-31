@@ -329,8 +329,10 @@ void kb_curator_queue_docs_all_projects(int extract_docs_enabled)
    /* The autonomous project sweeps support ordinary multi-project servers and
     * the 150-project standing benchmark.  The former 128-entry array silently
     * omitted every later project forever. */
-   project_info_t projects[512];
-   int np = index_list_projects(projects, (int)(sizeof(projects) / sizeof(projects[0])));
+   project_info_t *projects = calloc(512, sizeof(*projects));
+   if (!projects)
+      return;
+   int np = index_list_projects(projects, 512);
    for (int i = 0; i < np; i++)
    {
       if (kb_store_maintenance_job_enter(KB_STORE_MAINTENANCE_CURATOR, projects[i].name) != 0)
@@ -338,4 +340,5 @@ void kb_curator_queue_docs_all_projects(int extract_docs_enabled)
       (void)kb_curator_queue_docs_for_project(projects[i].name);
       kb_store_maintenance_job_leave();
    }
+   free(projects);
 }

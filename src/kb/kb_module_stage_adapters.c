@@ -372,51 +372,6 @@ static int kb_code_match_line(const char *content, const char *marked_snippet, i
    return ok;
 }
 
-char *kb_module_translate_payload(uint32_t event_kind, uint32_t stage_id, const char *source_wire,
-                                  const char *target_wire, const char *payload_json)
-{
-   if (!source_wire || !target_wire || !payload_json || !obs_bus_module_available(event_kind))
-      return NULL;
-   if (event_kind != AIMEE_TRANSLATION_EVENT_REQUEST &&
-       event_kind != AIMEE_TRANSLATION_EVENT_RESPONSE)
-      return NULL;
-   cJSON *parsed = cJSON_Parse(payload_json);
-   if (!parsed)
-      return NULL;
-   cJSON *req = cJSON_CreateObject();
-   if (!req)
-   {
-      cJSON_Delete(parsed);
-      return NULL;
-   }
-   cJSON_AddNumberToObject(req, "version", 1);
-   cJSON_AddStringToObject(req, "source_wire", source_wire);
-   cJSON_AddStringToObject(req, "target_wire", target_wire);
-   cJSON_AddItemToObject(req, "payload", parsed);
-   char *req_str = cJSON_PrintUnformatted(req);
-   cJSON_Delete(req);
-   if (!req_str)
-      return NULL;
-   uint8_t *resp_buf = malloc(131072);
-   uint32_t resp_len = 0;
-   char *out = NULL;
-   if (resp_buf &&
-       call_module(event_kind, stage_id, req_str, (uint32_t)strlen(req_str), resp_buf, 131071,
-                   &resp_len) == 0 &&
-       resp_len > 0)
-   {
-      resp_buf[resp_len] = '\0';
-      cJSON *resp = cJSON_Parse((const char *)resp_buf);
-      cJSON *pay = resp ? cJSON_GetObjectItemCaseSensitive(resp, "payload") : NULL;
-      if (pay)
-         out = cJSON_PrintUnformatted(pay);
-      cJSON_Delete(resp);
-   }
-   free(resp_buf);
-   free(req_str);
-   return out;
-}
-
 void kb_module_stage_adapters_configure(void)
 {
    code_match_register_provider(kb_code_match_line);

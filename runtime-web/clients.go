@@ -30,7 +30,7 @@ func (s *server) handleClients(w http.ResponseWriter, r *http.Request) {
 		}
 		body, _ = json.Marshal(request)
 	}
-	if path == "/v1/clients" && r.Method == http.MethodPost {
+	if path == "/v1/clients" && r.Method == http.MethodPost && s.trustedProxy == nil {
 		if _, replaced := readReplacementUsername(s.setupAccountMarker()); !replaced {
 			if _, pending := s.pendingBootstrapUsername(); pending {
 				writeJSONError(w, 409, "Complete the account step in setup before pairing clients")

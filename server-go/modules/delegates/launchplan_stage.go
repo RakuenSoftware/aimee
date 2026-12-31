@@ -1,9 +1,9 @@
 package delegates
 
 import (
-	"encoding/binary"
 	"encoding/json"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -31,110 +31,35 @@ const (
 	launchPlanMaxStringLen  = 1 << 20
 )
 
-// A cursor over the request, which refuses to read past its end.
-type wireReader struct {
-	buf []byte
-	at  int
-	bad bool
-}
-
-func (r *wireReader) u32() uint32 {
-	if r.bad || r.at+4 > len(r.buf) {
-		r.bad = true
-		return 0
-	}
-	v := binary.LittleEndian.Uint32(r.buf[r.at : r.at+4])
-	r.at += 4
-	return v
-}
-
-func (r *wireReader) str() string {
-	n := int(r.u32())
-	if r.bad || n < 0 || n > launchPlanMaxStringLen || r.at+n > len(r.buf) {
-		r.bad = true
-		return ""
-	}
-	s := string(r.buf[r.at : r.at+n])
-	r.at += n
-	return s
-}
-
-// count reads a length and rejects it against a ceiling before any allocation.
-func (r *wireReader) count(max int) int {
-	n := int(r.u32())
-	if r.bad || n < 0 || n > max {
-		r.bad = true
-		return 0
-	}
-	return n
-}
-
-func (r *wireReader) strings(max int) []string {
-	n := r.count(max)
-	if r.bad || n == 0 {
-		return nil
-	}
-	out := make([]string, 0, n)
-	for i := 0; i < n; i++ {
-		out = append(out, r.str())
-		if r.bad {
-			return nil
-		}
-	}
-	return out
-}
-
-func (r *wireReader) done() bool { return !r.bad && r.at == len(r.buf) }
-
-type wireWriter struct{ buf []byte }
-
-func (w *wireWriter) u32(v uint32) {
-	var b [4]byte
-	binary.LittleEndian.PutUint32(b[:], v)
-	w.buf = append(w.buf, b[:]...)
-}
-
-func (w *wireWriter) str(s string) {
-	w.u32(uint32(len(s)))
-	w.buf = append(w.buf, s...)
-}
-
-func (w *wireWriter) strings(items []string) {
-	w.u32(uint32(len(items)))
-	for _, s := range items {
-		w.str(s)
-	}
-}
-
 // handleLaunchPlan reads a plan and returns the steps, tasks, repairs and
 // warnings it becomes -- or the reason it must not launch.
 func handleLaunchPlan(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-	r := &wireReader{buf: request}
+	r := wire.NewReader(request, 0)
 	// Same header bytes as every other delegate stage: magic, then the version
 	// in byte 4. The three bytes above it are reserved and must be zero, so a
 	// future field cannot be introduced without this module noticing.
-	if r.u32() != launchPlanRequestMagic || r.u32() != uint32(wireVersion) {
+	if r.U32() != launchPlanRequestMagic || r.U32() != uint32(wireVersion) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	maxConcurrent := int(int32(r.u32()))
-	plan := LaunchPlan{Schema: r.str(), Title: r.str()}
-	plan.MissingOwnedFiles = r.strings(launchPlanMaxFiles)
+	maxConcurrent := int(int32(r.U32()))
+	plan := LaunchPlan{Schema: r.Str(launchPlanMaxStringLen), Title: r.Str(launchPlanMaxStringLen)}
+	plan.MissingOwnedFiles = r.Strings(launchPlanMaxFiles, launchPlanMaxStringLen)
 
-	packetCount := r.count(launchPlanMaxPackets)
-	for i := 0; i < packetCount && !r.bad; i++ {
+	packetCount := r.Count(launchPlanMaxPackets)
+	for i := 0; i < packetCount && !r.Bad(); i++ {
 		p := LaunchPacket{
-			ID:            r.str(),
-			Title:         r.str(),
-			Objective:     r.str(),
-			Role:          r.str(),
-			HandoffSchema: r.str(),
+			ID:            r.Str(launchPlanMaxStringLen),
+			Title:         r.Str(launchPlanMaxStringLen),
+			Objective:     r.Str(launchPlanMaxStringLen),
+			Role:          r.Str(launchPlanMaxStringLen),
+			HandoffSchema: r.Str(launchPlanMaxStringLen),
 		}
-		fileCount := r.count(launchPlanMaxFiles)
-		for j := 0; j < fileCount && !r.bad; j++ {
-			f := LaunchOwnedFile{Path: r.str()}
-			f.Exists = r.u32() != 0
-			f.Candidates = r.strings(launchPlanMaxCandidates)
+		fileCount := r.Count(launchPlanMaxFiles)
+		for j := 0; j < fileCount && !r.Bad(); j++ {
+			f := LaunchOwnedFile{Path: r.Str(launchPlanMaxStringLen)}
+			f.Exists = r.U32() != 0
+			f.Candidates = r.Strings(launchPlanMaxCandidates, launchPlanMaxStringLen)
 			p.OwnedFiles = append(p.OwnedFiles, f)
 		}
 		plan.Packets = append(plan.Packets, p)
@@ -142,7 +67,7 @@ func handleLaunchPlan(invocation ring.ModuleInvocation, request []byte) ([]byte,
 
 	// A request with bytes left over is one this module read differently from
 	// how the caller wrote it. Refuse rather than launch part of a plan.
-	if !r.done() {
+	if !r.Done() {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
@@ -151,36 +76,36 @@ func handleLaunchPlan(invocation ring.ModuleInvocation, request []byte) ([]byte,
 
 	d := PlanLaunch(plan, maxConcurrent)
 
-	w := &wireWriter{}
-	w.u32(launchPlanResponseMagic)
-	w.str(d.Error)
-	w.u32(uint32(d.MaxConcurrent))
+	var w wire.Writer
+	w.U32(launchPlanResponseMagic)
+	w.Str(d.Error)
+	w.U32(uint32(d.MaxConcurrent))
 
-	w.u32(uint32(len(d.Steps)))
+	w.U32(uint32(len(d.Steps)))
 	for _, s := range d.Steps {
-		w.str(s.Action)
-		w.str(s.Precondition)
-		w.str(s.SuccessPredicate)
-		w.str(s.Rollback)
+		w.Str(s.Action)
+		w.Str(s.Precondition)
+		w.Str(s.SuccessPredicate)
+		w.Str(s.Rollback)
 	}
 
-	w.u32(uint32(len(d.Tasks)))
+	w.U32(uint32(len(d.Tasks)))
 	for _, t := range d.Tasks {
-		w.strings(t.OwnedFiles)
-		w.str(t.Role)
+		w.Strings(t.OwnedFiles)
+		w.Str(t.Role)
 		message, err := json.Marshal(t.Message)
 		if err != nil {
 			return nil, ring.ModuleStatusInternal
 		}
-		w.str(string(message))
+		w.Str(string(message))
 	}
 
-	w.u32(uint32(len(d.Repairs)))
+	w.U32(uint32(len(d.Repairs)))
 	for _, rep := range d.Repairs {
-		w.str(rep.From)
-		w.str(rep.To)
+		w.Str(rep.From)
+		w.Str(rep.To)
 	}
 
-	w.strings(d.Warnings)
-	return w.buf, ring.ModuleStatusOK
+	w.Strings(d.Warnings)
+	return w.Buf, ring.ModuleStatusOK
 }

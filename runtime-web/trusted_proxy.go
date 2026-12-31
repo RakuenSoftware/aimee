@@ -59,6 +59,7 @@ type trustedProxyAuth struct {
 
 	activatedMu sync.Mutex
 	activated   map[string]bool
+	activating  map[string]chan struct{}
 }
 
 // loadTrustedProxyAuth loads and validates the host reverse-proxy shared secret
@@ -100,6 +101,7 @@ func loadTrustedProxyAuth(cfg *config) (*trustedProxyAuth, error) {
 		secretHeader:   trustedProxySecretHeader,
 		activateMemory: activateTrustedProxyMemoryAccount,
 		activated:      map[string]bool{},
+		activating:     map[string]chan struct{}{},
 	}, nil
 }
 
@@ -155,19 +157,40 @@ func (t *trustedProxyAuth) ensureMemoryAccount(username string) {
 	if t == nil || t.activateMemory == nil || username == "" || username == "aimee" {
 		return
 	}
+	// Coalesce concurrent initial requests for the same user (e.g. parallel SPA
+	// boot fetches) so only one aimee-memory-activate-account subprocess runs.
 	t.activatedMu.Lock()
-	already := t.activated[username]
-	t.activatedMu.Unlock()
-	if already {
+	if t.activated[username] {
+		t.activatedMu.Unlock()
 		return
 	}
-	if err := t.activateMemory(username); err != nil {
+	if wait, inFlight := t.activating[username]; inFlight {
+		t.activatedMu.Unlock()
+		<-wait
+		return
+	}
+	if t.activating == nil {
+		t.activating = map[string]chan struct{}{}
+	}
+	done := make(chan struct{})
+	t.activating[username] = done
+	t.activatedMu.Unlock()
+
+	err := t.activateMemory(username)
+
+	t.activatedMu.Lock()
+	delete(t.activating, username)
+	if err == nil {
+		if t.activated == nil {
+			t.activated = map[string]bool{}
+		}
+		t.activated[username] = true
+	}
+	close(done)
+	t.activatedMu.Unlock()
+	if err != nil {
 		log.Printf("aimee-runtime-web: warning: trusted proxy memory account activation for %q: %v", username, err)
-		return
 	}
-	t.activatedMu.Lock()
-	t.activated[username] = true
-	t.activatedMu.Unlock()
 }
 
 // disabledIdentityStore is used when trusted-proxy auth is active and local PAM

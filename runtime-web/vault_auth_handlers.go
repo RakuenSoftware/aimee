@@ -70,11 +70,7 @@ func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not create session")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: "session", Value: token, Path: "/", HttpOnly: true,
-		Secure: s.cfg.tlsEnabled(), SameSite: http.SameSiteStrictMode,
-		MaxAge: int((24 * time.Hour) / time.Second),
-	})
+	s.setSessionCookie(w, r, token, int((24*time.Hour)/time.Second))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"username": req.Username}})
 }
@@ -87,10 +83,7 @@ func (s *server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie("session"); err == nil {
 		_ = s.sessions.DeleteSession(cookie.Value)
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: "session", Value: "", Path: "/", HttpOnly: true,
-		Secure: s.cfg.tlsEnabled(), SameSite: http.SameSiteStrictMode, MaxAge: -1,
-	})
+	s.setSessionCookie(w, r, "", -1)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"status":"logged out"}`))
 }

@@ -52,11 +52,12 @@ char *db1_diagnose_json_full(int diag_id)
 
    cJSON *obj = diagnosis_to_json_summary(&d);
 
-   diagnosis_item_t items[512];
-   int n = db1_diagnose_list_items(diag_id, items, 512);
+   diagnosis_item_t *items = calloc(512, sizeof(*items));
+   int n = items ? db1_diagnose_list_items(diag_id, items, 512) : 0;
    cJSON *arr = cJSON_AddArrayToObject(obj, "items");
    for (int i = 0; i < n; i++)
       cJSON_AddItemToArray(arr, item_to_json(&items[i]));
+   free(items);
 
    diagnosis_ranking_t rankings[64];
    int r = db1_diagnose_rank_hypotheses(diag_id, rankings, 64);

@@ -11,20 +11,10 @@
 #include "server_http_internal.h" /* route_req_t */
 #include "server_http.h"
 #include "cJSON.h"
+#include "lib/hex_codec.h"
 
 #include <stdlib.h>
 #include <string.h>
-
-static int ws_hex(char c)
-{
-   if (c >= '0' && c <= '9')
-      return c - '0';
-   if (c >= 'a' && c <= 'f')
-      return c - 'a' + 10;
-   if (c >= 'A' && c <= 'F')
-      return c - 'A' + 10;
-   return -1;
-}
 
 /* Percent-decode `in` into `out` (cap bytes incl. NUL); a malformed %XX is
  * copied literally. Returns out. */
@@ -34,7 +24,8 @@ static char *ws_pct_decode(const char *in, char *out, size_t cap)
    for (size_t i = 0; in && in[i] && o + 1 < cap; i++)
    {
       int hi, lo;
-      if (in[i] == '%' && (hi = ws_hex(in[i + 1])) >= 0 && (lo = ws_hex(in[i + 2])) >= 0)
+      if (in[i] == '%' && (hi = aimee_hex_nibble(in[i + 1])) >= 0 &&
+          (lo = aimee_hex_nibble(in[i + 2])) >= 0)
       {
          out[o++] = (char)((hi << 4) | lo);
          i += 2;

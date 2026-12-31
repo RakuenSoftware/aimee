@@ -506,6 +506,13 @@
           "durability": "ledger",
           "durability_reason": "OSV malware gate target inference and response verdicts require durable audit",
           "emitter": "obs_bus_emit_durable_event"
+        },
+        {
+          "id": 5,
+          "name": "tool-schema-sanitize",
+          "event_kind": 6917,
+          "durability": "capture",
+          "durability_reason": "pure provider tool-schema normalization; tool calls are audited at dispatch"
         }
       ]
     },

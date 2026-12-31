@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/RakuenSoftware/smoothgui/auth"
 )
@@ -68,7 +69,11 @@ func main() {
 
 	cfg.requireOriginalInput = *requireOriginalInput
 
-	log.Printf("aimee-runtime-web: starting on %s (profile=%s base_path=%q tls=%v trusted_proxy=%v)", cfg.listenAddr(), cfg.profile, cfg.basePath, cfg.tlsEnabled(), cfg.trustedProxySecretFile != "")
+	upstreamReady := cfg.isEmbedded() && strings.HasPrefix(cfg.upstreamURL, "https://") && enrolledProfileReady(cfg.upstreamProfileDir)
+	if cfg.isEmbedded() && cfg.upstreamURL != "" && !upstreamReady {
+		log.Printf("aimee-runtime-web: warning: AIMEE_UPSTREAM_URL=%q configured without a ready mTLS profile in AIMEE_UPSTREAM_PROFILE_DIR=%q; /v1 proxy will use local UDS", cfg.upstreamURL, cfg.upstreamProfileDir)
+	}
+	log.Printf("aimee-runtime-web: starting on %s (profile=%s base_path=%q tls=%v trusted_proxy=%v upstream_proxied=%v)", cfg.listenAddr(), cfg.profile, cfg.basePath, cfg.tlsEnabled(), cfg.trustedProxySecretFile != "", upstreamReady)
 	if err := run(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "aimee-runtime-web: %v\n", err)
 		os.Exit(1)
