@@ -65,6 +65,7 @@ static const struct
 } g_required_temperature[] = {
     {"moonshotai", "k3", 1.0},
     {"mistral", "mistral-vibe-cli", 1.0},
+    {"mistral", "mistral-5", 1.0},
     {NULL, NULL, -1},
 };
 

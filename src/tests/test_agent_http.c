@@ -13,6 +13,7 @@
 #include "agent_config.h"
 #include "agent_exec.h"
 #include "agent_protocol.h"
+#include "agent_request_build.h"
 #include "server_native_history.h"
 #include <aimee/gateway/gateway_policy.h>
 #include <aimee/delegates/delegate_driver.h>
@@ -866,6 +867,56 @@ static void test_openai_request_strips_private_message_fields(void)
    cJSON_Delete(req);
    cJSON_Delete(messages);
    printf("openai_request_strips_private_message_fields OK\n");
+}
+
+static void test_mistral_5_temperature_and_reasoning_effort(void)
+{
+   agent_t agent;
+   memset(&agent, 0, sizeof(agent));
+   snprintf(agent.provider, sizeof(agent.provider), "mistral");
+   snprintf(agent.model, sizeof(agent.model), "mistral-5-flash");
+   snprintf(agent.endpoint, sizeof(agent.endpoint), "https://api.mistral.ai/v1");
+   assert(model_sampling_required_temperature(&agent) == 1.0);
+
+   /* Host/delegate path forces temperature=1.0 even when caller asks for 0.2. */
+   cJSON *messages = make_one_user_message();
+   cJSON *req = build_chat_profile(&agent, messages, NULL, 256, 0.2);
+   assert(req != NULL);
+   assert(cJSON_GetObjectItem(req, "temperature")->valuedouble == 1.0);
+   cJSON_Delete(req);
+   cJSON_Delete(messages);
+
+   /* Gateway path forces temperature=1.0 and maps unsupported efforts to {low, high, max}. */
+   const struct
+   {
+      aimee_reasoning_effort_t in;
+      const char *want;
+   } cases[] = {
+       {AIMEE_EFFORT_NONE, "low"},    {AIMEE_EFFORT_MINIMAL, "low"}, {AIMEE_EFFORT_LOW, "low"},
+       {AIMEE_EFFORT_MEDIUM, "high"}, {AIMEE_EFFORT_HIGH, "high"},   {AIMEE_EFFORT_XHIGH, "max"},
+       {AIMEE_EFFORT_MAX, "max"},
+   };
+   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      const char *raw_in = "{\"model\":\"mistral-5-flash\",\"temperature\":0.7,"
+                           "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+      aimee_request_t ir = {0};
+      char err[128] = "";
+      assert(aimee_frontend_parse_wire(raw_in, strlen(raw_in), AIMEE_WIRE_OPENAI_CHAT, &ir, err,
+                                       sizeof(err)) == 0);
+      ir.reasoning_effort = cases[i].in;
+      char *body = agent_render_gateway_request_ir(&agent, &ir, AIMEE_WIRE_OPENAI_CHAT);
+      assert(body != NULL);
+      cJSON *parsed = cJSON_Parse(body);
+      assert(parsed != NULL);
+      assert(cJSON_GetObjectItem(parsed, "temperature")->valuedouble == 1.0);
+      const char *eff = cJSON_GetStringValue(cJSON_GetObjectItem(parsed, "reasoning_effort"));
+      assert(eff != NULL && strcmp(eff, cases[i].want) == 0);
+      cJSON_Delete(parsed);
+      free(body);
+      aimee_request_free(&ir);
+   }
+   printf("mistral_5_temperature_and_reasoning_effort OK\n");
 }
 
 static void test_openai_request_llama_compat_options(void)
@@ -1848,6 +1899,7 @@ int main(int argc, char **argv)
    test_openai_sampling_unknown_opt_in_unchanged();
    test_openai_provider_fixed_temperature_fallback();
    test_openai_required_temperature_overrides_caller();
+   test_mistral_5_temperature_and_reasoning_effort();
    test_agent_config_recommended_sampling_roundtrip();
    test_parse_response_openai_rejects_invalid_tool_arguments();
    test_parse_response_captures_provider_model();
