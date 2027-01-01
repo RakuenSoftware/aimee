@@ -7,6 +7,7 @@
  * onto the live legacy_config_record via config_save/config_reload; the roundtable runtime
  * (delegate_ensemble.c) is untouched and keeps reading legacy_config_record. */
 #include "roundtable_preset.h"
+#include <aimee/roundtable/module_api.h>
 #include "artifact_trust.h"
 #include "config.h" /* config_default_dir, legacy_config_record, config_load_file, config_save, config_reload */
 #include "log.h"
@@ -264,6 +265,87 @@ cJSON *roundtable_preset_to_json(const roundtable_preset_t *p)
    return root;
 }
 
+static roundtable_preset_validate_provider_fn g_preset_validate_provider = NULL;
+
+void roundtable_preset_register_validate_provider(roundtable_preset_validate_provider_fn fn)
+{
+   g_preset_validate_provider = fn;
+}
+
+static int preset_validate_via_provider(const char *body, const char *url_name,
+                                        roundtable_preset_t *out, const char **errmsg)
+{
+   if (!g_preset_validate_provider || !body || !out)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return -1;
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "body", body);
+   if (url_name && url_name[0])
+      cJSON_AddStringToObject(req, "url_name", url_name);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+
+   char *resp_str = NULL;
+   int rc = g_preset_validate_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   const cJSON *j_valid = cJSON_GetObjectItemCaseSensitive(resp, "valid");
+   if (!cJSON_IsBool(j_valid))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "removed_aggregator")))
+      aimee_log(LOG_WARN, "roundtable.preset",
+                "ignoring removed 'aggregator' field in roundtable preset; synthesis is "
+                "deterministic and chairman is the only optional final agent");
+   if (!cJSON_IsTrue(j_valid))
+   {
+      const char *code = json_str(resp, "error_code", "");
+      if (strcmp(code, "invalid_json") == 0)
+         *errmsg = "invalid JSON body";
+      else if (strcmp(code, "invalid_name") == 0)
+         *errmsg = "missing or invalid preset name";
+      else if (strcmp(code, "chairman_required") == 0)
+         *errmsg = "chairman_enabled requires a chairman";
+      else if (strcmp(code, "single_seat_disallowed") == 0)
+         *errmsg = "a roundtable of one has nobody to chair, synthesise or discuss with: "
+                   "drop chairman/discussion or add seats";
+      else
+      {
+         cJSON_Delete(resp);
+         return -1;
+      }
+      cJSON_Delete(resp);
+      return 1; /* handled: rejected by policy */
+   }
+   const cJSON *jp = cJSON_GetObjectItemCaseSensitive(resp, "preset");
+   if (!cJSON_IsObject(jp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   snprintf(out->name, sizeof(out->name), "%s", json_str(jp, "name", ""));
+   preset_fill_from_object(jp, out);
+   cJSON_Delete(resp);
+   return 0; /* handled: valid */
+}
+
 int roundtable_preset_from_json(const char *body, const char *url_name, roundtable_preset_t *out,
                                 const char **errmsg)
 {
@@ -271,6 +353,11 @@ int roundtable_preset_from_json(const char *body, const char *url_name, roundtab
    if (!errmsg)
       errmsg = &dummy;
    memset(out, 0, sizeof(*out));
+   int prc = preset_validate_via_provider(body, url_name, out, errmsg);
+   if (prc == 0)
+      return 0;
+   if (prc == 1)
+      return -1;
    cJSON *req = body ? cJSON_Parse(body) : NULL;
    if (!req)
    {

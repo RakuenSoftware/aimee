@@ -847,6 +847,13 @@
           "event_kind": 9476,
           "durability": "capture",
           "durability_reason": "pure outer-loop done-bar and pass/cost backstop evaluation over captured envelopes"
+        },
+        {
+          "id": 5,
+          "name": "roundtable-preset-validate",
+          "event_kind": 9477,
+          "durability": "capture",
+          "durability_reason": "pure deterministic roundtable preset JSON validation and default normalization"
         }
       ]
     },

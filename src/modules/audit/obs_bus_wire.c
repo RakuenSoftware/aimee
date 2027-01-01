@@ -5,6 +5,7 @@
 #include "obs_bus_wire.h"
 
 #include "headers/aimee_sha256.h"
+#include "lib/hex_codec.h"
 #include "log.h"
 
 #include <stdio.h>
@@ -187,14 +188,8 @@ void obs_bus_key_fingerprint(const char *kind, const char *key, char *out, size_
       snprintf(out, out_len, "mk:?");
       return;
    }
-   static const char hx[] = "0123456789abcdef";
    out[0] = 'm';
    out[1] = 'k';
    out[2] = ':';
-   for (int i = 0; i < 6; i++)
-   {
-      out[3 + i * 2] = hx[(dig[i] >> 4) & 0xf];
-      out[3 + i * 2 + 1] = hx[dig[i] & 0xf];
-   }
-   out[15] = '\0';
+   aimee_hex_encode_lower(dig, 6, out + 3);
 }

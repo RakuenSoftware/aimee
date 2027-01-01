@@ -1772,6 +1772,7 @@ $(TESTPREFIX)/unit-test-wfe-autonomous-route: $(OBJDIR)/tests/test_wfe_autonomou
 # linked here.
 $(TESTPREFIX)/unit-test-git-pr-stage: $(OBJDIR)/tests/test_git_pr_stage.o \
                                     $(OBJDIR)/modules/git/git_pr_api.o \
+                                    $(OBJDIR)/modules/git/git_pr_failures.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
                                     $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \
@@ -1780,6 +1781,7 @@ $(TESTPREFIX)/unit-test-git-pr-stage: $(OBJDIR)/tests/test_git_pr_stage.o \
 # What `git pr failures` returns from a job log: bounded, and cut at the failed step.
 $(TESTPREFIX)/unit-test-git-pr-failures-log: $(OBJDIR)/tests/test_git_pr_failures_log.o \
                                     $(OBJDIR)/modules/git/git_pr_api.o \
+                                    $(OBJDIR)/modules/git/git_pr_failures.o \
                                     $(OBJDIR)/egress_credential_envelope.o \
                                     $(OBJDIR)/modules/git/git_pr_ci_grade.o \
                                     $(OBJDIR)/clients/module_json_call.o $(OBJDIR)/lib/tls_buf.o \

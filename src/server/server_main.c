@@ -15,6 +15,7 @@
 #include "modules/git/git_forge_vault.h"
 #include "modules/git/mcp_git.h"
 #include <aimee/git/git_ops.h>
+#include <aimee/roundtable/module_api.h>
 #include "guardrails.h"
 #include <aimee/workspace/workspace.h>
 #include "kb_client_cache.h"
@@ -320,6 +321,14 @@ static int server_eval_synthesis_via_learning_module(const char *req_json, char 
 {
    return server_bus_json_call(AIMEE_LEARNING_EVENT_EVAL_SYNTHESIS,
                                AIMEE_LEARNING_STAGE_EVAL_SYNTHESIS, req_json, 65536u,
+                               resp_json_out);
+}
+
+/* Delegate roundtable preset validation to Go roundtable stage 5 (kind 9477). */
+static int server_preset_validate_via_roundtable_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_ROUNDTABLE_EVENT_PRESET_VALIDATE,
+                               AIMEE_ROUNDTABLE_STAGE_PRESET_VALIDATE, req_json, 65536u,
                                resp_json_out);
 }
 
@@ -697,6 +706,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
    skill_lint_register_provider(server_skill_lint_via_skills_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
+   roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema
