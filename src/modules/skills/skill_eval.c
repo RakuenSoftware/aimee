@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #endif
 #include "aimee.h"
+#include <aimee/skills/module_api.h>
 #include "lib/hex_codec.h"
 #include "skill_internal.h"
 #include "cJSON.h"
@@ -122,6 +123,100 @@ static int skill_eval_one_file(const char *path, skill_eval_result_t *out)
    return 0;
 }
 
+static skill_eval_provider_fn g_skill_eval_provider = NULL;
+
+void skill_eval_register_provider(skill_eval_provider_fn fn)
+{
+   g_skill_eval_provider = fn;
+}
+
+static int skill_eval_via_provider(const char *eval_dir, skill_eval_result_t *out, int *errors_out)
+{
+   if (!g_skill_eval_provider || !eval_dir || !out || !errors_out)
+      return -1;
+   DIR *d = opendir(eval_dir);
+   if (!d)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *fixtures = req ? cJSON_AddArrayToObject(req, "fixtures") : NULL;
+   if (!req || !fixtures)
+   {
+      closedir(d);
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   int count = 0;
+   struct dirent *ent;
+   while ((ent = readdir(d)) != NULL && count < SKILL_EVAL_MAX_CASES)
+   {
+      size_t len = strlen(ent->d_name);
+      if (len <= 5 || strcmp(ent->d_name + len - 5, ".json") != 0)
+         continue;
+      char path[SKILL_PATH_MAX];
+      snprintf(path, sizeof(path), "%s/%s", eval_dir, ent->d_name);
+      char *text = skill_read_file(path);
+      cJSON *item = cJSON_CreateObject();
+      if (!item)
+      {
+         free(text);
+         closedir(d);
+         cJSON_Delete(req);
+         return -1;
+      }
+      cJSON_AddStringToObject(item, "path", path);
+      cJSON_AddStringToObject(item, "body", text ? text : "");
+      free(text);
+      cJSON_AddItemToArray(fixtures, item);
+      count++;
+   }
+   closedir(d);
+
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+   char *resp_str = NULL;
+   int rc = g_skill_eval_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   const cJSON *j_sc = cJSON_GetObjectItemCaseSensitive(resp, "scenarios");
+   const cJSON *j_bv = cJSON_GetObjectItemCaseSensitive(resp, "baseline_violations");
+   const cJSON *j_bc = cJSON_GetObjectItemCaseSensitive(resp, "baseline_compliances");
+   const cJSON *j_tc = cJSON_GetObjectItemCaseSensitive(resp, "treatment_compliances");
+   const cJSON *j_cd = cJSON_GetObjectItemCaseSensitive(resp, "compliance_delta");
+   const cJSON *j_ps = cJSON_GetObjectItemCaseSensitive(resp, "passed");
+   const cJSON *j_er = cJSON_GetObjectItemCaseSensitive(resp, "errors");
+   const cJSON *j_ff = cJSON_GetObjectItemCaseSensitive(resp, "first_failure");
+   if (!cJSON_IsNumber(j_sc) || !cJSON_IsNumber(j_er))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   out->scenarios = j_sc->valueint;
+   out->baseline_violations = cJSON_IsNumber(j_bv) ? j_bv->valueint : 0;
+   out->baseline_compliances = cJSON_IsNumber(j_bc) ? j_bc->valueint : 0;
+   out->treatment_compliances = cJSON_IsNumber(j_tc) ? j_tc->valueint : 0;
+   out->compliance_delta = cJSON_IsNumber(j_cd) ? j_cd->valuedouble : 0.0;
+   out->passed = cJSON_IsTrue(j_ps) ? 1 : 0;
+   if (cJSON_IsString(j_ff) && j_ff->valuestring)
+      snprintf(out->first_failure, sizeof(out->first_failure), "%s", j_ff->valuestring);
+   *errors_out = j_er->valueint;
+   cJSON_Delete(resp);
+   return 0;
+}
+
 int skill_eval_run(const char *project_root, const char *name, skill_eval_result_t *out,
                    char *errbuf, size_t errbuf_len)
 {
@@ -134,11 +229,21 @@ int skill_eval_run(const char *project_root, const char *name, skill_eval_result
    if (skill_eval_dir(project_root, name, eval_dir, sizeof(eval_dir)) != 0)
       return skill_set_err(errbuf, errbuf_len, "skill not found"), -1;
 
+   int errors = 0;
+   if (skill_eval_via_provider(eval_dir, out, &errors) == 0)
+   {
+      if (out->scenarios == 0)
+         return skill_set_err(errbuf, errbuf_len, "skill eval fixtures not found"), -1;
+      if (errors > 0)
+         return skill_set_err(errbuf, errbuf_len, "one or more skill eval fixtures are invalid"),
+                -1;
+      return 0;
+   }
+
    DIR *d = opendir(eval_dir);
    if (!d)
       return skill_set_err(errbuf, errbuf_len, "skill eval fixtures not found"), -1;
 
-   int errors = 0;
    struct dirent *ent;
    while ((ent = readdir(d)) != NULL && out->scenarios < SKILL_EVAL_MAX_CASES)
    {

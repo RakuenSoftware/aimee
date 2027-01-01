@@ -49,9 +49,9 @@ const (
 
 	// How often a parked handler re-checks for cancellation. The bus exposes
 	// cancellation as a flag to poll rather than a channel to select on, so the
-	// wait is chopped into intervals short enough to stay responsive and long
-	// enough not to spin.
-	ioWaitTick = 20 * time.Millisecond
+	// wait is chopped into intervals short enough to stay responsive (<100ms)
+	// while avoiding excessive idle wakeups across long-polling runners.
+	ioWaitTick = 100 * time.Millisecond
 
 	// Safety margin before a poll invocation's bus deadline. Returning idle
 	// slightly before the C caller's timeout guarantees the poll goroutine has
@@ -93,8 +93,8 @@ type rendezvous struct {
 	// pending/inflight on the same rendezvous.
 	submitMu sync.Mutex
 
-	mu            sync.Mutex
-	pending       *exchange // claimed by a poller, awaiting its response
+	mu      sync.Mutex
+	pending *exchange // claimed by a poller, awaiting its response
 	// The submit whose result is still being drained. Single-in-flight per tree
 	// makes this unambiguous: there is only ever one stream to pull from.
 	inflight      *exchange
@@ -306,6 +306,7 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 	}
 	timer := time.NewTimer(ioWaitTick)
 	defer timer.Stop()
+	timerFired := false
 	for {
 		if r.isClosed() || pollExpired() {
 			return nil, false
@@ -320,12 +321,13 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 				wait = rem
 			}
 		}
-		if !timer.Stop() {
+		if !timerFired && !timer.Stop() {
 			select {
 			case <-timer.C:
 			default:
 			}
 		}
+		timerFired = false
 		timer.Reset(wait)
 		select {
 		case item := <-r.reqs:
@@ -342,6 +344,7 @@ func (r *rendezvous) poll(invocation ring.ModuleInvocation) ([]byte, bool) {
 		case <-r.done:
 			return nil, false
 		case <-timer.C:
+			timerFired = true
 		}
 	}
 }

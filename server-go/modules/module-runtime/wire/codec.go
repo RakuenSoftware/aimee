@@ -143,23 +143,17 @@ func (w *Writer) U8(v byte) {
 }
 
 func (w *Writer) U16(v uint16) {
-	var b [2]byte
-	binary.LittleEndian.PutUint16(b[:], v)
-	w.Buf = append(w.Buf, b[:]...)
+	w.Buf = binary.LittleEndian.AppendUint16(w.Buf, v)
 }
 
 func (w *Writer) U32(v uint32) {
-	var b [4]byte
-	binary.LittleEndian.PutUint32(b[:], v)
-	w.Buf = append(w.Buf, b[:]...)
+	w.Buf = binary.LittleEndian.AppendUint32(w.Buf, v)
 }
 
 func (w *Writer) I32(v int32) { w.U32(uint32(v)) }
 
 func (w *Writer) U64(v uint64) {
-	var b [8]byte
-	binary.LittleEndian.PutUint64(b[:], v)
-	w.Buf = append(w.Buf, b[:]...)
+	w.Buf = binary.LittleEndian.AppendUint64(w.Buf, v)
 }
 
 func (w *Writer) BoolU32(b bool) {

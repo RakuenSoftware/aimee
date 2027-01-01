@@ -240,6 +240,18 @@ func TestEmbeddedUpstreamV1TransportSelection(t *testing.T) {
 		t.Fatal("expected v1EndpointTransport to reuse cached transport for identical upstream config")
 	}
 
+	// Rotating the enrolled client certificate in-place must invalidate the
+	// cached transport once the profile stat cache refreshes (no restart needed).
+	if err := os.WriteFile(filepath.Join(profDir, "tls", "client.crt"), []byte("rotated-cert-pem-payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	upstreamProfileCacheMu.Lock()
+	delete(upstreamProfileCache, profDir)
+	upstreamProfileCacheMu.Unlock()
+	if trRotated, _, upRotated := s.v1EndpointTransport(); !upRotated || trRotated == tr {
+		t.Fatal("expected v1EndpointTransport to build a fresh transport after mTLS client cert rotation")
+	}
+
 	// Upstream-only embedded server without socketPath should still authorize OpenAI requests.
 	s.cfg.socketPath = ""
 	s.trustedProxy = &trustedProxyAuth{

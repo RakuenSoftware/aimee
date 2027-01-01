@@ -279,7 +279,7 @@ $(TESTPREFIX)/unit-test-kb-client-search: $(OBJDIR)/modules/kb_client/kb_client_
 
 $(OBJDIR)/tests/test_mcp_directive_transport.o: agent_help_data.h
 
-TEST_FACT_MUTATION_MIN_OBJS = $(OBJDIR)/kb_store/fact_mutation.o $(OBJDIR)/kb_store/fact_identity.o \
+TEST_FACT_MUTATION_MIN_OBJS = $(OBJDIR)/kb_store/fact_mutation.o $(OBJDIR)/kb_store/fact_mutation_rollback.o $(OBJDIR)/kb_store/fact_identity.o \
                               $(OBJDIR)/kb_store/fact_identity_unicode.o \
                               $(OBJDIR)/kb_store/kb_audit_worm.o \
                               $(OBJDIR)/modules/audit/audit_worm_chain.o \
@@ -4054,6 +4054,7 @@ $(TESTPREFIX)/unit-test-mcp-native-dispatch: \
                       $(OBJDIR)/tests/support/role_template_toolset_stub.o \
                                        $(OBJDIR)/tests/test_mcp_native_dispatch.o \
                                        $(OBJDIR)/modules/tools/agent_tools_dispatch.o \
+                                       $(OBJDIR)/modules/tools/agent_tools_edit.o \
                                        $(OBJDIR)/modules/tools/agent_tools_workflow_handlers.o \
                                        $(OBJDIR)/modules/tools/agent_tools_effect_contract.o \
                                        $(OBJDIR)/core/turn_integrity/turn_integrity.o \
