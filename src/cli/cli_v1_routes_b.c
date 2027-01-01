@@ -1651,5 +1651,7 @@ cJSON *marshal_request(const char *method, int argc, char **argv)
       return marshal_agent_args(method, argc, argv);
    if (strncmp(method, "pipeline.", 9) == 0)
       return marshal_pipeline_request(method, argc, argv);
+   if (strncmp(method, "re.", 3) == 0 || cli_v1_manifest_route_is_module(method))
+      return marshal_module_command(method, argc, argv);
    return NULL;
 }

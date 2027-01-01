@@ -594,6 +594,95 @@ int cli_v1_manifest_method_takes_no_args(const char *method)
    return 0;
 }
 
+int cli_v1_manifest_route_is_module(const char *method)
+{
+   if (!method || !method[0])
+      return 0;
+   const cJSON *doc = cli_v1_manifest();
+   if (!doc)
+      return 0;
+   const cJSON *rows = cJSON_GetObjectItemCaseSensitive(doc, "routes");
+   if (!cJSON_IsArray(rows))
+      return 0;
+   const cJSON *row = NULL;
+   cJSON_ArrayForEach(row, rows)
+   {
+      const cJSON *op = cJSON_GetObjectItemCaseSensitive(row, "op");
+      if (!cJSON_IsString(op) || strcmp(op->valuestring, method) != 0)
+         continue;
+      return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "module")) ? 1 : 0;
+   }
+   return 0;
+}
+
+#define CLI_RE_REMOTE_INLINE_MAX (2621440u) /* 2.5 MiB raw -> ~3.5 MiB b64 < 4 MiB body cap */
+
+int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
+{
+   if (err_out && err_cap)
+      err_out[0] = '\0';
+#if defined(_WIN32) || defined(_WIN64)
+   (void)args;
+   return 0;
+#else
+   if (!cJSON_IsObject(args) || !cli_v1_remote_endpoint_is_network())
+      return 0;
+   if (cJSON_GetObjectItemCaseSensitive(args, "content_base64") != NULL)
+      return 0;
+   const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "path"));
+   if (!path || !path[0])
+      return 0;
+
+   struct stat st;
+   if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+      return 0; /* not a client-local regular file; let the server resolve its own path */
+   if ((unsigned long long)st.st_size > (unsigned long long)CLI_RE_REMOTE_INLINE_MAX)
+   {
+      if (err_out && err_cap)
+         snprintf(err_out, err_cap,
+                  "local file '%s' is %lld bytes, above the %u-byte remote inline transfer limit "
+                  "(place the artifact in a server-mounted workspace or inspect a smaller slice)",
+                  path, (long long)st.st_size, (unsigned)CLI_RE_REMOTE_INLINE_MAX);
+      return -1;
+   }
+   size_t len = (size_t)st.st_size;
+   FILE *fp = fopen(path, "rb");
+   if (!fp)
+      return 0;
+   unsigned char *buf = len > 0 ? malloc(len) : malloc(1);
+   if (!buf)
+   {
+      fclose(fp);
+      return -1;
+   }
+   size_t got = len > 0 ? fread(buf, 1, len, fp) : 0;
+   fclose(fp);
+   if (got != len)
+   {
+      free(buf);
+      return -1;
+   }
+   size_t b64_cap = aimee_base64_encoded_len(len);
+   char *b64 = malloc(b64_cap);
+   if (!b64)
+   {
+      free(buf);
+      return -1;
+   }
+   size_t b64_len = aimee_base64_encode(buf, len, b64, b64_cap);
+   free(buf);
+   if (len > 0 && b64_len == 0)
+   {
+      free(b64);
+      return -1;
+   }
+   b64[b64_len] = '\0';
+   cJSON_AddStringToObject(args, "content_base64", b64);
+   free(b64);
+   return 0;
+#endif
+}
+
 /* The served argument spec for `method`, or NULL when the server sent none.
  *
  * The same `marshal` rows as above; the two are distinguished by what `args`

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"os"
@@ -400,5 +401,78 @@ func TestDisassemblePolicyAndBackendOutcome(t *testing.T) {
 	rOK := invokeCmd(t, mOK, "disassemble", map[string]any{"path": binPath, "symbol": "main"})
 	if rOK["status"] != "ok" {
 		t.Fatalf("expected ok disassemble result, got %v", rOK)
+	}
+}
+
+func TestInlineContentBase64InspectStringsAndDisassemble(t *testing.T) {
+	payload := append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, []byte("vertex_record_table\x00light_header_v1\x00")...)
+	b64 := base64.StdEncoding.EncodeToString(payload)
+
+	var stagedPath string
+	var stagedBytes []byte
+	m := NewModule(WithBackend(fakeBackend{
+		run: func(_ context.Context, req DisassembleRequest) (DisassembleResult, *ErrorDetail) {
+			stagedPath = req.Path
+			b, err := os.ReadFile(req.Path)
+			if err != nil {
+				return DisassembleResult{}, targetUnavailableError("re.disassemble", err.Error(), "")
+			}
+			stagedBytes = b
+			return DisassembleResult{Engine: "fake-static", Output: "0x0: nop\n"}, nil
+		},
+	}))
+
+	// 1. re.inspect with inline base64 works without the path existing on the server.
+	ins := invokeCmd(t, m, "inspect", map[string]any{
+		"path":           "/client-only/game/disc.bin",
+		"content_base64": b64,
+	})
+	if ins["status"] != "ok" {
+		t.Fatalf("expected ok inline inspect, got %v", ins)
+	}
+	ev, ok := ins["evidence"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing evidence envelope: %v", ins)
+	}
+	target, ok := ev["target"].(map[string]any)
+	if !ok || target["path"] != "/client-only/game/disc.bin" || target["format"] != "elf" {
+		t.Fatalf("unexpected inline target: %v", ev)
+	}
+
+	// 2. re.strings extracts strings from inline bytes.
+	strResp := invokeCmd(t, m, "strings", map[string]any{
+		"path":           "/client-only/game/disc.bin",
+		"content_base64": b64,
+		"pattern":        "vertex_record",
+	})
+	if strResp["status"] != "ok" {
+		t.Fatalf("expected ok inline strings, got %v", strResp)
+	}
+
+	// 3. re.disassemble stages inline bytes to a temporary file and removes it afterwards.
+	dis := invokeCmd(t, m, "disassemble", map[string]any{
+		"path":           "/client-only/game/disc.bin",
+		"content_base64": b64,
+	})
+	if dis["status"] != "ok" {
+		t.Fatalf("expected ok inline disassemble, got %v", dis)
+	}
+	if !bytes.Equal(stagedBytes, payload) {
+		t.Fatalf("staged bytes mismatch: got %d bytes", len(stagedBytes))
+	}
+	if stagedPath == "" || stagedPath == "/client-only/game/disc.bin" {
+		t.Fatalf("expected staged temp path, got %q", stagedPath)
+	}
+	if _, err := os.Stat(stagedPath); !os.IsNotExist(err) {
+		t.Fatalf("expected staged temp file %q to be cleaned up", stagedPath)
+	}
+
+	// 4. Invalid base64 is rejected cleanly.
+	bad := invokeCmd(t, m, "inspect", map[string]any{
+		"path":           "/client-only/bad.bin",
+		"content_base64": "!!!not-base64!!!",
+	})
+	if bad["status"] != "error" || bad["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
+		t.Fatalf("expected invalid_request for bad base64, got %v", bad)
 	}
 }

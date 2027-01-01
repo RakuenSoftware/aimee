@@ -7,6 +7,7 @@
 #include "cli_local_index.h"
 #include "cJSON.h"
 #include "code_local_index.h"
+#include "code_local_tools.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,7 @@
 
 #ifdef AIMEE_POSIX
 #include <limits.h>
+#include <unistd.h>
 
 static void print_json(cJSON *obj)
 {
@@ -122,6 +124,69 @@ int cli_local_index_dispatch(int sub_argc, char **sub_argv, int json_output)
    if (sub_argc < 1 || !sub_argv[0])
       return -1;
    const char *sub = sub_argv[0];
+   if (strcmp(sub, "ast-grep") == 0)
+   {
+      const char *lang = NULL;
+      const char *path = NULL;
+      const char *pattern = NULL;
+      for (int i = 1; i < sub_argc; i++)
+      {
+         const char *a = sub_argv[i];
+         if (!a)
+            continue;
+         if (strcmp(a, "--remote") == 0)
+            return -1;
+         if (strcmp(a, "--json") == 0)
+            json_output = 1;
+         else if ((strcmp(a, "--lang") == 0 || strcmp(a, "-l") == 0) && i + 1 < sub_argc)
+            lang = sub_argv[++i];
+         else if (strncmp(a, "--lang=", 7) == 0)
+            lang = a + 7;
+         else if (strncmp(a, "lang=", 5) == 0)
+            lang = a + 5;
+         else if ((strcmp(a, "--path") == 0 || strcmp(a, "-p") == 0) && i + 1 < sub_argc)
+            path = sub_argv[++i];
+         else if (strncmp(a, "--path=", 7) == 0)
+            path = a + 7;
+         else if (strncmp(a, "path=", 5) == 0)
+            path = a + 5;
+         else if (strcmp(a, "--pattern") == 0 && i + 1 < sub_argc)
+            pattern = sub_argv[++i];
+         else if (strncmp(a, "--pattern=", 10) == 0)
+            pattern = a + 10;
+         else if (strncmp(a, "pattern=", 8) == 0)
+            pattern = a + 8;
+         else if (a[0] != '-' && !pattern)
+            pattern = a;
+      }
+      if (!lang || !lang[0] || !pattern || !pattern[0])
+         return -1; /* let marshal_index_ast_grep print canonical usage */
+      char cwd[PATH_MAX] = "";
+      if (!getcwd(cwd, sizeof(cwd)))
+         cwd[0] = '\0';
+      char *text = NULL;
+      int is_err = 0;
+      if (!code_local_ast_grep_exec(pattern, lang, path, cwd, &text, &is_err))
+         return -1; /* fall through to server when local ast-grep or path is absent */
+      if (json_output)
+      {
+         cJSON *j = cJSON_CreateObject();
+         cJSON_AddStringToObject(j, "status", is_err ? "error" : "ok");
+         cJSON_AddStringToObject(j, "mode", "local");
+         cJSON_AddStringToObject(j, "output", text ? text : "");
+         print_json(j);
+         cJSON_Delete(j);
+      }
+      else if (text)
+      {
+         fputs(text, is_err ? stderr : stdout);
+         size_t tlen = strlen(text);
+         if (tlen == 0 || text[tlen - 1] != '\n')
+            fputc('\n', is_err ? stderr : stdout);
+      }
+      free(text);
+      return is_err ? 1 : 0;
+   }
    /* Which projects are indexed (overview, list) is a question about memory's
     * index of default branches, so the server answers it; `index scan` gives
     * this checkout's local index. */

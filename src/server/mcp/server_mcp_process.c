@@ -1,11 +1,92 @@
-/* server_mcp_process.c: MCP wrappers for background process tools. */
+/* server_mcp_process.c: MCP wrappers for background process tools and
+ * dynamic bus-attached module group tools (e.g., `re`). */
 #include "server_mcp_process.h"
+#include "command_registry.h"
+#include "headers/module_commands.h"
 #include "mcp_reply.h"
 #include "process_mgr.h"
+#include "request_context.h"
+#include "server.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static cJSON *server_mcp_module_group_tool(const char *tool, cJSON *args)
+{
+   aimee_module_commands_refresh(2000);
+   int is_mod_group = 0;
+   for (size_t i = 0; i < aimee_command_count(); i++)
+   {
+      const aimee_command_t *c = aimee_command_at(i);
+      if (c && (c->surfaces & AIMEE_SURFACE_MCP) && strcmp(c->group, tool) == 0)
+      {
+         is_mod_group = 1;
+         break;
+      }
+   }
+   if (!is_mod_group)
+      return NULL;
+
+   const char *verb = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "command"));
+   if (!verb || !verb[0])
+      verb = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "verb"));
+   if (!verb || !verb[0])
+   {
+      char msg[256];
+      snprintf(msg, sizeof(msg),
+               "error: '%s' requires a 'command' parameter (use describe_tool('%s') for valid "
+               "commands)",
+               tool, tool);
+      return mcp_text(msg);
+   }
+
+   char method[192];
+   snprintf(method, sizeof(method), "%s.%s", tool, verb);
+   const aimee_command_t *cmd = aimee_command_find_method(method);
+   if (!cmd || !(cmd->surfaces & AIMEE_SURFACE_MCP))
+   {
+      char msg[256];
+      snprintf(msg, sizeof(msg), "error: unknown command '%s' for tool '%s'", verb, tool);
+      return mcp_text(msg);
+   }
+
+   cJSON *fwd_args = cJSON_IsObject(args) ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+   if (fwd_args)
+   {
+      cJSON_DeleteItemFromObjectCaseSensitive(fwd_args, "command");
+      cJSON_DeleteItemFromObjectCaseSensitive(fwd_args, "verb");
+   }
+   const char *account = server_request_account();
+   const char *principal = request_context_principal();
+   if (!account)
+      account = "";
+   cJSON *mctx = cJSON_CreateObject();
+   if (mctx)
+   {
+      cJSON_AddBoolToObject(mctx, "authenticated", account[0] || principal[0]);
+      cJSON_AddBoolToObject(mctx, "user_authority", account[0] != 0);
+      cJSON_AddStringToObject(mctx, "principal", account[0] ? account : principal);
+      cJSON_AddStringToObject(mctx, "transport_identity", principal);
+   }
+   cJSON *mod_result = NULL;
+   int dispatched = aimee_module_commands_dispatch_raw_context(method, fwd_args, mctx, &mod_result);
+   cJSON_Delete(mctx);
+   if (!dispatched && cmd->fn)
+      mod_result = cmd->fn(fwd_args, cmd->ud);
+   cJSON_Delete(fwd_args);
+   if (!mod_result)
+   {
+      char msg[256];
+      snprintf(msg, sizeof(msg), "error: module command '%s' failed", method);
+      return mcp_text(msg);
+   }
+   char *rendered = cJSON_PrintUnformatted(mod_result);
+   cJSON_Delete(mod_result);
+   cJSON *out = mcp_text(rendered ? rendered : "{}");
+   free(rendered);
+   return out;
+}
 
 cJSON *server_mcp_process_tool(const char *tool, cJSON *args)
 {
@@ -76,5 +157,5 @@ cJSON *server_mcp_process_tool(const char *tool, cJSON *args)
       return content;
    }
 
-   return NULL;
+   return server_mcp_module_group_tool(tool, args);
 }

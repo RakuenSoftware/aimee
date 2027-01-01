@@ -17,4 +17,12 @@
  * another project, a command the local index does not serve, or no checkout). */
 cJSON *code_local_tool_call(const char *tool, const cJSON *args, const char *cwd);
 
+/* Run ast-grep locally against `path` (resolved relative to `cwd` when
+ * relative, or `cwd` when NULL/empty) if a verified ast-grep binary is
+ * installed on this machine and the target path exists locally. Returns 1 when
+ * executed locally (caller frees *text_out), or 0 to let the caller fall back
+ * to the server. */
+int code_local_ast_grep_exec(const char *pattern, const char *lang, const char *path,
+                             const char *cwd, char **text_out, int *is_error_out);
+
 #endif /* AIMEE_CODE_LOCAL_TOOLS_H */
