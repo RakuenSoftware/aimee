@@ -52,6 +52,61 @@
 
 static int g_output_ndjson = 1;
 
+static int mcp_schema_dialect_portable(void)
+{
+   const char *v = getenv("AIMEE_MCP_SCHEMA_DIALECT");
+   if (v && strcasecmp(v, "raw") == 0)
+      return 0;
+   return 1;
+}
+
+#define MCP_CANCELLED_RING_CAP 64
+static char g_cancelled_ids[MCP_CANCELLED_RING_CAP][64];
+static int g_cancelled_ring_pos = 0;
+
+static void mcp_format_id(const cJSON *id, char *out, size_t cap)
+{
+   if (!out || cap == 0)
+      return;
+   out[0] = '\0';
+   if (cJSON_IsString(id) && id->valuestring)
+      snprintf(out, cap, "s:%s", id->valuestring);
+   else if (cJSON_IsNumber(id))
+      snprintf(out, cap, "n:%.17g", id->valuedouble);
+}
+
+static void mcp_record_cancelled(const cJSON *params)
+{
+   if (!cJSON_IsObject(params))
+      return;
+   cJSON *rid = cJSON_GetObjectItemCaseSensitive(params, "requestId");
+   if (!rid)
+      return;
+   char key[64];
+   mcp_format_id(rid, key, sizeof(key));
+   if (!key[0])
+      return;
+   snprintf(g_cancelled_ids[g_cancelled_ring_pos], sizeof(g_cancelled_ids[0]), "%s", key);
+   g_cancelled_ring_pos = (g_cancelled_ring_pos + 1) % MCP_CANCELLED_RING_CAP;
+}
+
+static int mcp_consume_cancelled(const cJSON *id)
+{
+   char key[64];
+   mcp_format_id(id, key, sizeof(key));
+   if (!key[0])
+      return 0;
+   for (int i = 0; i < MCP_CANCELLED_RING_CAP; i++)
+   {
+      if (g_cancelled_ids[i][0] && strcmp(g_cancelled_ids[i], key) == 0)
+      {
+         g_cancelled_ids[i][0] = '\0';
+         return 1;
+      }
+   }
+   return 0;
+}
+
 /* When CLI is the preferred surface but the Runtime projection contains
  * MCP-only module capabilities, the generated Codex registration starts this
  * bridge with their exact tool names. An absent allowlist means ordinary/full
@@ -668,6 +723,9 @@ static void handle_tools_list(cJSON *id)
     * consumer's context carries, and a thin client can face a server it does not
     * control. Hides no tool and alters no callable shape; see mcp_compact_tool_prose.
     * Off unless AIMEE_MCP_TOOL_PROSE=lean, so the default payload is unchanged. */
+   if (mcp_schema_dialect_portable())
+      (void)mcp_project_portable_schemas(tools);
+
    if (mcp_tool_prose_lean())
       (void)mcp_compact_tool_prose(tools);
 
@@ -679,6 +737,11 @@ static void handle_tools_list(cJSON *id)
 
 static void handle_tools_call(cJSON *id, cJSON *req)
 {
+   if (mcp_consume_cancelled(id))
+   {
+      mcp_error(id, -32800, "Request cancelled");
+      return;
+   }
    cJSON *params = cJSON_GetObjectItemCaseSensitive(req, "params");
    if (!params)
    {
@@ -828,17 +891,38 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       if (!cJSON_IsString(msg) && cJSON_IsObject(error))
          msg = cJSON_GetObjectItemCaseSensitive(error, "message");
       const char *errmsg = (msg && cJSON_IsString(msg)) ? msg->valuestring : "server error";
-      /* Server-side delegation handlers already attach actionable Fix
-       * guidance for known error patterns (see delegation_error_guidance),
-       * so we forward the message as-is. */
-      /* Return as tool result with isError flag, not protocol error */
+      cJSON *remed =
+          cJSON_IsObject(error) ? cJSON_GetObjectItemCaseSensitive(error, "remediation") : NULL;
+      cJSON *retry_cls =
+          cJSON_IsObject(error) ? cJSON_GetObjectItemCaseSensitive(error, "retry_class") : NULL;
+
+      /* Return as tool result with isError flag, preserving structured recovery
+       * metadata alongside readable text for clients that inspect either. */
       cJSON *result = cJSON_CreateObject();
       cJSON *content = cJSON_CreateArray();
       cJSON *block = cJSON_CreateObject();
       cJSON_AddStringToObject(block, "type", "text");
-      cJSON_AddStringToObject(block, "text", errmsg);
+      if (cJSON_IsString(remed) && remed->valuestring[0])
+      {
+         int has_retry = cJSON_IsString(retry_cls) && retry_cls->valuestring[0];
+         char composed[2048];
+         snprintf(composed, sizeof(composed), "%s%s%s%s%s", errmsg,
+                  has_retry ? " [retry_class=" : "", has_retry ? retry_cls->valuestring : "",
+                  has_retry ? "] " : " ", remed->valuestring);
+         cJSON_AddStringToObject(block, "text", composed);
+      }
+      else
+      {
+         cJSON_AddStringToObject(block, "text", errmsg);
+      }
       cJSON_AddItemToArray(content, block);
       cJSON_AddItemToObject(result, "content", content);
+      if (cJSON_IsObject(error))
+      {
+         cJSON *sc = cJSON_CreateObject();
+         cJSON_AddItemToObject(sc, "error", cJSON_Duplicate(error, 1));
+         cJSON_AddItemToObject(result, "structuredContent", sc);
+      }
       cJSON_AddBoolToObject(result, "isError", 1);
       mcp_respond(id, result);
       cJSON_Delete(resp);
@@ -1290,11 +1374,11 @@ static void handle_request(cJSON *req)
 
    const char *m = method->valuestring;
 
-   /* Notifications (no id) -- silently accept */
+   /* Notifications (no id) */
    if (!id)
    {
-      if (strncmp(m, "notifications/", 14) == 0)
-         return;
+      if (strcmp(m, "notifications/cancelled") == 0)
+         mcp_record_cancelled(cJSON_GetObjectItemCaseSensitive(req, "params"));
       return;
    }
    if (cli_native_bridge_enabled() && (!strncmp(m, "resources/", 10) || !strncmp(m, "prompts/", 8)))

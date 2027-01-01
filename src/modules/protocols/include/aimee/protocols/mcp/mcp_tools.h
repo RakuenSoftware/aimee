@@ -62,6 +62,17 @@ int mcp_filter_tools_for_profile(cJSON *tools, const char *profile, int delegate
  * the two presentations can be measured against each other rather than swapped on a
  * hunch. */
 int mcp_compact_tool_prose(cJSON *tools);
+
+/* Project every tool's advertised inputSchema into a portable JSON Schema
+ * dialect accepted by strict MCP clients and model gateways (Gemini, Moonshot,
+ * Codex, VS Code): rewrites oneOf -> anyOf, expands type arrays into anyOf,
+ * ensures every array carries items, strips non-portable keywords ($schema,
+ * dependentRequired, dependencies, title, examples, propertyNames, format),
+ * keeps root schemas plain objects, and compacts nested prose when a single
+ * tool's schema exceeds 5,000 serialized bytes. Canonical server-side
+ * validation is unchanged. Returns the number of tools projected. */
+#define MCP_PORTABLE_SCHEMA_MAX_BYTES 5000
+int mcp_project_portable_schemas(cJSON *tools);
 int mcp_tool_prose_lean(void);
 
 /* Append the find_tools / describe_tool discovery meta-tools and the call_tool
