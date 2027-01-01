@@ -30,6 +30,10 @@
  * the trust boundary out of the worktree (open/merge a PR, push a ref, egress
  * the network, drive an MCP side effect, post a comment, edit CI, notify). */
 int wfe_is_externalization_tool(const char *tool_name);
+/* Identity-bound check: derives MCP externalization strictly from
+ * authenticated server identity, never from the `mcp__aimee__` name prefix. */
+int wfe_is_externalization_tool_with_identity(const char *tool_name,
+                                              int is_authenticated_own_server);
 
 /* The guard: may `tool_name` be used by a delegate in a run with the given
  * delivery state? Non-externalization tools are always permitted here (per-block

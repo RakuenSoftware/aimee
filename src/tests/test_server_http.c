@@ -4222,3 +4222,16 @@ char *kb_client_ingest_status_json(void)
 {
    return strdup("{\"queue\":{\"pending\":0,\"running\":0},\"workers\":{\"configured\":1}}");
 }
+
+char *kb_client_corpus_pipeline_status_json(void)
+{
+   return strdup("{\"state\":\"idle\",\"processed\":0,\"pending\":0,"
+                 "\"running\":0,\"done\":0,\"failed\":0}");
+}
+
+char *kb_client_corpus_pipeline_drain_json(int limit)
+{
+   (void)limit;
+   return strdup("{\"state\":\"idle\",\"processed\":0,\"pending\":0,"
+                 "\"running\":0,\"done\":0,\"failed\":0}");
+}

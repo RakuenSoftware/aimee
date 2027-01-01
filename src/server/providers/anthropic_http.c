@@ -15,6 +15,7 @@
  * reply back into Anthropic shape. The client owns system/messages/tools and
  * executes tools itself. */
 #include "aimee.h" /* size macros for agent_types.h */
+#include "aimee/response-composition/collapse_holdback.h"
 #include "shadow_mirror.h"
 #include "agent_config.h"
 #include "aimee_errors.h"
@@ -1075,6 +1076,9 @@ typedef struct
    const char *msg_id;
    const char *model;
    int ir_failed;
+   aimee_collapse_relay_t collapse;
+   int collapse_block_id;
+   aimee_block_type_t collapse_block_kind;
 } prov_stream_ctx_t;
 
 typedef struct
@@ -1106,7 +1110,7 @@ static int messages_publish_delta(const char *message_id, const aimee_delta_t *d
  * only the terminal message_delta + message_stop until projection completes so
  * observed usage (input_tokens, output_tokens, cache tokens) is delivered on
  * message_delta per the Anthropic streaming specification. */
-static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *delta)
+static int prov_accept_delta_raw(prov_stream_ctx_t *stream, const aimee_delta_t *delta)
 {
    if (aimee_ir_response_builder_apply(&stream->assembled, delta) ||
        messages_publish_delta(stream->msg_id, delta))
@@ -1131,6 +1135,68 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
       }
    }
    return 0;
+}
+
+static void prov_collapse_emit_cb(const char *bytes, size_t len, void *ud)
+{
+   prov_stream_ctx_t *stream = (prov_stream_ctx_t *)ud;
+   if (!bytes || len == 0 || stream->ir_failed)
+      return;
+   char *tmp = (char *)malloc(len + 1);
+   if (!tmp)
+   {
+      stream->ir_failed = 1;
+      return;
+   }
+   memcpy(tmp, bytes, len);
+   tmp[len] = '\0';
+   aimee_delta_t d = {0};
+   d.type = AIMEE_DELTA_BLOCK_DELTA;
+   d.block_id = stream->collapse_block_id;
+   d.kind = stream->collapse_block_kind;
+   d.text_delta = tmp;
+   (void)prov_accept_delta_raw(stream, &d);
+   free(tmp);
+}
+
+static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *delta)
+{
+   if (stream->collapse.stopped)
+      return 0;
+   if (stream->collapse.mode != AIMEE_COLLAPSE_MODE_OFF)
+   {
+      if (delta->type == AIMEE_DELTA_BLOCK_DELTA &&
+          (delta->kind == AIMEE_BLK_TEXT || delta->kind == AIMEE_BLK_THINKING) &&
+          delta->text_delta)
+      {
+         stream->collapse_block_id = delta->block_id;
+         stream->collapse_block_kind = delta->kind;
+         if (aimee_collapse_relay_feed(&stream->collapse, delta->kind, delta->text_delta,
+                                       strlen(delta->text_delta), prov_collapse_emit_cb, stream))
+         {
+            aimee_delta_t bs = {0};
+            bs.type = AIMEE_DELTA_BLOCK_STOP;
+            bs.block_id = delta->block_id;
+            if (prov_accept_delta_raw(stream, &bs))
+               return -1;
+            aimee_delta_t ts = {0};
+            ts.type = AIMEE_DELTA_TURN_STOP;
+            ts.stop_reason = stream->collapse.stop_reason;
+            if (prov_accept_delta_raw(stream, &ts))
+               return -1;
+            stream->ir_ost.stopped = 1;
+            return 0;
+         }
+         return stream->ir_failed ? -1 : 0;
+      }
+      if (delta->type == AIMEE_DELTA_BLOCK_STOP || delta->type == AIMEE_DELTA_TURN_STOP)
+      {
+         aimee_collapse_relay_finish(&stream->collapse, prov_collapse_emit_cb, stream);
+         if (stream->ir_failed)
+            return -1;
+      }
+   }
+   return prov_accept_delta_raw(stream, delta);
 }
 
 static int prov_line_cb(const char *line, size_t len, void *ud)
@@ -1529,6 +1595,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    memset(&pc, 0, sizeof pc);
    sse_parser_init(&pc.parser);
    openai_stream_state_init(&pc.ir_ost);
+   aimee_collapse_relay_init(&pc.collapse, aimee_collapse_mode_from_env());
    pc.emit = emit;
    pc.emit_ctx = ctx;
    pc.msg_id = msg_id;
@@ -1540,14 +1607,17 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    if (ir_status == HTTP_RETRY_ADMISSION_REFUSED)
    {
       messages_stream_pipeline_error(emit, ctx);
-      aimee_ir_response_builder_free(&pc.assembled);
+      aimee_collapse_relay_free(&pc.collapse);
+   aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
    if (defer_400_error && !pc.frontend.started && (ir_status == 400 || ir_status == 413))
    {
-      aimee_ir_response_builder_free(&pc.assembled);
+      aimee_collapse_relay_free(&pc.collapse);
+   aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
+   aimee_collapse_relay_finish(&pc.collapse, prov_collapse_emit_cb, &pc);
    if (!pc.ir_failed && ir_status == 200 && !pc.ir_ost.stopped)
    {
       aimee_delta_t terminal;
@@ -1609,6 +1679,7 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
                                     ? "unobserved"
                                     : (ir_status == 200 ? "realized" : "partial"));
    }
+   aimee_collapse_relay_free(&pc.collapse);
    aimee_ir_response_builder_free(&pc.assembled);
    return ir_status;
 }

@@ -109,6 +109,9 @@
     {"kb", "build", "kb.build", NULL, NULL, 900000},
     {"kb", "update", "kb.update", NULL, NULL, 900000},
     {"kb", "docs push", "kb.docs.push", NULL, NULL, 900000},
+    {"kb", "pipeline status", "kb.pipeline.status", NULL, NULL, 0},
+    {"kb", "pipeline drain", "kb.pipeline.drain", NULL, NULL, 900000},
+    {"kb", "pipeline", "kb.pipeline.status", NULL, NULL, 0},
     /* Grant administration. `show` maps to the same method as `list` — it is that listing
      * filtered to one subject, so there is one row shape and one route. */
     /* A DISTINCT method from `list`, resolving to the same route. Sharing the method would
@@ -194,6 +197,7 @@
     {"audit", "checkpoint", "audit.checkpoint", NULL, NULL, 600000},
     {"audit", "seal", "audit.seal", NULL, NULL, 600000},
     {"audit", "snapshot", "audit.snapshot", NULL, NULL, 600000},
+    {"audit", "activity", "audit.activity", NULL, NULL, 0},
     /* verify scans the whole WORM chain: ~7 min at 142M rows on the live Server,
      * where the default client timeout gave up after ~20 s with "could not reach
      * the aimee-server /v1 endpoint" while the server was still verifying. */

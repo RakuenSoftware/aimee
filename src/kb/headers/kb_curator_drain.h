@@ -43,4 +43,11 @@ struct cJSON *kb_curator_stages_json(void);
  * Pipeline GUI. Returns a fresh cJSON array the caller owns (cJSON_Delete). */
 struct cJSON *kb_curator_presets_json(void);
 
+/* Opt-in corpus processing pipeline auto-drain policy (default OFF=0 so
+ * existing deployments do not auto-saturate LLM synthesis at upgrade).
+ * Enabled explicitly via AIMEE_CORPUS_PIPELINE_AUTO_DRAIN=1|true|yes, with
+ * bounded per-poll batch AIMEE_CORPUS_PIPELINE_AUTO_DRAIN_LIMIT (1..32, def 4). */
+int kb_curator_corpus_pipeline_auto_drain_enabled(void);
+int kb_curator_corpus_pipeline_auto_drain_limit(void);
+
 #endif /* DEC_KB_CURATOR_DRAIN_H */

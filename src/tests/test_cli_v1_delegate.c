@@ -1172,6 +1172,30 @@ static void test_kb_remote_status_routes(void)
    assert(strcmp(cJSON_GetObjectItem(req, "project")->valuestring, "release-e2e") == 0);
    cJSON_Delete(req);
 
+   char *pl_status[] = {"pipeline", "status"};
+   assert(cli_v1_lookup("kb", 2, pl_status, &route));
+   assert(strcmp(route.method, "kb.pipeline.status") == 0);
+   assert(route.skip_subcmd == 2);
+   cJSON *sreq = marshal_request(route.method, 0, NULL);
+   assert(sreq != NULL);
+   assert(strcmp(cJSON_GetObjectItem(sreq, "method")->valuestring, "kb.pipeline.status") == 0);
+   cJSON_Delete(sreq);
+
+   char *pl_default[] = {"pipeline"};
+   assert(cli_v1_lookup("kb", 1, pl_default, &route));
+   assert(strcmp(route.method, "kb.pipeline.status") == 0);
+   assert(route.skip_subcmd == 1);
+
+   char *pl_drain[] = {"pipeline", "drain", "--limit", "12"};
+   assert(cli_v1_lookup("kb", 4, pl_drain, &route));
+   assert(strcmp(route.method, "kb.pipeline.drain") == 0);
+   assert(route.skip_subcmd == 2);
+   cJSON *dreq = marshal_request(route.method, 2, pl_drain + 2);
+   assert(dreq != NULL);
+   assert(strcmp(cJSON_GetObjectItem(dreq, "method")->valuestring, "kb.pipeline.drain") == 0);
+   assert((int)cJSON_GetNumberValue(cJSON_GetObjectItem(dreq, "limit")) == 12);
+   cJSON_Delete(dreq);
+
    printf("  PASS: test_kb_remote_status_routes\n");
 }
 

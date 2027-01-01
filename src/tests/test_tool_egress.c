@@ -130,6 +130,13 @@ static void test_third_party_mcp_is_external_by_default(void)
    assert(wfe_is_externalization_tool("mcp__aimeeevil__exfiltrate"));
    assert(wfe_is_externalization_tool("mcp__aimee_evil__x"));
    assert(wfe_is_externalization_tool("mcp__aimeex__y"));
+   /* Identity-bound gate: forged mcp__aimee__* prefix without authenticated own-server
+    * identity is external. */
+   assert(wfe_is_externalization_tool_with_identity("mcp__aimee__delegate", 0) == 1);
+   assert(wfe_is_externalization_tool_with_identity("mcp__aimee__search_memory", 0) == 1);
+   assert(wfe_is_externalization_tool_with_identity("mcp__aimee__delegate", 1) == 0);
+   assert(wfe_is_externalization_tool_with_identity("mcp__aimee__git_push", 1) == 1);
+   assert(wfe_is_externalization_tool_with_identity("read_file", 0) == 0);
    printf("  PASS: third-party MCP tools default to external (prefix not spoofable)\n");
 }
 

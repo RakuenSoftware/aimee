@@ -91,6 +91,7 @@ cJSON *marshal_job_id_request(const char *method, int argc, char **argv);
 cJSON *marshal_jobs_list(int argc, char **argv);
 cJSON *marshal_kb_build(int argc, char **argv);
 cJSON *marshal_kb_docs_push(int argc, char **argv);
+cJSON *marshal_kb_pipeline_drain(int argc, char **argv);
 cJSON *marshal_kb_ingest(int argc, char **argv);
 cJSON *marshal_kb_reembed(int argc, char **argv);
 
@@ -253,6 +254,7 @@ void pt_print_jobs_logs(const char *method, cJSON *resp);
 void pt_print_jobs_status(const char *method, cJSON *resp);
 void pt_print_kb_build(const char *method, cJSON *resp);
 void pt_print_kb_docs_push(const char *method, cJSON *resp);
+void pt_print_kb_pipeline(const char *method, cJSON *resp);
 void pt_print_kb_ingest(const char *method, cJSON *resp);
 void pt_print_kb_ingest_status(const char *method, cJSON *resp);
 void pt_print_kb_search(const char *method, cJSON *resp);

@@ -30,7 +30,8 @@
     "server-go/modules/response-composition/persona_authorship_test.go"
   ],
   "public_headers": [
-    "src/modules/response-composition/include/aimee/response-composition/module_api.h"
+    "src/modules/response-composition/include/aimee/response-composition/module_api.h",
+    "src/modules/response-composition/include/aimee/response-composition/collapse_holdback.h"
   ],
   "docs": [
     "docs/modules/response-composition.md"

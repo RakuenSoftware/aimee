@@ -2765,6 +2765,43 @@ paths:
     post:
       summary: Append a hash-chained metric.snapshot row
       responses: { "200": { description: Snapshot result, content: { application/json: { schema: { type: object } } } } }
+  /audit/activity:
+    get:
+      summary: Unified operator audit activity union (actions + operational provenance)
+      description: >-
+        Returns deterministic, cursor-paginated, actor/tenant-isolated audit
+        activity with explicit source completeness and retention metadata.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+        - name: actor
+          in: query
+          required: false
+          schema: { type: string }
+        - name: tenant
+          in: query
+          required: false
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string }
+        - name: group_by
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Unified audit activity envelope with source completeness status
+          content: { application/json: { schema: { type: object } } }
+        "403":
+          description: Caller is not authorized for the requested tenant or actor scope
   /audit/captures:
     get:
       summary: List the audit-on-bus capture files (recorded governed-action event streams) available for replay
@@ -3580,6 +3617,33 @@ paths:
         drops memory vectors without requeueing them.
       requestBody: { content: { application/json: { schema: { type: object } } } }
       responses: { "200": { description: Queued op run, content: { application/json: { schema: { type: object } } } } }
+  /corpus/pipeline/status:
+    get:
+      summary: Corpus staged processing pipeline status
+      description: >-
+        Returns per-stage job counts and overall state of the 14-stage corpus
+        processing pipeline (ingested through complete) from aimee-kb.
+      responses:
+        "200":
+          description: Corpus pipeline status snapshot
+          content: { application/json: { schema: { type: object } } }
+  /corpus/pipeline/drain:
+    post:
+      summary: Drain pending corpus processing pipeline stages (async; poll GET /runs/{id})
+      description: >-
+        Advances pending jobs in corpus_processing_jobs up to an optional batch
+        limit via aimee-kb. Background auto-drain remains opt-in (default off).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Queued op run
+          content: { application/json: { schema: { type: object } } }
   /kb/docs/push:
     post:
       summary: Push document contents into the knowledge base (async; poll GET /runs/{id})

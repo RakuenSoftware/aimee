@@ -354,6 +354,24 @@ int handle_kb_docs_push(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
                         "knowledge service docs push failed");
 }
 
+int handle_kb_pipeline_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   (void)req;
+   return kb_relay_send(conn, kb_client_corpus_pipeline_status_json(),
+                        "knowledge service corpus pipeline status failed");
+}
+
+int handle_kb_pipeline_drain(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   int limit = jo_int(req, "limit", 0);
+   if (limit < 0)
+      limit = 0;
+   return kb_relay_send(conn, kb_client_corpus_pipeline_drain_json(limit),
+                        "knowledge service corpus pipeline drain failed");
+}
+
 int handle_kb_ingest_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;

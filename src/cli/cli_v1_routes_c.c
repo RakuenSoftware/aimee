@@ -673,6 +673,20 @@ void pt_print_kb_ingest(const char *method, cJSON *resp)
              cJSON_IsNumber(nq) ? (int)nq->valuedouble : 0);
    }
 }
+void pt_print_kb_pipeline(const char *method, cJSON *resp)
+{
+   (void)method;
+   cJSON *state = cJSON_GetObjectItemCaseSensitive(resp, "state");
+   int processed = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "processed"));
+   int pending = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "pending"));
+   int running = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "running"));
+   int done = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "done"));
+   int failed = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "failed"));
+   printf("Corpus pipeline: state=%s processed=%d pending=%d running=%d done=%d failed=%d\n",
+          cJSON_IsString(state) ? state->valuestring : "unknown", processed, pending, running, done,
+          failed);
+}
+
 void pt_print_kb_docs_push(const char *method, cJSON *resp)
 {
    int total = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(resp, "total"));

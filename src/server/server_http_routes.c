@@ -1623,6 +1623,7 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/learning/application", NULL, RM_EXACT, "learning.application", 0, rh_dispatch_op},
     {"GET", "/v1/audit/verify", NULL, RM_EXACT, "audit.verify", 0, rh_dispatch_op},
     {"GET", "/v1/audit/captures", NULL, RM_EXACT, "audit.captures", 0, rh_dispatch_op},
+    {"GET", "/v1/audit/activity", NULL, RM_EXACT, "audit.activity", 0, rh_dispatch_op},
     {"POST", "/v1/audit/replay", NULL, RM_EXACT, "audit.replay", 0, rh_dispatch_op},
     {"POST", "/v1/audit/checkpoint", NULL, RM_EXACT, "audit.checkpoint", 0, rh_dispatch_op},
     {"POST", "/v1/audit/seal", NULL, RM_EXACT, "audit.seal", 0, rh_dispatch_op},
@@ -1750,6 +1751,9 @@ const http_route_t g_v1_routes[] = {
     {"POST", "/v1/kb/ingest", NULL, RM_EXACT, "kb.ingest", 0, rh_dispatch_op_async},
     {"POST", "/v1/kb/update", NULL, RM_EXACT, "kb.update", 0, rh_dispatch_op_async},
     {"POST", "/v1/kb/docs/push", NULL, RM_EXACT, "kb.docs.push", 0, rh_dispatch_op_async},
+    {"GET", "/v1/corpus/pipeline/status", NULL, RM_EXACT, "kb.pipeline.status", 0, rh_dispatch_op},
+    {"POST", "/v1/corpus/pipeline/drain", NULL, RM_EXACT, "kb.pipeline.drain", 0,
+     rh_dispatch_op_async},
     /* Both rebuild vectors and can run for minutes on a real corpus, so they take
      * the async lane like the rest: kb.reembed drops and recreates every derived
      * vector table, memory.embed re-embeds the memory corpus after it. */

@@ -459,6 +459,14 @@
       "expires_on": "2027-07-01"
     },
     {
+      "id": "c-module:reverse-engineering",
+      "kind": "c-module",
+      "classification": "live",
+      "evidence": [
+        "src/modules/reverse-engineering/module.yaml"
+      ]
+    },
+    {
       "id": "c-module:roundtable",
       "surface": "src/modules",
       "path": "src/modules/roundtable",
@@ -999,6 +1007,14 @@
       "consumer_or_journey": "Active Go process module `response-composition` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
     },
     {
+      "id": "go-module:reverse-engineering",
+      "kind": "go-module",
+      "classification": "live",
+      "evidence": [
+        "server-go/modules/reverse-engineering/"
+      ]
+    },
+    {
       "id": "go-module:roundtable",
       "surface": "server-go/modules",
       "path": "server-go/modules/roundtable",
@@ -1276,6 +1292,15 @@
       "disposition": "retain/move",
       "evidence_kind": "production_consumer",
       "consumer_or_journey": "Active `v1-routes` surface at `/v1/console` consumed in production runtime on testing."
+    },
+    {
+      "id": "route:corpus",
+      "kind": "route",
+      "classification": "live",
+      "evidence": [
+        "GET /v1/corpus/pipeline/status",
+        "POST /v1/corpus/pipeline/drain"
+      ]
     },
     {
       "id": "route:cron",

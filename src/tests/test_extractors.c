@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "aimee.h"
+#include "code_lang_table.h"
 #include "extractors_extra.h"
 
 /* --- C extractor tests --- */
@@ -438,6 +439,151 @@ static void test_python_call_sites(void)
    assert(!saw_self_edge);           /* the definition is not one of its own callers */
 }
 
+
+static int has_def(const definition_t *defs, int n, const char *name, const char *kind)
+{
+   for (int i = 0; i < n; i++)
+      if (strcmp(defs[i].name, name) == 0 && (!kind || strcmp(defs[i].kind, kind) == 0))
+         return 1;
+   return 0;
+}
+
+static void test_s2_build_and_config_symbols(void)
+{
+   definition_t defs[64];
+   int n;
+
+   /* CMake targets and functions */
+   const char *cmake_src =
+       "add_library(aimee_core STATIC src/core.c)\n"
+       "add_executable(aimee-server src/server_main.c)\n"
+       "function(aimee_register_module name)\n"
+       "endfunction()\n";
+   n = extract_definitions("CMakeLists.txt", cmake_src, defs, 64);
+   assert(has_def(defs, n, "aimee_core", "target"));
+   assert(has_def(defs, n, "aimee-server", "target"));
+   assert(has_def(defs, n, "aimee_register_module", "function"));
+
+   /* Compose YAML service names + top-level keys */
+   const char *yaml_src =
+       "services:\n"
+       "  aimee-server:\n"
+       "    image: aimee-server:latest\n"
+       "  aimee-kb:\n"
+       "    image: aimee-kb:latest\n"
+       "volumes:\n"
+       "  pgdata:\n";
+   n = extract_definitions(".yaml", yaml_src, defs, 64);
+   assert(has_def(defs, n, "services", "key"));
+   assert(has_def(defs, n, "aimee-server", "service"));
+   assert(has_def(defs, n, "aimee-kb", "service"));
+   assert(has_def(defs, n, "volumes", "key"));
+
+   /* Makefile targets (skipping variable assignments and .PHONY) */
+   const char *make_src =
+       ".PHONY: all lint\n"
+       "CC := gcc\n"
+       "unit-tests: build\n"
+       "\t./run-tests\n"
+       "bench-drift-check:\n"
+       "\t@python3 check_drift.py\n";
+   n = extract_definitions("Makefile", make_src, defs, 64);
+   assert(has_def(defs, n, "unit-tests", "target"));
+   assert(has_def(defs, n, "bench-drift-check", "target"));
+   assert(!has_def(defs, n, "CC", NULL));
+   assert(!has_def(defs, n, ".PHONY", NULL));
+
+   /* Dockerfile stages and build args */
+   const char *docker_src =
+       "ARG GO_VERSION=1.26\n"
+       "FROM golang:1.26 AS builder\n"
+       "FROM debian:bookworm-slim AS runtime\n";
+   n = extract_definitions("Dockerfile.server", docker_src, defs, 64);
+   assert(has_def(defs, n, "GO_VERSION", "arg"));
+   assert(has_def(defs, n, "builder", "stage"));
+   assert(has_def(defs, n, "runtime", "stage"));
+
+   /* TOML sections */
+   const char *toml_src =
+       "[package]\nname = \"aimee\"\n"
+       "[[datasets]]\nid = \"locomo\"\n";
+   n = extract_definitions(".toml", toml_src, defs, 64);
+   assert(has_def(defs, n, "package", "section"));
+   assert(has_def(defs, n, "datasets", "section"));
+
+   /* JSON top-level keys */
+   const char *json_src =
+       "{\n"
+       "  \"schema_version\": 1,\n"
+       "  \"suites\": {}\n"
+       "}\n";
+   n = extract_definitions(".json", json_src, defs, 64);
+   assert(has_def(defs, n, "schema_version", "key"));
+   assert(has_def(defs, n, "suites", "key"));
+}
+
+
+static void test_s1_all_table_languages_extract_symbols(void)
+{
+   /* Every extension in the canonical table except markdown must have an extractor. */
+   for (size_t i = 0; i < CODE_LANG_EXT_COUNT; i++)
+   {
+      if (CODE_LANG_EXT_TABLE[i].lang == CODE_LANG_MARKDOWN)
+         continue;
+      assert(index_has_extractor(CODE_LANG_EXT_TABLE[i].ext) == 1);
+   }
+
+   /* All 9 previously unreachable compiled languages + .hxx + .m must extract non-zero symbols. */
+   definition_t defs[64];
+   int n;
+
+   n = extract_definitions(".cs",
+                           "public class OrderService {\n  public void Dispatch() {}\n}\n", defs,
+                           64);
+   assert(n > 0 && has_def(defs, n, "OrderService", NULL));
+
+   n = extract_definitions(".css",
+                           "@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }\n",
+                           defs, 64);
+   assert(n > 0 && has_def(defs, n, "fadeIn", NULL));
+
+   n = extract_definitions(".dart", "class WidgetController {\n  void render() {}\n}\n", defs, 64);
+   assert(n > 0 && has_def(defs, n, "WidgetController", NULL));
+
+   n = extract_definitions(".ex", "defmodule Billing.Ledger do\n  def post_entry(x), do: x\nend\n",
+                           defs, 64);
+   assert(n > 0 && has_def(defs, n, "Billing.Ledger", NULL) &&
+          has_def(defs, n, "post_entry", "function"));
+
+   n = extract_definitions(".groovy", "class DeployPipeline {\n  def runStage() {}\n}\n", defs,
+                           64);
+   assert(n > 0 && has_def(defs, n, "DeployPipeline", NULL) &&
+          has_def(defs, n, "runStage", "function"));
+
+   n = extract_definitions(".lua", "function compute_score(x)\n  return x + 1\nend\n", defs, 64);
+   assert(n > 0 && has_def(defs, n, "compute_score", NULL));
+
+   n = extract_definitions(".php", "<?php\nclass InvoiceRepo {\n  function findById($id) {}\n}\n",
+                           defs, 64);
+   assert(n > 0 && has_def(defs, n, "InvoiceRepo", NULL));
+
+   n = extract_definitions(".ps1", "function Invoke-HealthCheck {\n  param($Host)\n}\n", defs, 64);
+   assert(n > 0 && has_def(defs, n, "Invoke-HealthCheck", "function"));
+
+   n = extract_definitions(".scala", "object RouterMain {\n  def handleRequest(): Unit = ()\n}\n",
+                           defs, 64);
+   assert(n > 0 && has_def(defs, n, "RouterMain", NULL) &&
+          has_def(defs, n, "handleRequest", "function"));
+
+   n = extract_definitions(".hxx", "struct FastIndex { int count; };\n", defs, 64);
+   assert(n > 0 && has_def(defs, n, "FastIndex", NULL));
+
+   n = extract_definitions(".m", "@implementation AudioBridge\n- (void)startStream {}\n@end\n",
+                           defs, 64);
+   assert(n > 0 && has_def(defs, n, "AudioBridge", NULL) &&
+          has_def(defs, n, "startStream", NULL));
+}
+
 int main(void)
 {
    test_def_end_line();
@@ -450,6 +596,8 @@ int main(void)
    test_lua_imports();
    test_lua_exports();
    test_lua_definitions();
+   test_s1_all_table_languages_extract_symbols();
+   test_s2_build_and_config_symbols();
    printf("extractors: all tests passed\n");
    return 0;
 }

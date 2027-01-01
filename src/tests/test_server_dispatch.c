@@ -655,6 +655,10 @@ int handle_audit_captures(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    return stub_handler(conn, "audit.captures");
 }
+int handle_audit_activity(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   return stub_handler(conn, "audit.activity");
+}
 int handle_audit_replay(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    return stub_handler(conn, "audit.replay");
@@ -1109,6 +1113,14 @@ int handle_kb_ingest(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 int handle_kb_docs_push(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    return stub_handler(conn, "kb.docs.push");
+}
+int handle_kb_pipeline_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   return stub_handler(conn, "kb.pipeline.status");
+}
+int handle_kb_pipeline_drain(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   return stub_handler(conn, "kb.pipeline.drain");
 }
 int handle_kb_ingest_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {

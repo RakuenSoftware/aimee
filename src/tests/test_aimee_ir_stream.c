@@ -1,6 +1,7 @@
 /* test_aimee_ir_stream.c -- Slice 4: OpenAI-chat SSE chunks -> IR deltas ->
  * Anthropic SSE, via the neutral delta model (no direct SSE->SSE translation). */
 #include <assert.h>
+#include "aimee/response-composition/collapse_holdback.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -128,6 +129,95 @@ static void test_unobserved_stream_usage(void)
    }
    anthropic_stream_state_t client = {0};
    assert(anthropic_delta_emit(delta, &client, "id", "model", NULL, NULL) < 0);
+}
+
+typedef struct
+{
+   char buf[8192];
+   size_t len;
+} collapse_cap_t;
+
+static void collapse_cap_emit(const char *bytes, size_t len, void *ctx)
+{
+   collapse_cap_t *cap = (collapse_cap_t *)ctx;
+   if (cap->len + len >= sizeof(cap->buf))
+      len = sizeof(cap->buf) - 1 - cap->len;
+   memcpy(cap->buf + cap->len, bytes, len);
+   cap->len += len;
+   cap->buf[cap->len] = '\0';
+}
+
+static void test_repetition_collapse_relay_observe_and_truncate(void)
+{
+   const char *prefix = "The bug is an unclosed descriptor in the worker loop. ";
+   const char *repeat =
+       "Wait, let me reconsider whether the worker loop really leaked the descriptor here. ";
+   char full[2048] = "";
+   snprintf(full, sizeof(full), "%s%s%s%s%s%s%s", prefix, repeat, repeat, repeat, repeat, repeat,
+            repeat);
+   size_t full_len = strlen(full);
+
+   /* 1. Observe mode forwards byte-for-byte unchanged while recording collapse + counterfactual. */
+   aimee_collapse_relay_t obs;
+   aimee_collapse_relay_init(&obs, AIMEE_COLLAPSE_MODE_OBSERVE);
+   collapse_cap_t cap_obs = {{0}, 0};
+   for (size_t off = 0; off < full_len; off += 19)
+   {
+      size_t chunk = (off + 19 <= full_len) ? 19 : (full_len - off);
+      int stop = aimee_collapse_relay_feed(&obs, AIMEE_BLK_TEXT, full + off, chunk,
+                                           collapse_cap_emit, &cap_obs);
+      assert(stop == 0);
+   }
+   aimee_collapse_relay_finish(&obs, collapse_cap_emit, &cap_obs);
+   assert(cap_obs.len == full_len);
+   assert(strcmp(cap_obs.buf, full) == 0);
+   assert(obs.collapsed == 1);
+   assert(obs.post_detect_bytes > 0);
+   aimee_collapse_relay_free(&obs);
+
+   /* 2. Truncate mode cuts looping tail, preserves coherent prefix, pins stop reason. */
+   aimee_collapse_relay_t tr;
+   aimee_collapse_relay_init(&tr, AIMEE_COLLAPSE_MODE_TRUNCATE);
+   tr.holdback_bytes = 600;
+   collapse_cap_t cap_tr = {{0}, 0};
+   int stopped = 0;
+   for (size_t off = 0; off < full_len; off += 23)
+   {
+      size_t chunk = (off + 23 <= full_len) ? 23 : (full_len - off);
+      if (aimee_collapse_relay_feed(&tr, AIMEE_BLK_TEXT, full + off, chunk, collapse_cap_emit,
+                                    &cap_tr))
+      {
+         stopped = 1;
+         break;
+      }
+   }
+   assert(stopped == 1);
+   assert(tr.stop_reason == AIMEE_STOP_MAX_TOKENS);
+   assert(strncmp(cap_tr.buf, "The bug is an unclosed descriptor in the worker loop.", 53) == 0);
+   assert(cap_tr.len < full_len / 2);
+   assert(tr.dropped_holdback_bytes > 0);
+   aimee_collapse_relay_free(&tr);
+
+   /* 3. Pinned stop-reason table for thinking blocks before/after visible text. */
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_THINKING, 0) == AIMEE_STOP_MAX_TOKENS);
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_THINKING, 1) == AIMEE_STOP_END_TURN);
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_TEXT, 1) == AIMEE_STOP_MAX_TOKENS);
+
+   /* 4. Structural markdown table repeat must NOT false-positive. */
+   const char *table_row = "| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n";
+   char table_buf[1024] = "";
+   snprintf(table_buf, sizeof(table_buf), "%s%s%s%s%s%s", table_row, table_row, table_row,
+            table_row, table_row, table_row);
+   aimee_collapse_relay_t tbl;
+   aimee_collapse_relay_init(&tbl, AIMEE_COLLAPSE_MODE_TRUNCATE);
+   collapse_cap_t cap_tbl = {{0}, 0};
+   int tbl_stop = aimee_collapse_relay_feed(&tbl, AIMEE_BLK_TEXT, table_buf, strlen(table_buf),
+                                            collapse_cap_emit, &cap_tbl);
+   aimee_collapse_relay_finish(&tbl, collapse_cap_emit, &cap_tbl);
+   assert(tbl_stop == 0);
+   assert(tbl.collapsed == 0);
+   assert(strcmp(cap_tbl.buf, table_buf) == 0);
+   aimee_collapse_relay_free(&tbl);
 }
 
 int main(void)
@@ -680,6 +770,7 @@ int main(void)
       assert(anthropic_delta_emit(&delta, &state, "m", "model", NULL, NULL) < 0);
    }
 
+   test_repetition_collapse_relay_observe_and_truncate();
    printf("ok\n");
    return 0;
 }

@@ -1,50 +1,30 @@
 /* extractors.c: source code parsing, definition extraction (functions, classes, structs) */
 #include "aimee.h"
 #include "extractors_extra.h"
-#include "headers/code_treesitter.h" /* §2 tree-sitter front-end (fallback to below) */
+#include "headers/code_treesitter.h"
+#include "code_lang_table.h" /* §2 tree-sitter front-end (fallback to below) */
 #include <ctype.h>
 
-/* --- Extension mapping --- */
+/* --- Extension mapping (derived from code_lang_table.h single source of truth) --- */
 
-static const char *js_exts[] = {".js", ".mjs", ".cjs", NULL};
-static const char *ts_exts[] = {".ts", ".tsx", NULL};
-static const char *py_exts[] = {".py", NULL};
-static const char *go_exts[] = {".go", NULL};
-static const char *cs_exts[] = {".cs", NULL};
-static const char *sh_exts[] = {".sh", ".bash", ".zsh", NULL};
-static const char *css_exts[] = {".css", NULL};
-static const char *dart_exts[] = {".dart", NULL};
-static const char *c_exts[] = {".c",   ".h",  ".cpp", ".cc",  ".cxx",
-                               ".hpp", ".hh", ".hxx", ".inc", NULL};
-static const char *lua_exts[] = {".lua", NULL};
-static const char *java_exts[] = {".java", NULL};
-static const char *rust_exts[] = {".rs", NULL};
-static const char *ruby_exts[] = {".rb", NULL};
-static const char *kotlin_exts[] = {".kt", ".kts", NULL};
-static const char *swift_exts[] = {".swift", NULL};
-static const char *php_exts[] = {".php", NULL};
-
-static int ext_matches(const char *ext, const char **list)
+static code_lang_id_t resolve_code_lang(const char *ext)
 {
-   for (int i = 0; list[i]; i++)
-   {
-      if (strcmp(ext, list[i]) == 0)
-         return 1;
-   }
-   return 0;
+   if (!ext || !*ext)
+      return CODE_LANG_NONE;
+   if (strcmp(ext, ".inc") == 0)
+      return CODE_LANG_C; /* legacy direct-caller compatibility */
+   if (strcmp(ext, ".dockerfile") == 0)
+      return CODE_LANG_DOCKERFILE;
+   const code_lang_ext_entry_t *e = code_lang_lookup_ext(ext);
+   if (e)
+      return e->lang;
+   return code_lang_lookup_filename(ext);
 }
 
 int index_has_extractor(const char *ext)
 {
-   if (!ext || !*ext)
-      return 0;
-   return ext_matches(ext, js_exts) || ext_matches(ext, ts_exts) || ext_matches(ext, py_exts) ||
-          ext_matches(ext, go_exts) || ext_matches(ext, cs_exts) || ext_matches(ext, sh_exts) ||
-          ext_matches(ext, css_exts) || ext_matches(ext, dart_exts) || ext_matches(ext, c_exts) ||
-          ext_matches(ext, lua_exts) || ext_matches(ext, java_exts) ||
-          ext_matches(ext, rust_exts) || ext_matches(ext, ruby_exts) ||
-          ext_matches(ext, kotlin_exts) || ext_matches(ext, swift_exts) ||
-          ext_matches(ext, php_exts);
+   code_lang_id_t id = resolve_code_lang(ext);
+   return id != CODE_LANG_NONE && id != CODE_LANG_MARKDOWN;
 }
 
 /* --- Utility: line iteration --- */
@@ -734,44 +714,55 @@ typedef enum
    LANG_KOTLIN,
    LANG_SWIFT,
    LANG_PHP,
+   LANG_SCALA,
+   LANG_GROOVY,
+   LANG_OBJC,
+   LANG_ELIXIR,
+   LANG_POWERSHELL,
+   LANG_CMAKE,
+   LANG_MAKE,
+   LANG_DOCKERFILE,
+   LANG_YAML,
+   LANG_TOML,
+   LANG_JSON,
    LANG_UNKNOWN
 } lang_t;
 
 static lang_t detect_lang(const char *ext)
 {
-   if (ext_matches(ext, js_exts))
-      return LANG_JS;
-   if (ext_matches(ext, ts_exts))
-      return LANG_TS;
-   if (ext_matches(ext, py_exts))
-      return LANG_PY;
-   if (ext_matches(ext, go_exts))
-      return LANG_GO;
-   if (ext_matches(ext, cs_exts))
-      return LANG_CS;
-   if (ext_matches(ext, sh_exts))
-      return LANG_SH;
-   if (ext_matches(ext, css_exts))
-      return LANG_CSS;
-   if (ext_matches(ext, dart_exts))
-      return LANG_DART;
-   if (ext_matches(ext, c_exts))
-      return LANG_C;
-   if (ext_matches(ext, lua_exts))
-      return LANG_LUA;
-   if (ext_matches(ext, java_exts))
-      return LANG_JAVA;
-   if (ext_matches(ext, rust_exts))
-      return LANG_RUST;
-   if (ext_matches(ext, ruby_exts))
-      return LANG_RUBY;
-   if (ext_matches(ext, kotlin_exts))
-      return LANG_KOTLIN;
-   if (ext_matches(ext, swift_exts))
-      return LANG_SWIFT;
-   if (ext_matches(ext, php_exts))
-      return LANG_PHP;
-   return LANG_UNKNOWN;
+   switch (resolve_code_lang(ext))
+   {
+   case CODE_LANG_JAVASCRIPT: return LANG_JS;
+   case CODE_LANG_TYPESCRIPT:
+   case CODE_LANG_TSX:        return LANG_TS;
+   case CODE_LANG_PYTHON:     return LANG_PY;
+   case CODE_LANG_GO:         return LANG_GO;
+   case CODE_LANG_CSHARP:     return LANG_CS;
+   case CODE_LANG_BASH:       return LANG_SH;
+   case CODE_LANG_CSS:        return LANG_CSS;
+   case CODE_LANG_DART:       return LANG_DART;
+   case CODE_LANG_C:
+   case CODE_LANG_CPP:        return LANG_C;
+   case CODE_LANG_LUA:        return LANG_LUA;
+   case CODE_LANG_JAVA:       return LANG_JAVA;
+   case CODE_LANG_RUST:       return LANG_RUST;
+   case CODE_LANG_RUBY:       return LANG_RUBY;
+   case CODE_LANG_KOTLIN:     return LANG_KOTLIN;
+   case CODE_LANG_SWIFT:      return LANG_SWIFT;
+   case CODE_LANG_PHP:        return LANG_PHP;
+   case CODE_LANG_SCALA:      return LANG_SCALA;
+   case CODE_LANG_GROOVY:     return LANG_GROOVY;
+   case CODE_LANG_OBJC:       return LANG_OBJC;
+   case CODE_LANG_ELIXIR:     return LANG_ELIXIR;
+   case CODE_LANG_POWERSHELL: return LANG_POWERSHELL;
+   case CODE_LANG_CMAKE:      return LANG_CMAKE;
+   case CODE_LANG_MAKE:       return LANG_MAKE;
+   case CODE_LANG_DOCKERFILE: return LANG_DOCKERFILE;
+   case CODE_LANG_YAML:       return LANG_YAML;
+   case CODE_LANG_TOML:       return LANG_TOML;
+   case CODE_LANG_JSON:       return LANG_JSON;
+   default:                   return LANG_UNKNOWN;
+   }
 }
 
 int extract_imports(const char *ext, const char *content, char **out, int max)
@@ -1018,6 +1009,428 @@ int code_def_end_line(const char *content, int start_line, const char *ext)
    return start_line;
 }
 
+
+/* --- S1 fallback definition extractors (active when tree-sitter is absent) --- */
+
+static void css_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (*p == '.' || *p == '#')
+   {
+      p++;
+      char name[128];
+      size_t k = 0;
+      while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '-') && k + 1 < sizeof(name))
+         name[k++] = *p++;
+      name[k] = '\0';
+      if (k > 0 && strchr(p, '{'))
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "selector", lineno);
+   }
+   else if (strncmp(p, "@keyframes ", 11) == 0)
+   {
+      p += 11;
+      while (*p == ' ' || *p == '\t')
+         p++;
+      char name[128];
+      size_t k = 0;
+      while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '-') && k + 1 < sizeof(name))
+         name[k++] = *p++;
+      name[k] = '\0';
+      if (k > 0)
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "type", lineno);
+   }
+   else if (strncmp(p, "--", 2) == 0)
+   {
+      char name[128];
+      size_t k = 0;
+      while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '-') && k + 1 < sizeof(name))
+         name[k++] = *p++;
+      name[k] = '\0';
+      if (k > 2 && *p == ':')
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "var", lineno);
+   }
+}
+
+static void scala_groovy_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   static const char *const mods[] = {"public ", "private ", "protected ", "override ",
+                                      "final ",  "sealed ",  "case ",      "abstract ",
+                                      "static ", NULL};
+   for (int changed = 1; changed;)
+   {
+      changed = 0;
+      for (int i = 0; mods[i]; i++)
+      {
+         size_t mlen = strlen(mods[i]);
+         if (strncmp(p, mods[i], mlen) == 0)
+         {
+            p += mlen;
+            while (*p == ' ' || *p == '\t')
+               p++;
+            changed = 1;
+         }
+      }
+   }
+   static const struct
+   {
+      const char *kw;
+      size_t len;
+      const char *kind;
+   } kws[] = {
+       {"def ", 4, "function"},
+       {"class ", 6, "class"},
+       {"object ", 7, "object"},
+       {"trait ", 6, "trait"},
+       {"interface ", 10, "interface"},
+       {"task ", 5, "task"},
+   };
+   for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
+   {
+      if (strncmp(p, kws[i].kw, kws[i].len) == 0)
+      {
+         const char *q = p + kws[i].len;
+         while (*q == ' ' || *q == '\t')
+            q++;
+         char name[128];
+         if (extract_ident(q, name, sizeof(name)))
+            ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, kws[i].kind, lineno);
+         return;
+      }
+   }
+}
+
+static void objc_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (strncmp(p, "@interface ", 11) == 0 || strncmp(p, "@implementation ", 16) == 0 ||
+       strncmp(p, "@protocol ", 10) == 0)
+   {
+      const char *q = strchr(p, ' ');
+      if (!q)
+         return;
+      while (*q == ' ' || *q == '\t')
+         q++;
+      char name[128];
+      if (extract_ident(q, name, sizeof(name)))
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "class", lineno);
+   }
+   else if ((*p == '-' || *p == '+') && (p[1] == ' ' || p[1] == '('))
+   {
+      const char *rp = strchr(p, ')');
+      if (!rp)
+         return;
+      const char *q = rp + 1;
+      while (*q == ' ' || *q == '\t')
+         q++;
+      char name[128];
+      if (extract_ident(q, name, sizeof(name)))
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "method", lineno);
+   }
+}
+
+static void elixir_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   static const struct
+   {
+      const char *kw;
+      size_t len;
+      const char *kind;
+   } kws[] = {
+       {"defmodule ", 10, "module"},
+       {"defprotocol ", 12, "protocol"},
+       {"defmacro ", 9, "macro"},
+       {"defp ", 5, "function"},
+       {"def ", 4, "function"},
+   };
+   for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
+   {
+      if (strncmp(p, kws[i].kw, kws[i].len) == 0)
+      {
+         const char *q = p + kws[i].len;
+         while (*q == ' ' || *q == '\t')
+            q++;
+         char name[128];
+         size_t k = 0;
+         while (*q && (isalnum((unsigned char)*q) || *q == '_' || *q == '.') &&
+                k + 1 < sizeof(name))
+            name[k++] = *q++;
+         name[k] = '\0';
+         if (k > 0)
+            ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, kws[i].kind, lineno);
+         return;
+      }
+   }
+}
+
+static void powershell_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (strncasecmp(p, "function ", 9) == 0 || strncasecmp(p, "filter ", 7) == 0 ||
+       strncasecmp(p, "class ", 6) == 0)
+   {
+      const char *kind = (strncasecmp(p, "class ", 6) == 0) ? "class" : "function";
+      const char *q = strchr(p, ' ');
+      if (!q)
+         return;
+      while (*q == ' ' || *q == '\t')
+         q++;
+      char name[128];
+      size_t k = 0;
+      while (*q && (isalnum((unsigned char)*q) || *q == '_' || *q == '-') && k + 1 < sizeof(name))
+         name[k++] = *q++;
+      name[k] = '\0';
+      if (k > 0)
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, kind, lineno);
+   }
+}
+
+/* --- S2: Build & configuration structural symbol extractors --- */
+
+static int is_sym_char(char c)
+{
+   return isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.';
+}
+
+static void cmake_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (*p == '#' || !*p)
+      return;
+   static const struct
+   {
+      const char *kw;
+      size_t len;
+      const char *kind;
+   } kws[] = {
+       {"add_executable", 14, "target"},
+       {"add_library", 11, "target"},
+       {"add_custom_target", 17, "target"},
+       {"function", 8, "function"},
+       {"macro", 5, "macro"},
+   };
+   for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
+   {
+      if (strncasecmp(p, kws[i].kw, kws[i].len) == 0)
+      {
+         const char *q = p + kws[i].len;
+         while (*q == ' ' || *q == '\t')
+            q++;
+         if (*q != '(')
+            continue;
+         q++;
+         while (*q == ' ' || *q == '\t' || *q == '"')
+            q++;
+         char name[128];
+         size_t k = 0;
+         while (*q && is_sym_char(*q) && k + 1 < sizeof(name))
+            name[k++] = *q++;
+         name[k] = '\0';
+         if (k > 0 && name[0] != '$')
+            ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, kws[i].kind, lineno);
+         return;
+      }
+   }
+}
+
+static void make_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   if (!line[0] || line[0] == '\t' || line[0] == ' ' || line[0] == '#' || line[0] == '.')
+      return;
+   const char *colon = strchr(line, ':');
+   if (!colon || colon == line)
+      return;
+   if (colon[1] == '=' || colon[1] == ':')
+      return; /* variable assignment := or :: */
+   /* Reject assignments like `FOO = bar:baz` before the colon. */
+   for (const char *p = line; p < colon; p++)
+      if (*p == '=' || *p == '?' || *p == '+' || *p == '$')
+         return;
+   char name[128];
+   size_t k = 0;
+   const char *p = line;
+   while (p < colon && *p != ' ' && *p != '\t' && k + 1 < sizeof(name))
+      name[k++] = *p++;
+   name[k] = '\0';
+   if (k > 0 && name[0] != '%')
+      ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "target", lineno);
+}
+
+static void dockerfile_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (*p == '#' || !*p)
+      return;
+   if (strncasecmp(p, "FROM ", 5) == 0 || strncasecmp(p, "FROM\t", 5) == 0)
+   {
+      const char *q = p + 5;
+      while (*q)
+      {
+         if ((*q == ' ' || *q == '\t') && strncasecmp(q + 1, "AS", 2) == 0 &&
+             (q[3] == ' ' || q[3] == '\t'))
+         {
+            const char *s = q + 4;
+            while (*s == ' ' || *s == '\t')
+               s++;
+            char name[128];
+            size_t k = 0;
+            while (*s && is_sym_char(*s) && k + 1 < sizeof(name))
+               name[k++] = *s++;
+            name[k] = '\0';
+            if (k > 0)
+               ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "stage", lineno);
+            return;
+         }
+         q++;
+      }
+   }
+   else if (strncasecmp(p, "ARG ", 4) == 0 || strncasecmp(p, "ARG\t", 4) == 0)
+   {
+      const char *s = p + 4;
+      while (*s == ' ' || *s == '\t')
+         s++;
+      char name[128];
+      size_t k = 0;
+      while (*s && (isalnum((unsigned char)*s) || *s == '_') && k + 1 < sizeof(name))
+         name[k++] = *s++;
+      name[k] = '\0';
+      if (k > 0)
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "arg", lineno);
+   }
+}
+
+typedef struct
+{
+   definition_t *out;
+   int count;
+   int max;
+   int in_services_or_jobs;
+} yaml_def_ctx_t;
+
+static void yaml_def_line(const char *line, int lineno, void *ud)
+{
+   yaml_def_ctx_t *ctx = (yaml_def_ctx_t *)ud;
+   size_t indent = 0;
+   while (line[indent] == ' ')
+      indent++;
+   const char *p = line + indent;
+   if (!*p || *p == '#' || *p == '-')
+      return;
+   if (indent == 0)
+   {
+      const char *colon = strchr(p, ':');
+      if (!colon || colon == p)
+         return;
+      if (colon[1] != '\0' && colon[1] != ' ' && colon[1] != '\t' && colon[1] != '\r')
+         return;
+      char name[128];
+      size_t k = 0;
+      for (const char *q = p; q < colon && k + 1 < sizeof(name); q++)
+      {
+         if (!is_sym_char(*q))
+            return;
+         name[k++] = *q;
+      }
+      name[k] = '\0';
+      if (k == 0)
+         return;
+      ctx->in_services_or_jobs = (strcmp(name, "services") == 0 || strcmp(name, "jobs") == 0);
+      ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "key", lineno);
+   }
+   else if (indent == 2 && ctx->in_services_or_jobs)
+   {
+      const char *colon = strchr(p, ':');
+      if (!colon || colon == p)
+         return;
+      if (colon[1] != '\0' && colon[1] != ' ' && colon[1] != '\t' && colon[1] != '\r')
+         return;
+      char name[128];
+      size_t k = 0;
+      for (const char *q = p; q < colon && k + 1 < sizeof(name); q++)
+      {
+         if (!is_sym_char(*q))
+            return;
+         name[k++] = *q;
+      }
+      name[k] = '\0';
+      if (k > 0)
+         ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "service", lineno);
+   }
+}
+
+static void toml_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   const char *p = line;
+   while (*p == ' ' || *p == '\t')
+      p++;
+   if (*p != '[')
+      return;
+   p++;
+   if (*p == '[')
+      p++;
+   while (*p == ' ' || *p == '\t' || *p == '"')
+      p++;
+   char name[128];
+   size_t k = 0;
+   while (*p && *p != ']' && *p != '"' && *p != '\r' && *p != '\n' && k + 1 < sizeof(name))
+   {
+      if (is_sym_char(*p))
+         name[k++] = *p;
+      p++;
+   }
+   name[k] = '\0';
+   if (k > 0)
+      ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "section", lineno);
+}
+
+static void json_def_line(const char *line, int lineno, void *ud)
+{
+   def_ctx_t *ctx = (def_ctx_t *)ud;
+   /* Top-level keys in standard 2-space formatted JSON objects. */
+   if (line[0] != ' ' || line[1] != ' ' || line[2] != '"')
+      return;
+   const char *p = line + 3;
+   const char *end = strchr(p, '"');
+   if (!end || end == p)
+      return;
+   const char *after = end + 1;
+   while (*after == ' ' || *after == '\t')
+      after++;
+   if (*after != ':')
+      return;
+   char name[128];
+   size_t k = 0;
+   for (const char *q = p; q < end && k + 1 < sizeof(name); q++)
+      name[k++] = *q;
+   name[k] = '\0';
+   if (k > 0)
+      ctx->count = add_def(ctx->out, ctx->count, ctx->max, name, "key", lineno);
+}
+
 int extract_definitions(const char *ext, const char *content, definition_t *out, int max)
 {
    /* §2: prefer the tree-sitter front-end where a grammar is compiled in; fall through
@@ -1106,11 +1519,49 @@ int extract_definitions(const char *ext, const char *content, definition_t *out,
    case LANG_PHP:
       for_each_line(content, php_def_line, &ctx);
       break;
+   case LANG_CSS:
+      for_each_line(content, css_def_line, &ctx);
+      break;
+   case LANG_SCALA:
+   case LANG_GROOVY:
+      for_each_line(content, scala_groovy_def_line, &ctx);
+      break;
+   case LANG_OBJC:
+      for_each_line(content, objc_def_line, &ctx);
+      break;
+   case LANG_ELIXIR:
+      for_each_line(content, elixir_def_line, &ctx);
+      break;
+   case LANG_POWERSHELL:
+      for_each_line(content, powershell_def_line, &ctx);
+      break;
+   case LANG_CMAKE:
+      for_each_line(content, cmake_def_line, &ctx);
+      break;
+   case LANG_MAKE:
+      for_each_line(content, make_def_line, &ctx);
+      break;
+   case LANG_DOCKERFILE:
+      for_each_line(content, dockerfile_def_line, &ctx);
+      break;
+   case LANG_YAML:
+   {
+      yaml_def_ctx_t yctx = {out, 0, max, 0};
+      for_each_line(content, yaml_def_line, &yctx);
+      count = yctx.count;
+      break;
+   }
+   case LANG_TOML:
+      for_each_line(content, toml_def_line, &ctx);
+      break;
+   case LANG_JSON:
+      for_each_line(content, json_def_line, &ctx);
+      break;
    default:
       break;
    }
 
-   if (lang != LANG_C)
+   if (lang != LANG_C && lang != LANG_YAML)
       count = ctx.count;
    /* Fill each definition's body end line from the source span. */
    for (int i = 0; i < count; i++)

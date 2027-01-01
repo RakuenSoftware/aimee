@@ -1577,7 +1577,7 @@
     },
     "server_v1": {
       "api_version": "1",
-      "endpoint_count": 418,
+      "endpoint_count": 421,
       "endpoints": {
         "DELETE /cli/session": {
           "params": [
@@ -1761,6 +1761,52 @@
             "200"
           ]
         },
+        "GET /audit/activity": {
+          "params": [
+            {
+              "in": "query",
+              "name": "actor",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "cursor",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "group_by",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "kind",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "tenant",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
         "GET /audit/captures": {
           "params": [],
           "request_body_required": false,
@@ -1876,6 +1922,14 @@
           ]
         },
         "GET /config/deploy-env": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /corpus/pipeline/status": {
           "params": [],
           "request_body_required": false,
           "request_body_required_fields": [],
@@ -3441,6 +3495,14 @@
             "403",
             "503",
             "default"
+          ]
+        },
+        "POST /corpus/pipeline/drain": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
           ]
         },
         "POST /cron/add": {

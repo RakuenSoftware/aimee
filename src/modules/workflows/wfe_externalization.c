@@ -74,6 +74,27 @@ static int is_third_party_mcp_tool(const char *tool_name)
    return 1;
 }
 
+int wfe_is_externalization_tool_with_identity(const char *tool_name,
+                                              int is_authenticated_own_server)
+{
+   if (!tool_name || !tool_name[0])
+      return 0;
+   if (tool_egress_is_external(tool_name))
+      return 1;
+   if (strncasecmp(tool_name, "mcp__", 5) == 0)
+   {
+      if (!is_authenticated_own_server)
+         return 1; /* no own-server name-prefix exemption without authenticated identity */
+   }
+   for (int i = 0; DENY_EXACT[i]; i++)
+      if (eq_ci(tool_name, DENY_EXACT[i]))
+         return 1;
+   for (int i = 0; DENY_SUBSTR[i]; i++)
+      if (has_ci(tool_name, DENY_SUBSTR[i]))
+         return 1;
+   return 0;
+}
+
 int wfe_is_externalization_tool(const char *tool_name)
 {
    if (!tool_name || !tool_name[0])
