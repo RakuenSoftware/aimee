@@ -460,11 +460,12 @@
     },
     {
       "id": "c-module:reverse-engineering",
-      "kind": "c-module",
-      "classification": "live",
-      "evidence": [
-        "src/modules/reverse-engineering/module.yaml"
-      ]
+      "surface": "src/modules",
+      "path": "src/modules/reverse-engineering",
+      "owner": "reverse-engineering",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Optional read-only static inspection module descriptor registered in canonical module inventory."
     },
     {
       "id": "c-module:roundtable",
@@ -1008,11 +1009,12 @@
     },
     {
       "id": "go-module:reverse-engineering",
-      "kind": "go-module",
-      "classification": "live",
-      "evidence": [
-        "server-go/modules/reverse-engineering/"
-      ]
+      "surface": "server-go/modules",
+      "path": "server-go/modules/reverse-engineering",
+      "owner": "reverse-engineering",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Optional read-only static inspection Go module on the module bus."
     },
     {
       "id": "go-module:roundtable",
@@ -1295,12 +1297,12 @@
     },
     {
       "id": "route:corpus",
-      "kind": "route",
-      "classification": "live",
-      "evidence": [
-        "GET /v1/corpus/pipeline/status",
-        "POST /v1/corpus/pipeline/drain"
-      ]
+      "surface": "server_v1",
+      "path": "src/server/server_http_routes.c",
+      "owner": "kb",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Surfaces GET /v1/corpus/pipeline/status and POST /v1/corpus/pipeline/drain via aimee-server and CLI (`aimee kb pipeline`)."
     },
     {
       "id": "route:cron",
