@@ -39,7 +39,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 		{"kb-synthesis", 22, []uint32{9729}},
 		{"runtime-web", 23, []uint32{9985}},
 		{"control-web", 24, []uint32{10241}},
-		{"benchmarks", 25, []uint32{10497, 10498}},
+		{"benchmarks", 25, []uint32{10497, 10498, 10499}},
 		{"sandbox", 26, []uint32{10753, 10754, 10755, 10756}},
 		{"economizer", 27, []uint32{11009, 11010, 11011, 11012, 11013, 11014, 11015, 11016, 11017}},
 		// Health, typed SQL, and the native host session transport. Store calls

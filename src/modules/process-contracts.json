@@ -950,6 +950,13 @@
           "event_kind": 10498,
           "durability": "capture",
           "durability_reason": "diagnostic benchmark summary"
+        },
+        {
+          "id": 3,
+          "name": "benchmark-ablation-preset",
+          "event_kind": 10499,
+          "durability": "capture",
+          "durability_reason": "pure deterministic ablation preset resolution without external side effects"
         }
       ]
     },

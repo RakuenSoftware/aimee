@@ -1,6 +1,7 @@
 /* Knowledge statement adapter over the shared PostgreSQL provider. */
 
 #include "db_postgres.h"
+#include "lib/hex_codec.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -1197,19 +1198,12 @@ int aimee_pg_bind_blob(aimee_pg_stmt_t *s, const char *name, const void *value, 
    }
    if (len < 0 || (len && !value) || (size_t)len > (SIZE_MAX - 3) / 2)
       return -1;
-   static const char hex[] = "0123456789abcdef";
    char *copy = malloc((size_t)len * 2 + 3);
    if (!copy)
       return -1;
    copy[0] = '\\';
    copy[1] = 'x';
-   const unsigned char *bytes = value;
-   for (int i = 0; i < len; i++)
-   {
-      copy[2 + i * 2] = hex[bytes[i] >> 4];
-      copy[3 + i * 2] = hex[bytes[i] & 15];
-   }
-   copy[2 + (size_t)len * 2] = 0;
+   aimee_hex_encode_lower((const unsigned char *)value, (size_t)len, copy + 2);
    free(s->values[idx]);
    s->values[idx] = copy;
    return 0;

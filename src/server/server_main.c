@@ -15,6 +15,7 @@
 #include "modules/git/git_forge_vault.h"
 #include "modules/git/mcp_git.h"
 #include <aimee/git/git_ops.h>
+#include <aimee/benchmarks/module_api.h>
 #include <aimee/roundtable/module_api.h>
 #include "guardrails.h"
 #include <aimee/workspace/workspace.h>
@@ -328,6 +329,23 @@ static int server_skill_poison_via_skills_module(const char *req_json, char **re
 {
    return server_bus_json_call(AIMEE_SKILLS_EVENT_POISON, AIMEE_SKILLS_STAGE_POISON, req_json,
                                16384u, resp_json_out);
+}
+
+/* Delegate benchmark ablation preset resolution to Go benchmarks stage 3 (kind 10499). */
+static int server_ablation_via_benchmarks_module(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                                 size_t resp_cap, size_t *resp_len)
+{
+   if (!req || !resp || !resp_len || !obs_bus_module_available(AIMEE_BENCHMARKS_EVENT_ABLATION))
+      return -1;
+   uint32_t got = 0;
+   uint64_t deadline = aimee_monotonic_ns() + 2000000000ULL;
+   ouro_module_call_result_t rc = obs_bus_module_call(
+       AIMEE_BENCHMARKS_EVENT_ABLATION, AIMEE_BENCHMARKS_STAGE_ABLATION, 0, deadline, req,
+       (uint32_t)req_len, resp, (uint32_t)resp_cap, &got, NULL, NULL);
+   if (rc != OURO_MODULE_CALL_OK)
+      return -1;
+   *resp_len = (size_t)got;
+   return 0;
 }
 
 /* Delegate learning eval synthesis to Go learning stage 4 (kind 6148). */
@@ -721,6 +739,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    skill_lint_register_provider(server_skill_lint_via_skills_module);
    skill_eval_register_provider(server_skill_eval_via_skills_module);
    skill_poison_register_provider(server_skill_poison_via_skills_module);
+   agent_eval_ablation_register_provider(server_ablation_via_benchmarks_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
    roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);

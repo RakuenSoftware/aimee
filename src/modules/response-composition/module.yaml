@@ -16,6 +16,7 @@
   "go_sources": [
     "server-go/modules/response-composition/response_composition.go",
     "server-go/modules/response-composition/completion.go",
+    "server-go/modules/response-composition/completion_heuristics.go",
     "server-go/modules/response-composition/completion_stage.go"
   ],
   "go_tests": [

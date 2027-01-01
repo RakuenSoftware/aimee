@@ -6,6 +6,7 @@
  * =================================================================== */
 
 #include "cli_v1_routes_internal.h"
+#include "../lib/hex_codec.h"
 #include "mirror_sync_wire.h"
 #include "json_wire.h"
 #include <stdint.h> /* uint64_t: the manifest cache key must be 64-bit on LLP64 too */
@@ -567,13 +568,7 @@ int cli_v1_mirror_sync_chunked(cJSON *req, int timeout, int json_output)
       free(bearer);
       return 1;
    }
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < sizeof(transfer_random); i++)
-   {
-      transfer[i * 2] = hex[transfer_random[i] >> 4];
-      transfer[i * 2 + 1] = hex[transfer_random[i] & 0x0f];
-   }
-   transfer[32] = '\0';
+   aimee_hex_encode_lower(transfer_random, sizeof(transfer_random), transfer);
 
    size_t sent = 0;
    int seq = 0, rc = 0;

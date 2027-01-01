@@ -2,6 +2,7 @@
  * See enrollments.h. Mirrors the kb_store/decision_log.c access pattern. */
 
 #include "enrollments.h"
+#include "lib/hex_codec.h"
 #include "kb_store_internal.h"
 #include "db_postgres.h"
 #include "kb_identity.h" /* kb_cert_serial_normalize for the (issuer,serial) key */
@@ -46,16 +47,10 @@ static void row_from_stmt(aimee_pg_stmt_t *st, kb_store_enrollment_row_t *row)
 
 static int authority_generate(char out[33])
 {
-   static const char hex[] = "0123456789abcdef";
    unsigned char raw[16];
    if (RAND_bytes(raw, sizeof(raw)) != 1)
       return -1;
-   for (size_t i = 0; i < sizeof(raw); i++)
-   {
-      out[i * 2] = hex[raw[i] >> 4];
-      out[i * 2 + 1] = hex[raw[i] & 0xf];
-   }
-   out[32] = '\0';
+   aimee_hex_encode_lower(raw, sizeof(raw), out);
    return 0;
 }
 

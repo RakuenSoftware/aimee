@@ -366,7 +366,8 @@ static int production_contract(const char *name, uint32_t *kind, uint32_t *princ
       *kind = AIMEE_BENCHMARKS_EVENT_RUN, *principal_ref = 25;
       served[0] = AIMEE_BENCHMARKS_EVENT_RUN;
       served[1] = AIMEE_BENCHMARKS_EVENT_LATENCY;
-      *serve_count = 2;
+      served[2] = AIMEE_BENCHMARKS_EVENT_ABLATION;
+      *serve_count = 3;
       return 0;
    }
    else if (strcmp(name, "sandbox") == 0)

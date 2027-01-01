@@ -8,6 +8,7 @@
 #include "aimee_home.h"
 #include "artifact_trust.h"
 #include "db1_client/wfe_store.h"
+#include "lib/hex_codec.h"
 
 struct wfe_ctx
 {
@@ -51,14 +52,8 @@ static int mint_work_item_id(char out[80])
    }
    if (!f)
       return -1;
-   static const char hx[] = "0123456789abcdef";
    char hex[33];
-   for (int i = 0; i < 16; i++)
-   {
-      hex[i * 2] = hx[rnd[i] >> 4];
-      hex[i * 2 + 1] = hx[rnd[i] & 0xf];
-   }
-   hex[32] = '\0';
+   aimee_hex_encode_lower(rnd, 16, hex);
    snprintf(out, 80, "wi_%s", hex);
    return 0;
 }

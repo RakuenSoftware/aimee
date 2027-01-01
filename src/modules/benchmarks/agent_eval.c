@@ -9,6 +9,7 @@
 #include "aimee.h"
 #include "db1_client/db1.h"
 #include "agent_eval.h"
+#include <aimee/benchmarks/module_api.h>
 #include "agent_eval_internal.h"
 #include "agent_config.h"
 #include "agent_exec.h"
@@ -109,12 +110,41 @@ int agent_eval_manifest_build(const char *suite, const eval_task_t *tasks, int t
    return 0;
 }
 
+static agent_eval_ablation_provider_fn g_ablation_provider = NULL;
+
+void agent_eval_ablation_register_provider(agent_eval_ablation_provider_fn fn)
+{
+   g_ablation_provider = fn;
+}
+
 int agent_eval_ablation_preset(const char *preset, agent_ablation_flags_t *out)
 {
    if (!out)
       return -1;
    const char *name = (preset && preset[0]) ? preset : "full";
    memset(out, 0, sizeof(*out));
+   if (g_ablation_provider)
+   {
+      uint8_t req[AIMEE_BENCHMARKS_ABLATION_REQUEST_LEN];
+      uint8_t resp[AIMEE_BENCHMARKS_ABLATION_RESPONSE_LEN];
+      size_t rlen = 0;
+      int valid = 0;
+      uint32_t mask = 0;
+      if (aimee_benchmarks_ablation_request_encode(name, req, sizeof(req)) == 0 &&
+          g_ablation_provider(req, sizeof(req), resp, sizeof(resp), &rlen) == 0 &&
+          aimee_benchmarks_ablation_response_decode(resp, rlen, &valid, &mask) == 0)
+      {
+         if (!valid)
+            return -1;
+         out->configured = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_CONFIGURED) ? 1 : 0;
+         out->rescue = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_RESCUE) ? 1 : 0;
+         out->respond_tool = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_RESPOND) ? 1 : 0;
+         out->sampling_defaults = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_SAMPLING) ? 1 : 0;
+         out->normalize = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_NORMALIZE) ? 1 : 0;
+         out->retry = (mask & AIMEE_BENCHMARKS_ABLATION_BIT_RETRY) ? 1 : 0;
+         return 0;
+      }
+   }
    out->configured = 1;
    out->rescue = 1;
    out->respond_tool = 1;

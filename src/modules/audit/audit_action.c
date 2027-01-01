@@ -12,6 +12,7 @@
 
 #include "aimee_home.h"
 #include "cJSON.h"
+#include "lib/hex_codec.h"
 #include "platform_path.h"
 #include "platform_random.h"      /* platform_random_bytes (portable CSPRNG) */
 #include "headers/aimee_sha256.h" /* aimee_sha256_raw */
@@ -319,14 +320,8 @@ int audit_args_hash(const char *tool_name, const char *args_json, char *out, siz
    if (hrc != 0)
       return -1; /* output remains empty; never emit an unkeyed digest */
 
-   static const char hx[] = "0123456789abcdef";
    memcpy(out, "v1-", 3);
-   for (int i = 0; i < 32; i++)
-   {
-      out[3 + i * 2] = hx[(mac[i] >> 4) & 0xf];
-      out[3 + i * 2 + 1] = hx[mac[i] & 0xf];
-   }
-   out[67] = '\0';
+   aimee_hex_encode_lower(mac, 32, out + 3);
    return 0;
 }
 
