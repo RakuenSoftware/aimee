@@ -10,6 +10,7 @@
 
 #include "aimee.h"
 #include "context_discover.h"
+#include "../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <sys/stat.h>
@@ -42,13 +43,7 @@ typedef struct
 
 static uint64_t fnv1a_hash(const char *data, size_t len)
 {
-   uint64_t h = 1469598103934665603ULL;
-   for (size_t i = 0; i < len; i++)
-   {
-      h ^= (unsigned char)data[i];
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy(data, len);
 }
 
 /* Read a file into a heap buffer. Returns 0 on success. Sets *out_truncated=1

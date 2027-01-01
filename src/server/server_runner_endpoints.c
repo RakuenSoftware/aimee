@@ -9,6 +9,7 @@
 #include "dashboard.h"
 #include "lsp.h"
 #include "platform_path.h"
+#include "lib/hash_fnv1a.h"
 #include <aimee/workspace/workspace.h>
 #include "modules/workspace/workspace_mirror.h"
 #include "modules/workspace/workspace_provider.h"
@@ -22,7 +23,6 @@
 #include "json_fluent.h"
 #include "dogfood.h"
 #include "commands.h"
-#include "platform_path.h"
 #include "server_http.h"  /* session_primary_set/get/clear */
 #include "agent_config.h" /* agent_load_config / agent_find */
 #include "aimee_sha256.h"
@@ -319,9 +319,7 @@ int handle_workspace_add(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
          }
          if (!reused && collision)
          {
-            unsigned long hash = 2166136261u;
-            for (const unsigned char *p = (const unsigned char *)projects[i]; *p; p++)
-               hash = (hash ^ *p) * 16777619u;
+            unsigned long hash = (unsigned long)aimee_fnv1a_32_str(projects[i]);
             snprintf(identity, sizeof(identity), "%s-%08lx", name, hash & 0xfffffffful);
          }
          name = identity;

@@ -9,6 +9,7 @@
 #include "aimee_home.h"
 #include "mono_time.h"
 #include "util.h"
+#include "lib/hex_codec.h"
 #include <aimee/git/module_api.h>
 #include <aimee/delegates/delegate_sandbox_image.h>
 #include <aimee/delegates/delegate_backend_docker.h>
@@ -45,12 +46,7 @@ static const char *field(const cJSON *object, const char *key)
 }
 static int hex_value(const char *value, size_t length)
 {
-   if (strlen(value) != length)
-      return 0;
-   for (size_t i = 0; i < length; ++i)
-      if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(value, length);
 }
 static cJSON *snapshot_call(verification_t *v, const char *op)
 {

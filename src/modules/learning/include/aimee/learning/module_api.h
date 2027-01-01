@@ -17,9 +17,15 @@
 /* Pure deterministic failure -> regression eval synthesis stage. */
 #define AIMEE_LEARNING_EVENT_EVAL_SYNTHESIS 6148u
 #define AIMEE_LEARNING_STAGE_EVAL_SYNTHESIS 4u
+/* Pure deterministic counterfactual ablation attribution stage. */
+#define AIMEE_LEARNING_EVENT_ATTRIBUTION 6149u
+#define AIMEE_LEARNING_STAGE_ATTRIBUTION 5u
 
 typedef int (*learning_eval_synthesis_provider_fn)(const char *req_json, char **resp_json_out);
 void learning_eval_synthesis_register_provider(learning_eval_synthesis_provider_fn fn);
+
+typedef int (*learning_attribution_provider_fn)(const char *req_json, char **resp_json_out);
+void learning_attribution_register_provider(learning_attribution_provider_fn fn);
 
 #define AIMEE_LEARNING_REQUEST_MAGIC  0x53424f4cu /* "LOBS" */
 #define AIMEE_LEARNING_RESPONSE_MAGIC 0x4b53414cu /* "LASK" */

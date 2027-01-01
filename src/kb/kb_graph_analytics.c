@@ -1,6 +1,7 @@
 /* kb_graph_analytics.c: see kb_graph_analytics.h. Degree-centrality hub ranking. */
 #include "kb_graph_analytics.h"
 #include "kb_graph_internal.h"
+#include "lib/hash_fnv1a.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -24,13 +25,7 @@ static int hub_cmp(const void *a, const void *b)
 
 static uint64_t hub_hash_str(const char *s)
 {
-   uint64_t h = 1469598103934665603ULL;
-   for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-   {
-      h ^= (uint64_t)*p;
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_str(s);
 }
 
 /* Open-addressed hash lookup/insert into acc[0..*n-1]. htab has power-of-2

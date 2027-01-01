@@ -1,6 +1,7 @@
 #include "module_commands.h"
 #include "json_fluent.h"
 #include "embed_result.h"
+#include "../../lib/hash_fnv1a.h"
 /* kb_curator_resolve_entities.c: deep-curator resolve_entities pass.
  *
  * Claims one proposed `entity` mention artifact, embeds its name+context via the
@@ -65,16 +66,7 @@ void kb_curator_entity_embed_text(const char *name, const char *context, char *o
 
 int64_t kb_curator_entity_point_id(const char *artifact_id)
 {
-   uint64_t h = 1469598103934665603ULL; /* FNV-1a 64-bit offset basis */
-   if (artifact_id)
-   {
-      for (const unsigned char *p = (const unsigned char *)artifact_id; *p; p++)
-      {
-         h ^= (uint64_t)*p;
-         h *= 1099511628211ULL; /* FNV-1a 64-bit prime */
-      }
-   }
-   return (int64_t)(h & 0x7FFFFFFFFFFFFFFFULL);
+   return (int64_t)(aimee_fnv1a_64_legacy_str(artifact_id) & 0x7FFFFFFFFFFFFFFFULL);
 }
 
 /* Search one scope for a near-identical existing canonical entity. Returns 1 if

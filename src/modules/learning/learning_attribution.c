@@ -3,10 +3,106 @@
  * See docs/proposals/pending/recursive-self-improvement-closing-the-loops.md */
 
 #include <aimee/learning/attribution.h>
+#include <aimee/learning/module_api.h>
+
+#include "cJSON.h"
 
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+static learning_attribution_provider_fn g_attribution_provider;
+
+void learning_attribution_register_provider(learning_attribution_provider_fn fn)
+{
+   g_attribution_provider = fn;
+}
+
+static int learning_attribution_compute_via_module(const learning_ablation_cell_t *cells, int n,
+                                                   learning_attribution_t *out, int max)
+{
+   if (!g_attribution_provider)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   cJSON *arr = req ? cJSON_AddArrayToObject(req, "cells") : NULL;
+   if (!req || !arr)
+   {
+      cJSON_Delete(req);
+      return -1;
+   }
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddNumberToObject(req, "max", max);
+   for (int i = 0; i < n; i++)
+   {
+      cJSON *item = cJSON_CreateObject();
+      if (!item)
+      {
+         cJSON_Delete(req);
+         return -1;
+      }
+      cJSON_AddStringToObject(item, "task_name", cells[i].task_name);
+      cJSON_AddStringToObject(item, "ablation", cells[i].ablation);
+      cJSON_AddNumberToObject(item, "passed", cells[i].passed);
+      cJSON_AddNumberToObject(item, "total", cells[i].total);
+      cJSON_AddItemToArray(arr, item);
+   }
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+
+   char *resp_str = NULL;
+   int rc = g_attribution_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!resp || !cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   cJSON *ver = cJSON_GetObjectItemCaseSensitive(resp, "version");
+   cJSON *arms = cJSON_GetObjectItemCaseSensitive(resp, "arms");
+   if (!cJSON_IsNumber(ver) || (int)ver->valuedouble != 1 || !cJSON_IsArray(arms))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+
+   int written = 0;
+   cJSON *entry = NULL;
+   cJSON_ArrayForEach(entry, arms)
+   {
+      if (written >= max)
+         break;
+      if (!cJSON_IsObject(entry))
+         continue;
+      memset(&out[written], 0, sizeof(out[written]));
+      cJSON *ab = cJSON_GetObjectItemCaseSensitive(entry, "ablation");
+      cJSON *tc = cJSON_GetObjectItemCaseSensitive(entry, "tasks_compared");
+      cJSON *bp = cJSON_GetObjectItemCaseSensitive(entry, "baseline_passed");
+      cJSON *ap = cJSON_GetObjectItemCaseSensitive(entry, "arm_passed");
+      cJSON *dl = cJSON_GetObjectItemCaseSensitive(entry, "delta");
+      cJSON *at = cJSON_GetObjectItemCaseSensitive(entry, "attributable");
+      if (cJSON_IsString(ab) && ab->valuestring)
+         snprintf(out[written].ablation, sizeof(out[written].ablation), "%s", ab->valuestring);
+      out[written].tasks_compared = cJSON_IsNumber(tc) ? (int)tc->valuedouble : 0;
+      out[written].baseline_passed = cJSON_IsNumber(bp) ? (int)bp->valuedouble : 0;
+      out[written].arm_passed = cJSON_IsNumber(ap) ? (int)ap->valuedouble : 0;
+      out[written].delta = cJSON_IsNumber(dl) ? dl->valuedouble : 0.0;
+      out[written].attributable = cJSON_IsTrue(at) ? 1 : 0;
+      written++;
+   }
+   cJSON_Delete(resp);
+   return written;
+}
 
 /* Tasks a single attribution pass will pair. The grid is per-task-per-arm, so
  * this bounds work, not correctness: beyond it the pairing simply stops
@@ -42,6 +138,9 @@ int learning_attribution_compute(const learning_ablation_cell_t *cells, int n,
 {
    if (!cells || n < 0 || !out || max <= 0)
       return -1;
+   int mod_arms = learning_attribution_compute_via_module(cells, n, out, max);
+   if (mod_arms >= 0)
+      return mod_arms;
 
    int arms = 0;
    for (int i = 0; i < n; i++)

@@ -3,6 +3,7 @@
 #include <aimee/workspace/client_diff.h>
 
 #include "util.h" /* safe_exec_capture, safe_exec_capture_env */
+#include "../../lib/hex_codec.h"
 
 /* Largest working-tree patch shipped for a server-side reconstruction. */
 #define WORKSPACE_CLIENT_DIFF_MAX (16u * 1024u * 1024u)
@@ -20,11 +21,8 @@ static int is_hex_oid(const char *s, size_t n)
    if (n != GIT_OID_HEX)
       return 0;
    for (size_t i = 0; i < n; i++)
-   {
-      char c = s[i];
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+      if (aimee_hex_nibble_lower(s[i]) < 0)
          return 0;
-   }
    return 1;
 }
 

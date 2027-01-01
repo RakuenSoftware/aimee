@@ -12,7 +12,8 @@
 #include "events.h"
 #include "trigger_scheduler.h"
 #include "json_fluent.h" /* jo_ok */
-#include "util.h"        /* run_cmd_set_cwd — thread-local cwd, never the process CWD */
+#include "lib/hash_fnv1a.h"
+#include "util.h" /* run_cmd_set_cwd — thread-local cwd, never the process CWD */
 
 #include <pthread.h>
 #include <stdio.h>
@@ -87,13 +88,7 @@ static void cron_skills_csv(const cron_job_t *job, char *buf, size_t bufsz)
 
 static void cron_hash_text(const char *text, char *out, size_t out_len)
 {
-   unsigned long long h = 1469598103934665603ULL;
-   const unsigned char *p = (const unsigned char *)(text ? text : "");
-   while (*p)
-   {
-      h ^= (unsigned long long)*p++;
-      h *= 1099511628211ULL;
-   }
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy_str(text ? text : "");
    snprintf(out, out_len, "%016llx", h);
 }
 

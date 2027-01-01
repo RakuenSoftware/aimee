@@ -8,27 +8,16 @@
  * full 64-bit digest. */
 #include "anchor_snapshot.h"
 #include "dstr.h"
+#include "hash_fnv1a.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ---- FNV-1a 64-bit ---- */
-
-#define FNV64_OFFSET 1469598103934665603ULL
-#define FNV64_PRIME  1099511628211ULL
-
 static uint64_t fnv1a64(const void *data, size_t len)
 {
-   const unsigned char *p = (const unsigned char *)data;
-   uint64_t h = FNV64_OFFSET;
-   for (size_t i = 0; i < len; i++)
-   {
-      h ^= (uint64_t)p[i];
-      h *= FNV64_PRIME;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy(data, len);
 }
 
 /* Strip the trailing terminator ("\n" or "\r\n") from a raw line span, and, on
@@ -214,7 +203,8 @@ int anchor_snapshot_create(const char *abs_path, const char *bytes, size_t len,
    }
    free(lines);
 
-   uint64_t file_hash = (n > 0) ? fnv1a64(digests, (size_t)n * sizeof(*digests)) : FNV64_OFFSET;
+   uint64_t file_hash =
+       (n > 0) ? fnv1a64(digests, (size_t)n * sizeof(*digests)) : AIMEE_FNV1A_64_LEGACY_OFFSET;
 
    char eol[3];
    int had_bom = 0, no_final_newline = 0;

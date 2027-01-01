@@ -224,6 +224,13 @@
           "event_kind": 6148,
           "durability": "capture",
           "durability_reason": "pure deterministic failure admissibility, signature hashing, and regression eval task JSON synthesis without external side effects"
+        },
+        {
+          "id": 5,
+          "name": "learning-attribution",
+          "event_kind": 6149,
+          "durability": "capture",
+          "durability_reason": "pure deterministic paired counterfactual ablation attribution computation without external side effects"
         }
       ]
     },

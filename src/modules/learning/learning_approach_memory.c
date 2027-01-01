@@ -3,6 +3,7 @@
  * See docs/proposals/pending/recursive-self-improvement-closing-the-loops.md */
 
 #include <aimee/learning/approach_memory.h>
+#include "../../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -109,10 +110,7 @@ void learning_approach_tokens(const char *text, char *out, size_t out_len)
  * fills 32 hex characters. */
 static uint64_t fnv1a(uint64_t basis, const char *s)
 {
-   uint64_t h = basis;
-   for (const char *p = s; p && *p; p++)
-      h = (h ^ (unsigned char)*p) * 1099511628211ULL;
-   return h;
+   return aimee_fnv1a_64_str_update(basis, s);
 }
 
 int learning_approach_signature(const char *text, char *out, size_t out_len)

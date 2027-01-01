@@ -2,6 +2,7 @@
  * No I/O, no LLM, no filesystem: catalog is injected, classifier id is passed
  * in. Only <ctype.h>/<string.h>. */
 #include "wfe_router.h"
+#include "../../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -412,11 +413,10 @@ int wfe_router_should_sample(const char *session_id, int turn_index, int one_in_
    if (one_in_n <= 1)
       return 1;
    /* FNV-1a over session_id + turn_index -> deterministic, no RNG. */
-   unsigned int h = 2166136261u;
-   for (const char *p = session_id ? session_id : ""; *p; p++)
-      h = (h ^ (unsigned char)*p) * 16777619u;
-   unsigned int t = (unsigned int)turn_index;
-   for (int i = 0; i < 4; i++)
-      h = (h ^ ((t >> (i * 8)) & 0xff)) * 16777619u;
+   uint32_t h = aimee_fnv1a_32_str(session_id ? session_id : "");
+   uint32_t t = (uint32_t)turn_index;
+   uint8_t tb[4] = {(uint8_t)(t & 0xffu), (uint8_t)((t >> 8) & 0xffu), (uint8_t)((t >> 16) & 0xffu),
+                    (uint8_t)((t >> 24) & 0xffu)};
+   h = aimee_fnv1a_32_update(h, tb, sizeof(tb));
    return (h % (unsigned int)one_in_n) == 0;
 }

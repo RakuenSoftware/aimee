@@ -2,6 +2,7 @@
  * pure gateway_mutate.h helpers + the session breaker + telemetry. */
 #include "aimee.h"
 #include "gateway_mutate_wire.h"
+#include "../../lib/hash_fnv1a.h"
 
 #include "economizer_module_client.h"
 
@@ -31,13 +32,7 @@
  * the fingerprint moves, which correctly reads as a different conversation. */
 static uint64_t gw_fnv1a(const char *s)
 {
-   uint64_t h = 1469598103934665603ull;
-   for (; s && *s; s++)
-   {
-      h ^= (unsigned char)*s;
-      h *= 1099511628211ull;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy_str(s);
 }
 
 static void gw_state_key(const char *skey, cJSON *msgs, char *out, size_t out_sz)
