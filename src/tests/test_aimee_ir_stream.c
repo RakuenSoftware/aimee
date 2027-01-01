@@ -328,6 +328,38 @@ int main(void)
       assert(n == 1 && d[0].type == AIMEE_DELTA_BLOCK_STOP && d[0].kind == AIMEE_BLK_THINKING);
       assert(openai_stream_finish(&r2, d, 8) == 1 && d[0].type == AIMEE_DELTA_TURN_STOP);
       cJSON_Delete(c4);
+
+      /* Mistral 5 streams delta.content as an array of thinking and text parts,
+       * including both in the same transition chunk before finish_reason="stop". */
+      openai_stream_state_t rm;
+      openai_stream_state_init(&rm);
+      aimee_delta_t dm[16];
+      cJSON *m1 = cJSON_Parse(
+          "{\"choices\":[{\"delta\":{\"content\":[{\"type\":\"thinking\",\"thinking\":[{\"type\":"
+          "\"text\",\"text\":\"plan \"}]}]}}]}");
+      assert(m1);
+      n = openai_chunk_to_deltas(m1, &rm, dm, 16);
+      assert(n == 3);
+      assert(dm[1].type == AIMEE_DELTA_BLOCK_START && dm[1].kind == AIMEE_BLK_THINKING);
+      assert(dm[2].type == AIMEE_DELTA_BLOCK_DELTA && dm[2].kind == AIMEE_BLK_THINKING &&
+             strcmp(dm[2].text_delta, "plan ") == 0);
+      cJSON_Delete(m1);
+
+      cJSON *m2 = cJSON_Parse(
+          "{\"choices\":[{\"delta\":{\"content\":[{\"type\":\"thinking\",\"thinking\":[{\"type\":"
+          "\"text\",\"text\":\"done\"}]},{\"type\":\"text\",\"text\":\"OK\"}]},\"finish_reason\":"
+          "\"stop\"}]}");
+      assert(m2);
+      n = openai_chunk_to_deltas(m2, &rm, dm, 16);
+      assert(n == 5); /* THINKING delta + THINKING stop + TEXT start + TEXT delta + TEXT stop */
+      assert(dm[0].type == AIMEE_DELTA_BLOCK_DELTA && dm[0].kind == AIMEE_BLK_THINKING &&
+             strcmp(dm[0].text_delta, "done") == 0);
+      assert(dm[1].type == AIMEE_DELTA_BLOCK_STOP && dm[1].kind == AIMEE_BLK_THINKING);
+      assert(dm[2].type == AIMEE_DELTA_BLOCK_START && dm[2].kind == AIMEE_BLK_TEXT);
+      assert(dm[3].type == AIMEE_DELTA_BLOCK_DELTA && dm[3].kind == AIMEE_BLK_TEXT &&
+             strcmp(dm[3].text_delta, "OK") == 0);
+      assert(dm[4].type == AIMEE_DELTA_BLOCK_STOP && dm[4].kind == AIMEE_BLK_TEXT);
+      cJSON_Delete(m2);
    }
 
    /* Tool calls without an explicit `index` (e.g. Radiance streaming chunks)

@@ -190,20 +190,82 @@ static int agent_is_mistral_vibe_model(const agent_t *agent)
    return agent && strcmp(agent->provider, "mistral") == 0 &&
           str_contains_ci(agent->model, "mistral-vibe-cli");
 }
-static int agent_is_mistral_5_model(const agent_t *agent)
+static int is_mistral_openai_target(const agent_t *agent)
 {
-   if (!agent || !agent->model[0] || !str_contains_ci(agent->model, "mistral-5"))
+   if (!agent)
       return 0;
    return strcmp(agent->provider, "mistral") == 0 ||
           strcmp(agent->catalog_provider, "mistral") == 0 ||
           (agent->endpoint[0] && strstr(agent->endpoint, "api.mistral.ai") != NULL);
 }
+static int agent_is_mistral_5_model(const agent_t *agent)
+{
+   return is_mistral_openai_target(agent) && agent->model[0] &&
+          str_contains_ci(agent->model, "mistral-5");
+}
+/* Mistral rejects assistant messages with neither non-empty content nor tool_calls
+ * ("Assistant message must have either content or tool_calls, but not none.").
+ * Remove empty assistant messages on the canonical IR before rendering. */
+static void agent_drop_empty_mistral_assistant_messages(aimee_request_t *ir)
+{
+   if (!ir || !ir->messages || ir->n_messages <= 0)
+      return;
+   int dst = 0;
+   int dropped = 0;
+   for (int i = 0; i < ir->n_messages; i++)
+   {
+      aimee_message_t *m = &ir->messages[i];
+      if (m->role && strcmp(m->role, "assistant") == 0)
+      {
+         int keep = 0;
+         for (int j = 0; j < m->n_blocks; j++)
+         {
+            const aimee_block_t *b = &m->blocks[j];
+            if (b->type == AIMEE_BLK_TOOL_USE || b->type == AIMEE_BLK_IMAGE ||
+                b->type == AIMEE_BLK_DOCUMENT ||
+                (b->type == AIMEE_BLK_TEXT && b->text && b->text[0]))
+            {
+               keep = 1;
+               break;
+            }
+         }
+         if (!keep)
+         {
+            aimee_message_free(m);
+            dropped = 1;
+            continue;
+         }
+      }
+      if (dst != i)
+         ir->messages[dst] = *m;
+      dst++;
+   }
+   if (dropped)
+   {
+      ir->n_messages = dst;
+      ir->mutated = 1;
+   }
+}
+
 /* Mistral 5 models (mistral-5-flash, mistral-5-nano, etc.) accept only
- * reasoning_effort in {low, high, max} and reject none/medium/xhigh with 400. */
+ * reasoning_effort in {low, high, max} and reject top_p != 1.0 / top_k with 400. */
 static void agent_normalize_mistral_5_effort(const agent_t *agent, aimee_request_t *ir)
 {
-   if (!ir || !agent_is_mistral_5_model(agent))
+   if (!ir || !is_mistral_openai_target(agent))
       return;
+   agent_drop_empty_mistral_assistant_messages(ir);
+   if (!agent_is_mistral_5_model(agent))
+      return;
+   if (ir->has_top_p)
+   {
+      ir->has_top_p = 0;
+      ir->mutated = 1;
+   }
+   if (ir->has_top_k)
+   {
+      ir->has_top_k = 0;
+      ir->mutated = 1;
+   }
    aimee_reasoning_effort_t mapped = ir->reasoning_effort;
    switch (ir->reasoning_effort)
    {
@@ -452,6 +514,34 @@ static void strip_gemini_unsupported_openai_fields(cJSON *body)
       cJSON_DeleteItemFromObjectCaseSensitive(body, kUnsupported[i]);
 }
 
+/* Mistral's OpenAI-compatible API rejects extra fields (store, user, top_k,
+ * max_completion_tokens). Mistral 5 models additionally reject top_p,
+ * presence_penalty, and frequency_penalty because sampling is controlled by
+ * reasoning_effort. */
+static void sanitize_mistral_openai_body(const agent_t *agent, cJSON *body)
+{
+   if (!cJSON_IsObject(body))
+      return;
+   static const char *const kMistralUnsupported[] = {
+       "top_k",
+       "store",
+       "user",
+       "max_completion_tokens",
+   };
+   for (size_t i = 0; i < sizeof(kMistralUnsupported) / sizeof(kMistralUnsupported[0]); i++)
+      cJSON_DeleteItemFromObjectCaseSensitive(body, kMistralUnsupported[i]);
+   if (agent_is_mistral_5_model(agent))
+   {
+      static const char *const kMistral5Controlled[] = {
+          "top_p",
+          "presence_penalty",
+          "frequency_penalty",
+      };
+      for (size_t i = 0; i < sizeof(kMistral5Controlled) / sizeof(kMistral5Controlled[0]); i++)
+         cJSON_DeleteItemFromObjectCaseSensitive(body, kMistral5Controlled[i]);
+   }
+}
+
 cJSON *agent_render_request_ir(const agent_t *agent, const aimee_request_t *source,
                                const aimee_request_t *prepared, aimee_wire_t wire, int host_profile,
                                int plain)
@@ -485,6 +575,8 @@ cJSON *agent_render_request_ir(const agent_t *agent, const aimee_request_t *sour
    }
    if (wire == AIMEE_WIRE_OPENAI_CHAT && is_gemini_openai_target(agent))
       strip_gemini_unsupported_openai_fields(body);
+   if (wire == AIMEE_WIRE_OPENAI_CHAT && is_mistral_openai_target(agent))
+      sanitize_mistral_openai_body(agent, body);
    return body;
 }
 
@@ -595,12 +687,16 @@ char *agent_render_gateway_request_ir(const agent_t *agent, aimee_request_t *req
       body = cJSON_PrintUnformatted(native);
       cJSON_Delete(native);
    }
-   if (body && wire == AIMEE_WIRE_OPENAI_CHAT && is_gemini_openai_target(agent))
+   if (body && wire == AIMEE_WIRE_OPENAI_CHAT &&
+       (is_gemini_openai_target(agent) || is_mistral_openai_target(agent)))
    {
       cJSON *native = cJSON_Parse(body);
       if (native)
       {
-         strip_gemini_unsupported_openai_fields(native);
+         if (is_gemini_openai_target(agent))
+            strip_gemini_unsupported_openai_fields(native);
+         if (is_mistral_openai_target(agent))
+            sanitize_mistral_openai_body(agent, native);
          char *cleaned = cJSON_PrintUnformatted(native);
          cJSON_Delete(native);
          if (cleaned)

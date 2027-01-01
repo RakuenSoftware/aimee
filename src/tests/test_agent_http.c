@@ -916,6 +916,31 @@ static void test_mistral_5_temperature_and_reasoning_effort(void)
       free(body);
       aimee_request_free(&ir);
    }
+
+   /* Mistral gateway sanitization drops top_p/top_k/store/user and empty assistant turns. */
+   {
+      const char *raw_in =
+          "{\"model\":\"mistral-5-flash\",\"temperature\":0.7,\"top_p\":0.9,\"top_k\":40,"
+          "\"messages\":[{\"role\":\"user\",\"content\":\"first\"},"
+          "{\"role\":\"assistant\",\"content\":\"\"},"
+          "{\"role\":\"user\",\"content\":\"second\"}]}";
+      aimee_request_t ir = {0};
+      char err[128] = "";
+      assert(aimee_frontend_parse_wire(raw_in, strlen(raw_in), AIMEE_WIRE_OPENAI_CHAT, &ir, err,
+                                       sizeof(err)) == 0);
+      char *body = agent_render_gateway_request_ir(&agent, &ir, AIMEE_WIRE_OPENAI_CHAT);
+      assert(body != NULL);
+      cJSON *parsed = cJSON_Parse(body);
+      assert(parsed != NULL);
+      assert(cJSON_GetObjectItem(parsed, "temperature")->valuedouble == 1.0);
+      assert(cJSON_GetObjectItem(parsed, "top_p") == NULL);
+      assert(cJSON_GetObjectItem(parsed, "top_k") == NULL);
+      cJSON *msgs = cJSON_GetObjectItem(parsed, "messages");
+      assert(cJSON_IsArray(msgs) && cJSON_GetArraySize(msgs) == 2);
+      cJSON_Delete(parsed);
+      free(body);
+      aimee_request_free(&ir);
+   }
    printf("mistral_5_temperature_and_reasoning_effort OK\n");
 }
 

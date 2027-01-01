@@ -62,6 +62,131 @@ int openai_stream_finish(openai_stream_state_t *st, aimee_delta_t *out, int max)
    return 1;
 }
 
+static aimee_delta_t *alloc_slot(aimee_delta_t *out, int max, int *n, int *overflow)
+{
+   if (*n < max)
+   {
+      memset(&out[*n], 0, sizeof out[*n]);
+      return &out[(*n)++];
+   }
+   *overflow = 1;
+   return NULL;
+}
+
+static void emit_reasoning_delta(const char *text, openai_stream_state_t *st, aimee_delta_t *out,
+                                 int max, int *n, int *overflow)
+{
+   if (!text || !text[0])
+      return;
+   if (st->reasoning_block < 0)
+   {
+      aimee_delta_t *d = alloc_slot(out, max, n, overflow);
+      if (d)
+      {
+         d->type = AIMEE_DELTA_BLOCK_START;
+         d->kind = AIMEE_BLK_THINKING;
+         d->block_id = st->next_block;
+         st->reasoning_block = st->next_block++;
+      }
+   }
+   aimee_delta_t *d = alloc_slot(out, max, n, overflow);
+   if (d)
+   {
+      d->type = AIMEE_DELTA_BLOCK_DELTA;
+      d->kind = AIMEE_BLK_THINKING;
+      d->block_id = st->reasoning_block;
+      d->text_delta = text;
+   }
+}
+
+static void close_reasoning_block(openai_stream_state_t *st, aimee_delta_t *out, int max, int *n,
+                                  int *overflow)
+{
+   if (st->reasoning_block < 0)
+      return;
+   aimee_delta_t *d = alloc_slot(out, max, n, overflow);
+   if (d)
+   {
+      d->type = AIMEE_DELTA_BLOCK_STOP;
+      d->kind = AIMEE_BLK_THINKING;
+      d->block_id = st->reasoning_block;
+      st->reasoning_block = -1;
+   }
+}
+
+static void emit_text_delta(const char *text, openai_stream_state_t *st, aimee_delta_t *out,
+                            int max, int *n, int *overflow)
+{
+   if (!text || !text[0])
+      return;
+   close_reasoning_block(st, out, max, n, overflow);
+   if (st->text_block < 0)
+   {
+      aimee_delta_t *d = alloc_slot(out, max, n, overflow);
+      if (d)
+      {
+         d->type = AIMEE_DELTA_BLOCK_START;
+         d->kind = AIMEE_BLK_TEXT;
+         d->block_id = st->next_block;
+         st->text_block = st->next_block++;
+      }
+   }
+   aimee_delta_t *d = alloc_slot(out, max, n, overflow);
+   if (d)
+   {
+      d->type = AIMEE_DELTA_BLOCK_DELTA;
+      d->kind = AIMEE_BLK_TEXT;
+      d->block_id = st->text_block;
+      d->text_delta = text;
+   }
+}
+
+/* Mistral streams delta.content as a JSON array of typed parts such as
+ * [{"type":"thinking","thinking":[{"type":"text","text":"..."}]},{"type":"text","text":"..."}]. */
+static void emit_content_parts(const cJSON *node, int force_reasoning, int depth,
+                               openai_stream_state_t *st, aimee_delta_t *out, int max, int *n,
+                               int *overflow)
+{
+   if (!node || depth > 8)
+      return;
+   if (cJSON_IsString(node))
+   {
+      if (force_reasoning)
+         emit_reasoning_delta(node->valuestring, st, out, max, n, overflow);
+      else
+         emit_text_delta(node->valuestring, st, out, max, n, overflow);
+      return;
+   }
+   if (cJSON_IsArray(node))
+   {
+      const cJSON *el = NULL;
+      cJSON_ArrayForEach(el, node)
+          emit_content_parts(el, force_reasoning, depth + 1, st, out, max, n, overflow);
+      return;
+   }
+   if (!cJSON_IsObject(node))
+      return;
+   const char *type = ostr(node, "type");
+   if (type && (strcmp(type, "thinking") == 0 || strcmp(type, "reasoning") == 0))
+   {
+      const cJSON *inner = cJSON_GetObjectItemCaseSensitive((cJSON *)node, "thinking");
+      if (!inner)
+         inner = cJSON_GetObjectItemCaseSensitive((cJSON *)node, "reasoning");
+      if (!inner)
+         inner = cJSON_GetObjectItemCaseSensitive((cJSON *)node, "text");
+      emit_content_parts(inner, 1, depth + 1, st, out, max, n, overflow);
+      return;
+   }
+   if (!type || strcmp(type, "text") == 0 || strcmp(type, "output_text") == 0)
+   {
+      const char *text = ostr(node, "text");
+      if (force_reasoning)
+         emit_reasoning_delta(text, st, out, max, n, overflow);
+      else
+         emit_text_delta(text, st, out, max, n, overflow);
+   }
+}
+
 int openai_chunk_to_deltas(const cJSON *chunk, openai_stream_state_t *st, aimee_delta_t *out,
                            int max)
 {
@@ -94,9 +219,7 @@ int openai_chunk_to_deltas(const cJSON *chunk, openai_stream_state_t *st, aimee_
    if (st->pending_stop && delta && cJSON_GetArraySize(delta) != 0)
       return -1;
 
-#define SLOT()                                                                                     \
-   (n < max ? (memset(&out[n], 0, sizeof out[n]), &out[n++])                                       \
-            : (overflow = 1, (aimee_delta_t *)NULL))
+#define SLOT() alloc_slot(out, max, &n, &overflow)
 
    if (!st->started)
    {
@@ -122,68 +245,20 @@ int openai_chunk_to_deltas(const cJSON *chunk, openai_stream_state_t *st, aimee_
    if (!reasoning && delta)
       reasoning = ostr(delta, "reasoning");
    if (reasoning && reasoning[0])
-   {
-      if (st->reasoning_block < 0)
-      {
-         aimee_delta_t *d = SLOT();
-         if (d)
-         {
-            d->type = AIMEE_DELTA_BLOCK_START;
-            d->kind = AIMEE_BLK_THINKING;
-            d->block_id = st->next_block;
-            st->reasoning_block = st->next_block++;
-         }
-      }
-      aimee_delta_t *d = SLOT();
-      if (d)
-      {
-         d->type = AIMEE_DELTA_BLOCK_DELTA;
-         d->kind = AIMEE_BLK_THINKING;
-         d->block_id = st->reasoning_block;
-         d->text_delta = reasoning;
-      }
-   }
+      emit_reasoning_delta(reasoning, st, out, max, &n, &overflow);
 
-   const char *content = delta ? ostr(delta, "content") : NULL;
+   const cJSON *content_node =
+       delta ? cJSON_GetObjectItemCaseSensitive((cJSON *)delta, "content") : NULL;
    const cJSON *tcs = delta ? cJSON_GetObjectItemCaseSensitive((cJSON *)delta, "tool_calls") : NULL;
 
-   /* Reasoning is over once content or a tool call starts: close the block there
-    * rather than deferring to `finish`, so a consumer can tell "still thinking" from
-    * "answering". A later reasoning delta just opens a fresh THINKING block. */
-   if (st->reasoning_block >= 0 && ((content && content[0]) || (tcs && cJSON_IsArray(tcs))))
-   {
-      aimee_delta_t *d = SLOT();
-      if (d)
-      {
-         d->type = AIMEE_DELTA_BLOCK_STOP;
-         d->kind = AIMEE_BLK_THINKING;
-         d->block_id = st->reasoning_block;
-         st->reasoning_block = -1;
-      }
-   }
+   if (cJSON_IsString(content_node))
+      emit_text_delta(content_node->valuestring, st, out, max, &n, &overflow);
+   else if (cJSON_IsArray(content_node))
+      emit_content_parts(content_node, 0, 0, st, out, max, &n, &overflow);
 
-   if (content && content[0])
-   {
-      if (st->text_block < 0)
-      {
-         aimee_delta_t *d = SLOT();
-         if (d)
-         {
-            d->type = AIMEE_DELTA_BLOCK_START;
-            d->kind = AIMEE_BLK_TEXT;
-            d->block_id = st->next_block;
-            st->text_block = st->next_block++;
-         }
-      }
-      aimee_delta_t *d = SLOT();
-      if (d)
-      {
-         d->type = AIMEE_DELTA_BLOCK_DELTA;
-         d->kind = AIMEE_BLK_TEXT;
-         d->block_id = st->text_block;
-         d->text_delta = content;
-      }
-   }
+   /* Reasoning is over once a tool call starts as well. */
+   if (st->reasoning_block >= 0 && tcs && cJSON_IsArray(tcs))
+      close_reasoning_block(st, out, max, &n, &overflow);
 
    if (tcs && cJSON_IsArray(tcs))
    {
