@@ -66,7 +66,10 @@ unconfigured; that absence is normal and not a core readiness failure.
 
 - `runtime_toggle.supported`: `false`; protocol adapters are core while individual external endpoints and transports remain configurable.
 
-`mcp_clients`, transport commands/URLs, timeouts, tool profiles, OAuth references, and ACP integration
+`mcp_clients`, transport commands/URLs, timeouts (`AIMEE_MCP_PLUGIN_TIMEOUT_MS` for Go MCP
+plugin calls, clamped to 1s-600s), tool profiles, schema projection (`AIMEE_MCP_SCHEMA_DIALECT=raw`
+opts out of default portable `tools/list` projection in `mcp_project_portable_schemas()`), OAuth
+references, and ACP integration
 settings tune concrete adapters. Config and web surfaces must appear only when their consumer exists and
 must distinguish disabling one external client from removing MCP/ACP support. Protocol changes require
 version/capability negotiation rather than an undocumented boolean fork.
@@ -101,7 +104,7 @@ the same core journeys rather than protocol-specific execution loops.
 
 ## Tests and failure behavior
 
-`test_mcp_client.c`, registry/SSE/integration tests, `test_mcp_native_surface.c`,
+`test_mcp_client.c`, `server-go/modules/mcp/client_control_test.go`, registry/SSE/integration tests, `test_mcp_native_surface.c`,
 `test_cli_mcp_serve.c`, `test_acp_server.c`, `test_cli_acp_projection.c`, gateway-tool tests, and native-dispatch tests
 cover framing and bridges. Malformed JSON, handshake mismatch, unavailable transport, unsafe package, or
 unknown tool fails with a protocol error and must not dispatch a partial or unauthorized action.
@@ -114,7 +117,11 @@ MCP/ACP include roots and spellings to prove the boundary check fails closed.
 ## Operational diagnostics
 
 Use per-adapter readiness, negotiated version/capabilities, registry/client state, `transport` lifecycle,
-tool catalog counts, JSON-RPC method/correlation IDs, and bounded protocol errors. Diagnostics should
+tool catalog counts, JSON-RPC method/correlation IDs, `notifications/progress` and
+`notifications/cancelled` handling, bounded child stderr excerpts, structured error recovery
+payloads (`structuredContent.error` on `isError: true`), and bounded protocol errors. Use
+`scripts/mcp_doctor.py` for live stdio handshake/catalog/probe diagnostics and
+`scripts/verify_advertised_mcp_schemas.py` to verify advertised tool schemas across strict JSON Schema clients. Diagnostics should
 distinguish parse, handshake, transport, profile, authorization, tool, and downstream execution failures
 without exposing OAuth tokens, command environments, tool secrets, or private message bodies.
 

@@ -177,6 +177,7 @@ static void test_tool_instruction_surface(void)
    assert(strstr(prompt, "root cause, not merely the named") &&
           strstr(prompt, "aimee index ast-grep"));
    assert(strstr(prompt, "preserving the existing success-path contract"));
+   assert(strstr(prompt, "aimee re inspect"));
    free(prompt);
 
    /* Non-shell tool stays unarmed and gets no tool policy. */

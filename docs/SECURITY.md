@@ -7,7 +7,13 @@ in a prompt asking a model to behave.
 ## Release-qualified claims
 
 The claim IDs below are defined with exact artifacts, defaults, enforcement owners, negative tests,
-and limitations in [`security-claims.json`](security-claims.json). CI rejects an unqualified claim.
+and limitations in [`security-claims.json`](security-claims.json). CI rejects an unqualified claim;
+`scripts/check-security-claims.py` also enforces optional proof `authority` tiers and digest-bound
+`owner_files`/`owner_sha256` freshness checks so owner code changes require re-verifying claim evidence.
+`scripts/check_epistemic_defaults.py` guards analysis code against silently defaulting unknown states
+to complete/absent, and the optional `reverse-engineering` module runs read-only under
+`installModuleNetworkGuard()` with zip-bomb/byte-cap admission limits, static-only pickle opcode
+inspection (never unpickling), and `tier3_untrusted` evidence provenance.
 
 - **SC-001:** the shipped thin client has no DB1 or KB_STORE linkage.
 - **SC-002:** the server has no KB_STORE query authority and the KB has no DB1 query authority.
