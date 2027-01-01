@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -214,7 +215,7 @@ func (h *sessionHandler) acquire(ctx context.Context) ([]byte, ring.ModuleStatus
 	w := &writer{}
 	w.header(statusOK, "", "")
 	w.u64(id)
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 func (h *sessionHandler) release(id uint64, s *postgresSession) error {
 	h.mu.Lock()
@@ -325,7 +326,7 @@ func (h *sessionHandler) handle(inv ring.ModuleInvocation, body []byte) ([]byte,
 		w.u64(h.refused.Load())
 		w.u64(h.expired.Load())
 		w.u64(h.discarded.Load())
-		return w.buf, ring.ModuleStatusOK
+		return w.Buf, ring.ModuleStatusOK
 	}
 
 	h.mu.Lock()
@@ -360,7 +361,7 @@ func (h *sessionHandler) handle(inv ring.ModuleInvocation, body []byte) ([]byte,
 		w.header(statusOK, "", "")
 	case sessionState:
 		w.header(statusOK, "", "")
-		w.buf = append(w.buf, s.conn.Conn().PgConn().TxStatus())
+		w.U8(s.conn.Conn().PgConn().TxStatus())
 	case sessionExec:
 		execArgs := append([]any{pgx.QueryExecModeSimpleProtocol}, args...)
 		tag, err := s.conn.Exec(ctx, sql, execArgs...)
@@ -368,7 +369,7 @@ func (h *sessionHandler) handle(inv ring.ModuleInvocation, body []byte) ([]byte,
 			return failure(err, "session exec"), ring.ModuleStatusOK
 		}
 		w.header(statusOK, "", "")
-		w.buf = append(w.buf, s.conn.Conn().PgConn().TxStatus())
+		w.U8(s.conn.Conn().PgConn().TxStatus())
 		w.u64(uint64(tag.RowsAffected()))
 	case sessionWait:
 		waitContext, stop := busclient.InvocationContext(ctx, time.Duration(waitMS)*time.Millisecond, 25*time.Millisecond, inv.Cancelled)
@@ -407,11 +408,11 @@ func (h *sessionHandler) handle(inv ring.ModuleInvocation, body []byte) ([]byte,
 			s.closeRows(false)
 		}
 		w.header(statusOK, "", "")
-		w.buf = append(w.buf, s.conn.Conn().PgConn().TxStatus())
-		w.buf = append(w.buf, result...)
+		w.U8(s.conn.Conn().PgConn().TxStatus())
+		w.Bytes(result)
 
 	}
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // Pages preserve exact PostgreSQL text and the original query snapshot. The
@@ -423,7 +424,7 @@ func (s *postgresSession) resultPage() ([]byte, bool, error) {
 	if len(fields) > maxArgs {
 		return nil, false, errResultTooLarge
 	}
-	metadata := &writer{}
+	metadata := &writer{Writer: wire.NewWriter(len(fields) * 24)}
 	for _, field := range fields {
 		if len(field.Name) > 1024 {
 			return nil, false, errResultTooLarge
@@ -431,7 +432,7 @@ func (s *postgresSession) resultPage() ([]byte, bool, error) {
 		metadata.str(field.Name)
 		metadata.u32(field.DataTypeOID)
 	}
-	budget := int(ring.ModuleMessageMaxBody) - len(metadata.buf) - 64
+	budget := int(ring.ModuleMessageMaxBody) - len(metadata.Buf) - 64
 	cells := &writer{}
 	count, more := 0, false
 	for count < maxRowsPerReply {
@@ -452,7 +453,7 @@ func (s *postgresSession) resultPage() ([]byte, bool, error) {
 		if rowSize > budget {
 			return nil, false, errResultTooLarge
 		}
-		if len(cells.buf)+rowSize > budget {
+		if len(cells.Buf)+rowSize > budget {
 			// RawValues belongs to pgx. Retain exactly one row across requests.
 			s.pendingRow = make([][]byte, len(values))
 			for i, v := range values {
@@ -470,7 +471,7 @@ func (s *postgresSession) resultPage() ([]byte, bool, error) {
 				continue
 			}
 			cells.u32(uint32(len(value)))
-			cells.buf = append(cells.buf, value...)
+			cells.Bytes(value)
 		}
 		count++
 	}
@@ -480,16 +481,16 @@ func (s *postgresSession) resultPage() ([]byte, bool, error) {
 	if count == maxRowsPerReply {
 		more = true
 	}
-	w := &writer{}
+	w := &writer{Writer: wire.NewWriter(1 + 8 + 4 + 4 + len(metadata.Buf) + len(cells.Buf))}
 	if more {
-		w.buf = append(w.buf, 1)
+		w.U8(1)
 	} else {
-		w.buf = append(w.buf, 0)
+		w.U8(0)
 	}
 	w.u64(uint64(s.rows.CommandTag().RowsAffected()))
 	w.u32(uint32(len(fields)))
 	w.u32(uint32(count))
-	w.buf = append(w.buf, metadata.buf...)
-	w.buf = append(w.buf, cells.buf...)
-	return w.buf, more, nil
+	w.Bytes(metadata.Buf)
+	w.Bytes(cells.Buf)
+	return w.Buf, more, nil
 }

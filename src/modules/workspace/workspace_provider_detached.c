@@ -8,6 +8,7 @@
  * are the seam the /v1 reverse channel plugs into; nothing here touches the
  * filesystem, so it is transport-agnostic and unit-tested with a mock. */
 #include "workspace_provider_detached.h"
+#include <aimee/core/codec/base64.h>
 #include "cJSON.h"
 
 #include <stdlib.h>
@@ -20,49 +21,26 @@
 extern const char *run_cmd_get_cwd(void);
 extern void run_cmd_set_cwd(const char *cwd);
 
-/* --- RFC 4648 base64 (self-contained so the unit test links only this TU +
- * cJSON; the delegate backends keep their own copies). --- */
-
-static const char B64_ALPHA[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/* --- RFC 4648 base64 via core codec --- */
 
 /* Encode in_len bytes; returns a malloc'd NUL-terminated string (caller frees)
  * or NULL on OOM. */
 static char *b64_encode(const char *in, size_t in_len)
 {
-   size_t out_cap = ((in_len + 2) / 3) * 4 + 1;
+   size_t out_cap = aimee_codec_base64_capacity(in_len, AIMEE_BASE64_STANDARD);
+   if (!out_cap)
+      return NULL;
    char *out = malloc(out_cap);
    if (!out)
       return NULL;
-   size_t o = 0;
-   for (size_t i = 0; i < in_len; i += 3)
+   size_t written = 0;
+   if (!aimee_codec_base64_encode((const unsigned char *)in, in_len, out, out_cap,
+                                  AIMEE_BASE64_STANDARD, &written))
    {
-      unsigned v = (unsigned char)in[i] << 16;
-      if (i + 1 < in_len)
-         v |= (unsigned char)in[i + 1] << 8;
-      if (i + 2 < in_len)
-         v |= (unsigned char)in[i + 2];
-      out[o++] = B64_ALPHA[(v >> 18) & 0x3f];
-      out[o++] = B64_ALPHA[(v >> 12) & 0x3f];
-      out[o++] = (i + 1 < in_len) ? B64_ALPHA[(v >> 6) & 0x3f] : '=';
-      out[o++] = (i + 2 < in_len) ? B64_ALPHA[v & 0x3f] : '=';
+      free(out);
+      return NULL;
    }
-   out[o] = '\0';
    return out;
-}
-
-static int b64_val(char c)
-{
-   if (c >= 'A' && c <= 'Z')
-      return c - 'A';
-   if (c >= 'a' && c <= 'z')
-      return c - 'a' + 26;
-   if (c >= '0' && c <= '9')
-      return c - '0' + 52;
-   if (c == '+')
-      return 62;
-   if (c == '/')
-      return 63;
-   return -1;
 }
 
 /* Decode a NUL-terminated base64 string into a malloc'd buffer with a trailing
@@ -73,40 +51,21 @@ static int b64_decode(const char *in, char **out, size_t *out_len)
    if (!in || !out)
       return -1;
    size_t in_len = strlen(in);
-   if (in_len % 4 != 0)
-      return -1;
-   size_t pad = 0;
-   if (in_len >= 1 && in[in_len - 1] == '=')
-      pad++;
-   if (in_len >= 2 && in[in_len - 2] == '=')
-      pad++;
-   size_t dec_len = in_len / 4 * 3 - pad;
-   char *buf = malloc(dec_len + 1);
+   size_t dec_cap = (in_len / 4u) * 3u;
+   char *buf = malloc(dec_cap + 1u);
    if (!buf)
       return -1;
-   size_t o = 0;
-   for (size_t i = 0; i < in_len; i += 4)
+   size_t written = 0;
+   if (!aimee_codec_base64_decode(in, in_len, (unsigned char *)buf, dec_cap,
+                                  AIMEE_BASE64_STANDARD_CANONICAL, &written))
    {
-      int a = b64_val(in[i]), b = b64_val(in[i + 1]);
-      int c = (in[i + 2] == '=') ? 0 : b64_val(in[i + 2]);
-      int d = (in[i + 3] == '=') ? 0 : b64_val(in[i + 3]);
-      if (a < 0 || b < 0 || c < 0 || d < 0)
-      {
-         free(buf);
-         return -1;
-      }
-      unsigned v = (unsigned)a << 18 | (unsigned)b << 12 | (unsigned)c << 6 | (unsigned)d;
-      if (o < dec_len)
-         buf[o++] = (char)((v >> 16) & 0xff);
-      if (o < dec_len)
-         buf[o++] = (char)((v >> 8) & 0xff);
-      if (o < dec_len)
-         buf[o++] = (char)(v & 0xff);
+      free(buf);
+      return -1;
    }
-   buf[dec_len] = '\0';
+   buf[written] = '\0';
    *out = buf;
    if (out_len)
-      *out_len = dec_len;
+      *out_len = written;
    return 0;
 }
 

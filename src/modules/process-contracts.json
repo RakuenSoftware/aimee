@@ -691,6 +691,13 @@
           "event_kind": 7684,
           "durability": "capture",
           "durability_reason": "pure deterministic compliance eval fixture scoring without external side effects"
+        },
+        {
+          "id": 5,
+          "name": "skill-poison-check",
+          "event_kind": 7685,
+          "durability": "capture",
+          "durability_reason": "pure deterministic prompt-injection body scan for skill creation and import without external side effects"
         }
       ]
     },

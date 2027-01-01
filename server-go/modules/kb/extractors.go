@@ -193,25 +193,30 @@ func ExtractCode(ext, content string, maxItems int) CodeExtractResult {
 			continue
 		}
 
-		if m := reRouteLiteral.FindStringSubmatch(line); len(m) == 2 && !seenRoute[m[1]] && len(res.Routes) < maxItems {
-			seenRoute[m[1]] = true
-			res.Routes = append(res.Routes, m[1])
+		hasParen := strings.IndexByte(line, '(') >= 0
+		if hasParen && len(res.Routes) < maxItems && strings.IndexByte(line, '/') >= 0 &&
+			(strings.IndexByte(line, '"') >= 0 || strings.IndexByte(line, '\'') >= 0) {
+			if m := reRouteLiteral.FindStringSubmatch(line); len(m) == 2 && !seenRoute[m[1]] {
+				seenRoute[m[1]] = true
+				res.Routes = append(res.Routes, m[1])
+			}
 		}
 
 		switch lang {
 		case "c":
-			if m := reCInclude.FindStringSubmatch(line); len(m) == 3 {
-				addImp(m[2], m[1] == "<")
-			} else if m := reCDefine.FindStringSubmatch(line); len(m) == 2 {
-				addDef(m[1], "macro", lineno)
-			} else if !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "*") && !strings.HasPrefix(trimmed, "static ") {
-				if m := reCFuncDef.FindStringSubmatch(line); len(m) == 2 && !nonCallKeywords[m[1]] {
-					addDef(m[1], "function", lineno)
-					addExp(m[1])
+			if trimmed[0] == '#' {
+				if m := reCInclude.FindStringSubmatch(line); len(m) == 3 {
+					addImp(m[2], m[1] == "<")
+				} else if m := reCDefine.FindStringSubmatch(line); len(m) == 2 {
+					addDef(m[1], "macro", lineno)
 				}
-			} else if strings.HasPrefix(trimmed, "static ") {
+			} else if hasParen && !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "*") {
+				isStatic := strings.HasPrefix(trimmed, "static ")
 				if m := reCFuncDef.FindStringSubmatch(line); len(m) == 2 && !nonCallKeywords[m[1]] {
 					addDef(m[1], "function", lineno)
+					if !isStatic {
+						addExp(m[1])
+					}
 				}
 			}
 		case "go":
@@ -220,75 +225,105 @@ func ExtractCode(ext, content string, maxItems int) CodeExtractResult {
 			} else if inGoImportBlock && trimmed == ")" {
 				inGoImportBlock = false
 			} else if inGoImportBlock || strings.HasPrefix(trimmed, "import ") {
-				if m := reGoImport.FindStringSubmatch(line); len(m) == 2 {
-					addImp(m[1], !strings.Contains(m[1], "."))
+				if strings.IndexByte(line, '"') >= 0 {
+					if m := reGoImport.FindStringSubmatch(line); len(m) == 2 {
+						addImp(m[1], !strings.Contains(m[1], "."))
+					}
 				}
-			} else if m := reGoFunc.FindStringSubmatch(line); len(m) == 2 {
-				addDef(m[1], "function", lineno)
-				if m[1][0] >= 'A' && m[1][0] <= 'Z' {
-					addExp(m[1])
+			} else if hasParen && strings.HasPrefix(trimmed, "func ") {
+				if m := reGoFunc.FindStringSubmatch(line); len(m) == 2 {
+					addDef(m[1], "function", lineno)
+					if m[1][0] >= 'A' && m[1][0] <= 'Z' {
+						addExp(m[1])
+					}
 				}
-			} else if m := reGoType.FindStringSubmatch(line); len(m) == 3 {
-				addDef(m[1], "type", lineno)
-				if m[1][0] >= 'A' && m[1][0] <= 'Z' {
-					addExp(m[1])
+			} else if strings.HasPrefix(trimmed, "type ") {
+				if m := reGoType.FindStringSubmatch(line); len(m) == 3 {
+					addDef(m[1], "type", lineno)
+					if m[1][0] >= 'A' && m[1][0] <= 'Z' {
+						addExp(m[1])
+					}
 				}
 			}
 		case "py":
-			if m := rePyImport.FindStringSubmatch(line); len(m) == 3 {
-				target := m[1]
-				if target == "" {
-					target = m[2]
+			if strings.HasPrefix(trimmed, "from ") || strings.HasPrefix(trimmed, "import ") {
+				if m := rePyImport.FindStringSubmatch(line); len(m) == 3 {
+					target := m[1]
+					if target == "" {
+						target = m[2]
+					}
+					addImp(target, !strings.HasPrefix(target, "."))
 				}
-				addImp(target, !strings.HasPrefix(target, "."))
-			} else if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
-				kind := "function"
-				if m[1] == "class" {
-					kind = "class"
-				}
-				addDef(m[2], kind, lineno)
-				if !strings.HasPrefix(m[2], "_") {
-					addExp(m[2])
+			} else if strings.HasPrefix(trimmed, "def ") || strings.HasPrefix(trimmed, "class ") || strings.HasPrefix(trimmed, "async ") {
+				if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
+					kind := "function"
+					if m[1] == "class" {
+						kind = "class"
+					}
+					addDef(m[2], kind, lineno)
+					if !strings.HasPrefix(m[2], "_") {
+						addExp(m[2])
+					}
 				}
 			}
 		case "js":
-			if m := reJSImport.FindStringSubmatch(line); len(m) == 2 {
-				addImp(m[1], !strings.HasPrefix(m[1], "."))
+			if (strings.IndexByte(line, '"') >= 0 || strings.IndexByte(line, '\'') >= 0) &&
+				(strings.Contains(line, "import") || strings.Contains(line, "require")) {
+				if m := reJSImport.FindStringSubmatch(line); len(m) == 2 {
+					addImp(m[1], !strings.HasPrefix(m[1], "."))
+				}
 			}
-			if m := reJSExport.FindStringSubmatch(line); len(m) == 2 {
-				addExp(m[1])
+			if strings.HasPrefix(trimmed, "export ") {
+				if m := reJSExport.FindStringSubmatch(line); len(m) == 2 {
+					addExp(m[1])
+				}
 			}
-			if m := reJSDef.FindStringSubmatch(line); len(m) == 3 {
-				addDef(m[2], m[1], lineno)
+			if strings.Contains(line, "function") || strings.Contains(line, "class") ||
+				strings.Contains(line, "interface") || strings.Contains(line, "type") {
+				if m := reJSDef.FindStringSubmatch(line); len(m) == 3 {
+					addDef(m[2], m[1], lineno)
+				}
 			}
 		case "rust":
-			if m := reRustUse.FindStringSubmatch(line); len(m) == 2 {
-				addImp(m[1], !strings.HasPrefix(m[1], "crate::") && !strings.HasPrefix(m[1], "self::") && !strings.HasPrefix(m[1], "super::"))
-			} else if m := reRustDef.FindStringSubmatch(line); len(m) == 3 {
-				kind := m[1]
-				if kind == "fn" {
-					kind = "function"
+			if strings.IndexByte(line, ';') >= 0 && strings.Contains(trimmed, "use ") {
+				if m := reRustUse.FindStringSubmatch(line); len(m) == 2 {
+					addImp(m[1], !strings.HasPrefix(m[1], "crate::") && !strings.HasPrefix(m[1], "self::") && !strings.HasPrefix(m[1], "super::"))
 				}
-				addDef(m[2], kind, lineno)
-				if strings.HasPrefix(trimmed, "pub ") {
-					addExp(m[2])
+			} else if strings.Contains(trimmed, "fn ") || strings.Contains(trimmed, "struct ") ||
+				strings.Contains(trimmed, "enum ") || strings.Contains(trimmed, "trait ") || strings.Contains(trimmed, "impl ") {
+				if m := reRustDef.FindStringSubmatch(line); len(m) == 3 {
+					kind := m[1]
+					if kind == "fn" {
+						kind = "function"
+					}
+					addDef(m[2], kind, lineno)
+					if strings.HasPrefix(trimmed, "pub ") {
+						addExp(m[2])
+					}
 				}
 			}
 		case "java", "cs", "kotlin", "swift", "php", "ruby", "dart", "lua", "sh":
-			if m := reJavaImport.FindStringSubmatch(line); len(m) == 2 {
-				addImp(m[1], false)
-			}
-			if m := reJavaDef.FindStringSubmatch(line); len(m) == 3 {
-				addDef(m[2], m[1], lineno)
-				if strings.Contains(trimmed, "public ") {
-					addExp(m[2])
+			if strings.HasPrefix(trimmed, "import ") {
+				if m := reJavaImport.FindStringSubmatch(line); len(m) == 2 {
+					addImp(m[1], false)
 				}
-			} else if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
-				addDef(m[2], "function", lineno)
+			}
+			if strings.Contains(trimmed, "class ") || strings.Contains(trimmed, "interface ") ||
+				strings.Contains(trimmed, "enum ") || strings.Contains(trimmed, "record ") {
+				if m := reJavaDef.FindStringSubmatch(line); len(m) == 3 {
+					addDef(m[2], m[1], lineno)
+					if strings.Contains(trimmed, "public ") {
+						addExp(m[2])
+					}
+				}
+			} else if strings.HasPrefix(trimmed, "def ") || strings.HasPrefix(trimmed, "async ") {
+				if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
+					addDef(m[2], "function", lineno)
+				}
 			}
 		}
 
-		if currentFunc != "" && len(res.Calls) < maxItems && !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "#") {
+		if hasParen && currentFunc != "" && len(res.Calls) < maxItems && !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "#") {
 			for _, m := range reCallExpr.FindAllStringSubmatch(line, -1) {
 				callee := m[1]
 				if nonCallKeywords[callee] || callee == currentFunc {
@@ -336,7 +371,7 @@ func MatchLine(content, snippet string) int {
 	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	normNeedle := norm(needle)
 	for i, line := range lines {
-		if norm(line) == normNeedle || strings.Contains(norm(line), normNeedle) {
+		if strings.Contains(norm(line), normNeedle) {
 			return i + 1
 		}
 	}
@@ -346,10 +381,10 @@ func MatchLine(content, snippet string) int {
 // FormatOutline formats an anchored symbol outline matching code_outline.c.
 func FormatOutline(content, ext, snapshotID string) string {
 	extracted := ExtractCode(ext, content, 256)
-	lines := strings.Split(content, "\n")
+	lineCount := strings.Count(content, "\n") + 1
 	var b strings.Builder
 	if snapshotID != "" {
-		fmt.Fprintf(&b, "# snapshot=%s lines=%d defs=%d\n", snapshotID, len(lines), len(extracted.Definitions))
+		fmt.Fprintf(&b, "# snapshot=%s lines=%d defs=%d\n", snapshotID, lineCount, len(extracted.Definitions))
 	}
 	for _, d := range extracted.Definitions {
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", d.Line, d.Name)))

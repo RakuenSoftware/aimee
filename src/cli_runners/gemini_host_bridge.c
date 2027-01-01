@@ -3,6 +3,7 @@
 #include "gemini_host_bridge.h"
 
 #include "cJSON.h"
+#include <aimee/core/codec/base64.h>
 #include "lib/ct_equal.h"
 #include "lib/hex_codec.h"
 #include "modules/workspace/workspace_runner_queue.h"
@@ -30,51 +31,21 @@ extern int ws_runner_queue_transport(void *ctx, cJSON *request, cJSON **response
 
 #define BRIDGE_MAX_BODY (4u * 1024u * 1024u)
 
-static const char g_b64_enc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 static char *bridge_b64_encode(const unsigned char *in, size_t len)
 {
-   size_t out_len = ((len + 2u) / 3u) * 4u;
-   char *out = malloc(out_len + 1u);
+   size_t cap = aimee_codec_base64_capacity(len, AIMEE_BASE64_STANDARD);
+   if (!cap)
+      return NULL;
+   char *out = malloc(cap);
    if (!out)
       return NULL;
-   size_t i = 0, j = 0;
-   while (i + 3u <= len)
+   size_t written = 0;
+   if (!aimee_codec_base64_encode(in, len, out, cap, AIMEE_BASE64_STANDARD, &written))
    {
-      uint32_t v = ((uint32_t)in[i] << 16) | ((uint32_t)in[i + 1] << 8) | in[i + 2];
-      out[j++] = g_b64_enc[(v >> 18) & 63u];
-      out[j++] = g_b64_enc[(v >> 12) & 63u];
-      out[j++] = g_b64_enc[(v >> 6) & 63u];
-      out[j++] = g_b64_enc[v & 63u];
-      i += 3u;
+      free(out);
+      return NULL;
    }
-   if (i < len)
-   {
-      uint32_t v = (uint32_t)in[i] << 16;
-      if (i + 1u < len)
-         v |= (uint32_t)in[i + 1u] << 8;
-      out[j++] = g_b64_enc[(v >> 18) & 63u];
-      out[j++] = g_b64_enc[(v >> 12) & 63u];
-      out[j++] = (i + 1u < len) ? g_b64_enc[(v >> 6) & 63u] : '=';
-      out[j++] = '=';
-   }
-   out[j] = '\0';
    return out;
-}
-
-static int b64_val(unsigned char c)
-{
-   if (c >= 'A' && c <= 'Z')
-      return c - 'A';
-   if (c >= 'a' && c <= 'z')
-      return c - 'a' + 26;
-   if (c >= '0' && c <= '9')
-      return c - '0' + 52;
-   if (c == '+')
-      return 62;
-   if (c == '/')
-      return 63;
-   return -1;
 }
 
 static char *bridge_b64_decode(const char *in, size_t *out_len)
@@ -82,38 +53,20 @@ static char *bridge_b64_decode(const char *in, size_t *out_len)
    if (!in)
       return NULL;
    size_t len = strlen(in);
-   char *out = malloc((len / 4u) * 3u + 4u);
+   size_t cap = (len / 4u) * 3u + 4u;
+   char *out = malloc(cap + 1u);
    if (!out)
       return NULL;
-   size_t j = 0;
-   uint32_t buf = 0;
-   int bits = 0;
-   for (size_t i = 0; i < len; i++)
+   size_t written = 0;
+   if (!aimee_codec_base64_decode(in, len, (unsigned char *)out, cap,
+                                  AIMEE_BASE64_STANDARD_TEXT_COMPAT, &written))
    {
-      unsigned char c = (unsigned char)in[i];
-      if (c == '=' || c == '\r' || c == '\n' || c == ' ' || c == '\t')
-      {
-         if (c == '=')
-            break;
-         continue;
-      }
-      int v = b64_val(c);
-      if (v < 0)
-      {
-         free(out);
-         return NULL;
-      }
-      buf = (buf << 6) | (uint32_t)v;
-      bits += 6;
-      if (bits >= 8)
-      {
-         bits -= 8;
-         out[j++] = (char)((buf >> bits) & 0xffu);
-      }
+      free(out);
+      return NULL;
    }
-   out[j] = '\0';
+   out[written] = '\0';
    if (out_len)
-      *out_len = j;
+      *out_len = written;
    return out;
 }
 

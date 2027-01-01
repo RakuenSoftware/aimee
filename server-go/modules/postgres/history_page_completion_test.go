@@ -106,7 +106,7 @@ func (c *completionWireCaller) Call(ctx context.Context, kind, stage uint32, tra
 	if r.at != len(reply) {
 		return nil, fmt.Errorf("controlled decoder trailing SQL data")
 	}
-	return w.buf, nil
+	return w.Buf, nil
 }
 func completionSQLStore(t *testing.T, pool *pgxpool.Pool, mode string) (db.Store, *completionWireCaller) {
 	t.Helper()

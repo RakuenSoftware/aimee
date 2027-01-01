@@ -110,8 +110,8 @@ func (c *sourcePageCaller) blockedSourcePageRequest(frame []byte) ([]byte, error
 	w.str(statementID)
 	w.u64(handle)
 	w.str(blocked)
-	w.buf = append(w.buf, frame[r.at:]...) // Preserve every actual source argument byte.
-	return w.buf, nil
+	w.Bytes(frame[r.at:]) // Preserve every actual source argument byte.
+	return w.Buf, nil
 }
 func sourcePageStore(t *testing.T, pool *pgxpool.Pool) (db.Store, *sourcePageCaller) {
 	t.Helper()

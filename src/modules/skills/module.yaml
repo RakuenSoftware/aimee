@@ -14,17 +14,20 @@
   "ownership_complete": true,
   "sources": [
     "src/modules/skills/skill.c",
-    "src/modules/skills/skill_eval.c"
+    "src/modules/skills/skill_eval.c",
+    "src/modules/skills/skill_manage.c"
   ],
   "go_sources": [
     "server-go/modules/skills/skills.go",
     "server-go/modules/skills/lint.go",
-    "server-go/modules/skills/eval.go"
+    "server-go/modules/skills/eval.go",
+    "server-go/modules/skills/poison.go"
   ],
   "go_tests": [
     "server-go/modules/skills/skills_test.go",
     "server-go/modules/skills/lint_test.go",
-    "server-go/modules/skills/eval_test.go"
+    "server-go/modules/skills/eval_test.go",
+    "server-go/modules/skills/poison_test.go"
   ],
   "private_headers": [
     "src/modules/skills/skill_internal.h",

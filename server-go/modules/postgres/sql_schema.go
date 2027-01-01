@@ -112,7 +112,7 @@ func (h *sqlHandler) currentVersion(ctx context.Context, pool *pgxpool.Pool, r *
 	w.header(statusOK, "", "")
 	w.u64(uint64(version))
 	w.str(checksum)
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // migrate applies one versioned change and records it, in ONE transaction.
@@ -208,7 +208,7 @@ func (h *sqlHandler) migrate(ctx context.Context, pool *pgxpool.Pool, r *reader)
 		}
 		w := &writer{}
 		w.header(statusOK, "", "")
-		return w.buf, ring.ModuleStatusOK
+		return w.Buf, ring.ModuleStatusOK
 	case !errors.Is(err, pgx.ErrNoRows):
 		return failure(err, "migrate"), ring.ModuleStatusOK
 	}
@@ -235,5 +235,5 @@ func (h *sqlHandler) migrate(ctx context.Context, pool *pgxpool.Pool, r *reader)
 	}
 	w := &writer{}
 	w.header(statusOK, "", "")
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
