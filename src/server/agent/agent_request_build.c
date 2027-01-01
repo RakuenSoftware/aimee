@@ -9,6 +9,9 @@
 #include "agent_config.h"          /* agent_catalog_provider */
 #include "model_registry.h"        /* model_capability_get, MODEL_CAP_* */
 #include "model_sampling.h"        /* typed sampling resolution */
+#if defined(__GNUC__) || defined(__clang__)
+#pragma weak model_sampling_required_temperature
+#endif
 #include "config.h"
 #include <aimee/module-runtime/pre_llm_hook.h>
 #include <aimee/ir/aimee_ir.h>
@@ -536,13 +539,16 @@ char *agent_render_gateway_request_ir(const agent_t *agent, aimee_request_t *req
       return NULL;
    if (wire == AIMEE_WIRE_OPENAI_CHAT && agent)
    {
-      double required_temp = model_sampling_required_temperature(agent);
-      if (required_temp >= 0 &&
-          (!request->has_temperature || request->temperature != required_temp))
+      if (model_sampling_required_temperature)
       {
-         request->temperature = required_temp;
-         request->has_temperature = 1;
-         request->mutated = 1;
+         double required_temp = model_sampling_required_temperature(agent);
+         if (required_temp >= 0 &&
+             (!request->has_temperature || request->temperature != required_temp))
+         {
+            request->temperature = required_temp;
+            request->has_temperature = 1;
+            request->mutated = 1;
+         }
       }
       agent_normalize_mistral_5_effort(agent, request);
    }
