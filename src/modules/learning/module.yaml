@@ -30,7 +30,8 @@
     "server-go/modules/learning/execution_outcome.go",
     "server-go/modules/learning/execution_verification.go",
     "server-go/modules/learning/eval_synthesis.go",
-    "server-go/modules/learning/attribution.go"
+    "server-go/modules/learning/attribution.go",
+    "server-go/modules/learning/approach.go"
   ],
   "go_tests": [
     "server-go/modules/learning/learning_test.go",
@@ -40,7 +41,8 @@
     "server-go/modules/learning/execution_outcome_live_test.go",
     "server-go/modules/learning/execution_verification_test.go",
     "server-go/modules/learning/eval_synthesis_test.go",
-    "server-go/modules/learning/attribution_test.go"
+    "server-go/modules/learning/attribution_test.go",
+    "server-go/modules/learning/approach_test.go"
   ],
   "public_headers": [
     "src/modules/learning/include/aimee/learning/approach_memory.h",

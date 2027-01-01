@@ -1,6 +1,7 @@
 #include "client_config.h"
 
 #include "cli_client.h"
+#include "../lib/hash_fnv1a.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -54,12 +55,7 @@ static void client_cache_path(const char *prefix, char *out, size_t cap)
       ep = cli_v1_client_endpoint();
 #endif
    const char *key = (ep && ep[0]) ? ep : "local";
-   uint64_t h = 1469598103934665603ULL;
-   for (const char *q = key; *q; q++)
-   {
-      h ^= (unsigned char)*q;
-      h *= 1099511628211ULL;
-   }
+   uint64_t h = aimee_fnv1a_64_legacy_str(key);
    free(ep);
    if ((size_t)snprintf(out, cap, "%s/%s-%016llx.json", home, prefix, (unsigned long long)h) >= cap)
       out[0] = '\0';

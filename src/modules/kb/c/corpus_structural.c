@@ -10,6 +10,7 @@
 #include "db_postgres.h"
 #include "aimee.h"
 #include "cJSON.h"
+#include "../../../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -39,13 +40,7 @@ static int ends_with_ci(const char *s, const char *suffix)
 
 static uint64_t fnv1a_bytes(const char *s, size_t n)
 {
-   uint64_t h = 1469598103934665603ULL;
-   for (size_t i = 0; i < n; i++)
-   {
-      h ^= (unsigned char)s[i];
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy(s, n);
 }
 
 static void hash_span(const char *text, int64_t start, int64_t end, char *out, size_t cap)

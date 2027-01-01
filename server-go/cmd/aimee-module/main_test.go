@@ -25,7 +25,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 		principal uint32
 		events    []uint32
 	}{
-		{"learning", 8, []uint32{6145, 6146, 6147, 6148, 6149}},
+		{"learning", 8, []uint32{6145, 6146, 6147, 6148, 6149, 6150}},
 		{"routing", 9, []uint32{6401, 6402}},
 		{"providers", 33, []uint32{12545, 12546, 12547, 12548}},
 		{"delegates", 10, []uint32{6657, 6658, 6659, 6660, 6661, 6662, 6663, 6664, 6665, 6666, 6667, 6668, 6669, 6670, 6671, 6672, 6673, 6674, 6675, 6676, 6677, 6678, 6680, 6681, 6682}},

@@ -18,6 +18,7 @@
 #include "../../modules/kb/c/lifecycle.h"
 #include "config.h"
 #include "memory.h"
+#include "../../lib/hash_fnv1a.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -235,7 +236,7 @@ int kb_code_embed_project_fully_embedded(const char *project)
 static unsigned long long ce_fnv1a_update(unsigned long long h, unsigned char c)
 {
    h ^= (unsigned long long)c;
-   h *= 1099511628211ULL;
+   h *= AIMEE_FNV1A_64_PRIME;
    return h;
 }
 
@@ -282,7 +283,7 @@ void kb_code_embed_normalized_file_body_hash(const char *root, const char *rel_p
     * comments and collapses whitespace, but does not understand string/char
     * literals. Good enough for advisory clone grouping; symbol-level parsers can
     * replace it when code-unit rows become parser-backed. */
-   unsigned long long h = 1469598103934665603ULL;
+   unsigned long long h = AIMEE_FNV1A_64_LEGACY_OFFSET;
    int c;
    int in_ws = 0;
    int line_prefix_ws = 1;

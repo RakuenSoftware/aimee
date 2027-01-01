@@ -3,12 +3,54 @@
  * See docs/proposals/pending/recursive-self-improvement-closing-the-loops.md */
 
 #include <aimee/learning/approach_memory.h>
+#include <aimee/learning/module_api.h>
 #include "../../lib/hash_fnv1a.h"
+#include "cJSON.h"
 
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+static learning_approach_provider_fn g_approach_provider;
+
+void learning_approach_register_provider(learning_approach_provider_fn fn)
+{
+   g_approach_provider = fn;
+}
+
+static cJSON *learning_approach_call_module(cJSON *req)
+{
+   if (!g_approach_provider || !req)
+      return NULL;
+   cJSON_AddNumberToObject(req, "version", 1);
+   char *req_str = cJSON_PrintUnformatted(req);
+   if (!req_str)
+      return NULL;
+   char *resp_str = NULL;
+   int rc = g_approach_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return NULL;
+   }
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!resp || !cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return NULL;
+   }
+   cJSON *ver = cJSON_GetObjectItemCaseSensitive(resp, "version");
+   if (!cJSON_IsNumber(ver) || (int)ver->valuedouble != 1)
+   {
+      cJSON_Delete(resp);
+      return NULL;
+   }
+   return resp;
+}
 
 /* Tokens shorter than this carry no topic information and inflate overlap
  * between unrelated goals ("a", "to", "of"). Three, not four: "TLS", "git",
@@ -74,6 +116,30 @@ void learning_approach_tokens(const char *text, char *out, size_t out_len)
    if (!text || !text[0])
       return;
 
+   if (g_approach_provider)
+   {
+      cJSON *req = cJSON_CreateObject();
+      if (req)
+      {
+         cJSON_AddStringToObject(req, "op", "tokens");
+         cJSON_AddStringToObject(req, "text", text);
+         cJSON_AddNumberToObject(req, "out_len", (double)out_len);
+         cJSON *resp = learning_approach_call_module(req);
+         cJSON_Delete(req);
+         if (resp)
+         {
+            cJSON *toks = cJSON_GetObjectItemCaseSensitive(resp, "tokens");
+            if (cJSON_IsString(toks) && toks->valuestring)
+            {
+               snprintf(out, out_len, "%s", toks->valuestring);
+               cJSON_Delete(resp);
+               return;
+            }
+            cJSON_Delete(resp);
+         }
+      }
+   }
+
    size_t o = 0;
    char token[64];
    size_t t = 0;
@@ -117,9 +183,32 @@ int learning_approach_signature(const char *text, char *out, size_t out_len)
 {
    if (!out || out_len < APPROACH_MEM_SIGNATURE_LEN)
       return -1;
+   if (g_approach_provider)
+   {
+      cJSON *req = cJSON_CreateObject();
+      if (req)
+      {
+         cJSON_AddStringToObject(req, "op", "signature");
+         cJSON_AddStringToObject(req, "text", text ? text : "");
+         cJSON *resp = learning_approach_call_module(req);
+         cJSON_Delete(req);
+         if (resp)
+         {
+            cJSON *sig = cJSON_GetObjectItemCaseSensitive(resp, "signature");
+            if (cJSON_IsString(sig) && sig->valuestring &&
+                strlen(sig->valuestring) == APPROACH_MEM_SIGNATURE_LEN - 1)
+            {
+               snprintf(out, out_len, "%s", sig->valuestring);
+               cJSON_Delete(resp);
+               return 0;
+            }
+            cJSON_Delete(resp);
+         }
+      }
+   }
    char tokens[APPROACH_MEM_TOKENS_LEN];
    learning_approach_tokens(text, tokens, sizeof(tokens));
-   uint64_t a = fnv1a(1469598103934665603ULL, tokens);
+   uint64_t a = fnv1a(AIMEE_FNV1A_64_LEGACY_OFFSET, tokens);
    uint64_t b = fnv1a(0x9e3779b97f4a7c15ULL, tokens);
    snprintf(out, out_len, "%016llx%016llx", (unsigned long long)a, (unsigned long long)b);
    return 0;
@@ -129,6 +218,30 @@ double learning_approach_overlap(const char *tokens_a, const char *tokens_b)
 {
    if (!tokens_a || !tokens_b || !tokens_a[0] || !tokens_b[0])
       return 0.0;
+
+   if (g_approach_provider)
+   {
+      cJSON *req = cJSON_CreateObject();
+      if (req)
+      {
+         cJSON_AddStringToObject(req, "op", "overlap");
+         cJSON_AddStringToObject(req, "tokens_a", tokens_a);
+         cJSON_AddStringToObject(req, "tokens_b", tokens_b);
+         cJSON *resp = learning_approach_call_module(req);
+         cJSON_Delete(req);
+         if (resp)
+         {
+            cJSON *ov = cJSON_GetObjectItemCaseSensitive(resp, "overlap");
+            if (cJSON_IsNumber(ov))
+            {
+               double val = ov->valuedouble;
+               cJSON_Delete(resp);
+               return val;
+            }
+            cJSON_Delete(resp);
+         }
+      }
+   }
 
    int in_a = 0, in_both = 0;
    const char *cursor = tokens_a;

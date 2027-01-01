@@ -18,6 +18,7 @@
 #include "modules/kb/c/feature_rows.h"
 #include "modules/kb/c/mining.h"
 #include "kb_mdl.h"
+#include "../lib/hash_fnv1a.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -71,15 +72,7 @@ static int mining_job_due(const kb_store_mining_job_row_t *row)
 
 static uint64_t fnv1a64(const char *s)
 {
-   uint64_t h = 1469598103934665603ULL;
-   if (!s)
-      return h;
-   while (*s)
-   {
-      h ^= (unsigned char)*s++;
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy_str(s);
 }
 
 static void mining_uuid_for_key(const char *prefix, const char *key, char *out, size_t out_len)

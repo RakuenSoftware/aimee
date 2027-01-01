@@ -19,6 +19,7 @@
 #include "code_collect.h" /* code_collect_files + code_collect_discover_repos (thin-client push) */
 #if !defined(_WIN32) && !defined(_WIN64)
 #include "aimee_home.h"
+#include "../lib/hash_fnv1a.h"
 #include <dirent.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1257,9 +1258,7 @@ int cli_index_bootstrap_detached(const char *root)
        platform_mkdir_p(dir, 0700) != 0)
       return -1;
    /* Name the log after the repository path so each repository has one job. */
-   unsigned long long h = 1469598103934665603ULL;
-   for (const unsigned char *c = (const unsigned char *)root; *c; c++)
-      h = (h ^ *c) * 1099511628211ULL;
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy_str(root);
    const char *base = strrchr(root, '/');
    base = base && base[1] ? base + 1 : root;
    if (snprintf(log_path, sizeof(log_path), "%s/index-%.64s-%016llx.log", dir, base, h) >=

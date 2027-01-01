@@ -9,6 +9,7 @@
 #include "cJSON.h"
 #include "code_collect.h"
 #include "code_extractors.h"
+#include "../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -49,13 +50,7 @@ extern char **environ;
 
 static uint64_t lci_hash(const char *s, size_t n)
 {
-   uint64_t h = 1469598103934665603ULL;
-   for (size_t i = 0; i < n; i++)
-   {
-      h ^= (unsigned char)s[i];
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy(s, n);
 }
 
 static void strings_free(lci_strings_t *t)
@@ -271,7 +266,7 @@ static int cache_path(const char *root, char *out, size_t cap)
    for (const unsigned char *p = (const unsigned char *)root; *p; p++)
    {
       h2 ^= (uint64_t)(*p ^ 0x5aU);
-      h2 *= 1099511628211ULL;
+      h2 *= AIMEE_FNV1A_64_PRIME;
    }
    const char *xdg = getenv("XDG_CACHE_HOME");
    const char *home = getenv("HOME");

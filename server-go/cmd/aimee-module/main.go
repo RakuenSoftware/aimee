@@ -63,7 +63,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Handler = translation.Handle
 	case "learning":
 		config.PrincipalRef = 8
-		config.Stages = []ring.ModuleStage{{EventKind: learning.EventKind, StageID: learning.StageObserve}, {EventKind: learning.EventExperience, StageID: learning.StageExperience}, {EventKind: learning.EventExecution, StageID: learning.StageExecution}, {EventKind: learning.EventEvalSynthesis, StageID: learning.StageEvalSynthesis}, {EventKind: learning.EventAttribution, StageID: learning.StageAttribution}}
+		config.Stages = []ring.ModuleStage{{EventKind: learning.EventKind, StageID: learning.StageObserve}, {EventKind: learning.EventExperience, StageID: learning.StageExperience}, {EventKind: learning.EventExecution, StageID: learning.StageExecution}, {EventKind: learning.EventEvalSynthesis, StageID: learning.StageEvalSynthesis}, {EventKind: learning.EventAttribution, StageID: learning.StageAttribution}, {EventKind: learning.EventApproach, StageID: learning.StageApproach}}
 		config.Handler = learning.Handle
 	case "routing":
 		config.PrincipalRef = 9

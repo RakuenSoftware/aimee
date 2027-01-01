@@ -6,6 +6,7 @@
 #include <aimee/learning/module_api.h>
 
 #include "cJSON.h"
+#include "../../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -82,9 +83,8 @@ static uint64_t fnv1a_seeded(uint64_t basis, const char *const *fields, int n)
    {
       char norm[LEARNING_EVAL_MAX_FIELD + 1];
       normalize_into(fields[i], norm, sizeof(norm));
-      for (const char *p = norm; *p; p++)
-         h = (h ^ (unsigned char)*p) * 1099511628211ULL;
-      h = (h ^ 0x1f) * 1099511628211ULL; /* field separator */
+      h = aimee_fnv1a_64_str_update(h, norm);
+      h = (h ^ 0x1f) * AIMEE_FNV1A_64_PRIME; /* field separator */
    }
    return h;
 }
@@ -178,7 +178,7 @@ int learning_eval_signature(const learning_eval_failure_t *f, char *out, size_t 
        f->check_type ? f->check_type : "",
        f->check_value ? f->check_value : "",
    };
-   uint64_t a = fnv1a_seeded(1469598103934665603ULL, fields, 4);
+   uint64_t a = fnv1a_seeded(AIMEE_FNV1A_64_LEGACY_OFFSET, fields, 4);
    uint64_t b = fnv1a_seeded(0x9e3779b97f4a7c15ULL, fields, 4);
    snprintf(out, out_len, "%016llx%016llx", (unsigned long long)a, (unsigned long long)b);
    return 0;

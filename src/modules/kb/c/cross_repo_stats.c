@@ -9,6 +9,7 @@
 #include "kb_store.h"
 #include "db_postgres.h"
 #include "log.h"
+#include "../../../lib/hash_fnv1a.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -26,21 +27,17 @@ static void *cr_conn(void)
 
 static uint64_t fnv1a_init(void)
 {
-   return 1469598103934665603ULL;
+   return AIMEE_FNV1A_64_LEGACY_OFFSET;
 }
 
 static uint64_t fnv1a_add(uint64_t h, const char *s)
 {
    if (!s)
       return h;
-   for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-   {
-      h ^= (uint64_t)*p;
-      h *= 1099511628211ULL;
-   }
+   h = aimee_fnv1a_64_str_update(h, s);
    /* a field separator so ("ab","c") and ("a","bc") differ */
    h ^= 0x1fULL;
-   h *= 1099511628211ULL;
+   h *= AIMEE_FNV1A_64_PRIME;
    return h;
 }
 

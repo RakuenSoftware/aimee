@@ -9,6 +9,7 @@
 #include "cli_v1_routes_internal.h"
 #include "cJSON.h"
 #include "cli_client.h"
+#include "../lib/hash_fnv1a.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -403,12 +404,7 @@ static void manifest_cache_path(char *out, size_t cap, const char *endpoint)
       out[0] = '\0';
       return;
    }
-   uint64_t h = 1469598103934665603ULL;
-   for (const char *q = endpoint ? endpoint : ""; *q; q++)
-   {
-      h ^= (unsigned char)*q;
-      h *= 1099511628211ULL;
-   }
+   uint64_t h = aimee_fnv1a_64_legacy_str(endpoint ? endpoint : "");
    if ((size_t)snprintf(out, cap, "%s/cli-manifest-%016llx.json", home, (unsigned long long)h) >=
        cap)
       out[0] = '\0';
