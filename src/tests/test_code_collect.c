@@ -4,6 +4,7 @@
  * throwaway git repo under TMPDIR via the real `git` binary (already a build
  * prerequisite) and drives code_collect_files_cb() against it. */
 #include "code_collect.h"
+#include "code_lang_table.h"
 
 #include <assert.h>
 #include <stdarg.h>
@@ -487,6 +488,55 @@ static void test_detached_checkout_not_indexed(void)
    printf("  test_detached_checkout_not_indexed: ok\n");
 }
 
+/* S1 unified extension table: every compiled tree-sitter extension (including
+ * the 9 previously unreachable languages and .hxx) is collected, while lockfiles
+ * and minified bundles are excluded by name before size caps. */
+static void test_unified_lang_table_and_generated_exclusions(void)
+{
+   make_root("langs");
+   for (size_t i = 0; i < CODE_LANG_EXT_COUNT; i++)
+   {
+      char rel[128];
+      snprintf(rel, sizeof(rel), "src/sample_%zu%s", i, CODE_LANG_EXT_TABLE[i].ext);
+      write_file(rel, "/* sample symbol payload */\n");
+   }
+   /* Lockfiles and minified bundles must be skipped even though .json/.yaml/.js/.css are
+    * collected. */
+   write_file("Makefile", "all:\n\techo ok\n");
+   write_file("Dockerfile.server", "FROM scratch AS runtime\n");
+   write_file("Containerfile", "FROM scratch AS base\n");
+   write_file("package-lock.json", "{\"lockfileVersion\":3}\n");
+   write_file("pnpm-lock.yaml", "lockfileVersion: 9.0\n");
+   write_file("assets/app.min.js", "var a=1;\n");
+   write_file("assets/site.min.css", "body{margin:0}\n");
+
+   reset();
+   code_collect_files_cb(g_root, rec_cb, NULL);
+
+   for (size_t i = 0; i < CODE_LANG_EXT_COUNT; i++)
+   {
+      char rel[128];
+      snprintf(rel, sizeof(rel), "src/sample_%zu%s", i, CODE_LANG_EXT_TABLE[i].ext);
+      assert(has(rel));
+   }
+   assert(has("Makefile"));
+   assert(has("Dockerfile.server"));
+   assert(has("Containerfile"));
+   assert(!has("package-lock.json"));
+   assert(!has("pnpm-lock.yaml"));
+   assert(!has("assets/app.min.js"));
+   assert(!has("assets/site.min.css"));
+
+   /* Ambiguous extension ownership is deterministic and explicit. */
+   assert(code_lang_lookup_ext(".m") != NULL && code_lang_lookup_ext(".m")->lang == CODE_LANG_OBJC);
+   assert(code_lang_lookup_ext(".sc") != NULL &&
+          code_lang_lookup_ext(".sc")->lang == CODE_LANG_SCALA);
+   assert(code_lang_lookup_ext(".hxx") != NULL &&
+          code_lang_lookup_ext(".hxx")->lang == CODE_LANG_CPP);
+   assert(code_lang_lookup_ext(".hxx")->has_treesitter == 1);
+   printf("  test_unified_lang_table_and_generated_exclusions: ok\n");
+}
+
 int main(void)
 {
    test_detached_checkout_not_indexed();
@@ -506,6 +556,7 @@ int main(void)
    test_build_manifests_collected();
    test_build_manifests_collected_git();
    test_cpp_headers_collected();
+   test_unified_lang_table_and_generated_exclusions();
    test_default_branch_sha_tracks_commits();
    test_default_branch_sha_quote_in_ref();
    test_install_branch_hook();

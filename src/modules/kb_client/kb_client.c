@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "kb_client.h"
+#include "kb_client_corpus.h"
 #include <aimee/core/connection/auth.h>
 #include <ouroboros/module_protocol.h>
 #include <aimee/core/connection/endpoint.h>
@@ -950,6 +951,45 @@ char *kb_client_ingest_status_json(void)
       return kb_error_json(msg);
    }
    return kb_error_json("knowledge service /v1/ingest/status did not respond");
+}
+
+char *kb_client_corpus_pipeline_status_json(void)
+{
+   int http_status = -1;
+   char *resp =
+       kb_client_v1_get_json("/v1/corpus/pipeline/status", CLIENT_DEFAULT_TIMEOUT_MS, &http_status);
+   if (resp)
+      return resp;
+   if (http_status >= 100)
+   {
+      char msg[128];
+      snprintf(msg, sizeof(msg), "knowledge service /v1/corpus/pipeline/status returned HTTP %d",
+               http_status);
+      return kb_error_json(msg);
+   }
+   return kb_error_json("knowledge service /v1/corpus/pipeline/status did not respond");
+}
+
+char *kb_client_corpus_pipeline_drain_json(int limit)
+{
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return kb_error_json("out of memory");
+   cJSON_AddNumberToObject(req, "limit", limit);
+   int http_status = -1;
+   char *resp = kb_client_v1_post_json("/v1/corpus/pipeline/drain", req, CLIENT_DEFAULT_TIMEOUT_MS,
+                                       &http_status);
+   cJSON_Delete(req);
+   if (resp)
+      return resp;
+   if (http_status >= 100)
+   {
+      char msg[128];
+      snprintf(msg, sizeof(msg), "knowledge service /v1/corpus/pipeline/drain returned HTTP %d",
+               http_status);
+      return kb_error_json(msg);
+   }
+   return kb_error_json("knowledge service /v1/corpus/pipeline/drain did not respond");
 }
 
 /* Reconcile scans KB_STORE and issues pgvector deletes; size the timeout generously

@@ -1376,6 +1376,7 @@ static const struct
     {"jobs.list", marshal_jobs_list},
     {"kb.build", marshal_kb_build},
     {"kb.docs.push", marshal_kb_docs_push},
+    {"kb.pipeline.drain", marshal_kb_pipeline_drain},
     {"kb.ingest", marshal_kb_ingest},
     {"kb.reembed", marshal_kb_reembed},
     {"kb.health", marshal_kb_status},

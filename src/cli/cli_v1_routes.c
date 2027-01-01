@@ -1331,6 +1331,21 @@ static char *marshal_read_kb_doc(const char *path, size_t *len_out)
    return content;
 }
 
+cJSON *marshal_kb_pipeline_drain(int argc, char **argv)
+{
+   cli_args_t opts;
+   cli_args_parse(argc, argv, NULL, &opts);
+   cJSON *req = marshal_no_args("kb.pipeline.drain");
+   const char *limit_s = cli_args_get(&opts, "limit");
+   if (limit_s && limit_s[0])
+   {
+      int limit = atoi(limit_s);
+      if (limit > 0)
+         cJSON_AddNumberToObject(req, "limit", limit);
+   }
+   return req;
+}
+
 cJSON *marshal_kb_docs_push(int argc, char **argv)
 {
    static const char *bool_flags[] = {"json", NULL};

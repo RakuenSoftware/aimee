@@ -11,6 +11,7 @@
  * classify_<lang> for its definition node types. */
 
 #include "headers/code_treesitter.h"
+#include "headers/code_lang_table.h"
 
 #include <string.h>
 
@@ -72,66 +73,106 @@ typedef enum
 
 static const TSLanguage *ts_language_for_ext(const char *ext, ts_lang_t *which)
 {
-   if (!ext)
+   const code_lang_ext_entry_t *entry = code_lang_lookup_ext(ext);
+   if (!entry || !entry->has_treesitter)
       return NULL;
-   static const struct
+   switch (entry->lang)
    {
-      const char *ext;
-      ts_lang_t lang;
-      const TSLanguage *(*fn)(void);
-   } map[] = {
-       {".c", TSL_C, tree_sitter_c},
-       {".h", TSL_C, tree_sitter_c},
-       {".cpp", TSL_CPP, tree_sitter_cpp},
-       {".cc", TSL_CPP, tree_sitter_cpp},
-       {".cxx", TSL_CPP, tree_sitter_cpp},
-       {".hpp", TSL_CPP, tree_sitter_cpp},
-       {".hh", TSL_CPP, tree_sitter_cpp},
-       {".cs", TSL_CSHARP, tree_sitter_c_sharp},
-       {".py", TSL_PY, tree_sitter_python},
-       {".go", TSL_GO, tree_sitter_go},
-       {".js", TSL_JS, tree_sitter_javascript},
-       {".mjs", TSL_JS, tree_sitter_javascript},
-       {".cjs", TSL_JS, tree_sitter_javascript},
-       {".jsx", TSL_JS, tree_sitter_javascript},
-       {".ts", TSL_TS, tree_sitter_typescript},
-       {".mts", TSL_TS, tree_sitter_typescript},
-       {".cts", TSL_TS, tree_sitter_typescript},
-       {".tsx", TSL_TS, tree_sitter_tsx},
-       {".rs", TSL_RUST, tree_sitter_rust},
-       {".java", TSL_JAVA, tree_sitter_java},
-       {".rb", TSL_RUBY, tree_sitter_ruby},
-       {".php", TSL_PHP, tree_sitter_php},
-       {".lua", TSL_LUA, tree_sitter_lua},
-       {".sh", TSL_BASH, tree_sitter_bash},
-       {".bash", TSL_BASH, tree_sitter_bash},
-       {".zsh", TSL_BASH, tree_sitter_bash},
-       {".swift", TSL_SWIFT, tree_sitter_swift},
-       {".kt", TSL_KOTLIN, tree_sitter_kotlin},
-       {".kts", TSL_KOTLIN, tree_sitter_kotlin},
-       {".dart", TSL_DART, tree_sitter_dart},
-       {".css", TSL_CSS, tree_sitter_css},
-       {".scala", TSL_SCALA, tree_sitter_scala},
-       {".sc", TSL_SCALA, tree_sitter_scala},
-       {".groovy", TSL_GROOVY, tree_sitter_groovy},
-       {".gradle", TSL_GROOVY, tree_sitter_groovy},
-       /* .m is Objective-C here (also MATLAB's extension — ObjC is the intended
-        * target; a MATLAB .m simply won't parse cleanly and falls through). */
-       {".m", TSL_OBJC, tree_sitter_objc},
-       {".mm", TSL_OBJC, tree_sitter_objc},
-       {".ex", TSL_ELIXIR, tree_sitter_elixir},
-       {".exs", TSL_ELIXIR, tree_sitter_elixir},
-       {".ps1", TSL_POWERSHELL, tree_sitter_powershell},
-       {".psm1", TSL_POWERSHELL, tree_sitter_powershell},
-   };
-   for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
-      if (strcmp(ext, map[i].ext) == 0)
-      {
-         if (which)
-            *which = map[i].lang;
-         return map[i].fn();
-      }
-   return NULL;
+   case CODE_LANG_C:
+      if (which)
+         *which = TSL_C;
+      return tree_sitter_c();
+   case CODE_LANG_CPP:
+      if (which)
+         *which = TSL_CPP;
+      return tree_sitter_cpp();
+   case CODE_LANG_CSHARP:
+      if (which)
+         *which = TSL_CSHARP;
+      return tree_sitter_c_sharp();
+   case CODE_LANG_PYTHON:
+      if (which)
+         *which = TSL_PY;
+      return tree_sitter_python();
+   case CODE_LANG_GO:
+      if (which)
+         *which = TSL_GO;
+      return tree_sitter_go();
+   case CODE_LANG_JAVASCRIPT:
+      if (which)
+         *which = TSL_JS;
+      return tree_sitter_javascript();
+   case CODE_LANG_TYPESCRIPT:
+      if (which)
+         *which = TSL_TS;
+      return tree_sitter_typescript();
+   case CODE_LANG_TSX:
+      if (which)
+         *which = TSL_TS;
+      return tree_sitter_tsx();
+   case CODE_LANG_RUST:
+      if (which)
+         *which = TSL_RUST;
+      return tree_sitter_rust();
+   case CODE_LANG_JAVA:
+      if (which)
+         *which = TSL_JAVA;
+      return tree_sitter_java();
+   case CODE_LANG_RUBY:
+      if (which)
+         *which = TSL_RUBY;
+      return tree_sitter_ruby();
+   case CODE_LANG_PHP:
+      if (which)
+         *which = TSL_PHP;
+      return tree_sitter_php();
+   case CODE_LANG_LUA:
+      if (which)
+         *which = TSL_LUA;
+      return tree_sitter_lua();
+   case CODE_LANG_BASH:
+      if (which)
+         *which = TSL_BASH;
+      return tree_sitter_bash();
+   case CODE_LANG_SWIFT:
+      if (which)
+         *which = TSL_SWIFT;
+      return tree_sitter_swift();
+   case CODE_LANG_KOTLIN:
+      if (which)
+         *which = TSL_KOTLIN;
+      return tree_sitter_kotlin();
+   case CODE_LANG_DART:
+      if (which)
+         *which = TSL_DART;
+      return tree_sitter_dart();
+   case CODE_LANG_CSS:
+      if (which)
+         *which = TSL_CSS;
+      return tree_sitter_css();
+   case CODE_LANG_SCALA:
+      if (which)
+         *which = TSL_SCALA;
+      return tree_sitter_scala();
+   case CODE_LANG_GROOVY:
+      if (which)
+         *which = TSL_GROOVY;
+      return tree_sitter_groovy();
+   case CODE_LANG_OBJC:
+      if (which)
+         *which = TSL_OBJC;
+      return tree_sitter_objc();
+   case CODE_LANG_ELIXIR:
+      if (which)
+         *which = TSL_ELIXIR;
+      return tree_sitter_elixir();
+   case CODE_LANG_POWERSHELL:
+      if (which)
+         *which = TSL_POWERSHELL;
+      return tree_sitter_powershell();
+   default:
+      return NULL;
+   }
 }
 
 int code_treesitter_available(const char *ext)

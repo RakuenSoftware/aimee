@@ -24,6 +24,8 @@
 #include "modules/workspace/workspace_runner_registry.h"
 #include "db1_client/db1.h"
 #include "kb_client.h"
+#include "kb_client_corpus.h"
+#include "server_internal.h"
 #include "log.h" /* aimee_log — name the real KB failure in the server log */
 #include "compute_pool.h"
 #include "cJSON.h"
@@ -352,6 +354,24 @@ int handle_kb_docs_push(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 
    return kb_relay_send(conn, kb_client_docs_push_json(scope, paths, path_count),
                         "knowledge service docs push failed");
+}
+
+int handle_kb_pipeline_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   (void)req;
+   return kb_relay_send(conn, kb_client_corpus_pipeline_status_json(),
+                        "knowledge service corpus pipeline status failed");
+}
+
+int handle_kb_pipeline_drain(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   int limit = jo_int(req, "limit", 0);
+   if (limit < 0)
+      limit = 0;
+   return kb_relay_send(conn, kb_client_corpus_pipeline_drain_json(limit),
+                        "knowledge service corpus pipeline drain failed");
 }
 
 int handle_kb_ingest_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)

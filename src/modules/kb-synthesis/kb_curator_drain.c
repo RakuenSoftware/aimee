@@ -834,6 +834,19 @@ static void *drain_thread_main(void *arg)
        * drain-ingested docs are never curated. Idempotent, self-gated. */
       kb_curator_queue_docs_all_projects(config_kb_curator_extract_docs_enabled());
 
+      /* Opt-in corpus processing pipeline auto-drain (default OFF). When an
+       * operator explicitly enables AIMEE_CORPUS_PIPELINE_AUTO_DRAIN=1, advance
+       * a bounded batch of pending corpus_processing_jobs per poll cycle. */
+      if (kb_curator_corpus_pipeline_auto_drain_enabled())
+      {
+         kb_store_corpus_pipeline_stats_t pstats;
+         int plimit = kb_curator_corpus_pipeline_auto_drain_limit();
+         if (kb_store_corpus_pipeline_drain(plimit, &pstats) == 0 && pstats.processed > 0)
+            aimee_log(LOG_DEBUG, "kb.corpus.pipeline",
+                      "auto-drained %d corpus pipeline step(s) (pending=%d failed=%d)",
+                      pstats.processed, pstats.pending, pstats.failed);
+      }
+
       /* Code projection-graph + incremental cross-repo metadata refresh moved to
        * the CPU/index lane (kb_curator_projection_sweep, driven by
        * kb_curator_index_lane_main) so this pure-KB_STORE O(projects) sweep drains
@@ -1193,4 +1206,28 @@ void kb_curator_drain_shutdown(kb_curator_drain_ctx_t *ctx)
       pthread_join(ctx->doc_threads[i], NULL);
    ctx->doc_active = 0;
    aimee_log(LOG_DEBUG, "kb.curator.drain", "drain threads stopped");
+}
+
+int kb_curator_corpus_pipeline_auto_drain_enabled(void)
+{
+   const char *v = getenv("AIMEE_CORPUS_PIPELINE_AUTO_DRAIN");
+   if (!v || !v[0])
+      return 0; /* default OFF: never auto-saturate synthesis on upgrade */
+   return (strcmp(v, "1") == 0 || strcasecmp(v, "true") == 0 || strcasecmp(v, "yes") == 0 ||
+           strcasecmp(v, "on") == 0)
+              ? 1
+              : 0;
+}
+
+int kb_curator_corpus_pipeline_auto_drain_limit(void)
+{
+   const char *v = getenv("AIMEE_CORPUS_PIPELINE_AUTO_DRAIN_LIMIT");
+   if (!v || !v[0])
+      return 4;
+   int n = atoi(v);
+   if (n < 1)
+      return 1;
+   if (n > 32)
+      return 32;
+   return n;
 }

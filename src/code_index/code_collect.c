@@ -1,6 +1,7 @@
 /* code_collect.c: see code_collect.h. */
 #include "platform.h" /* AIMEE_POSIX */
 #include "code_collect.h"
+#include "code_lang_table.h"
 #include "client_constants.h" /* MAX_PATH_LEN */
 #include "util.h"             /* GIT_SAFE_ENV */
 
@@ -18,25 +19,12 @@
 
 static int code_ext_ok(const char *name)
 {
-   /* C++ headers (.hpp/.hh/.hxx) were missing — they are the dominant public-API
-    * header extension, so a C++ library's include/ tree (and thus its class/method
-    * symbols and the includes that form cross-repo routes) was never collected. The
-    * kb-side extractor parses them as LANG_C (extractors.c c_exts, which this change
-    * extends in lockstep so the collector never sends an extension the extractor
-    * can't parse). `.inc` is intentionally NOT collected: c_exts lists it, but in
-    * this corpus it is high-volume ambiguous/generated C-include fragments (e.g.
-    * aimee's own *_gen.inc), not a cross-repo API surface. */
-   static const char *const exts[] = {".c",   ".h",    ".cc", ".cpp",  ".cxx", ".hpp",   ".hh",
-                                      ".hxx", ".m",    ".py", ".go",   ".rs",  ".ts",    ".tsx",
-                                      ".js",  ".jsx",  ".md", ".yaml", ".yml", ".toml",  ".json",
-                                      ".sh",  ".bash", ".rb", ".java", ".kt",  ".swift", NULL};
+   /* Driven by the single canonical extension table (code_lang_table.h) shared
+    * with code_treesitter.c so every compiled grammar is reachable from index scan. */
    const char *dot = strrchr(name, '.');
    if (!dot || dot == name)
       return 0;
-   for (int i = 0; exts[i]; i++)
-      if (strcmp(dot, exts[i]) == 0)
-         return 1;
-   return 0;
+   return code_lang_lookup_ext(dot) != NULL;
 }
 
 /* Build manifests (R2): not code by extension, but their CONTENT declares cross-repo
@@ -52,13 +40,10 @@ static int code_ext_ok(const char *name)
  * credentials are never persisted into routes. */
 static int code_build_manifest(const char *name)
 {
-   const char *slash = strrchr(name, '/');
-   const char *base = slash ? slash + 1 : name;
-   if (strcmp(base, "CMakeLists.txt") == 0 || strcmp(base, ".gitmodules") == 0 ||
-       strcmp(base, "meson.build") == 0)
+   const char *base = code_lang_basename(name);
+   if (code_lang_lookup_filename(base) != CODE_LANG_NONE)
       return 1;
-   const char *dot = strrchr(base, '.');
-   return dot && strcmp(dot, ".cmake") == 0;
+   return strcmp(base, ".gitmodules") == 0 || strcmp(base, "meson.build") == 0;
 }
 
 /* A file is wanted if it is code by extension OR a build manifest by name. */
@@ -70,6 +55,8 @@ static int code_file_wanted(const char *name)
     * it; sending it would abort publication of the entire repository. Keep
     * the explicit build manifest accepted by both collectors and stores. */
    if (base[0] == '.' && strcmp(base, ".gitmodules") != 0)
+      return 0;
+   if (code_lang_is_excluded_generated_file(base))
       return 0;
    return code_ext_ok(name) || code_build_manifest(name);
 }

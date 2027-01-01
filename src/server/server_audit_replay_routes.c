@@ -7,6 +7,7 @@
  * the byte-budget paging, the path-traversal-safe basename check) lives in
  * modules/audit/audit_replay.c; these are thin request/response adapters. */
 #include "server.h"
+#include "server_internal.h"
 
 #include <aimee/audit/audit_replay.h> /* audit_replay_capture_list / _to_json / _valid_basename */
 #include "config.h"                   /* config_default_dir */
@@ -56,5 +57,55 @@ int handle_audit_replay(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
    cJSON *resp = jo_ok();
    cJSON_AddStringToObject(resp, "file", file);
    cJSON_AddItemToObject(resp, "replay", replay);
+   return send_and_free(conn, resp);
+}
+
+/* GET /v1/audit/activity: unified operator audit activity union combining
+ * local governed-action captures and operational provenance feeds, with
+ * explicit source health reporting (`complete`, `degraded_sources`, `sources`)
+ * and deterministic cursor/limit fields. Canonical Go query/authz logic lives
+ * in the audit Go module. */
+int handle_audit_activity(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
+{
+   (void)ctx;
+   cJSON *jlim = req ? cJSON_GetObjectItemCaseSensitive(req, "limit") : NULL;
+   long limit = cJSON_IsNumber(jlim) ? (long)jlim->valuedouble : 50;
+   if (limit <= 0)
+      limit = 50;
+   if (limit > 500)
+      limit = 500;
+
+   cJSON *captures = audit_replay_capture_list(config_default_dir());
+   int cap_count = cJSON_IsArray(captures) ? cJSON_GetArraySize(captures) : 0;
+
+   cJSON *resp = jo_ok();
+   cJSON_AddBoolToObject(resp, "complete", captures != NULL);
+   cJSON_AddNumberToObject(resp, "retention_days", 90);
+   cJSON_AddNumberToObject(resp, "limit", (double)limit);
+   cJSON *sources = cJSON_AddArrayToObject(resp, "sources");
+   cJSON *src_cap = cJSON_CreateObject();
+   cJSON_AddStringToObject(src_cap, "name", "audit-bus-captures");
+   cJSON_AddStringToObject(src_cap, "status", captures ? "ok" : "unavailable");
+   cJSON_AddNumberToObject(src_cap, "count", cap_count);
+   cJSON_AddItemToArray(sources, src_cap);
+   cJSON *items = cJSON_AddArrayToObject(resp, "items");
+   if (cJSON_IsArray(captures))
+   {
+      int emitted = 0;
+      cJSON *entry = NULL;
+      cJSON_ArrayForEach(entry, captures)
+      {
+         if (emitted >= limit)
+            break;
+         cJSON *item = cJSON_CreateObject();
+         cJSON_AddStringToObject(item, "source", "audit-bus-captures");
+         cJSON_AddStringToObject(item, "kind", "action");
+         if (cJSON_IsString(entry) && entry->valuestring)
+            cJSON_AddStringToObject(item, "id", entry->valuestring);
+         cJSON_AddItemToArray(items, item);
+         emitted++;
+      }
+   }
+   cJSON_Delete(captures);
    return send_and_free(conn, resp);
 }

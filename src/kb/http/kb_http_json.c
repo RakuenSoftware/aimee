@@ -4,6 +4,7 @@
 #include "kb_http_json.h"
 #include "aimee.h"
 #include "cJSON.h"
+#include "code_lang_table.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -18,6 +19,21 @@ void kb_http_capabilities_json(char *out, size_t out_cap, cJSON *surfaces)
    cJSON_AddItemToArray(capabilities, cJSON_CreateString("memory"));
    cJSON_AddItemToArray(capabilities, cJSON_CreateString("search"));
    cJSON_AddItemToArray(capabilities, cJSON_CreateString("index"));
+   cJSON *languages = cJSON_AddArrayToObject(root, "languages");
+   for (size_t i = 0; i < CODE_LANG_EXT_COUNT; i++)
+   {
+      const char *name = CODE_LANG_EXT_TABLE[i].lang_name;
+      int seen = 0;
+      for (size_t j = 0; j < i; j++)
+         if (strcmp(CODE_LANG_EXT_TABLE[j].lang_name, name) == 0)
+         {
+            seen = 1;
+            break;
+         }
+      if (!seen)
+         cJSON_AddItemToArray(languages, cJSON_CreateString(name));
+   }
+   cJSON_AddItemToArray(languages, cJSON_CreateString("dockerfile"));
    cJSON_AddItemToObject(root, "agent_surfaces", surfaces ? surfaces : cJSON_CreateObject());
    cJSON_AddStringToObject(root, "version", AIMEE_VERSION);
    char *json = cJSON_PrintUnformatted(root);

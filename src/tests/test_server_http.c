@@ -18,6 +18,7 @@
 #include "server_session_capture.h"
 #include "http_content_encoding.h"
 #include "server.h" /* CAP_* / CAPS_* bits, server_capability_for_method */
+#include "kb_client_corpus.h"
 #include "server/server_mgmt_endpoint.h"
 #include "server/workflow_control_bus.h"
 #include <aimee/audit/obs_bus.h>
@@ -4221,4 +4222,17 @@ char *kb_client_project_status_json(const char *project)
 char *kb_client_ingest_status_json(void)
 {
    return strdup("{\"queue\":{\"pending\":0,\"running\":0},\"workers\":{\"configured\":1}}");
+}
+
+char *kb_client_corpus_pipeline_status_json(void)
+{
+   return strdup("{\"state\":\"idle\",\"processed\":0,\"pending\":0,"
+                 "\"running\":0,\"done\":0,\"failed\":0}");
+}
+
+char *kb_client_corpus_pipeline_drain_json(int limit)
+{
+   (void)limit;
+   return strdup("{\"state\":\"idle\",\"processed\":0,\"pending\":0,"
+                 "\"running\":0,\"done\":0,\"failed\":0}");
 }
