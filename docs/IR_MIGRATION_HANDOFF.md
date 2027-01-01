@@ -20,9 +20,9 @@ and lease recovery, audit/readiness draining, and cumulative accounting changes
 were removed from this migration. Their implementation is preserved on
 `proposal/deferred-execution-and-accounting` for independent review:
 
-- [Delegation execution and authority](proposals/pending/delegation-execution-hardening.md)
-- [Audit/readiness shutdown](proposals/pending/audit-readiness-shutdown-drain.md)
-- [Cumulative usage accounting](proposals/pending/cumulative-model-usage-accounting.md)
+- [Delegation execution and authority](proposals/rejected/delegation-execution-hardening.md)
+- [Audit/readiness shutdown](proposals/rejected/audit-readiness-shutdown-drain.md)
+- [Cumulative usage accounting](proposals/rejected/cumulative-model-usage-accounting.md)
 
 Incoming ACP/OpenCode support remains. The outgoing ACP client had no production
 execution path after the host feature was deferred; it and its unused decoder,

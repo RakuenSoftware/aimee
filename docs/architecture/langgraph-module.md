@@ -1,7 +1,7 @@
 # LangGraph module contract
 
 Design for the Python module proposed in
-[langgraph-module-with-memory-and-delegate-interop](../proposals/pending/langgraph-module-with-memory-and-delegate-interop.md).
+[langgraph-module-with-memory-and-delegate-interop](../proposals/rejected/langgraph-module-with-memory-and-delegate-interop.md).
 The proposal argues for it; this page is the contract someone would build
 against. Nothing here is implemented yet, and the event kinds below are
 derivations, not allocations.

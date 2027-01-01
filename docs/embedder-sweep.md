@@ -6,7 +6,7 @@ provider-neutral.
 
 **The harness does not run today.** The Aimee direct entry points it calls were removed, and
 `benchmarks/embedder-sweep.sh` says so in its own header. The Go replacement is specified in
-[dataset benchmark direct track](proposals/pending/dataset-benchmark-direct-track.md). What follows
+[dataset benchmark direct track](proposals/done/dataset-benchmark-direct-track.md). What follows
 describes the shape the sweep had and the shape its replacement should keep.
 
 ## How it was run
