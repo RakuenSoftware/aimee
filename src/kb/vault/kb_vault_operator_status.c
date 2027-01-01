@@ -4,6 +4,7 @@
 #include "kb_vault_operator_status.h"
 #include "../kb_vault_protected_secret.h"
 #include "lib/endian_codec.h"
+#include "lib/hex_codec.h"
 #include "mono_time.h"
 
 #include <errno.h>
@@ -1144,13 +1145,7 @@ int kb_vault_operator_status_format(const kb_vault_operator_status_t *status, in
    if (!out || !out_cap || !kb_vault_operator_status_validate(status))
       return -1;
    char operation_id[33];
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < 16; ++i)
-   {
-      operation_id[i * 2] = hex[status->operation_id[i] >> 4];
-      operation_id[i * 2 + 1] = hex[status->operation_id[i] & 15];
-   }
-   operation_id[32] = '\0';
+   aimee_hex_encode_lower(status->operation_id, 16, operation_id);
    int n;
    if (json)
       n = snprintf(out, out_cap,
@@ -1183,13 +1178,7 @@ int kb_vault_operator_mutation_format(kb_vault_operator_result_t result,
    if (!out || !out_cap || !result_name || !mutation_result_status_valid(result, status))
       return -1;
    char operation_id[33];
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < 16; ++i)
-   {
-      operation_id[i * 2] = hex[status->operation_id[i] >> 4];
-      operation_id[i * 2 + 1] = hex[status->operation_id[i] & 15];
-   }
-   operation_id[32] = '\0';
+   aimee_hex_encode_lower(status->operation_id, 16, operation_id);
    int n;
    if (json)
       n = snprintf(out, out_cap,

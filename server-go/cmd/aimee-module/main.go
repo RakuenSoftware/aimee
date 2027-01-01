@@ -136,6 +136,7 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 		config.Stages = []ring.ModuleStage{
 			{EventKind: benchmarks.EventRun, StageID: benchmarks.StageRun},
 			{EventKind: benchmarks.EventLatency, StageID: benchmarks.StageLatency},
+			{EventKind: benchmarks.EventAblation, StageID: benchmarks.StageAblation},
 		}
 		config.Handler = benchmarks.Handle
 	default:

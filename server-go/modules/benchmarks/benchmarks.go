@@ -125,6 +125,8 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		return handleScore(invocation, request)
 	case StageLatency:
 		return handleLatency(invocation, request)
+	case StageAblation:
+		return handleAblation(invocation, request)
 	default:
 		return nil, ring.ModuleStatusInvalidRequest
 	}

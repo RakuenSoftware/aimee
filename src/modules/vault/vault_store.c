@@ -1394,12 +1394,7 @@ static vault_create_once_result_t jsonfile_create_server_once(
       result = VAULT_CREATE_ONCE_CRYPTO;
       goto done;
    }
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < sizeof(random_generation); i++)
-   {
-      selected_generation[2 * i] = hex[random_generation[i] >> 4];
-      selected_generation[2 * i + 1] = hex[random_generation[i] & 15];
-   }
+   aimee_hex_encode_lower(random_generation, sizeof(random_generation), selected_generation);
    if (!generation_valid(selected_generation) ||
        vault_stage_credential(root, principal, NULL, server_kek, agent, cred, secret,
                               selected_generation))
@@ -1582,12 +1577,7 @@ jsonfile_close_server_slot_once(void *ctx, const char *principal, const char *ag
    {
       if (vault_crypto_random(random_generation, sizeof random_generation))
          goto done;
-      static const char hex[] = "0123456789abcdef";
-      for (size_t i = 0; i < sizeof random_generation; ++i)
-      {
-         selected[2 * i] = hex[random_generation[i] >> 4];
-         selected[2 * i + 1] = hex[random_generation[i] & 15];
-      }
+      aimee_hex_encode_lower(random_generation, sizeof random_generation, selected);
       if (!generation_valid(selected))
          goto done;
       cJSON *retired = cJSON_CreateObject();

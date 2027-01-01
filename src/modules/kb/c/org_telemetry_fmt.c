@@ -7,6 +7,7 @@
 #include "org_telemetry_fmt.h"
 
 #include "lib/ct_equal.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/sha.h>
 #include <stdio.h>
@@ -203,13 +204,7 @@ void org_telemetry_sha256_hex(const char *s, char out[65])
 {
    unsigned char d[SHA256_DIGEST_LENGTH];
    SHA256((const unsigned char *)(s ? s : ""), s ? strlen(s) : 0, d);
-   static const char hexd[] = "0123456789abcdef";
-   for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
-   {
-      out[i * 2] = hexd[d[i] >> 4];
-      out[i * 2 + 1] = hexd[d[i] & 0x0f];
-   }
-   out[64] = '\0';
+   aimee_hex_encode_lower(d, SHA256_DIGEST_LENGTH, out);
 }
 
 int org_telemetry_token_hash_eq(const char *presented_hex, const char *expected_hex)

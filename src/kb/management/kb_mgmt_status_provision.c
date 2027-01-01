@@ -1,4 +1,5 @@
 #include "../kb_mgmt_status_provision.h"
+#include "lib/hex_codec.h"
 #include "lib/protected_arena.h"
 #include "wire_endian.h"
 
@@ -63,20 +64,13 @@ static int sha256_parts(const void *a, size_t an, const void *b, size_t bn,
 int kb_mgmt_status_provision_wire_id(const uint8_t public_key[KB_MGMT_STATUS_PROVISION_PUBLIC_LEN],
                                      char out[KB_MGMT_STATUS_PROVISION_WIRE_ID_MAX + 1])
 {
-   static const char hex[] = "0123456789abcdef";
    static const char prefix[] = "p5-status-v1-";
    uint8_t digest[KB_MGMT_STATUS_PROVISION_DIGEST_LEN];
    if (!public_key || !out ||
        sha256_parts(public_key, KB_MGMT_STATUS_PROVISION_PUBLIC_LEN, NULL, 0, digest) != 0)
       return -1;
    memcpy(out, prefix, sizeof(prefix) - 1);
-   size_t off = sizeof(prefix) - 1;
-   for (size_t i = 0; i < 16; ++i)
-   {
-      out[off++] = hex[digest[i] >> 4];
-      out[off++] = hex[digest[i] & 15];
-   }
-   out[off] = 0;
+   aimee_hex_encode_lower(digest, 16, out + sizeof(prefix) - 1);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }
@@ -85,18 +79,12 @@ int kb_mgmt_status_provision_bootstrap_id(const char *custody_key_id,
                                           char out[KB_MGMT_STATUS_PROVISION_BOOTSTRAP_ID_LEN + 1])
 {
    static const char domain[] = "aimee-p5-status-bootstrap-v1|";
-   static const char hex[] = "0123456789abcdef";
    uint8_t digest[KB_MGMT_STATUS_PROVISION_DIGEST_LEN];
    if (!custody_key_id || !custody_key_id[0] ||
        strlen(custody_key_id) > KB_MGMT_STATUS_PROVISION_CUSTODY_ID_MAX || !out ||
        sha256_parts(domain, sizeof(domain) - 1, custody_key_id, strlen(custody_key_id), digest))
       return -1;
-   for (size_t i = 0; i < sizeof(digest); ++i)
-   {
-      out[i * 2] = hex[digest[i] >> 4];
-      out[i * 2 + 1] = hex[digest[i] & 15];
-   }
-   out[KB_MGMT_STATUS_PROVISION_BOOTSTRAP_ID_LEN] = 0;
+   aimee_hex_encode_lower(digest, sizeof(digest), out);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }

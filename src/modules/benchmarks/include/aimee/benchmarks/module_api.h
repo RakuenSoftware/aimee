@@ -7,24 +7,37 @@
 #include <stdint.h>
 #include <string.h>
 
-#define AIMEE_BENCHMARKS_EVENT_RUN              10497u
-#define AIMEE_BENCHMARKS_STAGE_RUN              1u
-#define AIMEE_BENCHMARKS_EVENT_LATENCY          10498u
-#define AIMEE_BENCHMARKS_STAGE_LATENCY          2u
-#define AIMEE_BENCHMARKS_REQUEST_MAGIC          0x51524942u /* "BIRQ" */
-#define AIMEE_BENCHMARKS_RESPONSE_MAGIC         0x53524942u /* "BIRS" */
-#define AIMEE_BENCHMARKS_WIRE_VERSION           1u
-#define AIMEE_BENCHMARKS_MAX_RESULTS            32u
-#define AIMEE_BENCHMARKS_REQUEST_RETRIEVED_OFF  24u
-#define AIMEE_BENCHMARKS_REQUEST_RELEVANT_OFF   280u
-#define AIMEE_BENCHMARKS_REQUEST_LEN            536u
-#define AIMEE_BENCHMARKS_RESPONSE_LEN           32u
-#define AIMEE_BENCHMARKS_LATENCY_REQUEST_MAGIC  0x51524c42u /* "BLRQ" */
-#define AIMEE_BENCHMARKS_LATENCY_RESPONSE_MAGIC 0x53524c42u /* "BLRS" */
-#define AIMEE_BENCHMARKS_MAX_LATENCIES          512u
-#define AIMEE_BENCHMARKS_LATENCY_VALUES_OFF     16u
-#define AIMEE_BENCHMARKS_LATENCY_REQUEST_LEN    4112u
-#define AIMEE_BENCHMARKS_LATENCY_RESPONSE_LEN   56u
+#define AIMEE_BENCHMARKS_EVENT_RUN               10497u
+#define AIMEE_BENCHMARKS_STAGE_RUN               1u
+#define AIMEE_BENCHMARKS_EVENT_LATENCY           10498u
+#define AIMEE_BENCHMARKS_STAGE_LATENCY           2u
+#define AIMEE_BENCHMARKS_EVENT_ABLATION          10499u
+#define AIMEE_BENCHMARKS_STAGE_ABLATION          3u
+#define AIMEE_BENCHMARKS_ABLATION_REQUEST_MAGIC  0x51414242u /* "BBAQ" */
+#define AIMEE_BENCHMARKS_ABLATION_RESPONSE_MAGIC 0x53414242u /* "BBAS" */
+#define AIMEE_BENCHMARKS_ABLATION_MAX_NAME       32u
+#define AIMEE_BENCHMARKS_ABLATION_REQUEST_LEN    44u
+#define AIMEE_BENCHMARKS_ABLATION_RESPONSE_LEN   20u
+#define AIMEE_BENCHMARKS_ABLATION_BIT_CONFIGURED (1u << 0)
+#define AIMEE_BENCHMARKS_ABLATION_BIT_RESCUE     (1u << 1)
+#define AIMEE_BENCHMARKS_ABLATION_BIT_RESPOND    (1u << 2)
+#define AIMEE_BENCHMARKS_ABLATION_BIT_SAMPLING   (1u << 3)
+#define AIMEE_BENCHMARKS_ABLATION_BIT_NORMALIZE  (1u << 4)
+#define AIMEE_BENCHMARKS_ABLATION_BIT_RETRY      (1u << 5)
+#define AIMEE_BENCHMARKS_REQUEST_MAGIC           0x51524942u /* "BIRQ" */
+#define AIMEE_BENCHMARKS_RESPONSE_MAGIC          0x53524942u /* "BIRS" */
+#define AIMEE_BENCHMARKS_WIRE_VERSION            1u
+#define AIMEE_BENCHMARKS_MAX_RESULTS             32u
+#define AIMEE_BENCHMARKS_REQUEST_RETRIEVED_OFF   24u
+#define AIMEE_BENCHMARKS_REQUEST_RELEVANT_OFF    280u
+#define AIMEE_BENCHMARKS_REQUEST_LEN             536u
+#define AIMEE_BENCHMARKS_RESPONSE_LEN            32u
+#define AIMEE_BENCHMARKS_LATENCY_REQUEST_MAGIC   0x51524c42u /* "BLRQ" */
+#define AIMEE_BENCHMARKS_LATENCY_RESPONSE_MAGIC  0x53524c42u /* "BLRS" */
+#define AIMEE_BENCHMARKS_MAX_LATENCIES           512u
+#define AIMEE_BENCHMARKS_LATENCY_VALUES_OFF      16u
+#define AIMEE_BENCHMARKS_LATENCY_REQUEST_LEN     4112u
+#define AIMEE_BENCHMARKS_LATENCY_RESPONSE_LEN    56u
 
 typedef struct
 {
@@ -284,6 +297,44 @@ aimee_benchmarks_latency_response_decode(const uint8_t *in, size_t len,
       memcpy(values[i], &bits, sizeof(bits));
    }
    return aimee_benchmarks_latency_summary_valid(summary) ? 0 : -1;
+}
+
+typedef int (*agent_eval_ablation_provider_fn)(const uint8_t *req, size_t req_len, uint8_t *resp,
+                                               size_t resp_cap, size_t *resp_len);
+void agent_eval_ablation_register_provider(agent_eval_ablation_provider_fn fn);
+
+static inline int aimee_benchmarks_ablation_request_encode(const char *preset, uint8_t *out,
+                                                           size_t capacity)
+{
+   if (!out || capacity < AIMEE_BENCHMARKS_ABLATION_REQUEST_LEN)
+      return -1;
+   const char *name = preset ? preset : "";
+   size_t len = strlen(name);
+   if (len > AIMEE_BENCHMARKS_ABLATION_MAX_NAME)
+      return -1;
+   memset(out, 0, AIMEE_BENCHMARKS_ABLATION_REQUEST_LEN);
+   aimee_benchmarks_put_u32(out, AIMEE_BENCHMARKS_ABLATION_REQUEST_MAGIC);
+   aimee_benchmarks_put_u32(out + 4, AIMEE_BENCHMARKS_WIRE_VERSION);
+   aimee_benchmarks_put_u32(out + 8, (uint32_t)len);
+   if (len > 0)
+      memcpy(out + 12, name, len);
+   return 0;
+}
+
+static inline int aimee_benchmarks_ablation_response_decode(const uint8_t *in, size_t len,
+                                                            int *valid_out, uint32_t *mask_out)
+{
+   if (!in || len != AIMEE_BENCHMARKS_ABLATION_RESPONSE_LEN || !valid_out || !mask_out ||
+       aimee_benchmarks_get_u32(in) != AIMEE_BENCHMARKS_ABLATION_RESPONSE_MAGIC ||
+       aimee_benchmarks_get_u32(in + 4) != AIMEE_BENCHMARKS_WIRE_VERSION ||
+       aimee_benchmarks_get_u32(in + 16) != 0)
+      return -1;
+   uint32_t status = aimee_benchmarks_get_u32(in + 8);
+   if (status > 1u)
+      return -1;
+   *valid_out = (status == 0u) ? 1 : 0;
+   *mask_out = aimee_benchmarks_get_u32(in + 12);
+   return 0;
 }
 
 #endif

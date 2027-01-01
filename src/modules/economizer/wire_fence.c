@@ -6,6 +6,7 @@
 #include <openssl/evp.h>
 #include <string.h>
 #include "wire_fence.h"
+#include "lib/hex_codec.h"
 #include "request_context.h"
 #include "modules/economizer/economizer_module_client.h"
 
@@ -456,13 +457,7 @@ int wire_fence_post_stream(const char *url, const char *auth_header, const void 
    EVP_MD_CTX_free(stream.digest);
    if (final == 1 && length == 32)
    {
-      static const char hex[] = "0123456789abcdef";
-      for (unsigned i = 0; i < 32; i++)
-      {
-         digest[2 * i] = hex[raw[i] >> 4];
-         digest[2 * i + 1] = hex[raw[i] & 15];
-      }
-      digest[64] = '\0';
+      aimee_hex_encode_lower(raw, 32, digest);
       if (ingress_preinject_observe_commitment &&
           ingress_preinject_observe_commitment(attempt.attempt, status, digest, stream.length,
                                                "provider_stream_bytes") == 0)

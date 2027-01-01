@@ -8,6 +8,7 @@
 #include "vault_custody_kms.h"
 #include "vault_internal.h"
 #include "vault_server_key.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -111,20 +112,13 @@ static int process_harden(void)
 
 static int wire_id(const unsigned char public_key[32], char out[65])
 {
-   static const char hex[] = "0123456789abcdef";
    static const char prefix[] = "p5-status-v1-";
    unsigned char digest[32];
    unsigned int n = 0;
    if (EVP_Digest(public_key, 32, digest, &n, EVP_sha256(), NULL) != 1 || n != 32)
       return -1;
    memcpy(out, prefix, sizeof(prefix) - 1);
-   size_t offset = sizeof(prefix) - 1;
-   for (size_t i = 0; i < 16; ++i)
-   {
-      out[offset++] = hex[digest[i] >> 4];
-      out[offset++] = hex[digest[i] & 15];
-   }
-   out[offset] = 0;
+   aimee_hex_encode_lower(digest, 16, out + sizeof(prefix) - 1);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }

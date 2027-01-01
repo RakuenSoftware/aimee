@@ -3,6 +3,7 @@
 #include "kb_metrics_listener.h"
 
 #include "kb_http_telemetry.h"
+#include "lib/hex_codec.h"
 #include "log.h"
 #include "runtime_secret.h"
 
@@ -543,13 +544,7 @@ static int load_token_file(const char *path, char hash_out[65])
    OPENSSL_cleanse(token, sizeof(token));
    if (!ok)
       return -1;
-   static const char hex[] = "0123456789abcdef";
-   for (size_t i = 0; i < 32; i++)
-   {
-      hash_out[i * 2] = hex[digest[i] >> 4];
-      hash_out[i * 2 + 1] = hex[digest[i] & 15];
-   }
-   hash_out[64] = '\0';
+   aimee_hex_encode_lower(digest, 32, hash_out);
    OPENSSL_cleanse(digest, sizeof(digest));
    return 0;
 }
