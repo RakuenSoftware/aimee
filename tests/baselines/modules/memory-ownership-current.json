@@ -1263,9 +1263,9 @@
       ]
     },
     "src/modules/protocols/mcp/mcp_tool_profile.c": {
-      "boundary_review": "2026-12-28: replace O(N^2) cJSON_GetArrayItem+cJSON_DeleteItemFromArray filtering with O(N) pointer traversal (cJSON_DetachItemViaPointer); memory_recall profile membership and ownership are unchanged.",
+      "boundary_review": "2027-01-01: add mcp_project_portable_schemas() for portable MCP tools/list JSON Schema projection; memory_recall profile membership and ownership are unchanged.",
       "disposition": "protocol-catalog",
-      "sha256": "ab575a504249c57f13e16ff2b8edf7b39a2405d0283182f74481519c1999a0a3",
+      "sha256": "e56353a22794b56ff0946334084501cf1075a064b79741bb568b8040f08a1b6a",
       "source_revisions": [
         {
           "boundary_review": "PR #3091 upstream merge: reviewed canonical IR request/catalog/capture migration, Ouroboros ring protocol names, removed retired host API callers and transport-only fixture changes. No C memory policy or fallback implementation is introduced.",
