@@ -187,6 +187,42 @@ static int agent_is_mistral_vibe_model(const agent_t *agent)
    return agent && strcmp(agent->provider, "mistral") == 0 &&
           str_contains_ci(agent->model, "mistral-vibe-cli");
 }
+static int agent_is_mistral_5_model(const agent_t *agent)
+{
+   if (!agent || !agent->model[0] || !str_contains_ci(agent->model, "mistral-5"))
+      return 0;
+   return strcmp(agent->provider, "mistral") == 0 ||
+          strcmp(agent->catalog_provider, "mistral") == 0 ||
+          (agent->endpoint[0] && strstr(agent->endpoint, "api.mistral.ai") != NULL);
+}
+/* Mistral 5 models (mistral-5-flash, mistral-5-nano, etc.) accept only
+ * reasoning_effort in {low, high, max} and reject none/medium/xhigh with 400. */
+static void agent_normalize_mistral_5_effort(const agent_t *agent, aimee_request_t *ir)
+{
+   if (!ir || !agent_is_mistral_5_model(agent))
+      return;
+   aimee_reasoning_effort_t mapped = ir->reasoning_effort;
+   switch (ir->reasoning_effort)
+   {
+   case AIMEE_EFFORT_NONE:
+   case AIMEE_EFFORT_MINIMAL:
+      mapped = AIMEE_EFFORT_LOW;
+      break;
+   case AIMEE_EFFORT_MEDIUM:
+      mapped = AIMEE_EFFORT_HIGH;
+      break;
+   case AIMEE_EFFORT_XHIGH:
+      mapped = AIMEE_EFFORT_MAX;
+      break;
+   default:
+      return;
+   }
+   if (mapped != ir->reasoning_effort)
+   {
+      ir->reasoning_effort = mapped;
+      ir->mutated = 1;
+   }
+}
 static const char *const openrouter_fallbacks[] = {
     "anthropic/claude-opus-4.7", "google/gemini-2.5-flash", "mistralai/mistral-large-2512"};
 
@@ -340,6 +376,8 @@ int agent_prepare_host_profile(const agent_t *agent, aimee_wire_t wire, const ch
    }
    if (!plain && !is_resp && !is_anth && agent_is_mistral_vibe_model(agent))
       ir->reasoning_effort = AIMEE_EFFORT_HIGH;
+   if (!is_resp && !is_anth)
+      agent_normalize_mistral_5_effort(agent, ir);
    if (!plain && count)
    {
       int minimax = !strcmp(agent->provider, "minimax") ||
@@ -496,6 +534,18 @@ char *agent_render_gateway_request_ir(const agent_t *agent, aimee_request_t *req
 {
    if (aimee_frontend_guard_state(request, NULL, 0) || aimee_ir_request_admit(request))
       return NULL;
+   if (wire == AIMEE_WIRE_OPENAI_CHAT && agent)
+   {
+      double required_temp = model_sampling_required_temperature(agent);
+      if (required_temp >= 0 &&
+          (!request->has_temperature || request->temperature != required_temp))
+      {
+         request->temperature = required_temp;
+         request->has_temperature = 1;
+         request->mutated = 1;
+      }
+      agent_normalize_mistral_5_effort(agent, request);
+   }
    int controls = 0;
    char *body = aimee_backend_render_wire_profile(
        request, wire,
