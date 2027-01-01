@@ -19,6 +19,7 @@
 #include <aimee/translation/aimee_backend.h>
 #include <aimee/translation/aimee_frontend.h>
 #include "cJSON.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -247,6 +248,173 @@ static void agent_drop_empty_mistral_assistant_messages(aimee_request_t *ir)
    }
 }
 
+static int ir_has_tool_id(const aimee_request_t *ir, const char *candidate)
+{
+   for (int i = 0; i < ir->n_messages; i++)
+   {
+      const aimee_message_t *m = &ir->messages[i];
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         const aimee_block_t *b = &m->blocks[j];
+         if ((b->type == AIMEE_BLK_TOOL_USE || b->type == AIMEE_BLK_TOOL_RESULT) && b->tool_id &&
+             strcmp(b->tool_id, candidate) == 0)
+            return 1;
+      }
+   }
+   return 0;
+}
+
+/* Clients such as OpenCode naively truncate tool_call_ids to 9 alphanumeric
+ * chars for Mistral, causing timestamp-prefixed parallel IDs (e.g.
+ * call_01a2a...) in the same assistant message to collide ("Duplicate tool
+ * call id in assistant message: call01a2a"). Disambiguate colliding tool_use
+ * IDs and their matching subsequent tool_result IDs in positional order using
+ * unique 9-char alphanumeric IDs. */
+static void agent_dedup_mistral_tool_call_ids(aimee_request_t *ir)
+{
+   if (!ir || !ir->messages || ir->n_messages <= 0)
+      return;
+   unsigned int seq = 1;
+   for (int i = 0; i < ir->n_messages; i++)
+   {
+      aimee_message_t *m = &ir->messages[i];
+      int n_tu = 0;
+      for (int j = 0; j < m->n_blocks; j++)
+         if (m->blocks[j].type == AIMEE_BLK_TOOL_USE && m->blocks[j].tool_id &&
+             m->blocks[j].tool_id[0])
+            n_tu++;
+      if (n_tu < 2)
+         continue;
+
+      /* Fast path: check whether any two tool_use blocks in this message collide. */
+      int has_dup = 0;
+      for (int a = 0; a < m->n_blocks && !has_dup; a++)
+      {
+         if (m->blocks[a].type != AIMEE_BLK_TOOL_USE || !m->blocks[a].tool_id ||
+             !m->blocks[a].tool_id[0])
+            continue;
+         for (int b = a + 1; b < m->n_blocks; b++)
+         {
+            if (m->blocks[b].type == AIMEE_BLK_TOOL_USE && m->blocks[b].tool_id &&
+                strcmp(m->blocks[a].tool_id, m->blocks[b].tool_id) == 0)
+            {
+               has_dup = 1;
+               break;
+            }
+         }
+      }
+      if (!has_dup)
+         continue;
+
+      typedef struct
+      {
+         char *orig_id;
+         char new_id[10];
+         int has_new;
+         int matched;
+      } dedup_pair_t;
+      dedup_pair_t *pairs = calloc((size_t)n_tu, sizeof *pairs);
+      if (!pairs)
+         return;
+
+      int pcount = 0;
+      int msg_changed = 0;
+      for (int j = 0; j < m->n_blocks; j++)
+      {
+         aimee_block_t *b = &m->blocks[j];
+         if (b->type != AIMEE_BLK_TOOL_USE || !b->tool_id || !b->tool_id[0])
+            continue;
+         int seen = 0;
+         for (int p = 0; p < pcount; p++)
+            if (pairs[p].orig_id && strcmp(pairs[p].orig_id, b->tool_id) == 0)
+            {
+               seen = 1;
+               break;
+            }
+         dedup_pair_t *slot = &pairs[pcount];
+         slot->orig_id = strdup(b->tool_id);
+         if (!slot->orig_id)
+            break;
+         pcount++;
+         if (seen)
+         {
+            char cand[10];
+            do
+            {
+               snprintf(cand, sizeof cand, "m%08x", seq++);
+            } while (ir_has_tool_id(ir, cand));
+            char *fresh = strdup(cand);
+            if (!fresh)
+               break;
+            free(b->tool_id);
+            b->tool_id = fresh;
+            cJSON_Delete(b->raw);
+            b->raw = NULL;
+            memcpy(slot->new_id, cand, sizeof cand);
+            slot->has_new = 1;
+            msg_changed = 1;
+         }
+      }
+
+      if (msg_changed)
+      {
+         cJSON_Delete(m->raw);
+         m->raw = NULL;
+         ir->mutated = 1;
+         for (int k = i + 1; k < ir->n_messages; k++)
+         {
+            aimee_message_t *next = &ir->messages[k];
+            int has_next_tu = 0;
+            for (int j = 0; j < next->n_blocks; j++)
+               if (next->blocks[j].type == AIMEE_BLK_TOOL_USE)
+               {
+                  has_next_tu = 1;
+                  break;
+               }
+            if (has_next_tu)
+               break;
+            int next_changed = 0;
+            for (int j = 0; j < next->n_blocks; j++)
+            {
+               aimee_block_t *tr = &next->blocks[j];
+               if (tr->type != AIMEE_BLK_TOOL_RESULT || !tr->tool_id || !tr->tool_id[0])
+                  continue;
+               for (int p = 0; p < pcount; p++)
+               {
+                  if (!pairs[p].matched && pairs[p].orig_id &&
+                      strcmp(pairs[p].orig_id, tr->tool_id) == 0)
+                  {
+                     pairs[p].matched = 1;
+                     if (pairs[p].has_new)
+                     {
+                        char *fresh = strdup(pairs[p].new_id);
+                        if (fresh)
+                        {
+                           free(tr->tool_id);
+                           tr->tool_id = fresh;
+                           cJSON_Delete(tr->raw);
+                           tr->raw = NULL;
+                           next_changed = 1;
+                        }
+                     }
+                     break;
+                  }
+               }
+            }
+            if (next_changed)
+            {
+               cJSON_Delete(next->raw);
+               next->raw = NULL;
+            }
+         }
+      }
+
+      for (int p = 0; p < pcount; p++)
+         free(pairs[p].orig_id);
+      free(pairs);
+   }
+}
+
 /* Mistral 5 models (mistral-5-flash, mistral-5-nano, etc.) accept only
  * reasoning_effort in {low, high, max} and reject top_p != 1.0 / top_k with 400. */
 static void agent_normalize_mistral_5_effort(const agent_t *agent, aimee_request_t *ir)
@@ -254,6 +422,7 @@ static void agent_normalize_mistral_5_effort(const agent_t *agent, aimee_request
    if (!ir || !is_mistral_openai_target(agent))
       return;
    agent_drop_empty_mistral_assistant_messages(ir);
+   agent_dedup_mistral_tool_call_ids(ir);
    if (!agent_is_mistral_5_model(agent))
       return;
    if (ir->has_top_p)
