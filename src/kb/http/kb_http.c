@@ -219,46 +219,11 @@ int kb_http_route(const char *method, const char *path, const char *auth_header,
 
 extern char *kb_search_json_ex(const char *project, const char *query, const char *embedding_cmd,
                                int max_results, const char *fusion_mode_override);
-extern char *kb_search_json_scoped_ex(const char *preferred_project, int all_projects,
-                                      const char *query, const char *embedding_cmd, int max_results,
-                                      const char *fusion_mode_override);
-
-/* Matches kb_store_artifact_row_t in kb_store/artifacts.h */
-typedef struct
-{
-   char id[37];
-   char kind[64];
-   char state[32];
-   char scope_kind[32];
-   char scope_id[128];
-   double confidence;
-   char payload_json[4096];
-   char updated_at[32];
-} kbhttp_artifact_row_t;
-
-/* Matches kb_store_artifact_citation_t in kb_store/artifacts.h */
-typedef struct
-{
-   char source_kind[64];
-   char source_id[256];
-} kbhttp_artifact_citation_t;
-
-/* Matches kb_store_artifact_link_row_t in kb_store/artifacts.h */
-typedef struct
-{
-   char to_id[37];
-   char link_kind[64];
-} kbhttp_artifact_link_row_t;
-
-extern int kb_store_artifact_read(const char *id, kbhttp_artifact_row_t *out,
-                                  kbhttp_artifact_citation_t *citations, int max_citations,
-                                  int *citation_count);
-extern int kb_store_artifact_links_read(const char *id, kbhttp_artifact_link_row_t *out, int max);
 
 /* ── Phase 5 helpers ─────────────────────────────────────────────────────── */
 
 /* Append JSON-escaped src into buf at position pos; return new pos. */
-static int json_escape(const char *src, char *buf, int pos, int cap)
+int kb_http_json_escape(const char *src, char *buf, int pos, int cap)
 {
    if (!src)
       return pos;
@@ -286,7 +251,7 @@ static int json_escape(const char *src, char *buf, int pos, int cap)
  * the would-be length, so the raw `pos += snprintf(...)` idiom can run pos PAST cap; a later
  * (cap - pos) then wraps to a huge size_t and the next write lands out of bounds. The JSON
  * builders' per-record headroom guards (pos + 64 < cap) route every append through this clamp. */
-static int js_appendf(char *buf, int pos, int cap, const char *fmt, ...)
+int kb_http_js_appendf(char *buf, int pos, int cap, const char *fmt, ...)
 {
    if (pos < 0)
       return 0;
@@ -303,7 +268,7 @@ static int js_appendf(char *buf, int pos, int cap, const char *fmt, ...)
 }
 
 /* Extract a query parameter from "key=val&..." into out. */
-static int qparam(const char *qs, const char *key, char *out, size_t out_cap)
+int kb_http_qparam(const char *qs, const char *key, char *out, size_t out_cap)
 {
    if (!qs || !out_cap)
       return 0;
@@ -374,17 +339,17 @@ static void kb_http_write_build_stats(char *out_buf, int out_cap, const char *pr
                                       const kb_stats_t *stats)
 {
    int pos = snprintf(out_buf, (size_t)out_cap, "{\"status\":\"ok\",\"project\":\"");
-   pos = json_escape(project ? project : "", out_buf, pos, out_cap);
+   pos = kb_http_json_escape(project ? project : "", out_buf, pos, out_cap);
    if (pos >= out_cap)
       return;
-   pos = js_appendf(out_buf, pos, out_cap,
-                    "\",\"files_scanned\":%d,\"files_indexed\":%d,"
-                    "\"files_skipped\":%d,\"files_removed\":%d,"
-                    "\"chunks_added\":%d,\"chunks_removed\":%d,\"embeddings_added\":%d}",
-                    stats ? stats->files_scanned : 0, stats ? stats->files_indexed : 0,
-                    stats ? stats->files_skipped : 0, stats ? stats->files_removed : 0,
-                    stats ? stats->chunks_added : 0, stats ? stats->chunks_removed : 0,
-                    stats ? stats->embeddings_added : 0);
+   pos = kb_http_js_appendf(out_buf, pos, out_cap,
+                            "\",\"files_scanned\":%d,\"files_indexed\":%d,"
+                            "\"files_skipped\":%d,\"files_removed\":%d,"
+                            "\"chunks_added\":%d,\"chunks_removed\":%d,\"embeddings_added\":%d}",
+                            stats ? stats->files_scanned : 0, stats ? stats->files_indexed : 0,
+                            stats ? stats->files_skipped : 0, stats ? stats->files_removed : 0,
+                            stats ? stats->chunks_added : 0, stats ? stats->chunks_removed : 0,
+                            stats ? stats->embeddings_added : 0);
    (void)pos;
 }
 static int kb_http_vector_upsert_document(int64_t document_id, const float *vec, int dim,
@@ -442,7 +407,7 @@ static void kb_http_corpus_pipeline_json(char *out_buf, int out_cap,
 }
 
 /* Extract segment N (0-based) from path like /v1/artifacts/UUID/links. */
-static void path_seg(const char *path, int n, char *out, size_t out_cap)
+void kb_http_path_seg(const char *path, int n, char *out, size_t out_cap)
 {
    if (!path || !out_cap)
    {
@@ -822,8 +787,8 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
       }
       char status_mode[16] = "";
       char project[256] = "";
-      qparam(query_string, "status", status_mode, sizeof(status_mode));
-      qparam(query_string, "project", project, sizeof(project));
+      kb_http_qparam(query_string, "status", status_mode, sizeof(status_mode));
+      kb_http_qparam(query_string, "project", project, sizeof(project));
       if ((status_mode[0] && strcmp(status_mode, "0") != 0) || project[0])
       {
          char *json = kb_service_status_json(project[0] ? project : NULL);
@@ -1080,346 +1045,11 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
       return 200;
    }
 
-   if (strcmp(path, "/v1/search") == 0)
    {
-      if (strcmp(method, "POST") != 0)
-      {
-         snprintf(out_buf, (size_t)out_cap, "{\"error\":\"method not allowed\"}");
-         return 405;
-      }
-      /* §2c: while a dim-change re-embed is in flight the vector store is being
-       * rebuilt at the new dim; serving against it would return partial/empty
-       * results. Refuse explicitly (503) rather than mislead. */
-      if (kb_store_reembed_in_progress_get(NULL, NULL) == 1)
-      {
-         snprintf(out_buf, (size_t)out_cap,
-                  "{\"error\":\"re-embedding in progress, retry shortly\",\"status\":"
-                  "\"maintenance\"}");
-         return 503;
-      }
-      char query[512] = "";
-      if (!kb_http_json_str(body, "query", query, sizeof(query)) || !query[0])
-      {
-         snprintf(out_buf, (size_t)out_cap, "{\"error\":\"missing query\"}");
-         return 400;
-      }
-
-      char project[256] = "";
-      int all_projects = 0;
-      int scope_status = kb_http_search_project_scope(body, project, sizeof(project), &all_projects,
-                                                      out_buf, out_cap);
-      if (scope_status)
-         return scope_status;
-
-      /* Typed-facet artifact path (deep-curator): when a `filters` object is
-       * present, narrow over the artifact narrative payload and return only
-       * matching artifacts (filter precision = 1.0). Returns -1 to fall through
-       * to the default ranked search when no filters were supplied. */
-      {
-         int fr = kb_http_search_facets(body, project, all_projects, out_buf, out_cap);
-         if (fr >= 0)
-            return fr;
-      }
-
-      char fusion_mode[64] = "";
-      kb_http_json_str(body, "fusion_mode", fusion_mode, sizeof(fusion_mode));
-      int max_results = kb_http_json_int(body, "max_results", 10);
-      if (max_results < 1)
-         max_results = 1;
-      if (max_results > 100)
-         max_results = 100;
-
-      /* Embed the query with the SAME embedder as the corpus. Passing NULL
-       * here falls back to "builtin", so a corpus produced by the managed LLM
-       * would be queried with a 384-dimensional hash vector. Resolve the full
-       * deployment default (explicit command, EMBEDDER_URL, or
-       * SYNTHESIS_ENDPOINT), not just the raw config field. */
-      char embed_cmd[256] = "";
-      kb_http_json_str(body, "embedding_command", embed_cmd, sizeof(embed_cmd));
-      if (!embed_cmd[0])
-      {
-         if (config_present())
-            snprintf(embed_cmd, sizeof(embed_cmd), "%s", config_embedder_command_current(NULL));
-      }
-      char *raw =
-          kb_search_json_scoped_ex(project, all_projects, query, embed_cmd[0] ? embed_cmd : NULL,
-                                   max_results, fusion_mode[0] ? fusion_mode : NULL);
-      if (!raw)
-      {
-         snprintf(out_buf, (size_t)out_cap, "{\"error\":\"search unavailable\"}");
-         return 503;
-      }
-
-      int backend_status = kb_http_search_validate_backend(raw, out_buf, out_cap);
-      if (backend_status)
-      {
-         free(raw);
-         return backend_status;
-      }
-
-      char used_mode[64] = "rrf";
-      kb_http_json_str(raw, "fusion_mode", used_mode, sizeof(used_mode));
-
-      int pos = 0;
-      pos = js_appendf(out_buf, pos, out_cap, "{\"hits\":[");
-      int hit_count = 0;
-      const char *rp = strstr(raw, "\"results\":[");
-      if (rp)
-      {
-         rp += 11;
-         while (*rp && pos + 64 < out_cap)
-         {
-            while (*rp == ' ' || *rp == ',' || *rp == '\n' || *rp == '\r')
-               rp++;
-            if (*rp != '{')
-               break;
-
-            /* Find end of this object */
-            const char *obj_end = rp + 1;
-            int depth = 1;
-            while (*obj_end && depth > 0)
-            {
-               if (*obj_end == '{')
-                  depth++;
-               else if (*obj_end == '}')
-                  depth--;
-               obj_end++;
-            }
-
-            char fp[256] = "";
-            char hit_project[256] = "";
-            char content[512] = "";
-            char score_s[32] = "0.0";
-
-            const char *pj = strstr(rp, "\"project\":\"");
-            if (pj && pj < obj_end)
-            {
-               pj += 11;
-               size_t i = 0;
-               while (*pj && *pj != '"' && i < sizeof(hit_project) - 1)
-               {
-                  if (*pj == '\\' && *(pj + 1))
-                     pj++;
-                  hit_project[i++] = *pj++;
-               }
-               hit_project[i] = '\0';
-            }
-
-            const char *f = strstr(rp, "\"file_path\":\"");
-            if (f && f < obj_end)
-            {
-               f += 13;
-               size_t i = 0;
-               while (*f && *f != '"' && i < sizeof(fp) - 1)
-               {
-                  if (*f == '\\' && *(f + 1))
-                     f++;
-                  fp[i++] = *f++;
-               }
-               fp[i] = '\0';
-            }
-
-            const char *co = strstr(rp, "\"content\":\"");
-            if (co && co < obj_end)
-            {
-               co += 11;
-               size_t i = 0;
-               while (*co && *co != '"' && i < sizeof(content) - 1)
-               {
-                  if (*co == '\\' && *(co + 1))
-                     co++;
-                  content[i++] = *co++;
-               }
-               content[i] = '\0';
-            }
-
-            const char *sc = strstr(rp, "\"score\":");
-            if (sc && sc < obj_end)
-            {
-               sc += 8;
-               while (*sc == ' ')
-                  sc++;
-               size_t i = 0;
-               while (i < sizeof(score_s) - 1 &&
-                      (*sc == '-' || (*sc >= '0' && *sc <= '9') || *sc == '.' || *sc == 'e' ||
-                       *sc == 'E' || *sc == '+'))
-                  score_s[i++] = *sc++;
-               score_s[i] = '\0';
-            }
-
-            /* doc_id keys the row to its feature_rows for the learning-to-rank
-             * outcome capture; additive, existing consumers ignore it. */
-            char doc_id_s[32] = "0";
-            const char *di = strstr(rp, "\"doc_id\":");
-            if (di && di < obj_end)
-            {
-               di += 9;
-               while (*di == ' ')
-                  di++;
-               size_t i = 0;
-               while (i < sizeof(doc_id_s) - 1 && ((*di >= '0' && *di <= '9') || *di == '-'))
-                  doc_id_s[i++] = *di++;
-               doc_id_s[i] = '\0';
-               if (!doc_id_s[0])
-                  doc_id_s[0] = '0', doc_id_s[1] = '\0';
-            }
-
-            if (hit_count > 0)
-               out_buf[pos++] = ',';
-            pos = js_appendf(out_buf, pos, out_cap, "{\"artifact_id\":\"");
-            pos = json_escape(fp, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\",\"project\":\"");
-            pos = json_escape(hit_project, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap,
-                             "\",\"score\":%s,\"doc_id\":%s,\"kind\":\"doc_chunk\",\"excerpt\":\"",
-                             score_s[0] ? score_s : "0.0", doc_id_s);
-            pos = json_escape(content, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\",\"citations\":[]}");
-            hit_count++;
-            rp = obj_end;
-         }
-      }
-
-      pos = js_appendf(out_buf, pos, out_cap,
-                       "],\"next_cursor\":null,\"total_hits\":%d,"
-                       "\"fusion_mode_used\":\"%s\"}",
-                       hit_count, used_mode);
-      free(raw);
-      return 200;
-   }
-
-   /* GET /v1/artifacts/{id}/links */
-   {
-      char seg0[32] = "", seg1[64] = "", seg2[64] = "", seg3[32] = "";
-      path_seg(path, 0, seg0, sizeof(seg0));
-      path_seg(path, 1, seg1, sizeof(seg1));
-      path_seg(path, 2, seg2, sizeof(seg2));
-      path_seg(path, 3, seg3, sizeof(seg3));
-
-      if (strcmp(seg0, "v1") == 0 && strcmp(seg1, "artifacts") == 0 && seg2[0] &&
-          strcmp(seg3, "links") == 0)
-      {
-         if (strcmp(method, "GET") != 0)
-         {
-            snprintf(out_buf, (size_t)out_cap, "{\"error\":\"method not allowed\"}");
-            return 405;
-         }
-         kbhttp_artifact_link_row_t links[64];
-         int nlinks = kb_store_artifact_links_read(seg2, links, 64);
-         if (nlinks < 0)
-         {
-            snprintf(out_buf, (size_t)out_cap, "{\"error\":\"not found\"}");
-            return 404;
-         }
-         int pos = 0;
-         pos = js_appendf(out_buf, pos, out_cap, "{\"artifact_id\":\"");
-         pos = json_escape(seg2, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\",\"links\":[");
-         for (int i = 0; i < nlinks && pos + 64 < out_cap; i++)
-         {
-            if (i > 0)
-               out_buf[pos++] = ',';
-            pos = js_appendf(out_buf, pos, out_cap, "{\"to_id\":\"");
-            pos = json_escape(links[i].to_id, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\",\"link_kind\":\"");
-            pos = json_escape(links[i].link_kind, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\"}");
-         }
-         pos = js_appendf(out_buf, pos, out_cap, "]}");
-         return 200;
-      }
-
-      /* GET /v1/artifacts/{id} */
-      if (strcmp(seg0, "v1") == 0 && strcmp(seg1, "artifacts") == 0 && seg2[0] && !seg3[0])
-      {
-         if (strcmp(method, "GET") != 0)
-         {
-            snprintf(out_buf, (size_t)out_cap, "{\"error\":\"method not allowed\"}");
-            return 405;
-         }
-         kbhttp_artifact_row_t row;
-         kbhttp_artifact_citation_t citations[8];
-         int ncitations = 0;
-         if (kb_store_artifact_read(seg2, &row, citations, 8, &ncitations) != 0)
-         {
-            snprintf(out_buf, (size_t)out_cap, "{\"error\":\"not found\"}");
-            return 404;
-         }
-         int pos = 0;
-         pos = js_appendf(out_buf, pos, out_cap, "{\"id\":\"");
-         pos = json_escape(row.id, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\",\"kind\":\"");
-         pos = json_escape(row.kind, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\",\"state\":\"");
-         pos = json_escape(row.state, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\",\"scope_kind\":\"");
-         pos = json_escape(row.scope_kind, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\",\"scope_id\":\"");
-         pos = json_escape(row.scope_id, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap,
-                          "\",\"confidence\":%.6f,\"payload\":%s,\"citations\":[", row.confidence,
-                          row.payload_json[0] ? row.payload_json : "{}");
-         for (int i = 0; i < ncitations && pos + 64 < out_cap; i++)
-         {
-            if (i > 0)
-               out_buf[pos++] = ',';
-            pos = js_appendf(out_buf, pos, out_cap, "{\"source_kind\":\"");
-            pos = json_escape(citations[i].source_kind, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\",\"source_id\":\"");
-            pos = json_escape(citations[i].source_id, out_buf, pos, out_cap);
-            pos = js_appendf(out_buf, pos, out_cap, "\"}");
-         }
-         pos = js_appendf(out_buf, pos, out_cap, "],\"updated_at\":\"");
-         pos = json_escape(row.updated_at, out_buf, pos, out_cap);
-         pos = js_appendf(out_buf, pos, out_cap, "\"}");
-         return 200;
-      }
-   }
-
-   /* GET /v1/invalidations?since=<id> — deep-curator invalidation event feed.
-    * Returns curator invalidation events (a source doc changed and its derived
-    * artifacts were marked stale) with id > since, plus a next_cursor for the
-    * caller to resume from. This is the pollable feed a future WebSocket push
-    * would broadcast. */
-   if (strcmp(path, "/v1/invalidations") == 0)
-   {
-      if (strcmp(method, "GET") != 0)
-      {
-         snprintf(out_buf, (size_t)out_cap, "{\"error\":\"method not allowed\"}");
-         return 405;
-      }
-      char since_s[32] = "";
-      long long since = 0;
-      if (qparam(query_string, "since", since_s, sizeof(since_s)))
-         since = strtoll(since_s, NULL, 10);
-
-      kb_store_curator_invalidation_t evs[128];
-      int n = kb_store_curator_invalidations_since((int64_t)since, evs, 128);
-
-      cJSON *root = cJSON_CreateObject();
-      cJSON *arr = cJSON_AddArrayToObject(root, "invalidations");
-      long long cursor = since;
-      for (int i = 0; i < n; i++)
-      {
-         cJSON *o = cJSON_CreateObject();
-         cJSON_AddNumberToObject(o, "id", (double)evs[i].id);
-         cJSON_AddStringToObject(o, "source_kind", evs[i].source_kind);
-         cJSON_AddStringToObject(o, "source_id", evs[i].source_id);
-         cJSON_AddNumberToObject(o, "artifacts_stale", evs[i].artifacts_stale);
-         cJSON_AddStringToObject(o, "created_at", evs[i].created_at);
-         cJSON_AddItemToArray(arr, o);
-         if (evs[i].id > cursor)
-            cursor = evs[i].id;
-      }
-      cJSON_AddNumberToObject(root, "next_cursor", (double)cursor);
-      char *js = cJSON_PrintUnformatted(root);
-      cJSON_Delete(root);
-      if (js)
-      {
-         snprintf(out_buf, (size_t)out_cap, "%s", js);
-         free(js);
-      }
-      return 200;
+      int sr =
+          kb_http_handle_search_and_artifacts(method, path, query_string, body, out_buf, out_cap);
+      if (sr >= 0)
+         return sr;
    }
    if (strcmp(path, "/v1/code/find") == 0)
       return handle_get_code_find_route(method, query_string, out_buf, out_cap);
@@ -1942,10 +1572,10 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
    /* GET /v1/entities/{id} */
    {
       char seg0[32] = "", seg1[32] = "", seg2[256] = "", seg3[32] = "";
-      path_seg(path, 0, seg0, sizeof(seg0));
-      path_seg(path, 1, seg1, sizeof(seg1));
-      path_seg(path, 2, seg2, sizeof(seg2));
-      path_seg(path, 3, seg3, sizeof(seg3));
+      kb_http_path_seg(path, 0, seg0, sizeof(seg0));
+      kb_http_path_seg(path, 1, seg1, sizeof(seg1));
+      kb_http_path_seg(path, 2, seg2, sizeof(seg2));
+      kb_http_path_seg(path, 3, seg3, sizeof(seg3));
 
       if (strcmp(seg0, "v1") == 0 && strcmp(seg1, "entities") == 0 && seg2[0] && !seg3[0])
       {
@@ -2042,10 +1672,10 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
 
    {
       char seg0[32] = "", seg1[32] = "", seg2[256] = "", seg3[64] = "";
-      path_seg(path, 0, seg0, sizeof(seg0));
-      path_seg(path, 1, seg1, sizeof(seg1));
-      path_seg(path, 2, seg2, sizeof(seg2));
-      path_seg(path, 3, seg3, sizeof(seg3));
+      kb_http_path_seg(path, 0, seg0, sizeof(seg0));
+      kb_http_path_seg(path, 1, seg1, sizeof(seg1));
+      kb_http_path_seg(path, 2, seg2, sizeof(seg2));
+      kb_http_path_seg(path, 3, seg3, sizeof(seg3));
       /* GET /v1/docs/{id} or DELETE /v1/docs/{id} */
       if (strcmp(seg0, "v1") == 0 && strcmp(seg1, "docs") == 0 && seg2[0] && !seg3[0])
       {
@@ -2101,10 +1731,10 @@ int kb_http_route_ex_context_impl(const char *method, const char *path, const ch
 
    {
       char seg0[32] = "", seg1[32] = "", seg2[64] = "", seg3[32] = "";
-      path_seg(path, 0, seg0, sizeof(seg0));
-      path_seg(path, 1, seg1, sizeof(seg1));
-      path_seg(path, 2, seg2, sizeof(seg2));
-      path_seg(path, 3, seg3, sizeof(seg3));
+      kb_http_path_seg(path, 0, seg0, sizeof(seg0));
+      kb_http_path_seg(path, 1, seg1, sizeof(seg1));
+      kb_http_path_seg(path, 2, seg2, sizeof(seg2));
+      kb_http_path_seg(path, 3, seg3, sizeof(seg3));
 
       /* POST /v1/reflections/{id}/accept or /reject */
       if (strcmp(seg0, "v1") == 0 && strcmp(seg1, "reflections") == 0 && seg2[0] && seg3[0])

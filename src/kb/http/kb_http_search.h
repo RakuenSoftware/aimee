@@ -28,6 +28,20 @@ extern "C"
     * before the public route reshapes their results. */
    int kb_http_search_validate_backend(const char *body, char *out_buf, int out_cap);
 
+   /* Dispatch POST /v1/search, GET /v1/artifacts/{id}[/links], and GET
+    * /v1/invalidations. Returns an HTTP status code when handled, or -1 if
+    * `path` does not match any of these routes. */
+   int kb_http_handle_search_and_artifacts(const char *method, const char *path,
+                                           const char *query_string, const char *body,
+                                           char *out_buf, int out_cap);
+
+   /* Formatting and URL-parsing helpers owned by kb_http.c and reused by
+    * kb_http_search.c. */
+   int kb_http_json_escape(const char *src, char *buf, int pos, int cap);
+   int kb_http_js_appendf(char *buf, int pos, int cap, const char *fmt, ...);
+   int kb_http_qparam(const char *qs, const char *key, char *out, size_t out_cap);
+   void kb_http_path_seg(const char *path, int n, char *out, size_t out_cap);
+
 #ifdef __cplusplus
 }
 #endif

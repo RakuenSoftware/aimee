@@ -4,6 +4,7 @@
  * Self-signed CA + client-cert issuance + sha256 CA fingerprint + full X509
  * chain verification, all over PEM strings. RSA-2048, SHA-256 signatures. */
 #include "kb_pki.h"
+#include "lib/hex_codec.h"
 #include "../../modules/vault/vault_server_key.h"
 #include "../../modules/vault/vault_crypto.h"
 #include <openssl/crypto.h>
@@ -80,32 +81,16 @@ static kb_pki_ca_load_result_t custodied_read(const char *path, char *out, size_
 
 static int hx(const uint8_t *in, size_t n, char *out, size_t cap)
 {
-   static const char d[] = "0123456789abcdef";
    if (cap < n * 2 + 1)
       return -1;
-   for (size_t i = 0; i < n; i++)
-   {
-      out[i * 2] = d[in[i] >> 4];
-      out[i * 2 + 1] = d[in[i] & 15];
-   }
-   out[n * 2] = 0;
+   aimee_hex_encode_lower(in, n, out);
    return 0;
 }
 static int unhx(const char *in, size_t n, uint8_t *out, size_t cap)
 {
    if ((n & 1) || cap < n / 2)
       return -1;
-   for (size_t i = 0; i < n / 2; i++)
-   {
-      unsigned char ac = (unsigned char)in[i * 2], bc = (unsigned char)in[i * 2 + 1];
-      if (!((ac >= '0' && ac <= '9') || (ac >= 'a' && ac <= 'f')) ||
-          !((bc >= '0' && bc <= '9') || (bc >= 'a' && bc <= 'f')))
-         return -1;
-      int a = ac <= '9' ? ac - '0' : ac - 'a' + 10;
-      int b = bc <= '9' ? bc - '0' : bc - 'a' + 10;
-      out[i] = (uint8_t)((a << 4) | b);
-   }
-   return 0;
+   return aimee_hex_decode_lower_n(in, out, n / 2);
 }
 
 /* --- small PEM <-> object helpers (used by custodied CA validation) --- */

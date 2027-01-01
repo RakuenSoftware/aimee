@@ -56,8 +56,7 @@ func (s *server) handleChatProjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"current_root": currentRoot,
 		"projects":     projects,
 	})
@@ -110,8 +109,7 @@ func (s *server) handleBootstrapStatus(w http.ResponseWriter, r *http.Request) {
 	_, statErr := os.Stat(filepath.Join(cwd, ".aimee-rules"))
 	hasRules := statErr == nil
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"has_rules": hasRules,
 		"stacks":    []any{},
 	})
@@ -161,8 +159,7 @@ func (s *server) handleChatInitRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"status":         "ok",
 		"created":        created,

@@ -229,6 +229,7 @@ func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, con
 			{EventKind: roundtable.EventDeliberate, StageID: roundtable.StageDeliberate},
 			{EventKind: roundtable.EventChunkPlan, StageID: roundtable.StageChunkPlan},
 			{EventKind: roundtable.EventPipelineEval, StageID: roundtable.StagePipelineEval},
+			{EventKind: roundtable.EventPresetValidate, StageID: roundtable.StagePresetValidate},
 		}
 		config.Handler = roundtable.Handle
 		// Deliberate is a pure rubric and always available. Review convenes real

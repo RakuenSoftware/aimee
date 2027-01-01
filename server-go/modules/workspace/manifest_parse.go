@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/jsonx"
@@ -308,8 +307,8 @@ func handleManifestParse(invocation ring.ModuleInvocation, request []byte) ([]by
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	resp := ParseWorkspaceManifest(req.YAML)
-	encoded, err := json.Marshal(resp)
-	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
+	encoded, err := jsonx.MarshalBounded(resp, int(ring.ModuleMessageMaxBody))
+	if err != nil {
 		return nil, ring.ModuleStatusInternal
 	}
 	return encoded, ring.ModuleStatusOK

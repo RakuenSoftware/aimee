@@ -3,6 +3,7 @@
  * lexicographically, so a CLI<->web round-trip is byte-stable and the version
  * hash is meaningful. */
 #include "wfe_def.h"
+#include "lib/hex_codec.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -114,13 +115,7 @@ int wfe_sha256_hex(const void *data, size_t len, char out_hex[65])
       return -1;
    unsigned char md[32];
    sha256_compute((const unsigned char *)data, len, md);
-   static const char hx[] = "0123456789abcdef";
-   for (int i = 0; i < 32; i++)
-   {
-      out_hex[i * 2] = hx[md[i] >> 4];
-      out_hex[i * 2 + 1] = hx[md[i] & 0xf];
-   }
-   out_hex[64] = '\0';
+   aimee_hex_encode_lower(md, 32, out_hex);
    return 0;
 }
 

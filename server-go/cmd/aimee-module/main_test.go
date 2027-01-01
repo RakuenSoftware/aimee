@@ -35,7 +35,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 		{"skills", 14, []uint32{7681, 7682, 7683}},
 		{"response-composition", 15, []uint32{7937, 7938}},
 		{"governance", 19, []uint32{8961}},
-		{"roundtable", 21, []uint32{9473, 9475, 9476}},
+		{"roundtable", 21, []uint32{9473, 9475, 9476, 9477}},
 		{"kb-synthesis", 22, []uint32{9729}},
 		{"runtime-web", 23, []uint32{9985}},
 		{"control-web", 24, []uint32{10241}},

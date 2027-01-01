@@ -61,6 +61,9 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 	if invocation.StageID == StagePipelineEval {
 		return handlePipelineEval(invocation, request)
 	}
+	if invocation.StageID == StagePresetValidate {
+		return handlePresetValidate(invocation, request)
+	}
 	if invocation.StageID != StageDeliberate || len(request) != requestLen {
 		return nil, ring.ModuleStatusInvalidRequest
 	}

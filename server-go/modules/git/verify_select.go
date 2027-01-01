@@ -1,7 +1,6 @@
 package git
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -244,8 +243,8 @@ func handleVerifySelect(invocation ring.ModuleInvocation, request []byte) ([]byt
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	resp := SelectVerifySteps(req)
-	encoded, err := json.Marshal(resp)
-	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
+	encoded, err := jsonx.MarshalBounded(resp, int(ring.ModuleMessageMaxBody))
+	if err != nil {
 		return nil, ring.ModuleStatusInternal
 	}
 	return encoded, ring.ModuleStatusOK

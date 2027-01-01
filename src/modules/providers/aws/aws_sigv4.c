@@ -5,6 +5,7 @@
  * No time() call — the timestamp is passed in (deterministic + vector-testable). */
 
 #include "aws_sigv4.h"
+#include "lib/hex_codec.h"
 
 #include <openssl/crypto.h>
 #include <openssl/hmac.h>
@@ -13,17 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char k_hex[] = "0123456789abcdef";
 static const char k_HEX[] = "0123456789ABCDEF"; /* SigV4 percent-escapes are uppercase */
 
 static void to_hex(const unsigned char *d, size_t n, char *out)
 {
-   for (size_t i = 0; i < n; i++)
-   {
-      out[i * 2] = k_hex[d[i] >> 4];
-      out[i * 2 + 1] = k_hex[d[i] & 0x0f];
-   }
-   out[n * 2] = '\0';
+   aimee_hex_encode_lower(d, n, out);
 }
 
 void aws_sha256_hex(const unsigned char *data, size_t len, char out[65])

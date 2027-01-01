@@ -22,6 +22,8 @@
 #define AIMEE_ROUNDTABLE_STAGE_CHUNK_PLAN      3u
 #define AIMEE_ROUNDTABLE_EVENT_PIPELINE_EVAL   9476u
 #define AIMEE_ROUNDTABLE_STAGE_PIPELINE_EVAL   4u
+#define AIMEE_ROUNDTABLE_EVENT_PRESET_VALIDATE 9477u
+#define AIMEE_ROUNDTABLE_STAGE_PRESET_VALIDATE 5u
 #define AIMEE_ROUNDTABLE_REQUEST_MAGIC         0x52475452u /* "RTGR" */
 #define AIMEE_ROUNDTABLE_RESPONSE_MAGIC        0x44475452u /* "RTGD" */
 #define AIMEE_ROUNDTABLE_WIRE_VERSION          1u
@@ -155,5 +157,8 @@ static inline int aimee_roundtable_response_decode(const uint8_t *in, size_t len
    severity[severity_len] = '\0';
    return 0;
 }
+
+typedef int (*roundtable_preset_validate_provider_fn)(const char *req_json, char **resp_json_out);
+void roundtable_preset_register_validate_provider(roundtable_preset_validate_provider_fn fn);
 
 #endif

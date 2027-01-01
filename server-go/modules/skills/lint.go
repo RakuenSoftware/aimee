@@ -1,7 +1,6 @@
 package skills
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -226,8 +225,8 @@ func handleLint(request []byte) ([]byte, ring.ModuleStatus) {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	resp := LintSkillContent(req.Name, req.Content)
-	encoded, err := json.Marshal(resp)
-	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
+	encoded, err := jsonx.MarshalBounded(resp, int(ring.ModuleMessageMaxBody))
+	if err != nil {
 		return nil, ring.ModuleStatusInternal
 	}
 	return encoded, ring.ModuleStatusOK
