@@ -92,7 +92,8 @@ static const char *ss_registered_transport_guidance(void)
              "using command=investigate and a plain-language summary of the task. Use "
              "find_symbol, callers, blast-radius, span, hybrid, and search_memory for targeted "
              "follow-up. The CLI is only for capabilities explicitly registered as "
-             "CLI-only.\n" AIMEE_GUIDANCE_FIX_SCOPE_LINE AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE;
+             "CLI-only.\n" AIMEE_GUIDANCE_FIX_SCOPE_LINE AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE
+                 AIMEE_GUIDANCE_REVERSE_ENGINEERING_LINE;
    const char *cli = getenv("AIMEE_CLI_PATH");
    if (cli && cli[0])
    {
@@ -104,9 +105,9 @@ static const char *ss_registered_transport_guidance(void)
                "<symbol>`, `%s index callers <symbol>`, `%s index blast-radius <file>`, `%s "
                "index span <file> <start> <end>`, and `%s memory search <terms>`. Chain "
                "independent commands with && in one shell call. Shell stays right for "
-               "building, running tests, and editing.\n%s%s",
+               "building, running tests, and editing.\n%s%s%s",
                cli, cli, cli, cli, cli, cli, cli, AIMEE_GUIDANCE_FIX_SCOPE_LINE,
-               AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE);
+               AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE, AIMEE_GUIDANCE_REVERSE_ENGINEERING_LINE);
       return guidance;
    }
    return AIMEE_GUIDANCE_BLOCK;

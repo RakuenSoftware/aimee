@@ -71,11 +71,11 @@ That buys us:
 
 The last item is an extension surface, not a claim that every subsystem has moved already.
 
-The current process catalog contains 26 Go identities: `config`, `memory`, `learning`,
+The current process catalog contains 28 Go identities: `config`, `translation`, `memory`, `learning`,
 `routing`, `delegates`, `tools`, `workspace`, `git`, `skills`, `response-composition`,
 `execution-policy`, `governance`, `workflows`, `roundtable`, `kb-synthesis`, `runtime-web`,
 `control-web`, `benchmarks`, `sandbox`, `economizer`, `postgres`, `aimee`, `egress`,
-`providers`, `server` and `kb`. Placement and activation select the running set; the Server and
+`providers`, `server`, `kb` and `reverse-engineering`. Placement and activation select the running set; the Server and
 KB role identities never run together. The catalog contains no supervised C KB_STORE process.
 The Go PostgreSQL module serves both placements. Transitional module-owned C resource/domain
 code remains; it calls the module processes and owns no policy of its own.

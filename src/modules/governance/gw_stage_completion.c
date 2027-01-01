@@ -316,7 +316,10 @@ static const char tool_policy[] =
     "location: before editing, search for the same defect pattern across production code. Any "
     "matching production instance you confirm is part of the repair unless the user explicitly "
     "excluded it. Fix and validate every confirmed matching instance while preserving the "
-    "existing success-path contract; do not defer known matching defects as optional follow-up."
+    "existing success-path contract; do not defer known matching defects as optional follow-up. "
+    "For static binary, archive, ASAR, or ML model artifact inspection (when the optional "
+    "reverse-engineering module is enabled), use `aimee re inspect` and the other read-only "
+    "`aimee re <verb>` commands (or the `re` MCP tool when CLI is unavailable)."
     "</aimee-tool-policy>";
 
 static char *append_policy(const char *base, const char *policy)

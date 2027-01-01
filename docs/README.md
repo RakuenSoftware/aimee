@@ -62,6 +62,7 @@ Architecture figures live in `docs/images/architecture/`. Regenerate their SVGs 
 - [Browser workspace](DASHBOARD.md), [VS Code](VSCODE.md), and [KB console](KB_CONSOLE.md)
 - [Context economizer](features/economizer.md), [tool-output condensation](features/tool-output-condensation.md),
   and [canonical response parsing](features/ir-only-response-parsing.md)
+- [Reverse engineering module](modules/reverse-engineering.md): optional read-only static inspection (`aimee re`)
 - [Agent reference](agent.md), returned by the `get_help` MCP tool
 
 ## Security and operations

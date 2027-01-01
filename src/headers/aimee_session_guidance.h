@@ -133,9 +133,21 @@
    "fact>\"` (or the equivalent Aimee MCP capability when CLI is unavailable). "                   \
    "Skip ephemeral command output and do not duplicate facts already in memory.\n"
 
+#define AIMEE_GUIDANCE_REVERSE_ENGINEERING_LINE                                                    \
+   "reverse-engineering: when statically inspecting compiled binaries, archives, ASAR bundles, "   \
+   "or ML model artifacts (when the optional reverse-engineering module is enabled), use "         \
+   "`aimee re <verb>` (or the `re` MCP tool when CLI is unavailable) instead of ad-hoc hex or "    \
+   "strings scripts: triage -> `aimee re inspect`; headers/sections/DWARF -> `aimee re binary`; "  \
+   "mitigations -> `aimee re hardening`; symbols -> `aimee re imports` / `aimee re exports`; "     \
+   "readable text -> `aimee re strings`; ZIP/JAR/APK/ASAR/tar -> `aimee re archive`; diff -> "     \
+   "`aimee re compare`; disassembly -> `aimee re disassemble`; retained evidence and gaps -> "     \
+   "`aimee re evidence` / `aimee re unknowns`; Go buildinfo and GGUF/safetensors/pickle opcode "   \
+   "verbs are listed in `aimee re --help`. All `re` verbs are read-only and emit untrusted "       \
+   "evidence.\n"
+
 /* The whole standing block, in the order an agent reads it. */
 #define AIMEE_GUIDANCE_BLOCK                                                                       \
    AIMEE_GUIDANCE_EXPLORE_WITH_LINE AIMEE_GUIDANCE_FIX_SCOPE_LINE                                  \
-       AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE
+       AIMEE_GUIDANCE_MEMORY_PERSISTENCE_LINE AIMEE_GUIDANCE_REVERSE_ENGINEERING_LINE
 
 #endif /* DEC_AIMEE_SESSION_GUIDANCE_H */

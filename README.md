@@ -116,6 +116,11 @@ still has these two roles. See [Server and KB](docs/SERVER_AND_KB.md).
 - **Switch providers.** OpenAI, Anthropic, Gemini, Mistral, Bedrock and local endpoints feed a common
   request/response representation. Model capability and endpoint readiness still govern what works.
   See [Compatibility](docs/COMPATIBILITY.md).
+- **Inspect binaries and artifacts statically.** Enable the optional read-only
+  `reverse-engineering` module (`AIMEE_MODULE_REVERSE_ENGINEERING=1`) for bounded ELF/PE/Mach-O,
+  hardening, Go buildinfo, archive/ASAR, and GGUF/safetensors/pickle-opcode analysis via
+  `aimee re` or MCP `re` with no network privilege.
+  See [Reverse engineering module](docs/modules/reverse-engineering.md).
 - **Inspect the action trail.** The event bus orders governed actions and observations. WORM evidence,
   transactional mutation intents and delivery receipts expose distinct durability milestones.
   External witnesses are needed for evidence against a compromised host.

@@ -4,6 +4,7 @@
  * transaction script can be decomposed without behavior change. Links only
  * cJSON.o — the helpers are static inline in the header. */
 #include "cmd_session_start_util.h"
+#include "aimee_session_guidance.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -172,6 +173,8 @@ int main(void)
    test_worktree_is_registered();
    test_changelog_append();
    test_project_name_from_root();
+   assert(strstr(AIMEE_GUIDANCE_BLOCK, "reverse-engineering:") != NULL);
+   assert(strstr(AIMEE_GUIDANCE_BLOCK, "aimee re inspect") != NULL);
    printf("session_start_util: all tests passed\n");
    return 0;
 }

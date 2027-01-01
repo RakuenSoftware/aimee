@@ -14,6 +14,7 @@ typed request to `aimee-server`. It never opens DB1 or KB_STORE.
 | durable memory | `memory store`, `memory search`, `memory list`, `memory get`, `memory read` |
 | session scratch | `wm set`, `wm get`, `wm list` |
 | code graph | `index scan`, `index find`, `index callers`, `index structure`, `index blast-radius`, `graph explain` |
+| reverse engineering (optional) | `re inspect`, `re binary`, `re hardening`, `re imports`, `re exports`, `re strings`, `re go_binary`, `re archive`, `re model_artifact`, `re compare`, `re disassemble`, `re evidence`, `re unknowns`, `re settings` |
 | workspaces | `workspace add`, `workspace list`, `workspace remove`, `worktree gc` |
 | delegates | `delegate`, `jobs`, `agent`, `provider`, `model`, `persona`, `roles` |
 | review panels | `ensemble aggregate`, `ensemble roundtable` |
@@ -54,7 +55,10 @@ flat task/result interaction events.
 
 ## Integrations
 
-- `mcp-serve` runs the local MCP stdio bridge.
+- `mcp-serve` runs the local MCP stdio bridge (projects advertised `tools/list` schemas into
+  the portable JSON Schema subset by default; set `AIMEE_MCP_SCHEMA_DIALECT=raw` to opt out,
+  and use `scripts/mcp_doctor.py` or `scripts/verify_advertised_mcp_schemas.py` for live
+  handshake and schema checks).
 - `acp-serve` runs the ACP stdio bridge where included in the build.
 - `mcp audit` and `mcp recheck` inspect registered MCP packages.
 - `api status` prints public endpoint and client setup information.

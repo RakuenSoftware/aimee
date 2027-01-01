@@ -253,6 +253,37 @@ Only the protected promotion PR may flow from `testing` to `main`.
 
 ---
 
+## Reverse Engineering
+
+When the optional Server-placed `reverse-engineering` module is enabled
+(`AIMEE_MODULE_REVERSE_ENGINEERING=1`), read-only static inspection commands
+are registered under the `re` command group (CLI `aimee re <verb>`, `/v1` RPC
+`re.<verb>`, and the grouped `re` MCP tool).
+
+```
+aimee re inspect path=...                  # format detection + ranked next probes
+aimee re binary path=...                   # ELF, PE, Mach-O/Fat, DWARF headers and sections
+aimee re hardening path=...                # tri-state security mitigation posture
+aimee re imports path=...                  # paginated imported libraries and symbols
+aimee re exports path=...                  # paginated exported symbols
+aimee re strings path=...                  # ASCII and UTF-16LE string extraction
+aimee re go_binary path=...                # Go buildinfo, compiler, and module deps
+aimee re archive path=...                  # ZIP/JAR/APK/VSIX, ASAR, and tar inspection
+aimee re model_artifact path=...           # GGUF, safetensors, and static pickle opcodes
+aimee re compare left=... right=...        # structural diff across two binaries or archives
+aimee re disassemble path=...              # optional read-only objdump/rizin disassembly
+aimee re evidence action=list|get          # retained ev_<sha256> records (tier3_untrusted)
+aimee re unknowns action=list|add|resolve  # tracked investigation gaps
+aimee re settings action=get|set|reset     # runtime inspection budgets (CAS expected_revision)
+```
+
+All `re` verbs are strictly read-only, run with no ambient network privilege,
+enforce bounded read and zip-bomb admission limits, never execute targets or
+unpickle Python pickle streams, and stamp emitted evidence `tier3_untrusted`.
+See [modules/reverse-engineering.md](modules/reverse-engineering.md).
+
+---
+
 ## Diagnostics
 
 ```
