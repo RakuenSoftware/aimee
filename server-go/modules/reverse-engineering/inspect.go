@@ -3,9 +3,11 @@ package reverseengineering
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,24 +24,117 @@ type loadedArtifact struct {
 	LeadingHex string
 }
 
-// readBoundedArtifact validates a regular file, enforces the max_file_bytes
+// readBoundedArtifact validates a regular file (or optional inline base64
+// artifact payload for remote thin clients), enforces the max_file_bytes
 // admission limit with exact required_value reporting, and hashes the admitted bytes.
-func (m *Module) readBoundedArtifact(op, rawPath string, maxFileOverride *int64) (*loadedArtifact, *ErrorDetail) {
+func (m *Module) readBoundedArtifact(op, rawPath, contentBase64 string, maxFileOverride *int64) (*loadedArtifact, *ErrorDetail) {
+	limit, src, spec, errDetail := m.settings.ResolveInt64(op, "max_file_bytes", SettingMaxFileBytes, maxFileOverride)
+	if errDetail != nil {
+		return nil, errDetail
+	}
+
+	if strings.TrimSpace(contentBase64) != "" {
+		estSize := int64(base64.StdEncoding.DecodedLen(len(contentBase64)))
+		if estSize > spec.Maximum+3 {
+			return nil, fixedCeilingError(
+				op,
+				fmt.Sprintf("inline artifact size (~%d bytes) exceeds the fixed maximum allowance of %d bytes", estSize, spec.Maximum),
+				"Inspect a smaller artifact or extract the specific member of interest.",
+				LimitDetail{
+					Unit:          spec.Unit,
+					Effective:     spec.Maximum,
+					Default:       spec.Default,
+					Minimum:       spec.Minimum,
+					Maximum:       spec.Maximum,
+					RequiredValue: int64Ptr(estSize),
+				},
+			)
+		}
+		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(contentBase64))
+		if err != nil {
+			return nil, invalidRequestError(
+				op,
+				"content_base64",
+				fmt.Sprintf("invalid base64 payload: %v", err),
+				"Pass standard base64-encoded artifact bytes in content_base64.",
+			)
+		}
+		size := int64(len(data))
+		if size > spec.Maximum {
+			return nil, fixedCeilingError(
+				op,
+				fmt.Sprintf("inline artifact size %d bytes exceeds the fixed maximum allowance of %d bytes", size, spec.Maximum),
+				"Inspect a smaller artifact or extract the specific member of interest.",
+				LimitDetail{
+					Unit:          spec.Unit,
+					Effective:     spec.Maximum,
+					Default:       spec.Default,
+					Minimum:       spec.Minimum,
+					Maximum:       spec.Maximum,
+					RequiredValue: int64Ptr(size),
+				},
+			)
+		}
+		if size > limit {
+			ld := LimitDetail{
+				ControlKind:   "setting",
+				Setting:       string(SettingMaxFileBytes),
+				Parameter:     "max_file_bytes",
+				Unit:          spec.Unit,
+				Effective:     limit,
+				Default:       spec.Default,
+				Minimum:       spec.Minimum,
+				Maximum:       spec.Maximum,
+				RequiredValue: int64Ptr(size),
+				Source:        src,
+			}
+			if src == "request" {
+				ld.ControlKind = "parameter"
+			}
+			return nil, adjustableBudgetError(
+				op,
+				fmt.Sprintf("inline artifact size %d bytes exceeds max_file_bytes (%d bytes)", size, limit),
+				fmt.Sprintf("Retry with max_file_bytes >= %d, or raise max_file_bytes via re.settings.", size),
+				ld,
+			)
+		}
+		label := strings.TrimSpace(rawPath)
+		if label == "" {
+			label = "<inline>"
+		}
+		sum := sha256.Sum256(data)
+		headLen := len(data)
+		if headLen > 16 {
+			headLen = 16
+		}
+		return &loadedArtifact{
+			Path:       label,
+			Size:       size,
+			SHA256:     hex.EncodeToString(sum[:]),
+			Bytes:      data,
+			LeadingHex: hex.EncodeToString(data[:headLen]),
+		}, nil
+	}
+
 	if strings.TrimSpace(rawPath) == "" {
 		return nil, invalidRequestError(
 			op,
 			"path",
-			"path is required and must name a readable local file",
-			"Pass an absolute or workspace-relative file path in path.",
+			"path (or content_base64) is required and must name a readable file",
+			"Pass an absolute or workspace-relative file path in path, or inline bytes in content_base64.",
 		)
 	}
 	clean := filepath.Clean(rawPath)
 	info, err := os.Stat(clean)
 	if err != nil {
+		remediation := "Verify the file path exists and is readable by the server process, then retry."
+		if errors.Is(err, os.ErrNotExist) {
+			remediation = "Verify the file path exists on the aimee-server filesystem; if connected to a remote server, invoke via the thin client (`aimee re` or `aimee mcp-serve`, which auto-attaches content_base64 for local files up to 2.5 MiB) or place the artifact in a server-mounted workspace."
+		}
 		return nil, targetUnavailableError(
 			op,
 			fmt.Sprintf("cannot access target %q: %v", rawPath, err),
-			"Verify the file path exists and is readable by the server process, then retry.",
+			remediation,
 		)
 	}
 	if !info.Mode().IsRegular() {
@@ -51,10 +146,6 @@ func (m *Module) readBoundedArtifact(op, rawPath string, maxFileOverride *int64)
 		)
 	}
 
-	limit, src, spec, errDetail := m.settings.ResolveInt64(op, "max_file_bytes", SettingMaxFileBytes, maxFileOverride)
-	if errDetail != nil {
-		return nil, errDetail
-	}
 	size := info.Size()
 	if size > spec.Maximum {
 		return nil, fixedCeilingError(

@@ -182,20 +182,6 @@ static void append_server_only_tools(cJSON *tools)
    }
 }
 
-/* The full served tool surface (shared built-ins + discovery + server-only),
- * BEFORE any presentation-profile filtering. Used by tools/list and by the
- * find_tools/describe_tool discovery handlers so discovery sees every tool. */
-cJSON *mcp_build_full_served_list(void)
-{
-   cJSON *tools = mcp_build_tools_list();
-   if (tools)
-   {
-      append_server_only_tools(tools);
-      server_mcp_filter_unavailable_tools(tools);
-   }
-   return tools;
-}
-
 /* Append one multiplexed tool per registry group not already in `tools`.
  *
  * A group whose name already appears in the served list is skipped rather than
@@ -235,6 +221,22 @@ static void mcp_append_registry_group_tools(cJSON *tools)
    }
 }
 
+/* The full served tool surface (shared built-ins + discovery + server-only +
+ * registry-declared module groups), BEFORE any presentation-profile filtering.
+ * Used by tools/list and by the find_tools/describe_tool discovery handlers so
+ * discovery sees every tool including optional/plugin module groups. */
+cJSON *mcp_build_full_served_list(void)
+{
+   cJSON *tools = mcp_build_tools_list();
+   if (tools)
+   {
+      append_server_only_tools(tools);
+      server_mcp_filter_unavailable_tools(tools);
+      mcp_append_registry_group_tools(tools);
+   }
+   return tools;
+}
+
 int handle_mcp_tools_list(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
 {
    (void)ctx;
@@ -255,16 +257,6 @@ int handle_mcp_tools_list(server_ctx_t *ctx, server_conn_t *conn, cJSON *req)
       cJSON_Delete(resp);
       return server_send_error(conn, "out of memory", NULL);
    }
-
-   /* Registry-declared groups, including every plugin module's.
-    *
-    * Without this a plugin's commands reached the CLI manifest and nothing else:
-    * they were registered, listed for a human, and invisible to the MCP clients
-    * that are the point of hosting a plugin at all. One tool per GROUP rather
-    * than per verb is the shape mcp_group_tool.c already chose (matching `git`
-    * and `index`), and it is what keeps ~15 plugin modules from each adding N
-    * entries to a list mcp_tool_profile.c measured as a per-session tax. */
-   mcp_append_registry_group_tools(tools);
 
    /* Presentation profile: shrink the initial tools/list for external MCP
     * clients. Default "core" (lean) remains complete — find_tools/describe_tool

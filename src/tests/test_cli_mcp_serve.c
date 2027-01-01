@@ -137,6 +137,13 @@ int cli_v1_remote_endpoint_is_network(void)
 {
    return g_remote_active;
 }
+int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
+{
+   (void)args;
+   if (err_out && err_cap)
+      err_out[0] = '\0';
+   return 0;
+}
 int safe_exec_capture(const char *const argv[], char **out_buf, size_t max_out)
 {
    (void)argv;

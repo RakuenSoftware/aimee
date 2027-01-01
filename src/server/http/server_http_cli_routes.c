@@ -15,6 +15,7 @@
 #include "aimee_version.h"
 #include "command_registry.h"
 #include "config.h"
+#include "dstr.h"
 #include "headers/module_commands.h"
 #include "log.h"
 #include "request_context.h"
@@ -708,13 +709,95 @@ int rh_cli_manifest(const route_req_t *rq, char *resp, int cap)
     * though the server had none. */
    cJSON *commands = cli_command_defs_to_json();
    if (commands)
+   {
+      /* Include module-declared CLI command groups (e.g., `re`) so `aimee --help`
+       * and `aimee <group> --help` surface attached optional/plugin modules. */
+      for (size_t i = 0; i < aimee_command_count(); i++)
+      {
+         const aimee_command_t *c = aimee_command_at(i);
+         if (!c || !(c->surfaces & AIMEE_SURFACE_CLI) || !c->group || !c->group[0])
+            continue;
+         int seen = 0;
+         cJSON *existing = NULL;
+         cJSON_ArrayForEach(existing, commands)
+         {
+            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(existing, "name");
+            if (cJSON_IsString(nm) && strcmp(nm->valuestring, c->group) == 0)
+            {
+               seen = 1;
+               break;
+            }
+         }
+         if (seen)
+            continue;
+         dstr_t subs;
+         dstr_init(&subs);
+         for (size_t j = 0; j < aimee_command_count(); j++)
+         {
+            const aimee_command_t *v = aimee_command_at(j);
+            if (!v || !(v->surfaces & AIMEE_SURFACE_CLI) || strcmp(v->group, c->group) != 0)
+               continue;
+            dstr_appendf(&subs, "  %-16s %s\n", v->verb, v->summary ? v->summary : "");
+         }
+         cJSON *row = cJSON_CreateObject();
+         if (row)
+         {
+            cJSON_AddStringToObject(row, "name", c->group);
+            cJSON_AddStringToObject(
+                row, "summary",
+                strcmp(c->group, "re") == 0
+                    ? "Reverse engineering (read-only static binary/archive/model inspection)"
+                    : (c->summary ? c->summary : "Module commands"));
+            cJSON_AddStringToObject(row, "tier", "advanced");
+            if (subs.data && subs.len > 0)
+               cJSON_AddStringToObject(row, "subcommands", subs.data);
+            cJSON_AddItemToArray(commands, row);
+         }
+         dstr_free(&subs);
+      }
       cJSON_AddItemToObject(root, "commands", commands);
+   }
    /* How the words a user types become a method. `routes` says how to ADDRESS a
     * method and `commands` says what exists; without this the client can render
     * a new command in help and still not be able to invoke it. */
    cJSON *dispatch = cli_dispatch_defs_to_json();
    if (dispatch)
+   {
+      for (size_t i = 0; i < aimee_command_count(); i++)
+      {
+         const aimee_command_t *c = aimee_command_at(i);
+         if (!c || !(c->surfaces & AIMEE_SURFACE_CLI) || !c->group || !c->group[0] || !c->verb ||
+             !c->verb[0])
+            continue;
+         int shadowed = 0;
+         cJSON *existing = NULL;
+         cJSON_ArrayForEach(existing, dispatch)
+         {
+            const cJSON *ec = cJSON_GetObjectItemCaseSensitive(existing, "cmd");
+            const cJSON *es = cJSON_GetObjectItemCaseSensitive(existing, "sub");
+            if (cJSON_IsString(ec) && strcmp(ec->valuestring, c->group) == 0 &&
+                cJSON_IsString(es) && strcmp(es->valuestring, c->verb) == 0)
+            {
+               shadowed = 1;
+               break;
+            }
+         }
+         if (shadowed)
+            continue;
+         char method[192];
+         snprintf(method, sizeof(method), "%s.%s", c->group, c->verb);
+         cJSON *row = cJSON_CreateObject();
+         if (row)
+         {
+            cJSON_AddStringToObject(row, "cmd", c->group);
+            cJSON_AddStringToObject(row, "sub", c->verb);
+            cJSON_AddStringToObject(row, "method", method);
+            cJSON_AddNumberToObject(row, "timeout_ms", 60000);
+            cJSON_AddItemToArray(dispatch, row);
+         }
+      }
       cJSON_AddItemToObject(root, "dispatch", dispatch);
+   }
    /* The last link: a client that knows a command exists, how to address it and
     * how to reach it still refuses to send anything unless it knows what body
     * to build. "Takes no arguments" is the part of that which is pure data;

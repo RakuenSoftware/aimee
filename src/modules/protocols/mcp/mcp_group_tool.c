@@ -33,6 +33,8 @@ cJSON *mcp_group_tool_build(const char *group, const char *summary)
    cJSON *enum_arr = cJSON_CreateArray();
    dstr_t verbs;
    dstr_init(&verbs);
+   dstr_t details;
+   dstr_init(&details);
    int n = 0;
    for (size_t i = 0; i < aimee_command_count(); i++)
    {
@@ -41,6 +43,8 @@ cJSON *mcp_group_tool_build(const char *group, const char *summary)
          continue;
       cJSON_AddItemToArray(enum_arr, cJSON_CreateString(c->verb));
       dstr_appendf(&verbs, "%s%s", n ? ", " : "", c->verb);
+      if (c->summary && c->summary[0] && details.len < 900)
+         dstr_appendf(&details, "%s%s: %s", details.len ? " " : "", c->verb, c->summary);
       n++;
    }
    if (n == 0)
@@ -50,6 +54,7 @@ cJSON *mcp_group_tool_build(const char *group, const char *summary)
        * would spend a call discovering it can do nothing. */
       cJSON_Delete(enum_arr);
       dstr_free(&verbs);
+      dstr_free(&details);
       return NULL;
    }
 
@@ -62,9 +67,17 @@ cJSON *mcp_group_tool_build(const char *group, const char *summary)
 
    dstr_t desc;
    dstr_init(&desc);
-   dstr_appendf(&desc, "%s Set 'command' to one of: %s. Remaining parameters apply per command.",
-                summary ? summary : "", verbs.data ? verbs.data : "");
+   if (strcmp(group, "re") == 0)
+      dstr_appendf(&desc,
+                   "Reverse engineering (read-only static binary, archive, ASAR, and ML model "
+                   "artifact inspection). Set 'command' to one of: %s. %s",
+                   verbs.data ? verbs.data : "", details.data ? details.data : "");
+   else
+      dstr_appendf(
+          &desc, "%s Set 'command' to one of: %s. %s Remaining parameters apply per command.",
+          summary ? summary : "", verbs.data ? verbs.data : "", details.data ? details.data : "");
    dstr_free(&verbs);
+   dstr_free(&details);
 
    cJSON_AddStringToObject(cmd, "description", "The operation to perform.");
    cJSON *req = cJSON_AddArrayToObject(s, "required");

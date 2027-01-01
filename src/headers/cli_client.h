@@ -312,6 +312,17 @@ const struct cJSON *cli_v1_manifest_dispatch(void);
  * marshaller rather than sending an empty body for a command needing arguments. */
 int cli_v1_manifest_method_takes_no_args(const char *method);
 
+/* 1 when the server's manifest advertises `method` as a dynamic module route
+ * (POST /v1/commands/<group>.<verb> with "module": true). */
+int cli_v1_manifest_route_is_module(const char *method);
+
+/* When connected to a remote server and `args` carries a readable local regular
+ * file in "path" without "content_base64", base64-encode up to 2.5 MiB into
+ * args["content_base64"] so remote reverse-engineering modules can inspect
+ * client-local artifacts. Returns 0 on attach/no-op, -1 on error (writes
+ * human-readable message to err_out if provided). */
+int cli_re_attach_local_file_b64(struct cJSON *args, char *err_out, size_t err_cap);
+
 /* The server's argument spec for `method` (the `args` object of its marshal
  * row), or NULL when it sent none or sent a shape this build cannot read.
  * Borrowed from the cached manifest; do not free. */

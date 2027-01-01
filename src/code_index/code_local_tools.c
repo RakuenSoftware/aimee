@@ -4,16 +4,211 @@
 #define _GNU_SOURCE /* strcasestr */
 #endif
 #include "platform.h"
+#include "platform_path.h"
+#include "util.h"
 #include "code_local_tools.h"
 #include "code_local_index.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifdef AIMEE_POSIX
 #include <limits.h>
 #include <sys/stat.h>
+#include <unistd.h>
+
+static int local_is_ast_grep(const char *candidate)
+{
+   const char *argv[] = {candidate, "--version", NULL};
+   char *out = NULL;
+   int rc = safe_exec_capture(argv, &out, 4096);
+   int ok = (rc == 0) && out && strstr(out, "ast-grep") != NULL;
+   free(out);
+   return ok;
+}
+
+static const char *local_ast_grep_binary(void)
+{
+   static char bin_path[PATH_MAX];
+   static int resolved = 0;
+   if (resolved)
+      return bin_path[0] ? bin_path : NULL;
+   resolved = 1;
+
+   const char *home = platform_home_dir();
+   char home_ast[PATH_MAX] = "";
+   char home_sg[PATH_MAX] = "";
+   if (home && home[0])
+   {
+      snprintf(home_ast, sizeof(home_ast), "%s/.local/bin/ast-grep", home);
+      snprintf(home_sg, sizeof(home_sg), "%s/.local/bin/sg", home);
+   }
+   const char *candidates[] = {home_ast[0] ? home_ast : NULL, home_sg[0] ? home_sg : NULL,
+                               "ast-grep", "sg", NULL};
+   for (int i = 0; candidates[i]; i++)
+   {
+      if (strchr(candidates[i], '/') && access(candidates[i], X_OK) != 0)
+         continue;
+      if (!local_is_ast_grep(candidates[i]))
+         continue;
+      snprintf(bin_path, sizeof(bin_path), "%s", candidates[i]);
+      return bin_path;
+   }
+   bin_path[0] = '\0';
+   return NULL;
+}
+
+#define LOCAL_AST_GREP_MAX_OUTPUT (256 * 1024)
+
+int code_local_ast_grep_exec(const char *pattern, const char *lang, const char *path,
+                             const char *cwd, char **text_out, int *is_error_out)
+{
+   if (text_out)
+      *text_out = NULL;
+   if (is_error_out)
+      *is_error_out = 0;
+   if (!pattern || !pattern[0] || !lang || !lang[0])
+      return 0;
+
+   const char *sg = local_ast_grep_binary();
+   if (!sg)
+      return 0;
+
+   char target[PATH_MAX];
+   if (!path || !path[0] || strcmp(path, ".") == 0)
+      snprintf(target, sizeof(target), "%s", (cwd && cwd[0]) ? cwd : ".");
+   else if (path[0] == '/')
+      snprintf(target, sizeof(target), "%s", path);
+   else if (cwd && cwd[0])
+      snprintf(target, sizeof(target), "%s/%s", cwd, path);
+   else
+      snprintf(target, sizeof(target), "%s", path);
+
+   struct stat st;
+   if (stat(target, &st) != 0)
+      return 0;
+
+   const char *argv[] = {sg, "--json=stream", "--pattern", pattern, "--lang", lang, target, NULL};
+   char *output = NULL;
+   int rc = safe_exec_capture(argv, &output, LOCAL_AST_GREP_MAX_OUTPUT);
+   if (rc == 127 || (!output && rc != 0))
+   {
+      free(output);
+      if (text_out)
+         *text_out = strdup("error: local ast-grep failed to run");
+      if (is_error_out)
+         *is_error_out = 1;
+      return 1;
+   }
+   if (!output || !output[0])
+   {
+      free(output);
+      if (text_out)
+         *text_out = strdup("No matches found.");
+      return 1;
+   }
+
+   char *result = malloc(LOCAL_AST_GREP_MAX_OUTPUT);
+   if (!result)
+   {
+      free(output);
+      return 0;
+   }
+   char err_line[512] = "";
+   int rpos = 0;
+   int match_count = 0;
+   char *line = output;
+   while (*line)
+   {
+      char *end = strchr(line, '\n');
+      if (end)
+         *end = '\0';
+      if (*line == '{')
+      {
+         cJSON *m = cJSON_Parse(line);
+         if (m)
+         {
+            const char *file = cJSON_GetStringValue(cJSON_GetObjectItem(m, "file"));
+            const char *lines = cJSON_GetStringValue(cJSON_GetObjectItem(m, "lines"));
+            const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(m, "text"));
+            const char *display = (lines && lines[0]) ? lines : (text ? text : "");
+            int line_no = 0;
+            cJSON *jrange = cJSON_GetObjectItem(m, "range");
+            cJSON *jstart = jrange ? cJSON_GetObjectItem(jrange, "start") : NULL;
+            cJSON *jln = jstart ? cJSON_GetObjectItem(jstart, "line") : NULL;
+            if (cJSON_IsNumber(jln))
+               line_no = (int)jln->valuedouble + 1;
+            char display_buf[512];
+            snprintf(display_buf, sizeof(display_buf), "%s", display);
+            size_t dlen = strlen(display_buf);
+            while (dlen > 0 && (display_buf[dlen - 1] == '\n' || display_buf[dlen - 1] == '\r'))
+               display_buf[--dlen] = '\0';
+            if (rpos < LOCAL_AST_GREP_MAX_OUTPUT - 1)
+               rpos += snprintf(result + rpos, (size_t)(LOCAL_AST_GREP_MAX_OUTPUT - rpos),
+                                "%s:%d: %s\n", file ? file : "?", line_no, display_buf);
+            match_count++;
+            cJSON_Delete(m);
+         }
+      }
+      else if (!err_line[0] &&
+               (strncasecmp(line, "ERROR:", 6) == 0 || strncasecmp(line, "error:", 6) == 0))
+      {
+         snprintf(err_line, sizeof(err_line), "%s", line);
+      }
+      if (!end)
+         break;
+      line = end + 1;
+   }
+   int had_output = output[0] != '\0';
+   free(output);
+
+   if (match_count == 0 && had_output && err_line[0])
+   {
+      free(result);
+      char msg[600];
+      snprintf(msg, sizeof(msg), "error: ast-grep failed: %s", err_line);
+      if (text_out)
+         *text_out = strdup(msg);
+      if (is_error_out)
+         *is_error_out = 1;
+      return 1;
+   }
+   if (match_count == 0)
+   {
+      free(result);
+      if (text_out)
+         *text_out = strdup(had_output ? "error: ast-grep produced unparseable output"
+                                       : "No matches found.");
+      if (is_error_out)
+         *is_error_out = had_output ? 1 : 0;
+      return 1;
+   }
+
+   char header[64];
+   snprintf(header, sizeof(header), "Found %d match(es):\n\n", match_count);
+   size_t hlen = strlen(header);
+   size_t rlen = (size_t)rpos;
+   char *combined = malloc(hlen + rlen + 1);
+   if (!combined)
+   {
+      if (text_out)
+         *text_out = result;
+      else
+         free(result);
+      return 1;
+   }
+   memcpy(combined, header, hlen);
+   memcpy(combined + hlen, result, rlen);
+   combined[hlen + rlen] = '\0';
+   free(result);
+   if (text_out)
+      *text_out = combined;
+   else
+      free(combined);
+   return 1;
+}
 
 static const char *arg_str(const cJSON *args, const char *key)
 {
@@ -507,6 +702,47 @@ cJSON *code_local_tool_call(const char *tool, const cJSON *args, const char *cwd
 {
    if (!tool || !cwd || !cwd[0])
       return NULL;
+
+   /* Unwrap call_tool(name="ast_grep_search", arguments={...}) as well as direct
+    * ast_grep_search so structural search runs against the caller's local tree
+    * even when aimee-server is remote/containerized. */
+   const char *eff_tool = tool;
+   const cJSON *eff_args = args;
+   if (strcmp(tool, "call_tool") == 0 && cJSON_IsObject(args))
+   {
+      const char *inner = arg_str(args, "name");
+      if (!inner || !inner[0])
+         inner = arg_str(args, "tool");
+      const cJSON *inner_args = cJSON_GetObjectItemCaseSensitive(args, "arguments");
+      if (inner && inner[0] && cJSON_IsObject(inner_args))
+      {
+         eff_tool = inner;
+         eff_args = inner_args;
+      }
+   }
+   if (strcmp(eff_tool, "ast_grep_search") == 0 && cJSON_IsObject(eff_args))
+   {
+      const char *pat = arg_str(eff_args, "pattern");
+      const char *lang = arg_str(eff_args, "lang");
+      const char *path = arg_str(eff_args, "path");
+      char *text = NULL;
+      int is_err = 0;
+      if (code_local_ast_grep_exec(pat, lang, path, cwd, &text, &is_err))
+      {
+         cJSON *res = cJSON_CreateObject();
+         cJSON *content = cJSON_AddArrayToObject(res, "content");
+         cJSON *block = cJSON_CreateObject();
+         cJSON_AddStringToObject(block, "type", "text");
+         cJSON_AddStringToObject(block, "text", text ? text : "");
+         cJSON_AddItemToArray(content, block);
+         if (is_err)
+            cJSON_AddBoolToObject(res, "isError", 1);
+         free(text);
+         return res;
+      }
+      return NULL;
+   }
+
    local_tool_fn fn = handler(tool, args);
    if (!fn)
       return NULL;
@@ -551,6 +787,20 @@ cJSON *code_local_tool_call(const char *tool, const cJSON *args, const char *cwd
    (void)args;
    (void)cwd;
    return NULL;
+}
+
+int code_local_ast_grep_exec(const char *pattern, const char *lang, const char *path,
+                             const char *cwd, char **text_out, int *is_error_out)
+{
+   (void)pattern;
+   (void)lang;
+   (void)path;
+   (void)cwd;
+   if (text_out)
+      *text_out = NULL;
+   if (is_error_out)
+      *is_error_out = 0;
+   return 0;
 }
 
 #endif

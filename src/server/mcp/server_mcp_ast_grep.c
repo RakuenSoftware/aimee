@@ -44,6 +44,7 @@
 #include <strings.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <stdarg.h>
 #include "agent_help_data.h"
@@ -144,6 +145,19 @@ cJSON *tool_ast_grep_search(cJSON *args)
    const char *pattern = jpat->valuestring;
    const char *lang = jlang->valuestring;
    const char *path = (cJSON_IsString(jpath) && jpath->valuestring[0]) ? jpath->valuestring : ".";
+
+   struct stat path_st;
+   if (stat(path, &path_st) != 0)
+   {
+      char msg[768];
+      snprintf(msg, sizeof(msg),
+               "error: ast_grep_search path '%s' does not exist on the aimee-server filesystem "
+               "(if connected to a remote or containerized server, install ast-grep locally on "
+               "the client so `aimee index ast-grep` / MCP `ast_grep_search` runs against your "
+               "local checkout, or pass a path visible inside the server)",
+               path);
+      return text_content(msg);
+   }
 
    const char *sg = ast_grep_binary();
    if (!sg)

@@ -779,6 +779,41 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       }
    }
 
+   /* When connected to a remote server, auto-inline local regular files (up to
+    * 2.5 MiB) for reverse-engineering (`re`) calls so agents can statically
+    * inspect client-local artifacts without mounting them inside the server. */
+   if (cJSON_IsObject(args) && cli_v1_remote_endpoint_is_network())
+   {
+      cJSON *re_args = NULL;
+      if (strcmp(tool, "re") == 0)
+         re_args = args;
+      else if (strcmp(tool, "call_tool") == 0)
+      {
+         const char *inner = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "name"));
+         if (!inner || !inner[0])
+            inner = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "tool"));
+         if (inner && strcmp(inner, "re") == 0)
+            re_args = cJSON_GetObjectItemCaseSensitive(args, "arguments");
+      }
+      if (cJSON_IsObject(re_args))
+      {
+         char re_err[512] = "";
+         if (cli_re_attach_local_file_b64(re_args, re_err, sizeof(re_err)) != 0)
+         {
+            cJSON *result = cJSON_CreateObject();
+            cJSON *content = cJSON_AddArrayToObject(result, "content");
+            cJSON *block = cJSON_CreateObject();
+            cJSON_AddStringToObject(block, "type", "text");
+            cJSON_AddStringToObject(block, "text",
+                                    re_err[0] ? re_err : "could not read local artifact for re");
+            cJSON_AddItemToArray(content, block);
+            cJSON_AddBoolToObject(result, "isError", 1);
+            mcp_respond(id, result);
+            return;
+         }
+      }
+   }
+
    /* Remote MCP Git calls on a local checkout (including session worktrees) use
     * the same private per-call runner channel as `aimee git`: the server runs
     * git against the caller's live tree instead of a server-side mirror, which

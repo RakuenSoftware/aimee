@@ -512,6 +512,35 @@ cJSON *marshal_tool_call(int argc, char **argv)
    return marshal_tool_call_named(argv[0], argc - 1, argv + 1, NULL);
 }
 
+cJSON *marshal_module_command(const char *method, int argc, char **argv)
+{
+   if (!method || !method[0])
+      return NULL;
+   cJSON *wrapped = marshal_tool_call_named(method, argc, argv, "path");
+   if (!wrapped)
+      return NULL;
+   cJSON *args = cJSON_DetachItemFromObjectCaseSensitive(wrapped, "arguments");
+   cJSON_Delete(wrapped);
+   if (!cJSON_IsObject(args))
+   {
+      cJSON_Delete(args);
+      return NULL;
+   }
+   if (strncmp(method, "re.", 3) == 0)
+   {
+      char err[512] = "";
+      if (cli_re_attach_local_file_b64(args, err, sizeof(err)) != 0)
+      {
+         fprintf(stderr, "aimee %s: %s\n", method, err[0] ? err : "could not read local artifact");
+         cJSON_Delete(args);
+         marshal_request_note_reported();
+         return NULL;
+      }
+   }
+   cJSON_AddStringToObject(args, "method", method);
+   return args;
+}
+
 cJSON *marshal_index_ast_grep(int argc, char **argv)
 {
    cJSON *req = marshal_tool_call_named("ast_grep_search", argc, argv, "pattern");
