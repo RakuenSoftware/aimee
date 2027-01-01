@@ -9,6 +9,7 @@
 #include "server_learning_outcome.h"
 #include "modules/workspace/workspace_turn.h"
 #include "util.h"
+#include "lib/hex_codec.h"
 #include <unistd.h>
 #include <pthread.h>
 
@@ -41,8 +42,7 @@ static int random_id(char out[33])
    unsigned char bytes[16];
    if (RAND_bytes(bytes, sizeof bytes) != 1)
       return -1;
-   for (int i = 0; i < 16; i++)
-      snprintf(out + 2 * i, 3, "%02x", bytes[i]);
+   aimee_hex_encode_lower(bytes, sizeof bytes, out);
    return 0;
 }
 static int log_event(const aimee_session_event_t *event, void *context)

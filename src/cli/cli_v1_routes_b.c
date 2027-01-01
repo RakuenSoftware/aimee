@@ -5,6 +5,7 @@
 #include "cli_argspec.h"
 #include "cli_v1_routes_internal.h"
 #include "platform_path.h"
+#include "../lib/hex_codec.h"
 #include "cli_client.h"
 #define V1_PROTOCOL_VERSION 1
 #include "util.h"
@@ -1262,9 +1263,7 @@ static int vault_client_root_key_hex(char out[65])
    fclose(ur);
    if (got != sizeof(raw))
       return -1;
-   for (size_t i = 0; i < sizeof(raw); i++)
-      snprintf(out + i * 2, 3, "%02x", raw[i]);
-   out[64] = '\0';
+   aimee_hex_encode_lower(raw, sizeof(raw), out);
    f = fopen(path, "w");
    if (!f)
       return -1;

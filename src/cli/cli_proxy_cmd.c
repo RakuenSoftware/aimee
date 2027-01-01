@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "platform_path.h"
 #include "platform_process.h"
+#include "../lib/hex_codec.h"
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -128,8 +129,7 @@ static int codex_proxy_profile(char *profile, size_t profile_size, char *path, s
    if (platform_random_bytes(random, sizeof(random)) != 0 ||
        platform_mkdir_p(config_home, 0700) != 0)
       return -1;
-   for (size_t i = 0; i < sizeof(random); i++)
-      snprintf(hex + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof(random), hex);
    if (snprintf(profile, profile_size, "aimee-proxy-%s", hex) >= (int)profile_size ||
        snprintf(path, path_size, "%s/%s.config.toml", config_home, profile) >= (int)path_size)
    {
@@ -353,8 +353,7 @@ int cli_proxy_launch(char *const argv[], const char *session_id)
    char token[65], origin[80], base[sizeof(origin) + sizeof("/v1") - 1];
    if (platform_random_bytes(random, sizeof(random)) != 0)
       return 1;
-   for (size_t i = 0; i < sizeof(random); i++)
-      snprintf(token + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof(random), token);
 #ifndef AIMEE_WINDOWS
    if (cli_workspace_proxy_runner_start)
       (void)cli_workspace_proxy_runner_start();

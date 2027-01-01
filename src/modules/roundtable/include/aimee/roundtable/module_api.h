@@ -24,6 +24,8 @@
 #define AIMEE_ROUNDTABLE_STAGE_PIPELINE_EVAL   4u
 #define AIMEE_ROUNDTABLE_EVENT_PRESET_VALIDATE 9477u
 #define AIMEE_ROUNDTABLE_STAGE_PRESET_VALIDATE 5u
+#define AIMEE_ROUNDTABLE_EVENT_CAPTURE_PARSE   9478u
+#define AIMEE_ROUNDTABLE_STAGE_CAPTURE_PARSE   6u
 #define AIMEE_ROUNDTABLE_REQUEST_MAGIC         0x52475452u /* "RTGR" */
 #define AIMEE_ROUNDTABLE_RESPONSE_MAGIC        0x44475452u /* "RTGD" */
 #define AIMEE_ROUNDTABLE_WIRE_VERSION          1u
@@ -160,5 +162,8 @@ static inline int aimee_roundtable_response_decode(const uint8_t *in, size_t len
 
 typedef int (*roundtable_preset_validate_provider_fn)(const char *req_json, char **resp_json_out);
 void roundtable_preset_register_validate_provider(roundtable_preset_validate_provider_fn fn);
+
+typedef int (*roundtable_capture_parse_provider_fn)(const char *req_json, char **resp_json_out);
+void roundtable_capture_register_parse_provider(roundtable_capture_parse_provider_fn fn);
 
 #endif

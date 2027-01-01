@@ -2251,14 +2251,17 @@ $(OBJDIR)/tests/test_prompt_sanitizer.o: C_FLAGS += -Ikb
 
 $(TESTPREFIX)/unit-test-kb-graph: $(OBJDIR)/tests/test_kb_graph.o \
                                   $(OBJDIR)/kb/service/kb_service_graph.o \
-                                  $(OBJDIR)/kb/kb_graph_analytics.o $(OBJDIR)/cJSON.o
+                                  $(OBJDIR)/kb/kb_graph_analytics.o $(OBJDIR)/kb/kb_graph_structure.o \
+                                  $(OBJDIR)/kb/kb_graph_diff.o $(OBJDIR)/cJSON.o
 
 # Reciprocal Rank Fusion core (§5 hybrid retrieval scoring model). Pure: no DB.
 $(TESTPREFIX)/unit-test-kb-rrf: $(OBJDIR)/tests/support/suites/suite_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf.o $(OBJDIR)/tests/subtests/test_kb_rrf_purity.o $(OBJDIR)/lib/rrf.o
 
 # Graph analytics: degree-centrality hub ranking (§4). Pure: no DB.
 $(TESTPREFIX)/unit-test-kb-graph-analytics: $(OBJDIR)/tests/test_kb_graph_analytics.o \
-                                            $(OBJDIR)/kb/kb_graph_analytics.o
+                                            $(OBJDIR)/kb/kb_graph_analytics.o \
+                                            $(OBJDIR)/kb/kb_graph_structure.o \
+                                            $(OBJDIR)/kb/kb_graph_diff.o
 
 # graph-feedback §3 / S3a-api: the auto-`useful` cite-again proxy. Pure: no DB.
 $(TESTPREFIX)/unit-test-lessons-cite-tracker: $(OBJDIR)/tests/test_lessons_cite_tracker.o \
@@ -4525,6 +4528,8 @@ $(TESTPREFIX)/unit-test-kb-http-routes: $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/te
                                     $(OBJDIR)/kb/lessons_session_capture.o $(OBJDIR)/kb/lessons_cite_tracker.o \
                      $(OBJDIR)/lib/rrf.o \
                      $(OBJDIR)/kb/kb_graph_analytics.o \
+                     $(OBJDIR)/kb/kb_graph_structure.o \
+                     $(OBJDIR)/kb/kb_graph_diff.o \
                      $(OBJDIR)/kb/prompt_sanitizer.o \
                      $(OBJDIR)/kb/http/kb_http_pdf.o \
                      $(OBJDIR)/kb/http/kb_http_jobs.o \

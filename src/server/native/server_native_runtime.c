@@ -4,6 +4,7 @@
 #include "server_native_delegate.h"
 #include "ingress_preinject.h"
 #include "server_native_cli.h"
+#include "lib/hex_codec.h"
 #include <aimee/core/connection/auth.h>
 #include "log.h"
 #include "server_native_tool_admission.h"
@@ -1376,8 +1377,7 @@ static int native_perform(const char *method, const char *path, const char *head
    unsigned char request_nonce[16];
    if (platform_random_bytes(request_nonce, sizeof request_nonce))
       goto restore;
-   for (unsigned i = 0; i < sizeof request_nonce; i++)
-      snprintf(admitted.request_id + 2 * i, 3, "%02x", request_nonce[i]);
+   aimee_hex_encode_lower(request_nonce, sizeof request_nonce, admitted.request_id);
    snprintf(admitted.method, sizeof admitted.method, "%s", method);
    snprintf(admitted.path, sizeof admitted.path, "%s", path);
    /* The browser turn's dedup key cannot collapse distinct SDK requests. */
@@ -1929,8 +1929,7 @@ server_native_runtime_open_bound_request(const agent_t *selected, const request_
    unsigned char random[32];
    if (platform_random_bytes(random, sizeof random))
       goto failed;
-   for (size_t i = 0; i < sizeof random; i++)
-      snprintf(runtime->token + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, runtime->token);
    OPENSSL_cleanse(random, sizeof random);
    unsigned port = 0;
    stage = "private_listener";

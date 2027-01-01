@@ -7,6 +7,7 @@
 #include "server_compute_priv.h"
 #include "server_delegate_input.h"
 #include "aimee.h"
+#include "lib/hex_codec.h"
 #include "json_fluent.h" /* jo_ok */
 #include "db1_client/db1.h"
 #include "server_delegate_monitor.h" /* delegate heartbeat begin/end (keep slow delegates alive) */
@@ -356,9 +357,8 @@ static const char *delegate_run_session(const compute_ctx_t *cctx, const char *s
        cap < sizeof "delegate-" + 2 * sizeof random ||
        platform_random_bytes(random, sizeof random) != 0)
       return sid;
-   int used = snprintf(minted, cap, "delegate-");
-   for (size_t i = 0; i < sizeof random; i++)
-      used += snprintf(minted + used, cap - (size_t)used, "%02x", random[i]);
+   memcpy(minted, "delegate-", 9);
+   aimee_hex_encode_lower(random, sizeof random, minted + 9);
    agent_set_request_session(minted);
    return minted;
 }

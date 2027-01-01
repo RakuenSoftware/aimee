@@ -39,6 +39,7 @@
 #include "kb/kb_witness_cadence.h"
 #include "log.h"
 #include "modules/vault/vault_witness_signer.h"
+#include "../lib/hex_codec.h"
 
 static volatile sig_atomic_t g_running = 1;
 
@@ -101,12 +102,9 @@ int main(void)
    if (vault_witness_signer_identity(pub, key_id) == 0)
    {
       char line[16 * 2 + 1 + 32 * 2 + 1];
-      size_t o = 0;
-      for (int i = 0; i < 16; i++)
-         o += (size_t)snprintf(line + o, sizeof line - o, "%02x", key_id[i]);
-      line[o++] = ':';
-      for (int i = 0; i < 32; i++)
-         o += (size_t)snprintf(line + o, sizeof line - o, "%02x", pub[i]);
+      aimee_hex_encode_lower_raw(key_id, 16, line);
+      line[32] = ':';
+      aimee_hex_encode_lower(pub, 32, line + 33);
       printf("ANCHOR %s\n", line);
    }
    else

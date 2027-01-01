@@ -3,11 +3,109 @@
 
 #include "roundtable_pipeline_capture.h"
 #include "roundtable_pipeline.h"
+#include <aimee/roundtable/module_api.h>
 
 #include "cJSON.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+static roundtable_capture_parse_provider_fn g_capture_parse_provider;
+
+void roundtable_capture_register_parse_provider(roundtable_capture_parse_provider_fn fn)
+{
+   g_capture_parse_provider = fn;
+}
+
+static int rtp_capture_parse_via_module(const char *result_json, int is_draft, rtp_envelope_t *out)
+{
+   if (!g_capture_parse_provider || !out)
+      return -1;
+   cJSON *req = cJSON_CreateObject();
+   if (!req)
+      return -1;
+   cJSON_AddNumberToObject(req, "version", 1);
+   cJSON_AddStringToObject(req, "result_json", result_json ? result_json : "");
+   cJSON_AddBoolToObject(req, "is_draft", is_draft ? 1 : 0);
+   char *req_str = cJSON_PrintUnformatted(req);
+   cJSON_Delete(req);
+   if (!req_str)
+      return -1;
+
+   char *resp_str = NULL;
+   int rc = g_capture_parse_provider(req_str, &resp_str);
+   free(req_str);
+   if (rc != 0 || !resp_str)
+   {
+      free(resp_str);
+      return -1;
+   }
+
+   cJSON *resp = cJSON_Parse(resp_str);
+   free(resp_str);
+   if (!resp || !cJSON_IsObject(resp))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+   cJSON *ver = cJSON_GetObjectItemCaseSensitive(resp, "version");
+   cJSON *env = cJSON_GetObjectItemCaseSensitive(resp, "envelope");
+   if (!cJSON_IsNumber(ver) || (int)ver->valuedouble != 1 || !cJSON_IsObject(env))
+   {
+      cJSON_Delete(resp);
+      return -1;
+   }
+
+   memset(out, 0, sizeof(*out));
+   cJSON *it;
+#define RTP_MOD_BOOL(field, key)                                                                   \
+   do                                                                                              \
+   {                                                                                               \
+      it = cJSON_GetObjectItemCaseSensitive(env, key);                                             \
+      out->field = cJSON_IsTrue(it) ? 1 : 0;                                                       \
+   } while (0)
+#define RTP_MOD_INT(field, key)                                                                    \
+   do                                                                                              \
+   {                                                                                               \
+      it = cJSON_GetObjectItemCaseSensitive(env, key);                                             \
+      out->field = cJSON_IsNumber(it) ? (int)it->valuedouble : 0;                                  \
+   } while (0)
+
+   RTP_MOD_BOOL(present, "present");
+   RTP_MOD_BOOL(parse_ok, "parse_ok");
+   RTP_MOD_BOOL(has_error, "has_error");
+   RTP_MOD_BOOL(lost_result, "lost_result");
+   RTP_MOD_BOOL(is_draft, "is_draft");
+   RTP_MOD_BOOL(artifact_present, "artifact_present");
+   RTP_MOD_BOOL(converged, "converged");
+   RTP_MOD_BOOL(degraded, "degraded");
+   RTP_MOD_BOOL(truncated, "truncated");
+   RTP_MOD_BOOL(items_truncated, "items_truncated");
+   RTP_MOD_BOOL(cost_capped, "cost_capped");
+   RTP_MOD_BOOL(deadline_hit, "deadline_hit");
+   RTP_MOD_BOOL(cancelled, "cancelled");
+   RTP_MOD_INT(item_count, "item_count");
+   RTP_MOD_INT(blocking_count, "blocking_count");
+   RTP_MOD_INT(suggestion_count, "suggestion_count");
+   RTP_MOD_INT(nit_count, "nit_count");
+   RTP_MOD_INT(answered_count, "answered_count");
+   RTP_MOD_INT(coverage_gap_count, "coverage_gap_count");
+   RTP_MOD_INT(items_round, "items_round");
+   RTP_MOD_INT(artifact_round, "artifact_round");
+   RTP_MOD_INT(best_round, "best_round");
+   RTP_MOD_INT(rounds_run, "rounds_run");
+   RTP_MOD_BOOL(cost_known, "cost_known");
+   it = cJSON_GetObjectItemCaseSensitive(env, "cost_usd");
+   if (cJSON_IsNumber(it))
+      out->cost_usd = it->valuedouble;
+
+#undef RTP_MOD_BOOL
+#undef RTP_MOD_INT
+
+   cJSON_Delete(resp);
+   return 0;
+}
 
 /* FNV-1a 64-bit, hex. Stable content hash for result snapshots / pinning. */
 static void rtp_hash_hex(const char *s, char *out, size_t out_cap)
@@ -27,6 +125,8 @@ static void rtp_hash_hex(const char *s, char *out, size_t out_cap)
 int rtp_capture_parse(const char *result_json, int is_draft, rtp_envelope_t *out)
 {
    if (!out)
+      return 0;
+   if (rtp_capture_parse_via_module(result_json, is_draft, out) == 0)
       return 0;
    memset(out, 0, sizeof(*out));
    out->is_draft = is_draft ? 1 : 0;

@@ -868,6 +868,13 @@
           "event_kind": 9477,
           "durability": "capture",
           "durability_reason": "pure deterministic roundtable preset JSON validation and default normalization"
+        },
+        {
+          "id": 6,
+          "name": "roundtable-capture-parse",
+          "event_kind": 9478,
+          "durability": "capture",
+          "durability_reason": "pure deterministic roundtable child-run envelope parsing and FNV-1a content hashing"
         }
       ]
     },

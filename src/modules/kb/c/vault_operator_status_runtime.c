@@ -3,6 +3,7 @@
 #endif
 #include "vault_operator_status_runtime.h"
 #include "mono_time.h"
+#include "lib/hex_codec.h"
 
 #include <aimee/postgres/client.h>
 
@@ -354,22 +355,9 @@ static int lower_token(const char *s)
          return 0;
    return 1;
 }
-static int nibble(unsigned char c)
-{
-   return c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1);
-}
 static int decode_id(const char *s, unsigned char out[16])
 {
-   if (!s || strlen(s) != 32)
-      return -1;
-   for (size_t i = 0; i < 16; ++i)
-   {
-      int a = nibble(s[i * 2]), b = nibble(s[i * 2 + 1]);
-      if (a < 0 || b < 0)
-         return -1;
-      out[i] = (unsigned char)(a * 16 + b);
-   }
-   return 0;
+   return aimee_hex_decode_lower(s, out, 16);
 }
 static kb_store_vault_operation_state_t decode_state(const char *s)
 {

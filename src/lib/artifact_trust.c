@@ -74,23 +74,7 @@ extern void audit_action_log(const char *, const char *, const char *, const cha
 
 static int unhex(const char *s, size_t n, unsigned char *out, size_t out_n)
 {
-   if (!s || n != out_n * 2)
-      return -1;
-   for (size_t i = 0; i < out_n; i++)
-   {
-      int hi = isdigit((unsigned char)s[i * 2])     ? s[i * 2] - '0'
-               : s[i * 2] >= 'a' && s[i * 2] <= 'f' ? s[i * 2] - 'a' + 10
-               : s[i * 2] >= 'A' && s[i * 2] <= 'F' ? s[i * 2] - 'A' + 10
-                                                    : -1;
-      int lo = isdigit((unsigned char)s[i * 2 + 1])         ? s[i * 2 + 1] - '0'
-               : s[i * 2 + 1] >= 'a' && s[i * 2 + 1] <= 'f' ? s[i * 2 + 1] - 'a' + 10
-               : s[i * 2 + 1] >= 'A' && s[i * 2 + 1] <= 'F' ? s[i * 2 + 1] - 'A' + 10
-                                                            : -1;
-      if (hi < 0 || lo < 0)
-         return -1;
-      out[i] = (unsigned char)((hi << 4) | lo);
-   }
-   return 0;
+   return aimee_hex_decode(s, n, out, out_n);
 }
 
 static void sha_hex(const void *bytes, size_t len, char out[65])

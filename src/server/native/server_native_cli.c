@@ -9,6 +9,7 @@
 #include "util.h"
 #include <aimee/tools/agent_tools.h>
 #include "platform_random.h"
+#include "lib/hex_codec.h"
 #include "aimee_sha256.h"
 #include <aimee/core/connection/auth.h>
 #include <aimee/protocols/mcp/mcp_tools.h>
@@ -70,8 +71,7 @@ server_native_cli_t *server_native_cli_open(const char *endpoint, const char *se
    unsigned char bytes[32];
    if (platform_random_bytes(bytes, sizeof bytes))
       goto failed;
-   for (unsigned i = 0; i < sizeof bytes; i++)
-      snprintf(grant->token + 2 * i, 3, "%02x", bytes[i]);
+   aimee_hex_encode_lower(bytes, sizeof bytes, grant->token);
    OPENSSL_cleanse(bytes, sizeof bytes);
    snprintf(grant->session, sizeof grant->session, "%s", session);
    snprintf(grant->actor, sizeof grant->actor, "%s", actor);

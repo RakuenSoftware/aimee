@@ -6,6 +6,7 @@
 #include "vault_principal.h"
 #include "aimee_sha256.h"
 #include "lib/hash_fnv1a.h"
+#include "lib/hex_codec.h"
 #include "platform_random.h"
 #include "cJSON.h"
 #include <pthread.h>
@@ -299,8 +300,7 @@ server_native_replay_t *server_native_replay_open(const char *session, const cha
       server_native_replay_close(r);
       return NULL;
    }
-   for (unsigned i = 0; i < sizeof random; i++)
-      snprintf(r->turn + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, r->turn);
    snprintf(r->session, sizeof r->session, "%s", session);
    snprintf(r->actor, sizeof r->actor, "%s", actor);
    snprintf(r->scope, sizeof r->scope, "%s", scope);
