@@ -237,6 +237,16 @@ int main(void)
       openai_upstream_error_message(400, "{\"detail\":\"bad\\nmodel\\u001b[31m\"}", diagnostic,
                                     sizeof(diagnostic));
       assert(!strchr(diagnostic, '\n') && !strchr(diagnostic, '\033'));
+      openai_upstream_error_message(
+          400,
+          "{\"object\":\"error\",\"message\":\"top_p is controlled by reasoning_effort\",\"code\":"
+          "\"3051\"}",
+          diagnostic, sizeof(diagnostic));
+      assert(strstr(diagnostic, "top_p is controlled by reasoning_effort"));
+      openai_upstream_error_message(
+          422, "{\"detail\":[{\"type\":\"union_tag_invalid\",\"msg\":\"bad role developer\"}]}",
+          diagnostic, sizeof(diagnostic));
+      assert(strstr(diagnostic, "bad role developer"));
       char tiny[2] = {'x', 'x'};
       openai_upstream_error_message(400, rejected, tiny, sizeof(tiny));
       assert(tiny[1] == '\0');

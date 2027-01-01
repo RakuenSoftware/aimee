@@ -18,8 +18,16 @@ void openai_upstream_error_message(int status, const char *body, char *out, size
    cJSON *root = body ? cJSON_Parse(body) : NULL;
    const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "message"));
+   const cJSON *detail = cJSON_GetObjectItemCaseSensitive(root, "detail");
    if (!message || !message[0])
-      message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "detail"));
+      message = cJSON_GetStringValue(detail);
+   if (!message || !message[0])
+      message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "message"));
+   if ((!message || !message[0]) && cJSON_IsArray(detail))
+   {
+      const cJSON *first = cJSON_GetArrayItem(detail, 0);
+      message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "msg"));
+   }
    if (message && message[0])
       snprintf(out, cap, "upstream model HTTP %d: %.400s", status, message);
    else
