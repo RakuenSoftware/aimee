@@ -41,10 +41,12 @@
     "docs/modules/audit.md"
   ],
   "go_sources": [
-    "server-go/modules/audit/action.go"
+    "server-go/modules/audit/action.go",
+    "server-go/modules/audit/activity.go"
   ],
   "go_tests": [
-    "server-go/modules/audit/action_test.go"
+    "server-go/modules/audit/action_test.go",
+    "server-go/modules/audit/activity_test.go"
   ],
   "private_headers": [
     "src/modules/audit/audit_worm_sql.h",

@@ -41,7 +41,8 @@
     "server-go/modules/tools/osv_stage.go",
     "server-go/modules/tools/schema_sanitize.go",
     "server-go/modules/tools/schema_sanitize_stage.go",
-    "server-go/modules/tools/tools.go"
+    "server-go/modules/tools/tools.go",
+    "server-go/modules/tools/dynamic_egress_registry.go"
   ],
   "go_tests": [
     "server-go/modules/tools/action_resource_test.go",
@@ -49,7 +50,8 @@
     "server-go/modules/tools/lsp_test.go",
     "server-go/modules/tools/osv_test.go",
     "server-go/modules/tools/schema_sanitize_test.go",
-    "server-go/modules/tools/tools_test.go"
+    "server-go/modules/tools/tools_test.go",
+    "server-go/modules/tools/dynamic_egress_registry_test.go"
   ],
   "public_headers": [
     "src/modules/tools/include/aimee/tools/agent_tools.h",

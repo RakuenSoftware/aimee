@@ -24,10 +24,20 @@
     "src/modules/governance/gw_stage_governance.c"
   ],
   "go_sources": [
-    "server-go/modules/governance/governance.go"
+    "server-go/modules/governance/governance.go",
+    "server-go/modules/governance/attestation.go",
+    "server-go/modules/governance/posture.go",
+    "server-go/modules/governance/identity_trust.go",
+    "server-go/modules/governance/provenance_tiers.go",
+    "server-go/modules/governance/governed_recall.go",
+    "server-go/modules/governance/privacy_dsr.go"
   ],
   "go_tests": [
-    "server-go/modules/governance/governance_test.go"
+    "server-go/modules/governance/governance_test.go",
+    "server-go/modules/governance/arc_test.go",
+    "server-go/modules/governance/provenance_tiers_test.go",
+    "server-go/modules/governance/governed_recall_test.go",
+    "server-go/modules/governance/privacy_dsr_test.go"
   ],
   "public_headers": [
     "src/modules/governance/include/aimee/governance/module_api.h"
