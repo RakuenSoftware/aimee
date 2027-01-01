@@ -617,6 +617,27 @@ int cli_v1_manifest_route_is_module(const char *method)
 
 #define CLI_RE_REMOTE_INLINE_MAX (2621440u) /* 2.5 MiB raw -> ~3.5 MiB b64 < 4 MiB body cap */
 
+#if !defined(_WIN32) && !defined(_WIN64)
+static size_t cli_re_b64_encode(const unsigned char *in, size_t len, char *out)
+{
+   static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+   size_t j = 0;
+   for (size_t i = 0; i < len; i += 3)
+   {
+      unsigned int a = in[i];
+      unsigned int b = (i + 1 < len) ? in[i + 1] : 0;
+      unsigned int c = (i + 2 < len) ? in[i + 2] : 0;
+      unsigned int triple = (a << 16) | (b << 8) | c;
+      out[j++] = tbl[(triple >> 18) & 0x3f];
+      out[j++] = tbl[(triple >> 12) & 0x3f];
+      out[j++] = (i + 1 < len) ? tbl[(triple >> 6) & 0x3f] : '=';
+      out[j++] = (i + 2 < len) ? tbl[triple & 0x3f] : '=';
+   }
+   out[j] = '\0';
+   return j;
+}
+#endif
+
 int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
 {
    if (err_out && err_cap)
@@ -662,21 +683,15 @@ int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
       free(buf);
       return -1;
    }
-   size_t b64_cap = aimee_base64_encoded_len(len);
+   size_t b64_cap = ((len + 2) / 3) * 4 + 1;
    char *b64 = malloc(b64_cap);
    if (!b64)
    {
       free(buf);
       return -1;
    }
-   size_t b64_len = aimee_base64_encode(buf, len, b64, b64_cap);
+   (void)cli_re_b64_encode(buf, len, b64);
    free(buf);
-   if (len > 0 && b64_len == 0)
-   {
-      free(b64);
-      return -1;
-   }
-   b64[b64_len] = '\0';
    cJSON_AddStringToObject(args, "content_base64", b64);
    free(b64);
    return 0;

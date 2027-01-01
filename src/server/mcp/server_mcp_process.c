@@ -12,8 +12,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma weak aimee_module_commands_refresh
+#pragma weak aimee_command_count
+#pragma weak aimee_command_at
+#pragma weak aimee_command_find_method
+#pragma weak aimee_module_commands_dispatch_raw_context
+#pragma weak server_request_account
+#pragma weak request_context_principal
+#endif
+
 static cJSON *server_mcp_module_group_tool(const char *tool, cJSON *args)
 {
+   if (!aimee_module_commands_refresh || !aimee_command_count || !aimee_command_at ||
+       !aimee_command_find_method || !aimee_module_commands_dispatch_raw_context)
+      return NULL;
    aimee_module_commands_refresh(2000);
    int is_mod_group = 0;
    for (size_t i = 0; i < aimee_command_count(); i++)
@@ -57,10 +70,12 @@ static cJSON *server_mcp_module_group_tool(const char *tool, cJSON *args)
       cJSON_DeleteItemFromObjectCaseSensitive(fwd_args, "command");
       cJSON_DeleteItemFromObjectCaseSensitive(fwd_args, "verb");
    }
-   const char *account = server_request_account();
-   const char *principal = request_context_principal();
+   const char *account = server_request_account ? server_request_account() : NULL;
+   const char *principal = request_context_principal ? request_context_principal() : "";
    if (!account)
       account = "";
+   if (!principal)
+      principal = "";
    cJSON *mctx = cJSON_CreateObject();
    if (mctx)
    {
