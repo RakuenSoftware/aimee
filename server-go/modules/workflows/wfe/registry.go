@@ -47,6 +47,8 @@ type Registry struct {
 	catalogMod   int64
 	catalogSize  int64
 	catalogCache map[string]BlockDefinition
+	versionMu    sync.RWMutex
+	versionCache map[string]Definition
 }
 
 var registryWriteMu sync.Mutex
@@ -125,6 +127,14 @@ func (r *Registry) LoadVersion(name, version string) (Definition, error) {
 	if !SafeName(name) || !isHash(version) {
 		return Definition{}, errors.New("invalid workflow version")
 	}
+	cacheKey := name + "\x00" + version
+	r.versionMu.RLock()
+	if cached, ok := r.versionCache[cacheKey]; ok {
+		r.versionMu.RUnlock()
+		return cached, nil
+	}
+	r.versionMu.RUnlock()
+
 	content, err := os.ReadFile(filepath.Join(r.dir, name+".v"+version+".yaml"))
 	if errors.Is(err, os.ErrNotExist) {
 		// Upgrade compatibility: definitions installed before version snapshots
@@ -181,6 +191,12 @@ func (r *Registry) LoadVersion(name, version string) (Definition, error) {
 	if report.Version != version {
 		return Definition{}, errors.New("workflow version content mismatch")
 	}
+	r.versionMu.Lock()
+	if r.versionCache == nil || len(r.versionCache) >= 256 {
+		r.versionCache = make(map[string]Definition)
+	}
+	r.versionCache[cacheKey] = report.Def
+	r.versionMu.Unlock()
 	return report.Def, nil
 }
 

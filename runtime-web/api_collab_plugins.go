@@ -139,11 +139,11 @@ func (s *server) handlePluginToggle(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to toggle plugin")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	if data, ok := resp["data"]; ok {
+		w.Header().Set("Content-Type", "application/json")
 		w.Write(data)
 	} else {
-		_ = json.NewEncoder(w).Encode(map[string]any{"name": name, "enabled": targetEnabled})
+		writeJSON(w, http.StatusOK, map[string]any{"name": name, "enabled": targetEnabled})
 	}
 }
 
@@ -189,8 +189,7 @@ func (s *server) handleWorkflowByChannel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(selected)
+	writeJSON(w, http.StatusOK, selected)
 }
 
 func (s *server) handleWorkflowPause(w http.ResponseWriter, r *http.Request) {

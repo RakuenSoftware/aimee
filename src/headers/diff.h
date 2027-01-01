@@ -4,9 +4,7 @@
 
 #include "cJSON.h"
 
-#define DIFF_MAX_HUNKS     64
-#define DIFF_MAX_LINES     1000
-#define DIFF_CONTEXT_LINES 3
+#define DIFF_MAX_HUNKS 64
 
 typedef struct
 {

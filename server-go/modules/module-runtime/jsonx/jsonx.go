@@ -14,6 +14,22 @@ import (
 // the first value.
 var ErrTrailingData = errors.New("trailing data after JSON value")
 
+// ErrPayloadTooLarge is returned when a marshaled JSON value exceeds its bound.
+var ErrPayloadTooLarge = errors.New("marshaled JSON exceeds maximum size")
+
+// MarshalBounded marshals v as JSON and fails with ErrPayloadTooLarge when the
+// encoded payload exceeds maxBytes.
+func MarshalBounded(v any, maxBytes int) ([]byte, error) {
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	if maxBytes > 0 && len(encoded) > maxBytes {
+		return nil, ErrPayloadTooLarge
+	}
+	return encoded, nil
+}
+
 // DecodeStrict decodes a single JSON value from data into dst, rejecting
 // unknown struct fields and any trailing tokens.
 func DecodeStrict(data []byte, dst any) error {

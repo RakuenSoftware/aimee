@@ -75,12 +75,12 @@ static int locator(const char *s, size_t n)
    id[36] = 0;
    return uuid(id);
 }
-static int inside_uuid(const char *text, size_t start)
+static int inside_uuid(const char *text, size_t n, size_t start)
 {
    size_t from = start >= 36 ? start - 35 : 0;
    for (size_t i = from; i <= start; ++i)
    {
-      if (strlen(text + i) < 36)
+      if (n - i < 36)
          continue;
       char candidate[37];
       memcpy(candidate, text + i, 36);
@@ -90,11 +90,11 @@ static int inside_uuid(const char *text, size_t start)
    }
    return 0;
 }
-static int inside_locator(const char *text, size_t start)
+static int inside_locator(const char *text, size_t n, size_t start)
 {
    size_t from = start >= REF_BYTES ? start - REF_BYTES + 1 : 0;
    for (size_t i = from; i <= start; ++i)
-      if (strlen(text + i) >= REF_BYTES && locator(text + i, REF_BYTES) && start < i + REF_BYTES)
+      if (n - i >= REF_BYTES && locator(text + i, REF_BYTES) && start < i + REF_BYTES)
          return 1;
    return 0;
 }
@@ -868,7 +868,8 @@ int vault_content_protect_text(const char *text, char **safe)
                while (b > a && strchr(".!?", text[b - 1]))
                   --b;
             int numeric = i == 4 || i == 5 || i == 6 || i == 10;
-            int valid = b > a && !inside_locator(text, a) && !(numeric && inside_uuid(text, a)) &&
+            int valid = b > a && !inside_locator(text, n, a) &&
+                        !(numeric && inside_uuid(text, n, a)) &&
                         (i != 0 || valid_email(text + a, b - a));
             if (i == 4 || i == 5)
             {

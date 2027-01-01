@@ -4,19 +4,6 @@
 #include "aimee.h"
 #include "delivery_target.h"
 
-typedef enum
-{
-   AIMEE_EVENT_DELEGATE_COMPLETE = 0,
-   AIMEE_EVENT_DELEGATE_FAILED,
-   AIMEE_EVENT_VERIFY_PASS,
-   AIMEE_EVENT_VERIFY_FAIL,
-   AIMEE_EVENT_JOB_COMPLETE,
-   AIMEE_EVENT_SESSION_IDLE,
-   AIMEE_EVENT_COUNT
-} aimee_event_t;
-
-#define NOTIFY_MAX_TARGETS 8
-
 typedef struct
 {
    int is_webhook;           /* 0=shell command, 1=HTTP webhook */
@@ -27,19 +14,6 @@ typedef struct
    delivery_target_t target; /* typed outbound target */
    unsigned int event_mask;  /* bitmask of events to match; 0 = all events */
 } notify_target_t;
-
-/* verbosity levels */
-#define NOTIFY_VERBOSITY_MINIMAL  0 /* job_complete, delegate_failed, verify_fail, session_idle */
-#define NOTIFY_VERBOSITY_STANDARD 1 /* + delegate_complete, verify_pass */
-#define NOTIFY_VERBOSITY_VERBOSE  2 /* all events */
-
-typedef struct
-{
-   int enabled;
-   int verbosity;
-   notify_target_t targets[NOTIFY_MAX_TARGETS];
-   int target_count;
-} notify_config_t;
 
 /* Build an ntfy delivery command for tests and platform delivery. */
 int notify_build_ntfy_command(const notify_target_t *target, const char *event_name,

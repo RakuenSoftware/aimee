@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const DefaultDeadlineMS = 600000
@@ -47,8 +48,16 @@ type preset struct {
 	ChairmanEnabled bool         `json:"chairman_enabled"`
 }
 
+type cachedPreset struct {
+	modTime int64
+	size    int64
+	preset  preset
+}
+
 type Store struct {
-	dir string
+	dir   string
+	mu    sync.RWMutex
+	cache map[string]cachedPreset
 }
 
 func NewStore(dir string) (*Store, error) {
@@ -84,7 +93,21 @@ func (s *Store) load(name string) (preset, error) {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\\`) {
 		return preset{}, fmt.Errorf("invalid roundtable name %q", name)
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, name+".json"))
+	path := filepath.Join(s.dir, name+".json")
+	info, err := os.Stat(path)
+	if err != nil {
+		return preset{}, fmt.Errorf("roundtable preset %q: %w", name, err)
+	}
+	modTime := info.ModTime().UnixNano()
+	size := info.Size()
+	s.mu.RLock()
+	if entry, ok := s.cache[name]; ok && entry.modTime == modTime && entry.size == size {
+		s.mu.RUnlock()
+		return entry.preset, nil
+	}
+	s.mu.RUnlock()
+
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return preset{}, fmt.Errorf("roundtable preset %q: %w", name, err)
 	}
@@ -98,6 +121,12 @@ func (s *Store) load(name string) (preset, error) {
 	if p.Name == "" {
 		p.Name = name
 	}
+	s.mu.Lock()
+	if s.cache == nil || len(s.cache) >= 64 {
+		s.cache = make(map[string]cachedPreset)
+	}
+	s.cache[name] = cachedPreset{modTime: modTime, size: size, preset: p}
+	s.mu.Unlock()
 	return p, nil
 }
 

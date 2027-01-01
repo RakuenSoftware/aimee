@@ -56,6 +56,7 @@
     "server-go/modules/git/forge_request.go",
     "server-go/modules/git/git.go",
     "server-go/modules/git/pr_watch.go",
+    "server-go/modules/git/verify_config_parse.go",
     "server-go/modules/git/verify_select.go",
     "server-go/modules/git/verify_state.go",
     "server-go/modules/git/verification_snapshot.go"
@@ -68,6 +69,7 @@
     "server-go/modules/git/forge_request_test.go",
     "server-go/modules/git/git_test.go",
     "server-go/modules/git/pr_watch_test.go",
+    "server-go/modules/git/verify_config_parse_test.go",
     "server-go/modules/git/verify_select_test.go",
     "server-go/modules/git/verify_state_test.go",
     "server-go/modules/git/verification_snapshot_test.go"

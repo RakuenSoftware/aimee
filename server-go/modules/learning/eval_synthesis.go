@@ -213,8 +213,8 @@ func handleEvalSynthesis(request []byte) ([]byte, ring.ModuleStatus) {
 	default:
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	encoded, err := json.Marshal(resp)
-	if err != nil || uint32(len(encoded)) > ring.ModuleMessageMaxBody {
+	encoded, err := jsonx.MarshalBounded(resp, int(ring.ModuleMessageMaxBody))
+	if err != nil {
 		return nil, ring.ModuleStatusInternal
 	}
 	return encoded, ring.ModuleStatusOK

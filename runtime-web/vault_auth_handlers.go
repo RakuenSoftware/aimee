@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,9 +17,7 @@ type webchatIdentityStore interface {
 }
 
 func authError(w http.ResponseWriter, status int, message, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message, "code": code})
+	writeJSON(w, status, map[string]string{"error": message, "code": code})
 }
 
 func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +68,7 @@ func (s *server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, r, token, int((24*time.Hour)/time.Second))
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"username": req.Username}})
+	writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"username": req.Username}})
 }
 
 func (s *server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +137,5 @@ func (s *server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	for _, username := range names {
 		users = append(users, map[string]string{"username": username})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(users)
+	writeJSON(w, http.StatusOK, users)
 }

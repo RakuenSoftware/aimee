@@ -91,7 +91,7 @@ func (s *server) handleChatSessionEvents(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	transport, baseURL, isUpstream := s.v1EndpointTransport()
-	client := &http.Client{Transport: transport}
+	client := cachedV1HTTPClient(transport)
 	// Forward a resume cursor so the browser resumes after a reconnect/remount
 	// instead of replaying the whole ring from 0. Validated as a uint to keep it
 	// out of the upstream URL if malformed.
