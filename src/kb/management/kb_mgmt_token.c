@@ -1,3 +1,4 @@
+#include <aimee/core/codec/base64.h>
 #include "kb_mgmt_token.h"
 #include "lib/hex_codec.h"
 
@@ -155,31 +156,26 @@ static int uint_member(writer_t *w, const char *prefix, int64_t value)
 
 static size_t b64_size(size_t n)
 {
-   return (n / 3) * 4 + (n % 3 ? n % 3 + 1 : 0);
+   size_t cap = aimee_codec_base64_capacity(n, AIMEE_BASE64_URL);
+   return cap > 0 ? cap - 1 : 0;
 }
 
 static int b64_encode(const unsigned char *in, size_t n, char *out, size_t cap, size_t *out_n)
 {
-   static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-   size_t need = b64_size(n), o = 0;
+   size_t need = b64_size(n);
    if (!out || !out_n || need > cap)
       return 0;
-   for (size_t i = 0; i < n; i += 3)
-   {
-      size_t left = n - i;
-      uint32_t v = (uint32_t)in[i] << 16;
-      if (left > 1)
-         v |= (uint32_t)in[i + 1] << 8;
-      if (left > 2)
-         v |= in[i + 2];
-      out[o++] = a[(v >> 18) & 63];
-      out[o++] = a[(v >> 12) & 63];
-      if (left > 1)
-         out[o++] = a[(v >> 6) & 63];
-      if (left > 2)
-         out[o++] = a[v & 63];
-   }
-   *out_n = o;
+   /* aimee_codec_base64_encode requires room for trailing NUL; when callers pass
+    * an exact un-terminated slice (cap == need), encode via a bounded scratch
+    * buffer only if needed, otherwise encode directly into out. */
+   if (cap > need)
+      return aimee_codec_base64_encode(in, n, out, cap, AIMEE_BASE64_URL, out_n) ? 1 : 0;
+   char scratch[8192];
+   if (need + 1 > sizeof(scratch) ||
+       !aimee_codec_base64_encode(in, n, scratch, sizeof(scratch), AIMEE_BASE64_URL, out_n))
+      return 0;
+   memcpy(out, scratch, *out_n);
+   OPENSSL_cleanse(scratch, *out_n);
    return 1;
 }
 

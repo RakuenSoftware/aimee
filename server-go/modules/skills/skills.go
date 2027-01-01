@@ -2,7 +2,7 @@
 package skills
 
 import (
-	"bytes"
+	"strings"
 
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
@@ -49,7 +49,7 @@ func triggerTokenByte(value byte) bool {
 		value >= '0' && value <= '9' || value == '_' || value == '-' || value == '.'
 }
 
-func triggerValueContainsToken(value []byte, needle string) bool {
+func triggerValueContainsToken(value, needle string) bool {
 	if needle == "" {
 		return false
 	}
@@ -61,14 +61,14 @@ func triggerValueContainsToken(value []byte, needle string) bool {
 		for pos < len(value) && triggerTokenByte(value[pos]) {
 			pos++
 		}
-		if string(value[start:pos]) == needle {
+		if value[start:pos] == needle {
 			return true
 		}
 	}
 	return false
 }
 
-func triggerPatternsMatch(value []byte, subject string) bool {
+func triggerPatternsMatch(value, subject string) bool {
 	sawQuoted := false
 	for pos := 0; pos < len(value); {
 		for pos < len(value) && value[pos] != '\'' && value[pos] != '"' {
@@ -89,7 +89,7 @@ func triggerPatternsMatch(value []byte, subject string) bool {
 			if end-start > 127 {
 				end = start + 127
 			}
-			if bytes.Contains([]byte(subject), value[start:end]) {
+			if strings.Contains(subject, value[start:end]) {
 				return true
 			}
 		}
@@ -103,13 +103,12 @@ func triggerPatternsMatch(value []byte, subject string) bool {
 	return triggerValueContainsToken(value, subject)
 }
 
-func triggerLineValue(line []byte, key string) ([]byte, bool) {
-	line = bytes.TrimSpace(line)
-	prefix := []byte(key + ":")
-	if !bytes.HasPrefix(line, prefix) {
-		return nil, false
+func triggerLineValue(line, prefix string) (string, bool) {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, prefix) {
+		return "", false
 	}
-	return bytes.TrimSpace(line[len(prefix):]), true
+	return strings.TrimSpace(line[len(prefix):]), true
 }
 
 func triggerMatches(content, toolName, subject string) bool {
@@ -117,12 +116,12 @@ func triggerMatches(content, toolName, subject string) bool {
 		(content[3] != '\n' && content[3] != '\r') {
 		return false
 	}
-	headerStart := bytes.IndexByte([]byte(content), '\n')
+	headerStart := strings.IndexByte(content, '\n')
 	if headerStart < 0 {
 		return false
 	}
-	headerTail := []byte(content[headerStart+1:])
-	headerEnd := bytes.Index(headerTail, []byte("\n---"))
+	headerTail := content[headerStart+1:]
+	headerEnd := strings.Index(headerTail, "\n---")
 	if headerEnd < 0 {
 		return false
 	}
@@ -130,12 +129,19 @@ func triggerMatches(content, toolName, subject string) bool {
 	inTriggers, sawTriggers := false, false
 	sawTool, toolMatch := false, false
 	sawPattern, patternMatch := false, false
-	for _, line := range bytes.Split(headerTail[:headerEnd], []byte{'\n'}) {
+	for rem := headerTail[:headerEnd]; len(rem) > 0; {
+		line := rem
+		if nl := strings.IndexByte(rem, '\n'); nl >= 0 {
+			line = rem[:nl]
+			rem = rem[nl+1:]
+		} else {
+			rem = ""
+		}
 		if len(line) == 0 {
 			continue
 		}
 		if line[0] != ' ' && line[0] != '\t' && line[0] != '\r' && line[0] != '\n' && line[0] != '\v' && line[0] != '\f' {
-			if bytes.HasPrefix(line, []byte("triggers:")) {
+			if strings.HasPrefix(line, "triggers:") {
 				inTriggers, sawTriggers = true, true
 			} else if inTriggers {
 				break
@@ -145,13 +151,13 @@ func triggerMatches(content, toolName, subject string) bool {
 		if !inTriggers {
 			continue
 		}
-		if value, ok := triggerLineValue(line, "tool"); ok {
+		if value, ok := triggerLineValue(line, "tool:"); ok {
 			sawTool = true
 			toolMatch = toolMatch || triggerValueContainsToken(value, toolName)
-		} else if value, ok := triggerLineValue(line, "arg_pattern"); ok {
+		} else if value, ok := triggerLineValue(line, "arg_pattern:"); ok {
 			sawPattern = true
 			patternMatch = patternMatch || triggerPatternsMatch(value, subject)
-		} else if value, ok := triggerLineValue(line, "path_pattern"); ok {
+		} else if value, ok := triggerLineValue(line, "path_pattern:"); ok {
 			sawPattern = true
 			patternMatch = patternMatch || triggerPatternsMatch(value, subject)
 		}
@@ -184,10 +190,10 @@ func handleTrigger(request []byte) ([]byte, ring.ModuleStatus) {
 	return w.Buf, ring.ModuleStatusOK
 }
 
-// Handle serves the bounded review-nudge, trigger-match, and skill-lint decisions.
+// Handle serves the bounded review-nudge, trigger-match, skill-lint, and skill-eval decisions.
 func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
 	if invocation.StageID != StageContext && invocation.StageID != StageTrigger &&
-		invocation.StageID != StageLint {
+		invocation.StageID != StageLint && invocation.StageID != StageEval {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if invocation.Cancelled() {
@@ -198,7 +204,9 @@ func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.Modu
 		return handleContext(request)
 	case StageTrigger:
 		return handleTrigger(request)
-	default:
+	case StageLint:
 		return handleLint(request)
+	default:
+		return handleEval(request)
 	}
 }

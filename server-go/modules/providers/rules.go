@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
@@ -44,7 +45,11 @@ func Rules(inv ring.ModuleInvocation, body []byte) ([]byte, ring.ModuleStatus) {
 	} else if inv.StageID != StageValidate {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
-	if len(body) != length || binary.LittleEndian.Uint32(body) != requestMagic || binary.LittleEndian.Uint32(body[4:]) != wireVersion {
+	if len(body) != length {
+		return nil, ring.ModuleStatusInvalidRequest
+	}
+	rd := wire.NewReader(body, 0)
+	if rd.U32() != requestMagic || rd.U32() != wireVersion {
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 	if inv.Cancelled() {
@@ -131,15 +136,18 @@ func Rules(inv ring.ModuleInvocation, body []byte) ([]byte, ring.ModuleStatus) {
 		}
 	}
 	binary.LittleEndian.PutUint32(out[236:], mask)
-	reply := make([]byte, 16+recordLen)
-	binary.LittleEndian.PutUint32(reply, responseMagic)
-	binary.LittleEndian.PutUint32(reply[4:], wireVersion)
-	binary.LittleEndian.PutUint32(reply[8:], status)
+	w := wire.NewWriter(16 + recordLen)
+	w.U32(responseMagic)
+	w.U32(wireVersion)
+	w.U32(status)
 	if status == 0 {
-		binary.LittleEndian.PutUint32(reply[12:], 1)
-		copy(reply[16:], out)
+		w.U32(1)
+		w.Bytes(out)
+	} else {
+		w.U32(0)
+		w.FixedBytes(nil, recordLen)
 	}
-	return reply, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 func blank(value []byte) bool {
 	for _, b := range value {

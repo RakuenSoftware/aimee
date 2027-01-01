@@ -684,6 +684,13 @@
           "event_kind": 7683,
           "durability": "capture",
           "durability_reason": "pure deterministic skill name, frontmatter, budget, and injection-pattern linting without external side effects"
+        },
+        {
+          "id": 4,
+          "name": "skill-eval",
+          "event_kind": 7684,
+          "durability": "capture",
+          "durability_reason": "pure deterministic compliance eval fixture scoring without external side effects"
         }
       ]
     },

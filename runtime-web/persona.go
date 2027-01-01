@@ -18,6 +18,7 @@ import (
 type upstreamProfileCacheEntry struct {
 	ready     bool
 	bearer    string
+	certStamp string
 	checkedAt time.Time
 }
 
@@ -29,19 +30,33 @@ var (
 
 const upstreamProfileCacheTTL = 5 * time.Second
 
+// enrolledProfileStat validates that dir contains non-symlink mTLS client
+// certificate, private key, and pinned CA bundle suitable for
+// thinclient.Transport, returning a compact mtime/size fingerprint so cert
+// rotations or re-enrollments invalidate cached transports without a restart.
+func enrolledProfileStat(dir string) (bool, string) {
+	if strings.TrimSpace(dir) == "" {
+		return false, ""
+	}
+	var stamp strings.Builder
+	for i, rel := range []string{"tls/client.crt", "tls/client.key", "remote-ca.pem"} {
+		info, err := os.Lstat(filepath.Join(dir, rel))
+		if err != nil || !info.Mode().IsRegular() {
+			return false, ""
+		}
+		if i > 0 {
+			stamp.WriteByte('|')
+		}
+		fmt.Fprintf(&stamp, "%d:%d", info.ModTime().UnixNano(), info.Size())
+	}
+	return true, stamp.String()
+}
+
 // enrolledProfileReady returns true when dir contains a non-symlink mTLS client
 // certificate, private key, and pinned CA bundle suitable for thinclient.Transport.
 func enrolledProfileReady(dir string) bool {
-	if strings.TrimSpace(dir) == "" {
-		return false
-	}
-	for _, rel := range []string{"tls/client.crt", "tls/client.key", "remote-ca.pem"} {
-		info, err := os.Lstat(filepath.Join(dir, rel))
-		if err != nil || !info.Mode().IsRegular() {
-			return false
-		}
-	}
-	return true
+	ready, _ := enrolledProfileStat(dir)
+	return ready
 }
 
 // readRemoteConfBearer extracts the optional line-2 bearer token from an
@@ -58,16 +73,16 @@ func readRemoteConfBearer(dir string) string {
 	return strings.TrimSpace(lines[1])
 }
 
-func cachedUpstreamProfile(dir string) (bool, string) {
+func cachedUpstreamProfile(dir string) (bool, string, string) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return false, ""
+		return false, "", ""
 	}
 	now := time.Now()
 	upstreamProfileCacheMu.Lock()
 	if entry, ok := upstreamProfileCache[dir]; ok && now.Sub(entry.checkedAt) < upstreamProfileCacheTTL {
 		upstreamProfileCacheMu.Unlock()
-		return entry.ready, entry.bearer
+		return entry.ready, entry.bearer, entry.certStamp
 	}
 	upstreamProfileCacheMu.Unlock()
 
@@ -77,19 +92,24 @@ func cachedUpstreamProfile(dir string) (bool, string) {
 	upstreamProfileCacheMu.Lock()
 	if entry, ok := upstreamProfileCache[dir]; ok && now.Sub(entry.checkedAt) < upstreamProfileCacheTTL {
 		upstreamProfileCacheMu.Unlock()
-		return entry.ready, entry.bearer
+		return entry.ready, entry.bearer, entry.certStamp
 	}
 	upstreamProfileCacheMu.Unlock()
 
-	ready := enrolledProfileReady(dir)
+	ready, certStamp := enrolledProfileStat(dir)
 	bearer := ""
 	if ready {
 		bearer = readRemoteConfBearer(dir)
 	}
 	upstreamProfileCacheMu.Lock()
-	upstreamProfileCache[dir] = upstreamProfileCacheEntry{ready: ready, bearer: bearer, checkedAt: time.Now()}
+	upstreamProfileCache[dir] = upstreamProfileCacheEntry{
+		ready:     ready,
+		bearer:    bearer,
+		certStamp: certStamp,
+		checkedAt: time.Now(),
+	}
 	upstreamProfileCacheMu.Unlock()
-	return ready, bearer
+	return ready, bearer, certStamp
 }
 
 // usesUpstreamV1 reports whether this embedded runtime-web instance is actively
@@ -99,7 +119,7 @@ func (s *server) usesUpstreamV1() bool {
 		!strings.HasPrefix(s.cfg.upstreamURL, "https://") {
 		return false
 	}
-	ready, _ := cachedUpstreamProfile(s.cfg.upstreamProfileDir)
+	ready, _, _ := cachedUpstreamProfile(s.cfg.upstreamProfileDir)
 	return ready
 }
 
@@ -107,6 +127,7 @@ type v1TransportKey struct {
 	endpoint       string
 	bearer         string
 	tlsHome        string
+	certStamp      string
 	connectTimeout time.Duration
 }
 
@@ -154,12 +175,13 @@ func cachedV1HTTPClient(tr *thinclient.Transport) *http.Client {
 // whether traffic is routed to a remote full-fat upstream server.
 func (s *server) v1EndpointTransport() (*thinclient.Transport, string, bool) {
 	if s != nil && s.cfg != nil && s.cfg.isEmbedded() && strings.HasPrefix(s.cfg.upstreamURL, "https://") {
-		if ready, bearer := cachedUpstreamProfile(s.cfg.upstreamProfileDir); ready {
+		if ready, bearer, certStamp := cachedUpstreamProfile(s.cfg.upstreamProfileDir); ready {
 			ep := strings.TrimRight(s.cfg.upstreamURL, "/")
 			return cachedV1Transport(v1TransportKey{
 				endpoint:       ep,
 				bearer:         bearer,
 				tlsHome:        s.cfg.upstreamProfileDir,
+				certStamp:      certStamp,
 				connectTimeout: 10 * time.Second,
 			}), ep, true
 		}

@@ -88,6 +88,15 @@ const char *path_in_thread_cwd(const char *path, char *buf, size_t buf_len);
 /* Execute argv via the active workspace provider (defined in agent_tools.c). */
 int agent_tools_ws_exec(const char *const *argv, char **output, size_t max_bytes);
 
+/* Read a bounded (<= 8 MiB) file via the active workspace provider for edit
+ * tools. Returns NULL on success (setting *content_out and *len_out), or a
+ * malloc'd error string on failure. Defined in agent_tools_dispatch.c. */
+char *agent_tools_ws_read_editable(const char *actual_path, char **content_out, size_t *len_out);
+
+/* Format a fail-open structural blast-radius advisory for `abs_path` into `out`.
+ * Returns non-zero if an advisory was written. Defined in agent_tools_dispatch.c. */
+int agent_tools_format_blast_radius_advisory(const char *abs_path, char *out, size_t out_cap);
+
 /* Workflow/notes/background/diagnose dispatch handlers (agent_tools_workflow_handlers.c). */
 char *td_create_note(struct cJSON *args, const char *name, const char *dispatch_cwd,
                      const char *dispatch_sid, int timeout_ms);

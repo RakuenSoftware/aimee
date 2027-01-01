@@ -1,3 +1,4 @@
+#include <aimee/core/codec/base64.h>
 #include "kb_mgmt_status.h"
 #include "cJSON.h"
 #include "lib/hex_codec.h"
@@ -143,83 +144,23 @@ int kb_mgmt_status_verify_signature(const kb_mgmt_status_t *s,
    return ok ? 0 : -1;
 }
 
-static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
 static int b64_encode(const unsigned char *in, size_t n, char *out, size_t cap)
 {
-   size_t need = (n / 3) * 4 + (n % 3 ? n % 3 + 1 : 0);
-   if (!in || !out || cap <= need)
-      return -1;
-   size_t i = 0, o = 0;
-   while (i + 3 <= n)
-   {
-      uint32_t v = ((uint32_t)in[i] << 16) | ((uint32_t)in[i + 1] << 8) | in[i + 2];
-      out[o++] = B64[(v >> 18) & 63];
-      out[o++] = B64[(v >> 12) & 63];
-      out[o++] = B64[(v >> 6) & 63];
-      out[o++] = B64[v & 63];
-      i += 3;
-   }
-   if (n - i == 1)
-   {
-      uint32_t v = (uint32_t)in[i] << 16;
-      out[o++] = B64[(v >> 18) & 63];
-      out[o++] = B64[(v >> 12) & 63];
-   }
-   else if (n - i == 2)
-   {
-      uint32_t v = ((uint32_t)in[i] << 16) | ((uint32_t)in[i + 1] << 8);
-      out[o++] = B64[(v >> 18) & 63];
-      out[o++] = B64[(v >> 12) & 63];
-      out[o++] = B64[(v >> 6) & 63];
-   }
-   out[o] = '\0';
-   return 0;
-}
-
-static int b64_value(unsigned char c)
-{
-   if (c >= 'A' && c <= 'Z')
-      return c - 'A';
-   if (c >= 'a' && c <= 'z')
-      return c - 'a' + 26;
-   if (c >= '0' && c <= '9')
-      return c - '0' + 52;
-   return c == '-' ? 62 : (c == '_' ? 63 : -1);
+   size_t written = 0;
+   return in && out && aimee_codec_base64_encode(in, n, out, cap, AIMEE_BASE64_URL, &written) ? 0
+                                                                                              : -1;
 }
 
 static int b64_decode_exact(const char *in, unsigned char *out, size_t expected)
 {
    if (!in || !out)
       return -1;
-   size_t n = strlen(in);
-   if (n % 4 == 1)
+   size_t written = 0;
+   if (!aimee_codec_base64_decode(in, strlen(in), out, expected, AIMEE_BASE64_URL_CANONICAL,
+                                  &written) ||
+       written != expected)
       return -1;
-   size_t o = 0;
-   uint32_t acc = 0;
-   int bits = 0;
-   for (size_t i = 0; i < n; i++)
-   {
-      int v = b64_value((unsigned char)in[i]);
-      if (v < 0)
-         return -1;
-      acc = (acc << 6) | (uint32_t)v;
-      bits += 6;
-      if (bits >= 8)
-      {
-         bits -= 8;
-         if (o >= expected)
-            return -1;
-         out[o++] = (unsigned char)(acc >> (unsigned)bits);
-         acc &= bits ? ((1u << (unsigned)bits) - 1u) : 0u;
-      }
-   }
-   if (o != expected || (bits && acc != 0))
-      return -1;
-   char canonical[128];
-   return b64_encode(out, expected, canonical, sizeof(canonical)) == 0 && strcmp(canonical, in) == 0
-              ? 0
-              : -1;
+   return 0;
 }
 
 static int u64_decimal(const char *s, uint64_t *out)

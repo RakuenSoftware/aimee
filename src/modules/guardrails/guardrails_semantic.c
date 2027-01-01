@@ -191,25 +191,29 @@ int gsem_assess(const gsem_input_t *in, const char *command, gsem_output_t *out)
    cJSON *labels = cJSON_GetObjectItemCaseSensitive(outputs, "labels");
    if (cJSON_IsArray(labels))
    {
-      int first = 1;
+      size_t pos = strlen(out->labels);
+      int first = (pos == 0);
       cJSON *lbl;
       cJSON_ArrayForEach(lbl, labels)
       {
-         if (!cJSON_IsString(lbl))
+         if (!cJSON_IsString(lbl) || !lbl->valuestring)
             continue;
          if (!first)
          {
-            size_t cur = strlen(out->labels);
-            if (cur + 2 < sizeof(out->labels))
-            {
-               out->labels[cur] = ',';
-               out->labels[cur + 1] = '\0';
-            }
+            if (pos + 2 >= sizeof(out->labels))
+               break;
+            out->labels[pos++] = ',';
          }
-         size_t cur = strlen(out->labels);
-         size_t rem = sizeof(out->labels) - cur - 1;
-         if (rem > 0)
-            strncat(out->labels, lbl->valuestring, rem);
+         size_t rem = sizeof(out->labels) - pos - 1;
+         size_t llen = strlen(lbl->valuestring);
+         if (llen > rem)
+            llen = rem;
+         if (llen > 0)
+         {
+            memcpy(out->labels + pos, lbl->valuestring, llen);
+            pos += llen;
+         }
+         out->labels[pos] = '\0';
          first = 0;
       }
    }
