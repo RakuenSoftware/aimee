@@ -941,6 +941,48 @@ static void test_mistral_5_temperature_and_reasoning_effort(void)
       free(body);
       aimee_request_free(&ir);
    }
+
+   /* Colliding 9-char Mistral tool_call_ids in one assistant message (e.g. from
+    * OpenCode truncating timestamp-prefixed IDs) are disambiguated along with
+    * their corresponding tool results in positional order. */
+   {
+      const char *raw_in =
+          "{\"model\":\"mistral-5-flash\",\"messages\":["
+          "{\"role\":\"user\",\"content\":\"run two\"},"
+          "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":["
+          "{\"id\":\"call01a2a\",\"type\":\"function\",\"function\":{\"name\":\"shell\","
+          "\"arguments\":\"{\\\"cmd\\\":\\\"a\\\"}\"}},"
+          "{\"id\":\"call01a2a\",\"type\":\"function\",\"function\":{\"name\":\"shell\","
+          "\"arguments\":\"{\\\"cmd\\\":\\\"b\\\"}\"}}]},"
+          "{\"role\":\"tool\",\"tool_call_id\":\"call01a2a\",\"content\":\"out-a\"},"
+          "{\"role\":\"tool\",\"tool_call_id\":\"call01a2a\",\"content\":\"out-b\"},"
+          "{\"role\":\"user\",\"content\":\"continue\"}]}";
+      aimee_request_t ir = {0};
+      char err[128] = "";
+      assert(aimee_frontend_parse_wire(raw_in, strlen(raw_in), AIMEE_WIRE_OPENAI_CHAT, &ir, err,
+                                       sizeof(err)) == 0);
+      char *body = agent_render_gateway_request_ir(&agent, &ir, AIMEE_WIRE_OPENAI_CHAT);
+      assert(body != NULL);
+      cJSON *parsed = cJSON_Parse(body);
+      assert(parsed != NULL);
+      cJSON *msgs = cJSON_GetObjectItem(parsed, "messages");
+      assert(cJSON_IsArray(msgs) && cJSON_GetArraySize(msgs) == 5);
+      cJSON *asst = cJSON_GetArrayItem(msgs, 1);
+      cJSON *tcs = cJSON_GetObjectItem(asst, "tool_calls");
+      assert(cJSON_IsArray(tcs) && cJSON_GetArraySize(tcs) == 2);
+      const char *id0 = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(tcs, 0), "id"));
+      const char *id1 = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(tcs, 1), "id"));
+      assert(id0 && id1 && strcmp(id0, "call01a2a") == 0 && strcmp(id1, id0) != 0);
+      assert(strlen(id1) == 9);
+      const char *tr0 =
+          cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(msgs, 2), "tool_call_id"));
+      const char *tr1 =
+          cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(msgs, 3), "tool_call_id"));
+      assert(tr0 && tr1 && strcmp(tr0, id0) == 0 && strcmp(tr1, id1) == 0);
+      cJSON_Delete(parsed);
+      free(body);
+      aimee_request_free(&ir);
+   }
    printf("mistral_5_temperature_and_reasoning_effort OK\n");
 }
 
