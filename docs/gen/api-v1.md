@@ -2,6 +2,8 @@
 
 > Auto-generated from `api/openapi-v1.yaml` by `scripts/gen-api-docs.py`. Do not edit by hand; run `make docs-gen` to regenerate.
 
+Stability: **stable (`v1`)**; frozen in `docs/gen/v1-surface.lock`; see [v1 stability policy](../V1_STABILITY.md).
+
 Total endpoints: 98
 
 ## Endpoints

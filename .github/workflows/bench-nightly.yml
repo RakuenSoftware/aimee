@@ -1,0 +1,146 @@
+name: Standing Benchmark Cadence
+
+# Full-dataset benchmark cadence stays strictly OFF pull_request so PRs remain fast.
+# Nightly: deterministic non-LLM direct-track and retrieval suites.
+# Weekly (Sunday): secret-gated LLM-graded suites with explicit spend caps.
+on:
+  schedule:
+    - cron: '17 4 * * *'   # Nightly deterministic non-LLM suites (04:17 UTC)
+    - cron: '17 6 * * 0'   # Weekly LLM-graded suites (Sunday 06:17 UTC)
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Suite track to run (nightly-direct or weekly-llm)'
+        required: false
+        default: 'nightly-direct'
+        type: choice
+        options:
+          - nightly-direct
+          - weekly-llm
+
+# Read-only repository permissions: scheduled runs can NEVER overwrite benchmarks/BASELINE.json.
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nightly-direct:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.track == 'nightly-direct' ||
+      github.event.schedule == '17 4 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: aimee_eval
+          POSTGRES_PASSWORD: aimee_eval_password
+          POSTGRES_DB: aimee_eval_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: server-go/go.mod
+
+      - name: Validate baseline and provisioning coverage
+        run: |
+          python3 benchmarks/check_provisioning.py --require-coverage
+          python3 benchmarks/check_drift.py --validate-baseline --baseline benchmarks/BASELINE.json
+          python3 -m unittest benchmarks.tests.test_check_drift benchmarks.tests.test_direct_track_dispatch
+
+      - name: Build aimee-memory-eval
+        run: |
+          cd server-go && CGO_ENABLED=0 go build -o ../aimee-memory-eval ./modules/memory/cmd/aimee-memory-eval
+
+      - name: Download full datasets
+        run: ./scripts/download-memory-benchmarks.sh
+
+      - name: Run full direct-track suites (uncapped)
+        env:
+          AIMEE_KB_STORE_EVAL_URL: postgresql://aimee_eval:aimee_eval_password@127.0.0.1:5432/aimee_eval_admin?sslmode=disable
+          AIMEE_MEMORY_EVAL_BIN: ${{ github.workspace }}/aimee-memory-eval
+          AIMEE_BENCH_RESULTS_DIR: ${{ runner.temp }}/bench-nightly
+          AIMEE_BENCH_MAX_SAMPLES: '0'
+          AIMEE_BENCH_MAX_CASES: '0'
+          AIMEE_EMBEDDING_DIM: '384'
+          AIMEE_EMBEDDING_COMMAND: ${{ vars.AIMEE_BENCH_EMBEDDING_COMMAND }}
+        run: |
+          mkdir -p "${AIMEE_BENCH_RESULTS_DIR}"
+          ./benchmarks/suite/run-direct.sh --target aimee --bench locomo,longmemeval_s
+          python3 benchmarks/code-vector-graph/validate-corpus.py
+
+      - name: Enforce complete-run verification and drift gate
+        run: |
+          shopt -s nullglob
+          files=("${RUNNER_TEMP}"/bench-nightly/*_aimee_direct_v*.json)
+          test ${#files[@]} -gt 0
+          PYTHONPATH=. python3 benchmarks/verify_scores.py --require-complete "${files[@]}"
+          PYTHONPATH=. python3 benchmarks/check_drift.py --require-complete --baseline benchmarks/BASELINE.json "${files[@]}"
+
+      - name: Upload dated benchmark artifacts (90-day retention)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bench-nightly-direct-${{ github.sha }}
+          path: ${{ runner.temp }}/bench-nightly
+          if-no-files-found: warn
+          retention-days: 90
+
+  weekly-llm:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.track == 'weekly-llm') ||
+      github.event.schedule == '17 6 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Check weekly LLM endpoint secret gate
+        id: gate
+        env:
+          BENCH_LLM_API_KEY: ${{ secrets.AIMEE_BENCH_LLM_API_KEY }}
+        run: |
+          if [ -z "${BENCH_LLM_API_KEY}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "AIMEE_BENCH_LLM_API_KEY not configured; skipping secret-gated weekly LLM run."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run weekly LLM-graded suites with spend cap
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          AIMEE_BENCH_RESULTS_DIR: ${{ runner.temp }}/bench-weekly-llm
+          AIMEE_BENCH_MAX_SAMPLES: '0'
+          AIMEE_BENCH_MAX_CASES: '0'
+          AIMEE_BENCH_SPEND_CAP_USD: ${{ vars.AIMEE_BENCH_WEEKLY_SPEND_CAP_USD || '25.00' }}
+        run: |
+          mkdir -p "${AIMEE_BENCH_RESULTS_DIR}"
+          ./scripts/download-memory-benchmarks.sh
+          ./benchmarks/run-llm.sh
+          shopt -s nullglob
+          files=("${AIMEE_BENCH_RESULTS_DIR}"/*_llm_v*.json)
+          test ${#files[@]} -gt 0
+          PYTHONPATH=. python3 benchmarks/verify_scores.py --require-complete "${files[@]}"
+
+      - name: Upload weekly LLM benchmark artifacts (90-day retention)
+        if: always() && steps.gate.outputs.enabled == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bench-weekly-llm-${{ github.sha }}
+          path: ${{ runner.temp }}/bench-weekly-llm
+          if-no-files-found: warn
+          retention-days: 90

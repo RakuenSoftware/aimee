@@ -91,6 +91,8 @@ def main() -> int:
         "Do not edit by hand; run `make docs-gen` to regenerate."
     )
     out.append("")
+    out.append("Stability: **stable (`v1`)**; frozen in `docs/gen/v1-surface.lock`; see [v1 stability policy](../V1_STABILITY.md).")
+    out.append("")
     out.append(f"Total endpoints: {sum(1 for p in paths.values() for m in p if m in METHODS)}")
     out.append("")
     out.append("## Endpoints")

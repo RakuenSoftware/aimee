@@ -1,0 +1,2010 @@
+{
+  "schema_version": 1,
+  "generated_on": "2027-01-01",
+  "source_proposal": "docs/proposals/done/feature-liveness-inventory-residual.md",
+  "excluded_evidence_kinds": [
+    "config_exposure",
+    "schema_exposure",
+    "self_registration",
+    "self_scheduling",
+    "test_only"
+  ],
+  "clusters": [
+    {
+      "id": "c-core:codec",
+      "surface": "src/core",
+      "path": "src/core/codec",
+      "owner": "platform",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active `src/core` surface at `src/core/codec` consumed in production runtime on testing."
+    },
+    {
+      "id": "c-core:connection",
+      "surface": "src/core",
+      "path": "src/core/connection",
+      "owner": "runtime-core",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Core C runtime substrate `connection` required by `aimee-server`, `aimee-kb`, and thin-client transport/bus operations."
+    },
+    {
+      "id": "c-core:turn_integrity",
+      "surface": "src/core",
+      "path": "src/core/turn_integrity",
+      "owner": "runtime-core",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Core C runtime substrate `turn_integrity` required by `aimee-server`, `aimee-kb`, and thin-client transport/bus operations."
+    },
+    {
+      "id": "c-core:types",
+      "surface": "src/core",
+      "path": "src/core/types",
+      "owner": "platform",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active `src/core` surface at `src/core/types` consumed in production runtime on testing."
+    },
+    {
+      "id": "c-host:kb",
+      "surface": "src/kb",
+      "path": "src/kb",
+      "owner": "kb",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Primary C host entrypoint `kb` handling external HTTP/mTLS/MCP ingress, bus hosting, and thin-client CLI execution."
+    },
+    {
+      "id": "c-host:server",
+      "surface": "src/server",
+      "path": "src/server",
+      "owner": "server",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Primary C host entrypoint `server` handling external HTTP/mTLS/MCP ingress, bus hosting, and thin-client CLI execution."
+    },
+    {
+      "id": "c-module:aimee",
+      "surface": "src/modules",
+      "path": "src/modules/aimee",
+      "owner": "aimee",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `aimee` module (`server-go/modules/aimee`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/aimee",
+        "server-go/modules/aimee",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:audit",
+      "surface": "src/modules",
+      "path": "src/modules/audit",
+      "owner": "audit",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `audit` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:benchmarks",
+      "surface": "src/modules",
+      "path": "src/modules/benchmarks",
+      "owner": "benchmarks",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `benchmarks` module (`server-go/modules/benchmarks`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/benchmarks",
+        "server-go/modules/benchmarks",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:config",
+      "surface": "src/modules",
+      "path": "src/modules/config",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `config` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:control-web",
+      "surface": "src/modules",
+      "path": "src/modules/control-web",
+      "owner": "control-web",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `control-web` module (`server-go/modules/control-web`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/control-web",
+        "server-go/modules/control-web",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:delegates",
+      "surface": "src/modules",
+      "path": "src/modules/delegates",
+      "owner": "delegates",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `delegates` module (`server-go/modules/delegates`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/delegates",
+        "server-go/modules/delegates",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:economizer",
+      "surface": "src/modules",
+      "path": "src/modules/economizer",
+      "owner": "economizer",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `economizer` module (`server-go/modules/economizer`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/economizer",
+        "server-go/modules/economizer",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:egress",
+      "surface": "src/modules",
+      "path": "src/modules/egress",
+      "owner": "egress",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `egress` module (`server-go/modules/egress`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/egress",
+        "server-go/modules/egress",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:execution-policy",
+      "surface": "src/modules",
+      "path": "src/modules/execution-policy",
+      "owner": "execution-policy",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `execution-policy` module (`server-go/modules/execution-policy`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/execution-policy",
+        "server-go/modules/execution-policy",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:gateway",
+      "surface": "src/modules",
+      "path": "src/modules/gateway",
+      "owner": "gateway",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `gateway` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:git",
+      "surface": "src/modules",
+      "path": "src/modules/git",
+      "owner": "git",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `git` module (`server-go/modules/git`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/git",
+        "server-go/modules/git",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:governance",
+      "surface": "src/modules",
+      "path": "src/modules/governance",
+      "owner": "governance",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `governance` module (`server-go/modules/governance`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/governance",
+        "server-go/modules/governance",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:guardrails",
+      "surface": "src/modules",
+      "path": "src/modules/guardrails",
+      "owner": "guardrails",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `guardrails` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:ir",
+      "surface": "src/modules",
+      "path": "src/modules/ir",
+      "owner": "ir",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `ir` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:kb",
+      "surface": "src/modules",
+      "path": "src/modules/kb",
+      "owner": "kb",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `kb` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:kb-synthesis",
+      "surface": "src/modules",
+      "path": "src/modules/kb-synthesis",
+      "owner": "kb-synthesis",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `kb-synthesis` module (`server-go/modules/kb-synthesis`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/kb-synthesis",
+        "server-go/modules/kb-synthesis",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:kb_client",
+      "surface": "src/modules",
+      "path": "src/modules/kb_client",
+      "owner": "kb_client",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `kb_client` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:learning",
+      "surface": "src/modules",
+      "path": "src/modules/learning",
+      "owner": "learning",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `learning` module (`server-go/modules/learning`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/learning",
+        "server-go/modules/learning",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:lsp",
+      "surface": "src/modules",
+      "path": "src/modules/lsp",
+      "owner": "lsp",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `lsp` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:memory",
+      "surface": "src/modules",
+      "path": "src/modules/memory",
+      "owner": "memory",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `memory` module (`server-go/modules/memory`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/memory",
+        "server-go/modules/memory",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:module-runtime",
+      "surface": "src/modules",
+      "path": "src/modules/module-runtime",
+      "owner": "module-runtime",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `module-runtime` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:observability",
+      "surface": "src/modules",
+      "path": "src/modules/observability",
+      "owner": "observability",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `observability` module (`server-go/modules/observability`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/observability",
+        "server-go/modules/observability",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:postgres",
+      "surface": "src/modules",
+      "path": "src/modules/postgres",
+      "owner": "postgres",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `postgres` module (`server-go/modules/postgres`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/postgres",
+        "server-go/modules/postgres",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:protocols",
+      "surface": "src/modules",
+      "path": "src/modules/protocols",
+      "owner": "protocols",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `protocols` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:providers",
+      "surface": "src/modules",
+      "path": "src/modules/providers",
+      "owner": "providers",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `providers` module (`server-go/modules/providers`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/providers",
+        "server-go/modules/providers",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:response-composition",
+      "surface": "src/modules",
+      "path": "src/modules/response-composition",
+      "owner": "response-composition",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `response-composition` module (`server-go/modules/response-composition`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/response-composition",
+        "server-go/modules/response-composition",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:roundtable",
+      "surface": "src/modules",
+      "path": "src/modules/roundtable",
+      "owner": "roundtable",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `roundtable` module (`server-go/modules/roundtable`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/roundtable",
+        "server-go/modules/roundtable",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:routing",
+      "surface": "src/modules",
+      "path": "src/modules/routing",
+      "owner": "routing",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `routing` module (`server-go/modules/routing`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/routing",
+        "server-go/modules/routing",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:runtime-web",
+      "surface": "src/modules",
+      "path": "src/modules/runtime-web",
+      "owner": "runtime-web",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `runtime-web` module (`server-go/modules/runtime-web`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/runtime-web",
+        "server-go/modules/runtime-web",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:sandbox",
+      "surface": "src/modules",
+      "path": "src/modules/sandbox",
+      "owner": "sandbox",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `sandbox` module (`server-go/modules/sandbox`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/sandbox",
+        "server-go/modules/sandbox",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:server",
+      "surface": "src/modules",
+      "path": "src/modules/server",
+      "owner": "server",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `server` module (`server-go/modules/server`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/server",
+        "server-go/modules/server",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:skills",
+      "surface": "src/modules",
+      "path": "src/modules/skills",
+      "owner": "skills",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `skills` module (`server-go/modules/skills`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/skills",
+        "server-go/modules/skills",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:tools",
+      "surface": "src/modules",
+      "path": "src/modules/tools",
+      "owner": "tools",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `tools` module (`server-go/modules/tools`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/tools",
+        "server-go/modules/tools",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:translation",
+      "surface": "src/modules",
+      "path": "src/modules/translation",
+      "owner": "translation",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `translation` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:vault",
+      "surface": "src/modules",
+      "path": "src/modules/vault",
+      "owner": "vault",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `vault` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:webuser",
+      "surface": "src/modules",
+      "path": "src/modules/webuser",
+      "owner": "webuser",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Retained C boundary/adapter module `webuser` consumed directly by `aimee-server`, `aimee-kb`, or `aimee` CLI ingress/translation/audit paths."
+    },
+    {
+      "id": "c-module:workflows",
+      "surface": "src/modules",
+      "path": "src/modules/workflows",
+      "owner": "workflows",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `workflows` module (`server-go/modules/workflows`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/workflows",
+        "server-go/modules/workflows",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "c-module:workspace",
+      "surface": "src/modules",
+      "path": "src/modules/workspace",
+      "owner": "workspace",
+      "disposition": "replace-then-delete",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Transitional C adapter/descriptor for Go-owned `workspace` module (`server-go/modules/workspace`); slated for retirement as C host shrinks to transport/bus/audit.",
+      "touch_set": [
+        "src/modules/workspace",
+        "server-go/modules/workspace",
+        "src/Makefile",
+        "CMakeLists.txt"
+      ],
+      "compatibility_impact": "Internal C host adapter; external CLI/HTTP/bus contracts preserved by Go module owner.",
+      "rollback_owner": "@JBailes",
+      "reviewer": "@JBailes",
+      "expires_on": "2027-07-01"
+    },
+    {
+      "id": "config-op:apply-roundtable-preset",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `apply-roundtable-preset` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:persist-defaults",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `persist-defaults` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:profile-create",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `profile-create` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:profile-present",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `profile-present` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:remove-model-concurrency",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `remove-model-concurrency` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:set-api-http-listener",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `set-api-http-listener` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:set-model-concurrency",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `set-model-concurrency` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:set-typed-facts",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `set-typed-facts` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:set-versioned",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `set-versioned` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:snapshot",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `snapshot` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:string-value",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `string-value` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:trigger-rules",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `trigger-rules` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:value",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `value` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:values",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `values` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:version",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `version` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:workspace-add",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `workspace-add` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "config-op:workspace-remove",
+      "surface": "config-contract",
+      "path": "src/modules/config/eventcontract/operations.json",
+      "owner": "config",
+      "disposition": "retain/move",
+      "evidence_kind": "operator_journey",
+      "consumer_or_journey": "Authoritative configuration bus operation `workspace-remove` consumed by `aimee config`, `control-web`, and server startup over event 4609."
+    },
+    {
+      "id": "go-internal:retrievalmetrics",
+      "surface": "server-go/internal",
+      "path": "server-go/internal/retrievalmetrics",
+      "owner": "benchmarks",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Shared Go internal runtime package `retrievalmetrics` consumed by `server-go/modules/` and `aimee-wfe` production entrypoints."
+    },
+    {
+      "id": "go-module:aimee",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/aimee",
+      "owner": "aimee",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `aimee` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:audit",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/audit",
+      "owner": "audit",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `audit` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:benchmarks",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/benchmarks",
+      "owner": "benchmarks",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `benchmarks` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:control-web",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/control-web",
+      "owner": "control-web",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `control-web` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:delegates",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/delegates",
+      "owner": "delegates",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `delegates` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:economizer",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/economizer",
+      "owner": "economizer",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `economizer` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:egress",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/egress",
+      "owner": "egress",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `egress` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:execution-policy",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/execution-policy",
+      "owner": "execution-policy",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `execution-policy` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:git",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/git",
+      "owner": "git",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `git` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:governance",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/governance",
+      "owner": "governance",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `governance` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:kb",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/kb",
+      "owner": "kb",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `kb` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:kb-synthesis",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/kb-synthesis",
+      "owner": "kb-synthesis",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `kb-synthesis` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:learning",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/learning",
+      "owner": "learning",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `learning` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:mcp",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/mcp",
+      "owner": "mcp",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `mcp` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:memory",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/memory",
+      "owner": "memory",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `memory` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:module-runtime",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/module-runtime",
+      "owner": "module-runtime",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `module-runtime` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:observability",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/observability",
+      "owner": "observability",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `observability` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:postgres",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/postgres",
+      "owner": "postgres",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `postgres` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:providers",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/providers",
+      "owner": "providers",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `providers` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:response-composition",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/response-composition",
+      "owner": "response-composition",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `response-composition` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:roundtable",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/roundtable",
+      "owner": "roundtable",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `roundtable` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:routing",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/routing",
+      "owner": "routing",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `routing` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:runtime-web",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/runtime-web",
+      "owner": "runtime-web",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `runtime-web` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:sandbox",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/sandbox",
+      "owner": "sandbox",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `sandbox` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:server",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/server",
+      "owner": "server",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `server` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:skills",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/skills",
+      "owner": "skills",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `skills` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:tools",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/tools",
+      "owner": "tools",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `tools` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:translation",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/translation",
+      "owner": "platform",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active `server-go/modules` surface at `server-go/modules/translation` consumed in production runtime on testing."
+    },
+    {
+      "id": "go-module:workflows",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/workflows",
+      "owner": "workflows",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `workflows` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "go-module:workspace",
+      "surface": "server-go/modules",
+      "path": "server-go/modules/workspace",
+      "owner": "workspace",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active Go process module `workspace` serving supervised runtime/KB event-bus stages and operator/CLI/API journeys."
+    },
+    {
+      "id": "route:action",
+      "surface": "v1-routes",
+      "path": "/v1/action",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/action` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:agent",
+      "surface": "v1-routes",
+      "path": "/v1/agent",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/agent` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:agents",
+      "surface": "v1-routes",
+      "path": "/v1/agents",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/agents` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:api",
+      "surface": "v1-routes",
+      "path": "/v1/api",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/api` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:attempts",
+      "surface": "v1-routes",
+      "path": "/v1/attempts",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/attempts` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:audit",
+      "surface": "v1-routes",
+      "path": "/v1/audit",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/audit` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:aux",
+      "surface": "v1-routes",
+      "path": "/v1/aux",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/aux` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:blast_radius",
+      "surface": "v1-routes",
+      "path": "/v1/blast_radius",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/blast_radius` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:calibration",
+      "surface": "v1-routes",
+      "path": "/v1/calibration",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/calibration` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:capabilities",
+      "surface": "v1-routes",
+      "path": "/v1/capabilities",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/capabilities` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:catalog",
+      "surface": "v1-routes",
+      "path": "/v1/catalog",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/catalog` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:cert",
+      "surface": "v1-routes",
+      "path": "/v1/cert",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/cert` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:chat",
+      "surface": "v1-routes",
+      "path": "/v1/chat",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/chat` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:cli",
+      "surface": "v1-routes",
+      "path": "/v1/cli",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/cli` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:clients",
+      "surface": "v1-routes",
+      "path": "/v1/clients",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/clients` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:code",
+      "surface": "v1-routes",
+      "path": "/v1/code",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/code` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:collab_rules",
+      "surface": "v1-routes",
+      "path": "/v1/collab_rules",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/collab_rules` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:commands",
+      "surface": "v1-routes",
+      "path": "/v1/commands",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/commands` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:completions",
+      "surface": "v1-routes",
+      "path": "/v1/completions",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/completions` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:config",
+      "surface": "v1-routes",
+      "path": "/v1/config",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/config` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:console",
+      "surface": "v1-routes",
+      "path": "/v1/console",
+      "owner": "platform",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active `v1-routes` surface at `/v1/console` consumed in production runtime on testing."
+    },
+    {
+      "id": "route:cron",
+      "surface": "v1-routes",
+      "path": "/v1/cron",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/cron` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:curator",
+      "surface": "v1-routes",
+      "path": "/v1/curator",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/curator` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:curiosity",
+      "surface": "v1-routes",
+      "path": "/v1/curiosity",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/curiosity` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:dashboard",
+      "surface": "v1-routes",
+      "path": "/v1/dashboard",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/dashboard` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:delegate",
+      "surface": "v1-routes",
+      "path": "/v1/delegate",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/delegate` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:demotion",
+      "surface": "v1-routes",
+      "path": "/v1/demotion",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/demotion` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:deploy",
+      "surface": "v1-routes",
+      "path": "/v1/deploy",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/deploy` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:dev",
+      "surface": "v1-routes",
+      "path": "/v1/dev",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/dev` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:dogfood",
+      "surface": "v1-routes",
+      "path": "/v1/dogfood",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/dogfood` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:economizer",
+      "surface": "v1-routes",
+      "path": "/v1/economizer",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/economizer` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:embedders",
+      "surface": "v1-routes",
+      "path": "/v1/embedders",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/embedders` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:embeddings",
+      "surface": "v1-routes",
+      "path": "/v1/embeddings",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/embeddings` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:entities",
+      "surface": "v1-routes",
+      "path": "/v1/entities",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/entities` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:episode",
+      "surface": "v1-routes",
+      "path": "/v1/episode",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/episode` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:eval",
+      "surface": "v1-routes",
+      "path": "/v1/eval",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/eval` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:facts",
+      "surface": "v1-routes",
+      "path": "/v1/facts",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/facts` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:git",
+      "surface": "v1-routes",
+      "path": "/v1/git",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/git` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:graph",
+      "surface": "v1-routes",
+      "path": "/v1/graph",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/graph` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:health",
+      "surface": "v1-routes",
+      "path": "/v1/health",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/health` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:help",
+      "surface": "v1-routes",
+      "path": "/v1/help",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/help` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:hooks",
+      "surface": "v1-routes",
+      "path": "/v1/hooks",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/hooks` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:hosts",
+      "surface": "v1-routes",
+      "path": "/v1/hosts",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/hosts` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:hud",
+      "surface": "v1-routes",
+      "path": "/v1/hud",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/hud` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:identity",
+      "surface": "v1-routes",
+      "path": "/v1/identity",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/identity` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:index",
+      "surface": "v1-routes",
+      "path": "/v1/index",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/index` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:init",
+      "surface": "v1-routes",
+      "path": "/v1/init",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/init` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:insights",
+      "surface": "v1-routes",
+      "path": "/v1/insights",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/insights` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:intelligence",
+      "surface": "v1-routes",
+      "path": "/v1/intelligence",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/intelligence` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:internal",
+      "surface": "v1-routes",
+      "path": "/v1/internal",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/internal` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:job",
+      "surface": "v1-routes",
+      "path": "/v1/job",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/job` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:jobs",
+      "surface": "v1-routes",
+      "path": "/v1/jobs",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/jobs` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:kb",
+      "surface": "v1-routes",
+      "path": "/v1/kb",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/kb` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:launch",
+      "surface": "v1-routes",
+      "path": "/v1/launch",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/launch` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:learning",
+      "surface": "v1-routes",
+      "path": "/v1/learning",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/learning` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:lsp",
+      "surface": "v1-routes",
+      "path": "/v1/lsp",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/lsp` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:management",
+      "surface": "v1-routes",
+      "path": "/v1/management",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/management` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:mcp",
+      "surface": "v1-routes",
+      "path": "/v1/mcp",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/mcp` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:memory",
+      "surface": "v1-routes",
+      "path": "/v1/memory",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/memory` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:messages",
+      "surface": "v1-routes",
+      "path": "/v1/messages",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/messages` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:model",
+      "surface": "v1-routes",
+      "path": "/v1/model",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/model` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:models",
+      "surface": "v1-routes",
+      "path": "/v1/models",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/models` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:modules",
+      "surface": "v1-routes",
+      "path": "/v1/modules",
+      "owner": "platform",
+      "disposition": "retain/move",
+      "evidence_kind": "production_consumer",
+      "consumer_or_journey": "Active `v1-routes` surface at `/v1/modules` consumed in production runtime on testing."
+    },
+    {
+      "id": "route:native",
+      "surface": "v1-routes",
+      "path": "/v1/native",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/native` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:notes",
+      "surface": "v1-routes",
+      "path": "/v1/notes",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/notes` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:openapi.json",
+      "surface": "v1-routes",
+      "path": "/v1/openapi.json",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/openapi.json` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:openapi.yaml",
+      "surface": "v1-routes",
+      "path": "/v1/openapi.yaml",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/openapi.yaml` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:optimize",
+      "surface": "v1-routes",
+      "path": "/v1/optimize",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/optimize` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:persona",
+      "surface": "v1-routes",
+      "path": "/v1/persona",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/persona` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:personas",
+      "surface": "v1-routes",
+      "path": "/v1/personas",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/personas` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:pipeline",
+      "surface": "v1-routes",
+      "path": "/v1/pipeline",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/pipeline` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:provider",
+      "surface": "v1-routes",
+      "path": "/v1/provider",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/provider` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:ready",
+      "surface": "v1-routes",
+      "path": "/v1/ready",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/ready` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:responses",
+      "surface": "v1-routes",
+      "path": "/v1/responses",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/responses` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:roadmap",
+      "surface": "v1-routes",
+      "path": "/v1/roadmap",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/roadmap` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:role_templates",
+      "surface": "v1-routes",
+      "path": "/v1/role_templates",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/role_templates` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:roundtable",
+      "surface": "v1-routes",
+      "path": "/v1/roundtable",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/roundtable` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:roundtables",
+      "surface": "v1-routes",
+      "path": "/v1/roundtables",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/roundtables` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:rules",
+      "surface": "v1-routes",
+      "path": "/v1/rules",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/rules` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:runner",
+      "surface": "v1-routes",
+      "path": "/v1/runner",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/runner` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:runs",
+      "surface": "v1-routes",
+      "path": "/v1/runs",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/runs` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:server",
+      "surface": "v1-routes",
+      "path": "/v1/server",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/server` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:session",
+      "surface": "v1-routes",
+      "path": "/v1/session",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/session` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:sessions",
+      "surface": "v1-routes",
+      "path": "/v1/sessions",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/sessions` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:shadow",
+      "surface": "v1-routes",
+      "path": "/v1/shadow",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/shadow` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:skills",
+      "surface": "v1-routes",
+      "path": "/v1/skills",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/skills` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:task",
+      "surface": "v1-routes",
+      "path": "/v1/task",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/task` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:tools",
+      "surface": "v1-routes",
+      "path": "/v1/tools",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/tools` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:toolsets",
+      "surface": "v1-routes",
+      "path": "/v1/toolsets",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/toolsets` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:trajectory",
+      "surface": "v1-routes",
+      "path": "/v1/trajectory",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/trajectory` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:trigger",
+      "surface": "v1-routes",
+      "path": "/v1/trigger",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/trigger` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:vault",
+      "surface": "v1-routes",
+      "path": "/v1/vault",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/vault` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:version",
+      "surface": "v1-routes",
+      "path": "/v1/version",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/version` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:wm",
+      "surface": "v1-routes",
+      "path": "/v1/wm",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/wm` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:workers",
+      "surface": "v1-routes",
+      "path": "/v1/workers",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/workers` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:workflow",
+      "surface": "v1-routes",
+      "path": "/v1/workflow",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/workflow` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:workspace",
+      "surface": "v1-routes",
+      "path": "/v1/workspace",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/workspace` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:workspaces",
+      "surface": "v1-routes",
+      "path": "/v1/workspaces",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/workspaces` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "route:worktree",
+      "surface": "v1-routes",
+      "path": "/v1/worktree",
+      "owner": "server-routes",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Public `/v1/worktree` HTTP API route group declared in `docs/gen/v1-route-descriptor.json` and consumed by CLI, web, and SDK clients."
+    },
+    {
+      "id": "web:control-web",
+      "surface": "web",
+      "path": "control-web",
+      "owner": "control-web",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Browser UI / HTTP edge surface `control-web` serving interactive user and operator web journeys."
+    },
+    {
+      "id": "web:frontend",
+      "surface": "web",
+      "path": "frontend",
+      "owner": "runtime-web",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Browser UI / HTTP edge surface `frontend` serving interactive user and operator web journeys."
+    },
+    {
+      "id": "web:runtime-web",
+      "surface": "web",
+      "path": "runtime-web",
+      "owner": "runtime-web",
+      "disposition": "retain/move",
+      "evidence_kind": "user_journey",
+      "consumer_or_journey": "Browser UI / HTTP edge surface `runtime-web` serving interactive user and operator web journeys."
+    }
+  ]
+}

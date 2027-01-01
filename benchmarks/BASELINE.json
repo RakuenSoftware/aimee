@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "policy": {
+    "update_mode": "operator_only",
+    "auto_overwrite_forbidden": true,
+    "require_complete": true,
+    "raw_artifact_retention_days": 90
+  },
+  "provenance": {
+    "recorded_at": "2027-01-01T00:00:00Z",
+    "git_commit": "4a8824f3b",
+    "source": "standing-benchmark-cadence baseline initialization",
+    "notes": "Baseline parity bands bound to benchmarks/check_drift.py and .github/workflows/bench-nightly.yml. Update only via explicit operator promotion after a complete uncapped run."
+  },
+  "suites": {
+    "locomo": {
+      "track": "direct",
+      "dataset": "locomo",
+      "corpus_sha256": "",
+      "model_identity": "",
+      "metrics": {
+        "mrr": {
+          "baseline": 0.45,
+          "band": 0.005,
+          "min_value": 0.40
+        },
+        "recall_5": {
+          "baseline": 0.45,
+          "band": 0.005,
+          "min_value": 0.40
+        },
+        "recall_10": {
+          "baseline": 0.55,
+          "band": 0.005,
+          "min_value": 0.50
+        },
+        "overall_accuracy": {
+          "baseline": 0.55,
+          "band": 0.005,
+          "min_value": 0.50
+        }
+      }
+    },
+    "longmemeval_s": {
+      "track": "direct",
+      "dataset": "longmemeval_s",
+      "corpus_sha256": "",
+      "model_identity": "",
+      "metrics": {
+        "mrr": {
+          "baseline": 0.45,
+          "band": 0.005,
+          "min_value": 0.40
+        },
+        "recall_5": {
+          "baseline": 0.45,
+          "band": 0.005,
+          "min_value": 0.40
+        },
+        "recall_10": {
+          "baseline": 0.55,
+          "band": 0.005,
+          "min_value": 0.50
+        },
+        "overall_accuracy": {
+          "baseline": 0.55,
+          "band": 0.005,
+          "min_value": 0.50
+        }
+      }
+    },
+    "memory_retrieval": {
+      "track": "direct",
+      "dataset": "memory_retrieval",
+      "corpus_sha256": "",
+      "model_identity": "",
+      "metrics": {
+        "mrr": {
+          "baseline": 0.70,
+          "band": 0.005,
+          "min_value": 0.65
+        },
+        "recall_5": {
+          "baseline": 0.75,
+          "band": 0.005,
+          "min_value": 0.70
+        }
+      }
+    },
+    "code_vector_graph": {
+      "track": "direct",
+      "dataset": "code_vector_graph",
+      "corpus_sha256": "",
+      "model_identity": "",
+      "metrics": {
+        "mrr": {
+          "baseline": 0.65,
+          "band": 0.005,
+          "min_value": 0.60
+        },
+        "recall_5": {
+          "baseline": 0.70,
+          "band": 0.005,
+          "min_value": 0.65
+        }
+      }
+    }
+  }
+}

@@ -29,11 +29,18 @@ static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 void kb_cache_configure(int ttl_s)
 {
-   if (ttl_s < 0)
+   /* Validate env override strictly: an invalid or non-numeric override must
+    * never silently weaken or disable the configured TTL value. */
+   const char *env = getenv("AIMEE_KB_CACHE_TTL_S");
+   if (env && env[0])
    {
-      const char *env = getenv("AIMEE_KB_CACHE_TTL_S");
-      ttl_s = (env && env[0]) ? atoi(env) : 0;
+      char *endp = NULL;
+      long parsed = strtol(env, &endp, 10);
+      if (endp && *endp == '\0' && parsed >= 0 && parsed <= 86400)
+         ttl_s = (int)parsed;
    }
+   if (ttl_s < 0)
+      ttl_s = 0;
    pthread_mutex_lock(&g_mtx);
    g_ttl_s = ttl_s > 0 ? ttl_s : 0;
    pthread_mutex_unlock(&g_mtx);

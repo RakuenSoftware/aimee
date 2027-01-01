@@ -1,0 +1,5818 @@
+{
+  "lock_schema_version": 1,
+  "stability": "stable",
+  "surfaces": {
+    "kb_v1": {
+      "api_version": "1",
+      "endpoint_count": 98,
+      "endpoints": {
+        "DELETE /docs/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "401",
+            "404",
+            "409"
+          ]
+        },
+        "DELETE /team/member": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "identity_key",
+            "team"
+          ],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "GET /artifacts/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404"
+          ]
+        },
+        "GET /artifacts/{id}/links": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404"
+          ]
+        },
+        "GET /audit/actions": {
+          "params": [
+            {
+              "in": "query",
+              "name": "since",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401"
+          ]
+        },
+        "GET /budget/show": {
+          "params": [
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "GET /capabilities": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /code/blast-radius": {
+          "params": [
+            {
+              "in": "query",
+              "name": "file_path",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /code/callers": {
+          "params": [
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "scope",
+              "required": false,
+              "type": "string[all,current]"
+            },
+            {
+              "in": "query",
+              "name": "symbol",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /code/context": {
+          "params": [
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "query",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "symbol",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /code/cross-repo-deps": {
+          "params": [
+            {
+              "in": "query",
+              "name": "direction",
+              "required": false,
+              "type": "string[both,in,out]"
+            },
+            {
+              "in": "query",
+              "name": "dry_run",
+              "required": false,
+              "type": "string[1,true]"
+            },
+            {
+              "in": "query",
+              "name": "min_tier",
+              "required": false,
+              "type": "string[high,medium,tentative]"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "status",
+              "required": false,
+              "type": "string[ambiguous]"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "413",
+            "503"
+          ]
+        },
+        "GET /code/find": {
+          "params": [
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "identifier",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "scope",
+              "required": false,
+              "type": "string[all,current]"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /code/project-stats": {
+          "params": [
+            {
+              "in": "query",
+              "name": "project",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "503"
+          ]
+        },
+        "GET /code/projects": {
+          "params": [
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "405",
+            "503"
+          ]
+        },
+        "GET /code/search": {
+          "params": [
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "query",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "scope",
+              "required": false,
+              "type": "string[all,current]"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /code/structure": {
+          "params": [
+            {
+              "in": "query",
+              "name": "file_path",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "generation",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "max_results",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404",
+            "409",
+            "503"
+          ]
+        },
+        "GET /config/oidc": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /console/overview": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "GET /console/pipeline": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "GET /console/settings": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "GET /console/typed_facts": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "GET /decisions": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /decisions/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /docs/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404"
+          ]
+        },
+        "GET /enrollments": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "503"
+          ]
+        },
+        "GET /entities/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404"
+          ]
+        },
+        "GET /health": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /ingest/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "405",
+            "503"
+          ]
+        },
+        "GET /insights/spend": {
+          "params": [
+            {
+              "in": "query",
+              "name": "project",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "since",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "until",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "GET /intelligence/bandit/export": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /intelligence/calibration/readiness": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /intelligence/demotion/check": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /jobs/{job_id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404",
+            "405",
+            "503"
+          ]
+        },
+        "GET /models/entitled": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /pipeline/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "405",
+            "503"
+          ]
+        },
+        "GET /project": {
+          "params": [
+            {
+              "in": "query",
+              "name": "team",
+              "required": false,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /rate/show": {
+          "params": [
+            {
+              "in": "query",
+              "name": "dim",
+              "required": true,
+              "type": "string[cert,cred_slot,model,project,team]"
+            },
+            {
+              "in": "query",
+              "name": "scope",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "GET /releases/active": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /review": {
+          "params": [
+            {
+              "in": "query",
+              "name": "cursor",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /scopes": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /servers": {
+          "params": [
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "503"
+          ]
+        },
+        "GET /servers/{server_id}/agents": {
+          "params": [
+            {
+              "in": "path",
+              "name": "server_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "GET /servers/{server_id}/config": {
+          "params": [
+            {
+              "in": "path",
+              "name": "server_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "GET /servers/{server_id}/health": {
+          "params": [
+            {
+              "in": "path",
+              "name": "server_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "GET /team": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /version": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "GET /workers": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "405",
+            "503"
+          ]
+        },
+        "HEAD /health": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /actions/{action}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "action",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "404"
+          ]
+        },
+        "POST /budget/set": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "limit_usd",
+            "period",
+            "team"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "409"
+          ]
+        },
+        "POST /code/build": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "503"
+          ]
+        },
+        "POST /code/project/detach": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "405",
+            "503"
+          ]
+        },
+        "POST /code/project/gc": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "405",
+            "409",
+            "503"
+          ]
+        },
+        "POST /code/project/purge": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "405",
+            "409",
+            "503"
+          ]
+        },
+        "POST /code/repo-trust": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "project",
+            "trust"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "405",
+            "503"
+          ]
+        },
+        "POST /code/scan": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "202",
+            "401",
+            "405"
+          ]
+        },
+        "POST /code/update": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "503"
+          ]
+        },
+        "POST /console/evidence": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /console/pipeline/config": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "key",
+            "value"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "POST /console/settings/config": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "key",
+            "value"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "POST /console/typed_facts/assertion": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action",
+            "assertion_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /console/typed_facts/commit": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "409"
+          ]
+        },
+        "POST /console/typed_facts/entity": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /console/typed_facts/erasure": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action",
+            "subject"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /decisions": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "201",
+            "400",
+            "409"
+          ]
+        },
+        "POST /docs": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "201",
+            "400",
+            "401",
+            "422",
+            "503"
+          ]
+        },
+        "POST /docs/manifest": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "405",
+            "500",
+            "503"
+          ]
+        },
+        "POST /drain": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "405",
+            "500"
+          ]
+        },
+        "POST /enrollments/{id}/revoke": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "503"
+          ]
+        },
+        "POST /entities/search": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401"
+          ]
+        },
+        "POST /ingest": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "202",
+            "401",
+            "405",
+            "503"
+          ]
+        },
+        "POST /intelligence/bandit/close": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "POST /intelligence/bandit/promote": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "POST /intelligence/bandit/sample": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401"
+          ]
+        },
+        "POST /maintenance/clear": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "500"
+          ]
+        },
+        "POST /maintenance/purge-cancel": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "500"
+          ]
+        },
+        "POST /maintenance/purge-finalize": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "500"
+          ]
+        },
+        "POST /maintenance/purge-heartbeat": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "500"
+          ]
+        },
+        "POST /maintenance/purge-project": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "409",
+            "500"
+          ]
+        },
+        "POST /maintenance/reconcile": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "500"
+          ]
+        },
+        "POST /maintenance/repair": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "503"
+          ]
+        },
+        "POST /models/org/add": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "model_id",
+            "provider",
+            "wire"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "POST /models/org/entitle": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "model_id",
+            "team"
+          ],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "POST /models/org/remove": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "model_id"
+          ],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "POST /models/org/set": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "model_id",
+            "provider",
+            "wire"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "POST /models/org/unentitle": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "model_id",
+            "team"
+          ],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "POST /project": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name",
+            "parent"
+          ],
+          "response_codes": [
+            "201",
+            "401",
+            "403"
+          ]
+        },
+        "POST /rate/policy": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "dim",
+            "max_count",
+            "scope",
+            "window_seconds"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "POST /releases": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "201",
+            "400",
+            "401",
+            "409"
+          ]
+        },
+        "POST /releases/{id}/promote": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "409"
+          ]
+        },
+        "POST /releases/{id}/rollback": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "409"
+          ]
+        },
+        "POST /review/{id}/accept": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404"
+          ]
+        },
+        "POST /review/{id}/reject": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404"
+          ]
+        },
+        "POST /search": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "409"
+          ]
+        },
+        "POST /servers/{server_id}/actions": {
+          "params": [
+            {
+              "in": "path",
+              "name": "server_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "team",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action",
+            "agent"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403",
+            "404",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "POST /team": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "201",
+            "401",
+            "403"
+          ]
+        },
+        "POST /team/member": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "identity_key",
+            "team"
+          ],
+          "response_codes": [
+            "200",
+            "401",
+            "403"
+          ]
+        },
+        "PUT /config/oidc": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        }
+      }
+    },
+    "server_v1": {
+      "api_version": "1",
+      "endpoint_count": 418,
+      "endpoints": {
+        "DELETE /cli/session": {
+          "params": [
+            {
+              "in": "query",
+              "name": "session_id",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "DELETE /cli/session/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "DELETE /git/credentials": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "host"
+          ],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "DELETE /git/sshkey": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "DELETE /personas/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "DELETE /role_templates/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "DELETE /roundtables/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "404"
+          ]
+        },
+        "DELETE /workflow/blocks/{name}": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "DELETE /workflow/items/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "404"
+          ]
+        },
+        "DELETE /workspaces/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /agent/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /agent/local": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /agent/stats": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /agents": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /api/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /audit/captures": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /audit/verify": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /aux/config": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /calibration/readiness": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /capabilities": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /catalog/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /catalog/show": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /cli/manifest": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /cli/session/{id}/stream": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /clients": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "GET /collab_rules": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /collab_rules/active": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /config": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /config/deploy-env": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /cron": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /curiosity": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /dashboard/all": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/audit": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/delegations": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/logs": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/memory": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /dashboard/memory_stats": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/metrics": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/onboard": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/plans": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /dashboard/reminders": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /dashboard/traces": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /delegate/backend_list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /delegate/log": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /delegate/sandbox/images": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /demotion/check": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /deploy/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "GET /dogfood/report": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /economizer/stats": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /embedders": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /episode/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /eval/candidates": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /eval/results": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /git/credentials": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "GET /git/oauth/device/config": {
+          "params": [
+            {
+              "in": "query",
+              "name": "host",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "provider",
+              "required": true,
+              "type": "string[gitea,gitlab]"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "GET /git/oauth/github/config": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "GET /health": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /hosts": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /hud": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /identity/show": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /insights/overview": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /intelligence/ranker/export-view": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /job/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /jobs/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /kb/curator": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /kb/ingest/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "GET /kb/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /learning/attribution": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /management/health": {
+          "params": [
+            {
+              "in": "header",
+              "name": "X-Aimee-Management-Status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "403",
+            "409",
+            "503"
+          ]
+        },
+        "GET /management/read/agents": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "GET /management/read/config": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "409",
+            "502",
+            "503"
+          ]
+        },
+        "GET /mcp/tools_list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /memory/read": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /memory/stats": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /model/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /model/local": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /model/stats": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /models": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /notes": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /openapi.json": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /openapi.yaml": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /optimize/export": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /persona": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /personas": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /personas/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /pipeline/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /provider/connection_models": {
+          "params": [
+            {
+              "in": "query",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /provider/connections": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /provider/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /provider/models": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /ready": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "503"
+          ]
+        },
+        "GET /roadmap": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /role_templates": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /role_templates/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /roundtables": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /roundtables/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /rules": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502",
+            "503"
+          ]
+        },
+        "GET /runs/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404",
+            "410"
+          ]
+        },
+        "GET /runs/{id}/events": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404",
+            "410"
+          ]
+        },
+        "GET /server/forensics": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "GET /server/health": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /server/info": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /sessions": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /sessions/presence": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /sessions/{id}/events": {
+          "params": [
+            {
+              "in": "header",
+              "name": "Last-Event-ID",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "cursor",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "type": "string[ir]"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "404"
+          ]
+        },
+        "GET /sessions/{id}/persona": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /skills": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /toolsets": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /trigger/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /version": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workers": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workflow/blocks": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workflow/defs": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workflow/defs/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "GET /workflow/items": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workflow/items/all": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workflow/items/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "GET /workflow/items/{id}/events": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "after",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "type": "integer"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "GET /workflow/items/{id}/proposal": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "404"
+          ]
+        },
+        "GET /workflow/repo/file": {
+          "params": [
+            {
+              "in": "query",
+              "name": "path",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "GET /workflow/repo/tree": {
+          "params": [
+            {
+              "in": "query",
+              "name": "path",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "GET /workflow/triggers": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workspace/org-repos": {
+          "params": [
+            {
+              "in": "query",
+              "name": "host",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "owner",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "403"
+          ]
+        },
+        "GET /workspace/projects": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "GET /workspaces": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "GET /workspaces/{id}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /action/receipt": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action_id",
+            "operation",
+            "session_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/add": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/cli_oauth_code": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/cli_oauth_poll": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/cli_oauth_start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/disable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/draft": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/enable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/episodes": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/personas": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/probe": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/remove": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/roles": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/set": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/setup": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /agent/setup_poll": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /api/disable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /api/enable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /api/enroll_bearer": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /api/rotate_bearer": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /attempts/list": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /attempts/record": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "approach",
+            "outcome",
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /audit/checkpoint": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /audit/fidelity": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "turn_id"
+          ],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "POST /audit/provenance": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "turn_id"
+          ],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "POST /audit/replay": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /audit/seal": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /audit/snapshot": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /audit/trace": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "turn_id"
+          ],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "POST /aux/test": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /blast_radius/preview": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /catalog/refresh": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cert/issue": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cert/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cert/revoke": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cert/sign": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "cn",
+            "csr"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /chat/completions": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /chat/control-reply": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "reply",
+            "request_id",
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /chat/graceful_cancel": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409",
+            "503"
+          ]
+        },
+        "POST /chat/interrupt": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "aimee_session_id",
+            "message"
+          ],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /chat/live": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /chat/stream": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "message"
+          ],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /cli/session": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /cli/session/{id}/input": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "data"
+          ],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "POST /cli/session/{id}/resize": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "POST /clients": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409",
+            "503"
+          ]
+        },
+        "POST /clients/revoke": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "503"
+          ]
+        },
+        "POST /code/audit": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "POST /collab_rules/approve": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /collab_rules/reject": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /collab_rules/retire": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /commands/{method}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "method",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "502"
+          ]
+        },
+        "POST /completions": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /config/get": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /config/set": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /console/memory": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "503",
+            "default"
+          ]
+        },
+        "POST /cron/add": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/disable": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/enable": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/history": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/remove": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/run": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /cron/show": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "job_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /curator/contradictions": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /curator/implements": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /curator/invalidated": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /curator/stages": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /curator/synthesize": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/aggregate": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "prompt"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/backend_exec": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/cancel_unassigned": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/launch": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/reply": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "502"
+          ]
+        },
+        "POST /delegate/reservation/forget": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/run": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/sandbox/gc": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /delegate/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /deploy/apply": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /dev/ci-event": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "head_sha",
+            "pr_ref",
+            "signature",
+            "status"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "404",
+            "413",
+            "503"
+          ]
+        },
+        "POST /dev/submit": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "proposal_md"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "500"
+          ]
+        },
+        "POST /dev/sweep": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /dogfood/review": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /dogfood/tag": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /embeddings": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /entities/merge": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "from_id",
+            "into_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /entities/unmerge": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "merge_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /eval/candidates": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /eval/run": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /facts/retract": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "relation",
+            "source"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /git/credentials": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "host",
+            "token"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/oauth/device/config": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "client_id",
+            "provider"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/oauth/device/poll": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "provider"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/oauth/device/start": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "provider"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/oauth/github/config": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "client_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/oauth/github/poll": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /git/oauth/github/start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /git/oauth/github/web/callback": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /git/oauth/github/web/start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /git/sshkey": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "ssh_key"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "413",
+            "423"
+          ]
+        },
+        "POST /graph/explain": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /graph/sync_code": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /help": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /hooks/post": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /hooks/pre": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /hooks/session_end": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "harness_client",
+            "hook_token",
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /hooks/session_start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /identity/diff": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /identity/snapshot": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /index/blast_radius": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "file_path",
+            "project"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/deps": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "project"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/find": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "identifier"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/find_callers": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "symbol"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/history": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "file_path"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/hybrid": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/ingest": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name",
+            "root"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /index/investigate": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "502"
+          ]
+        },
+        "POST /index/scan": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /index/span": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "file_path"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/structure": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "file_path",
+            "project"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /index/verify": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "project",
+            "root"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        },
+        "POST /init/run": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /intelligence/ranker/fit": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /internal/forge/execute": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "op",
+            "workdir"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /job/cancel": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /job/start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /job/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /jobs/cancel": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /jobs/logs": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /jobs/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /kb/build": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /kb/docs/push": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /kb/ingest": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /kb/reembed": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /kb/search": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "query"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502",
+            "503"
+          ]
+        },
+        "POST /kb/update": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /launch/run": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /learning/application": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "request_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /learning/approaches": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /learning/fate": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /learning/resolve": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /learning/task_cost": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /lsp/diagnostics_summary": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /management/action": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /management/action/challenge": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "429",
+            "503"
+          ]
+        },
+        "POST /management/challenge": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "401",
+            "429",
+            "503"
+          ]
+        },
+        "POST /management/read/challenge": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /management/read/config/challenge": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /mcp/audit": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /mcp/call": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /mcp/recheck": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /mcp/tools_wait": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/benchmark": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/claim-card": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "404",
+            "503"
+          ]
+        },
+        "POST /memory/correction_proposals": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/delete": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "409"
+          ]
+        },
+        "POST /memory/embed": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/evidence": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "503"
+          ]
+        },
+        "POST /memory/get": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "503"
+          ]
+        },
+        "POST /memory/health": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/hygiene": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "scope"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        },
+        "POST /memory/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/protected-intake": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "operation_uuid",
+            "value"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409",
+            "503"
+          ]
+        },
+        "POST /memory/recall": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "task_hint"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502",
+            "503"
+          ]
+        },
+        "POST /memory/receipt": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "request_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/receipt/forget": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "request_id"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/reject": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /memory/restore": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /memory/review": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /memory/review_correction": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "action",
+            "expected_version",
+            "payload_digest",
+            "proposal_id"
+          ],
+          "response_codes": [
+            "200",
+            "409"
+          ]
+        },
+        "POST /memory/search": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "keywords"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        },
+        "POST /memory/serve": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "task",
+            "view"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        },
+        "POST /memory/store": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "content",
+            "key"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /memory/supersede": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "new_content",
+            "old_id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404",
+            "409"
+          ]
+        },
+        "POST /memory/user_capture": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "content",
+            "key",
+            "kind"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "503"
+          ]
+        },
+        "POST /memory/validity": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "401",
+            "503"
+          ]
+        },
+        "POST /messages": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "messages"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502"
+          ]
+        },
+        "POST /messages/count_tokens": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/add": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/cli_oauth_code": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/cli_oauth_poll": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/cli_oauth_start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/disable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/draft": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/enable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/episodes": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/generate": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "ir"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/personas": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/probe": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/remove": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/roles": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/set": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/setup": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /model/setup_poll": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /modules/user-source": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "503"
+          ]
+        },
+        "POST /native/primitive": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "task_hint"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "502"
+          ]
+        },
+        "POST /native/tools": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "502"
+          ]
+        },
+        "POST /notes/search": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "query"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502",
+            "503"
+          ]
+        },
+        "POST /optimize/promote": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /optimize/replay-record": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /personas": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /pipeline/advance": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /pipeline/cancel": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /pipeline/gate": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /pipeline/resume": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /pipeline/start": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /pipeline/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/get": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/quota": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/remove_connection": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/save_connection": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name",
+            "provider"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/set": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/show": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /provider/test": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /responses": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /roundtable/review": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "artifact"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /roundtables": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /roundtables/active": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "403",
+            "404"
+          ]
+        },
+        "POST /rules/delete": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /rules/generate": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /runner/poll": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "workspace_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /runner/respond": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "response",
+            "workspace_id"
+          ],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "POST /runs": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "input"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "502",
+            "503"
+          ]
+        },
+        "POST /runs/{id}/stop": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "404",
+            "410"
+          ]
+        },
+        "POST /session/brief_assemble": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/brief": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/close": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/create": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/get": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/record_transcript": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /sessions/{id}/attach": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "409"
+          ]
+        },
+        "POST /sessions/{id}/detach": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "attach_id"
+          ],
+          "response_codes": [
+            "200",
+            "404"
+          ]
+        },
+        "POST /sessions/{id}/persona": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /shadow/disable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /shadow/enable": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /shadow/subscribe": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "url"
+          ],
+          "response_codes": [
+            "200",
+            "403"
+          ]
+        },
+        "POST /shadow/unsubscribe": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "url"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/archive": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /skills/autostub": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/create": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "content",
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /skills/edit": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "content",
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /skills/eval": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/eval-exec": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/lifecycle": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/lint": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/patch": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /skills/pin": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /skills/show": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /skills/unpin": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /task/projection": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "operation",
+            "session_id",
+            "task_id"
+          ],
+          "response_codes": [
+            "200",
+            "503"
+          ]
+        },
+        "POST /tools/execute": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /toolsets/resolve": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /toolsets/show": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /trajectory/batch": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id",
+            "tasks_path"
+          ],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /trajectory/export": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /trigger/cancel": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /trigger/fire": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /trigger/status": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/capability": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/delete": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/list": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/lock": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/rekey": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/set": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/set_server": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /vault/unlock": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /wm/context": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /wm/get": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /wm/list": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "session_id"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /wm/set": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "key",
+            "session_id",
+            "value"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /workflow/items/{id}/gate": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "decision"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "404"
+          ]
+        },
+        "POST /workflow/items/{id}/pause": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "409"
+          ]
+        },
+        "POST /workflow/items/{id}/resume": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "409"
+          ]
+        },
+        "POST /workflow/items/{id}/stop": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "409"
+          ]
+        },
+        "POST /workflow/save": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "name",
+            "yaml"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "409"
+          ]
+        },
+        "POST /workflow/validate": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "yaml"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /workspace/clone": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "url"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "409"
+          ]
+        },
+        "POST /workspace/clone-org": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "host",
+            "owner",
+            "repos"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /workspace/editor": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "403",
+            "503"
+          ]
+        },
+        "POST /workspace/git": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "op",
+            "project"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /workspace/mirror-sync": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "args",
+            "diff"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /workspace/projects/delete": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "ref"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403",
+            "404",
+            "503"
+          ]
+        },
+        "POST /workspace/session-dir": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "project"
+          ],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "POST /workspaces": {
+          "params": [],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "root_hint"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /workspaces/context": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "POST /workspaces/{id}/forge-token": {
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "token"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "POST /worktree/gc": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        },
+        "PUT /personas/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "PUT /role_templates/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [
+            "content"
+          ],
+          "response_codes": [
+            "200",
+            "400"
+          ]
+        },
+        "PUT /roundtables/{name}": {
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "request_body_required": true,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200",
+            "400",
+            "403"
+          ]
+        },
+        "PUT /workflow/blocks/{name}": {
+          "params": [],
+          "request_body_required": false,
+          "request_body_required_fields": [],
+          "response_codes": [
+            "200"
+          ]
+        }
+      }
+    }
+  }
+}
