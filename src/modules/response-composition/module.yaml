@@ -34,8 +34,5 @@
   ],
   "docs": [
     "docs/modules/response-composition.md"
-  ],
-  "go_assets": [
-    "server-go/modules/response-composition/testdata/repetition_collapse_corpus.json"
   ]
 }
