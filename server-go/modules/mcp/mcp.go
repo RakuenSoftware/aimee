@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +101,32 @@ const (
 // callTimeout bounds a single tools/call. A plugin is an external process and
 // may hang; the invocation's own deadline still clamps this further via
 // ModuleInvocation.Remaining.
-const callTimeout = 60 * time.Second
+const (
+	callTimeout      = 60 * time.Second
+	minPluginTimeout = 1 * time.Second
+	maxPluginTimeout = 600 * time.Second
+)
+
+// PluginCallTimeout resolves AIMEE_MCP_PLUGIN_TIMEOUT_MS, falling back safely
+// to callTimeout when unset or invalid.
+func PluginCallTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("AIMEE_MCP_PLUGIN_TIMEOUT_MS"))
+	if raw == "" {
+		return callTimeout
+	}
+	ms, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || ms <= 0 {
+		return callTimeout
+	}
+	d := time.Duration(ms) * time.Millisecond
+	if d < minPluginTimeout {
+		return minPluginTimeout
+	}
+	if d > maxPluginTimeout {
+		return maxPluginTimeout
+	}
+	return d
+}
 
 // ErrPluginRef reports a principal ref outside the reserved plugin band.
 var ErrPluginRef = errors.New("mcp: invalid plugin principal ref")
@@ -451,13 +477,17 @@ func (m *Module) handleInvoke(invocation ring.ModuleInvocation, request []byte) 
 		return nil, ring.ModuleStatusInvalidRequest
 	}
 
-	if invocation.Remaining(callTimeout) <= 0 {
+	remaining := invocation.Remaining(PluginCallTimeout())
+	if remaining <= 0 {
 		return nil, ring.ModuleStatusDeadlineExceeded
 	}
-	result, err := client.CallTool(toolName, json.RawMessage(args))
+	result, err := client.CallToolWithControl(toolName, json.RawMessage(args), remaining, invocation.Cancelled)
 	if err != nil {
-		if invocation.Cancelled() {
+		if errors.Is(err, ErrCancelled) || invocation.Cancelled() {
 			return nil, ring.ModuleStatusCancelled
+		}
+		if errors.Is(err, ErrTimeout) {
+			return nil, ring.ModuleStatusDeadlineExceeded
 		}
 		// The plugin IS attached -- it just failed this call, or the transport
 		// broke mid-call. That is Internal, not CapabilityAbsent: the latter

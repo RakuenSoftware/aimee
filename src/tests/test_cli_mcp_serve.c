@@ -1712,6 +1712,88 @@ static void test_tools_wait_error_classification(void)
    cJSON_Delete(unsupported_msg);
 }
 
+static void test_portable_schema_projection_rewrites_oneof_and_arrays(void)
+{
+   cJSON *tools = cJSON_Parse(
+       "[{\"name\":\"sample_tool\",\"description\":\"Inspect.\","
+       "\"inputSchema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
+       "\"type\":\"object\",\"dependentRequired\":{\"a\":[\"b\"]},"
+       "\"properties\":{"
+       "\"id\":{\"oneOf\":[{\"type\":\"integer\",\"minimum\":1},{\"type\":\"string\"}]},"
+       "\"nullable\":{\"type\":[\"string\",\"null\"]},"
+       "\"tags\":{\"type\":\"array\"}}}}]");
+   assert(tools != NULL);
+   assert(mcp_project_portable_schemas(tools) == 1);
+
+   cJSON *tool = cJSON_GetArrayItem(tools, 0);
+   cJSON *schema = cJSON_GetObjectItemCaseSensitive(tool, "inputSchema");
+   assert(cJSON_GetObjectItemCaseSensitive(schema, "$schema") == NULL);
+   assert(cJSON_GetObjectItemCaseSensitive(schema, "dependentRequired") == NULL);
+
+   cJSON *props = cJSON_GetObjectItemCaseSensitive(schema, "properties");
+   cJSON *id = cJSON_GetObjectItemCaseSensitive(props, "id");
+   assert(cJSON_GetObjectItemCaseSensitive(id, "oneOf") == NULL);
+   assert(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(id, "anyOf")));
+
+   cJSON *nullable = cJSON_GetObjectItemCaseSensitive(props, "nullable");
+   assert(cJSON_GetObjectItemCaseSensitive(nullable, "type") == NULL);
+   assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(nullable, "anyOf")) == 2);
+
+   cJSON *tags = cJSON_GetObjectItemCaseSensitive(props, "tags");
+   assert(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(tags, "items")));
+
+   cJSON_Delete(tools);
+   printf("  PASS: test_portable_schema_projection_rewrites_oneof_and_arrays\n");
+}
+
+static void test_notifications_cancelled_skips_queued_tools_call(void)
+{
+   cJSON *note = cJSON_CreateObject();
+   cJSON_AddStringToObject(note, "jsonrpc", "2.0");
+   cJSON_AddStringToObject(note, "method", "notifications/cancelled");
+   cJSON *nparams = cJSON_AddObjectToObject(note, "params");
+   cJSON_AddNumberToObject(nparams, "requestId", 991);
+   handle_request(note);
+   cJSON_Delete(note);
+
+   cJSON *req = cJSON_CreateObject();
+   cJSON_AddStringToObject(req, "jsonrpc", "2.0");
+   cJSON_AddNumberToObject(req, "id", 991);
+   cJSON_AddStringToObject(req, "method", "tools/call");
+   cJSON *params = cJSON_AddObjectToObject(req, "params");
+   cJSON_AddStringToObject(params, "name", "get_help");
+   cJSON_AddObjectToObject(params, "arguments");
+
+   cJSON *resp = capture_response(req);
+   cJSON *err = cJSON_GetObjectItemCaseSensitive(resp, "error");
+   assert(cJSON_IsObject(err));
+   assert(cJSON_GetObjectItemCaseSensitive(err, "code")->valueint == -32800);
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+   printf("  PASS: test_notifications_cancelled_skips_queued_tools_call\n");
+}
+
+static void test_structured_error_preserves_structured_content(void)
+{
+   cJSON *req = cJSON_CreateObject();
+   cJSON_AddStringToObject(req, "jsonrpc", "2.0");
+   cJSON_AddNumberToObject(req, "id", 13.75);
+   cJSON_AddStringToObject(req, "method", "tools/call");
+   cJSON *params = cJSON_AddObjectToObject(req, "params");
+   cJSON_AddStringToObject(params, "name", "permission_tool");
+   cJSON_AddObjectToObject(params, "arguments");
+
+   cJSON *resp = capture_response(req);
+   cJSON *result = cJSON_GetObjectItemCaseSensitive(resp, "result");
+   assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "isError")));
+   cJSON *sc = cJSON_GetObjectItemCaseSensitive(result, "structuredContent");
+   assert(cJSON_IsObject(sc));
+   assert(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(sc, "error")));
+   cJSON_Delete(resp);
+   cJSON_Delete(req);
+   printf("  PASS: test_structured_error_preserves_structured_content\n");
+}
+
 int main(void)
 {
    setenv("AIMEE_SESSION_ID", "test-session", 1);
@@ -1752,6 +1834,9 @@ int main(void)
    test_scoped_owner_mcp_never_bootstraps_or_falls_back();
    test_mcp_tool_timeouts();
    test_tools_wait_error_classification();
+   test_portable_schema_projection_rewrites_oneof_and_arrays();
+   test_notifications_cancelled_skips_queued_tools_call();
+   test_structured_error_preserves_structured_content();
    puts("cli_mcp_serve: all tests passed");
    return 0;
 }

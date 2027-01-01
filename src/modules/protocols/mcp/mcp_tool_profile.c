@@ -506,3 +506,156 @@ int mcp_filter_tools_for_profile(cJSON *tools, const char *profile, int delegate
    }
    return removed;
 }
+
+static void strip_nonportable_keywords(cJSON *node)
+{
+   static const char *const drop[] = {
+       "$schema",  "dependentRequired", "dependencies", "title",
+       "examples", "propertyNames",     "format",       NULL,
+   };
+   for (int i = 0; drop[i]; i++)
+      cJSON_DeleteItemFromObjectCaseSensitive(node, drop[i]);
+}
+
+static void project_schema_node(cJSON *node, int is_root, int depth)
+{
+   if (!cJSON_IsObject(node) || depth > 24)
+      return;
+
+   strip_nonportable_keywords(node);
+
+   /* Rewrite oneOf -> anyOf (strict gateways reject oneOf). */
+   cJSON *one_of = cJSON_DetachItemFromObjectCaseSensitive(node, "oneOf");
+   if (one_of)
+   {
+      if (is_root)
+         cJSON_Delete(one_of);
+      else if (!cJSON_GetObjectItemCaseSensitive(node, "anyOf"))
+         cJSON_AddItemToObject(node, "anyOf", one_of);
+      else
+         cJSON_Delete(one_of);
+   }
+
+   /* Keep root schema a plain object without root anyOf/allOf. */
+   if (is_root)
+   {
+      cJSON_DeleteItemFromObjectCaseSensitive(node, "anyOf");
+      cJSON_DeleteItemFromObjectCaseSensitive(node, "allOf");
+      if (!cJSON_GetObjectItemCaseSensitive(node, "type"))
+         cJSON_AddStringToObject(node, "type", "object");
+   }
+
+   /* Expand type arrays (e.g. ["integer","null"]) into portable anyOf. */
+   cJSON *type_node = cJSON_GetObjectItemCaseSensitive(node, "type");
+   if (cJSON_IsArray(type_node))
+   {
+      cJSON *arr = cJSON_DetachItemFromObjectCaseSensitive(node, "type");
+      cJSON *any_of = cJSON_CreateArray();
+      cJSON *el = NULL;
+      cJSON_ArrayForEach(el, arr)
+      {
+         if (cJSON_IsString(el) && el->valuestring[0])
+         {
+            cJSON *branch = cJSON_CreateObject();
+            cJSON_AddStringToObject(branch, "type", el->valuestring);
+            cJSON_AddItemToArray(any_of, branch);
+         }
+      }
+      cJSON_Delete(arr);
+      if (cJSON_GetArraySize(any_of) == 1)
+      {
+         cJSON *only = cJSON_GetArrayItem(any_of, 0);
+         cJSON *t = cJSON_GetObjectItemCaseSensitive(only, "type");
+         if (cJSON_IsString(t))
+            cJSON_AddStringToObject(node, "type", t->valuestring);
+         cJSON_Delete(any_of);
+      }
+      else if (cJSON_GetArraySize(any_of) > 1 && !is_root)
+      {
+         cJSON_DeleteItemFromObjectCaseSensitive(node, "anyOf");
+         cJSON_AddItemToObject(node, "anyOf", any_of);
+      }
+      else
+      {
+         cJSON_Delete(any_of);
+      }
+   }
+
+   /* Every array must declare items (VS Code / Gemini requirement). */
+   type_node = cJSON_GetObjectItemCaseSensitive(node, "type");
+   if (cJSON_IsString(type_node) && strcmp(type_node->valuestring, "array") == 0 &&
+       !cJSON_GetObjectItemCaseSensitive(node, "items"))
+   {
+      cJSON *items = cJSON_CreateObject();
+      cJSON_AddStringToObject(items, "type", "string");
+      cJSON_AddItemToObject(node, "items", items);
+   }
+
+   cJSON *props = cJSON_GetObjectItemCaseSensitive(node, "properties");
+   if (cJSON_IsObject(props))
+   {
+      cJSON *prop = NULL;
+      cJSON_ArrayForEach(prop, props) project_schema_node(prop, 0, depth + 1);
+   }
+   cJSON *items = cJSON_GetObjectItemCaseSensitive(node, "items");
+   if (cJSON_IsObject(items))
+      project_schema_node(items, 0, depth + 1);
+
+   cJSON *any_of = cJSON_GetObjectItemCaseSensitive(node, "anyOf");
+   if (cJSON_IsArray(any_of))
+   {
+      cJSON *branch = NULL;
+      cJSON_ArrayForEach(branch, any_of) project_schema_node(branch, 0, depth + 1);
+   }
+}
+
+static void strip_nested_descriptions(cJSON *node, int depth)
+{
+   if (!cJSON_IsObject(node) || depth > 24)
+      return;
+   if (depth > 0)
+      cJSON_DeleteItemFromObjectCaseSensitive(node, "description");
+   cJSON *props = cJSON_GetObjectItemCaseSensitive(node, "properties");
+   if (cJSON_IsObject(props))
+   {
+      cJSON *prop = NULL;
+      cJSON_ArrayForEach(prop, props) strip_nested_descriptions(prop, depth + 1);
+   }
+   cJSON *items = cJSON_GetObjectItemCaseSensitive(node, "items");
+   if (cJSON_IsObject(items))
+      strip_nested_descriptions(items, depth + 1);
+   cJSON *any_of = cJSON_GetObjectItemCaseSensitive(node, "anyOf");
+   if (cJSON_IsArray(any_of))
+   {
+      cJSON *branch = NULL;
+      cJSON_ArrayForEach(branch, any_of) strip_nested_descriptions(branch, depth + 1);
+   }
+}
+
+int mcp_project_portable_schemas(cJSON *tools)
+{
+   if (!tools || !cJSON_IsArray(tools))
+      return 0;
+   int count = 0;
+   cJSON *tool = NULL;
+   cJSON_ArrayForEach(tool, tools)
+   {
+      cJSON *schema = cJSON_GetObjectItemCaseSensitive(tool, "inputSchema");
+      if (!schema)
+         schema = cJSON_GetObjectItemCaseSensitive(tool, "input_schema");
+      if (!cJSON_IsObject(schema))
+         continue;
+      project_schema_node(schema, 1, 0);
+
+      char *printed = cJSON_PrintUnformatted(schema);
+      if (printed)
+      {
+         size_t len = strlen(printed);
+         free(printed);
+         if (len > MCP_PORTABLE_SCHEMA_MAX_BYTES)
+            strip_nested_descriptions(schema, 0);
+      }
+      count++;
+   }
+   return count;
+}

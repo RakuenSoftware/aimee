@@ -19,6 +19,7 @@ var (
 	ErrTransport = errors.New("mcp: transport failed")
 	ErrProtocol  = errors.New("mcp: protocol violation")
 	ErrTimeout   = errors.New("mcp: timed out")
+	ErrCancelled = errors.New("mcp: cancelled")
 )
 
 // Transport carries newline-delimited JSON-RPC frames to one plugin.
@@ -42,10 +43,45 @@ type Transport interface {
 // StdioTransport runs the plugin as a child process and speaks over its stdin
 // and stdout. The child's stderr is inherited so a crash surfaces in this
 // process's logs rather than being swallowed.
+type boundedStderr struct {
+	mu    sync.Mutex
+	max   int
+	buf   bytes.Buffer
+	trunc bool
+	tee   io.Writer
+}
+
+func (b *boundedStderr) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	if rem := b.max - b.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			_, _ = b.buf.Write(p[:rem])
+			b.trunc = true
+		} else {
+			_, _ = b.buf.Write(p)
+		}
+	} else if len(p) > 0 {
+		b.trunc = true
+	}
+	tee := b.tee
+	b.mu.Unlock()
+	if tee != nil {
+		_, _ = tee.Write(p)
+	}
+	return len(p), nil
+}
+
+func (b *boundedStderr) Excerpt() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String(), b.trunc
+}
+
 type StdioTransport struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
+	stderr *boundedStderr
 
 	mu     sync.Mutex
 	closed bool
@@ -68,7 +104,8 @@ func NewStdioTransport(argv []string, dir string, stderr io.Writer) (*StdioTrans
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
-	cmd.Stderr = stderr
+	stderrCap := &boundedStderr{max: 16 * 1024, tee: stderr}
+	cmd.Stderr = stderrCap
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -88,6 +125,7 @@ func NewStdioTransport(argv []string, dir string, stderr io.Writer) (*StdioTrans
 		cmd:    cmd,
 		stdin:  stdin,
 		stdout: bufio.NewReaderSize(stdout, 1<<16),
+		stderr: stderrCap,
 		done:   make(chan struct{}),
 		frames: make(chan []byte, 8),
 		readEr: make(chan error, 1),
@@ -203,11 +241,26 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+type rpcNotification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  any    `json:"params,omitempty"`
+}
+
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      uint64          `json:"id"`
+	Method  string          `json:"method,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *rpcError       `json:"error,omitempty"`
+}
+
+// StderrExcerpt returns bounded captured child stderr and whether it truncated.
+func (t *StdioTransport) StderrExcerpt() (string, bool) {
+	if t.stderr == nil {
+		return "", false
+	}
+	return t.stderr.Excerpt()
 }
 
 // Tool is one callable the plugin advertises. The field names match MCP's
@@ -261,8 +314,33 @@ func NewClient(transport Transport, timeout time.Duration) *Client {
 // carry no id) with responses, and reading one as a result would return the
 // wrong body under load rather than failing.
 func (c *Client) call(method string, params any) (json.RawMessage, error) {
+	return c.callWithControl(method, params, c.timeout, nil)
+}
+
+func (c *Client) sendCancelled(id uint64, reason string) {
+	frame, err := json.Marshal(rpcNotification{
+		JSONRPC: "2.0",
+		Method:  "notifications/cancelled",
+		Params: map[string]any{
+			"requestId": id,
+			"reason":    reason,
+		},
+	})
+	if err == nil {
+		_ = c.transport.Send(frame)
+	}
+}
+
+func (c *Client) callWithControl(method string, params any, timeout time.Duration, cancelled func() bool) (json.RawMessage, error) {
 	c.callMu.Lock()
 	defer c.callMu.Unlock()
+
+	if timeout <= 0 {
+		timeout = c.timeout
+	}
+	if cancelled != nil && cancelled() {
+		return nil, fmt.Errorf("%w: %s", ErrCancelled, method)
+	}
 
 	c.mu.Lock()
 	id := c.nextID
@@ -277,20 +355,40 @@ func (c *Client) call(method string, params any) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	deadline := time.Now().Add(c.timeout)
+	deadline := time.Now().Add(timeout)
+	const cancelPollSlice = 50 * time.Millisecond
 	for {
+		if cancelled != nil && cancelled() {
+			c.sendCancelled(id, "caller cancelled")
+			return nil, fmt.Errorf("%w: %s", ErrCancelled, method)
+		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
+			c.sendCancelled(id, "deadline exceeded")
 			return nil, fmt.Errorf("%w: %s", ErrTimeout, method)
 		}
-		raw, err := c.transport.Recv(remaining)
+		wait := remaining
+		if cancelled != nil && wait > cancelPollSlice {
+			wait = cancelPollSlice
+		}
+		raw, err := c.transport.Recv(wait)
 		if err != nil {
+			if errors.Is(err, ErrTimeout) && cancelled != nil && time.Now().Before(deadline) {
+				continue
+			}
+			if errors.Is(err, ErrTimeout) {
+				c.sendCancelled(id, "deadline exceeded")
+			}
 			return nil, err
 		}
 		var resp rpcResponse
 		if err := json.Unmarshal(raw, &resp); err != nil {
 			// A frame we cannot parse is not necessarily ours; keep waiting
 			// until the deadline rather than failing the call on a stray line.
+			continue
+		}
+		if resp.ID == 0 && resp.Method == "notifications/progress" {
+			// Progress notification indicates live server work; keep waiting.
 			continue
 		}
 		if resp.ID != id {
@@ -357,11 +455,17 @@ func (c *Client) Ready() bool {
 
 // CallTool invokes one tool and returns the raw MCP result object.
 func (c *Client) CallTool(name string, args json.RawMessage) (json.RawMessage, error) {
+	return c.CallToolWithControl(name, args, c.timeout, nil)
+}
+
+// CallToolWithControl invokes one tool with an explicit timeout and optional
+// cancellation predicate, emitting notifications/cancelled on abort or timeout.
+func (c *Client) CallToolWithControl(name string, args json.RawMessage, timeout time.Duration, cancelled func() bool) (json.RawMessage, error) {
 	params := map[string]any{"name": name}
 	if len(args) > 0 {
 		params["arguments"] = args
 	}
-	return c.call("tools/call", params)
+	return c.callWithControl("tools/call", params, timeout, cancelled)
 }
 
 // Close shuts the session down.
