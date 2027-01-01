@@ -16,6 +16,7 @@
 #include "db1_client/db1.h"
 #include "log.h"
 #include "platform_random.h"
+#include "lib/hex_codec.h"
 #include "cJSON.h"
 
 #include <pthread.h>
@@ -120,8 +121,7 @@ static int coord_spawn_delegate(void *ctx, const char *role, const aimee_message
          return -1;
       }
       char *id = cctx->request_context.value.request_id;
-      for (size_t i = 0; i < sizeof nonce; i++)
-         snprintf(id + 2 * i, 3, "%02x", nonce[i]);
+      aimee_hex_encode_lower(nonce, sizeof nonce, id);
    }
    /* Coord-task delegates are I/O-bound; run on-demand, not the CPU compute
     * pool (see delegate_spawn_ondemand). */
@@ -239,9 +239,10 @@ static int dispatcher_recover_previous_boot(coord_startup_t *startup)
          return -1;
       snprintf(startup->owner, sizeof startup->owner, "coord-%ld-", (long)getpid());
       size_t used = strlen(startup->owner);
-      for (size_t i = 0; i < sizeof rnd && used + 2 < sizeof startup->owner; i++)
-         used +=
-             (size_t)snprintf(startup->owner + used, sizeof startup->owner - used, "%02x", rnd[i]);
+      size_t avail =
+          (sizeof startup->owner - 1 > used) ? (sizeof startup->owner - 1 - used) / 2 : 0;
+      size_t n = sizeof rnd < avail ? sizeof rnd : avail;
+      aimee_hex_encode_lower(rnd, n, startup->owner + used);
    }
    if (db1_runtime_state_set(COORD_BOOT_OWNER_KEY, startup->owner) != 0)
       return -1;

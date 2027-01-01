@@ -126,15 +126,9 @@ func NewReviewHandler(reviewer Reviewer) ring.ModuleHandler {
 func NewHandler(reviewer Reviewer) ring.ModuleHandler {
 	review := NewReviewHandler(reviewer)
 	return func(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
-		switch invocation.StageID {
-		case StageDeliberate:
-			return Handle(invocation, request)
-		case StageReview:
+		if invocation.StageID == StageReview {
 			return review(invocation, request)
-		case StageChunkPlan:
-			return handleChunkPlan(invocation, request)
-		default:
-			return nil, ring.ModuleStatusInvalidRequest
 		}
+		return Handle(invocation, request)
 	}
 }

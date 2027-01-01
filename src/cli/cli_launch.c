@@ -5,6 +5,7 @@
 #include "platform_process.h"
 #include "platform_path.h"
 #include "platform_random.h"
+#include "../lib/hex_codec.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -34,8 +35,7 @@ static int launch_session_id(char out[33])
       out[0] = '\0';
       return -1;
    }
-   for (size_t i = 0; i < sizeof(rnd); i++)
-      snprintf(out + (i * 2), 3, "%02x", rnd[i]);
+   aimee_hex_encode_lower(rnd, sizeof(rnd), out);
    return 0;
 }
 

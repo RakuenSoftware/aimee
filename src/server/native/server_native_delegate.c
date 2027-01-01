@@ -16,6 +16,7 @@ extern void aimee_ir_append_native_headers(char *extra, size_t cap, const char *
 #include <aimee/audit/obs_bus.h>
 #include <aimee/ir/session_event.h>
 #include "cJSON.h"
+#include "lib/hex_codec.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -197,8 +198,7 @@ static ouro_module_status_t native_delegate_handle_impl(const ouro_module_invoca
       goto done;
    }
    memcpy(credentials.session_id, "delegate-", 9);
-   for (size_t i = 0; i < sizeof random; i++)
-      snprintf(credentials.session_id + 9 + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, credentials.session_id + 9);
    if (db1_server_session_create(credentials.session_id, "delegate", VAULT_SERVER_PRINCIPAL))
    {
       goto done;

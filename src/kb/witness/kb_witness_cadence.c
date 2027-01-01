@@ -11,6 +11,7 @@
 #include "log.h"
 #include "modules/vault/vault_witness_signer.h"
 #include "util.h"
+#include "lib/hex_codec.h"
 
 /* The cross-thread verification-result cell lives in kb_witness_gate_state.c so the
  * concurrency contract (a C11-atomic store/load between the cadence thread and the
@@ -46,12 +47,10 @@ int kb_witness_boot_check(char *err, size_t errlen)
    char
        anchor_line[VAULT_WITNESS_SIGNER_KEY_ID_LEN * 2 + 1 + VAULT_WITNESS_ED25519_PUB_LEN * 2 + 1];
    {
-      size_t o = 0;
-      for (size_t i = 0; i < VAULT_WITNESS_SIGNER_KEY_ID_LEN; i++)
-         o += (size_t)snprintf(anchor_line + o, sizeof anchor_line - o, "%02x", key_id[i]);
-      anchor_line[o++] = ':';
-      for (size_t i = 0; i < VAULT_WITNESS_ED25519_PUB_LEN; i++)
-         o += (size_t)snprintf(anchor_line + o, sizeof anchor_line - o, "%02x", pub[i]);
+      aimee_hex_encode_lower_raw(key_id, VAULT_WITNESS_SIGNER_KEY_ID_LEN, anchor_line);
+      anchor_line[VAULT_WITNESS_SIGNER_KEY_ID_LEN * 2] = ':';
+      aimee_hex_encode_lower(pub, VAULT_WITNESS_ED25519_PUB_LEN,
+                             anchor_line + VAULT_WITNESS_SIGNER_KEY_ID_LEN * 2 + 1);
    }
    OPENSSL_cleanse(pub, sizeof pub);
 

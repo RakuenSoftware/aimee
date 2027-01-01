@@ -24,29 +24,12 @@
 #include <string.h>
 
 #include "modules/vault/vault_witness_offline.h"
-
-static int hexval(int c)
-{
-   if (c >= '0' && c <= '9')
-      return c - '0';
-   if (c >= 'a' && c <= 'f')
-      return c - 'a' + 10;
-   if (c >= 'A' && c <= 'F')
-      return c - 'A' + 10;
-   return -1;
-}
+#include "../lib/hex_codec.h"
 
 /* Decode exactly `nbytes` from `nbytes*2` hex chars. Returns 0/-1. */
 static int unhex(const char *s, uint8_t *out, size_t nbytes)
 {
-   for (size_t i = 0; i < nbytes; i++)
-   {
-      int hi = hexval((unsigned char)s[i * 2]), lo = hexval((unsigned char)s[i * 2 + 1]);
-      if (hi < 0 || lo < 0)
-         return -1;
-      out[i] = (uint8_t)((hi << 4) | lo);
-   }
-   return 0;
+   return aimee_hex_decode(s, nbytes * 2, out, nbytes);
 }
 
 static uint8_t *read_file(const char *path, size_t *len)
@@ -184,15 +167,16 @@ int main(int argc, char **argv)
           r.shards_ok, r.shards_broken, r.records_duplicate, r.records_conflict);
    printf("checkpoints: ok=%zu bad_sig=%zu unknown_key=%zu revoked=%zu "
           "(duplicates=%zu collapsed, seq-conflicts=%zu)\n",
-          r.checkpoints_ok, r.checkpoints_bad_sig, r.checkpoints_unknown_key,
-          r.checkpoints_revoked, r.checkpoints_duplicate, r.checkpoints_conflict);
+          r.checkpoints_ok, r.checkpoints_bad_sig, r.checkpoints_unknown_key, r.checkpoints_revoked,
+          r.checkpoints_duplicate, r.checkpoints_conflict);
    printf("proofs: ok=%zu unmatched=%zu bad=%zu\n", r.proofs_ok, r.proofs_unmatched, r.proofs_bad);
-   printf("leaf-snapshots: ok=%zu unmatched=%zu bad_digest=%zu root_mismatch=%zu\n",
-          r.snapshots_ok, r.snapshots_unmatched, r.snapshots_bad, r.snapshots_root_mismatch);
-   const char *cont = r.continuity == VAULT_WITNESS_CONTINUITY_OK        ? "ok"
-                      : r.continuity == VAULT_WITNESS_CONTINUITY_UNPROVEN ? "UNPROVEN (work item: "
-                                                                           "compare cross-gap leaves)"
-                                                                         : "BROKEN";
+   printf("leaf-snapshots: ok=%zu unmatched=%zu bad_digest=%zu root_mismatch=%zu\n", r.snapshots_ok,
+          r.snapshots_unmatched, r.snapshots_bad, r.snapshots_root_mismatch);
+   const char *cont = r.continuity == VAULT_WITNESS_CONTINUITY_OK ? "ok"
+                      : r.continuity == VAULT_WITNESS_CONTINUITY_UNPROVEN
+                          ? "UNPROVEN (work item: "
+                            "compare cross-gap leaves)"
+                          : "BROKEN";
    printf("continuity: %s\n", cont);
    if (r.malformed)
       printf("WARNING: one or more frames were malformed\n");

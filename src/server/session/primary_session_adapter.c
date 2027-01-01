@@ -1,5 +1,6 @@
 /* primary_session_adapter.c: direct primary-agent conversation sessions. */
 #include "primary_session_adapter.h"
+#include "lib/hex_codec.h"
 #include "headers/server_session_capture.h"
 #include "ingress_preinject.h" /* S2 binding: publish primary session id per turn */
 
@@ -356,8 +357,7 @@ static int primary_session_store_history(primary_session_state_t *state, cJSON *
    json = cJSON_PrintUnformatted(messages);
    if (!json || RAND_bytes(random, sizeof random) != 1)
       goto done;
-   for (int i = 0; i < 16; i++)
-      snprintf(checkpoint + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, checkpoint);
    if (inputs)
       result = db1_session_input_attachment_history_save(state->scope_id, checkpoint, "primary",
                                                          principal, active_turn, json);

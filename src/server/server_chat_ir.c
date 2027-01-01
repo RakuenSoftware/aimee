@@ -12,6 +12,7 @@ __attribute__((used, retain)) const unsigned aims_server_original_turn_lowerhex3
 #include "server/browser_session_owner.h"
 #include "db1_client/primary_sessions.h"
 #include "cJSON.h"
+#include "lib/hex_codec.h"
 #include <openssl/rand.h>
 #include <openssl/evp.h>
 #include <stdio.h>
@@ -309,8 +310,7 @@ int server_chat_ir_reject_steer(const char *session, const char *actor, const cJ
       return -1;
    }
    free(message);
-   for (size_t i = 0; i < 32; i++)
-      snprintf(digest + 2 * i, 3, "%02x", hash[i]);
+   aimee_hex_encode_lower(hash, 32, digest);
    cJSON *diagnostic = cJSON_CreateObject();
    char *failure = NULL;
    if (diagnostic && cJSON_AddStringToObject(diagnostic, "reason", reason) &&
@@ -330,8 +330,7 @@ int server_chat_ir_reject_steer(const char *session, const char *actor, const cJ
       free(failure);
       return -1;
    }
-   for (size_t i = 0; i < sizeof random; i++)
-      snprintf(turn + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, turn);
    server_session_capture_t *capture = server_session_capture_open(session, turn, actor, session);
    if (!capture)
    {
@@ -357,8 +356,7 @@ int server_chat_ir_prepare_turn(compute_ctx_t *c)
    unsigned char random[16];
    if (RAND_bytes(random, sizeof random) != 1)
       return -1;
-   for (size_t i = 0; i < sizeof random; i++)
-      snprintf(c->ir_turn + 2 * i, 3, "%02x", random[i]);
+   aimee_hex_encode_lower(random, sizeof random, c->ir_turn);
    return 0;
 }
 

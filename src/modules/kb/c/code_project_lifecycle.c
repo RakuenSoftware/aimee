@@ -7,6 +7,7 @@
 #include "kb_store_internal.h"
 #include "db_postgres.h"
 #include "kb_audit_worm.h"
+#include "lib/hex_codec.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,9 +64,8 @@ static int cpl_digest_finish(EVP_MD_CTX *ctx, char *out, size_t out_cap)
    EVP_MD_CTX_free(ctx);
    if (!ok)
       return -1;
-   int pos = snprintf(out, out_cap, "sha256:");
-   for (unsigned int i = 0; i < len; i++)
-      pos += snprintf(out + pos, out_cap - (size_t)pos, "%02x", digest[i]);
+   memcpy(out, "sha256:", 7);
+   aimee_hex_encode_lower(digest, len, out + 7);
    return 0;
 }
 

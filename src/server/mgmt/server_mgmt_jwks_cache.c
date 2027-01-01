@@ -431,18 +431,7 @@ done:
    that does not round-trip is not one to compare against. */
 static int jwks_unhex(const char *hex, unsigned char *out)
 {
-   if (!hex || strlen(hex) != 64)
-      return -1;
-   for (int i = 0; i < 32; i++)
-   {
-      int hi = hex[i * 2], lo = hex[i * 2 + 1];
-      hi = (hi >= '0' && hi <= '9') ? hi - '0' : (hi >= 'a' && hi <= 'f') ? hi - 'a' + 10 : -1;
-      lo = (lo >= '0' && lo <= '9') ? lo - '0' : (lo >= 'a' && lo <= 'f') ? lo - 'a' + 10 : -1;
-      if (hi < 0 || lo < 0)
-         return -1;
-      out[i] = (unsigned char)((hi << 4) | lo);
-   }
-   return 0;
+   return aimee_hex_decode_lower(hex, out, 32);
 }
 
 static void jwks_hex(const unsigned char *bytes, size_t len, char *out)

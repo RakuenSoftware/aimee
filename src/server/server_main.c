@@ -364,6 +364,14 @@ static int server_preset_validate_via_roundtable_module(const char *req_json, ch
                                resp_json_out);
 }
 
+/* Delegate roundtable capture parsing to Go roundtable stage 6 (kind 9478). */
+static int server_capture_parse_via_roundtable_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_ROUNDTABLE_EVENT_CAPTURE_PARSE,
+                               AIMEE_ROUNDTABLE_STAGE_CAPTURE_PARSE, req_json, 65536u,
+                               resp_json_out);
+}
+
 /* Delegate deterministic sweep scoring to Go delegates stage 26 (kind 6682). */
 static int server_sweep_score_via_delegates_module(const sweep_edges_t *e,
                                                    const sweep_score_cfg_t *cfg,
@@ -742,6 +750,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    agent_eval_ablation_register_provider(server_ablation_via_benchmarks_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
    roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
+   roundtable_capture_register_parse_provider(server_capture_parse_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);
 
    /* Give the supervised DB1 store module a bounded window to finish schema
