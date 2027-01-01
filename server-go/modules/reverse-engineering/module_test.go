@@ -476,3 +476,31 @@ func TestInlineContentBase64InspectStringsAndDisassemble(t *testing.T) {
 		t.Fatalf("expected invalid_request for bad base64, got %v", bad)
 	}
 }
+
+func TestHandleAcceptsV2ContextCommandFrame(t *testing.T) {
+	m := NewModule()
+	frame, err := ring.EncodeCommandWithContext("settings", json.RawMessage(`{}`), ring.CommandContext{
+		Authenticated:     true,
+		Principal:         "operator",
+		TransportIdentity: "unix",
+		UserAuthority:     true,
+	})
+	if err != nil {
+		t.Fatalf("encode v2 context command: %v", err)
+	}
+	reply, status := m.Handle(ring.ModuleInvocation{StageID: StageCommand}, frame)
+	if status != ring.ModuleStatusOK {
+		t.Fatalf("expected ModuleStatusOK for v2 context frame, got %v", status)
+	}
+	body, err := ring.DecodeCommandResult(reply)
+	if err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		t.Fatalf("unmarshal result: %v (%s)", err, string(body))
+	}
+	if parsed["status"] != "ok" {
+		t.Fatalf("expected status=ok from settings, got %v", parsed)
+	}
+}

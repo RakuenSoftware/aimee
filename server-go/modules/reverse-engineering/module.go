@@ -117,7 +117,7 @@ func (m *Module) Handle(invocation ring.ModuleInvocation, request []byte) ([]byt
 		return reply, ring.ModuleStatusOK
 
 	case StageCommand:
-		verb, args, err := ring.DecodeCommand(request)
+		verb, args, _, err := ring.DecodeCommandWithContext(request)
 		if err != nil {
 			return nil, ring.ModuleStatusInvalidRequest
 		}
