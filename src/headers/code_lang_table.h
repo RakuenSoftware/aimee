@@ -156,7 +156,6 @@ static inline int code_lang_is_excluded_generated_file(const char *base)
    return 0;
 }
 
-
 static inline const char *code_lang_basename(const char *path)
 {
    if (!path)

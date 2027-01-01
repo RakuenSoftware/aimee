@@ -533,8 +533,6 @@ int handle_kb_build(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_kb_update(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_kb_ingest(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_kb_docs_push(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
-int handle_kb_pipeline_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
-int handle_kb_pipeline_drain(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_kb_reembed(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_memory_embed(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 
@@ -585,7 +583,6 @@ int handle_learning_task_cost(server_ctx_t *ctx, server_conn_t *conn, cJSON *req
 int handle_learning_application(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_audit_verify(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_audit_captures(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
-int handle_audit_activity(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_audit_replay(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_audit_checkpoint(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_audit_seal(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);

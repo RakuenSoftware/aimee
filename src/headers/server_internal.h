@@ -43,4 +43,9 @@ int handle_provider_show(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 int handle_provider_test(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
 void server_seed_config_defaults(void);
 
+/* Declared here rather than server.h (which the vendored aims-memory bundle pins). */
+int handle_kb_pipeline_status(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
+int handle_kb_pipeline_drain(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
+int handle_audit_activity(server_ctx_t *ctx, server_conn_t *conn, cJSON *req);
+
 #endif

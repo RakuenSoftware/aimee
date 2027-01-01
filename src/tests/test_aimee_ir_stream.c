@@ -164,7 +164,7 @@ static void test_repetition_collapse_relay_observe_and_truncate(void)
    for (size_t off = 0; off < full_len; off += 19)
    {
       size_t chunk = (off + 19 <= full_len) ? 19 : (full_len - off);
-      int stop = aimee_collapse_relay_feed(&obs, AIMEE_BLK_TEXT, full + off, chunk,
+      int stop = aimee_collapse_relay_feed(&obs, AIMEE_COLLAPSE_BLK_TEXT, full + off, chunk,
                                            collapse_cap_emit, &cap_obs);
       assert(stop == 0);
    }
@@ -184,24 +184,27 @@ static void test_repetition_collapse_relay_observe_and_truncate(void)
    for (size_t off = 0; off < full_len; off += 23)
    {
       size_t chunk = (off + 23 <= full_len) ? 23 : (full_len - off);
-      if (aimee_collapse_relay_feed(&tr, AIMEE_BLK_TEXT, full + off, chunk, collapse_cap_emit,
-                                    &cap_tr))
+      if (aimee_collapse_relay_feed(&tr, AIMEE_COLLAPSE_BLK_TEXT, full + off, chunk,
+                                    collapse_cap_emit, &cap_tr))
       {
          stopped = 1;
          break;
       }
    }
    assert(stopped == 1);
-   assert(tr.stop_reason == AIMEE_STOP_MAX_TOKENS);
+   assert(tr.stop_reason == AIMEE_COLLAPSE_STOP_MAX_TOKENS);
    assert(strncmp(cap_tr.buf, "The bug is an unclosed descriptor in the worker loop.", 53) == 0);
    assert(cap_tr.len < full_len / 2);
    assert(tr.dropped_holdback_bytes > 0);
    aimee_collapse_relay_free(&tr);
 
    /* 3. Pinned stop-reason table for thinking blocks before/after visible text. */
-   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_THINKING, 0) == AIMEE_STOP_MAX_TOKENS);
-   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_THINKING, 1) == AIMEE_STOP_END_TURN);
-   assert(aimee_collapse_pinned_stop_reason(AIMEE_BLK_TEXT, 1) == AIMEE_STOP_MAX_TOKENS);
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_COLLAPSE_BLK_THINKING, 0) ==
+          AIMEE_COLLAPSE_STOP_MAX_TOKENS);
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_COLLAPSE_BLK_THINKING, 1) ==
+          AIMEE_COLLAPSE_STOP_END_TURN);
+   assert(aimee_collapse_pinned_stop_reason(AIMEE_COLLAPSE_BLK_TEXT, 1) ==
+          AIMEE_COLLAPSE_STOP_MAX_TOKENS);
 
    /* 4. Structural markdown table repeat must NOT false-positive. */
    const char *table_row = "| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n";
@@ -211,8 +214,8 @@ static void test_repetition_collapse_relay_observe_and_truncate(void)
    aimee_collapse_relay_t tbl;
    aimee_collapse_relay_init(&tbl, AIMEE_COLLAPSE_MODE_TRUNCATE);
    collapse_cap_t cap_tbl = {{0}, 0};
-   int tbl_stop = aimee_collapse_relay_feed(&tbl, AIMEE_BLK_TEXT, table_buf, strlen(table_buf),
-                                            collapse_cap_emit, &cap_tbl);
+   int tbl_stop = aimee_collapse_relay_feed(&tbl, AIMEE_COLLAPSE_BLK_TEXT, table_buf,
+                                            strlen(table_buf), collapse_cap_emit, &cap_tbl);
    aimee_collapse_relay_finish(&tbl, collapse_cap_emit, &cap_tbl);
    assert(tbl_stop == 0);
    assert(tbl.collapsed == 0);

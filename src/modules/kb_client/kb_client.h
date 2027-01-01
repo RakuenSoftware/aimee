@@ -208,8 +208,6 @@ char *kb_client_docs_push_content_json(const char *scope, const char **doc_keys,
 /* Query the background ingest queue (kb_ingest_queue) state and recent completions.
  * Returns heap-allocated JSON with queue stats, active workers, and last 10 jobs. */
 char *kb_client_ingest_status_json(void);
-char *kb_client_corpus_pipeline_status_json(void);
-char *kb_client_corpus_pipeline_drain_json(int limit);
 
 /* Return heap-allocated JSON describing aimee-kb's connection worker slots. */
 char *kb_client_workers_json(void);

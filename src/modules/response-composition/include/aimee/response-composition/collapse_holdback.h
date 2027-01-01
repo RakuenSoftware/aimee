@@ -9,7 +9,20 @@
 #ifndef AIMEE_RESPONSE_COMPOSITION_COLLAPSE_HOLDBACK_H
 #define AIMEE_RESPONSE_COMPOSITION_COLLAPSE_HOLDBACK_H
 
-#include "aimee/ir/aimee_ir.h"
+/* Self-contained block/stop enums so this header carries no cross-module include. */
+typedef enum
+{
+   AIMEE_COLLAPSE_BLK_TEXT = 0,
+   AIMEE_COLLAPSE_BLK_THINKING = 1
+} aimee_collapse_block_kind_t;
+
+typedef enum
+{
+   AIMEE_COLLAPSE_STOP_NONE = 0,
+   AIMEE_COLLAPSE_STOP_END_TURN = 1,
+   AIMEE_COLLAPSE_STOP_MAX_TOKENS = 2
+} aimee_collapse_stop_reason_t;
+
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +47,7 @@ typedef struct
    int visible_text_started;
    int collapsed;
    int stopped;
-   aimee_stop_reason_t stop_reason;
+   aimee_collapse_stop_reason_t stop_reason;
    size_t dropped_holdback_bytes;
    size_t post_detect_bytes;
    size_t total_bytes;
@@ -67,7 +80,7 @@ static inline void aimee_collapse_relay_init(aimee_collapse_relay_t *r, aimee_co
    r->min_span_bytes = 60;
    r->min_repeats = 4;
    r->holdback_bytes = 384;
-   r->stop_reason = AIMEE_STOP_UNKNOWN;
+   r->stop_reason = AIMEE_COLLAPSE_STOP_NONE;
    if (mode != AIMEE_COLLAPSE_MODE_OFF)
    {
       r->window = (char *)malloc(r->window_bytes);
@@ -95,12 +108,12 @@ static inline void aimee_collapse_relay_free(aimee_collapse_relay_t *r)
    r->holdback = NULL;
 }
 
-static inline aimee_stop_reason_t aimee_collapse_pinned_stop_reason(aimee_block_type_t kind,
-                                                                    int visible_text_started)
+static inline aimee_collapse_stop_reason_t
+aimee_collapse_pinned_stop_reason(aimee_collapse_block_kind_t kind, int visible_text_started)
 {
-   if (kind == AIMEE_BLK_THINKING && visible_text_started)
-      return AIMEE_STOP_END_TURN;
-   return AIMEE_STOP_MAX_TOKENS;
+   if (kind == AIMEE_COLLAPSE_BLK_THINKING && visible_text_started)
+      return AIMEE_COLLAPSE_STOP_END_TURN;
+   return AIMEE_COLLAPSE_STOP_MAX_TOKENS;
 }
 
 static inline size_t aimee_collapse_last_sentence_boundary(const char *buf, size_t limit)
@@ -202,15 +215,15 @@ typedef void (*aimee_collapse_emit_fn)(const char *bytes, size_t len, void *ctx)
 
 /* Feed one AIMEE_DELTA_BLOCK_DELTA text/thinking chunk.
  * Returns 1 if the stream should truncate/stop now, 0 to continue. */
-static inline int aimee_collapse_relay_feed(aimee_collapse_relay_t *r, aimee_block_type_t kind,
-                                            const char *delta, size_t len,
-                                            aimee_collapse_emit_fn emit_fn, void *ctx)
+static inline int aimee_collapse_relay_feed(aimee_collapse_relay_t *r,
+                                            aimee_collapse_block_kind_t kind, const char *delta,
+                                            size_t len, aimee_collapse_emit_fn emit_fn, void *ctx)
 {
    if (!r || !delta || len == 0)
       return 0;
    if (r->stopped)
       return 1;
-   if (kind == AIMEE_BLK_TEXT)
+   if (kind == AIMEE_COLLAPSE_BLK_TEXT)
       r->visible_text_started = 1;
    if (r->mode == AIMEE_COLLAPSE_MODE_OFF || !r->window || !r->holdback)
    {

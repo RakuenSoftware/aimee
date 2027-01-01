@@ -75,6 +75,7 @@ extern "C"
 #include "notes.h"
 #include "rules.h"
 #include "tasks.h"
+#include "corpus_jobs.h"
 #include "tool_registry.h"
 
 #ifdef __cplusplus

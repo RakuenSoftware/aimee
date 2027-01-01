@@ -18,6 +18,7 @@
 #include "server_session_capture.h"
 #include "http_content_encoding.h"
 #include "server.h" /* CAP_* / CAPS_* bits, server_capability_for_method */
+#include "kb_client_corpus.h"
 #include "server/server_mgmt_endpoint.h"
 #include "server/workflow_control_bus.h"
 #include <aimee/audit/obs_bus.h>

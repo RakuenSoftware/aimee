@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "kb_client.h"
+#include "kb_client_corpus.h"
 #include <aimee/core/connection/auth.h>
 #include <ouroboros/module_protocol.h>
 #include <aimee/core/connection/endpoint.h>

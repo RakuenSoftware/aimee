@@ -10,7 +10,6 @@
 #endif
 
 #include "modules/kb/c/kb_store.h"
-#include "modules/kb/c/corpus_jobs.h"
 #include "modules/kb/c/kb_store_tenant.h"
 #include "modules/kb/c/decision_log.h"        /* kb_store_decision_log_mark_revisit_due (P1) */
 #include "modules/kb/c/cross_repo_identity.h" /* kb_store_cross_repo_rebuild_identities (H0c) */

@@ -24,6 +24,8 @@
 #include "modules/workspace/workspace_runner_registry.h"
 #include "db1_client/db1.h"
 #include "kb_client.h"
+#include "kb_client_corpus.h"
+#include "server_internal.h"
 #include "log.h" /* aimee_log — name the real KB failure in the server log */
 #include "compute_pool.h"
 #include "cJSON.h"

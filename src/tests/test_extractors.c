@@ -439,7 +439,6 @@ static void test_python_call_sites(void)
    assert(!saw_self_edge);           /* the definition is not one of its own callers */
 }
 
-
 static int has_def(const definition_t *defs, int n, const char *name, const char *kind)
 {
    for (int i = 0; i < n; i++)
@@ -454,25 +453,23 @@ static void test_s2_build_and_config_symbols(void)
    int n;
 
    /* CMake targets and functions */
-   const char *cmake_src =
-       "add_library(aimee_core STATIC src/core.c)\n"
-       "add_executable(aimee-server src/server_main.c)\n"
-       "function(aimee_register_module name)\n"
-       "endfunction()\n";
+   const char *cmake_src = "add_library(aimee_core STATIC src/core.c)\n"
+                           "add_executable(aimee-server src/server_main.c)\n"
+                           "function(aimee_register_module name)\n"
+                           "endfunction()\n";
    n = extract_definitions("CMakeLists.txt", cmake_src, defs, 64);
    assert(has_def(defs, n, "aimee_core", "target"));
    assert(has_def(defs, n, "aimee-server", "target"));
    assert(has_def(defs, n, "aimee_register_module", "function"));
 
    /* Compose YAML service names + top-level keys */
-   const char *yaml_src =
-       "services:\n"
-       "  aimee-server:\n"
-       "    image: aimee-server:latest\n"
-       "  aimee-kb:\n"
-       "    image: aimee-kb:latest\n"
-       "volumes:\n"
-       "  pgdata:\n";
+   const char *yaml_src = "services:\n"
+                          "  aimee-server:\n"
+                          "    image: aimee-server:latest\n"
+                          "  aimee-kb:\n"
+                          "    image: aimee-kb:latest\n"
+                          "volumes:\n"
+                          "  pgdata:\n";
    n = extract_definitions(".yaml", yaml_src, defs, 64);
    assert(has_def(defs, n, "services", "key"));
    assert(has_def(defs, n, "aimee-server", "service"));
@@ -480,13 +477,12 @@ static void test_s2_build_and_config_symbols(void)
    assert(has_def(defs, n, "volumes", "key"));
 
    /* Makefile targets (skipping variable assignments and .PHONY) */
-   const char *make_src =
-       ".PHONY: all lint\n"
-       "CC := gcc\n"
-       "unit-tests: build\n"
-       "\t./run-tests\n"
-       "bench-drift-check:\n"
-       "\t@python3 check_drift.py\n";
+   const char *make_src = ".PHONY: all lint\n"
+                          "CC := gcc\n"
+                          "unit-tests: build\n"
+                          "\t./run-tests\n"
+                          "bench-drift-check:\n"
+                          "\t@python3 check_drift.py\n";
    n = extract_definitions("Makefile", make_src, defs, 64);
    assert(has_def(defs, n, "unit-tests", "target"));
    assert(has_def(defs, n, "bench-drift-check", "target"));
@@ -494,34 +490,30 @@ static void test_s2_build_and_config_symbols(void)
    assert(!has_def(defs, n, ".PHONY", NULL));
 
    /* Dockerfile stages and build args */
-   const char *docker_src =
-       "ARG GO_VERSION=1.26\n"
-       "FROM golang:1.26 AS builder\n"
-       "FROM debian:bookworm-slim AS runtime\n";
+   const char *docker_src = "ARG GO_VERSION=1.26\n"
+                            "FROM golang:1.26 AS builder\n"
+                            "FROM debian:bookworm-slim AS runtime\n";
    n = extract_definitions("Dockerfile.server", docker_src, defs, 64);
    assert(has_def(defs, n, "GO_VERSION", "arg"));
    assert(has_def(defs, n, "builder", "stage"));
    assert(has_def(defs, n, "runtime", "stage"));
 
    /* TOML sections */
-   const char *toml_src =
-       "[package]\nname = \"aimee\"\n"
-       "[[datasets]]\nid = \"locomo\"\n";
+   const char *toml_src = "[package]\nname = \"aimee\"\n"
+                          "[[datasets]]\nid = \"locomo\"\n";
    n = extract_definitions(".toml", toml_src, defs, 64);
    assert(has_def(defs, n, "package", "section"));
    assert(has_def(defs, n, "datasets", "section"));
 
    /* JSON top-level keys */
-   const char *json_src =
-       "{\n"
-       "  \"schema_version\": 1,\n"
-       "  \"suites\": {}\n"
-       "}\n";
+   const char *json_src = "{\n"
+                          "  \"schema_version\": 1,\n"
+                          "  \"suites\": {}\n"
+                          "}\n";
    n = extract_definitions(".json", json_src, defs, 64);
    assert(has_def(defs, n, "schema_version", "key"));
    assert(has_def(defs, n, "suites", "key"));
 }
-
 
 static void test_s1_all_table_languages_extract_symbols(void)
 {
@@ -537,14 +529,12 @@ static void test_s1_all_table_languages_extract_symbols(void)
    definition_t defs[64];
    int n;
 
-   n = extract_definitions(".cs",
-                           "public class OrderService {\n  public void Dispatch() {}\n}\n", defs,
-                           64);
+   n = extract_definitions(".cs", "public class OrderService {\n  public void Dispatch() {}\n}\n",
+                           defs, 64);
    assert(n > 0 && has_def(defs, n, "OrderService", NULL));
 
-   n = extract_definitions(".css",
-                           "@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }\n",
-                           defs, 64);
+   n = extract_definitions(
+       ".css", "@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }\n", defs, 64);
    assert(n > 0 && has_def(defs, n, "fadeIn", NULL));
 
    n = extract_definitions(".dart", "class WidgetController {\n  void render() {}\n}\n", defs, 64);
@@ -555,8 +545,7 @@ static void test_s1_all_table_languages_extract_symbols(void)
    assert(n > 0 && has_def(defs, n, "Billing.Ledger", NULL) &&
           has_def(defs, n, "post_entry", "function"));
 
-   n = extract_definitions(".groovy", "class DeployPipeline {\n  def runStage() {}\n}\n", defs,
-                           64);
+   n = extract_definitions(".groovy", "class DeployPipeline {\n  def runStage() {}\n}\n", defs, 64);
    assert(n > 0 && has_def(defs, n, "DeployPipeline", NULL) &&
           has_def(defs, n, "runStage", "function"));
 
@@ -580,8 +569,7 @@ static void test_s1_all_table_languages_extract_symbols(void)
 
    n = extract_definitions(".m", "@implementation AudioBridge\n- (void)startStream {}\n@end\n",
                            defs, 64);
-   assert(n > 0 && has_def(defs, n, "AudioBridge", NULL) &&
-          has_def(defs, n, "startStream", NULL));
+   assert(n > 0 && has_def(defs, n, "AudioBridge", NULL) && has_def(defs, n, "startStream", NULL));
 }
 
 int main(void)

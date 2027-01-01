@@ -732,36 +732,64 @@ static lang_t detect_lang(const char *ext)
 {
    switch (resolve_code_lang(ext))
    {
-   case CODE_LANG_JAVASCRIPT: return LANG_JS;
+   case CODE_LANG_JAVASCRIPT:
+      return LANG_JS;
    case CODE_LANG_TYPESCRIPT:
-   case CODE_LANG_TSX:        return LANG_TS;
-   case CODE_LANG_PYTHON:     return LANG_PY;
-   case CODE_LANG_GO:         return LANG_GO;
-   case CODE_LANG_CSHARP:     return LANG_CS;
-   case CODE_LANG_BASH:       return LANG_SH;
-   case CODE_LANG_CSS:        return LANG_CSS;
-   case CODE_LANG_DART:       return LANG_DART;
+   case CODE_LANG_TSX:
+      return LANG_TS;
+   case CODE_LANG_PYTHON:
+      return LANG_PY;
+   case CODE_LANG_GO:
+      return LANG_GO;
+   case CODE_LANG_CSHARP:
+      return LANG_CS;
+   case CODE_LANG_BASH:
+      return LANG_SH;
+   case CODE_LANG_CSS:
+      return LANG_CSS;
+   case CODE_LANG_DART:
+      return LANG_DART;
    case CODE_LANG_C:
-   case CODE_LANG_CPP:        return LANG_C;
-   case CODE_LANG_LUA:        return LANG_LUA;
-   case CODE_LANG_JAVA:       return LANG_JAVA;
-   case CODE_LANG_RUST:       return LANG_RUST;
-   case CODE_LANG_RUBY:       return LANG_RUBY;
-   case CODE_LANG_KOTLIN:     return LANG_KOTLIN;
-   case CODE_LANG_SWIFT:      return LANG_SWIFT;
-   case CODE_LANG_PHP:        return LANG_PHP;
-   case CODE_LANG_SCALA:      return LANG_SCALA;
-   case CODE_LANG_GROOVY:     return LANG_GROOVY;
-   case CODE_LANG_OBJC:       return LANG_OBJC;
-   case CODE_LANG_ELIXIR:     return LANG_ELIXIR;
-   case CODE_LANG_POWERSHELL: return LANG_POWERSHELL;
-   case CODE_LANG_CMAKE:      return LANG_CMAKE;
-   case CODE_LANG_MAKE:       return LANG_MAKE;
-   case CODE_LANG_DOCKERFILE: return LANG_DOCKERFILE;
-   case CODE_LANG_YAML:       return LANG_YAML;
-   case CODE_LANG_TOML:       return LANG_TOML;
-   case CODE_LANG_JSON:       return LANG_JSON;
-   default:                   return LANG_UNKNOWN;
+   case CODE_LANG_CPP:
+      return LANG_C;
+   case CODE_LANG_LUA:
+      return LANG_LUA;
+   case CODE_LANG_JAVA:
+      return LANG_JAVA;
+   case CODE_LANG_RUST:
+      return LANG_RUST;
+   case CODE_LANG_RUBY:
+      return LANG_RUBY;
+   case CODE_LANG_KOTLIN:
+      return LANG_KOTLIN;
+   case CODE_LANG_SWIFT:
+      return LANG_SWIFT;
+   case CODE_LANG_PHP:
+      return LANG_PHP;
+   case CODE_LANG_SCALA:
+      return LANG_SCALA;
+   case CODE_LANG_GROOVY:
+      return LANG_GROOVY;
+   case CODE_LANG_OBJC:
+      return LANG_OBJC;
+   case CODE_LANG_ELIXIR:
+      return LANG_ELIXIR;
+   case CODE_LANG_POWERSHELL:
+      return LANG_POWERSHELL;
+   case CODE_LANG_CMAKE:
+      return LANG_CMAKE;
+   case CODE_LANG_MAKE:
+      return LANG_MAKE;
+   case CODE_LANG_DOCKERFILE:
+      return LANG_DOCKERFILE;
+   case CODE_LANG_YAML:
+      return LANG_YAML;
+   case CODE_LANG_TOML:
+      return LANG_TOML;
+   case CODE_LANG_JSON:
+      return LANG_JSON;
+   default:
+      return LANG_UNKNOWN;
    }
 }
 
@@ -1009,7 +1037,6 @@ int code_def_end_line(const char *content, int start_line, const char *ext)
    return start_line;
 }
 
-
 /* --- S1 fallback definition extractors (active when tree-sitter is absent) --- */
 
 static void css_def_line(const char *line, int lineno, void *ud)
@@ -1060,9 +1087,8 @@ static void scala_groovy_def_line(const char *line, int lineno, void *ud)
    const char *p = line;
    while (*p == ' ' || *p == '\t')
       p++;
-   static const char *const mods[] = {"public ", "private ", "protected ", "override ",
-                                      "final ",  "sealed ",  "case ",      "abstract ",
-                                      "static ", NULL};
+   static const char *const mods[] = {"public ", "private ", "protected ", "override ", "final ",
+                                      "sealed ", "case ",    "abstract ",  "static ",   NULL};
    for (int changed = 1; changed;)
    {
       changed = 0;
@@ -1084,12 +1110,8 @@ static void scala_groovy_def_line(const char *line, int lineno, void *ud)
       size_t len;
       const char *kind;
    } kws[] = {
-       {"def ", 4, "function"},
-       {"class ", 6, "class"},
-       {"object ", 7, "object"},
-       {"trait ", 6, "trait"},
-       {"interface ", 10, "interface"},
-       {"task ", 5, "task"},
+       {"def ", 4, "function"}, {"class ", 6, "class"},          {"object ", 7, "object"},
+       {"trait ", 6, "trait"},  {"interface ", 10, "interface"}, {"task ", 5, "task"},
    };
    for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
    {
@@ -1150,11 +1172,8 @@ static void elixir_def_line(const char *line, int lineno, void *ud)
       size_t len;
       const char *kind;
    } kws[] = {
-       {"defmodule ", 10, "module"},
-       {"defprotocol ", 12, "protocol"},
-       {"defmacro ", 9, "macro"},
-       {"defp ", 5, "function"},
-       {"def ", 4, "function"},
+       {"defmodule ", 10, "module"}, {"defprotocol ", 12, "protocol"}, {"defmacro ", 9, "macro"},
+       {"defp ", 5, "function"},     {"def ", 4, "function"},
    };
    for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
    {

@@ -7,6 +7,7 @@
  * the byte-budget paging, the path-traversal-safe basename check) lives in
  * modules/audit/audit_replay.c; these are thin request/response adapters. */
 #include "server.h"
+#include "server_internal.h"
 
 #include <aimee/audit/audit_replay.h> /* audit_replay_capture_list / _to_json / _valid_basename */
 #include "config.h"                   /* config_default_dir */

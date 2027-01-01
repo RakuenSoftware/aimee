@@ -1166,12 +1166,14 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
    if (stream->collapse.mode != AIMEE_COLLAPSE_MODE_OFF)
    {
       if (delta->type == AIMEE_DELTA_BLOCK_DELTA &&
-          (delta->kind == AIMEE_BLK_TEXT || delta->kind == AIMEE_BLK_THINKING) &&
-          delta->text_delta)
+          (delta->kind == AIMEE_BLK_TEXT || delta->kind == AIMEE_BLK_THINKING) && delta->text_delta)
       {
          stream->collapse_block_id = delta->block_id;
          stream->collapse_block_kind = delta->kind;
-         if (aimee_collapse_relay_feed(&stream->collapse, delta->kind, delta->text_delta,
+         aimee_collapse_block_kind_t ckind = (delta->kind == AIMEE_BLK_THINKING)
+                                                 ? AIMEE_COLLAPSE_BLK_THINKING
+                                                 : AIMEE_COLLAPSE_BLK_TEXT;
+         if (aimee_collapse_relay_feed(&stream->collapse, ckind, delta->text_delta,
                                        strlen(delta->text_delta), prov_collapse_emit_cb, stream))
          {
             aimee_delta_t bs = {0};
@@ -1181,7 +1183,9 @@ static int prov_accept_delta(prov_stream_ctx_t *stream, const aimee_delta_t *del
                return -1;
             aimee_delta_t ts = {0};
             ts.type = AIMEE_DELTA_TURN_STOP;
-            ts.stop_reason = stream->collapse.stop_reason;
+            ts.stop_reason = (stream->collapse.stop_reason == AIMEE_COLLAPSE_STOP_END_TURN)
+                                 ? AIMEE_STOP_END_TURN
+                                 : AIMEE_STOP_MAX_TOKENS;
             if (prov_accept_delta_raw(stream, &ts))
                return -1;
             stream->ir_ost.stopped = 1;
@@ -1608,13 +1612,13 @@ static int messages_stream_ir_relay_ex(const char *url, const char *auth, const 
    {
       messages_stream_pipeline_error(emit, ctx);
       aimee_collapse_relay_free(&pc.collapse);
-   aimee_ir_response_builder_free(&pc.assembled);
+      aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
    if (defer_400_error && !pc.frontend.started && (ir_status == 400 || ir_status == 413))
    {
       aimee_collapse_relay_free(&pc.collapse);
-   aimee_ir_response_builder_free(&pc.assembled);
+      aimee_ir_response_builder_free(&pc.assembled);
       return ir_status;
    }
    aimee_collapse_relay_finish(&pc.collapse, prov_collapse_emit_cb, &pc);
