@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,15 +365,16 @@ func TestCollapseDetectorPerDeltaLatencyBudget(t *testing.T) {
 		_ = det.Feed(delta)
 		durations[i] = time.Since(start)
 	}
-	// Verify p99 is well under 1 ms.
-	var maxD time.Duration
-	for _, d := range durations {
-		if d > maxD {
-			maxD = d
-		}
+	// Verify p99 and median stay within budget without flaking on a single
+	// OS scheduler preemption or GC pause on shared CI runners under -race.
+	slices.Sort(durations)
+	median := durations[samples/2]
+	p99 := durations[int(float64(samples)*0.99)-1]
+	if median > 2*time.Millisecond {
+		t.Fatalf("per-delta median latency too high: %v", median)
 	}
-	if maxD > 5*time.Millisecond {
-		t.Fatalf("per-delta worst-case latency too high: %v", maxD)
+	if p99 > 5*time.Millisecond {
+		t.Fatalf("per-delta p99 latency too high: %v", p99)
 	}
 }
 
