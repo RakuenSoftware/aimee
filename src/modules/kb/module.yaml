@@ -17,12 +17,18 @@
     "server-go/modules/kb/css_stage.go",
     "server-go/modules/kb/extractors.go",
     "server-go/modules/kb/extractors_stage.go",
-    "server-go/modules/kb/role.go"
+    "server-go/modules/kb/role.go",
+    "server-go/modules/kb/content_scope.go",
+    "server-go/modules/kb/code_orientation.go",
+    "server-go/modules/kb/content_push_delta.go"
   ],
   "go_tests": [
     "server-go/modules/kb/css_test.go",
     "server-go/modules/kb/extractors_test.go",
-    "server-go/modules/kb/role_test.go"
+    "server-go/modules/kb/role_test.go",
+    "server-go/modules/kb/content_scope_test.go",
+    "server-go/modules/kb/code_orientation_test.go",
+    "server-go/modules/kb/content_push_delta_test.go"
   ],
   "public_headers": [
     "src/modules/kb/include/aimee/kb/graph_kinds.h",

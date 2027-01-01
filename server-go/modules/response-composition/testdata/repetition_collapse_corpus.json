@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "description": "Checked-in legitimate-repeat and verbatim-collapse precision corpus for the streaming repetition-collapse guardrail (§4).",
+  "cases": [
+    {
+      "id": "collapse_discourse_wait",
+      "expect_collapse": true,
+      "kind": "verbatim_collapse",
+      "text": "Let us analyze the edge case carefully. Wait, let me reconsider the boundary condition for this recursive step carefully. Wait, let me reconsider the boundary condition for this recursive step carefully. Wait, let me reconsider the boundary condition for this recursive step carefully. Wait, let me reconsider the boundary condition for this recursive step carefully. Wait, let me reconsider the boundary condition for this recursive step carefully."
+    },
+    {
+      "id": "collapse_arithmetic_scratch",
+      "expect_collapse": true,
+      "kind": "verbatim_collapse",
+      "text": "Computing the partial sum now.\nStep check: 14 + 28 = 42, carrying 0 into the next column, so total remains 42.\nStep check: 14 + 28 = 42, carrying 0 into the next column, so total remains 42.\nStep check: 14 + 28 = 42, carrying 0 into the next column, so total remains 42.\nStep check: 14 + 28 = 42, carrying 0 into the next column, so total remains 42.\n"
+    },
+    {
+      "id": "collapse_conclusion_ratchet",
+      "expect_collapse": true,
+      "kind": "verbatim_collapse",
+      "text": "Therefore we conclude the proof is complete. So the final answer to the user's question is clearly option B because it satisfies every constraint. So the final answer to the user's question is clearly option B because it satisfies every constraint. So the final answer to the user's question is clearly option B because it satisfies every constraint. So the final answer to the user's question is clearly option B because it satisfies every constraint."
+    },
+    {
+      "id": "legit_markdown_table",
+      "expect_collapse": false,
+      "kind": "markdown_table",
+      "text": "| Service | Status | Region | Replication | Latency |\n| --- | --- | --- | --- | --- |\n| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n| api-gateway | healthy | us-east-1 | synchronous | 12ms |\n"
+    },
+    {
+      "id": "legit_enumerated_list",
+      "expect_collapse": false,
+      "kind": "enumerated_list",
+      "text": "Checklist for every shard deployment:\n1. Verify TLS certificate chain and revocation list status before opening traffic.\n1. Verify TLS certificate chain and revocation list status before opening traffic.\n1. Verify TLS certificate chain and revocation list status before opening traffic.\n1. Verify TLS certificate chain and revocation list status before opening traffic.\n1. Verify TLS certificate chain and revocation list status before opening traffic.\n"
+    },
+    {
+      "id": "legit_bulleted_list",
+      "expect_collapse": false,
+      "kind": "bulleted_list",
+      "text": "Repeated policy assertions:\n- Ensure every outbound HTTP request crosses server-go/modules/egress with DNS pinning enabled.\n- Ensure every outbound HTTP request crosses server-go/modules/egress with DNS pinning enabled.\n- Ensure every outbound HTTP request crosses server-go/modules/egress with DNS pinning enabled.\n- Ensure every outbound HTTP request crosses server-go/modules/egress with DNS pinning enabled.\n- Ensure every outbound HTTP request crosses server-go/modules/egress with DNS pinning enabled.\n"
+    },
+    {
+      "id": "legit_fenced_code_block",
+      "expect_collapse": false,
+      "kind": "fenced_code",
+      "text": "Here is the test fixture:\n```text\nWait, let me reconsider the boundary condition for this recursive step carefully.\nWait, let me reconsider the boundary condition for this recursive step carefully.\nWait, let me reconsider the boundary condition for this recursive step carefully.\nWait, let me reconsider the boundary condition for this recursive step carefully.\nWait, let me reconsider the boundary condition for this recursive step carefully.\n```\nDone."
+    },
+    {
+      "id": "legit_json_array",
+      "expect_collapse": false,
+      "kind": "json_array",
+      "text": "[\n  {\"status\": \"ok\", \"retryable\": false, \"component\": \"postgres-pool\", \"region\": \"eu-central-1\"},\n  {\"status\": \"ok\", \"retryable\": false, \"component\": \"postgres-pool\", \"region\": \"eu-central-1\"},\n  {\"status\": \"ok\", \"retryable\": false, \"component\": \"postgres-pool\", \"region\": \"eu-central-1\"},\n  {\"status\": \"ok\", \"retryable\": false, \"component\": \"postgres-pool\", \"region\": \"eu-central-1\"},\n  {\"status\": \"ok\", \"retryable\": false, \"component\": \"postgres-pool\", \"region\": \"eu-central-1\"}\n]"
+    },
+    {
+      "id": "legit_code_boilerplate",
+      "expect_collapse": false,
+      "kind": "code_boilerplate",
+      "text": "assert(validate_header_field(ctx, HEADER_AUTHORIZATION, STRICT_MODE) == 0);\nassert(validate_header_field(ctx, HEADER_AUTHORIZATION, STRICT_MODE) == 0);\nassert(validate_header_field(ctx, HEADER_AUTHORIZATION, STRICT_MODE) == 0);\nassert(validate_header_field(ctx, HEADER_AUTHORIZATION, STRICT_MODE) == 0);\nassert(validate_header_field(ctx, HEADER_AUTHORIZATION, STRICT_MODE) == 0);\n"
+    },
+    {
+      "id": "legit_ascii_banner",
+      "expect_collapse": false,
+      "kind": "ascii_art",
+      "text": "+------------------------------------------------------------------------------+\n| ============================================================================ |\n| ============================================================================ |\n| ============================================================================ |\n| ============================================================================ |\n| ============================================================================ |\n+------------------------------------------------------------------------------+"
+    },
+    {
+      "id": "legit_varied_prose",
+      "expect_collapse": false,
+      "kind": "prose",
+      "text": "First, we inspect the repository layout and verify all module boundaries. Second, we check every schema migration and ensure rollback compatibility. Third, we run the deterministic unit tests under race detection. Fourth, we review the generated API documentation for drift. Fifth, we archive the completed proposal with concrete verification output."
+    }
+  ]
+}
