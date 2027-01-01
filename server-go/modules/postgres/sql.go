@@ -21,7 +21,6 @@ package postgres
 // through EXEC -- a client holding EXEC would otherwise be able to reshape any
 // table in the database, and every reshape would go unrecorded.
 
-
 import (
 	"context"
 	"crypto/rand"
@@ -419,7 +418,7 @@ func (h *sqlHandler) statement(ctx context.Context, pool *pgxpool.Pool, op uint3
 		w := &writer{}
 		w.header(statusOK, "", "")
 		w.u64(uint64(tag.RowsAffected()))
-		return w.buf, ring.ModuleStatusOK
+		return w.Buf, ring.ModuleStatusOK
 	}
 
 	rows, err := q.Query(ctx, sql, args...)
@@ -487,7 +486,7 @@ func (h *sqlHandler) begin(ctx context.Context, pool *pgxpool.Pool, r *reader) (
 	w := &writer{}
 	w.header(statusOK, "", "")
 	w.u64(handle)
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }
 
 // finish commits or rolls back, and releases the connection either way.
@@ -521,5 +520,5 @@ func (h *sqlHandler) finish(ctx context.Context, op uint32, r *reader) ([]byte, 
 	}
 	w := &writer{}
 	w.header(statusOK, "", "")
-	return w.buf, ring.ModuleStatusOK
+	return w.Buf, ring.ModuleStatusOK
 }

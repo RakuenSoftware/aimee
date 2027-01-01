@@ -14,6 +14,7 @@
 #include "lib/hex_codec.h"
 #include "mono_time.h"
 #include "cJSON.h"
+#include <aimee/core/codec/base64.h>
 #include <aimee/core/connection/auth.h>
 
 #include <openssl/bio.h>
@@ -430,24 +431,9 @@ static void hex32_runtime(const uint8_t in[32], char out[65])
 
 static void nonce64_runtime(const unsigned char in[32], char out[44])
 {
-   static const char abc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-   uint32_t acc = 0;
-   unsigned bits = 0;
-   size_t n = 0;
-   for (size_t i = 0; i < 32; ++i)
-   {
-      acc = (acc << 8) | in[i];
-      bits += 8;
-      while (bits >= 6)
-      {
-         bits -= 6;
-         out[n++] = abc[(acc >> bits) & 63];
-         acc &= bits ? (1U << bits) - 1U : 0U;
-      }
-   }
-   if (bits)
-      out[n++] = abc[(acc << (6 - bits)) & 63];
-   out[n] = 0;
+   size_t written = 0;
+   if (!aimee_codec_base64_encode(in, 32, out, 44, AIMEE_BASE64_URL, &written))
+      out[0] = 0;
 }
 
 static int read_snapshot_matches(const kb_store_server_snapshot_t *s,

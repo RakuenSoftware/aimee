@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "json_wire.h"
 #include "kb_client_management.h"
+#include <aimee/core/codec/base64.h>
 #include <aimee/core/connection/auth.h>
 
 #include <openssl/crypto.h>
@@ -187,24 +188,9 @@ static int active_matches(const kb_management_cert_active_t *a,
 
 static void nonce_encode(const unsigned char in[32], char out[44])
 {
-   static const char abc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-   uint32_t acc = 0;
-   unsigned bits = 0;
-   size_t n = 0;
-   for (size_t i = 0; i < 32; i++)
-   {
-      acc = (acc << 8) | in[i];
-      bits += 8;
-      while (bits >= 6)
-      {
-         bits -= 6;
-         out[n++] = abc[(acc >> bits) & 63];
-         acc &= bits ? (1U << bits) - 1U : 0U;
-      }
-   }
-   if (bits)
-      out[n++] = abc[(acc << (6 - bits)) & 63];
-   out[n] = 0;
+   size_t written = 0;
+   if (!aimee_codec_base64_encode(in, 32, out, 44, AIMEE_BASE64_URL, &written))
+      out[0] = 0;
 }
 
 static int status_matches(const char *json, const unsigned char nonce[32],

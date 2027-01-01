@@ -41,6 +41,7 @@
     "src/modules/kb/c/bandit.c",
     "src/modules/kb/c/calibration.c",
     "src/modules/kb/c/canonical_index.c",
+    "src/modules/kb/c/canonical_index_walk.c",
     "src/modules/kb/c/canonical_index_query.c",
     "src/modules/kb/c/code_audit.c",
     "src/modules/kb/c/code_index.c",

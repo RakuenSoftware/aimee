@@ -25,7 +25,7 @@ func sessionFrame(op uint32, id uint64, sql string, args ...any) []byte {
 			}
 		}
 	}
-	return w.buf
+	return w.Buf
 }
 func sessionReply(t *testing.T, h *sessionHandler, op uint32, id uint64, sql string, args ...any) *reader {
 	t.Helper()

@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/wire"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -19,9 +20,9 @@ var errTooManyArgs = errors.New("too many arguments")
 
 // refuse builds a reply the client reads as a refusal it can act on.
 func refuse(status uint32, sqlstate, message string) []byte {
-	w := &writer{}
+	w := &writer{Writer: wire.NewWriter(16 + len(sqlstate) + len(message))}
 	w.header(status, sqlstate, message)
-	return w.buf
+	return w.Buf
 }
 
 // failure turns a driver error into a reply, keeping the SQLSTATE.
@@ -48,10 +49,10 @@ func encodeRows(rows pgx.Rows) ([]byte, error) {
 	fields := rows.FieldDescriptions()
 	width := len(fields)
 
-	w := &writer{buf: make([]byte, 0, 1024)}
+	w := &writer{Writer: wire.NewWriter(1024)}
 	w.header(statusOK, "", "")
 	w.u32(uint32(width))
-	countOffset := len(w.buf)
+	countOffset := len(w.Buf)
 	w.u32(0)
 
 	count := 0
@@ -73,37 +74,24 @@ func encodeRows(rows pgx.Rows) ([]byte, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	binary.LittleEndian.PutUint32(w.buf[countOffset:countOffset+4], uint32(count))
-	return w.buf, nil
+	w.PatchU32(countOffset, uint32(count))
+	return w.Buf, nil
 }
 
 // --- framing -----------------------------------------------------------------
 
-type writer struct{ buf []byte }
+type writer struct{ wire.Writer }
 
-func (w *writer) u32(v uint32) {
-	var b [4]byte
-	binary.LittleEndian.PutUint32(b[:], v)
-	w.buf = append(w.buf, b[:]...)
-}
-
-func (w *writer) u64(v uint64) {
-	var b [8]byte
-	binary.LittleEndian.PutUint64(b[:], v)
-	w.buf = append(w.buf, b[:]...)
-}
-
-func (w *writer) str(s string) {
-	w.u32(uint32(len(s)))
-	w.buf = append(w.buf, s...)
-}
+func (w *writer) u32(v uint32) { w.U32(v) }
+func (w *writer) u64(v uint64) { w.U64(v) }
+func (w *writer) str(s string) { w.Str(s) }
 
 // header is the three fields every reply starts with, in every case including
 // success. The client reads them unconditionally.
 func (w *writer) header(status uint32, sqlstate, message string) {
-	w.u32(status)
-	w.str(sqlstate)
-	w.str(message)
+	w.U32(status)
+	w.Str(sqlstate)
+	w.Str(message)
 }
 
 // value writes one result cell.
@@ -115,76 +103,76 @@ func (w *writer) header(status uint32, sqlstate, message string) {
 func (w *writer) value(v any) error {
 	switch t := v.(type) {
 	case nil:
-		w.buf = append(w.buf, valNull)
+		w.U8(valNull)
 	case string:
 		if len(t) > maxCellBytes {
 			return fmt.Errorf("%w: a cell of %d bytes", errResultTooLarge, len(t))
 		}
-		w.buf = append(w.buf, valText)
-		w.str(t)
+		w.U8(valText)
+		w.Str(t)
 	case bool:
-		w.buf = append(w.buf, valBool)
+		w.U8(valBool)
 		if t {
-			w.buf = append(w.buf, 1)
+			w.U8(1)
 		} else {
-			w.buf = append(w.buf, 0)
+			w.U8(0)
 		}
 	case int16:
-		w.buf = append(w.buf, valInt)
-		w.u64(uint64(int64(t)))
+		w.U8(valInt)
+		w.U64(uint64(int64(t)))
 	case int32:
-		w.buf = append(w.buf, valInt)
-		w.u64(uint64(int64(t)))
+		w.U8(valInt)
+		w.U64(uint64(int64(t)))
 	case int64:
-		w.buf = append(w.buf, valInt)
-		w.u64(uint64(t))
+		w.U8(valInt)
+		w.U64(uint64(t))
 	case float32:
-		w.buf = append(w.buf, valFloat)
-		w.u64(math.Float64bits(float64(t)))
+		w.U8(valFloat)
+		w.U64(math.Float64bits(float64(t)))
 	case float64:
-		w.buf = append(w.buf, valFloat)
-		w.u64(math.Float64bits(t))
+		w.U8(valFloat)
+		w.U64(math.Float64bits(t))
 	case []byte:
 		if t == nil {
-			w.buf = append(w.buf, valNull)
+			w.U8(valNull)
 			return nil
 		}
 		if len(t) > maxCellBytes {
 			return fmt.Errorf("%w: a cell of %d bytes", errResultTooLarge, len(t))
 		}
-		w.buf = append(w.buf, valBytes)
-		w.u32(uint32(len(t)))
-		w.buf = append(w.buf, t...)
+		w.U8(valBytes)
+		w.U32(uint32(len(t)))
+		w.Bytes(t)
 	case pgtype.Numeric:
 		// NUMERIC arrives for money columns and for SUM() over them. The wire
 		// has no decimal type, and every consumer of these columns reads them
 		// into a double, so the conversion to float64 happens somewhere
 		// regardless -- here, where it can be seen, rather than silently.
 		if !t.Valid {
-			w.buf = append(w.buf, valNull)
+			w.U8(valNull)
 			return nil
 		}
 		f, err := t.Float64Value()
 		if err != nil {
 			return fmt.Errorf("the store cannot represent a NUMERIC as a float: %w", err)
 		}
-		w.buf = append(w.buf, valFloat)
-		w.u64(math.Float64bits(f.Float64))
+		w.U8(valFloat)
+		w.U64(math.Float64bits(f.Float64))
 	case time.Time:
 		// AS TEXT, in RFC3339 with nanoseconds, because the wire has no time
 		// type and inventing one would need agreement from the other side. The
 		// families read timestamps as strings today, so this is what they
 		// expect; a time type would be a wire change, not a local decision.
-		w.buf = append(w.buf, valText)
-		w.str(t.Format(time.RFC3339Nano))
+		w.U8(valText)
+		w.Str(t.Format(time.RFC3339Nano))
 	case []string:
 		if len(t) > maxArgs {
 			return fmt.Errorf("%w: an array of %d", errResultTooLarge, len(t))
 		}
-		w.buf = append(w.buf, valTextArray)
-		w.u32(uint32(len(t)))
+		w.U8(valTextArray)
+		w.U32(uint32(len(t)))
 		for _, s := range t {
-			w.str(s)
+			w.Str(s)
 		}
 	default:
 		// Deliberately an error rather than a fmt.Sprint fallback. A stringified

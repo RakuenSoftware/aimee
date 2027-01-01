@@ -6,6 +6,7 @@
 #include "kb_mgmt_endpoint.h"
 #include "kb_reqctx.h"
 #include "cJSON.h"
+#include <aimee/core/codec/base64.h>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <errno.h>
@@ -35,8 +36,6 @@ static int read_unregistering;
 
 static int read_correlation(char out[44])
 {
-   static const char alphabet[] =
-       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
    unsigned char random[32];
    memset(random, 0, sizeof(random));
    if (RAND_bytes(random, sizeof(random)) != 1)
@@ -45,23 +44,14 @@ static int read_correlation(char out[44])
       out[0] = 0;
       return -1;
    }
-   uint32_t accumulator = 0;
-   unsigned bits = 0;
-   size_t n = 0;
-   for (size_t i = 0; i < sizeof(random); ++i)
-   {
-      accumulator = (accumulator << 8) | random[i];
-      bits += 8;
-      while (bits >= 6)
-      {
-         bits -= 6;
-         out[n++] = alphabet[(accumulator >> bits) & 63];
-         accumulator &= bits ? (1U << bits) - 1U : 0U;
-      }
-   }
-   out[n++] = alphabet[(accumulator << 4) & 63];
-   out[n] = 0;
+   size_t written = 0;
+   int ok = aimee_codec_base64_encode(random, sizeof(random), out, 44, AIMEE_BASE64_URL, &written);
    OPENSSL_cleanse(random, sizeof(random));
+   if (!ok)
+   {
+      out[0] = 0;
+      return -1;
+   }
    return 0;
 }
 

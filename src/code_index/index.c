@@ -989,11 +989,15 @@ int index_blast_radius(const char *project, const char *file_path, blast_radius_
                      sizeof(out->dependent_meta[found].confidence), "low");
          }
          char *provenance = out->dependent_meta[found].provenance;
-         if (provenance[0] && !strstr(provenance, "projection"))
-            strncat(provenance, ",projection",
-                    sizeof(out->dependent_meta[found].provenance) - strlen(provenance) - 1);
-         else if (!provenance[0])
-            snprintf(provenance, sizeof(out->dependent_meta[found].provenance), "projection");
+         size_t prov_cap = sizeof(out->dependent_meta[found].provenance);
+         if (!provenance[0])
+            snprintf(provenance, prov_cap, "projection");
+         else if (!strstr(provenance, "projection"))
+         {
+            size_t cur = strlen(provenance);
+            if (cur < prov_cap)
+               snprintf(provenance + cur, prov_cap - cur, ",projection");
+         }
       }
    }
 

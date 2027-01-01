@@ -323,6 +323,13 @@ static int server_skill_eval_via_skills_module(const char *req_json, char **resp
                                resp_json_out);
 }
 
+/* Delegate skill body poison check to Go skills stage 5 (kind 7685). */
+static int server_skill_poison_via_skills_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_SKILLS_EVENT_POISON, AIMEE_SKILLS_STAGE_POISON, req_json,
+                               16384u, resp_json_out);
+}
+
 /* Delegate learning eval synthesis to Go learning stage 4 (kind 6148). */
 static int server_eval_synthesis_via_learning_module(const char *req_json, char **resp_json_out)
 {
@@ -713,6 +720,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    workspace_manifest_register_parse_provider(server_manifest_parse_via_workspace_module);
    skill_lint_register_provider(server_skill_lint_via_skills_module);
    skill_eval_register_provider(server_skill_eval_via_skills_module);
+   skill_poison_register_provider(server_skill_poison_via_skills_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
    roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);

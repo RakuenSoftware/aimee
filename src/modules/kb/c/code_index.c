@@ -485,11 +485,15 @@ int kb_store_code_index_blast_radius(const char *project, const char *file_path,
          if (found >= 0)
          {
             char *provenance = out->dependent_meta[found].provenance;
-            if (provenance[0] && !strstr(provenance, "call"))
-               strncat(provenance, ",call",
-                       sizeof(out->dependent_meta[found].provenance) - strlen(provenance) - 1);
-            else if (!provenance[0])
-               snprintf(provenance, sizeof(out->dependent_meta[found].provenance), "call");
+            size_t prov_cap = sizeof(out->dependent_meta[found].provenance);
+            if (!provenance[0])
+               snprintf(provenance, prov_cap, "call");
+            else if (!strstr(provenance, "call"))
+            {
+               size_t cur = strlen(provenance);
+               if (cur < prov_cap)
+                  snprintf(provenance + cur, prov_cap - cur, ",call");
+            }
             snprintf(out->dependent_meta[found].confidence,
                      sizeof(out->dependent_meta[found].confidence), "high");
          }

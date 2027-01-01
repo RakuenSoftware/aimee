@@ -150,6 +150,10 @@ func (w *Writer) U32(v uint32) {
 	w.Buf = binary.LittleEndian.AppendUint32(w.Buf, v)
 }
 
+func (w *Writer) PatchU32(offset int, v uint32) {
+	binary.LittleEndian.PutUint32(w.Buf[offset:offset+4], v)
+}
+
 func (w *Writer) I32(v int32) { w.U32(uint32(v)) }
 
 func (w *Writer) U64(v uint64) {
