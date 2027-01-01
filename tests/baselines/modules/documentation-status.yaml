@@ -34,7 +34,8 @@
     "observability",
     "kb",
     "providers",
-    "server"
+    "server",
+    "reverse-engineering"
   ],
   "debt": []
 }

@@ -34,7 +34,7 @@ PROCESS_REQUIRED = {
 GO_PROCESSES = {
     "config", "translation", "memory", "learning", "routing", "delegates", "tools", "workspace", "git",
     "skills", "response-composition", "governance", "workflows", "roundtable", "kb-synthesis",
-    "runtime-web", "control-web", "benchmarks", "sandbox", "economizer", "postgres",
+    "runtime-web", "control-web", "benchmarks", "sandbox", "economizer", "postgres", "reverse-engineering",
     # The core server module. Its code is server-go/modules/aimee, and it is
     # Go-only: the store families were rewritten rather than migrated, and peer
     # messaging was created after the Go-first ruling in docs/dev/GO_REWRITE.md
@@ -256,7 +256,8 @@ def validate() -> dict[str, dict[str, object]]:
                     raise ContractError(f"{component_id}: invalid or duplicate stage name {name!r}")
                 if type(kind) is not int or kind != expected_kind or kind in durability_kinds:
                     raise ContractError(f"{component_id}/{name}: event_kind must equal {expected_kind}")
-                stage_names.add(name)
+                if not discovery:
+                    stage_names.add(name)
                 kinds.add(kind)
                 durability_kinds.add(kind)
             declarations = raw.get("durability_declarations", [])

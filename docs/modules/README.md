@@ -71,7 +71,7 @@ AIMEE_MODULE_KB_SYNTHESIS=1   # kb-placed module
 
 Optional modules by placement:
 
-- **server**: `governance`, `roundtable`, `benchmarks`, `runtime-web`, `economizer`
+- **server**: `governance`, `roundtable`, `benchmarks`, `runtime-web`, `economizer`, `reverse-engineering`
 - **kb**: `kb-synthesis`, `control-web`, `benchmarks`
 
 Required modules are not part of this control surface. In particular, `sandbox`
