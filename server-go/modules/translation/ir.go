@@ -137,50 +137,67 @@ type IRDelta struct {
 	ErrorMessage  string     `json:"error_message,omitempty"`
 }
 
+// jsonFirstTokenByte returns the first non-whitespace byte of raw, or 0 if empty.
+func jsonFirstTokenByte(raw json.RawMessage) byte {
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case ' ', '\t', '\r', '\n':
+			continue
+		default:
+			return raw[i]
+		}
+	}
+	return 0
+}
+
 func rawResultToText(raw json.RawMessage) string {
-	if len(raw) == 0 {
+	switch jsonFirstTokenByte(raw) {
+	case 0:
 		return ""
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &blocks); err == nil && len(blocks) > 0 {
-		total := 0
-		for _, b := range blocks {
-			total += len(b.Text) + 1
+	case '"':
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			return s
 		}
-		var sb strings.Builder
-		sb.Grow(total)
-		for i, b := range blocks {
-			if i > 0 && b.Text != "" {
-				sb.WriteByte('\n')
+	case '[':
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(raw, &blocks); err == nil && len(blocks) > 0 {
+			total := 0
+			for _, b := range blocks {
+				total += len(b.Text) + 1
 			}
-			sb.WriteString(b.Text)
-		}
-		if sb.Len() > 0 {
-			return sb.String()
+			var sb strings.Builder
+			sb.Grow(total)
+			for i, b := range blocks {
+				if i > 0 && b.Text != "" {
+					sb.WriteByte('\n')
+				}
+				sb.WriteString(b.Text)
+			}
+			if sb.Len() > 0 {
+				return sb.String()
+			}
 		}
 	}
 	return string(raw)
 }
 
 func ensureJSONObject(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return json.RawMessage(`{}`)
-	}
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err == nil && obj != nil {
-		return raw
-	}
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		if err2 := json.Unmarshal([]byte(str), &obj); err2 == nil && obj != nil {
-			return json.RawMessage(str)
+	switch jsonFirstTokenByte(raw) {
+	case '{':
+		if json.Valid(raw) {
+			return raw
+		}
+	case '"':
+		var str string
+		if err := json.Unmarshal(raw, &str); err == nil {
+			b := json.RawMessage(str)
+			if jsonFirstTokenByte(b) == '{' && json.Valid(b) {
+				return b
+			}
 		}
 	}
 	return json.RawMessage(`{}`)

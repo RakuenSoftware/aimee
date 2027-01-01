@@ -41,12 +41,7 @@ static int provision_role_assert(void *connection, char *errbuf, size_t errlen)
 
 static int hex64(const char *s)
 {
-   if (!s || strlen(s) != 64)
-      return 0;
-   for (size_t i = 0; i < 64; ++i)
-      if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(s, 64);
 }
 
 static int copy_text(char *out, size_t cap, const char *s)

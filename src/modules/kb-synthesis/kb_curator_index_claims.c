@@ -1,6 +1,7 @@
 #include "module_commands.h"
 #include "json_fluent.h"
 #include "embed_result.h"
+#include "../../lib/hash_fnv1a.h"
 /* kb_curator_index_claims.c: deep-curator claim vector indexer.
  *
  * Claims one proposed `claim` artifact, embeds subject+attribute into the
@@ -35,16 +36,7 @@
 
 static int64_t claim_point_id(const char *artifact_id)
 {
-   uint64_t h = 1469598103934665603ULL;
-   if (artifact_id)
-   {
-      for (const unsigned char *p = (const unsigned char *)artifact_id; *p; p++)
-      {
-         h ^= (uint64_t)*p;
-         h *= 1099511628211ULL;
-      }
-   }
-   return (int64_t)(h & 0x7FFFFFFFFFFFFFFFULL);
+   return (int64_t)(aimee_fnv1a_64_legacy_str(artifact_id) & 0x7FFFFFFFFFFFFFFFULL);
 }
 
 int kb_curator_index_claims_one(const kb_curator_extract_opts_t *opts)

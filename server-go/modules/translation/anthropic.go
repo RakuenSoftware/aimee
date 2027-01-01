@@ -6,43 +6,41 @@ import (
 	"strings"
 )
 
-func parseAnthropicCacheControl(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var cc struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(raw, &cc); err == nil {
-		return cc.Type
-	}
-	return ""
+type anthropicWireCacheControl struct {
+	Type string `json:"type"`
 }
 
-func parseAnthropicBlock(raw json.RawMessage) IRBlock {
-	var b struct {
-		Type         string          `json:"type"`
-		Text         string          `json:"text"`
-		Thinking     string          `json:"thinking"`
-		Signature    string          `json:"signature"`
-		ID           string          `json:"id"`
-		Name         string          `json:"name"`
-		Input        json.RawMessage `json:"input"`
-		ToolUseID    string          `json:"tool_use_id"`
-		Content      json.RawMessage `json:"content"`
-		IsError      bool            `json:"is_error"`
-		CacheControl json.RawMessage `json:"cache_control"`
-		Source       *struct {
-			Type      string `json:"type"`
-			MediaType string `json:"media_type"`
-			Data      string `json:"data"`
-			URL       string `json:"url"`
-		} `json:"source"`
+func (cc *anthropicWireCacheControl) kind() string {
+	if cc == nil {
+		return ""
 	}
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return IRBlock{Type: BlockUnknown}
-	}
-	cc := parseAnthropicCacheControl(b.CacheControl)
+	return cc.Type
+}
+
+type anthropicWireSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+	URL       string `json:"url"`
+}
+
+type anthropicWireBlock struct {
+	Type         string                     `json:"type"`
+	Text         string                     `json:"text"`
+	Thinking     string                     `json:"thinking"`
+	Signature    string                     `json:"signature"`
+	ID           string                     `json:"id"`
+	Name         string                     `json:"name"`
+	Input        json.RawMessage            `json:"input"`
+	ToolUseID    string                     `json:"tool_use_id"`
+	Content      json.RawMessage            `json:"content"`
+	IsError      bool                       `json:"is_error"`
+	CacheControl *anthropicWireCacheControl `json:"cache_control"`
+	Source       *anthropicWireSource       `json:"source"`
+}
+
+func (b *anthropicWireBlock) toIR() IRBlock {
+	cc := b.CacheControl.kind()
 	switch b.Type {
 	case "text":
 		return IRBlock{Type: BlockText, Text: b.Text, CacheControl: cc}
@@ -91,23 +89,43 @@ func parseAnthropicBlock(raw json.RawMessage) IRBlock {
 	}
 }
 
+func parseAnthropicBlocks(raw json.RawMessage) []IRBlock {
+	var wire []anthropicWireBlock
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return nil
+	}
+	blocks := make([]IRBlock, len(wire))
+	for i := range wire {
+		blocks[i] = wire[i].toIR()
+	}
+	return blocks
+}
+
 // ParseAnthropicRequest decodes an Anthropic Messages API request into canonical IR.
 func ParseAnthropicRequest(raw json.RawMessage) (IRRequest, error) {
 	var in struct {
-		Model         string            `json:"model"`
-		System        json.RawMessage   `json:"system"`
-		Messages      []json.RawMessage `json:"messages"`
-		Tools         []json.RawMessage `json:"tools"`
-		ToolChoice    json.RawMessage   `json:"tool_choice"`
-		MaxTokens     *int              `json:"max_tokens"`
-		Temperature   *float64          `json:"temperature"`
-		TopP          *float64          `json:"top_p"`
-		TopK          *int              `json:"top_k"`
-		Stream        bool              `json:"stream"`
-		StopSequences []string          `json:"stop_sequences"`
-		Metadata      json.RawMessage   `json:"metadata"`
-		ServiceTier   string            `json:"service_tier"`
-		Thinking      json.RawMessage   `json:"thinking"`
+		Model    string          `json:"model"`
+		System   json.RawMessage `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Tools []struct {
+			Name         string                     `json:"name"`
+			Description  string                     `json:"description"`
+			InputSchema  json.RawMessage            `json:"input_schema"`
+			CacheControl *anthropicWireCacheControl `json:"cache_control"`
+		} `json:"tools"`
+		ToolChoice    json.RawMessage `json:"tool_choice"`
+		MaxTokens     *int            `json:"max_tokens"`
+		Temperature   *float64        `json:"temperature"`
+		TopP          *float64        `json:"top_p"`
+		TopK          *int            `json:"top_k"`
+		Stream        bool            `json:"stream"`
+		StopSequences []string        `json:"stop_sequences"`
+		Metadata      json.RawMessage `json:"metadata"`
+		ServiceTier   string          `json:"service_tier"`
+		Thinking      json.RawMessage `json:"thinking"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return IRRequest{}, fmt.Errorf("parse anthropic request: %w", err)
@@ -126,58 +144,46 @@ func ParseAnthropicRequest(raw json.RawMessage) (IRRequest, error) {
 		Thinking:      in.Thinking,
 		Frontend:      WireAnthropic,
 	}
-	if len(in.System) > 0 {
+	switch jsonFirstTokenByte(in.System) {
+	case '"':
 		var sysStr string
-		if err := json.Unmarshal(in.System, &sysStr); err == nil {
-			if sysStr != "" {
-				out.System = []IRBlock{{Type: BlockText, Text: sysStr}}
-			}
-		} else {
-			var sysArr []json.RawMessage
-			if err := json.Unmarshal(in.System, &sysArr); err == nil {
-				for _, sb := range sysArr {
-					out.System = append(out.System, parseAnthropicBlock(sb))
-				}
-			}
+		if err := json.Unmarshal(in.System, &sysStr); err == nil && sysStr != "" {
+			out.System = []IRBlock{{Type: BlockText, Text: sysStr}}
 		}
+	case '[':
+		out.System = parseAnthropicBlocks(in.System)
 	}
-	for _, mraw := range in.Messages {
-		var m struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		}
-		if err := json.Unmarshal(mraw, &m); err != nil || m.Role == "" {
+	if len(in.Messages) > 0 {
+		out.Messages = make([]IRMessage, 0, len(in.Messages))
+	}
+	for _, m := range in.Messages {
+		if m.Role == "" {
 			continue
 		}
 		msg := IRMessage{Role: m.Role}
-		var text string
-		if err := json.Unmarshal(m.Content, &text); err == nil {
-			msg.Blocks = []IRBlock{{Type: BlockText, Text: text}}
-		} else {
-			var arr []json.RawMessage
-			if err := json.Unmarshal(m.Content, &arr); err == nil {
-				for _, braw := range arr {
-					msg.Blocks = append(msg.Blocks, parseAnthropicBlock(braw))
-				}
+		switch jsonFirstTokenByte(m.Content) {
+		case '"':
+			var text string
+			if err := json.Unmarshal(m.Content, &text); err == nil {
+				msg.Blocks = []IRBlock{{Type: BlockText, Text: text}}
 			}
+		case '[':
+			msg.Blocks = parseAnthropicBlocks(m.Content)
 		}
 		out.Messages = append(out.Messages, msg)
 	}
-	for _, traw := range in.Tools {
-		var t struct {
-			Name         string          `json:"name"`
-			Description  string          `json:"description"`
-			InputSchema  json.RawMessage `json:"input_schema"`
-			CacheControl json.RawMessage `json:"cache_control"`
-		}
-		if err := json.Unmarshal(traw, &t); err != nil || t.Name == "" {
+	if len(in.Tools) > 0 {
+		out.Tools = make([]IRTool, 0, len(in.Tools))
+	}
+	for _, t := range in.Tools {
+		if t.Name == "" {
 			continue
 		}
 		out.Tools = append(out.Tools, IRTool{
 			Name:         t.Name,
 			Description:  t.Description,
 			Schema:       t.InputSchema,
-			CacheControl: parseAnthropicCacheControl(t.CacheControl),
+			CacheControl: t.CacheControl.kind(),
 		})
 	}
 	return out, nil
@@ -345,11 +351,11 @@ func toAnthropicStopReason(sr StopReason, raw string) string {
 // ParseAnthropicResponse decodes an Anthropic Messages API response into canonical IR.
 func ParseAnthropicResponse(raw json.RawMessage) (IRResponse, error) {
 	var in struct {
-		ID         string            `json:"id"`
-		Model      string            `json:"model"`
-		Role       string            `json:"role"`
-		Content    []json.RawMessage `json:"content"`
-		StopReason string            `json:"stop_reason"`
+		ID         string               `json:"id"`
+		Model      string               `json:"model"`
+		Role       string               `json:"role"`
+		Content    []anthropicWireBlock `json:"content"`
+		StopReason string               `json:"stop_reason"`
 		Usage      struct {
 			InputTokens              int64 `json:"input_tokens"`
 			OutputTokens             int64 `json:"output_tokens"`
@@ -377,8 +383,11 @@ func ParseAnthropicResponse(raw json.RawMessage) (IRResponse, error) {
 			CacheWrite:   in.Usage.CacheCreationInputTokens,
 		},
 	}
-	for _, c := range in.Content {
-		resp.Content = append(resp.Content, parseAnthropicBlock(c))
+	if len(in.Content) > 0 {
+		resp.Content = make([]IRBlock, len(in.Content))
+		for i := range in.Content {
+			resp.Content[i] = in.Content[i].toIR()
+		}
 	}
 	return resp, nil
 }

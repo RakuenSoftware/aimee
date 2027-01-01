@@ -1,34 +1,18 @@
 /* sketch.c: approximate sketch primitives for ingest pre-filtering. */
 #include "sketch.h"
+#include "hash_fnv1a.h"
 #include <float.h>
 #include <math.h>
 #include <string.h>
 
-#define FNV_OFFSET 14695981039346656037ULL
-#define FNV_PRIME  1099511628211ULL
-
 uint64_t sketch_fnv1a(const void *data, size_t len)
 {
-   const uint8_t *p = (const uint8_t *)data;
-   uint64_t h = FNV_OFFSET;
-   for (size_t i = 0; i < len; i++)
-   {
-      h ^= (uint64_t)p[i];
-      h *= FNV_PRIME;
-   }
-   return h;
+   return aimee_fnv1a_64(data, len);
 }
 
 uint64_t sketch_fnv1a_seeded(const void *data, size_t len, uint64_t seed)
 {
-   uint64_t h = sketch_fnv1a(&seed, sizeof(seed));
-   const uint8_t *p = (const uint8_t *)data;
-   for (size_t i = 0; i < len; i++)
-   {
-      h ^= (uint64_t)p[i];
-      h *= FNV_PRIME;
-   }
-   return h;
+   return aimee_fnv1a_64_update(sketch_fnv1a(&seed, sizeof(seed)), data, len);
 }
 
 void sketch_bloom_init(sketch_bloom_t *b)

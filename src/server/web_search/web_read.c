@@ -25,8 +25,7 @@
 #include "web_egress.h"
 #include "web_extract.h"
 #include "web_page_cache.h"
-#include <arpa/inet.h>
-
+#include "lib/hash_fnv1a.h"
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <netdb.h>
@@ -251,13 +250,7 @@ static char *spill_full_page(const char *url, const char *text)
       return NULL;
    mkdir(dir, 0700);
    /* 16 hex from FNV-1a of url+len (deterministic, avoids time/random) */
-   uint64_t h = 1469598103934665603ULL;
-   for (const char *p = url; *p; p++)
-   {
-      h ^= (uint8_t)*p;
-      h *= 1099511628211ULL;
-   }
-   h ^= strlen(text);
+   uint64_t h = aimee_fnv1a_64_legacy_str(url) ^ strlen(text);
    char ref[40];
    snprintf(ref, sizeof(ref), "tc-%016llx", (unsigned long long)h);
    char path[700];

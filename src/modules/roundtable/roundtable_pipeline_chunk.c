@@ -17,15 +17,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "../../lib/hash_fnv1a.h"
 
 void rtp_chunk_hash(const char *data, int n, char *out, int out_cap)
 {
-   unsigned long long h = 1469598103934665603ULL;
-   for (int i = 0; i < n; i++)
-   {
-      h ^= (unsigned long long)(unsigned char)data[i];
-      h *= 1099511628211ULL;
-   }
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy(data, n > 0 ? (size_t)n : 0u);
    snprintf(out, (size_t)out_cap, "%016llx", h);
 }
 

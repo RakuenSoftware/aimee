@@ -249,15 +249,8 @@ static int valid_ca_pem(const char *pem)
 
 static int hex_key(const char *hex, unsigned char out[32])
 {
-   if (!lower_hex(hex, 64))
+   if (aimee_hex_decode_lower(hex, out, 32) != 0)
       return -1;
-   for (size_t i = 0; i < 32; i++)
-   {
-      unsigned a = (unsigned char)hex[i * 2], b = (unsigned char)hex[i * 2 + 1];
-      a = a <= '9' ? a - '0' : a - 'a' + 10;
-      b = b <= '9' ? b - '0' : b - 'a' + 10;
-      out[i] = (unsigned char)((a << 4) | b);
-   }
    EVP_PKEY *key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, out, 32);
    if (!key)
    {

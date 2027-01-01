@@ -1,6 +1,7 @@
 #include "module_commands.h"
 #include "json_fluent.h"
 #include "embed_result.h"
+#include "../../lib/hash_fnv1a.h"
 /* kb_curator_index_code_unit.c: deep-curator code_unit vector indexer.
  *
  * Claims one proposed `code_unit` artifact, embeds its intent (summary),
@@ -38,16 +39,7 @@
 
 static int64_t fnv1a(const char *s)
 {
-   uint64_t h = 1469598103934665603ULL;
-   if (s)
-   {
-      for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-      {
-         h ^= (uint64_t)*p;
-         h *= 1099511628211ULL;
-      }
-   }
-   return (int64_t)(h & 0x7FFFFFFFFFFFFFFFULL);
+   return (int64_t)(aimee_fnv1a_64_legacy_str(s) & 0x7FFFFFFFFFFFFFFFULL);
 }
 
 int kb_curator_index_code_unit_one(const kb_curator_extract_opts_t *opts)

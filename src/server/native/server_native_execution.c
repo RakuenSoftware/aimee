@@ -12,6 +12,7 @@
 #include "server_native_cache_lease.h"
 #include "server_native_containment.h"
 #include "aimee_home.h"
+#include "lib/hex_codec.h"
 #include "server_session_capture.h"
 #include "request_context.h"
 #include "agent_exec.h"
@@ -728,12 +729,7 @@ static int native_custody_recover(const char *session, const char *actor, const 
 }
 static int native_hex_text(const char *value, size_t length)
 {
-   if (!value || strlen(value) != length)
-      return 0;
-   for (size_t i = 0; i < length; i++)
-      if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(value, length);
 }
 static int native_recovery_record_admit(const cJSON *record, const char *session, const char *actor,
                                         const char *active_turn)

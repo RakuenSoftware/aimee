@@ -1832,6 +1832,7 @@ $(TESTPREFIX)/unit-test-aimee-frontend: $(OBJDIR)/tests/support/suites/suite_aim
 $(TESTPREFIX)/unit-test-kb-bedrock-dispatch: $(OBJDIR)/tests/test_kb_bedrock_dispatch.o \
                                       $(OBJDIR)/tests/support/aws_eventstream_fixture.o \
                                       $(OBJDIR)/kb/aws/kb_bedrock_egress.o \
+                                      $(OBJDIR)/kb/aws/kb_bedrock_egress_parse.o \
                                       $(OBJDIR)/modules/translation/aimee_backend_bedrock.o \
                                       $(OBJDIR)/modules/translation/aimee_ir_stream.o \
                                       $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o \

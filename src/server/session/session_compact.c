@@ -5,6 +5,7 @@
 #include "aimee.h"
 #include "session_compact.h"
 #include "util.h"
+#include "lib/hash_fnv1a.h"
 #include "economizer.h" /* event-bus client for the Go-owned record path */
 #include "cJSON.h"
 #include <aimee/ir/session_event.h>
@@ -603,13 +604,7 @@ static int compact_tool_is_readonly(const char *name)
 
 static uint64_t compact_fnv1a(const char *data)
 {
-   uint64_t h = 1469598103934665603ULL;
-   for (const unsigned char *p = (const unsigned char *)(data ? data : ""); *p; p++)
-   {
-      h ^= (uint64_t)*p;
-      h *= 1099511628211ULL;
-   }
-   return h;
+   return aimee_fnv1a_64_legacy_str(data ? data : "");
 }
 
 int session_compact_tool_sig(const char *name, const char *args, char *out, size_t out_len)

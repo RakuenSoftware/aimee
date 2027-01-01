@@ -24,16 +24,33 @@ type openAIToolSt struct {
 // ParseOpenAIChatRequest decodes an OpenAI Chat Completions request into canonical IR.
 func ParseOpenAIChatRequest(raw json.RawMessage) (IRRequest, error) {
 	var in struct {
-		Model               string            `json:"model"`
-		Messages            []json.RawMessage `json:"messages"`
-		Tools               []json.RawMessage `json:"tools"`
-		ToolChoice          json.RawMessage   `json:"tool_choice"`
-		MaxTokens           *int              `json:"max_tokens"`
-		MaxCompletionTokens *int              `json:"max_completion_tokens"`
-		Temperature         *float64          `json:"temperature"`
-		TopP                *float64          `json:"top_p"`
-		Stream              bool              `json:"stream"`
-		Stop                json.RawMessage   `json:"stop"`
+		Model    string `json:"model"`
+		Messages []struct {
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"tool_call_id"`
+			ToolCalls  []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+		Tools []struct {
+			Function struct {
+				Name        string          `json:"name"`
+				Description string          `json:"description"`
+				Parameters  json.RawMessage `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
+		ToolChoice          json.RawMessage `json:"tool_choice"`
+		MaxTokens           *int            `json:"max_tokens"`
+		MaxCompletionTokens *int            `json:"max_completion_tokens"`
+		Temperature         *float64        `json:"temperature"`
+		TopP                *float64        `json:"top_p"`
+		Stream              bool            `json:"stream"`
+		Stop                json.RawMessage `json:"stop"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return IRRequest{}, fmt.Errorf("parse openai request: %w", err)
@@ -51,31 +68,23 @@ func ParseOpenAIChatRequest(raw json.RawMessage) (IRRequest, error) {
 		Stream:      in.Stream,
 		Frontend:    WireOpenAIChat,
 	}
-	if len(in.Stop) > 0 {
+	switch jsonFirstTokenByte(in.Stop) {
+	case '"':
 		var single string
 		if err := json.Unmarshal(in.Stop, &single); err == nil && single != "" {
 			out.StopSequences = []string{single}
-		} else {
-			var multi []string
-			if err := json.Unmarshal(in.Stop, &multi); err == nil {
-				out.StopSequences = multi
-			}
+		}
+	case '[':
+		var multi []string
+		if err := json.Unmarshal(in.Stop, &multi); err == nil {
+			out.StopSequences = multi
 		}
 	}
-	for _, mraw := range in.Messages {
-		var m struct {
-			Role       string          `json:"role"`
-			Content    json.RawMessage `json:"content"`
-			ToolCallID string          `json:"tool_call_id"`
-			ToolCalls  []struct {
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		}
-		if err := json.Unmarshal(mraw, &m); err != nil || m.Role == "" {
+	if len(in.Messages) > 0 {
+		out.Messages = make([]IRMessage, 0, len(in.Messages))
+	}
+	for _, m := range in.Messages {
+		if m.Role == "" {
 			continue
 		}
 		if m.Role == "system" || m.Role == "developer" {
@@ -97,12 +106,13 @@ func ParseOpenAIChatRequest(raw json.RawMessage) (IRRequest, error) {
 			continue
 		}
 		msg := IRMessage{Role: m.Role}
-		var text string
-		if err := json.Unmarshal(m.Content, &text); err == nil {
-			if text != "" {
+		switch jsonFirstTokenByte(m.Content) {
+		case '"':
+			var text string
+			if err := json.Unmarshal(m.Content, &text); err == nil && text != "" {
 				msg.Blocks = append(msg.Blocks, IRBlock{Type: BlockText, Text: text})
 			}
-		} else {
+		case '[':
 			var parts []struct {
 				Type     string `json:"type"`
 				Text     string `json:"text"`
@@ -133,15 +143,11 @@ func ParseOpenAIChatRequest(raw json.RawMessage) (IRRequest, error) {
 		}
 		out.Messages = append(out.Messages, msg)
 	}
-	for _, traw := range in.Tools {
-		var t struct {
-			Function struct {
-				Name        string          `json:"name"`
-				Description string          `json:"description"`
-				Parameters  json.RawMessage `json:"parameters"`
-			} `json:"function"`
-		}
-		if err := json.Unmarshal(traw, &t); err != nil || t.Function.Name == "" {
+	if len(in.Tools) > 0 {
+		out.Tools = make([]IRTool, 0, len(in.Tools))
+	}
+	for _, t := range in.Tools {
+		if t.Function.Name == "" {
 			continue
 		}
 		out.Tools = append(out.Tools, IRTool{

@@ -356,6 +356,13 @@ static int server_eval_synthesis_via_learning_module(const char *req_json, char 
                                resp_json_out);
 }
 
+/* Delegate learning ablation attribution to Go learning stage 5 (kind 6149). */
+static int server_attribution_via_learning_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_LEARNING_EVENT_ATTRIBUTION, AIMEE_LEARNING_STAGE_ATTRIBUTION,
+                               req_json, 65536u, resp_json_out);
+}
+
 /* Delegate roundtable preset validation to Go roundtable stage 5 (kind 9477). */
 static int server_preset_validate_via_roundtable_module(const char *req_json, char **resp_json_out)
 {
@@ -749,6 +756,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    skill_poison_register_provider(server_skill_poison_via_skills_module);
    agent_eval_ablation_register_provider(server_ablation_via_benchmarks_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
+   learning_attribution_register_provider(server_attribution_via_learning_module);
    roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
    roundtable_capture_register_parse_provider(server_capture_parse_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);

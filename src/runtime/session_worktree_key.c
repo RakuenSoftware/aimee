@@ -4,6 +4,7 @@
  * Deliberately freestanding — no logging, no config, no util.h — so the thin
  * client can link it without pulling in aimee-core. */
 #include "session_worktree_key.h"
+#include "../lib/hash_fnv1a.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -19,12 +20,7 @@ void session_worktree_key(const char *sid, char *out, size_t cap)
       return;
    /* The full id, not a prefix of it: this is what makes the key collision-free
     * for ids minted on a shared prefix. */
-   unsigned long long h = 1469598103934665603ULL;
-   for (const char *p = sid; *p; p++)
-   {
-      h ^= (unsigned char)*p;
-      h *= 1099511628211ULL;
-   }
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy_str(sid);
    /* Readability only. Drops anything outside [A-Za-z0-9] rather than mapping it
     * to '_', so the output alphabet stays closed and no id can inject a path
     * separator or a leading '-' that git would read as an option. */

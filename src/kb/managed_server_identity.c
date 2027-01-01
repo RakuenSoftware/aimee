@@ -21,12 +21,7 @@
 
 static int lowercase_hex(const char *value, size_t n)
 {
-   if (!value || strlen(value) != n)
-      return 0;
-   for (size_t i = 0; i < n; i++)
-      if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
-         return 0;
-   return 1;
+   return aimee_hex_is_lower_exact(value, n);
 }
 
 static int token(const char *value, size_t cap)
