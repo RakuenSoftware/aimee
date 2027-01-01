@@ -6,6 +6,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void test_invalid_env_does_not_weaken_config(void)
+{
+   setenv("AIMEE_KB_CACHE_TTL_S", "not-a-number", 1);
+   kb_cache_configure(45);
+   assert(kb_cache_enabled() == 1);
+   setenv("AIMEE_KB_CACHE_TTL_S", "0", 1);
+   kb_cache_configure(45);
+   assert(kb_cache_enabled() == 0);
+   unsetenv("AIMEE_KB_CACHE_TTL_S");
+   kb_cache_configure(0);
+}
+
 int main(void)
 {
    printf("kb_client_cache: ");
@@ -67,5 +79,6 @@ int main(void)
    assert(kb_cache_get("z") == NULL);
 
    printf("all tests passed.\n");
+   test_invalid_env_does_not_weaken_config();
    return 0;
 }

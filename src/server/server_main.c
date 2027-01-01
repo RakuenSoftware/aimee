@@ -8,6 +8,7 @@
 #include "cli_client.h"
 #include "commands.h"
 #include "config.h"
+#include "config_client.h"
 #include "forge_app_token.h"
 #include "modules/git/forge_credentials.h"
 #include "modules/git/git_host_cred.h"
@@ -730,7 +731,11 @@ static int run_server(const char *socket_path, log_level_t log_level)
    /* Result cache + invalidation subscriber: a short-TTL LRU of kb read results
     * (AIMEE_KB_CACHE_TTL_S; off by default) flushed on the kb's /v1/events push,
     * so caching beats TTL-only staleness. No-op unless enabled + an HTTP kb. */
-   kb_cache_configure(-1);
+   {
+      double cfg_ttl = 0;
+      (void)config_client_read_number("kb_cache_ttl_s", &cfg_ttl);
+      kb_cache_configure(cfg_ttl > 0 ? (int)cfg_ttl : 0);
+   }
    kb_client_ws_start();
 
    /* Clear the cached audit_action/audit_worm gates on config reload so a live

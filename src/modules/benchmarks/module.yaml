@@ -19,11 +19,13 @@
   ],
   "go_sources": [
     "server-go/modules/benchmarks/benchmarks.go",
-    "server-go/modules/benchmarks/ablation.go"
+    "server-go/modules/benchmarks/ablation.go",
+    "server-go/modules/benchmarks/direct_summary.go"
   ],
   "go_tests": [
     "server-go/modules/benchmarks/benchmarks_test.go",
-    "server-go/modules/benchmarks/ablation_test.go"
+    "server-go/modules/benchmarks/ablation_test.go",
+    "server-go/modules/benchmarks/direct_summary_test.go"
   ],
   "public_headers": [
     "src/modules/benchmarks/include/aimee/benchmarks/module_api.h"

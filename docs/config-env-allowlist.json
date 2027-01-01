@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "governing_rule": "Durable behavior and tuning belong to config with validated environment overrides; secrets, bootstrap transport, process propagation, tests, and explicit security-disabling controls may remain env-only when listed here with rationale and owner.",
+  "worktree_authority_precedence": {
+    "description": "Authority order for session-worktree isolation: (1) explicit operator config `require_session_worktree: false` disables isolation; (2) repository marker `.git/aimee-allow-main-edits` permits main-checkout edits only for that repository; (3) `AIMEE_ALLOW_MAIN_CHECKOUT` is a process-scoped escape hatch honored only when explicitly truthy (`1`/`true`/`yes`) and never weakened by falsey/invalid values.",
+    "config_key": "require_session_worktree",
+    "repo_marker": ".git/aimee-allow-main-edits",
+    "env_override": "AIMEE_ALLOW_MAIN_CHECKOUT"
+  },
+  "env_only_exceptions": [
+    {
+      "name": "AIMEE_ALLOW_MAIN_CHECKOUT",
+      "category": "security_control",
+      "owner": "workspace",
+      "rationale": "Explicit per-process escape hatch for main-checkout edits; must remain explicit opt-in and never fail-open on invalid values."
+    },
+    {
+      "name": "AIMEE_ANTIPATTERNS_BYPASS",
+      "category": "security_control",
+      "owner": "guardrails",
+      "rationale": "Security-disabling control audited to fail closed on falsey/invalid values."
+    },
+    {
+      "name": "AIMEE_KB_API_URL",
+      "category": "bootstrap_transport",
+      "owner": "kb_client",
+      "rationale": "Bootstrap transport URL propagated from config or container environment before config RPC."
+    },
+    {
+      "name": "AIMEE_KB_CACHE_TTL_S",
+      "category": "validated_override",
+      "owner": "kb_client",
+      "rationale": "Validated positive-integer override over configured kb_cache_ttl_s; invalid values do not weaken config."
+    },
+    {
+      "name": "AIMEE_CORPUS_PIPELINE_AUTO_DRAIN",
+      "category": "deployment_opt_in",
+      "owner": "kb-synthesis",
+      "rationale": "Deployment opt-in gate (default OFF) controlling background corpus pipeline auto-drain."
+    },
+    {
+      "name": "AIMEE_CORPUS_PIPELINE_AUTO_DRAIN_LIMIT",
+      "category": "validated_override",
+      "owner": "kb-synthesis",
+      "rationale": "Bounded per-poll batch cap clamped to [1, 32] when auto-drain is opted in."
+    },
+    {
+      "name": "AIMEE_REPETITION_COLLAPSE_MODE",
+      "category": "deployment_opt_in",
+      "owner": "response-composition",
+      "rationale": "Default-off C IR-relay guardrail mode selector (`off|observe|truncate`)."
+    },
+    {
+      "name": "AIMEE_OBSERVABILITY_ALLOW_INSECURE_OTLP",
+      "category": "security_control",
+      "owner": "observability",
+      "rationale": "Explicit opt-in required for plaintext non-loopback OTLP endpoints; validated strict boolean."
+    },
+    {
+      "name": "AIMEE_PR_BASE_MODE",
+      "category": "process_propagation",
+      "owner": "workflows",
+      "rationale": "Propagated from config `pr_base_mode` into the config-free workflow engine."
+    }
+  ]
+}
