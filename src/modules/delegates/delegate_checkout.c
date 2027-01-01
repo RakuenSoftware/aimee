@@ -3,6 +3,7 @@
 #include "cmd_agent_delegate_impl.h"
 #include "util.h"
 #include "cJSON.h"
+#include "../../lib/hash_fnv1a.h"
 
 static const char *DELEGATE_HEAD_UNAVAILABLE = "unavailable";
 
@@ -90,13 +91,13 @@ int delegate_git_worktree_fingerprint(const char *path, char *buf, size_t len)
       return -1;
    }
 
-   unsigned long long hash = 1469598103934665603ULL;
+   unsigned long long hash = AIMEE_FNV1A_64_LEGACY_OFFSET;
    int lines = 0;
    int saw_non_newline = 0;
    for (const unsigned char *p = (const unsigned char *)out; *p; p++)
    {
       hash ^= (unsigned long long)*p;
-      hash *= 1099511628211ULL;
+      hash *= AIMEE_FNV1A_64_PRIME;
       if (*p == '\n')
       {
          if (saw_non_newline)

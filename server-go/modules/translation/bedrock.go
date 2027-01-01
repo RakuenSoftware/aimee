@@ -163,6 +163,9 @@ func ParseBedrockConverseResponse(raw json.RawMessage) (IRResponse, error) {
 			CacheWrite:   in.Usage.CacheWriteInputTokens,
 		},
 	}
+	if len(in.Output.Message.Content) > 0 {
+		resp.Content = make([]IRBlock, 0, len(in.Output.Message.Content))
+	}
 	for _, blk := range in.Output.Message.Content {
 		if blk.Text != nil {
 			resp.Content = append(resp.Content, IRBlock{Type: BlockText, Text: *blk.Text})

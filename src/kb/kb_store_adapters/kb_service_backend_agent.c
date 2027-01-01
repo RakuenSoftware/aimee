@@ -7,6 +7,7 @@
 #include "kb_service_backend.h"
 #include "kb_service.h"
 #include "kb_reqctx.h"
+#include "../../lib/hash_fnv1a.h"
 #include <aimee/learning/module_api.h>
 #include "module_commands.h"
 
@@ -426,13 +427,7 @@ static int kbs_req_bool(const cJSON *req, const char *key)
 
 static uint64_t kbs_learning_hash(const char *value)
 {
-   uint64_t hash = 1469598103934665603ULL;
-   for (const unsigned char *p = (const unsigned char *)(value ? value : ""); *p; p++)
-   {
-      hash ^= *p;
-      hash *= 1099511628211ULL;
-   }
-   return hash;
+   return aimee_fnv1a_64_legacy_str(value);
 }
 
 static void kbs_learning_expiry(char out[32])

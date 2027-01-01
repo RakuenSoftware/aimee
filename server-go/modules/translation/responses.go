@@ -6,18 +6,57 @@ import (
 	"strings"
 )
 
+// responsesInputItem is a single typed element in an OpenAI Responses API input array.
+type responsesInputItem struct {
+	Type      string          `json:"type"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	CallID    string          `json:"call_id"`
+	Name      string          `json:"name"`
+	Namespace string          `json:"namespace"`
+	Arguments string          `json:"arguments"`
+	Output    json.RawMessage `json:"output"`
+	Summary   []struct {
+		Text string `json:"text"`
+	} `json:"summary"`
+}
+
+// responsesInputTool is a single typed tool entry in an OpenAI Responses API request.
+type responsesInputTool struct {
+	Type        string          `json:"type"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+// responsesOutputItem is a single typed element in an OpenAI Responses API response output array.
+type responsesOutputItem struct {
+	Type      string `json:"type"`
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Arguments string `json:"arguments"`
+	Content   []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+	Summary []struct {
+		Text string `json:"text"`
+	} `json:"summary"`
+}
+
 // ParseResponsesRequest decodes an OpenAI Responses API (/v1/responses) request into canonical IR.
 func ParseResponsesRequest(raw json.RawMessage) (IRRequest, error) {
 	var in struct {
-		Model           string            `json:"model"`
-		Instructions    string            `json:"instructions"`
-		Input           json.RawMessage   `json:"input"`
-		Tools           []json.RawMessage `json:"tools"`
-		ToolChoice      json.RawMessage   `json:"tool_choice"`
-		MaxOutputTokens *int              `json:"max_output_tokens"`
-		Temperature     *float64          `json:"temperature"`
-		TopP            *float64          `json:"top_p"`
-		Stream          bool              `json:"stream"`
+		Model           string               `json:"model"`
+		Instructions    string               `json:"instructions"`
+		Input           json.RawMessage      `json:"input"`
+		Tools           []responsesInputTool `json:"tools"`
+		ToolChoice      json.RawMessage      `json:"tool_choice"`
+		MaxOutputTokens *int                 `json:"max_output_tokens"`
+		Temperature     *float64             `json:"temperature"`
+		TopP            *float64             `json:"top_p"`
+		Stream          bool                 `json:"stream"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return IRRequest{}, fmt.Errorf("parse responses request: %w", err)
@@ -34,102 +73,85 @@ func ParseResponsesRequest(raw json.RawMessage) (IRRequest, error) {
 	if in.Instructions != "" {
 		out.System = []IRBlock{{Type: BlockText, Text: in.Instructions}}
 	}
-	if len(in.Input) > 0 {
+	switch jsonFirstTokenByte(in.Input) {
+	case '"':
 		var single string
 		if err := json.Unmarshal(in.Input, &single); err == nil {
-			out.Messages = append(out.Messages, IRMessage{
+			out.Messages = []IRMessage{{
 				Role:   "user",
 				Blocks: []IRBlock{{Type: BlockText, Text: single}},
-			})
-		} else {
-			var items []json.RawMessage
-			if err := json.Unmarshal(in.Input, &items); err == nil {
-				for _, iraw := range items {
-					var item struct {
-						Type      string          `json:"type"`
-						Role      string          `json:"role"`
-						Content   json.RawMessage `json:"content"`
-						CallID    string          `json:"call_id"`
-						Name      string          `json:"name"`
-						Namespace string          `json:"namespace"`
-						Arguments string          `json:"arguments"`
-						Output    json.RawMessage `json:"output"`
-						Summary   []struct {
-							Text string `json:"text"`
-						} `json:"summary"`
+			}}
+		}
+	case '[':
+		var items []responsesInputItem
+		if err := json.Unmarshal(in.Input, &items); err == nil {
+			out.Messages = make([]IRMessage, 0, len(items))
+			for _, item := range items {
+				switch item.Type {
+				case "function_call":
+					out.Messages = append(out.Messages, IRMessage{
+						Role: "assistant",
+						Blocks: []IRBlock{{
+							Type:          BlockToolUse,
+							ToolID:        item.CallID,
+							ToolName:      item.Name,
+							ToolNamespace: item.Namespace,
+							ToolInput:     ensureJSONObject(json.RawMessage(item.Arguments)),
+						}},
+					})
+				case "function_call_output":
+					out.Messages = append(out.Messages, IRMessage{
+						Role: "user",
+						Blocks: []IRBlock{{
+							Type:       BlockToolResult,
+							ToolID:     item.CallID,
+							ToolResult: item.Output,
+						}},
+					})
+				case "reasoning":
+					parts := make([]string, 0, len(item.Summary))
+					for _, s := range item.Summary {
+						if s.Text != "" {
+							parts = append(parts, s.Text)
+						}
 					}
-					if err := json.Unmarshal(iraw, &item); err != nil {
+					if len(parts) > 0 {
+						out.Messages = append(out.Messages, IRMessage{
+							Role:   "assistant",
+							Blocks: []IRBlock{{Type: BlockThinking, Text: strings.Join(parts, "\n")}},
+						})
+					}
+				default:
+					role := item.Role
+					if role == "" {
+						role = "user"
+					}
+					if role == "system" || role == "developer" {
+						if txt := rawResultToText(item.Content); txt != "" {
+							out.System = append(out.System, IRBlock{Type: BlockText, Text: txt})
+						}
 						continue
 					}
-					switch item.Type {
-					case "function_call":
-						out.Messages = append(out.Messages, IRMessage{
-							Role: "assistant",
-							Blocks: []IRBlock{{
-								Type:          BlockToolUse,
-								ToolID:        item.CallID,
-								ToolName:      item.Name,
-								ToolNamespace: item.Namespace,
-								ToolInput:     ensureJSONObject(json.RawMessage(item.Arguments)),
-							}},
-						})
-					case "function_call_output":
-						out.Messages = append(out.Messages, IRMessage{
-							Role: "user",
-							Blocks: []IRBlock{{
-								Type:       BlockToolResult,
-								ToolID:     item.CallID,
-								ToolResult: item.Output,
-							}},
-						})
-					case "reasoning":
-						var parts []string
-						for _, s := range item.Summary {
-							if s.Text != "" {
-								parts = append(parts, s.Text)
-							}
-						}
-						if len(parts) > 0 {
-							out.Messages = append(out.Messages, IRMessage{
-								Role:   "assistant",
-								Blocks: []IRBlock{{Type: BlockThinking, Text: strings.Join(parts, "\n")}},
-							})
-						}
-					default:
-						role := item.Role
-						if role == "" {
-							role = "user"
-						}
-						if role == "system" || role == "developer" {
-							if txt := rawResultToText(item.Content); txt != "" {
-								out.System = append(out.System, IRBlock{Type: BlockText, Text: txt})
-							}
-							continue
-						}
-						out.Messages = append(out.Messages, IRMessage{
-							Role:   role,
-							Blocks: []IRBlock{{Type: BlockText, Text: rawResultToText(item.Content)}},
-						})
-					}
+					out.Messages = append(out.Messages, IRMessage{
+						Role:   role,
+						Blocks: []IRBlock{{Type: BlockText, Text: rawResultToText(item.Content)}},
+					})
 				}
 			}
 		}
 	}
-	for _, traw := range in.Tools {
-		var t struct {
-			Type        string          `json:"type"`
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			Parameters  json.RawMessage `json:"parameters"`
+	if len(in.Tools) > 0 {
+		out.Tools = make([]IRTool, 0, len(in.Tools))
+		for _, t := range in.Tools {
+			if t.Name == "" {
+				continue
+			}
+			out.Tools = append(out.Tools, IRTool{
+				Name:        t.Name,
+				Description: t.Description,
+				Schema:      t.Parameters,
+			})
 		}
-		if err := json.Unmarshal(traw, &t); err != nil || t.Name == "" {
-			continue
-		}
-		out.Tools = append(out.Tools, IRTool{
-			Name:        t.Name,
-			Description: t.Description,
-			Schema:      t.Parameters,
-		})
 	}
 	return out, nil
 }
@@ -225,7 +247,7 @@ func ParseResponsesResponse(raw json.RawMessage) (IRResponse, error) {
 		IncompleteDetails *struct {
 			Reason string `json:"reason"`
 		} `json:"incomplete_details"`
-		Output []json.RawMessage `json:"output"`
+		Output []responsesOutputItem `json:"output"`
 		Usage  struct {
 			InputTokens        int64 `json:"input_tokens"`
 			OutputTokens       int64 `json:"output_tokens"`
@@ -257,25 +279,11 @@ func ParseResponsesResponse(raw json.RawMessage) (IRResponse, error) {
 	if in.Usage.OutputTokensDetails != nil {
 		resp.Usage.ReasoningTokens = in.Usage.OutputTokensDetails.ReasoningTokens
 	}
+	if len(in.Output) > 0 {
+		resp.Content = make([]IRBlock, 0, len(in.Output))
+	}
 	hasTool := false
-	for _, oraw := range in.Output {
-		var item struct {
-			Type      string `json:"type"`
-			CallID    string `json:"call_id"`
-			Name      string `json:"name"`
-			Namespace string `json:"namespace"`
-			Arguments string `json:"arguments"`
-			Content   []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			Summary []struct {
-				Text string `json:"text"`
-			} `json:"summary"`
-		}
-		if err := json.Unmarshal(oraw, &item); err != nil {
-			continue
-		}
+	for _, item := range in.Output {
 		switch item.Type {
 		case "message":
 			for _, c := range item.Content {
@@ -293,7 +301,7 @@ func ParseResponsesResponse(raw json.RawMessage) (IRResponse, error) {
 				ToolInput:     ensureJSONObject(json.RawMessage(item.Arguments)),
 			})
 		case "reasoning":
-			var parts []string
+			parts := make([]string, 0, len(item.Summary))
 			for _, s := range item.Summary {
 				if s.Text != "" {
 					parts = append(parts, s.Text)

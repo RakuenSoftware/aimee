@@ -618,6 +618,7 @@ KB_SRCS += kb/kb_obs_bus_adapter.c
 KB_SRCS += kb/http/kb_metrics_listener.c
 KB_SRCS += kb/http/kb_http_code_scan_phase.c
 KB_SRCS += kb/http/kb_http_maintenance.c
+KB_SRCS += kb/http/kb_http_pipeline.c
 $(OBJDIR)/kb/kb_module_stage_adapters.o: C_FLAGS += \
     -Imodules/kb/include
 # The optional observer is a module ABI, not a global include-root escape.

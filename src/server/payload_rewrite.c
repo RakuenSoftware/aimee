@@ -5,13 +5,12 @@
 #include "headers/payload_rewrite.h"
 #include "config.h"
 #include "headers/log.h"
+#include "../lib/hash_fnv1a.h"
 #include <cJSON.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define PAYLOAD_REWRITE_FNV_OFFSET              14695981039346656037ULL
-#define PAYLOAD_REWRITE_FNV_PRIME               1099511628211ULL
 #define PAYLOAD_REWRITE_BYTES_PER_TOKEN         4
 #define PAYLOAD_REWRITE_DEFAULT_CONTEXT         200000
 #define PAYLOAD_REWRITE_DEFAULT_MIN_SAVINGS     500
@@ -33,16 +32,6 @@ static int payload_rewrite_pending_bytes_for_tokens(int tokens)
    return tokens * PAYLOAD_REWRITE_BYTES_PER_TOKEN;
 }
 
-static void fnv1a_update(uint64_t *h, const void *data, size_t len)
-{
-   const unsigned char *p = (const unsigned char *)data;
-   for (size_t i = 0; i < len; i++)
-   {
-      *h ^= (uint64_t)p[i];
-      *h *= PAYLOAD_REWRITE_FNV_PRIME;
-   }
-}
-
 static void decision_set(payload_rewrite_decision_t *out, int defer, const char *reason)
 {
    if (!out)
@@ -57,16 +46,16 @@ void payload_rewrite_prefix_hash(const char *system_prompt, const char *static_c
    if (!out || out_len == 0)
       return;
 
-   uint64_t h = PAYLOAD_REWRITE_FNV_OFFSET;
+   uint64_t h = AIMEE_FNV1A_64_OFFSET;
    static const unsigned char sep1[] = {0xff, 0x00};
    static const unsigned char sep2[] = {0xfe, 0x00};
 
    if (system_prompt)
-      fnv1a_update(&h, system_prompt, strlen(system_prompt));
-   fnv1a_update(&h, sep1, sizeof(sep1));
+      h = aimee_fnv1a_64_str_update(h, system_prompt);
+   h = aimee_fnv1a_64_update(h, sep1, sizeof(sep1));
    if (static_context)
-      fnv1a_update(&h, static_context, strlen(static_context));
-   fnv1a_update(&h, sep2, sizeof(sep2));
+      h = aimee_fnv1a_64_str_update(h, static_context);
+   h = aimee_fnv1a_64_update(h, sep2, sizeof(sep2));
 
    snprintf(out, out_len, "%016llx", (unsigned long long)h);
 }

@@ -24,6 +24,12 @@ const (
 
 // Handle classifies one learning signal into its downstream sink mask.
 func Handle(invocation ring.ModuleInvocation, request []byte) ([]byte, ring.ModuleStatus) {
+	if invocation.StageID == StageApproach {
+		if invocation.Cancelled() {
+			return nil, ring.ModuleStatusCancelled
+		}
+		return handleApproach(request)
+	}
 	if invocation.StageID == StageAttribution {
 		if invocation.Cancelled() {
 			return nil, ring.ModuleStatusCancelled

@@ -79,10 +79,15 @@ int approach_store_recall(const char *goal, learning_approach_hit_t *out, int ma
    char narrow[64];
    narrowing_token(tokens, narrow, sizeof(narrow));
 
-   static db1_approach_failure_t rows[APPROACH_STORE_POOL];
+   db1_approach_failure_t *rows = calloc(APPROACH_STORE_POOL, sizeof(*rows));
+   if (!rows)
+      return -1;
    int n = db1_approach_failure_candidates(narrow, rows, APPROACH_STORE_POOL);
    if (n < 0)
+   {
+      free(rows);
       return -1;
+   }
 
    /* Score, filter, then insertion-sort the survivors by similarity. The pool
     * is bounded and small, so a simple sort beats a heap here. */
@@ -113,6 +118,7 @@ int approach_store_recall(const char *goal, learning_approach_hit_t *out, int ma
       if (kept < max)
          kept++;
    }
+   free(rows);
    return kept;
 }
 

@@ -4491,7 +4491,7 @@ $(TESTPREFIX)/unit-test-kb-http-routes: $(OBJDIR)/lib/json_fluent.o $(OBJDIR)/te
                      $(OBJDIR)/kb/http/kb_http_grants.o \
                      $(OBJDIR)/kb/kb_identity_token.o \
                      $(OBJDIR)/tests/support/kb_http_route_stubs.o \
-                     $(OBJDIR)/kb/http/kb_http.o $(OBJDIR)/kb/http/kb_http_maintenance.o $(OBJDIR)/runtime/command_registry.o \
+                     $(OBJDIR)/kb/http/kb_http.o $(OBJDIR)/kb/http/kb_http_maintenance.o $(OBJDIR)/kb/http/kb_http_pipeline.o $(OBJDIR)/runtime/command_registry.o \
                      $(OBJDIR)/kb/http/kb_http_content_policy.o \
                      $(OBJDIR)/kb/http/kb_http_entry.o \
                      $(OBJDIR)/kb/http/kb_http_listener.o \

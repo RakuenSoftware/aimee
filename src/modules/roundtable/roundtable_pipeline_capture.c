@@ -6,6 +6,7 @@
 #include <aimee/roundtable/module_api.h>
 
 #include "cJSON.h"
+#include "../../lib/hash_fnv1a.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,15 +111,7 @@ static int rtp_capture_parse_via_module(const char *result_json, int is_draft, r
 /* FNV-1a 64-bit, hex. Stable content hash for result snapshots / pinning. */
 static void rtp_hash_hex(const char *s, char *out, size_t out_cap)
 {
-   unsigned long long h = 1469598103934665603ULL;
-   if (s)
-   {
-      for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-      {
-         h ^= (unsigned long long)*p;
-         h *= 1099511628211ULL;
-      }
-   }
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy_str(s);
    snprintf(out, out_cap, "%016llx", h);
 }
 

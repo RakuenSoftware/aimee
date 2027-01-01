@@ -364,6 +364,13 @@ static int server_attribution_via_learning_module(const char *req_json, char **r
                                req_json, 65536u, resp_json_out);
 }
 
+/* Delegate learning approach tokenization/signature/overlap to Go learning stage 6 (kind 6150). */
+static int server_approach_via_learning_module(const char *req_json, char **resp_json_out)
+{
+   return server_bus_json_call(AIMEE_LEARNING_EVENT_APPROACH, AIMEE_LEARNING_STAGE_APPROACH,
+                               req_json, 16384u, resp_json_out);
+}
+
 /* Delegate roundtable preset validation to Go roundtable stage 5 (kind 9477). */
 static int server_preset_validate_via_roundtable_module(const char *req_json, char **resp_json_out)
 {
@@ -762,6 +769,7 @@ static int run_server(const char *socket_path, log_level_t log_level)
    agent_eval_ablation_register_provider(server_ablation_via_benchmarks_module);
    learning_eval_synthesis_register_provider(server_eval_synthesis_via_learning_module);
    learning_attribution_register_provider(server_attribution_via_learning_module);
+   learning_approach_register_provider(server_approach_via_learning_module);
    roundtable_preset_register_validate_provider(server_preset_validate_via_roundtable_module);
    roundtable_capture_register_parse_provider(server_capture_parse_via_roundtable_module);
    sweep_register_score_provider(server_sweep_score_via_delegates_module);

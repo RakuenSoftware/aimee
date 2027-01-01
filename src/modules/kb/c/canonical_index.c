@@ -27,6 +27,7 @@
 #include "aimee.h"
 #include "db_postgres.h"
 #include "log.h"
+#include "../../../lib/hash_fnv1a.h"
 
 #include <ctype.h>
 #include <stdatomic.h>
@@ -123,12 +124,7 @@ static int64_t ci_upsert_project(void *conn, const char *name, const char *root)
  * edits performs zero embedder calls). */
 static void ci_content_hash(const char *content, char *out, size_t out_len)
 {
-   unsigned long long h = 1469598103934665603ULL;
-   for (const unsigned char *p = (const unsigned char *)(content ? content : ""); *p; p++)
-   {
-      h ^= (unsigned long long)*p;
-      h *= 1099511628211ULL;
-   }
+   unsigned long long h = (unsigned long long)aimee_fnv1a_64_legacy_str(content);
    snprintf(out, out_len, "%016llx", h);
 }
 
