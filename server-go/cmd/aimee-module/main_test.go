@@ -42,6 +42,7 @@ func TestModuleRegistryMatchesProcessContracts(t *testing.T) {
 		{"benchmarks", 25, []uint32{10497, 10498, 10499}},
 		{"sandbox", 26, []uint32{10753, 10754, 10755, 10756}},
 		{"economizer", 27, []uint32{11009, 11010, 11011, 11012, 11013, 11014, 11015, 11016, 11017}},
+		{"reverse-engineering", 36, []uint32{13313, 13567}},
 		// Health, typed SQL, and the native host session transport. Store calls
 		// lands on. 11266 is not conditional -- the handler opens its pool on
 		// first use and answers with the reason when it cannot, so the stage is

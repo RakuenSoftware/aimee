@@ -1540,6 +1540,31 @@
           "durability_reason": "pure source-text symbol, import, call, and outline extraction transform"
         }
       ]
+    },
+    {
+      "id": "reverse-engineering",
+      "execution": "process",
+      "runtime": "go",
+      "principal_ref": 36,
+      "placements": [
+        "server"
+      ],
+      "stages": [
+        {
+          "id": 1,
+          "name": "reverse-engineering-command",
+          "event_kind": 13313,
+          "durability": "capture",
+          "durability_reason": "read-only static artifact inspection; emits no durable state mutations"
+        },
+        {
+          "id": 255,
+          "name": "public-command-discovery",
+          "event_kind": 13567,
+          "durability": "capture",
+          "durability_reason": "public command routing metadata; invocation is audited at its declared execution stage"
+        }
+      ]
     }
   ],
   "clients": [

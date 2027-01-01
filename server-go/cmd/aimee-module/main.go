@@ -36,6 +36,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/postgres/storage"
 	"github.com/RakuenSoftware/aimee/server-go/modules/providers"
 	responsecomposition "github.com/RakuenSoftware/aimee/server-go/modules/response-composition"
+	reverseengineering "github.com/RakuenSoftware/aimee/server-go/modules/reverse-engineering"
 	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
 	"github.com/RakuenSoftware/aimee/server-go/modules/routing"
 	runtimeweb "github.com/RakuenSoftware/aimee/server-go/modules/runtime-web"
@@ -139,6 +140,13 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 			{EventKind: benchmarks.EventAblation, StageID: benchmarks.StageAblation},
 		}
 		config.Handler = benchmarks.Handle
+	case "reverse-engineering":
+		config.PrincipalRef = reverseengineering.PrincipalRef
+		config.Stages = []ring.ModuleStage{
+			{EventKind: reverseengineering.EventCommand, StageID: reverseengineering.StageCommand},
+			{EventKind: reverseengineering.EventDescribeCommands, StageID: ring.StageDescribeCommands},
+		}
+		config.Handler = reverseengineering.NewHandler()
 	default:
 		return ring.ModuleProcessConfig{}, false
 	}

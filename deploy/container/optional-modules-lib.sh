@@ -40,7 +40,7 @@
 # anywhere — just a deployment that quietly never reduces a prompt.
 optional_modules_for_placement() {
     case "$1" in
-        server) echo "governance roundtable benchmarks runtime-web economizer" ;;
+        server) echo "governance roundtable benchmarks runtime-web economizer reverse-engineering" ;;
         kb)     echo "kb-synthesis control-web benchmarks" ;;
         *)      echo "" ;;
     esac
@@ -53,7 +53,8 @@ _module_env_name() {
         roundtable)   printf 'AIMEE_MODULE_ROUNDTABLE' ;;
         benchmarks)   printf 'AIMEE_MODULE_BENCHMARKS' ;;
         runtime-web)  printf 'AIMEE_MODULE_RUNTIME_WEB' ;;
-        economizer)   printf 'AIMEE_MODULE_ECONOMIZER' ;;
+        economizer)          printf 'AIMEE_MODULE_ECONOMIZER' ;;
+        reverse-engineering) printf 'AIMEE_MODULE_REVERSE_ENGINEERING' ;;
         kb-synthesis) printf 'AIMEE_MODULE_KB_SYNTHESIS' ;;
         control-web)  printf 'AIMEE_MODULE_CONTROL_WEB' ;;
         *)

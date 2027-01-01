@@ -36,7 +36,8 @@
     "control-web",
     "benchmarks",
     "economizer",
-    "observability"
+    "observability",
+    "reverse-engineering"
   ],
   "principal_refs": {
     "module-runtime": 1,
@@ -72,7 +73,8 @@
     "egress": 32,
     "providers": 33,
     "server": 34,
-    "kb": 35
+    "kb": 35,
+    "reverse-engineering": 36
   },
   "retired_principal_refs": [
     29
