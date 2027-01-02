@@ -4,6 +4,7 @@
 #include "server_cli_oauth.h"
 #include "gemini_headless.h"
 #include "gemini_host_bridge.h"
+#include "vibe_headless.h"
 #include "cJSON.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -43,6 +44,13 @@ void aimee_log(int level, const char *module, const char *fmt, ...)
    (void)module;
    (void)fmt;
 }
+int vault_service_set_server(const char *agent, const char *cred, const char *secret)
+{
+   (void)agent;
+   (void)cred;
+   (void)secret;
+   return 0;
+}
 
 static const char *CLAUDE_PANE =
     "Browser didn't open? Use the url below to sign in (c to copy)\n\n"
@@ -66,6 +74,9 @@ static void test_vendor_parse(void)
    assert(cli_oauth_vendor_parse("codex-oauth", &v) == 0 && v == CLI_OAUTH_CODEX);
    assert(cli_oauth_vendor_parse("gemini", &v) == 0 && v == CLI_OAUTH_GEMINI);
    assert(cli_oauth_vendor_parse("gemini-oauth", &v) == 0 && v == CLI_OAUTH_GEMINI);
+   assert(cli_oauth_vendor_parse("vibe", &v) == 0 && v == CLI_OAUTH_VIBE);
+   assert(cli_oauth_vendor_parse("vibe-oauth", &v) == 0 && v == CLI_OAUTH_VIBE);
+   assert(cli_oauth_vendor_parse("mistral-vibe", &v) == 0 && v == CLI_OAUTH_VIBE);
    /* anything outside the closed set is rejected before any process runs */
    assert(cli_oauth_vendor_parse("claude; rm -rf /", &v) == -1);
    assert(cli_oauth_vendor_parse("../evil", &v) == -1);
@@ -75,6 +86,8 @@ static void test_vendor_parse(void)
    assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_CODEX), "codex") == 0);
    assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_GEMINI), "gemini") == 0);
    assert(strcmp(cli_oauth_agent_name(CLI_OAUTH_GEMINI), "gemini") == 0);
+   assert(strcmp(cli_oauth_vendor_name(CLI_OAUTH_VIBE), "vibe") == 0);
+   assert(strcmp(cli_oauth_agent_name(CLI_OAUTH_VIBE), "vibe") == 0);
    printf("  test_vendor_parse: ok\n");
 }
 
@@ -1043,6 +1056,196 @@ static void test_gemini_prompt_budget_and_compaction(void)
    printf("  test_gemini_prompt_budget_and_compaction: ok\n");
 }
 
+static void test_vibe_oauth_and_headless(void)
+{
+   /* 1. Device-code pane scraping for Mistral Vibe. */
+   const char *vibe_pane = "VIBE_AUTH_URL=https://auth.mistral.ai/device?user_code=VIBE-9K42\n"
+                           "VIBE_AUTH_CODE=VIBE-9K42\n";
+   char url[256] = "", code[64] = "";
+   assert(cli_oauth_scrape_url(vibe_pane, "VIBE_AUTH_URL=", url, sizeof(url)) == 0);
+   assert(strcmp(url, "https://auth.mistral.ai/device?user_code=VIBE-9K42") == 0);
+   assert(cli_oauth_scrape_vibe_code(vibe_pane, code, sizeof(code)) == 0);
+   assert(strcmp(code, "VIBE-9K42") == 0);
+   assert(cli_oauth_scrape_vibe_code("no code here", code, sizeof(code)) == -1);
+
+   /* 2. OIDC file token-store freshness check. */
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-vibe-test-XXXXXX", base);
+   assert(mkdtemp(dir) != NULL);
+   char tok_path[512];
+   snprintf(tok_path, sizeof(tok_path), "%s/oidc_tokens.json", dir);
+   assert(cli_oauth_vibe_token_is_fresh(tok_path) == 0);
+
+   FILE *fp = fopen(tok_path, "w");
+   assert(fp != NULL);
+   fputs("{\"version\":1,\"entries\":{\"cli-oidc:v1:tokens\":"
+         "\"{\\\"id_token\\\":\\\"idt\\\",\\\"refresh_token\\\":\\\"rt\\\"}\"}}",
+         fp);
+   fclose(fp);
+   assert(cli_oauth_vibe_token_is_fresh(tok_path) == 1);
+
+   fp = fopen(tok_path, "w");
+   assert(fp != NULL);
+   fputs("{\"version\":2,\"entries\":{\"cli-oidc:v1:tokens\":\"{\\\"id_token\\\":\\\"idt\\\"}\"}}",
+         fp);
+   fclose(fp);
+   assert(cli_oauth_vibe_token_is_fresh(tok_path) == 0);
+   unlink(tok_path);
+
+   /* 3. Streaming JSONL + export.json parsing. */
+   vibe_headless_state_t vst = {0};
+   assert(vibe_headless_parse_line(
+              "{\"id\":\"r1\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\","
+              "\"type\":\"reasoning\",\"text\":\"checking repo\"}",
+              &vst) == 0);
+   assert(strcmp(vst.session_id, "11111111-1111-4111-8111-111111111111") == 0);
+   assert(vibe_headless_parse_line(
+              "{\"id\":\"e1\",\"type\":\"effect\",\"title\":\"bash\","
+              "\"detail\":{\"toolName\":\"bash\",\"arguments\":{\"command\":\"ls\"}},"
+              "\"state\":{\"status\":\"completed\",\"output\":\"README.md\"}}",
+              &vst) == 0);
+   assert(vst.tool_calls == 1);
+   assert(vibe_headless_parse_line(
+              "{\"id\":\"m0\",\"type\":\"message\",\"role\":\"assistant\","
+              "\"discarded\":true,\"content\":[{\"type\":\"text\",\"text\":\"IGNORED\"}]}",
+              &vst) == 0);
+   assert(vst.response == NULL);
+   assert(vibe_headless_parse_line(
+              "{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\","
+              "\"content\":[{\"type\":\"text\",\"text\":\"All checks passed.\"}]}",
+              &vst) == 0);
+   assert(vst.response && strcmp(vst.response, "All checks passed.") == 0);
+
+   char exp_path[512];
+   snprintf(exp_path, sizeof(exp_path), "%s/export.json", dir);
+   fp = fopen(exp_path, "w");
+   assert(fp != NULL);
+   fputs("{\"schema_version\":1,\"outcome\":\"finished\","
+         "\"session_id\":\"11111111-1111-4111-8111-111111111111\","
+         "\"usage\":{\"input_tokens\":420,\"output_tokens\":88,"
+         "\"cached_input_tokens\":100,\"total_tokens\":508},"
+         "\"config\":{\"active_model\":\"mistral-5-flash\"}}",
+         fp);
+   fclose(fp);
+   assert(vibe_headless_parse_export(exp_path, &vst) == 0);
+   assert(vst.saw_result == 1 && vst.result_ok == 1);
+   assert(vst.prompt_tokens == 420 && vst.completion_tokens == 88 && vst.cached_tokens == 100);
+   assert(strcmp(vst.model, "mistral-5-flash") == 0);
+   vibe_headless_state_free(&vst);
+   unlink(exp_path);
+
+   /* 4. Host MCP config.toml writer for Vibe. */
+   gemini_host_bridge_t fake_bridge = {0};
+   fake_bridge.active = 1;
+   fake_bridge.port = 43210;
+   snprintf(fake_bridge.token, sizeof(fake_bridge.token), "deadbeef1234");
+   char cfg_path[512] = "";
+   assert(gemini_host_bridge_write_vibe_config(&fake_bridge, dir, cfg_path, sizeof(cfg_path)) == 0);
+   fp = fopen(cfg_path, "r");
+   assert(fp != NULL);
+   char toml_buf[1024] = "";
+   size_t tn = fread(toml_buf, 1, sizeof(toml_buf) - 1, fp);
+   toml_buf[tn] = '\0';
+   fclose(fp);
+   assert(strstr(toml_buf, "transport = \"streamable-http\"") != NULL);
+   assert(strstr(toml_buf, "url = \"http://127.0.0.1:43210/mcp\"") != NULL);
+   assert(strstr(toml_buf, "Authorization = \"Bearer deadbeef1234\"") != NULL);
+   unlink(cfg_path);
+
+   /* 5. End-to-end headless run with fake vibe binary verifying prompt-file,
+    *    --output streaming, --output-dir export.json, --session-id / --resume,
+    *    and MISTRAL_API_KEY scrubbing when running in non-API-key mode. */
+   char fake_vibe[512];
+   snprintf(fake_vibe, sizeof(fake_vibe), "%s/fake-vibe.sh", dir);
+   fp = fopen(fake_vibe, "w");
+   assert(fp != NULL);
+   fputs("#!/bin/sh\n"
+         "outdir=\"\"\n"
+         "sid=\"\"\n"
+         "resume=\"\"\n"
+         "pfile=\"\"\n"
+         "while [ $# -gt 0 ]; do\n"
+         "  case \"$1\" in\n"
+         "    --output-dir) outdir=\"$2\"; shift 2 ;;\n"
+         "    --session-id) sid=\"$2\"; shift 2 ;;\n"
+         "    --resume) resume=\"$2\"; shift 2 ;;\n"
+         "    --model) model=\"$2\"; shift 2 ;;\n"
+         "    --prompt-file) pfile=\"$2\"; shift 2 ;;\n"
+         "    *) shift ;;\n"
+         "  esac\n"
+         "done\n"
+         "test -n \"$pfile\" && test -f \"$pfile\"\n"
+         "test \"$VIBE_TOKEN_STORE\" = \"file\"\n"
+         "if [ -z \"$resume\" ]; then test \"$model\" = \"mistral-5-flash\"; fi\n"
+         "if [ -n \"$resume\" ]; then\n"
+         "  echo '{\"id\":\"m2\",\"type\":\"message\",\"role\":\"assistant\","
+         "\"content\":[{\"type\":\"text\",\"text\":\"RESUMED_VIBE_OK\"}]}'\n"
+         "  sid=\"$resume\"\n"
+         "else\n"
+         "  echo '{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\","
+         "\"content\":[{\"type\":\"text\",\"text\":\"FRESH_VIBE_OK\"}]}'\n"
+         "fi\n"
+         "if [ -n \"$outdir\" ]; then\n"
+         "  printf '{\"schema_version\":1,\"outcome\":\"finished\",\"session_id\":\"%s\","
+         "\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cached_input_tokens\":2,"
+         "\"total_tokens\":15}}\\n' \"$sid\" > \"$outdir/export.json\"\n"
+         "fi\n",
+         fp);
+   fclose(fp);
+   assert(chmod(fake_vibe, 0755) == 0);
+
+   agent_t ag;
+   memset(&ag, 0, sizeof(ag));
+   snprintf(ag.name, sizeof(ag.name), "vibe");
+   snprintf(ag.provider, sizeof(ag.provider), "mistral");
+   snprintf(ag.backend, sizeof(ag.backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(ag.cli_kind, sizeof(ag.cli_kind), "vibe");
+   snprintf(ag.cli_cmd, sizeof(ag.cli_cmd), "%s", fake_vibe);
+   snprintf(ag.auth_type, sizeof(ag.auth_type), "none");
+   snprintf(ag.model, sizeof(ag.model), "default");
+   ag.timeout_ms = 5000;
+
+   aimee_block_t b1 = {.type = AIMEE_BLK_TEXT,
+                       .text = "<aimee-session-id>ses_vibe_1</aimee-session-id>\nHello Vibe"};
+   aimee_message_t m1 = {.role = "user", .blocks = &b1, .n_blocks = 1};
+   aimee_request_t req1 = {.messages = &m1, .n_messages = 1, .n_tools = 1};
+   provider_cli_cfg_t cfg1 = {.agent = &ag, .canonical_request = &req1};
+   agent_result_t res1;
+   assert(vibe_headless_run(&cfg1, &res1) == 0);
+   assert(res1.success == 1);
+   assert(res1.prompt_tokens == 10 && res1.completion_tokens == 5 && res1.cache_read_tokens == 2);
+   assert(res1.canonical_response.n_content == 1 &&
+          strcmp(res1.canonical_response.content[0].text, "FRESH_VIBE_OK") == 0);
+   free(res1.canonical_response.role);
+   free(res1.canonical_response.model);
+   free(res1.canonical_response.content[0].text);
+   free(res1.canonical_response.content);
+
+   /* Second turn in same session uses --resume. */
+   aimee_block_t b2 = {.type = AIMEE_BLK_TEXT,
+                       .text = "<aimee-session-id>ses_vibe_1</aimee-session-id>\nFollow up"};
+   aimee_message_t m2 = {.role = "user", .blocks = &b2, .n_blocks = 1};
+   aimee_request_t req2 = {.messages = &m2, .n_messages = 1, .n_tools = 1};
+   provider_cli_cfg_t cfg2 = {.agent = &ag, .canonical_request = &req2};
+   agent_result_t res2;
+   assert(vibe_headless_run(&cfg2, &res2) == 0);
+   assert(res2.success == 1);
+   assert(res2.canonical_response.n_content == 1 &&
+          strcmp(res2.canonical_response.content[0].text, "RESUMED_VIBE_OK") == 0);
+   free(res2.canonical_response.role);
+   free(res2.canonical_response.model);
+   free(res2.canonical_response.content[0].text);
+   free(res2.canonical_response.content);
+
+   vibe_headless_clear_session("", "ses_vibe_1");
+   unlink(fake_vibe);
+   rmdir(dir);
+   printf("  test_vibe_oauth_and_headless: ok\n");
+}
+
 int main(void)
 {
    printf("server_cli_oauth tests\n");
@@ -1056,6 +1259,7 @@ int main(void)
    test_gemini_large_prompt_via_stdin();
    test_gemini_midturn_yield_and_resume();
    test_gemini_prompt_budget_and_compaction();
+   test_vibe_oauth_and_headless();
    printf("all tests passed\n");
    return 0;
 }

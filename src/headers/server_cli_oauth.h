@@ -19,7 +19,8 @@ typedef enum
 {
    CLI_OAUTH_CLAUDE = 0,
    CLI_OAUTH_CODEX = 1,
-   CLI_OAUTH_GEMINI = 2
+   CLI_OAUTH_GEMINI = 2,
+   CLI_OAUTH_VIBE = 3
 } cli_oauth_vendor_t;
 
 /* Parse "claude" / "codex" (also accepts the "-oauth" suffix). Returns 0 and sets
@@ -81,6 +82,9 @@ int cli_oauth_scrape_url(const char *pane, const char *anchor, char *out, size_t
 /* Extract a codex device code (shaped XXXX-XXXXX) from a pane. 0 / -1. */
 int cli_oauth_scrape_codex_code(const char *pane, char *out, size_t n);
 
+/* Extract a Mistral Vibe RFC 8628 device user code after `VIBE_AUTH_CODE=`. 0 / -1. */
+int cli_oauth_scrape_vibe_code(const char *pane, char *out, size_t n);
+
 /* 1 if `code` is a safe paste-back token (bounded url-safe charset, no control
  * chars); 0 otherwise. */
 int cli_oauth_code_is_safe(const char *code);
@@ -96,5 +100,10 @@ int cli_oauth_claude_token_is_fresh(const char *path);
  * (future "expiry_date" epoch-ms, non-empty "expiry", or non-empty
  * "refresh_token"/"access_token"). 0 otherwise. */
 int cli_oauth_gemini_token_is_fresh(const char *path);
+
+/* 1 iff Mistral Vibe's saved file-backed OIDC token store (`oidc_tokens.json`)
+ * exists, has format version 1, and carries a non-empty `cli-oidc:v1:tokens`
+ * JSON object containing a token (id_token/refresh_token/access_token). */
+int cli_oauth_vibe_token_is_fresh(const char *path);
 
 #endif /* DEC_SERVER_CLI_OAUTH_H */

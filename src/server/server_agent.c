@@ -472,7 +472,7 @@ static int sagent_cli_oauth_gate(server_conn_t *conn, cJSON *req, cli_oauth_vend
     * opt-in gate. Only the vendor argument is validated here. */
    cJSON *jv = cJSON_GetObjectItemCaseSensitive(req, "vendor");
    if (!cJSON_IsString(jv) || cli_oauth_vendor_parse(jv->valuestring, v) != 0)
-      return server_send_error(conn, "vendor must be 'claude' or 'codex'", NULL);
+      return server_send_error(conn, "vendor must be 'claude', 'codex', 'gemini', or 'vibe'", NULL);
    return 0; /* allowed */
 }
 

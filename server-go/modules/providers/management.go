@@ -303,7 +303,7 @@ func (m *Manager) saveProvider(ctx context.Context, req Request, root object) (o
 	if endpoint == "" && protocol == "chatgpt" && auth == "codex-oauth" {
 		endpoint = "https://chatgpt.com/backend-api/codex"
 	}
-	if endpoint == "" && protocol != "claude" && protocol != "claude-code" && auth != "claude-oauth" && auth != "gemini-oauth" && str(a, "backend") != "provider-cli" {
+	if endpoint == "" && protocol != "claude" && protocol != "claude-code" && auth != "claude-oauth" && auth != "gemini-oauth" && auth != "vibe-oauth" && str(a, "backend") != "provider-cli" {
 		return nil, errors.New("provider endpoint required")
 	}
 	if strings.HasPrefix(endpoint, "-") {

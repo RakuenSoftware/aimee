@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPostJsonOrThrow } from '../api/client';
 
-export type OAuthVendor = 'claude' | 'codex' | 'gemini';
+export type OAuthVendor = 'claude' | 'codex' | 'gemini' | 'vibe';
 
 export interface OAuthStartResponse {
   url: string;

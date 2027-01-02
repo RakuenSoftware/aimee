@@ -752,6 +752,49 @@ int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridge, cons
    return 0;
 }
 
+int gemini_host_bridge_write_vibe_config(const gemini_host_bridge_t *bridge, const char *vibe_home,
+                                         char *cfg_path_out, size_t cfg_path_cap)
+{
+   if (!bridge || !bridge->active || !vibe_home || !vibe_home[0])
+      return -1;
+   (void)mkdir(vibe_home, 0700);
+   char path[512];
+   int pn = snprintf(path, sizeof(path), "%s/config.toml", vibe_home);
+   if (pn <= 0 || (size_t)pn >= sizeof(path))
+      return -1;
+
+   char toml[512];
+   int tn = snprintf(toml, sizeof(toml),
+                     "enable_mcp = true\n"
+                     "\n"
+                     "[[mcp_servers]]\n"
+                     "name = \"host\"\n"
+                     "transport = \"streamable-http\"\n"
+                     "url = \"http://127.0.0.1:%u/mcp\"\n"
+                     "\n"
+                     "[mcp_servers.auth]\n"
+                     "type = \"static\"\n"
+                     "headers = { Authorization = \"Bearer %s\" }\n",
+                     bridge->port, bridge->token);
+   if (tn <= 0 || (size_t)tn >= sizeof(toml))
+      return -1;
+
+   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+   if (fd < 0)
+      return -1;
+   ssize_t w = write(fd, toml, (size_t)tn);
+   aimee_secure_zero(toml, sizeof(toml));
+   close(fd);
+   if (w != (ssize_t)tn)
+   {
+      unlink(path);
+      return -1;
+   }
+   if (cfg_path_out && cfg_path_cap > 0)
+      snprintf(cfg_path_out, cfg_path_cap, "%s", path);
+   return 0;
+}
+
 void gemini_host_bridge_stop(gemini_host_bridge_t *bridge)
 {
    if (!bridge || !bridge->active)

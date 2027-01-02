@@ -7,6 +7,7 @@
 #include "cli_claude_native.h"
 #include "claude_headless.h"
 #include "gemini_headless.h"
+#include "vibe_headless.h"
 #include "server_native_runtime.h"
 #include "server_native_cache.h"
 #include "server_native_cache_lease.h"
@@ -1513,9 +1514,14 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
    if (!cfg || !cfg->agent)
       return 1;
    memset(out, 0, sizeof *out);
-   if (!strcmp(cfg->agent->cli_kind, "gemini"))
+   if (!strcmp(cfg->agent->cli_kind, "gemini") ||
+       (!strcmp(cfg->agent->cli_kind, "vibe") && !strcmp(cfg->agent->auth_type, "vibe-oauth")))
    {
-      int rc = gemini_headless_run(cfg, out);
+      int is_vibe = !strcmp(cfg->agent->cli_kind, "vibe");
+      extern int vibe_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+          __attribute__((weak));
+      int rc = is_vibe ? (vibe_headless_run ? vibe_headless_run(cfg, out) : -1)
+                       : gemini_headless_run(cfg, out);
       if (rc == 0 && out->success)
       {
          snprintf(out->stop_reason, sizeof out->stop_reason, "%s",
@@ -1530,8 +1536,9 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
                aimee_message_t message = {.role = "assistant",
                                           .blocks = out->canonical_response.content,
                                           .n_blocks = out->canonical_response.n_content};
-               aimee_session_event_t snapshot = {
-                   .kind = AIMEE_SESSION_MESSAGE, .message_id = "gemini", .message = &message};
+               aimee_session_event_t snapshot = {.kind = AIMEE_SESSION_MESSAGE,
+                                                 .message_id = is_vibe ? "vibe" : "gemini",
+                                                 .message = &message};
                (void)server_session_capture_append(cap, &snapshot, NULL, NULL);
             }
             const char *sid = server_session_capture_session(cap);
@@ -1544,7 +1551,8 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
             if (aimee_ir_response_clone(&out->canonical_response, cfg->canonical_response))
             {
                out->success = 0;
-               snprintf(out->error, sizeof out->error, "failed to clone canonical gemini response");
+               snprintf(out->error, sizeof out->error, "failed to clone canonical %s response",
+                        is_vibe ? "vibe" : "gemini");
                return -1;
             }
          }

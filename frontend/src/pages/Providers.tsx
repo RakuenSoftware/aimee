@@ -5,7 +5,7 @@ import { providerRequest, type ProviderConnection } from "../providers/api";
 import OAuthFlow, { type OAuthVendor } from "../providers/OAuthFlow";
 
 const inputStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "6px 8px", marginTop: 4 };
-const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude-oauth", "chatgpt-oauth", "gemini-oauth"];
+const protocols = ["openai", "anthropic", "gemini", "mistral", "ollama", "llama_native", "claude-oauth", "chatgpt-oauth", "gemini-oauth", "vibe-oauth"];
 const CODEX_DEFAULT_ENDPOINT = "https://chatgpt.com/backend-api/codex";
 
 function oauthVendorFor(provider: string, auth: string): { vendor: OAuthVendor; label: string; defaultName: string } | null {
@@ -18,6 +18,9 @@ function oauthVendorFor(provider: string, auth: string): { vendor: OAuthVendor; 
   if (auth === "gemini-oauth" || provider === "gemini-oauth") {
     return { vendor: "gemini", label: "Gemini", defaultName: "gemini" };
   }
+  if (auth === "vibe-oauth" || provider === "vibe-oauth") {
+    return { vendor: "vibe", label: "Mistral Vibe", defaultName: "vibe" };
+  }
   return null;
 }
 
@@ -26,6 +29,7 @@ function initialProviderType(connection: ProviderConnection | null): string {
   if (connection.provider === "claude" || connection.provider === "claude-code" || connection.auth_type === "claude-oauth") return "claude-oauth";
   if (connection.provider === "chatgpt" || connection.auth_type === "codex-oauth") return "chatgpt-oauth";
   if (connection.provider === "gemini" && connection.auth_type === "gemini-oauth") return "gemini-oauth";
+  if (connection.provider === "mistral" && connection.auth_type === "vibe-oauth") return "vibe-oauth";
   return connection.provider;
 }
 
@@ -50,7 +54,8 @@ function ProviderEditor({ connection, onClose, onSaved }: {
     provider === "claude-oauth" ? "claude"
       : provider === "chatgpt-oauth" ? "chatgpt"
         : provider === "gemini-oauth" ? "gemini"
-          : provider;
+          : provider === "vibe-oauth" ? "mistral"
+            : provider;
   const modalBusy = busy || oauthBusy;
 
   const selectProviderType = (next: string) => {
@@ -69,6 +74,9 @@ function ProviderEditor({ connection, onClose, onSaved }: {
     } else if (next === "gemini-oauth") {
       setAuth("gemini-oauth");
       if (!connection) { setEndpoint(""); if (!name.trim()) setName("gemini"); }
+    } else if (next === "vibe-oauth") {
+      setAuth("vibe-oauth");
+      if (!connection) { setEndpoint(""); if (!name.trim()) setName("vibe"); }
     } else {
       setAuth("bearer");
     }
@@ -80,10 +88,11 @@ function ProviderEditor({ connection, onClose, onSaved }: {
         ? CODEX_DEFAULT_ENDPOINT
         : endpoint.trim();
     const isGeminiOAuth = effectiveProvider === "gemini" && auth === "gemini-oauth";
+    const isVibeOAuth = effectiveProvider === "mistral" && auth === "vibe-oauth";
     return {
       name: saveName,
       provider: effectiveProvider,
-      endpoint: isGeminiOAuth || effectiveProvider === "claude" ? "" : resolvedEndpoint,
+      endpoint: isGeminiOAuth || isVibeOAuth || effectiveProvider === "claude" ? "" : resolvedEndpoint,
       auth_type: auth,
       create,
       ...(!isOAuth && key.trim() ? { api_key: key.trim() } : {}),
@@ -94,6 +103,11 @@ function ProviderEditor({ connection, onClose, onSaved }: {
         backend: "provider-cli",
         cli_kind: "gemini",
         cli_cmd: connection?.cli_cmd && connection.cli_cmd !== "gemini" ? connection.cli_cmd : "agy",
+        session_reuse: connection?.session_reuse ?? true,
+      } : isVibeOAuth ? {
+        backend: "provider-cli",
+        cli_kind: "vibe",
+        cli_cmd: connection?.cli_cmd || "vibe",
         session_reuse: connection?.session_reuse ?? true,
       } : connection?.provider === "chatgpt" && effectiveProvider !== connection.provider ? { backend: "http" } : {}),
     };
@@ -163,7 +177,7 @@ function ProviderEditor({ connection, onClose, onSaved }: {
             </label>
             <label>Authentication
               <select style={inputStyle} value={auth} onChange={e => setAuth(e.target.value)} disabled={modalBusy}>
-                {[...new Set(["bearer", "x-api-key", "none", ...(effectiveProvider === "gemini" ? ["gemini-oauth"] : []), auth])].map(a => <option key={a} value={a}>{a}</option>)}
+                {[...new Set(["bearer", "x-api-key", "none", ...(effectiveProvider === "gemini" ? ["gemini-oauth"] : []), ...(effectiveProvider === "mistral" ? ["vibe-oauth"] : []), auth])].map(a => <option key={a} value={a}>{a}</option>)}
               </select>
             </label>
             {auth !== "none" && <label>{connection ? "API key (leave blank to keep current)" : "API key"}
