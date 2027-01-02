@@ -567,6 +567,227 @@ static int mirror_no_head_should_warn(const char *root)
    return warn;
 }
 
+/* Reject any ".." path component across POSIX or Windows separators so a
+ * client suffix can never escape the reconstructed mirror root lexically. */
+static int mirror_suffix_has_traversal(const char *s)
+{
+   const char *p = s;
+   while (*p)
+   {
+      while (*p == '/' || *p == '\\')
+         p++;
+      if (!*p)
+         break;
+      const char *start = p;
+      while (*p && *p != '/' && *p != '\\')
+         p++;
+      if ((size_t)(p - start) == 2 && start[0] == '.' && start[1] == '.')
+         return 1;
+   }
+   return 0;
+}
+
+/* Return 1 iff the first path component of `rel` exists as a direct entry
+ * under `root_real` (via lstat; symlink containment is enforced later). */
+static int mirror_first_component_exists(const char *root_real, const char *rel)
+{
+   if (!rel || !rel[0])
+      return 0;
+   const char *end = strchr(rel, '/');
+   size_t len = end ? (size_t)(end - rel) : strlen(rel);
+   if (len == 0)
+      return 0;
+   char path[MAX_PATH_LEN];
+   int n = snprintf(path, sizeof(path), "%s/%.*s", root_real, (int)len, rel);
+   if (n < 0 || (size_t)n >= sizeof(path))
+      return 0;
+   struct stat st;
+   return lstat(path, &st) == 0;
+}
+
+/* Strip a client-local nested worktree prefix from `suffix` (e.g.
+ * `/.aimee/worktrees/<session>/<work_name>[/<subpath>]`,
+ * `/.aimee/worktrees/<name>[/<subpath>]`, `/.claude/worktrees/<name>[/<subpath>]`,
+ * `/.codex/worktrees/<name>[/<subpath>]`) so a session whose cwd moved into a
+ * client worktree maps back to its repo-relative path inside the server mirror
+ * rather than failing ENOENT on an untracked worktree directory. Writes "" or
+ * "/..." into `mapped[mapped_cap]`. Returns 1 on success, 0 on overflow. */
+static int mirror_normalize_suffix(const char *root_real, const char *suffix, char *mapped,
+                                   size_t mapped_cap)
+{
+   char norm[MAX_PATH_LEN];
+   size_t n = 0;
+   for (const char *p = suffix; *p; p++)
+   {
+      char c = (*p == '\\') ? '/' : *p;
+      if (c == '/' && n > 0 && norm[n - 1] == '/')
+         continue;
+      if (n + 1 >= sizeof(norm))
+         return 0;
+      norm[n++] = c;
+   }
+   while (n > 0 && norm[n - 1] == '/')
+      n--;
+   norm[n] = '\0';
+
+   const char *rel = norm;
+   static const struct
+   {
+      const char *prefix;
+      size_t len;
+      int allow_two_segment;
+   } wt_prefixes[] = {
+       {"/.aimee/worktrees/", 18, 1},
+       {"/.claude/worktrees/", 19, 0},
+       {"/.codex/worktrees/", 18, 0},
+   };
+   for (size_t i = 0; i < sizeof(wt_prefixes) / sizeof(wt_prefixes[0]); i++)
+   {
+      if (strncmp(norm, wt_prefixes[i].prefix, wt_prefixes[i].len) != 0)
+         continue;
+      const char *after = norm + wt_prefixes[i].len;
+      const char *slash1 = strchr(after, '/');
+      if (!slash1 || !slash1[1])
+      {
+         rel = "";
+         break;
+      }
+      const char *seg2 = slash1 + 1;
+      if (!wt_prefixes[i].allow_two_segment)
+      {
+         rel = slash1;
+         break;
+      }
+      /* Aimee worktrees use either 2 segments (<session>/<work_name>[/<subpath>])
+       * or 1 segment (<name>[/<subpath>]). Prefer the 2-segment form when its
+       * repo-relative first component exists under root_real, or when there are
+       * exactly 2 segments and seg2 is "main" or absent from root_real. */
+      const char *slash2 = strchr(seg2, '/');
+      if (slash2 && slash2[1])
+      {
+         if (mirror_first_component_exists(root_real, slash2 + 1))
+            rel = slash2;
+         else if (mirror_first_component_exists(root_real, seg2))
+            rel = slash1;
+         else
+            rel = slash2;
+      }
+      else
+      {
+         if (strcmp(seg2, "main") != 0 && mirror_first_component_exists(root_real, seg2))
+            rel = slash1;
+         else
+            rel = "";
+      }
+      break;
+   }
+
+   int w = snprintf(mapped, mapped_cap, "%s", rel);
+   return w >= 0 && (size_t)w < mapped_cap;
+}
+
+static int mirror_resolve_suffix(const char *root, const char *root_real, const char *suffix,
+                                 char *out, size_t out_cap)
+{
+   if (mirror_suffix_has_traversal(suffix))
+   {
+      LOG_WARN("workspace", "mirror resolve: refusing traversal suffix '%s' under %s", suffix,
+               root);
+      return 0;
+   }
+   char mapped[MAX_PATH_LEN];
+   if (!mirror_normalize_suffix(root_real, suffix, mapped, sizeof(mapped)))
+   {
+      LOG_WARN("workspace", "mirror resolve: suffix too long under %s", root);
+      return 0;
+   }
+   if (!mapped[0])
+   {
+      if (snprintf(out, out_cap, "%s", root_real) >= (int)out_cap)
+      {
+         out[0] = '\0';
+         return 0;
+      }
+      return 1;
+   }
+
+   char probe[MAX_PATH_LEN];
+   int w = snprintf(probe, sizeof(probe), "%s%s", root_real, mapped);
+   if (w < 0 || (size_t)w >= sizeof(probe))
+   {
+      LOG_WARN("workspace", "mirror resolve: mapped path too long under %s", root);
+      return 0;
+   }
+   size_t base_len = strlen(root_real);
+
+   /* Walk from the full mapped path up to root_real on ENOENT/ENOTDIR so
+    * client-only untracked or gitignored subdirectories resolve to their
+    * nearest existing directory inside root_real. Every existing ancestor (and
+    * any dangling symlink along the suffix) is still checked so a repository
+    * symlink can never turn a client suffix into host authority. */
+   for (;;)
+   {
+      char cwd_real[MAX_PATH_LEN];
+      if (realpath(probe, cwd_real))
+      {
+         if (!cwd_in_workspace(cwd_real, root_real))
+         {
+            LOG_WARN("workspace", "mirror resolve: suffix '%s' escapes mirror root %s", suffix,
+                     root);
+            return 0;
+         }
+         struct stat st;
+         if (stat(cwd_real, &st) == 0 && S_ISDIR(st.st_mode))
+         {
+            if (snprintf(out, out_cap, "%s", cwd_real) >= (int)out_cap)
+            {
+               out[0] = '\0';
+               return 0;
+            }
+            return 1;
+         }
+      }
+      else
+      {
+         int err = errno;
+         if (err != ENOENT && err != ENOTDIR)
+         {
+            LOG_WARN("workspace", "mirror resolve: realpath failed for %s (%s)", probe,
+                     strerror(err));
+            return 0;
+         }
+         struct stat lst;
+         if (lstat(probe, &lst) == 0 && S_ISLNK(lst.st_mode))
+         {
+            LOG_WARN("workspace", "mirror resolve: refusing dangling symlink '%s' under %s", suffix,
+                     root);
+            return 0;
+         }
+      }
+
+      if (strlen(probe) <= base_len)
+      {
+         if (snprintf(out, out_cap, "%s", root_real) >= (int)out_cap)
+         {
+            out[0] = '\0';
+            return 0;
+         }
+         return 1;
+      }
+      char *slash = strrchr(probe, '/');
+      if (!slash || (size_t)(slash - probe) < base_len)
+      {
+         if (snprintf(out, out_cap, "%s", root_real) >= (int)out_cap)
+         {
+            out[0] = '\0';
+            return 0;
+         }
+         return 1;
+      }
+      *slash = '\0';
+   }
+}
+
 static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char *remote,
                                   const char *head, char *out, size_t out_cap, char *drift,
                                   size_t drift_cap, ws_mirror_drift_t *verdict_out)
@@ -773,25 +994,21 @@ static int mirror_reconstruct_cwd(const char *cwd, const char *root, const char 
    }
 
    /* Map the cwd suffix below the workspace root into the reconstructed tree:
-    * <root>/src/x  ->  <work_dir>/src/x. */
+    * <root>/src/x -> <work_dir>/src/x, stripping client-local worktree prefixes
+    * and falling back to the nearest existing ancestor directory on ENOENT
+    * while refusing traversals and escaping symlinks. */
    const char *suffix = cwd + strlen(root); /* "" or "/..." (cwd_in_workspace guaranteed) */
-   int w = snprintf(out, out_cap, "%s%s", work_dir, suffix);
-   if (w < 0 || (size_t)w >= out_cap)
+   char root_real[MAX_PATH_LEN];
+   if (!realpath(work_dir, root_real))
    {
+      LOG_WARN("workspace", "mirror resolve: cannot resolve mirror tree %s for %s: %s", work_dir,
+               root, strerror(errno));
       out[0] = '\0';
       return 0;
    }
-   /* A repository symlink cannot turn a client suffix into host authority. */
-   char root_real[MAX_PATH_LEN], cwd_real[MAX_PATH_LEN];
-   if (!realpath(work_dir, root_real) || !realpath(out, cwd_real) ||
-       !cwd_in_workspace(cwd_real, root_real))
+   if (!mirror_resolve_suffix(root, root_real, suffix, out, out_cap))
    {
-      out[0] = 0;
-      return 0;
-   }
-   if (snprintf(out, out_cap, "%s", cwd_real) >= (int)out_cap)
-   {
-      out[0] = 0;
+      out[0] = '\0';
       return 0;
    }
    return 1;
