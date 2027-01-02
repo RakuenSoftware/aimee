@@ -45,6 +45,8 @@ extern vault_status_t vault_service_get_server_principal(const char *agent, cons
     __attribute__((weak));
 extern vault_status_t vault_service_set_server(const char *agent, const char *cred,
                                                const char *secret) __attribute__((weak));
+extern int agent_api_key_secret(const agent_t *agent, char *out, size_t out_len)
+    __attribute__((weak));
 extern const char *request_context_runner_channel(void) __attribute__((weak));
 extern const char *server_http_identity_session_hdr(void) __attribute__((weak));
 extern const char *server_http_identity_principal(void) __attribute__((weak));
@@ -333,6 +335,34 @@ static void vibe_persist_refreshed_oauth(const char *tok_path, const char orig_h
    }
    aimee_secure_zero(buf, VIBE_OIDC_SECRET_CAP);
    free(buf);
+}
+
+static int vibe_resolve_api_key(const agent_t *agent, char *out, size_t out_cap)
+{
+   if (!agent || !out || out_cap == 0)
+      return 0;
+   out[0] = '\0';
+   if (vault_service_get_server_principal)
+   {
+      if (agent->name[0] &&
+          vault_service_get_server_principal(agent->name, VAULT_API_KEY_CRED, out, out_cap) ==
+              VAULT_OK &&
+          out[0])
+         return 1;
+      if (agent->registration[0] &&
+          vault_service_get_server_principal(agent->registration, VAULT_API_KEY_CRED, out,
+                                             out_cap) == VAULT_OK &&
+          out[0])
+         return 1;
+   }
+   if (agent_api_key_secret && agent_api_key_secret(agent, out, out_cap) && out[0])
+      return 1;
+   if (agent->api_key[0] && agent->api_key[0] != '$')
+   {
+      snprintf(out, out_cap, "%s", agent->api_key);
+      return 1;
+   }
+   return 0;
 }
 
 static void vibe_resolve_exe(const agent_t *ag, char *out, size_t cap)
@@ -804,7 +834,8 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
    }
 
    snprintf(vibe_home, sizeof(vibe_home), "%s/.vibe", tmp_home);
-   if (platform_mkdir_p(vibe_home, 0700) != 0 && access(vibe_home, F_OK) != 0)
+   if (mkdir(vibe_home, 0700) != 0 && errno != EEXIST && platform_mkdir_p(vibe_home, 0700) != 0 &&
+       access(vibe_home, F_OK) != 0)
    {
       if (own_home)
          vibe_rm_rf(tmp_home);
@@ -814,13 +845,39 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
    chmod(vibe_home, 0700);
 
    int is_oauth = strcmp(cfg->agent->auth_type, "vibe-oauth") == 0;
-   if (is_oauth &&
-       vibe_materialize_oauth(vibe_home, tok_path, sizeof(tok_path), mech_path, sizeof(mech_path),
-                              orig_hash, out->error, sizeof(out->error)) != 0)
+   char api_key[MAX_API_KEY_LEN] = "";
+   if (is_oauth)
    {
-      if (own_home)
-         vibe_rm_rf(tmp_home);
-      return -1;
+      if (vibe_materialize_oauth(vibe_home, tok_path, sizeof(tok_path), mech_path,
+                                 sizeof(mech_path), orig_hash, out->error, sizeof(out->error)) != 0)
+      {
+         if (own_home)
+            vibe_rm_rf(tmp_home);
+         return -1;
+      }
+   }
+   else if (strcmp(cfg->agent->auth_type, "none") != 0)
+   {
+      if (!vibe_resolve_api_key(cfg->agent, api_key, sizeof(api_key)))
+      {
+         if (own_home)
+            vibe_rm_rf(tmp_home);
+         snprintf(out->error, sizeof(out->error),
+                  "vibe API key not found in Vault (run `aimee model set %s --auth bearer "
+                  "--key <key>`)",
+                  cfg->agent->name[0] ? cfg->agent->name : "vibe");
+         return -1;
+      }
+      snprintf(mech_path, sizeof(mech_path), "%s/auth_mechanism.json", vibe_home);
+      static const char api_mech_json[] = "{\"mechanism\":\"api_key\"}";
+      if (vibe_write_secret_file(mech_path, api_mech_json, sizeof(api_mech_json) - 1u) != 0)
+      {
+         aimee_secure_zero(api_key, sizeof(api_key));
+         if (own_home)
+            vibe_rm_rf(tmp_home);
+         snprintf(out->error, sizeof(out->error), "could not write vibe auth_mechanism.json");
+         return -1;
+      }
    }
 
    /* Per-turn export dir inside tmp_home (always removed at turn end). */
@@ -902,6 +959,7 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
    char prompt_file[340] = "";
    if (vibe_write_prompt_file(tmp_home, prompt, prompt_file, sizeof(prompt_file)) != 0)
    {
+      aimee_secure_zero(api_key, sizeof(api_key));
       if (host_bridge.active && gemini_host_bridge_stop)
          gemini_host_bridge_stop(&host_bridge);
       vibe_scrub_file(mcp_cfg_path);
@@ -970,6 +1028,7 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
    int pipefd[2];
    if (pipe(pipefd) != 0)
    {
+      aimee_secure_zero(api_key, sizeof(api_key));
       unlink(prompt_file);
       if (host_bridge.active && gemini_host_bridge_stop)
          gemini_host_bridge_stop(&host_bridge);
@@ -988,6 +1047,7 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
    pid_t pid = fork();
    if (pid < 0)
    {
+      aimee_secure_zero(api_key, sizeof(api_key));
       close(pipefd[0]);
       close(pipefd[1]);
       unlink(prompt_file);
@@ -1033,15 +1093,21 @@ static int vibe_headless_run_attempt(const provider_cli_cfg_t *cfg,
          unsetenv("MISTRAL_API_KEY");
          setenv("VIBE_AUTH_MECHANISM", "oidc", 1);
       }
-      else if (cfg->agent->api_key[0])
+      else if (api_key[0])
       {
-         setenv("MISTRAL_API_KEY", cfg->agent->api_key, 1);
+         setenv("MISTRAL_API_KEY", api_key, 1);
          setenv("VIBE_AUTH_MECHANISM", "api_key", 1);
       }
+      else
+      {
+         setenv("VIBE_AUTH_MECHANISM", "api_key", 1);
+      }
+      aimee_secure_zero(api_key, sizeof(api_key));
       execvp(exe, (char *const *)argv);
       _exit(127);
    }
 
+   aimee_secure_zero(api_key, sizeof(api_key));
    close(pipefd[1]);
    int flags = fcntl(pipefd[0], F_GETFL, 0);
    if (flags >= 0)

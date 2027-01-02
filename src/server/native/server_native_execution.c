@@ -1515,7 +1515,8 @@ int provider_cli_adapter_host_execute(const provider_cli_cfg_t *cfg, agent_resul
       return 1;
    memset(out, 0, sizeof *out);
    if (!strcmp(cfg->agent->cli_kind, "gemini") ||
-       (!strcmp(cfg->agent->cli_kind, "vibe") && !strcmp(cfg->agent->auth_type, "vibe-oauth")))
+       (!strcmp(cfg->agent->cli_kind, "vibe") &&
+        (!cfg->agent->endpoint[0] || !strcmp(cfg->agent->auth_type, "vibe-oauth"))))
    {
       int is_vibe = !strcmp(cfg->agent->cli_kind, "vibe");
       extern int vibe_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)

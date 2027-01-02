@@ -1241,6 +1241,53 @@ static void test_vibe_oauth_and_headless(void)
    free(res2.canonical_response.content);
 
    vibe_headless_clear_session("", "ses_vibe_1");
+
+   /* 6. API-key mode (`auth_type=bearer`): injects MISTRAL_API_KEY +
+    *    VIBE_AUTH_MECHANISM=api_key and fails closed when no key is available. */
+   char fake_vibe_key[512];
+   snprintf(fake_vibe_key, sizeof(fake_vibe_key), "%s/fake-vibe-key.sh", dir);
+   fp = fopen(fake_vibe_key, "w");
+   assert(fp != NULL);
+   fputs("#!/bin/sh\n"
+         "test \"$MISTRAL_API_KEY\" = \"vibe-test-key-xyz\"\n"
+         "test \"$VIBE_AUTH_MECHANISM\" = \"api_key\"\n"
+         "test -f \"$VIBE_HOME/auth_mechanism.json\"\n"
+         "echo '{\"id\":\"mk1\",\"type\":\"message\",\"role\":\"assistant\","
+         "\"content\":[{\"type\":\"text\",\"text\":\"API_KEY_VIBE_OK\"}]}'\n",
+         fp);
+   fclose(fp);
+   assert(chmod(fake_vibe_key, 0755) == 0);
+
+   agent_t ag_key;
+   memset(&ag_key, 0, sizeof(ag_key));
+   snprintf(ag_key.name, sizeof(ag_key.name), "vibe");
+   snprintf(ag_key.provider, sizeof(ag_key.provider), "mistral");
+   snprintf(ag_key.backend, sizeof(ag_key.backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
+   snprintf(ag_key.cli_kind, sizeof(ag_key.cli_kind), "vibe");
+   snprintf(ag_key.cli_cmd, sizeof(ag_key.cli_cmd), "%s", fake_vibe_key);
+   snprintf(ag_key.auth_type, sizeof(ag_key.auth_type), "bearer");
+   ag_key.timeout_ms = 5000;
+
+   /* Missing API key fails closed. */
+   provider_cli_cfg_t cfg_missing = {.agent = &ag_key, .user_prompt = "hi"};
+   agent_result_t res_missing;
+   assert(vibe_headless_run(&cfg_missing, &res_missing) != 0);
+   assert(strstr(res_missing.error, "vibe API key not found in Vault") != NULL);
+
+   /* Provided API key authenticates cleanly. */
+   snprintf(ag_key.api_key, sizeof(ag_key.api_key), "vibe-test-key-xyz");
+   provider_cli_cfg_t cfg_key = {.agent = &ag_key, .user_prompt = "hi"};
+   agent_result_t res_key;
+   assert(vibe_headless_run(&cfg_key, &res_key) == 0);
+   assert(res_key.success == 1);
+   assert(res_key.canonical_response.n_content == 1 &&
+          strcmp(res_key.canonical_response.content[0].text, "API_KEY_VIBE_OK") == 0);
+   free(res_key.canonical_response.role);
+   free(res_key.canonical_response.model);
+   free(res_key.canonical_response.content[0].text);
+   free(res_key.canonical_response.content);
+
+   unlink(fake_vibe_key);
    unlink(fake_vibe);
    rmdir(dir);
    printf("  test_vibe_oauth_and_headless: ok\n");

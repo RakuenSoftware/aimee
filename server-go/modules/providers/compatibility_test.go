@@ -188,10 +188,11 @@ func TestSaveOAuthConnectionsAllowOmittedEndpoint(t *testing.T) {
 	m, _, _ := manager(t)
 	call(t, m, "provider.save_connection", object{"name": "my-gemini", "provider": "gemini", "endpoint": "", "auth_type": "gemini-oauth", "backend": "provider-cli", "cli_kind": "gemini", "cli_cmd": "gemini", "session_reuse": true, "create": true})
 	call(t, m, "provider.save_connection", object{"name": "my-vibe", "provider": "mistral", "endpoint": "", "auth_type": "vibe-oauth", "backend": "provider-cli", "cli_kind": "vibe", "cli_cmd": "", "session_reuse": true, "create": true})
+	call(t, m, "provider.save_connection", object{"name": "my-vibe-key", "provider": "mistral", "endpoint": "", "auth_type": "bearer", "backend": "provider-cli", "cli_kind": "vibe", "cli_cmd": "", "create": true})
 	call(t, m, "provider.save_connection", object{"name": "my-claude", "provider": "claude", "endpoint": "", "auth_type": "claude-oauth", "create": true})
 	call(t, m, "provider.save_connection", object{"name": "my-codex", "provider": "chatgpt", "endpoint": "", "auth_type": "codex-oauth", "create": true})
 	providers := rows(call(t, m, "provider.connections", nil), "providers")
-	if len(providers) != 4 {
+	if len(providers) != 5 {
 		t.Fatal(providers)
 	}
 	gem := find(providers, "my-gemini")
@@ -201,6 +202,10 @@ func TestSaveOAuthConnectionsAllowOmittedEndpoint(t *testing.T) {
 	vibe := find(providers, "my-vibe")
 	if str(vibe, "cli_cmd") != "vibe" || str(vibe, "auth_type") != "vibe-oauth" {
 		t.Fatal(vibe)
+	}
+	vibeKey := find(providers, "my-vibe-key")
+	if str(vibeKey, "cli_cmd") != "vibe" || str(vibeKey, "auth_type") != "bearer" {
+		t.Fatal(vibeKey)
 	}
 	codex := find(providers, "my-codex")
 	if str(codex, "endpoint") != "https://chatgpt.com/backend-api/codex" {
