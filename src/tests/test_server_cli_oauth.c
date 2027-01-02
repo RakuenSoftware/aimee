@@ -1069,7 +1069,11 @@ static void test_vibe_oauth_and_headless(void)
    assert(cli_oauth_scrape_vibe_code("no code here", code, sizeof(code)) == -1);
 
    /* 2. OIDC file token-store freshness check. */
-   char dir[] = "/tmp/aimee-vibe-test-XXXXXX";
+   const char *base = getenv("TMPDIR");
+   if (!base || !base[0])
+      base = P_tmpdir;
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s/aimee-vibe-test-XXXXXX", base);
    assert(mkdtemp(dir) != NULL);
    char tok_path[512];
    snprintf(tok_path, sizeof(tok_path), "%s/oidc_tokens.json", dir);
