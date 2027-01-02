@@ -72,8 +72,7 @@ int server_model_uses_vibe_headless(const agent_t *agent)
    if (strcmp(agent->auth_type, "vibe-oauth") == 0)
       return 1;
    return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
-          strcmp(agent->cli_kind, "vibe") == 0 && !agent->endpoint[0] &&
-          strcmp(agent->auth_type, "bearer") != 0 && strcmp(agent->auth_type, "x-api-key") != 0;
+          strcmp(agent->cli_kind, "vibe") == 0 && !agent->endpoint[0];
 }
 
 int server_model_governance_enabled(void)

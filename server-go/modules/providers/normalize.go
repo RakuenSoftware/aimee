@@ -180,9 +180,10 @@ func normalizeModel(model object) error {
 			model["session_reuse"] = true
 		}
 	}
-	if str(model, "backend") == "provider-cli" && (str(model, "cli_kind") == "vibe-oauth" || (str(model, "cli_kind") == "vibe" && str(model, "auth_type") == "vibe-oauth")) {
+	if str(model, "backend") == "provider-cli" && (str(model, "cli_kind") == "vibe-oauth" || str(model, "cli_kind") == "vibe") {
+		wasOAuthAlias := str(model, "cli_kind") == "vibe-oauth"
 		model["cli_kind"] = "vibe"
-		if str(model, "endpoint") == "" {
+		if wasOAuthAlias && str(model, "endpoint") == "" {
 			model["auth_type"] = "vibe-oauth"
 		}
 		if cmd := str(model, "cli_cmd"); cmd == "" {

@@ -859,12 +859,14 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
     * any delegation the turn spawns (other worker threads) stays policed. */
    agent_routing_set_primary_turn(1);
    agent_t *selected_agent = agent_find(&acfg, selected);
-   int native = selected_agent && (!strcmp(selected_agent->cli_kind, "claude") ||
-                                   !strcmp(selected_agent->cli_kind, "claude-code") ||
-                                   !strcmp(selected_agent->cli_kind, "codex") ||
-                                   !strcmp(selected_agent->cli_kind, "gemini") ||
-                                   !strcmp(selected_agent->auth_type, "vibe-oauth") ||
-                                   !strcmp(selected_agent->cli_kind, "acp"));
+   int native =
+       selected_agent &&
+       (!strcmp(selected_agent->cli_kind, "claude") ||
+        !strcmp(selected_agent->cli_kind, "claude-code") ||
+        !strcmp(selected_agent->cli_kind, "codex") || !strcmp(selected_agent->cli_kind, "gemini") ||
+        !strcmp(selected_agent->auth_type, "vibe-oauth") ||
+        (!strcmp(selected_agent->cli_kind, "vibe") && !selected_agent->endpoint[0]) ||
+        !strcmp(selected_agent->cli_kind, "acp"));
    int rc;
    if (native && !cctx->ir_enabled)
    {

@@ -1764,7 +1764,7 @@ static int runs_handler(const char *body, char *resp, int cap)
        (!strcmp(native->cli_kind, "codex") || !strcmp(native->cli_kind, "claude") ||
         !strcmp(native->cli_kind, "gemini") ||
         (!strcmp(job->selected.cli_kind, "vibe") &&
-         !strcmp(job->selected.auth_type, "vibe-oauth"))) &&
+         (!job->selected.endpoint[0] || !strcmp(job->selected.auth_type, "vibe-oauth")))) &&
        (strcmp(job->selected.backend, AGENT_BACKEND_PROVIDER_CLI) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_CLI_STDIO) == 0 ||
         strcmp(job->selected.backend, AGENT_BACKEND_TMUX_CLI) == 0))
