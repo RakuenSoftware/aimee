@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -267,6 +269,17 @@ func TestEmbeddedUpstreamV1TransportSelection(t *testing.T) {
 		t.Fatal("expected openAIBearerOK == true for embedded upstream-proxied request without local socketPath")
 	}
 	s.cfg.socketPath = filepath.Join(t.TempDir(), "aimee-server.sock")
+
+	// With an explicit upstreamProfileDir whose enrolled files are missing,
+	// fail closed (503) instead of silently falling back to local UDS state.
+	s.cfg.upstreamProfileDir = filepath.Join(t.TempDir(), "missing-profile")
+	if s.usesUpstreamV1() {
+		t.Fatal("expected usesUpstreamV1() == false for missing upstreamProfileDir")
+	}
+	st, _, err := s.v1Request(context.Background(), http.MethodGet, "/v1/health", nil)
+	if !errors.Is(err, errUpstreamProfileUnavailable) || st != http.StatusServiceUnavailable {
+		t.Fatalf("expected fail-closed 503 for missing upstream profile, got status=%d err=%v", st, err)
+	}
 
 	// Without enrolled profile dir, must fall back to local UDS.
 	s.cfg.upstreamProfileDir = ""

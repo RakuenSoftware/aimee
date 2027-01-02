@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/RakuenSoftware/aimee/server-go/thinclient"
 	"io"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"time"
 )
+
+var errUpstreamProfileUnavailable = errors.New("embedded upstream mTLS profile is not ready")
 
 type upstreamProfileCacheEntry struct {
 	ready     bool
@@ -112,11 +115,20 @@ func cachedUpstreamProfile(dir string) (bool, string, string) {
 	return ready, bearer, certStamp
 }
 
+// upstreamProfileConfigured reports whether this embedded runtime-web instance
+// has an explicit paired full-fat upstream URL AND enrolled profile directory.
+// When true, a transient profile failure (missing/unreadable cert) must fail
+// closed instead of silently falling back to local UDS split-brain state.
+func (s *server) upstreamProfileConfigured() bool {
+	return s != nil && s.cfg != nil && s.cfg.isEmbedded() &&
+		strings.HasPrefix(s.cfg.upstreamURL, "https://") &&
+		strings.TrimSpace(s.cfg.upstreamProfileDir) != ""
+}
+
 // usesUpstreamV1 reports whether this embedded runtime-web instance is actively
 // forwarding /v1 API traffic to a paired full-fat Aimee server over mTLS.
 func (s *server) usesUpstreamV1() bool {
-	if s == nil || s.cfg == nil || !s.cfg.isEmbedded() ||
-		!strings.HasPrefix(s.cfg.upstreamURL, "https://") {
+	if !s.upstreamProfileConfigured() {
 		return false
 	}
 	ready, _, _ := cachedUpstreamProfile(s.cfg.upstreamProfileDir)
@@ -264,6 +276,9 @@ func (s *server) v1RequestDo(ctx context.Context, method, path string, body []by
 
 func (s *server) v1RequestDoInternal(ctx context.Context, method, path string, body []byte, timeout time.Duration, headers map[string]string, wantHeaders bool) (int, []byte, http.Header, error) {
 	transport, baseURL, isUpstream := s.v1EndpointTransport()
+	if s.upstreamProfileConfigured() && !isUpstream {
+		return http.StatusServiceUnavailable, nil, nil, errUpstreamProfileUnavailable
+	}
 	client := cachedV1HTTPClient(transport)
 	reqCtx := ctx
 	if timeout > 0 {

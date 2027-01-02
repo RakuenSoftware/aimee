@@ -31,6 +31,7 @@
 #include "server.h"
 #include "server_http.h"
 #include "server_http_internal.h"
+#include "headers/tls_buf.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -154,7 +155,8 @@ cJSON *mcp_roundtable_review(cJSON *args, uint32_t capabilities, char *err, size
    /* Blocks until the panel and chair are done: dispatch runs
     * handle_roundtable_review inline, which waits on the bus for the verdict.
     * The review's own deadline (from the resolved panel) bounds this wait. */
-   char *response = malloc(SHTTP_RESP_MAX);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   char *response = aimee_tls_buf_acquire(SHTTP_RESP_MAX, &resp_slot);
    if (!response)
    {
       free(wire);
@@ -165,8 +167,9 @@ cJSON *mcp_roundtable_review(cJSON *args, uint32_t capabilities, char *err, size
    int status = loopback_rpc(wire, (int)strlen(wire), response, SHTTP_RESP_MAX, capabilities);
    free(wire);
 
+   size_t response_len = strlen(response);
    cJSON *verdict = cJSON_Parse(response);
-   free(response);
+   aimee_tls_buf_release(resp_slot, response, response_len + 1);
    if (status < 200 || status >= 300 || !verdict)
    {
       const char *detail = verdict ? response_error(verdict) : NULL;

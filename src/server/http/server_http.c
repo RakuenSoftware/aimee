@@ -42,7 +42,8 @@
 #include "roundtable_pipeline_capture.h" /* pipeline op-run capture seam (#18/#20) */
 #include "presence.h"
 #include "request_context.h"
-#include "server_http_identity.h"   /* WP-C.0 attested-identity capture/threading */
+#include "server_http_identity.h" /* WP-C.0 attested-identity capture/threading */
+#include "headers/tls_buf.h"
 #include "server_http_authz.h"      /* capability/route-gate policy + per-user write tier */
 #include "../server_workflow_api.h" /* W7: /v1/workflow read+author handlers */
 #include "shadow_mirror.h"          /* generic shadow-traffic mirror */
@@ -562,12 +563,14 @@ int server_http_native_forward(int fd, const char *method, const char *path, con
       handle_stream(fd, body, g_chat_stream_handler, owner->request_id);
    else
    {
-      char *response = malloc(SHTTP_RESP_MAX);
+      aimee_tls_buf_slot_t *resp_slot = NULL;
+      char *response = aimee_tls_buf_acquire(SHTTP_RESP_MAX, &resp_slot);
       if (response)
       {
+         response[0] = '\0';
          int status = server_http_route(method, path, body, body_len, response, SHTTP_RESP_MAX);
          send_response(fd, status, response, owner->request_id);
-         free(response);
+         aimee_tls_buf_release(resp_slot, response, strlen(response) + 1);
       }
       else
       {
@@ -1339,13 +1342,15 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
       }
    }
 
-   char *resp = malloc(SHTTP_RESP_MAX);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   char *resp = aimee_tls_buf_acquire(SHTTP_RESP_MAX, &resp_slot);
    if (!resp)
    {
       send_response(fd, 500, "{\"error\":\"oom\"}", request_id);
       free(body);
       return;
    }
+   resp[0] = '\0';
    /* Expose this connection's effective caps to the dispatch routes (UDS =>
     * CAPS_ALL, TCP => bearer-scoped) so loopback_rpc / server_dispatch re-check
     * per-method capability. Reset to the read-only default afterward. */
@@ -1355,7 +1360,7 @@ static void handle_conn_impl(int fd, int is_tcp, int is_management)
    server_http_identity_clear();
    send_response(fd, status, resp, request_id);
    server_http_log_access(method, path, status, request_id);
-   free(resp);
+   aimee_tls_buf_release(resp_slot, resp, strlen(resp) + 1);
    free(body);
 }
 /* Scope teardown also covers streaming and every early refusal/keep-alive exit. */

@@ -889,7 +889,7 @@
       ]
     },
     "src/module_commands.c": {
-      "boundary_review": "2026-11-27: reviewed the exact source delta. A memory.runtime failure is logged as a warning the first time each (operation, dispatch result, owner kind, message) is seen in the process and at debug afterwards, so a deployment-fixed refusal does not warn on every delegate start. Dispatch, framing, routing and results are unchanged; no memory symbol, policy or fallback added.",
+      "boundary_review": "Use aimee_tls_buf_acquire for 16MiB command invoke reply buffer and include operation name in invoke-failed diagnostics; no native memory symbols added or changed.",
       "current_source_revisions": [
         {
           "previous_sha256": "f0664d24413d2ec4688db65afae190b5db33be12bc46456bc7bd0d863f535e2e",
@@ -902,7 +902,7 @@
         "src/tests/test_vault_content_privacy.c"
       ],
       "reason": "Host Vault intake converts freeform ordinary memory command data before its first bus frame. Native memory admission, source/projection proofs, scope authority and response ownership remain with the selected Native owner; signed internal source operations are excluded. The screen DTO reports host redaction when the selected owner permits only the already protected text; it grants no custody capability. Native memory-query arguments are protected before the selected owner constructs their source-bearing result and receipt; signed downstream projection/source operations remain excluded.",
-      "sha256": "d1bbe9db1a84f875f22e2d5f397af48fc5bcf62439e5609dfac370c7e2515059",
+      "sha256": "3e63bfbf5ed4cedf571f774b9a2a03ea1eab08c28e3a580851b65e374e931108",
       "source_revisions": [
         {
           "disposition": "host-transport",
@@ -1461,7 +1461,7 @@
       ]
     },
     "src/server/ingress_preinject.c": {
-      "boundary_review": "Degrade gracefully on transient CANCELLED/DEADLINE_EXCEEDED/UNAVAILABLE/timed out source_release_refused RPC timeouts in ingress_release_is_transient(); no memory symbol, policy, route or fallback added; the memory-symbol finding set is unchanged.",
+      "boundary_review": "Short-circuit doomed source-release-result after transient local-source refusal cleared ticket and cache audit_context.txt by mtime/size; no native memory symbols added or changed.",
       "current_source_revisions": [
         {
           "previous_sha256": "cc757edb8266c134489745f055770e0dd80d6034078ecca4dfda1abeb19e709b",
@@ -1495,7 +1495,7 @@
         }
       ],
       "disposition": "host-context",
-      "sha256": "05e23e1eadb92f582ff09628a9dfcb0241d459f2d42f4677589e47994e6fb99f",
+      "sha256": "fb755d64d446c6ae243cd2a5b55ee444d013fa0271847a288a98e8b244f85ebb",
       "source_revisions": [
         {
           "boundary_review": "2026-10-26 local extraction: generic opaque owner completion acknowledgement is retained and forwarded only after local/remote release responses. Status-only replies cannot satisfy a selected completion request; failed acknowledgement is retried under the captured host context. Signature/request/owner validation remains private. Actual retry-worker mixed/remote tests pass; full SDK qualification remains separate. The actual forwarding implementation now exports a strong retained generic capability marker; owner-enabled private packaging rejects older artifacts even when their ordinary symbol/hash/mode checks pass.",

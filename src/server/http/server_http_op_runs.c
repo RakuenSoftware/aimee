@@ -7,6 +7,7 @@
 #include "server_compute_impl.h"
 #include "openai_runs_store.h"
 #include "roundtable_pipeline_capture.h"
+#include "headers/tls_buf.h"
 #include <aimee/ir/session_event.h>
 #include "cJSON.h"
 #include <stdatomic.h>
@@ -102,7 +103,8 @@ static void op_run_worker_run(void *arg)
       free(started);
    }
 
-   char *buf = (char *)malloc(SHTTP_RESP_MAX);
+   aimee_tls_buf_slot_t *buf_slot = NULL;
+   char *buf = (char *)aimee_tls_buf_acquire(SHTTP_RESP_MAX, &buf_slot);
    if (!buf)
    {
       char *snap =
@@ -114,6 +116,7 @@ static void op_run_worker_run(void *arg)
       compute_pool_clear_job();
       return;
    }
+   buf[0] = '\0';
 
    int rc = loopback_rpc(j->line, (int)strlen(j->line), buf, SHTTP_RESP_MAX, j->conn_caps);
    /* A dispatch returning a JSON object with "error" (or a non-2xx rc) is a
@@ -146,7 +149,7 @@ static void op_run_worker_run(void *arg)
     * no-ops for ordinary (non-pipeline) op-runs. */
    rtp_seam_finalize(j->run_id, ok, terminal_status == OPENAI_RUN_CANCELLED, buf);
    free(snap);
-   free(buf);
+   aimee_tls_buf_release(buf_slot, buf, strlen(buf) + 1);
    op_run_clear_thread_context();
    op_run_job_free(j);
    compute_pool_clear_job();

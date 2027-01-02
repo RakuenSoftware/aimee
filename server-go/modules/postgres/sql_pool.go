@@ -130,7 +130,9 @@ func initializeSQLPool(ctx context.Context) (*pgxpool.Pool, error) {
 	if config.MaxConns < maxOpenTx+8 {
 		config.MaxConns = maxOpenTx + 8
 	}
-	config.MinConns = 0
+	// Keep two warm runtime connections open so bursts after short idle periods
+	// do not incur a fresh TCP/TLS/Postgres handshake under tight ingress budgets.
+	config.MinConns = 2
 	config.MaxConnIdleTime = 2 * time.Minute
 	if err := validateRuntimeTLS(config); err != nil {
 		return nil, err

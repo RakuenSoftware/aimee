@@ -1258,7 +1258,7 @@ $(TESTPREFIX)/unit-test-server-mcp-roundtable: \
                     $(OBJDIR)/server/mcp/server_mcp_roundtable.o \
                     $(OBJDIR)/server/mcp/server_mcp_ensemble.o $(OBJDIR)/render/ensemble_render.o \
                     $(OBJDIR)/dstr.o $(OBJDIR)/modules/ir/aimee_ir.o \
-                    $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/cJSON.o
+                    $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/cJSON.o
 
 # aimee_client.o resolves the remote-target accessors cli_v1_client_endpoint now
 # calls (it synthesizes a tcp: endpoint from a --server/AIMEE_SERVER_URL target).
@@ -1605,7 +1605,7 @@ $(TESTPREFIX)/unit-test-vault-provider-credential: $(OBJDIR)/tests/test_vault_pr
                       $(OBJDIR)/modules/vault/agent_credentials.o
 
 $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/server/request_context.o $(OBJDIR)/modules/translation/hook_ir.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o
-$(TESTPREFIX)/unit-test-server-http $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/server/turn_registry.o $(OBJDIR)/server/learning/server_learning_approaches.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/learning/server_learning_recovery.o $(OBJDIR)/module_commands.o
+$(TESTPREFIX)/unit-test-server-http $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/server/turn_registry.o $(OBJDIR)/server/learning/server_learning_approaches.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/server/learning/server_learning_recovery.o $(OBJDIR)/module_commands.o $(OBJDIR)/lib/tls_buf.o
 $(TESTPREFIX)/unit-test-server-http: $(OBJDIR)/server/session/server_session_capture.o $(OBJDIR)/server/learning/server_learning_outcome.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/server/compute/server_compute_owner.o $(OBJDIR)/server/host_original_submission.o
 
 $(TESTPREFIX)/unit-test-server-dispatch: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o $(OBJDIR)/tests/test_server_dispatch.o $(OBJDIR)/tests/support/module_bus_stub.o $(filter-out $(OBJDIR)/db1_client/sessions.o $(OBJDIR)/db1_client/conversation.o,$(DB1_CLIENT_OBJS)) $(OBJDIR)/server/server.o $(OBJDIR)/server/server_error_kind.o $(OBJDIR)/server/server_seed_config.o $(OBJDIR)/server/server_api_status.o $(OBJDIR)/server/server_provider.o $(OBJDIR)/server/agent/agent_adapter.o $(OBJDIR)/server/server_insights.o $(OBJDIR)/server/policy/server_eval.o \
@@ -4911,7 +4911,7 @@ $(OBJDIR)/aimee-providers-fixture: $(wildcard ../server-go/modules/providers/*.g
 	cd ../server-go && $(GO) build -o "$(abspath $@)" ./modules/providers/testdata/nativefixture
 
 $(TESTPREFIX)/unit-test-module-commands: $(OBJDIR)/tests/test_module_commands.o \
-    $(OBJDIR)/module_commands.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
+    $(OBJDIR)/module_commands.o $(OBJDIR)/lib/tls_buf.o $(OBJDIR)/runtime/command_registry.o $(OBJDIR)/cJSON.o $(OBJDIR)/aimee_sha256.o
 
 unit-test-module-commands: $(TESTPREFIX)/unit-test-module-commands
 	$<
