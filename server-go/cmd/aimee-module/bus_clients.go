@@ -28,6 +28,24 @@ const roundtableDelegatePrincipalRef uint32 = 65
 // second principal that is granted exactly that request and nothing else.
 const economizerStorePrincipalRef uint32 = 66
 
+func attachBusClient[T any](ctx context.Context, moduleBusSocket string, principalRef uint32, build func(busclient.Caller) (T, error)) (T, error) {
+	var zero T
+	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
+		return zero, errors.New("no module bus is configured")
+	}
+	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, principalRef)
+	if err != nil {
+		return zero, err
+	}
+	client, err := build(caller)
+	if err != nil {
+		cleanup()
+		return zero, err
+	}
+	context.AfterFunc(ctx, cleanup)
+	return client, nil
+}
+
 // economizerStore seats the economizer's reducer state on DB1.
 //
 // A failure here is not fatal to the module. Reducer state makes the NEXT turn
@@ -35,19 +53,12 @@ const economizerStorePrincipalRef uint32 = 66
 // never warms up. Refusing to serve would turn a lost optimization into a lost
 // feature, so this returns a nil store and lets the caller carry on.
 func economizerStore(ctx context.Context, moduleBusSocket string) economizer.StateStore {
-	if ctx == nil || moduleBusSocket == "" {
-		return nil
-	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, economizerStorePrincipalRef)
+	store, err := attachBusClient(ctx, moduleBusSocket, economizerStorePrincipalRef, func(c busclient.Caller) (economizer.StateStore, error) {
+		return aimeecontract.NewClient(c, 0)
+	})
 	if err != nil {
 		return nil
 	}
-	store, err := aimeecontract.NewClient(caller, 0)
-	if err != nil {
-		cleanup()
-		return nil
-	}
-	context.AfterFunc(ctx, cleanup)
 	return store
 }
 
@@ -99,17 +110,13 @@ func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint
 	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
 		return nil
 	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, principalRef)
+	transport, err := attachBusClient(ctx, moduleBusSocket, principalRef, func(c busclient.Caller) (egress.Client, error) {
+		return egress.NewBusAuthorizer(c)
+	})
 	if err != nil {
 		log.Printf("egress: could not attach outbound principal %d: %v", principalRef, err)
 		return nil
 	}
-	transport, err := egress.NewBusAuthorizer(caller)
-	if err != nil {
-		cleanup()
-		return nil
-	}
-	context.AfterFunc(ctx, cleanup)
 	return transport
 }
 
@@ -125,23 +132,14 @@ func roundtableReviewer(ctx context.Context, moduleBusSocket string) (*roundtabl
 	if err != nil {
 		return nil, err
 	}
-	caller, cleanup, err := busclient.Connect(ctx, moduleBusSocket, 1, roundtableDelegatePrincipalRef)
-	if err != nil {
-		return nil, err
-	}
-	client, err := delegatecontract.NewBusClient(caller, 0)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	reviewer, err := roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),
-		moduleEgress(ctx, moduleBusSocket, egress.RoundtableClientRef))
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	context.AfterFunc(ctx, cleanup)
-	return reviewer, nil
+	return attachBusClient(ctx, moduleBusSocket, roundtableDelegatePrincipalRef, func(c busclient.Caller) (*roundtable.PanelReviewer, error) {
+		client, err := delegatecontract.NewBusClient(c, 0)
+		if err != nil {
+			return nil, err
+		}
+		return roundtable.NewPanelReviewer(presets, roundtable.NewBusDelegates(client),
+			moduleEgress(ctx, moduleBusSocket, egress.RoundtableClientRef))
+	})
 }
 
 // sandboxHome resolves the learned store's root the same way the WFE resolves

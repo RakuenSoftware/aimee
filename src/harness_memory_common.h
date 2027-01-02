@@ -16,26 +16,9 @@ extern "C"
 
 #define HMEM_HASH_HEX_LEN 65 /* 64 hex chars + NUL */
 
-   /* Canonicalize a meta_json object string: parse, drop null/empty values,
-    * sort keys, re-serialize compact. Returns a malloc'd string ("{}" for
-    * NULL/invalid/empty). Caller frees. Never returns NULL. */
-   char *hmem_canon_meta(const char *meta_json);
-
    /* Raw SHA-256 of arbitrary bytes as 64 lowercase hex + NUL into out (>=65).
     * Self-contained (no OpenSSL link); portable to the Windows build. */
    void hmem_sha256_hex(const void *data, size_t len, char out[HMEM_HASH_HEX_LEN]);
-
-   /* content_hash = SHA-256 hex over the canonical tuple [type, name,
-    * description, body, canon(meta_json)]. Each field is LENGTH-PREFIXED
-    * ("<len>:<bytes>") and 0x1f-separated; the length prefix alone makes the
-    * framing injective, so an embedded 0x1f in a field cannot forge a different
-    * field arrangement. NULL fields are treated as "". canon(meta_json) drops
-    * null/empty values and sorts keys, so e.g. {} and {"k":""} are identity-
-    * equal by design (an empty value == absent). Writes 64 hex + NUL into out
-    * (>=65); returns 0 / -1. The ONLY content-hash producer — P2 codec and P4
-    * reconcile call this so all three agree. */
-   int hmem_content_hash(const char *type, const char *name, const char *description,
-                         const char *body, const char *meta_json, char out[HMEM_HASH_HEX_LEN]);
 
    /* Resolve project identity for a working directory.
     *  - root_out: canonical filesystem root for ALL fs ops (path validation,
@@ -58,14 +41,6 @@ extern "C"
  * here (the interception classifier + server seam size against it) after the
  * legacy harness_memory mirror table that originally defined it was retired. */
 #define HMEM_NAME_LEN 256
-
-   /* Validate a project key received over the wire (e.g. a client-resolved key a
-    * remote server cannot re-derive). A key is an opaque namespace string —
-    * typically a repo path, so '/' is allowed — but must be non-empty, shorter
-    * than HMEM_PROJECT_KEY_MAX (the store buffer), and free of control characters
-    * (which hmem_resolve_project never emits and which would corrupt audit/JSON
-    * lines). Returns 1 if acceptable, 0 otherwise. PURE — testable. */
-   int hmem_project_key_ok(const char *key);
 
 #ifdef __cplusplus
 }

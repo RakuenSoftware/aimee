@@ -522,6 +522,7 @@ typedef struct
    char last_cwd[256];
    char last_path[256];
    char last_data[256];
+   int slow_ms;
 } mock_bridge_ctx_t;
 
 static int mock_host_transport(void *vctx, cJSON *req, cJSON **resp_out)
@@ -536,17 +537,30 @@ static int mock_host_transport(void *vctx, cJSON *req, cJSON **resp_out)
       const char *cwd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cwd"));
       snprintf(ctx->last_cmd, sizeof(ctx->last_cmd), "%s", cmd ? cmd : "");
       snprintf(ctx->last_cwd, sizeof(ctx->last_cwd), "%s", cwd ? cwd : "");
+      if (cmd && strcmp(cmd, "sleep-slow") == 0 && ctx->slow_ms > 0)
+         usleep((useconds_t)ctx->slow_ms * 1000u);
       cJSON_AddNumberToObject(resp, "rc", 0);
-      /* base64("hello-from-host\n") == "aGVsbG8tZnJvbS1ob3N0Cg==" */
-      cJSON_AddStringToObject(resp, "output", "aGVsbG8tZnJvbS1ob3N0Cg==");
+      if (cmd && strcmp(cmd, "emit-binary") == 0)
+         /* base64("\x00\xff\xfeOK\n") == "AP/+T0sK" */
+         cJSON_AddStringToObject(resp, "output", "AP/+T0sK");
+      else
+         /* base64("hello-from-host\n") == "aGVsbG8tZnJvbS1ob3N0Cg==" */
+         cJSON_AddStringToObject(resp, "output", "aGVsbG8tZnJvbS1ob3N0Cg==");
    }
    else if (op && strcmp(op, "read_all") == 0)
    {
       const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
       snprintf(ctx->last_path, sizeof(ctx->last_path), "%s", path ? path : "");
       cJSON_AddBoolToObject(resp, "ok", 1);
-      /* base64("file-body") == "ZmlsZS1ib2R5" */
-      cJSON_AddStringToObject(resp, "data", "ZmlsZS1ib2R5");
+      if (path && strstr(path, ".png"))
+         /* base64("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") == "iVBORw0KGgoAAAANSUhEUg==" */
+         cJSON_AddStringToObject(resp, "data", "iVBORw0KGgoAAAANSUhEUg==");
+      else if (path && strstr(path, ".bin"))
+         /* base64("\x7fELF\x00\xff\xfe") == "f0VMRgD//g==" */
+         cJSON_AddStringToObject(resp, "data", "f0VMRgD//g==");
+      else
+         /* base64("file-body") == "ZmlsZS1ib2R5" */
+         cJSON_AddStringToObject(resp, "data", "ZmlsZS1ib2R5");
    }
    else if (op && strcmp(op, "write_all") == 0)
    {
@@ -595,6 +609,48 @@ static int bridge_http_post(unsigned port, const char *token, const char *body, 
    out[total] = '\0';
    close(fd);
    return (int)total;
+}
+
+static int bridge_http_raw(unsigned port, const char *raw_req, char *out, size_t out_cap)
+{
+   int fd = socket(AF_INET, SOCK_STREAM, 0);
+   assert(fd >= 0);
+   struct sockaddr_in addr = {0};
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_port = htons((uint16_t)port);
+   assert(connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+   size_t len = strlen(raw_req);
+   assert(send(fd, raw_req, len, 0) == (ssize_t)len);
+   size_t total = 0;
+   while (total + 1 < out_cap)
+   {
+      ssize_t r = recv(fd, out + total, out_cap - total - 1, 0);
+      if (r <= 0)
+         break;
+      total += (size_t)r;
+   }
+   out[total] = '\0';
+   close(fd);
+   return (int)total;
+}
+
+typedef struct
+{
+   unsigned port;
+   const char *token;
+   char resp[4096];
+} bridge_bg_call_t;
+
+static void *bridge_slow_exec_thread(void *arg)
+{
+   bridge_bg_call_t *c = (bridge_bg_call_t *)arg;
+   bridge_http_post(
+       c->port, c->token,
+       "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/call\","
+       "\"params\":{\"name\":\"host_exec\",\"arguments\":{\"command\":\"sleep-slow\"}}}",
+       c->resp, sizeof(c->resp));
+   return NULL;
 }
 
 static void test_gemini_host_bridge(void)
@@ -673,6 +729,96 @@ static void test_gemini_host_bridge(void)
                     "{\"path\":\"/workspace\"}}}",
                     resp, sizeof(resp));
    assert(strcmp(ctx.last_op, "list") == 0 && strstr(resp, "README.md") != NULL);
+
+   /* 5. MCP Streamable HTTP methods (GET -> 405, DELETE -> 204) and chunked POST. */
+   {
+      char raw[1024];
+      snprintf(raw, sizeof(raw),
+               "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nAuthorization: Bearer %s\r\n\r\n",
+               bridge.port, bridge.token);
+      bridge_http_raw(bridge.port, raw, resp, sizeof(resp));
+      assert(strstr(resp, "405 Method Not Allowed") != NULL);
+
+      snprintf(raw, sizeof(raw),
+               "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nAuthorization: Bearer %s\r\n\r\n",
+               bridge.port, bridge.token);
+      bridge_http_raw(bridge.port, raw, resp, sizeof(resp));
+      assert(strstr(resp, "204 No Content") != NULL);
+
+      const char *cbody = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}";
+      snprintf(raw, sizeof(raw),
+               "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nAuthorization: Bearer %s\r\n"
+               "Transfer-Encoding: chunked\r\n\r\n%zx\r\n%s\r\n0\r\n\r\n",
+               bridge.port, bridge.token, strlen(cbody), cbody);
+      bridge_http_raw(bridge.port, raw, resp, sizeof(resp));
+      assert(strstr(resp, "200 OK") != NULL && strstr(resp, "\"id\":7") != NULL);
+   }
+
+   /* 6. Binary/PNG host_read_file and non-UTF-8 host_exec never emit invalid UTF-8 JSON. */
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_read_file\",\"arguments\":"
+                    "{\"path\":\"/workspace/frame.png\"}}}",
+                    resp, sizeof(resp));
+   assert(strstr(resp, "200 OK") != NULL && strstr(resp, "\"type\":\"image\"") != NULL &&
+          strstr(resp, "\"mimeType\":\"image/png\"") != NULL &&
+          strstr(resp, "iVBORw0KGgoAAAANSUhEUg==") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_read_file\",\"arguments\":"
+                    "{\"path\":\"/workspace/rom.bin\"}}}",
+                    resp, sizeof(resp));
+   assert(strstr(resp, "200 OK") != NULL && strstr(resp, "\"isError\":true") != NULL &&
+          strstr(resp, "binary file") != NULL);
+
+   bridge_http_post(bridge.port, bridge.token,
+                    "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\","
+                    "\"params\":{\"name\":\"host_exec\",\"arguments\":"
+                    "{\"command\":\"emit-binary\"}}}",
+                    resp, sizeof(resp));
+   assert(strstr(resp, "200 OK") != NULL && strstr(resp, "OK") != NULL);
+   const char *json_body = strstr(resp, "\r\n\r\n");
+   assert(json_body != NULL);
+   cJSON *parsed_bin = cJSON_Parse(json_body + 4);
+   assert(parsed_bin != NULL);
+   cJSON_Delete(parsed_bin);
+
+   /* 7. Concurrent ping succeeds immediately while a slow host_exec is in flight. */
+   {
+      ctx.slow_ms = 350;
+      bridge_bg_call_t bg = {.port = bridge.port, .token = bridge.token};
+      pthread_t slow_tid;
+      assert(pthread_create(&slow_tid, NULL, bridge_slow_exec_thread, &bg) == 0);
+      usleep(40000);
+      struct timespec t0, t1;
+      clock_gettime(CLOCK_MONOTONIC, &t0);
+      bridge_http_post(bridge.port, bridge.token,
+                       "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"ping\"}", resp, sizeof(resp));
+      clock_gettime(CLOCK_MONOTONIC, &t1);
+      long elapsed_ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+      assert(strstr(resp, "200 OK") != NULL && strstr(resp, "\"id\":11") != NULL);
+      assert(elapsed_ms < 250);
+      pthread_join(slow_tid, NULL);
+      assert(strstr(bg.resp, "200 OK") != NULL && strstr(bg.resp, "hello-from-host") != NULL);
+   }
+
+   /* 8. Vibe config.toml emits startup_timeout_sec and tool_timeout_sec. */
+   {
+      char vdir[512], vcfg[512] = "";
+      snprintf(vdir, sizeof(vdir), "%s/vibe", tmp);
+      assert(gemini_host_bridge_write_vibe_config(&bridge, vdir, vcfg, sizeof(vcfg)) == 0);
+      FILE *vfp = fopen(vcfg, "r");
+      assert(vfp != NULL);
+      char vbuf[1024] = "";
+      size_t vnr = fread(vbuf, 1, sizeof(vbuf) - 1, vfp);
+      fclose(vfp);
+      vbuf[vnr] = '\0';
+      assert(strstr(vbuf, "startup_timeout_sec = 30.0") != NULL);
+      assert(strstr(vbuf, "tool_timeout_sec = 300.0") != NULL);
+      unlink(vcfg);
+      rmdir(vdir);
+   }
 
    gemini_host_bridge_stop(&bridge);
    assert(!bridge.active);

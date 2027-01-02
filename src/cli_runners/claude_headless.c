@@ -22,13 +22,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-static uint64_t mono_ms(void)
-{
-   return aimee_monotonic_ms();
-}
 static int elapsed_ms_since(uint64_t started)
 {
-   uint64_t elapsed = mono_ms() - started;
+   uint64_t elapsed = aimee_monotonic_ms() - started;
    return elapsed > INT_MAX ? INT_MAX : (int)elapsed;
 }
 static char *claude_input_line(cJSON *frame)
@@ -117,7 +113,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
       snprintf(out->error, sizeof out->error, "canonical Claude execution owner unavailable");
       return AGENT_RC_CONTEXT_REFUSED;
    }
-   uint64_t execution_started = mono_ms();
+   uint64_t execution_started = aimee_monotonic_ms();
    const agent_t *agent = cfg->agent;
    const char *prompt = cfg->user_prompt;
    char bound[1025] = "";
@@ -155,7 +151,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
    char *buffer = malloc(4 * 1024 * 1024 + 1);
    if (!buffer)
       goto stop;
-   uint64_t last = mono_ms(), started = last;
+   uint64_t last = aimee_monotonic_ms(), started = last;
    while (!eof)
    {
       if (cfg->claude_host->progress &&
@@ -166,7 +162,8 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
          interrupted = 1;
          break;
       }
-      if (cfg->control_channel && (!initialized || !mcp_ready) && mono_ms() - started > 60000)
+      if (cfg->control_channel && (!initialized || !mcp_ready) &&
+          aimee_monotonic_ms() - started > 60000)
       {
          snprintf(out->error, sizeof out->error, "Claude control initialization timed out");
          break;
@@ -175,7 +172,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
       {
          if (!mcp_ready)
          {
-            if (!mcp_waiting && mono_ms() >= mcp_next)
+            if (!mcp_waiting && aimee_monotonic_ms() >= mcp_next)
             {
                snprintf(mcp_id, sizeof mcp_id, "aimee:mcp:%u", ++mcp_request);
                input_line = claude_mcp_status_line(mcp_id);
@@ -239,7 +236,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
                  : agent->timeout_ms > 0        ? agent->timeout_ms
                                                 : 30 * 60 * 1000;
       idle = agent_timeout_cap_ms(idle, agent->tool_loop_timeout_ms_cap);
-      if (mono_ms() - last > (uint64_t)idle)
+      if (aimee_monotonic_ms() - last > (uint64_t)idle)
       {
          snprintf(out->error, sizeof(out->error), "Claude structured stream timed out after %d ms",
                   idle);
@@ -292,7 +289,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
          else
          {
             used += (size_t)n;
-            last = mono_ms();
+            last = aimee_monotonic_ms();
          }
          buffer[used] = '\0';
          char *line = buffer, *end = NULL;
@@ -345,7 +342,7 @@ int claude_headless_run(const provider_cli_cfg_t *cfg, claude_headless_session_f
                   }
                   mcp_waiting = 0;
                   mcp_ready = ready;
-                  mcp_next = mono_ms() + 250;
+                  mcp_next = aimee_monotonic_ms() + 250;
                   goto next_line;
                }
                if (native_readiness && !prompt_sent && cJSON_IsString(frame_type) &&

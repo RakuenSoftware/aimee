@@ -157,10 +157,6 @@ func staticModuleConfig(name string, config ring.ModuleProcessConfig) (ring.Modu
 
 func statefulModuleConfig(ctx context.Context, name, moduleBusSocket string, config ring.ModuleProcessConfig) (ring.ModuleProcessConfig, bool) {
 	switch name {
-	case "memory":
-		config.ModuleName = name
-		config.PrincipalRef = 7
-		return config, false
 	case "providers":
 		config.ModuleName = name
 		config.PrincipalRef = providers.PrincipalRef

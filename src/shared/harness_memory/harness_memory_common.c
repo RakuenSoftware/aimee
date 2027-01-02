@@ -136,92 +136,6 @@ void hmem_sha256_hex(const void *data, size_t len, char out[HMEM_HASH_HEX_LEN])
    aimee_hex_encode_lower(h, 32, out);
 }
 
-static int cmp_keys(const void *a, const void *b)
-{
-   return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-char *hmem_canon_meta(const char *meta_json)
-{
-   cJSON *root = (meta_json && meta_json[0]) ? cJSON_Parse(meta_json) : NULL;
-   if (!root || !cJSON_IsObject(root))
-   {
-      if (root)
-         cJSON_Delete(root);
-      return strdup("{}");
-   }
-
-   int n = cJSON_GetArraySize(root);
-   const char **keys = calloc((size_t)(n > 0 ? n : 1), sizeof(*keys));
-   if (!keys)
-   {
-      cJSON_Delete(root);
-      return strdup("{}");
-   }
-
-   int k = 0;
-   for (cJSON *it = root->child; it; it = it->next)
-   {
-      if (!it->string)
-         continue;
-      if (cJSON_IsNull(it))
-         continue;
-      if (cJSON_IsString(it) && (!it->valuestring || !it->valuestring[0]))
-         continue;
-      if ((cJSON_IsArray(it) || cJSON_IsObject(it)) && cJSON_GetArraySize(it) == 0)
-         continue;
-      keys[k++] = it->string;
-   }
-   qsort(keys, (size_t)k, sizeof(*keys), cmp_keys);
-
-   cJSON *out = cJSON_CreateObject();
-   for (int i = 0; out && i < k; i++)
-   {
-      cJSON *v = cJSON_GetObjectItem(root, keys[i]);
-      if (v)
-         cJSON_AddItemToObject(out, keys[i], cJSON_Duplicate(v, 1));
-   }
-   char *s = out ? cJSON_PrintUnformatted(out) : NULL;
-
-   free(keys);
-   cJSON_Delete(root);
-   if (out)
-      cJSON_Delete(out);
-   return s ? s : strdup("{}");
-}
-
-int hmem_content_hash(const char *type, const char *name, const char *description, const char *body,
-                      const char *meta_json, char out[HMEM_HASH_HEX_LEN])
-{
-   if (!out)
-      return -1;
-   char *cmeta = hmem_canon_meta(meta_json);
-   if (!cmeta)
-      return -1;
-
-   const char *fields[5] = {type ? type : "", name ? name : "", description ? description : "",
-                            body ? body : "", cmeta};
-
-   size_t total = 1;
-   for (int i = 0; i < 5; i++)
-      total += 24 + strlen(fields[i]); /* "<len>:" + field + 0x1f */
-   char *buf = malloc(total);
-   if (!buf)
-   {
-      free(cmeta);
-      return -1;
-   }
-   size_t pos = 0;
-   for (int i = 0; i < 5; i++)
-      pos += (size_t)snprintf(buf + pos, total - pos, "%zu:%s\x1f", strlen(fields[i]), fields[i]);
-
-   hmem_sha256_hex(buf, pos, out);
-
-   free(buf);
-   free(cmeta);
-   return 0;
-}
-
 /* git worktree toplevel of `cwd` via fork/exec (no shell, no injection).
  * Returns 0 + path in out on success; -1 otherwise. On Windows there is no
  * fork/exec here — the resolver falls back to the canonical cwd. */
@@ -296,17 +210,6 @@ static int git_toplevel(const char *cwd, char *out, size_t cap)
    return 0;
 }
 #endif /* !_WIN32 */
-
-int hmem_project_key_ok(const char *key)
-{
-   if (!key || !key[0])
-      return 0;
-   size_t n = 0;
-   for (const unsigned char *p = (const unsigned char *)key; *p; p++, n++)
-      if (*p < 0x20 || *p == 0x7f) /* control char / newline */
-         return 0;
-   return n < HMEM_PROJECT_KEY_MAX;
-}
 
 int hmem_resolve_project(const char *cwd, char *id_out, size_t id_cap, char *root_out,
                          size_t root_cap)
