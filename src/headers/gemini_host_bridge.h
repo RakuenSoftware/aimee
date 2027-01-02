@@ -51,6 +51,12 @@ int gemini_host_bridge_start_with_transport(const char *runner_channel,
 int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridge, const char *home,
                                         char *cfg_path_out, size_t cfg_path_cap);
 
+/* Write `<vibe_home>/config.toml` pointing Mistral Vibe (`vibe`) at `bridge`
+ * via streamable-http static bearer auth. Writes the created file path into
+ * `cfg_path_out` (if non-NULL). Returns 0 on success, -1 on failure. */
+int gemini_host_bridge_write_vibe_config(const gemini_host_bridge_t *bridge, const char *vibe_home,
+                                         char *cfg_path_out, size_t cfg_path_cap);
+
 /* Stop the loopback MCP bridge thread and close its listening socket. */
 void gemini_host_bridge_stop(gemini_host_bridge_t *bridge);
 

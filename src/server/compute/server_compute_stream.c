@@ -563,6 +563,13 @@ static void chat_agent_add_builtin_provider_cli(agent_config_t *acfg, const char
          snprintf(ag->registration, sizeof ag->registration, "%s", "gemini");
       }
    }
+   else if (!strcmp(cli_kind, "vibe"))
+   {
+      snprintf(ag->provider, sizeof ag->provider, "%s", "mistral");
+      ag->endpoint[0] = '\0';
+      snprintf(ag->auth_type, sizeof ag->auth_type, "%s", "vibe-oauth");
+      snprintf(ag->registration, sizeof ag->registration, "%s", "vibe");
+   }
    snprintf(ag->backend, sizeof(ag->backend), "%s", AGENT_BACKEND_PROVIDER_CLI);
    snprintf(ag->cli_kind, sizeof(ag->cli_kind), "%s", cli_kind);
    snprintf(ag->cli_cmd, sizeof(ag->cli_cmd), "%s", cli_cmd);
@@ -598,6 +605,8 @@ static void chat_agent_add_builtin_provider(agent_config_t *acfg, const char *pr
       chat_agent_add_builtin_provider_cli(acfg, "codex-oauth", "codex", "codex", codex_model);
    else if (strcmp(provider, "gemini-oauth") == 0 || strcmp(provider, "gemini-cli") == 0)
       chat_agent_add_builtin_provider_cli(acfg, provider, "gemini", "agy", "default");
+   else if (strcmp(provider, "vibe-oauth") == 0 || strcmp(provider, "vibe") == 0)
+      chat_agent_add_builtin_provider_cli(acfg, provider, "vibe", "vibe", "mistral-5-flash");
 }
 
 static int chat_agent_select_provider(agent_config_t *acfg, const char *provider, char *selected,
@@ -854,6 +863,7 @@ static void chat_stream_worker_agent(compute_ctx_t *cctx, const aimee_message_t 
                                    !strcmp(selected_agent->cli_kind, "claude-code") ||
                                    !strcmp(selected_agent->cli_kind, "codex") ||
                                    !strcmp(selected_agent->cli_kind, "gemini") ||
+                                   !strcmp(selected_agent->auth_type, "vibe-oauth") ||
                                    !strcmp(selected_agent->cli_kind, "acp"));
    int rc;
    if (native && !cctx->ir_enabled)

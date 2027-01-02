@@ -171,6 +171,27 @@ func normalizeModel(model object) error {
 			model["session_reuse"] = true
 		}
 	}
+	if str(model, "provider") == "mistral" && str(model, "auth_type") == "vibe-oauth" && str(model, "endpoint") == "" {
+		model["backend"], model["cli_kind"] = "provider-cli", "vibe"
+		if cmd := str(model, "cli_cmd"); cmd == "" {
+			model["cli_cmd"] = "vibe"
+		}
+		if _, present := model["session_reuse"]; !present {
+			model["session_reuse"] = true
+		}
+	}
+	if str(model, "backend") == "provider-cli" && (str(model, "cli_kind") == "vibe-oauth" || (str(model, "cli_kind") == "vibe" && str(model, "auth_type") == "vibe-oauth")) {
+		model["cli_kind"] = "vibe"
+		if str(model, "endpoint") == "" {
+			model["auth_type"] = "vibe-oauth"
+		}
+		if cmd := str(model, "cli_cmd"); cmd == "" {
+			model["cli_cmd"] = "vibe"
+		}
+		if _, present := model["session_reuse"]; !present {
+			model["session_reuse"] = true
+		}
+	}
 	if _, ok := model["primary_only"]; !ok {
 		model["primary_only"] = str(model, "backend") == "provider-cli" && str(model, "cli_kind") == "claude"
 	}

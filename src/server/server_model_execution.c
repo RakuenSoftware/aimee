@@ -21,6 +21,7 @@
 #include <aimee/tools/agent_tools.h>
 #include "provider_cli_adapter.h"
 #include "gemini_headless.h"
+#include "vibe_headless.h"
 #include "cJSON.h"
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,11 @@ extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *ou
 extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
+extern int vibe_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+    __attribute__((weak));
+extern int vibe_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                    const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+    __attribute__((weak));
 extern server_responses_direct_t *server_responses_direct_new(server_responses_stream_t *stream,
                                                               const char *id, const char *model,
                                                               long created) __attribute__((weak));
@@ -57,6 +63,17 @@ int server_model_uses_gemini_headless(const agent_t *agent)
       return 1;
    return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
           strcmp(agent->cli_kind, "gemini") == 0;
+}
+
+int server_model_uses_vibe_headless(const agent_t *agent)
+{
+   if (!agent)
+      return 0;
+   if (strcmp(agent->auth_type, "vibe-oauth") == 0)
+      return 1;
+   return strcmp(agent->backend, AGENT_BACKEND_PROVIDER_CLI) == 0 &&
+          strcmp(agent->cli_kind, "vibe") == 0 && !agent->endpoint[0] &&
+          strcmp(agent->auth_type, "bearer") != 0 && strcmp(agent->auth_type, "x-api-key") != 0;
 }
 
 int server_model_governance_enabled(void)
@@ -367,10 +384,12 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
          (void)aimee_ir_effort_parse(default_effort, &request->reasoning_effort);
    }
    int gemini_headless = server_model_uses_gemini_headless(agent);
+   int vibe_headless = !gemini_headless && server_model_uses_vibe_headless(agent);
+   int cli_headless = gemini_headless || vibe_headless;
    const delegate_driver_t *driver = NULL;
    char url[MAX_ENDPOINT_LEN + 64] = "", auth[MAX_API_KEY_LEN + 32] = "", headers[2048] = "";
    aimee_wire_t wire = AIMEE_WIRE_OPENAI_CHAT;
-   if (!gemini_headless)
+   if (!cli_headless)
    {
       delegate_drivers_init();
       driver = delegate_driver_get(agent->provider);
@@ -434,16 +453,19 @@ int server_model_execute_prepared(const agent_t *agent, aimee_request_t *request
       }
    }
    int rc = 0;
-   if (gemini_headless)
+   if (cli_headless)
    {
       cJSON_Delete(container);
       gw_mutate_ctx_free(&mutation);
-      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
+      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) =
+          vibe_headless ? vibe_headless_run : gemini_headless_run;
       int (*const run_stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
-                                 agent_result_t *) = gemini_headless_run_stream;
+                                 agent_result_t *) =
+          vibe_headless ? vibe_headless_run_stream : gemini_headless_run_stream;
       if (!run_fn && !run_stream_fn)
       {
-         snprintf(error, capacity, "gemini headless runtime is unavailable");
+         snprintf(error, capacity, "%s headless runtime is unavailable",
+                  vibe_headless ? "vibe" : "gemini");
          return SERVER_MODEL_CONNECTION_UNAVAILABLE;
       }
       provider_cli_cfg_t cli_cfg = {0};

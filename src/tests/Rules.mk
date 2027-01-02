@@ -3472,7 +3472,8 @@ $(TESTPREFIX)/unit-test-agent-parallel: $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR
 $(TESTPREFIX)/unit-test-server-cli-oauth: $(OBJDIR)/tests/test_server_cli_oauth.o \
                                     $(OBJDIR)/cli_runners/server_cli_oauth.o \
                                     $(OBJDIR)/cli_runners/gemini_headless.o $(OBJDIR)/cli_runners/gemini_headless_parse.o \
-                                    $(OBJDIR)/cli_runners/gemini_host_bridge.o $(OBJDIR)/cJSON.o
+                                    $(OBJDIR)/cli_runners/vibe_headless.o $(OBJDIR)/cli_runners/vibe_headless_parse.o \
+                                    $(OBJDIR)/cli_runners/gemini_host_bridge.o $(OBJDIR)/aimee_sha256.o $(OBJDIR)/cJSON.o
 
 $(TESTPREFIX)/unit-test-agent-runtime-messages: $(OBJDIR)/tests/test_agent_runtime_messages.o \
                                     $(OBJDIR)/server/agent/agent_runtime_messages.o $(OBJDIR)/modules/ir/session_event.o $(OBJDIR)/modules/ir/aimee_ir.o $(OBJDIR)/cJSON.o

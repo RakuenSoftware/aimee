@@ -34,6 +34,10 @@ extern int gemini_host_bridge_write_mcp_config(const gemini_host_bridge_t *bridg
                                                char *cfg_path_out, size_t cfg_path_cap)
     __attribute__((weak));
 extern void gemini_host_bridge_stop(gemini_host_bridge_t *bridge) __attribute__((weak));
+extern void vibe_headless_clear_session(const char *principal, const char *session_id)
+    __attribute__((weak));
+extern int vibe_headless_request_yield(const char *principal, const char *session_id,
+                                       const char *new_prompt) __attribute__((weak));
 
 #include <ctype.h>
 #include <dirent.h>
@@ -376,6 +380,8 @@ void gemini_headless_clear_session(const char *principal, const char *session_id
    pthread_mutex_unlock(&g_gemini_turn_mu);
    if (remove_dir[0])
       gemini_rm_rf(remove_dir);
+   if (vibe_headless_clear_session)
+      vibe_headless_clear_session(principal, session_id);
 }
 
 int gemini_headless_request_yield(const char *principal, const char *session_id,
@@ -435,7 +441,12 @@ int gemini_headless_on_recall_request(const char *principal, const char *header_
       hint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "prompt"));
    int yielded = 0;
    if (sid && gemini_safe_session_id(sid))
+   {
       yielded = gemini_headless_request_yield(principal, sid, (hint && hint[0]) ? hint : NULL);
+      if (vibe_headless_request_yield &&
+          vibe_headless_request_yield(principal, sid, (hint && hint[0]) ? hint : NULL))
+         yielded = 1;
+   }
    cJSON_Delete(j);
    if (yield_only && handled_out)
    {

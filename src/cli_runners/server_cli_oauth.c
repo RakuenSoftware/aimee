@@ -8,6 +8,7 @@
  * never log raw pane contents. Tokens live in 0700 per-vendor dirs on the home
  * volume. A per-vendor lock serialises setups. */
 #include "server_cli_oauth.h"
+#include "cJSON.h"
 #include "codex_client_version.h"
 #include "aimee.h"
 #include "util.h" /* safe_exec_capture_env */
@@ -32,9 +33,10 @@
  * can outlast its dispatch deadline), and the per-vendor lock held across the
  * login launch must never be wedged by a hung vendor CLI. A timed-out exec is
  * SIGKILLed and reaped, surfacing a real error instead of a frozen handler. */
-#define OAUTH_NPM_INSTALL_TIMEOUT_MS 180000 /* cold `npm i -g` of one pinned package */
-#define OAUTH_PROBE_TIMEOUT_MS       30000  /* `<cli> --version` / `login status` */
-#define OAUTH_TMUX_TIMEOUT_MS        8000   /* tmux control commands must return promptly */
+#define OAUTH_NPM_INSTALL_TIMEOUT_MS  180000 /* cold `npm i -g` of one pinned package */
+#define OAUTH_VIBE_INSTALL_TIMEOUT_MS 300000 /* cold `uv` + Python + mistral-vibe install */
+#define OAUTH_PROBE_TIMEOUT_MS        30000  /* `<cli> --version` / `login status` */
+#define OAUTH_TMUX_TIMEOUT_MS         8000   /* tmux control commands must return promptly */
 
 /* --- vendor table (the one source of truth) ------------------------------- */
 
@@ -64,11 +66,15 @@ static const vendor_info_t g_vendors[] = {
      * `agy login --no-browser` Google OAuth. */
     [CLI_OAUTH_GEMINI] = {"gemini", "gemini", NULL, NULL, "agy", "https://accounts.google.com/",
                           NULL},
+    /* Mistral Vibe CLI (`vibe`) uses uv-managed Python + Rust CLI with RFC 8628
+     * OIDC device-code login against https://auth.mistral.ai. */
+    [CLI_OAUTH_VIBE] = {"vibe", "vibe", NULL, NULL, "vibe", "VIBE_AUTH_URL=", NULL},
 };
 
 static int cli_oauth_vendor_valid(cli_oauth_vendor_t v)
 {
-   return v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_CODEX || v == CLI_OAUTH_GEMINI;
+   return v == CLI_OAUTH_CLAUDE || v == CLI_OAUTH_CODEX || v == CLI_OAUTH_GEMINI ||
+          v == CLI_OAUTH_VIBE;
 }
 
 int cli_oauth_vendor_parse(const char *s, cli_oauth_vendor_t *out)
@@ -88,6 +94,11 @@ int cli_oauth_vendor_parse(const char *s, cli_oauth_vendor_t *out)
    if (strcmp(s, "gemini") == 0 || strcmp(s, "gemini-oauth") == 0)
    {
       *out = CLI_OAUTH_GEMINI;
+      return 0;
+   }
+   if (strcmp(s, "vibe") == 0 || strcmp(s, "vibe-oauth") == 0 || strcmp(s, "mistral-vibe") == 0)
+   {
+      *out = CLI_OAUTH_VIBE;
       return 0;
    }
    return -1;
@@ -155,6 +166,8 @@ static const char *oauth_token_relpath(cli_oauth_vendor_t v)
       return ".codex/auth.json";
    if (v == CLI_OAUTH_GEMINI)
       return ".gemini/antigravity-cli/antigravity-oauth-token-unified";
+   if (v == CLI_OAUTH_VIBE)
+      return ".vibe/oidc_tokens.json";
    return ".claude/.credentials.json";
 }
 
@@ -182,6 +195,8 @@ static const char *oauth_config_subdir(cli_oauth_vendor_t v)
       return ".codex";
    if (v == CLI_OAUTH_GEMINI)
       return ".gemini/antigravity-cli";
+   if (v == CLI_OAUTH_VIBE)
+      return ".vibe";
    return ".claude";
 }
 
@@ -310,6 +325,44 @@ int cli_oauth_gemini_token_is_fresh(const char *path)
    return fresh;
 }
 
+int cli_oauth_vibe_token_is_fresh(const char *path)
+{
+   char *buf = oauth_read_secret_file(path);
+   if (!buf)
+      return 0;
+   int fresh = 0;
+   cJSON *root = cJSON_Parse(buf);
+   if (cJSON_IsObject(root))
+   {
+      cJSON *ver = cJSON_GetObjectItemCaseSensitive(root, "version");
+      cJSON *entries = cJSON_GetObjectItemCaseSensitive(root, "entries");
+      if (cJSON_IsNumber(ver) && (int)ver->valuedouble == 1 && cJSON_IsObject(entries))
+      {
+         cJSON *tok_str = cJSON_GetObjectItemCaseSensitive(entries, "cli-oidc:v1:tokens");
+         if (cJSON_IsString(tok_str) && tok_str->valuestring && tok_str->valuestring[0])
+         {
+            cJSON *bundle = cJSON_Parse(tok_str->valuestring);
+            if (cJSON_IsObject(bundle))
+            {
+               const char *rt =
+                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bundle, "refresh_token"));
+               const char *idt =
+                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bundle, "id_token"));
+               const char *at =
+                   cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bundle, "access_token"));
+               if ((rt && rt[0]) || (idt && idt[0]) || (at && at[0]))
+                  fresh = 1;
+            }
+            cJSON_Delete(bundle);
+         }
+      }
+   }
+   cJSON_Delete(root);
+   aimee_secure_zero(buf, strlen(buf));
+   free(buf);
+   return fresh;
+}
+
 /* Persist the vendor's freshly-written OAuth token into the vault as the single
  * source of truth, keyed (agent=<vendor>, cred="oauth") under the server principal
  * (server-KEK wrapped, no unlock). Delegate launches materialize it from here, so a
@@ -356,16 +409,25 @@ static int oauth_store_token_in_vault(cli_oauth_vendor_t v)
       if (strcmp(alt, path) != 0)
          (void)oauth_remove_secret_file(alt);
    }
+   if (v == CLI_OAUTH_VIBE)
+   {
+      char mech[600];
+      snprintf(mech, sizeof(mech), "%s/.vibe/auth_mechanism.json", login_home);
+      (void)oauth_remove_secret_file(mech);
+   }
    aimee_log(LOG_INFO, "cli.oauth", "%s OAuth token sealed in Vault", g_vendors[v].name);
    return 0;
 }
 
+#define OAUTH_ENV_COUNT 14
+
 /* Build the explicit child environment for a vendor command: HOME + per-vendor
- * config dirs on the runtime tier, with only the non-secret npm installation on
- * the persistent volume. Fills `buf`
- * (>= 7 slots) with "KEY=VALUE" strings stored in `store` (a flat char buffer)
- * and NUL-terminates `buf`. */
-static void build_env(cli_oauth_vendor_t v, char store[10][512], char *buf[11])
+ * config dirs on the runtime tier, with only the non-secret npm/uv installation
+ * on the persistent volume. Fills `buf` (>= 15 slots) with "KEY=VALUE" strings
+ * stored in `store` and NUL-terminates `buf`. Intentionally omits MISTRAL_API_KEY
+ * so Vibe OIDC sign-in never falls back to API-key mode. */
+static void build_env(cli_oauth_vendor_t v, char store[OAUTH_ENV_COUNT][512],
+                      char *buf[OAUTH_ENV_COUNT + 1])
 {
    char h[512];
    oauth_runtime_home(v, h, sizeof(h));
@@ -387,18 +449,23 @@ static void build_env(cli_oauth_vendor_t v, char store[10][512], char *buf[11])
     * `agy` writes/reads its file-backed token under $HOME/.gemini/antigravity-cli/. */
    snprintf(store[8], 512, "NO_BROWSER=true");
    snprintf(store[9], 512, "DBUS_SESSION_BUS_ADDRESS=");
+   /* Keep Mistral Vibe headless, file-backed, and strictly on OIDC subscription auth. */
+   snprintf(store[10], 512, "VIBE_HOME=%s/.vibe", h);
+   snprintf(store[11], 512, "VIBE_TOKEN_STORE=file");
+   snprintf(store[12], 512, "VIBE_AUTH_MECHANISM=oidc");
+   snprintf(store[13], 512, "VIBE_CLI_OIDC_FLOW=device");
    (void)v;
-   for (int i = 0; i < 10; i++)
+   for (int i = 0; i < OAUTH_ENV_COUNT; i++)
       buf[i] = store[i];
-   buf[10] = NULL;
+   buf[OAUTH_ENV_COUNT] = NULL;
 }
 
-/* Absolute path to the installed executable. For `agy` (native binary), check
- * $AIMEE_HOME/.local/bin/agy, $HOME/.local/bin/agy, /usr/local/bin/agy, and
- * fall back to "agy" on PATH; for npm-installed CLIs, resolve from the npm prefix. */
+/* Absolute path to the installed executable. For `agy` and `vibe`, check
+ * $AIMEE_HOME/.local/bin/<exe>, $HOME/.local/bin/<exe>, /usr/local/bin/<exe>,
+ * and fall back to <exe> on PATH; for npm-installed CLIs, resolve from the npm prefix. */
 static void exe_path(cli_oauth_vendor_t v, char *out, size_t n)
 {
-   if (v == CLI_OAUTH_GEMINI)
+   if (v == CLI_OAUTH_GEMINI || v == CLI_OAUTH_VIBE)
    {
       snprintf(out, n, "%s/.local/bin/%s", home_dir(), g_vendors[v].exe);
       if (access(out, X_OK) == 0)
@@ -417,6 +484,62 @@ static void exe_path(cli_oauth_vendor_t v, char *out, size_t n)
       return;
    }
    snprintf(out, n, "%s/.npm-global/bin/%s", home_dir(), g_vendors[v].exe);
+}
+
+/* Resolve the Python interpreter inside uv's mistral-vibe tool environment so
+ * device-code OIDC login uses Vibe's own OidcService directly (no TUI scraping). */
+static void vibe_python_path(char *out, size_t n)
+{
+   const char *xdg_data = getenv("XDG_DATA_HOME");
+   if (xdg_data && xdg_data[0] == '/')
+   {
+      snprintf(out, n, "%s/uv/tools/mistral-vibe/bin/python", xdg_data);
+      if (access(out, X_OK) == 0)
+         return;
+   }
+   snprintf(out, n, "%s/.local/share/uv/tools/mistral-vibe/bin/python", home_dir());
+   if (access(out, X_OK) == 0)
+      return;
+   const char *proc_home = getenv("HOME");
+   if (proc_home && proc_home[0])
+   {
+      snprintf(out, n, "%s/.local/share/uv/tools/mistral-vibe/bin/python", proc_home);
+      if (access(out, X_OK) == 0)
+         return;
+   }
+   /* Inspect sibling `vibe-acp` shebang next to `vibe` for non-default uv layouts. */
+   char vexe[600];
+   exe_path(CLI_OAUTH_VIBE, vexe, sizeof(vexe));
+   char *slash = strrchr(vexe, '/');
+   if (slash)
+   {
+      *slash = '\0';
+      char acp[640];
+      snprintf(acp, sizeof(acp), "%s/vibe-acp", vexe);
+      FILE *fp = fopen(acp, "r");
+      if (fp)
+      {
+         char line[512] = "";
+         if (fgets(line, sizeof(line), fp) && strncmp(line, "#!", 2) == 0)
+         {
+            char *p = line + 2;
+            while (*p == ' ' || *p == '\t')
+               p++;
+            char *end = p;
+            while (*end && *end != '\r' && *end != '\n' && *end != ' ' && *end != '\t')
+               end++;
+            *end = '\0';
+            if (p[0] == '/' && access(p, X_OK) == 0)
+            {
+               snprintf(out, n, "%s", p);
+               fclose(fp);
+               return;
+            }
+         }
+         fclose(fp);
+      }
+   }
+   snprintf(out, n, "python3");
 }
 
 /* Absolute path to the installed package directory in the npm prefix. */
@@ -463,8 +586,8 @@ int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
       snprintf(err, errn, "could not prepare the ephemeral %s login directory", g_vendors[v].name);
       return -1;
    }
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
 
    char exe[600];
@@ -481,52 +604,53 @@ int cli_oauth_install(cli_oauth_vendor_t v, char *err, size_t errn)
    }
    free(out);
 
-   if (v == CLI_OAUTH_GEMINI)
+   if (v == CLI_OAUTH_GEMINI || v == CLI_OAUTH_VIBE)
    {
-      /* Antigravity CLI (`agy`) is distributed as a standalone native binary via
-       * https://antigravity.google/cli/install.sh (installs to $HOME/.local/bin/agy).
-       * Download to a private temp file and run with HOME=$AIMEE_HOME (argv-only). */
+      /* `agy` and `vibe` are installed via their official shell installers into
+       * $AIMEE_HOME/.local/bin (persisting on the home volume). Download to a
+       * private temp file and run with HOME=$AIMEE_HOME (argv-only). */
+      const char *url = (v == CLI_OAUTH_VIBE) ? "https://mistral.ai/vibe/install.sh"
+                                              : "https://antigravity.google/cli/install.sh";
+      int timeout_ms =
+          (v == CLI_OAUTH_VIBE) ? OAUTH_VIBE_INSTALL_TIMEOUT_MS : OAUTH_NPM_INSTALL_TIMEOUT_MS;
       char login_home[512], script_path[600];
       oauth_runtime_home(v, login_home, sizeof(login_home));
-      snprintf(script_path, sizeof(script_path), "%s/agy-install.sh", login_home);
-      const char *dl[] = {"curl", "-fsSL",     "https://antigravity.google/cli/install.sh",
-                          "-o",   script_path, NULL};
+      snprintf(script_path, sizeof(script_path), "%s/%s-install.sh", login_home, g_vendors[v].exe);
+      const char *dl[] = {"curl", "-fsSL", url, "-o", script_path, NULL};
       out = NULL;
-      int rc = safe_exec_capture_cwd_env_timeout(dl, NULL, env, &out, 16 * 1024,
-                                                 OAUTH_NPM_INSTALL_TIMEOUT_MS);
+      int rc =
+          safe_exec_capture_cwd_env_timeout(dl, NULL, env, &out, 16 * 1024, OAUTH_PROBE_TIMEOUT_MS);
       free(out);
       if (rc == SAFE_EXEC_TIMEOUT)
       {
          unlink(script_path);
-         snprintf(err, errn, "download of agy installer timed out after %ds",
-                  OAUTH_NPM_INSTALL_TIMEOUT_MS / 1000);
+         snprintf(err, errn, "download of %s installer timed out after %ds", g_vendors[v].exe,
+                  OAUTH_PROBE_TIMEOUT_MS / 1000);
          return -1;
       }
       if (rc != 0)
       {
          unlink(script_path);
-         snprintf(err, errn, "download of agy installer failed (exit %d)", rc);
+         snprintf(err, errn, "download of %s installer failed (exit %d)", g_vendors[v].exe, rc);
          return -1;
       }
-      char istore[10][512];
-      char *ienv[11];
+      char istore[OAUTH_ENV_COUNT][512];
+      char *ienv[OAUTH_ENV_COUNT + 1];
       build_env(v, istore, ienv);
       snprintf(istore[0], 512, "HOME=%s", home_dir());
       const char *run[] = {"bash", script_path, NULL};
       out = NULL;
-      rc = safe_exec_capture_cwd_env_timeout(run, NULL, ienv, &out, 64 * 1024,
-                                             OAUTH_NPM_INSTALL_TIMEOUT_MS);
+      rc = safe_exec_capture_cwd_env_timeout(run, NULL, ienv, &out, 64 * 1024, timeout_ms);
       free(out);
       unlink(script_path);
       if (rc == SAFE_EXEC_TIMEOUT)
       {
-         snprintf(err, errn, "agy install timed out after %ds",
-                  OAUTH_NPM_INSTALL_TIMEOUT_MS / 1000);
+         snprintf(err, errn, "%s install timed out after %ds", g_vendors[v].exe, timeout_ms / 1000);
          return -1;
       }
       if (rc != 0)
       {
-         snprintf(err, errn, "agy install failed (exit %d)", rc);
+         snprintf(err, errn, "%s install failed (exit %d)", g_vendors[v].exe, rc);
          return -1;
       }
       exe_path(v, exe, sizeof(exe));
@@ -615,8 +739,8 @@ static void tmux_paths(cli_oauth_vendor_t v, char *sock, size_t sockn, char *ses
 
 static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess, char **out)
 {
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
    /* -J joins wrapped lines so a verification URL wider than the pane is captured
     * as one logical line (paired with the wide pane in cli_oauth_start) — without
@@ -628,8 +752,8 @@ static int tmux_capture(cli_oauth_vendor_t v, const char *sock, const char *sess
 
 static void tmux_kill(cli_oauth_vendor_t v, const char *sock, const char *sess)
 {
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
    const char *argv[] = {"tmux", "-S", sock, "kill-session", "-t", sess, NULL};
    char *out = NULL;
@@ -690,6 +814,28 @@ int cli_oauth_scrape_codex_code(const char *pane, char *out, size_t n)
       p = s + len - 1;
    }
    return -1;
+}
+
+/* Mistral Vibe device user code printed after `VIBE_AUTH_CODE=`. */
+int cli_oauth_scrape_vibe_code(const char *pane, char *out, size_t n)
+{
+   if (!pane || !out || n < 4)
+      return -1;
+   const char *p = strstr(pane, "VIBE_AUTH_CODE=");
+   if (!p)
+      return -1;
+   p += strlen("VIBE_AUTH_CODE=");
+   size_t i = 0;
+   while (p[i] && !isspace((unsigned char)p[i]) && i < n - 1)
+   {
+      unsigned char c = (unsigned char)p[i];
+      if (!(isalnum(c) || c == '-' || c == '_'))
+         break;
+      out[i] = (char)c;
+      i++;
+   }
+   out[i] = '\0';
+   return i >= 4 ? 0 : -1;
 }
 
 /* --- per-vendor lock ------------------------------------------------------ */
@@ -757,22 +903,39 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
    tmux_paths(v, sock, sizeof(sock), sess, sizeof(sess));
    tmux_kill(v, sock, sess); /* clear any stale session before starting */
 
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
 
    /* Launch the login in a detached tmux session, argv-only. The vendor matrix:
-    * claude -> `claude auth login --claudeai` (browser URL + paste-back code; this
-    * establishes the interactive CLI sign-in that the server-hosted tmux `claude`
-    * session uses — NOT `setup-token`, which only mints an SDK/CI token and does
-    * not log the CLI in); codex -> `codex login --device-auth` (device URL+code);
-    * gemini -> `agy login --no-browser` (Google OAuth URL + paste-back code/URL).
-    *   tmux -S sock new-session -d -x WIDTH -y HEIGHT -s sess <exe> <loginargs...>
-    * The pane is made very wide so the verification URL prints on a single line;
-    * otherwise tmux wraps it and the scrape captures only a truncated link. tmux
-    * runs the trailing argv as the command, so the exe path makes PATH moot. */
+    * claude -> `claude auth login --claudeai` (browser URL + paste-back code);
+    * codex  -> `codex login --device-auth` (device URL + code);
+    * gemini -> `agy login --no-browser` (Google OAuth URL + paste-back code/URL);
+    * vibe   -> Vibe's own `OidcService.from_env().start(flow="device")` inside
+    *           its uv tool Python (RFC 8628 device URL + user code, file store). */
    char exe[600];
-   exe_path(v, exe, sizeof(exe));
+   if (v == CLI_OAUTH_VIBE)
+      vibe_python_path(exe, sizeof(exe));
+   else
+      exe_path(v, exe, sizeof(exe));
+   static const char VIBE_DEVICE_LOGIN_PY[] =
+       "import asyncio,sys;"
+       "from vibe.setup.auth._oidc_service import OidcService\n"
+       "async def main():\n"
+       " svc=OidcService.from_env()\n"
+       " att=await svc.start(flow='device')\n"
+       " for _ in range(150):\n"
+       "  if att.verification_uri_complete or att.verification_uri:\n"
+       "   u=att.verification_uri_complete or att.verification_uri\n"
+       "   print('VIBE_AUTH_URL='+u,flush=True)\n"
+       "   if att.user_code: print('VIBE_AUTH_CODE='+att.user_code,flush=True)\n"
+       "   break\n"
+       "  if att.status=='failed':\n"
+       "   sys.exit(1)\n"
+       "  await asyncio.sleep(0.2)\n"
+       " if att.task: await att.task\n"
+       " if att.status!='completed': sys.exit(1)\n"
+       "asyncio.run(main())\n";
    const char *argv[20];
    int ai = 0;
    argv[ai++] = "tmux";
@@ -799,6 +962,12 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
       argv[ai++] = "login";
       argv[ai++] = "--device-auth";
    }
+   else if (v == CLI_OAUTH_VIBE)
+   {
+      argv[ai++] = exe;
+      argv[ai++] = "-c";
+      argv[ai++] = VIBE_DEVICE_LOGIN_PY;
+   }
    else
    {
       /* Multi-arg argv makes tmux execvp() directly, bypassing /usr/sbin/nologin. */
@@ -820,7 +989,7 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
 
    /* The CLI takes a moment to print the URL/code; poll the pane a few times. */
    int got = -1;
-   int max_attempts = (v == CLI_OAUTH_GEMINI) ? 20 : 12;
+   int max_attempts = (v == CLI_OAUTH_GEMINI || v == CLI_OAUTH_VIBE) ? 20 : 12;
    for (int attempt = 0; attempt < max_attempts && got != 0; attempt++)
    {
       struct timespec ts = {1, 0};
@@ -835,6 +1004,11 @@ int cli_oauth_start(cli_oauth_vendor_t v, cli_oauth_start_t *out, char *err, siz
       {
          if (v == CLI_OAUTH_CODEX)
             got = cli_oauth_scrape_codex_code(pane, out->code, sizeof(out->code));
+         else if (v == CLI_OAUTH_VIBE)
+         {
+            (void)cli_oauth_scrape_vibe_code(pane, out->code, sizeof(out->code));
+            got = 0;
+         }
          else
             got = 0; /* claude / gemini (agy): URL is enough; code is pasted back later */
       }
@@ -898,8 +1072,8 @@ int cli_oauth_submit_code(cli_oauth_vendor_t v, const char *session, const char 
       snprintf(err, errn, "unknown session");
       return -1;
    }
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
    /* send-keys -l is argv + literal: the code/URL is never shell-parsed or
     * interpreted as tmux key names. */
@@ -942,8 +1116,8 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
    *state = CLI_OAUTH_PENDING;
 
    /* Authoritative check: does the vendor now report a valid login? */
-   char store[10][512];
-   char *env[11];
+   char store[OAUTH_ENV_COUNT][512];
+   char *env[OAUTH_ENV_COUNT + 1];
    build_env(v, store, env);
    char exe[600];
    exe_path(v, exe, sizeof(exe));
@@ -970,6 +1144,13 @@ int cli_oauth_poll(cli_oauth_vendor_t v, const char *session, cli_oauth_state_t 
          authed = 1;
       else if (cli_oauth_gemini_token_is_fresh(tok))
          authed = 1;
+   }
+   else if (v == CLI_OAUTH_VIBE)
+   {
+      char login_home[512], tok[600];
+      oauth_runtime_home(v, login_home, sizeof(login_home));
+      oauth_resolve_token_path(v, login_home, tok, sizeof(tok));
+      authed = cli_oauth_vibe_token_is_fresh(tok);
    }
    else
    {

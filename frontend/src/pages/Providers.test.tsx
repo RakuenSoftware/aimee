@@ -211,6 +211,7 @@ it.each([
   { type: "claude-oauth", vendor: "claude", label: "Claude", needsCodeBack: true, url: "https://claude.ai/oauth" },
   { type: "chatgpt-oauth", vendor: "codex", label: "Codex", needsCodeBack: false, code: "ABCD-1234", url: "https://auth.openai.com/codex/device" },
   { type: "gemini-oauth", vendor: "gemini", label: "Gemini", needsCodeBack: true, url: "https://accounts.google.com/o/oauth2/auth" },
+  { type: "vibe-oauth", vendor: "vibe", label: "Mistral Vibe", needsCodeBack: false, code: "VIBE-9K42", url: "https://auth.mistral.ai/device" },
 ])("adds $label OAuth provider with OAuth flow and hides API-key textboxes", async ({ type, vendor, label, needsCodeBack, code, url }) => {
   let releasePoll: (() => void) | null = null;
   const pollGate = needsCodeBack ? Promise.resolve() : new Promise<void>(resolve => { releasePoll = resolve; });
@@ -233,6 +234,7 @@ it.each([
   expect(options).toContain("claude-oauth");
   expect(options).toContain("chatgpt-oauth");
   expect(options).toContain("gemini-oauth");
+  expect(options).toContain("vibe-oauth");
   expect(options).not.toContain("claude");
   expect(options).not.toContain("chatgpt");
   fireEvent.change(typeSelect, { target: { value: type } });
@@ -271,4 +273,15 @@ it("edits an existing Gemini OAuth provider without showing an API key field", a
   expect(screen.queryByLabelText(/API key/i)).toBeNull();
   expect(screen.queryByLabelText("Endpoint")).toBeNull();
   expect(screen.getByText("Re-authenticate with Gemini")).toBeTruthy();
+});
+
+it("edits an existing Mistral Vibe OAuth provider without showing an API key field", async () => {
+  const vibe = { ...work, name: "vibe", provider: "mistral", endpoint: "", auth_type: "vibe-oauth", backend: "provider-cli", cli_kind: "vibe", cli_cmd: "vibe", session_reuse: true };
+  const fetcher = vi.fn().mockResolvedValue(reply({ providers: [vibe] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Providers />);
+  fireEvent.click(await screen.findByText("Edit provider"));
+  expect(screen.queryByLabelText(/API key/i)).toBeNull();
+  expect(screen.queryByLabelText("Endpoint")).toBeNull();
+  expect(screen.getByText("Re-authenticate with Mistral Vibe")).toBeTruthy();
 });

@@ -46,6 +46,7 @@ enum
    SERVER_MODEL_PREFLIGHT_REFUSED = -6
 };
 int server_model_uses_gemini_headless(const agent_t *agent);
+int server_model_uses_vibe_headless(const agent_t *agent);
 int server_model_governance_enabled(void);
 int server_model_error_is_media_limit(const char *reply);
 int server_model_prune_media_blocks(aimee_request_t *request, int keep_newest,

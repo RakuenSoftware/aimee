@@ -50,6 +50,7 @@
 #include "provider_cli_adapter.h"
 #include "server_http.h"
 #include "gemini_headless.h"
+#include "vibe_headless.h"
 #include "session_compact.h"
 #include "sse_parser.h"
 #include <stdlib.h>
@@ -63,6 +64,11 @@ extern int gemini_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *ou
 extern int gemini_headless_run_stream(const provider_cli_cfg_t *cfg,
                                       const gemini_headless_stream_cb_t *stream,
                                       agent_result_t *out) __attribute__((weak));
+extern int vibe_headless_run(const provider_cli_cfg_t *cfg, agent_result_t *out)
+    __attribute__((weak));
+extern int vibe_headless_run_stream(const provider_cli_cfg_t *cfg,
+                                    const gemini_headless_stream_cb_t *stream, agent_result_t *out)
+    __attribute__((weak));
 extern int agent_declared_context_window(const agent_t *agent) __attribute__((weak));
 extern int session_compact_pressure(int prompt_tokens, int completion_tokens, int context_window,
                                     const session_compact_config_t *cfg) __attribute__((weak));
@@ -1764,15 +1770,19 @@ static int messages_stream(const char *body, server_http_sse_event_emit emit, vo
       goto cleanup;
    }
    shadow_mirror_dispatch_admitted(&policy);
-   if (server_model_uses_gemini_headless(ag))
+   if (server_model_uses_gemini_headless(ag) || server_model_uses_vibe_headless(ag))
    {
+      int is_vibe = !server_model_uses_gemini_headless(ag) && server_model_uses_vibe_headless(ag);
       int (*const stream_fn)(const provider_cli_cfg_t *, const gemini_headless_stream_cb_t *,
-                             agent_result_t *) = gemini_headless_run_stream;
-      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) = gemini_headless_run;
+                             agent_result_t *) =
+          is_vibe ? vibe_headless_run_stream : gemini_headless_run_stream;
+      int (*const run_fn)(const provider_cli_cfg_t *, agent_result_t *) =
+          is_vibe ? vibe_headless_run : gemini_headless_run;
       if (!run_fn && !stream_fn)
       {
          messages_emit_error_delta(NULL, msg_id, model, emit, ctx,
-                                   "gemini headless runtime is unavailable");
+                                   is_vibe ? "vibe headless runtime is unavailable"
+                                           : "gemini headless runtime is unavailable");
          stream_status = 503;
          goto cleanup;
       }

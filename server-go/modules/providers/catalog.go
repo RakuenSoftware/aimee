@@ -184,8 +184,8 @@ func (m *Manager) prepareCodexSubscription(ctx context.Context) (object, string,
 }
 
 func subscription(root object, vendor string, selected object) (object, error) {
-	if vendor != "claude" && vendor != "codex" && vendor != "gemini" {
-		return nil, errors.New("vendor must be claude, codex, or gemini")
+	if vendor != "claude" && vendor != "codex" && vendor != "gemini" && vendor != "vibe" {
+		return nil, errors.New("vendor must be claude, codex, gemini, or vibe")
 	}
 	name := vendor
 	models := rows(root, "models")
@@ -224,6 +224,8 @@ func subscription(root object, vendor string, selected object) (object, error) {
 		}
 	} else if vendor == "gemini" {
 		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "gemini", "gemini-oauth", "provider-cli", "gemini", "agy", true, false, 1000000, 1
+	} else if vendor == "vibe" {
+		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["model"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "mistral", "vibe-oauth", "provider-cli", "vibe", "vibe", "mistral-5-flash", true, false, 1048576, 1
 	} else {
 		model["provider"], model["auth_type"], model["backend"], model["cli_kind"], model["cli_cmd"], model["session_reuse"], model["primary_only"], model["context_window"], model["cost_tier"] = "claude", "claude-oauth", "provider-cli", "claude", "claude", true, true, 200000, 1
 	}
