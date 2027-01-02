@@ -759,6 +759,12 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 		ContentEncoding string `json:"content_encoding,omitempty"`
 		Symbol          string `json:"symbol,omitempty"`
 		Section         string `json:"section,omitempty"`
+		Arch            string `json:"arch,omitempty"`
+		Bits            int    `json:"bits,omitempty"`
+		BaseAddr        string `json:"base_addr,omitempty"`
+		FileOffset      int64  `json:"file_offset,omitempty"`
+		Length          int64  `json:"length,omitempty"`
+		MaxInstructions int    `json:"max_instructions,omitempty"`
 		Mode            string `json:"mode,omitempty"`
 		TimeoutMS       *int64 `json:"timeout_ms,omitempty"`
 		MaxOutput       *int64 `json:"max_output_bytes,omitempty"`
@@ -775,9 +781,25 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 			"Use static mode (disassemble) or omit mode.",
 		).MarshalEnvelope()
 	}
+	if req.FileOffset < 0 || req.Length < 0 {
+		return invalidRequestError(
+			"re.disassemble",
+			"file_offset",
+			"file_offset and length must be non-negative",
+			"Pass file_offset >= 0 and length >= 0.",
+		).MarshalEnvelope()
+	}
 	art, err := m.readBoundedArtifact("re.disassemble", req.Path, req.ContentBase64, req.ContentEncoding, nil)
 	if err != nil {
 		return err.MarshalEnvelope()
+	}
+	if req.FileOffset > int64(len(art.Bytes)) {
+		return invalidRequestError(
+			"re.disassemble",
+			"file_offset",
+			fmt.Sprintf("file_offset %d exceeds artifact size %d", req.FileOffset, len(art.Bytes)),
+			"Pass a file_offset within the artifact bounds.",
+		).MarshalEnvelope()
 	}
 	if m.backend == nil {
 		return prerequisiteUnavailableError(
@@ -801,22 +823,31 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 		return cancelledError("re.disassemble").MarshalEnvelope()
 	}
 	backendPath := art.Path
-	if strings.TrimSpace(req.ContentBase64) != "" {
+	sliced := req.FileOffset > 0 || req.Length > 0
+	if strings.TrimSpace(req.ContentBase64) != "" || sliced {
+		stageBytes := art.Bytes
+		if sliced {
+			end := int64(len(art.Bytes))
+			if req.Length > 0 && req.FileOffset+req.Length < end {
+				end = req.FileOffset + req.Length
+			}
+			stageBytes = art.Bytes[req.FileOffset:end]
+		}
 		tmp, terr := os.CreateTemp("", "aimee-re-disasm-*")
 		if terr != nil {
 			return targetUnavailableError(
 				"re.disassemble",
-				fmt.Sprintf("cannot stage inline artifact for disassembler: %v", terr),
+				fmt.Sprintf("cannot stage artifact for disassembler: %v", terr),
 				"Verify temporary directory permissions and retry.",
 			).MarshalEnvelope()
 		}
 		tmpPath := tmp.Name()
 		defer os.Remove(tmpPath)
-		if _, werr := tmp.Write(art.Bytes); werr != nil {
+		if _, werr := tmp.Write(stageBytes); werr != nil {
 			tmp.Close()
 			return targetUnavailableError(
 				"re.disassemble",
-				fmt.Sprintf("cannot write staged inline artifact: %v", werr),
+				fmt.Sprintf("cannot write staged artifact: %v", werr),
 				"Verify temporary directory space and retry.",
 			).MarshalEnvelope()
 		}
@@ -824,12 +855,16 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 		backendPath = tmpPath
 	}
 	res, berr := m.backend.Run(ctx, DisassembleRequest{
-		Path:      backendPath,
-		Symbol:    req.Symbol,
-		Section:   req.Section,
-		Mode:      "disassemble",
-		Timeout:   time.Duration(timeoutMS) * time.Millisecond,
-		MaxOutput: maxOut,
+		Path:            backendPath,
+		Symbol:          req.Symbol,
+		Section:         req.Section,
+		Arch:            req.Arch,
+		Bits:            req.Bits,
+		BaseAddr:        req.BaseAddr,
+		MaxInstructions: req.MaxInstructions,
+		Mode:            "disassemble",
+		Timeout:         time.Duration(timeoutMS) * time.Millisecond,
+		MaxOutput:       maxOut,
 	})
 	if berr != nil {
 		return berr.MarshalEnvelope()

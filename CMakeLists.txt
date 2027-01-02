@@ -259,6 +259,7 @@ set(CLI_SRCS
     ${AIMEE_SRC_DIR}/cli/cli_argspec.c
     ${AIMEE_SRC_DIR}/cli/cli_index_bootstrap.c
     ${AIMEE_SRC_DIR}/cli/cli_local_index.c
+    ${AIMEE_SRC_DIR}/cli/cli_local_re.c
     ${AIMEE_SRC_DIR}/code_index/code_local_index.c
     ${AIMEE_SRC_DIR}/code_index/code_local_index_query.c
     ${AIMEE_SRC_DIR}/code_index/code_local_tools.c

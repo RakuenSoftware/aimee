@@ -11,7 +11,8 @@
 #include "cli_client.h"
 #include "platform_path.h"
 #include "cJSON.h"
-#include "server.h" /* SHTTP_MAX_BODY: the cap the CLI mirrors */
+#include "server.h"               /* SHTTP_MAX_BODY: the cap the CLI mirrors */
+#include "server_http_internal.h" /* SHTTP_MAX_RE_BODY */
 
 #define V1_PROTOCOL_VERSION 1
 

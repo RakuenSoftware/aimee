@@ -1550,7 +1550,7 @@ static size_t method_size_limit(const char *method)
        {"tool.", LIMIT_TOOL},
        {"delegate", LIMIT_DELEGATE},
        {"roundtable.review", LIMIT_ROUNDTABLE},
-       {"mcp.call", LIMIT_MCP_CALL},
+       {"mcp.call", LIMIT_DELEGATE},
        {"chat.", LIMIT_CHAT},
        {"index.ingest", LIMIT_INGEST},
        {"session.record_transcript", LIMIT_TRANSCRIPT},

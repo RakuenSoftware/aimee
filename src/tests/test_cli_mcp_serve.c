@@ -144,6 +144,13 @@ int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
       err_out[0] = '\0';
    return 0;
 }
+cJSON *cli_local_re_mcp_call(const char *tool, const cJSON *args, const char *cwd)
+{
+   (void)tool;
+   (void)args;
+   (void)cwd;
+   return NULL;
+}
 int safe_exec_capture(const char *const argv[], char **out_buf, size_t max_out)
 {
    (void)argv;
