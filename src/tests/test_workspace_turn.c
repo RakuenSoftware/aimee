@@ -536,6 +536,113 @@ static void test_prune_superseded_generations(const char *temporary)
    puts("  superseded snapshot trees: idle clean pushed removed, the rest kept: ok");
 }
 
+static void test_mirror_worktree_and_untracked_suffixes(const char *tmpdir)
+{
+   char dir[512], remote[640], outside[640], client[640], cmd[4096];
+   snprintf(dir, sizeof dir, "%s/mirror-suffix", tmpdir);
+   assert(mkdir(dir, 0700) == 0);
+   snprintf(remote, sizeof remote, "%s/remote", dir);
+   snprintf(outside, sizeof outside, "%s/outside", dir);
+   snprintf(client, sizeof client, "%s/client", dir);
+   assert(mkdir(outside, 0700) == 0);
+   assert(mkdir(client, 0700) == 0);
+
+   snprintf(cmd, sizeof cmd,
+            "git init -q '%s' && git -C '%s' config user.email t@t && "
+            "git -C '%s' config user.name t && mkdir -p '%s/sub/nested' && "
+            "echo ok > '%s/sub/nested/file.txt' && echo root > '%s/README.md' && "
+            "ln -s '%s' '%s/evil_link' && ln -s '%s/does-not-exist' '%s/dangling_link' && "
+            "git -C '%s' add . && git -C '%s' commit -q -m base && git -C '%s' rev-parse HEAD",
+            remote, remote, remote, remote, remote, remote, outside, remote, outside, remote,
+            remote, remote, remote);
+   int git_rc = 0;
+   char *oid = run_cmd(cmd, &git_rc);
+   assert(git_rc == 0 && oid);
+   oid[strcspn(oid, "\r\n")] = '\0';
+
+   char *previous = getenv("AIMEE_WORKSPACES_DIR");
+   previous = previous ? strdup(previous) : NULL;
+   setenv("AIMEE_WORKSPACES_DIR", dir, 1);
+   assert(config_workspace_add(client, "mirror", remote, oid) == 0);
+
+   char mirror_root[MAX_PATH_LEN], expected[MAX_PATH_LEN], out[MAX_PATH_LEN], probe[MAX_PATH_LEN];
+   assert(workspace_turn_resolve_mirror_cwd(client, mirror_root, sizeof mirror_root) == 1);
+   assert(mirror_root[0] != '\0');
+
+   /* 1. Client moved into a 2-segment Aimee session worktree root -> mirror root. */
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/sesd6f79-5733907472f6e7be/main", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, mirror_root) == 0);
+   {
+      workspace_turn_scope_t *scope = NULL;
+      assert(workspace_turn_scope_begin(probe, &scope) == 1 && scope);
+      assert(strcmp(workspace_turn_active_cwd(), mirror_root) == 0);
+      assert(workspace_turn_scope_end(scope) == 0);
+   }
+
+   /* 2. Subdirectory inside a 2-segment Aimee session worktree -> matching mirror subdir. */
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/sesd6f79-5733907472f6e7be/main/sub/nested",
+            client);
+   snprintf(expected, sizeof expected, "%s/sub/nested", mirror_root);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, expected) == 0);
+
+   /* 3. 1-segment Aimee worktree root and tracked subdir. */
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/fix-branch", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, mirror_root) == 0);
+
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/fix-branch/sub", client);
+   snprintf(expected, sizeof expected, "%s/sub", mirror_root);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, expected) == 0);
+
+   /* 4. Claude/Codex 1-segment worktree + tracked subdir. */
+   snprintf(probe, sizeof probe, "%s/.claude/worktrees/wt1/sub", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, expected) == 0);
+
+   /* 5. Untracked / gitignored client subdirectories fall back to nearest existing mirror dir. */
+   snprintf(probe, sizeof probe, "%s/test-results/run1", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, mirror_root) == 0);
+
+   snprintf(probe, sizeof probe, "%s/sub/untracked_child/deep", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 1);
+   assert(strcmp(out, expected) == 0);
+
+   /* 6. Security: lexical traversal and escaping/dangling symlinks MUST be refused. */
+   snprintf(probe, sizeof probe, "%s/../outside", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/ses/main/../../outside", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/evil_link", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/evil_link/nonexistent", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/.aimee/worktrees/ses/main/evil_link/nonexistent", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/dangling_link", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   snprintf(probe, sizeof probe, "%s/dangling_link/nonexistent", client);
+   assert(workspace_turn_resolve_mirror_cwd(probe, out, sizeof out) == 0 && !out[0]);
+
+   assert(config_workspace_remove(client) == 0);
+   if (previous)
+      setenv("AIMEE_WORKSPACES_DIR", previous, 1);
+   else
+      unsetenv("AIMEE_WORKSPACES_DIR");
+   free(previous);
+   free(oid);
+   puts("  mirror worktree and untracked suffix resolution + symlink escape refusal: ok");
+}
+
 int main(void)
 {
    test_mirror_runner_transport_and_failure_log();
@@ -1139,6 +1246,7 @@ int main(void)
 
    test_owned_mirror_callback_lease(tmpdir);
    test_prune_superseded_generations(tmpdir);
+   test_mirror_worktree_and_untracked_suffixes(tmpdir);
    printf("workspace_turn: all tests passed\n");
    return 0;
 }
