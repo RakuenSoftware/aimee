@@ -547,6 +547,7 @@ static cJSON *ingress_source_answers(const cJSON *plan, const request_context_t 
        (grade_request && !cJSON_IsObject(grade_request)))
       return NULL;
    cJSON *volatile result = NULL;
+   int volatile cleanup_on_exit = 0;
    struct ingress_source_answer_scope scope = {.plan = caller_owns_plan ? NULL : (cJSON *)plan};
    /* Standalone callers retain the plan normally and release it on cancellation.
     * The bounded refresh caller supplies its own outer completion owner. */
@@ -594,10 +595,24 @@ static cJSON *ingress_source_answers(const cJSON *plan, const request_context_t 
    cJSON *local_command = scope.local_command;
    scope.local_command = NULL; /* command transport owns it, including cancellation */
    cJSON *local_response = local_command ? ingress_command(local_command, 1) : NULL;
-   cJSON_AddItemToObject(scope.request, "local_response",
-                         local_response ? local_response : cJSON_CreateNull());
-   result = scope.request;
-   pthread_cleanup_pop(0);
+   if (local_command && !local_response)
+   {
+      const request_context_t *cur = request_context_get();
+      if (!cur || !cur->memory_source_release[0])
+      {
+         /* A transient local-source refusal (e.g. timeout/cancelled) already
+          * cleared the source release and degraded memory; do not emit a
+          * doomed follow-up source-release-result with local_response=null. */
+         cleanup_on_exit = 1;
+      }
+   }
+   if (!cleanup_on_exit)
+   {
+      cJSON_AddItemToObject(scope.request, "local_response",
+                            local_response ? local_response : cJSON_CreateNull());
+      result = scope.request;
+   }
+   pthread_cleanup_pop(cleanup_on_exit);
    return result;
 }
 
@@ -643,6 +658,15 @@ static int ingress_revalidate_sources(void **guard_state)
    for (int round = 0; round < 3; ++round)
    {
       request = ingress_source_answers(plan, context, "source-release-result", 1);
+      if (!request)
+      {
+         const request_context_t *cur = request_context_get();
+         if (cur && !cur->memory_source_release[0] && !cur->context_refused)
+         {
+            admitted = 1;
+            break;
+         }
+      }
       int handled = 0;
       cJSON *response = request ? ingress_command_response(request, &handled) : NULL;
       const char *status =
@@ -1505,6 +1529,13 @@ static void ingress_query_fingerprint(const char *q, char *out, size_t len)
 
 static char *ingress_preinject_read_audit_context(void)
 {
+   static pthread_mutex_t cache_mu = PTHREAD_MUTEX_INITIALIZER;
+   static char cached_path[4096];
+   static time_t cached_mtime;
+   static off_t cached_size;
+   static char cached_body[2048];
+   static size_t cached_len;
+
    const char *dir = config_default_dir();
    if (!dir || !dir[0])
       return NULL;
@@ -1519,6 +1550,20 @@ static char *ingress_preinject_read_audit_context(void)
    if (now == (time_t)-1 || st.st_mtime > now ||
        now - st.st_mtime > INGRESS_AUDIT_CONTEXT_MAX_AGE_SECONDS)
       return NULL;
+
+   pthread_mutex_lock(&cache_mu);
+   if (cached_len > 0 && cached_mtime == st.st_mtime && cached_size == st.st_size &&
+       strcmp(cached_path, path) == 0)
+   {
+      char *hit = malloc(cached_len + 1);
+      if (hit)
+      {
+         memcpy(hit, cached_body, cached_len + 1);
+         pthread_mutex_unlock(&cache_mu);
+         return hit;
+      }
+   }
+   pthread_mutex_unlock(&cache_mu);
 
    FILE *f = fopen(path, "rb");
    if (!f)
@@ -1537,6 +1582,13 @@ static char *ingress_preinject_read_audit_context(void)
       free(buf);
       return NULL;
    }
+   pthread_mutex_lock(&cache_mu);
+   snprintf(cached_path, sizeof(cached_path), "%s", path);
+   cached_mtime = st.st_mtime;
+   cached_size = st.st_size;
+   memcpy(cached_body, buf, got + 1);
+   cached_len = got;
+   pthread_mutex_unlock(&cache_mu);
    return buf;
 }
 

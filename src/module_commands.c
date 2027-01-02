@@ -13,6 +13,7 @@ extern int vault_content_protect_json(const char *, char **) __attribute__((weak
 #include "cJSON.h"
 #include "command_registry.h"
 #include "headers/module_json_call.h"
+#include "headers/tls_buf.h"
 #include "log.h"
 #include "mono_time.h"
 #include "aimee/protocols/mcp/mcp_osv_gate.h"
@@ -226,6 +227,8 @@ typedef struct
    char *context_json;
    unsigned char *request;
    unsigned char *response;
+   aimee_tls_buf_slot_t *response_slot;
+   uint32_t response_touched;
    char *body;
    cJSON *parsed;
 } command_call_scope_t;
@@ -236,10 +239,12 @@ static void command_call_cleanup(void *opaque)
    free(scope->privacy_redacted);
    free(scope->context_json);
    free(scope->request);
-   free(scope->response);
+   aimee_tls_buf_release(scope->response_slot, scope->response, scope->response_touched);
    free(scope->body);
    cJSON_Delete(scope->parsed);
 }
+static int memory_runtime_failure_first(const char *operation, int rc, const char *kind,
+                                        const char *message);
 static void command_outcome_reset(aimee_module_command_outcome_v1 *outcome)
 {
    if (outcome)
@@ -260,6 +265,13 @@ static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_i
     * own copy so no argument register is live across it (-Wclobbered). */
    char verb_copy[128];
    snprintf(verb_copy, sizeof(verb_copy), "%s", verb);
+   char op_copy[64] = "";
+   if (args)
+   {
+      const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "operation"));
+      if (op && op[0])
+         snprintf(op_copy, sizeof(op_copy), "%s", op);
+   }
    volatile command_call_scope_t owned = {0};
    cJSON *volatile result = NULL;
    pthread_cleanup_push(command_call_cleanup, (void *)&owned);
@@ -350,13 +362,16 @@ static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_i
    owned.context_json = NULL;
    free(owned.args_json);
    owned.args_json = NULL;
-   owned.response = malloc(INVOKE_MAX_RESPONSE);
+   aimee_tls_buf_slot_t *resp_slot = NULL;
+   owned.response = aimee_tls_buf_acquire(INVOKE_MAX_RESPONSE, &resp_slot);
+   owned.response_slot = resp_slot;
    if (!owned.response)
       goto done;
    uint32_t response_len = 0;
    ouro_module_call_result_t rc = obs_bus_module_call(
        event_kind, stage_id, 0, aimee_module_call_deadline_ns(timeout_ms), owned.request,
        (uint32_t)request_len, owned.response, INVOKE_MAX_RESPONSE, &response_len, NULL, NULL);
+   owned.response_touched = response_len;
    free(owned.request);
    owned.request = NULL;
    if (outcome)
@@ -368,8 +383,17 @@ static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_i
    {
       if (rc == OURO_MODULE_CALL_CAPABILITY_ABSENT)
          invalidate_collect_cache();
-      LOG_WARN("commands", "command %s: invoke failed: %s", verb_copy,
-               ouro_module_call_result_name(rc));
+      const char *rc_name = ouro_module_call_result_name(rc);
+      if (op_copy[0])
+      {
+         int warn = memory_runtime_failure_first(op_copy, -(int)rc, "invoke", rc_name);
+         aimee_log(warn ? LOG_WARN : LOG_DEBUG, "commands", "command %s (op=%s): invoke failed: %s",
+                   verb_copy, op_copy, rc_name);
+      }
+      else
+      {
+         LOG_WARN("commands", "command %s: invoke failed: %s", verb_copy, rc_name);
+      }
       goto done;
    }
    if (outcome)
@@ -426,8 +450,9 @@ static cJSON *command_call_timeout_outcome(uint32_t event_kind, uint32_t stage_i
       cJSON_Delete(screen);
    }
 
-   free(owned.response);
+   aimee_tls_buf_release(owned.response_slot, owned.response, owned.response_touched);
    owned.response = NULL;
+   owned.response_slot = NULL;
    if (outcome)
       outcome->stage = AIMEE_COMMAND_BODY_INVALID;
    if (raw_result == 2)

@@ -245,7 +245,7 @@ func (s *server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	metadataCommitted := false
-	err = chatIRHTTPInput(r.Context(), s.cfg.socketPath, username, req.Message, stableSID, cwd, req.AttachID, original, func(line []byte) error {
+	err = s.chatIRHTTPInput(r.Context(), username, req.Message, stableSID, cwd, req.AttachID, original, func(line []byte) error {
 		if original != nil && !metadataCommitted {
 			if text, ok := committedUserText(line, stableSID, original.OperationUUID); ok {
 				if e := s.touchChatSession(username, stableSID, cwd, text); e != nil {

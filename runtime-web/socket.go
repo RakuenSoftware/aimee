@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"time"
 )
 
@@ -87,7 +86,7 @@ func rpcErrorStatus(err error) int {
 
 // The browser transport does not interpret conversation events. Native adapters
 // have already produced and persisted canonical IR before these bytes arrive.
-func chatIRHTTPInput(ctx context.Context, socketPath, username string, message json.RawMessage, sid, cwd, attachID string, original *originalInputMetadata, cb func([]byte) error) error {
+func (s *server) chatIRHTTPInput(ctx context.Context, username string, message json.RawMessage, sid, cwd, attachID string, original *originalInputMetadata, cb func([]byte) error) error {
 	fields := map[string]any{"message": message, "aimee_session_id": sid, "cwd": cwd, "ir_version": 1, "queue": true, "queue_wait_ms": 30000}
 	if attachID != "" {
 		fields["attach_id"] = attachID
@@ -102,14 +101,18 @@ func chatIRHTTPInput(ctx context.Context, socketPath, username string, message j
 	if err != nil {
 		return err
 	}
-	sock := filepath.Join(filepath.Dir(socketPath), "aimee-http.sock")
-	transport := cachedV1Transport(v1TransportKey{endpoint: "unix:" + sock})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aimee/v1/chat/stream", bytes.NewReader(payload))
+	transport, baseURL, isUpstream := s.v1EndpointTransport()
+	if s.upstreamProfileConfigured() && !isUpstream {
+		return errUpstreamProfileUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/chat/stream", bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Aimee-Webuser", username)
+	if !isUpstream {
+		req.Header.Set("X-Aimee-Webuser", username)
+	}
 	response, err := cachedV1HTTPClient(transport).Do(req)
 	if err != nil {
 		return err

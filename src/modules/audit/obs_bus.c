@@ -167,8 +167,9 @@ static struct
    atomic_int module_callers;  /* calls using module_client during teardown */
    atomic_uint_least64_t dropped;
    atomic_uint_least64_t written;
-   atomic_uint_least64_t enqueued;  /* events successfully placed on the ring */
-   atomic_uint_least64_t processed; /* events the consumer has polled + dispatched */
+   atomic_uint_least64_t enqueued;         /* events successfully placed on the ring */
+   atomic_uint_least64_t processed;        /* events the consumer has polled + dispatched */
+   atomic_uint_least64_t slot_fingerprint; /* cached FNV-1a of attached slots (lock-free read) */
    /* Record+replay: the reason the audit row is on the bus at all. The host's
     * capture tap records every event, in seq order, into this sink; the consumer
     * thread flushes it to a per-session capture file. Owned by the consumer thread
@@ -868,6 +869,8 @@ void obs_bus_record_loss(void *ctx, const ouro_frame_t *frame, const uint8_t *pa
  * the ring releases a dead one itself and the consumer sleeps until woken. */
 #define AB_IDLE_WAIT_MS 5000
 
+static void obs_bus_refresh_slot_fingerprint_locked(void);
+
 static void *consumer_main(void *arg)
 {
    (void)arg;
@@ -888,7 +891,10 @@ static void *consumer_main(void *arg)
          ouro_client_heartbeat(&g.runner_io_rings[i], now);
       pthread_mutex_lock(&g.host_lock);
       if (g.runtime)
+      {
          (void)ouro_runtime_maintain(g.runtime, now);
+         obs_bus_refresh_slot_fingerprint_locked();
+      }
       /* The tap records each routed event into g.capture. Keep this count separate
        * from drain(): a routed module request may target another client rather than
        * the observability consumer, but it is still activity that must reset the
@@ -972,7 +978,10 @@ static void *consumer_main(void *arg)
    {
       pthread_mutex_lock(&g.host_lock);
       if (g.runtime)
+      {
          (void)ouro_runtime_maintain(g.runtime, ouro_runtime_monotonic_ns());
+         obs_bus_refresh_slot_fingerprint_locked();
+      }
       ouro_host_pump(&g.host);
       pthread_mutex_unlock(&g.host_lock);
       nanosleep(&settle, NULL);
@@ -1008,7 +1017,10 @@ static void module_clients_destroy(void)
  * same-process seam and require host_lock, which the one owned caller holds. */
 static int attach_mode(ouro_client_t *c, int owned)
 {
-   return ouro_host_attach_local(&g.host, c, owned) == OURO_CLIENT_OK ? 0 : -1;
+   int rc = ouro_host_attach_local(&g.host, c, owned) == OURO_CLIENT_OK ? 0 : -1;
+   if (rc == 0)
+      obs_bus_refresh_slot_fingerprint_locked();
+   return rc;
 }
 
 static int attach(ouro_client_t *client)
@@ -1064,6 +1076,7 @@ static void module_service_stop_locked(obs_bus_module_service_t *service)
        * slot. A blocked caller still has its own AMOD deadline/failure fence. */
       (void)ouro_host_pump(&g.host);
       (void)ouro_host_release_slot(&g.host, service->bus.reply.handle_id);
+      obs_bus_refresh_slot_fingerprint_locked();
       pthread_mutex_unlock(&g.host_lock);
       ouro_client_detach(&service->bus);
       service->attached = 0;
@@ -1785,15 +1798,14 @@ void obs_bus_module_outcome(uint32_t principal_ref, int64_t *last_ok_ns, int64_t
           known ? atomic_load_explicit(&outcome_fail_ns[principal_ref], memory_order_relaxed) : 0;
 }
 
-uint64_t obs_bus_slot_fingerprint(void)
+static void obs_bus_refresh_slot_fingerprint_locked(void)
 {
-   uint64_t hash = 0xcbf29ce484222325ULL; /* FNV-1a */
-   pthread_mutex_lock(&g.host_lock);
    if (!g.host.slots)
    {
-      pthread_mutex_unlock(&g.host_lock);
-      return 0;
+      atomic_store_explicit(&g.slot_fingerprint, 0, memory_order_release);
+      return;
    }
+   uint64_t hash = 0xcbf29ce484222325ULL; /* FNV-1a */
    for (uint32_t i = 0; i < g.host.cfg.max_slots; ++i)
    {
       const ouro_slot_t *slot = &g.host.slots[i];
@@ -1808,8 +1820,12 @@ uint64_t obs_bus_slot_fingerprint(void)
             hash *= 0x100000001b3ULL;
          }
    }
-   pthread_mutex_unlock(&g.host_lock);
-   return hash;
+   atomic_store_explicit(&g.slot_fingerprint, hash, memory_order_release);
+}
+
+uint64_t obs_bus_slot_fingerprint(void)
+{
+   return atomic_load_explicit(&g.slot_fingerprint, memory_order_acquire);
 }
 
 int obs_bus_module_peak_concurrency(void)
@@ -2339,6 +2355,7 @@ void obs_bus_stop(void)
    ouro_client_detach(&g.consumer);
    module_clients_destroy();
    ouro_host_destroy(&g.host);
+   atomic_store_explicit(&g.slot_fingerprint, 0, memory_order_release);
    ouro_runtime_policy_free(&g.runtime_policy);
    if (atomic_load(&g.durable_pending_count))
    {

@@ -11,15 +11,28 @@ import "C"
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 	"unsafe"
 )
+
+const (
+	maxThinclientRequestBytes = 64 << 20
+	maxPooledBodyBufBytes     = 1 << 20
+)
+
+var requestBodyBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 4096))
+	},
+}
 
 // Transport uses the same request-local endpoint and identity as the CLI.
 // Endpoint is required; there is no alternate Go network transport.
@@ -59,12 +72,22 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	var payload []byte
+	var pooledBuf *bytes.Buffer
+	defer func() {
+		if pooledBuf != nil {
+			if pooledBuf.Cap() <= maxPooledBodyBufBytes {
+				pooledBuf.Reset()
+				requestBodyBufPool.Put(pooledBuf)
+			}
+		}
+	}()
 	var err error
 	if req.Body != nil {
-		const maxThinclientRequestBytes = 64 << 20
+		pooledBuf = requestBodyBufPool.Get().(*bytes.Buffer)
+		pooledBuf.Reset()
 		readStopped := make(chan struct{})
 		stopRead := context.AfterFunc(req.Context(), func() { closeRequest(); close(readStopped) })
-		payload, err = io.ReadAll(io.LimitReader(req.Body, maxThinclientRequestBytes+1))
+		_, err = io.Copy(pooledBuf, io.LimitReader(req.Body, maxThinclientRequestBytes+1))
 		if !stopRead() {
 			<-readStopped
 		}
@@ -74,9 +97,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(payload) > maxThinclientRequestBytes {
+		if pooledBuf.Len() > maxThinclientRequestBytes {
 			return nil, errors.New("thinclient: request body exceeds 64 MiB limit")
 		}
+		payload = pooledBuf.Bytes()
 	}
 	for _, value := range []string{t.Endpoint, t.Bearer, t.TLSHome, req.Method, req.URL.RequestURI(), req.Host, req.URL.Host} {
 		if strings.ContainsRune(value, 0) {
@@ -117,9 +141,13 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.TLSHome != "" {
 		options.tls_home = cstr(t.TLSHome)
 	}
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
 	if len(payload) != 0 {
-		options.body = C.CBytes(payload)
-		allocations = append(allocations, options.body)
+		// Open consumes options.body synchronously and does not retain the
+		// pointer after returning; pinning avoids copying up to 64 MiB into C heap.
+		pinner.Pin(&payload[0])
+		options.body = unsafe.Pointer(&payload[0])
 		options.body_length = C.size_t(len(payload))
 	}
 	var headers []C.cli_http_header_t

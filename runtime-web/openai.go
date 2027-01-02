@@ -117,6 +117,10 @@ func (s *server) sessionUsername(r *http.Request) string {
 
 func (s *server) proxyV1(w http.ResponseWriter, r *http.Request, upstreamPath string) {
 	transport, baseURL, isUpstream := s.v1EndpointTransport()
+	if s.upstreamProfileConfigured() && !isUpstream {
+		writeJSONError(w, http.StatusServiceUnavailable, "upstream aimee mTLS profile unavailable")
+		return
+	}
 	targetScheme, targetHost := parseV1Target(baseURL)
 	// All stamped identity is server-derived (never client-supplied): the Vault
 	// username from a server-validated webchat session gives a TRUSTED per-user

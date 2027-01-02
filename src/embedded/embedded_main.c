@@ -39,10 +39,27 @@ static int path_exists(const char *path)
 }
 
 /* Resolve the co-located aimee-http.sock path for same-box thin-client calls.
+ * When an embedded node is explicitly hooked up to a full-fat upstream server
+ * via AIMEE_UPSTREAM_PROFILE_DIR (with a readable remote.conf) and the caller
+ * did not specify AIMEE_HOME, align CLI traffic with that upstream profile so
+ * CLI, runtime-web, and aimee-native share one authority instead of split-braining.
  * Explicit remote overrides (--server, AIMEE_SERVER_URL, AIMEE_API_ENDPOINT,
  * remote.conf) still take precedence inside cli_v1_client_endpoint(). */
 static void configure_embedded_uds(void)
 {
+   const char *home = getenv("AIMEE_HOME");
+   if (!home || !home[0])
+   {
+      const char *upstream_profile = getenv("AIMEE_UPSTREAM_PROFILE_DIR");
+      if (upstream_profile && upstream_profile[0])
+      {
+         char rc_path[512];
+         int rn = snprintf(rc_path, sizeof(rc_path), "%s/remote.conf", upstream_profile);
+         if (rn > 0 && (size_t)rn < sizeof(rc_path) && access(rc_path, R_OK) == 0)
+            setenv("AIMEE_HOME", upstream_profile, 0);
+      }
+   }
+
    const char *explicit_sock = getenv("AIMEE_EMBEDDED_SOCKET");
    if (explicit_sock && explicit_sock[0])
    {
@@ -51,7 +68,7 @@ static void configure_embedded_uds(void)
    }
 
    char home_sock[512] = "";
-   const char *home = getenv("AIMEE_HOME");
+   home = getenv("AIMEE_HOME");
    if (home && home[0])
    {
       int n = snprintf(home_sock, sizeof(home_sock), "%s/aimee-http.sock", home);

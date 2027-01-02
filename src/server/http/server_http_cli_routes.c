@@ -17,6 +17,7 @@
 #include "config.h"
 #include "dstr.h"
 #include "headers/module_commands.h"
+#include "headers/tls_buf.h"
 #include "log.h"
 #include "request_context.h"
 #include "server_http_identity.h"
@@ -338,15 +339,17 @@ static cJSON *get_cached_index_projects(void)
    }
    pthread_mutex_unlock(&g_index_projects_cache_mu);
 
-   char *list_buf = malloc(SHTTP_RESP_MAX);
+   aimee_tls_buf_slot_t *list_slot = NULL;
+   char *list_buf = aimee_tls_buf_acquire(SHTTP_RESP_MAX, &list_slot);
    if (!list_buf)
       return NULL;
    list_buf[0] = '\0';
    static const char list_req[] = "{\"method\":\"index.list\"}";
    int lrc = loopback_rpc(list_req, (int)(sizeof(list_req) - 1), list_buf, SHTTP_RESP_MAX,
                           g_rpc_conn_caps);
-   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_buf[0]) ? cJSON_Parse(list_buf) : NULL;
-   free(list_buf);
+   size_t list_len = strlen(list_buf);
+   cJSON *list_resp = (lrc >= 200 && lrc < 300 && list_len > 0) ? cJSON_Parse(list_buf) : NULL;
+   aimee_tls_buf_release(list_slot, list_buf, list_len + 1);
    cJSON *projects =
        list_resp ? cJSON_DetachItemFromObjectCaseSensitive(list_resp, "projects") : NULL;
    cJSON_Delete(list_resp);
@@ -462,7 +465,8 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
    if (!line)
       return err_json(resp, cap, 500, "out of memory");
 
-   char *rpc_buf = malloc(SHTTP_RESP_MAX);
+   aimee_tls_buf_slot_t *rpc_slot = NULL;
+   char *rpc_buf = aimee_tls_buf_acquire(SHTTP_RESP_MAX, &rpc_slot);
    if (!rpc_buf)
    {
       free(line);
@@ -472,8 +476,9 @@ static int invoke_builtin_command(const char *method, const cJSON *args, int for
    int rc = loopback_rpc(line, (int)strlen(line), rpc_buf, SHTTP_RESP_MAX, g_rpc_conn_caps);
    free(line);
 
-   cJSON *parsed = rpc_buf[0] ? cJSON_Parse(rpc_buf) : NULL;
-   free(rpc_buf);
+   size_t rpc_len = strlen(rpc_buf);
+   cJSON *parsed = rpc_len > 0 ? cJSON_Parse(rpc_buf) : NULL;
+   aimee_tls_buf_release(rpc_slot, rpc_buf, rpc_len + 1);
    if (!parsed)
       return for_model
                  ? emit_for_model_cli_error(method, rc >= 400 ? rc : 502,
